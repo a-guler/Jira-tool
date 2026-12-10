@@ -238,7 +238,7 @@ impl Gateway {
             let headers = resp.headers().clone();
             let text = resp.text().await.unwrap_or_default();
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
-            if matches!(status, 429 | 503 | 529) {
+            if matches!(status, 429 | 503 | 529) || temporarily_blocked(status, &v) {
                 return Err(Busy {
                     status,
                     wait: retry_wait(&headers, &v),
@@ -471,23 +471,76 @@ fn parse_duration(v: &str) -> Option<Duration> {
     any.then(|| Duration::from_secs_f64(total))
 }
 
+/// Some gateways answer a rate limit with 403 (or 400/401) and a code or message such as
+/// `account_temporarily_restricted` / "Hesabınız geçici olarak kısıtlandı". Those are treated
+/// like 429: wait and retry. Other 403s (no permission) fail at once.
+pub fn temporarily_blocked(status: u16, body: &Value) -> bool {
+    if !matches!(status, 400 | 401 | 403 | 420) {
+        return false;
+    }
+    let text = [
+        &body["error"]["code"],
+        &body["error"]["type"],
+        &body["error"]["message"],
+        &body["code"],
+        &body["message"],
+    ]
+    .iter()
+    .filter_map(|v| v.as_str())
+    .collect::<Vec<_>>()
+    .join(" ")
+    .to_lowercase();
+    let text = if text.is_empty() {
+        body.to_string().to_lowercase()
+    } else {
+        text
+    };
+    [
+        "temporar",
+        "rate_limit",
+        "rate limit",
+        "ratelimit",
+        "rate-limit",
+        "too many requests",
+        "too_many_requests",
+        "throttl",
+        "try again later",
+        "slow down",
+        // Turkish: geçici (temporary), kısıtla (restricted), limit aşım (limit exceeded), çok fazla istek
+        "geçici",
+        "kısıtla",
+        "limit aşım",
+        "çok fazla istek",
+        "çok sayıda istek",
+    ]
+    .iter()
+    .any(|k| text.contains(k))
+}
+
 /// A wait named in an error message, e.g. "Retry after 20 seconds", "try again in 1.5s",
-/// "Please retry in 500ms", "wait 2 minutes".
+/// "Please retry in 500ms", "wait 2 minutes", "reopens in 2 minutes", "2 dakika sonra".
 fn wait_in_text(msg: &str) -> Option<Duration> {
     let re = regex::Regex::new(
         r"(?i)(?:retry|try again|wait)\w*\s+(?:after|in|for)?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hours?)?\b",
     )
     .ok()?;
-    let c = re.captures(msg)?;
-    let n: f64 = c[1].parse().ok()?;
+    // otherwise any "<number> <time word>", in English or Turkish (saniye/sn, dakika/dk, saat)
+    let any = regex::Regex::new(
+        r"(?i)(\d+(?:[.,]\d+)?)\s*(milliseconds?|seconds?|secs?|minutes?|mins?|hours?|hrs?|saniye|sn|dakika|dk|saat)\b",
+    )
+    .ok()?;
+    let c = re.captures(msg).or_else(|| any.captures(msg))?;
+    let n: f64 = c[1].replace(',', ".").parse().ok()?;
     let unit = c
         .get(2)
         .map(|u| u.as_str().to_ascii_lowercase())
         .unwrap_or_default();
     let secs = if unit.starts_with("ms") || unit.starts_with("milli") {
         n / 1000.0
-    } else if unit.starts_with('m') {
-        n * 60.0
+    } else if unit.starts_with("sa") && unit != "saniye" {
+        n * 3600.0 // saat
+    } else if unit.starts_with('m') || unit.starts_with('d') {
+        n * 60.0 // minutes, dakika, dk
     } else if unit.starts_with('h') {
         n * 3600.0
     } else {
@@ -538,5 +591,27 @@ mod busy_tests {
         );
         assert_eq!(wait_in_text("Too many requests"), None);
         assert_eq!(retry_wait(&none, &Value::String("overloaded".into())), None);
+        // a 403 "temporarily restricted" in Turkish: "access reopens in 2 minutes"
+        let tr = serde_json::json!({"error":{"code":"account_temporarily_restricted","message":"Hesabınız geçici olarak kısıtlandı. Kısa sürede çok sayıda istek limit aşımına uğradı. Erişiminiz 2 dakika sonra otomatik olarak yeniden açılacaktır.","param":null,"type":"permission_error"}});
+        assert!(temporarily_blocked(403, &tr));
+        assert_eq!(retry_wait(&none, &tr), Some(Duration::from_secs(120)));
+        assert_eq!(
+            wait_in_text("30 saniye sonra tekrar deneyin"),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            wait_in_text("1 saat sonra"),
+            Some(Duration::from_secs(3600))
+        );
+        assert_eq!(
+            wait_in_text("Access is restored in 3 minutes"),
+            Some(Duration::from_secs(180))
+        );
+        // a real permission error is not retried
+        let denied = serde_json::json!({"error":{"code":"permission_denied","message":"You do not have access to model x","type":"permission_error"}});
+        assert!(!temporarily_blocked(403, &denied));
+        assert!(!temporarily_blocked(500, &tr));
+        let big = serde_json::json!({"error":{"message":"too many tokens in the prompt","type":"invalid_request_error"}});
+        assert!(!temporarily_blocked(400, &big));
     }
 }

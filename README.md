@@ -224,11 +224,19 @@ Token use comes from the `usage` numbers the server returns (OpenAI and Anthropi
 it is estimated at about 4 characters per token and marked *estimated*. The progress panel shows tokens used, the budget,
 and an estimate for the run before it starts; the report shows the total.
 
-**When the gateway is busy.** A gateway may answer 429 (rate limit) or say it is overloaded (503, 529). The analysis then:
+**When the gateway is busy.** A gateway may answer 429 (rate limit) or say it is overloaded (503, 529).
+Some gateways instead answer 403 with a code or message saying the account is *temporarily* blocked for
+too many requests, for example `account_temporarily_restricted` or "Hesabınız geçici olarak kısıtlandı …
+2 dakika sonra …". Those count as busy too. Any other 403 (no permission) fails at once. The analysis then:
 1. reads how long to wait. It looks at the `retry-after` header, then `x-ratelimit-reset-*`, then the error message
    ("Retry after 20 seconds", "try again in 1.5s"). If the gateway gives no time, it waits 5 s, 10 s, 20 s and so on, up to 2 minutes;
 2. pauses **every** parallel request for that long, so they do not all hit the limit again;
-3. continues by itself. The progress panel shows the wait.
+3. continues by itself. The progress panel shows the wait;
+4. slows itself down if many requests went out just before. It drops to about two thirds of the requests
+   of the last minute, evenly spaced, so it is not blocked again. After 15 minutes without a limit, the
+   normal pace comes back.
+
+The wait is read from English and Turkish messages ("20 seconds", "2 dakika", "30 saniye", "1 saat").
 
 It gives up on a request only after the configured time (30 minutes by default). **Test connection** in Settings
 does not wait; it reports a busy gateway at once. If this happens often, set *Requests per minute* or

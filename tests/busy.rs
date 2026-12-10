@@ -12,18 +12,28 @@ use jira_test_assistant::limits::{Meter, Metered};
 
 /// A gateway that answers 429 (with the given message) to the first `busy` requests.
 async fn gateway(busy: usize, message: &'static str) -> (String, Arc<Mutex<Vec<(Instant, u16)>>>) {
+    gateway_with(busy, 429, "rate_limit_exceeded", message).await
+}
+
+async fn gateway_with(
+    busy: usize,
+    status: u16,
+    code: &'static str,
+    message: &'static str,
+) -> (String, Arc<Mutex<Vec<(Instant, u16)>>>) {
     let log = Arc::new(Mutex::new(vec![]));
     let log2 = log.clone();
     let app = Router::new().route(
         "/v1/chat/completions",
         post(move |Json(_): Json<Value>| {
             let log = log2.clone();
+            let code_name = code;
             async move {
                 let mut l = log.lock().unwrap();
-                let code = if l.len() < busy { 429 } else { 200 };
+                let code = if l.len() < busy { status } else { 200 };
                 l.push((Instant::now(), code));
-                let body = if code == 429 {
-                    json!({"error": {"code": "rate_limit_exceeded", "message": message, "param": null, "type": "requests"}})
+                let body = if code != 200 {
+                    json!({"error": {"code": code_name, "message": message, "param": null, "type": "requests"}})
                 } else {
                     json!({"choices": [{"message": {"content": "pong"}}], "usage": {"prompt_tokens": 5, "completion_tokens": 1}})
                 };
@@ -109,4 +119,63 @@ async fn gives_up_after_the_configured_time() {
     let text = format!("{err:#}");
     assert!(text.contains("busy") && text.contains("429"), "{text}");
     assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_temporary_403_block_is_waited_out_and_the_app_slows_down() {
+    let (url, log) = gateway_with(
+        1,
+        403,
+        "account_temporarily_restricted",
+        "Hesabınız geçici olarak kısıtlandı. Kısa sürede çok sayıda istek limit aşımına uğradı. Erişiminiz 1 saniye sonra otomatik olarak yeniden açılacaktır.",
+    )
+    .await;
+    let (ai, meter) = metered(&url, Duration::from_secs(60));
+    let t0 = Instant::now();
+    assert_eq!(ai.complete("s", "u", None).await.unwrap(), "pong");
+    assert!(t0.elapsed() >= Duration::from_secs(1));
+    assert_eq!(
+        log.lock().unwrap().iter().map(|x| x.1).collect::<Vec<_>>(),
+        [403, 200]
+    );
+    // one request in the last minute is too little to go by: only the pause, no slow-down
+    assert_eq!(meter.slowed_rpm(), None);
+}
+
+#[tokio::test]
+async fn a_real_403_fails_at_once() {
+    let (url, log) = gateway_with(
+        5,
+        403,
+        "permission_denied",
+        "You do not have access to this model",
+    )
+    .await;
+    let (ai, _) = metered(&url, Duration::from_secs(60));
+    let err = ai.complete("s", "u", None).await.unwrap_err();
+    assert!(format!("{err:#}").contains("403"));
+    assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_burst_that_hits_the_limit_slows_the_app_down() {
+    let (url, _) = gateway(6, "Retry after 1 seconds.").await;
+    let (ai, meter) = metered(&url, Duration::from_secs(120));
+    let calls: Vec<_> = (0..6)
+        .map(|_| {
+            let ai = ai.clone();
+            tokio::spawn(async move { ai.complete("s", "u", None).await })
+        })
+        .collect();
+    for _ in 0..50 {
+        if meter.slowed_rpm().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    for c in calls {
+        c.abort();
+    }
+    // 6 requests in the last minute -> 4 per minute, evenly spaced
+    assert_eq!(meter.slowed_rpm(), Some(4));
 }

@@ -78,6 +78,8 @@ pub struct Snapshot {
     pub tokens_estimate: Option<u64>,
     /// The AI gateway is busy (rate limit / overloaded): seconds until requests continue.
     pub busy_wait_s: Option<u64>,
+    /// After hitting the gateway's limit the app slowed down to this many requests per minute.
+    pub slowed_rpm: Option<u32>,
 }
 
 /// Shared between the analysis task and the API.
@@ -144,12 +146,10 @@ impl Tracker {
         let mut s = self.snap.lock().unwrap().clone();
         if s.state == State::Running {
             s.tokens = tokens;
-            s.busy_wait_s = self
-                .meter
-                .lock()
-                .unwrap()
-                .as_ref()
-                .and_then(|(m, _)| m.paused_for());
+            if let Some((m, _)) = self.meter.lock().unwrap().as_ref() {
+                s.busy_wait_s = m.paused_for();
+                s.slowed_rpm = m.slowed_rpm();
+            }
         }
         if s.state == State::Running {
             s.elapsed_s = self.started.elapsed().as_secs();

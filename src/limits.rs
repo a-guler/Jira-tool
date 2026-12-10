@@ -66,6 +66,8 @@ pub struct Meter {
     busy: AtomicU64,
     /// While the gateway is busy: when requests continue (unix ms), else 0.
     paused_until_ms: AtomicU64,
+    /// Requests per minute the app slowed itself down to after the gateway's limit (0 = not).
+    slowed_rpm: AtomicU64,
 }
 
 impl Meter {
@@ -94,6 +96,12 @@ impl Meter {
         (until > now).then(|| (until - now).div_ceil(1000))
     }
 
+    /// Requests per minute the app slowed down to after hitting the gateway's limit.
+    pub fn slowed_rpm(&self) -> Option<u32> {
+        let r = self.slowed_rpm.load(Ordering::Relaxed);
+        (r > 0).then_some(r as u32)
+    }
+
     fn note_busy(&self, wait: Duration) {
         self.busy.fetch_add(1, Ordering::Relaxed);
         let until = chrono::Utc::now().timestamp_millis() as u64 + wait.as_millis() as u64;
@@ -103,7 +111,16 @@ impl Meter {
 
 /// Keeps requests and tokens within per-minute limits (0 = no limit) over a sliding window.
 pub struct RateLimiter {
-    rpm: u32,
+    /// Requests per minute; can be lowered at run time by [`RateLimiter::slow_down`].
+    rpm: std::sync::atomic::AtomicU32,
+    /// Set by `slow_down`: also space requests evenly (60 s / rpm), no bursts.
+    spaced: std::sync::atomic::AtomicBool,
+    /// Start times of the requests of the last minute (always kept, for `slow_down`).
+    recent: std::sync::Mutex<VecDeque<Instant>>,
+    /// The configured requests per minute, to go back to.
+    base_rpm: u32,
+    /// When the app last slowed itself down.
+    slowed_at: std::sync::Mutex<Option<Instant>>,
     tpm: u64,
     /// (time, tokens, counts as a request)
     log: tokio::sync::Mutex<VecDeque<(Instant, u64, bool)>>,
@@ -112,15 +129,80 @@ pub struct RateLimiter {
 }
 
 const WINDOW: Duration = Duration::from_secs(60);
+/// How long the gateway must be fine before a slowed-down pace goes back to normal.
+pub const RECOVER_AFTER: Duration = Duration::from_secs(15 * 60);
+
+fn push_recent(r: &mut VecDeque<Instant>, now: Instant) {
+    while r.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
+        r.pop_front();
+    }
+    r.push_back(now);
+}
 
 impl RateLimiter {
     pub fn new(rpm: u32, tpm: u64) -> Self {
         Self {
-            rpm,
+            rpm: rpm.into(),
+            spaced: false.into(),
+            recent: Default::default(),
+            base_rpm: rpm,
+            slowed_at: Default::default(),
             tpm,
             log: Default::default(),
             paused_until: Default::default(),
         }
+    }
+
+    /// The gateway said we sent too much: go down to about two thirds of the requests of the last
+    /// minute (never up), at an even pace. Returns the new requests per minute, or None when fewer
+    /// than 3 requests went out in the last minute (too little to go by: the pause is enough).
+    /// After [`RECOVER_AFTER`] without another limit the configured pace comes back.
+    pub fn slow_down(&self) -> Option<u32> {
+        let now = Instant::now();
+        let recent = {
+            let mut r = self.recent.lock().unwrap();
+            while r.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
+                r.pop_front();
+            }
+            r.len() as u32
+        };
+        *self.slowed_at.lock().unwrap() = Some(now);
+        if recent < 3 {
+            return self.slowed();
+        }
+        let target = (recent * 2 / 3).max(1);
+        let cur = self.rpm.load(Ordering::Relaxed);
+        let new = if cur == 0 {
+            target
+        } else {
+            cur.min(target).max(1)
+        };
+        self.rpm.store(new, Ordering::Relaxed);
+        self.spaced.store(true, Ordering::Relaxed);
+        Some(new)
+    }
+
+    /// The pace the app slowed down to, while it is slowed down.
+    pub fn slowed(&self) -> Option<u32> {
+        self.spaced.load(Ordering::Relaxed).then(|| self.rpm())
+    }
+
+    /// Back to the configured pace once the gateway has been fine for a while.
+    fn maybe_recover(&self) {
+        if !self.spaced.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut at = self.slowed_at.lock().unwrap();
+        if at.is_some_and(|t| t.elapsed() >= RECOVER_AFTER) {
+            *at = None;
+            self.rpm.store(self.base_rpm, Ordering::Relaxed);
+            self.spaced.store(false, Ordering::Relaxed);
+            tracing::info!("no limit from the AI gateway for a while: back to the normal pace");
+        }
+    }
+
+    fn rpm(&self) -> u32 {
+        self.rpm.load(Ordering::Relaxed)
     }
 
     /// Hold every request until `until` (the gateway asked us to wait).
@@ -144,7 +226,31 @@ impl RateLimiter {
     /// Wait until a request of about `tokens` input tokens fits the limits, then book it.
     pub async fn acquire(&self, tokens: u64) {
         self.wait_for_pause().await;
-        if self.rpm == 0 && self.tpm == 0 {
+        self.maybe_recover();
+        if self.spaced.load(Ordering::Relaxed) && self.rpm() > 0 {
+            // even pace: at most one request start per 60 s / rpm
+            let gap = WINDOW / self.rpm();
+            loop {
+                let wait = {
+                    let mut r = self.recent.lock().unwrap();
+                    let now = Instant::now();
+                    match r.back() {
+                        Some(last) if now.duration_since(*last) < gap => Some(*last + gap - now),
+                        _ => {
+                            push_recent(&mut r, now);
+                            None
+                        }
+                    }
+                };
+                match wait {
+                    Some(w) => tokio::time::sleep(w).await,
+                    None => break,
+                }
+            }
+        } else {
+            push_recent(&mut self.recent.lock().unwrap(), Instant::now());
+        }
+        if self.rpm() == 0 && self.tpm == 0 {
             return;
         }
         loop {
@@ -159,7 +265,7 @@ impl RateLimiter {
                 }
                 let requests = log.iter().filter(|e| e.2).count() as u32;
                 let used: u64 = log.iter().map(|e| e.1).sum();
-                let rpm_ok = self.rpm == 0 || requests < self.rpm;
+                let rpm_ok = self.rpm() == 0 || requests < self.rpm();
                 // A request bigger than the whole per-minute limit still goes, alone.
                 let tpm_ok = self.tpm == 0 || used + tokens <= self.tpm || log.is_empty();
                 if rpm_ok && tpm_ok {
@@ -267,6 +373,11 @@ impl Ai for Metered {
             );
             self.meter.note_busy(wait);
             self.limiter.pause_until(Instant::now() + wait);
+            self.limiter.slow_down();
+            self.meter.slowed_rpm.store(
+                u64::from(self.limiter.slowed().unwrap_or(0)),
+                Ordering::Relaxed,
+            );
             attempt += 1;
         };
         let (u, estimated) = match usage {
@@ -280,6 +391,10 @@ impl Ai for Metered {
             ),
         };
         self.meter.add(u, estimated);
+        self.meter.slowed_rpm.store(
+            u64::from(self.limiter.slowed().unwrap_or(0)),
+            Ordering::Relaxed,
+        );
         self.limiter.record(u.output).await;
         Ok((text, Some(u)))
     }
@@ -310,6 +425,43 @@ mod tests {
             "{:?}",
             t0.elapsed()
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slows_down_after_the_gateway_limit() {
+        let l = RateLimiter::new(0, 0);
+        for _ in 0..9 {
+            l.acquire(10).await; // a burst: no limits set
+        }
+        assert_eq!(l.slow_down(), Some(6)); // two thirds of the last minute
+        let t0 = tokio::time::Instant::now();
+        l.acquire(10).await;
+        l.acquire(10).await;
+        l.acquire(10).await;
+        // evenly spaced: one start per 10 s
+        let e = t0.elapsed();
+        assert!(
+            e >= Duration::from_secs(20) && e < Duration::from_secs(31),
+            "{e:?}"
+        );
+        assert_eq!(l.slow_down(), Some(6)); // 12 in the last minute -> 8, but it never goes back up
+                                            // after a quiet while, the normal pace (here: no limit) comes back
+        tokio::time::sleep(RECOVER_AFTER).await;
+        l.acquire(10).await;
+        assert_eq!(l.slowed(), None);
+        let t1 = tokio::time::Instant::now();
+        for _ in 0..5 {
+            l.acquire(10).await;
+        }
+        assert!(t1.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn too_little_traffic_to_slow_down() {
+        let l = RateLimiter::new(0, 0);
+        l.acquire(10).await;
+        assert_eq!(l.slow_down(), None);
+        assert_eq!(l.slowed(), None);
     }
 
     #[test]

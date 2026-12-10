@@ -798,7 +798,8 @@ function renderJob(p) {
         el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : (p.stage === "analyse" || p.stage === "drafts") ? pct : 2}%` })),
         el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — ")),
         tokens ? el("div", { class: "muted", style: "font-size:12px" }, tokens) : null,
-        running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy (rate limit). Waiting ${dur(p.busy_wait_s)} as it asked, then continuing automatically.`) :
+        running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy or has paused this account for sending too many requests. Waiting ${dur(p.busy_wait_s)} as it asked, then continuing automatically.`) : null,
+        running && p.slowed_rpm ? el("div", { class: "muted", style: "font-size:12px" }, `Slowed down to ${p.slowed_rpm} request${p.slowed_rpm === 1 ? "" : "s"} per minute to stay under the gateway's limit. To start at this pace next time, set Requests per minute in Settings → Limits.`) :
         tk.busy_retries ? el("div", { class: "muted", style: "font-size:12px" }, `The gateway was busy ${tk.busy_retries} time${tk.busy_retries === 1 ? "" : "s"}; the analysis waited and continued.`) : null),
       running ? el("button", { onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Stopping…";
