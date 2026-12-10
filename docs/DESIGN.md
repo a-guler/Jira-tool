@@ -172,6 +172,42 @@ The same code ships two ways:
 4. Report `ncr`: total/open, per component counts by severity, NCRs without a linked test (open
    first, with matched stories), the brief's known problems; each requirement row has `related_ncrs`.
 
+### NCR verification (`verify.rs`)
+
+Resolved NCRs (status category done). Without AI: linked tests (either side), similar unlinked
+tests (`ncr::score`), recurrences (later NCRs and bugs, created after the resolution date, score ≥ 4
+and ≥ 2 shared title words, or linked), no linked non-test issue, empty verification fields. With
+AI (`VERIFY_SYSTEM`, 6 NCRs per request, cached per NCR as `verify:KEY`): root cause clear/vague/
+missing, corrective action concrete/vague/missing, addresses the root cause, and a verification test
+when none is linked (saved as a draft covering the NCR). The result is stored as setting
+`verify:{project}`; manual marks live in `ncr_marks` and are merged on read (`with_marks`), which
+also sets the state: recurred > verified > weak_action > no_test > unconfirmed.
+
+### Release regression set (`release.rs`)
+
+Fix-version stories (`fixVersion = "V"`), all requirements of every status, tests and NCRs.
+Must: tests of release stories. Should/could: tests of other stories sharing a component, scored
+by story priority and the component's NCR weight (severity × 2 when open); tier should when
+priority ≥ High or NCR weight ≥ 4. Tests linked to NCRs in those components: should. JQL per tier
+and CSV export.
+
+### Tests that may need updating (`stale.rs`)
+
+`story_text` keeps each story's text (summary, description, acceptance criteria) and hash. A changed
+hash stores the previous text and the change time (Jira's `updated`). Linked tests whose `updated` is
+older are listed with a line diff, unless reviewed for that hash (`test_reviews`). The story prompt
+gets the diff, so the AI names tests that no longer match.
+
+### Traceability (`traceability.rs`)
+
+`rust_xlsxwriter` workbook: Summary, Requirements, Tests, NCRs; frozen header, filters, links to
+`/browse/KEY` when a Jira address is set.
+
+### House style
+
+`style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap
+instructions. Empty adds nothing, so cached results stay valid.
+
 ### Output language
 
 `language_rule(output_language)` is appended to the brief, gap and review instructions. It leaves keys

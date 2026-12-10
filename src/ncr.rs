@@ -86,7 +86,7 @@ pub fn brief_lines(ncrs: &[Issue]) -> Vec<String> {
 
 /// How related an NCR is to a story (None: not related). Linked either way scores highest;
 /// otherwise shared significant words count, plus one when the component matches.
-fn score(
+pub(crate) fn score(
     story: &Issue,
     story_words: &BTreeSet<String>,
     n: &Issue,
@@ -253,6 +253,11 @@ impl Analyzer {
         if !self.s.use_ncrs {
             return Ok(vec![]);
         }
+        self.fetch_ncrs_all(project).await
+    }
+
+    /// The project's NCRs of every status, newest first, whether or not the analysis uses them.
+    pub async fn fetch_ncrs_all(&self, project: &str) -> Result<Vec<Issue>> {
         let types: Vec<String> = self
             .s
             .ncr_types

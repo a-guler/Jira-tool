@@ -115,6 +115,60 @@ NCRs show how the product is really used and where it went wrong, so the analysi
 To get a regression test draft for *every* NCR on its own, also add the NCR type to **Story issue
 types**: each NCR is then analysed like a bug (it is not used as related knowledge at the same time).
 
+## NCR verification: were resolved NCRs closed properly?
+
+Tab **NCR verification** → **Check resolved NCRs**. For every resolved or closed NCR:
+
+| Check | How |
+|---|---|
+| Verification test | A test linked to the NCR. If none, tests that look like they check the same thing are shown, and the AI writes a **verification test draft** (linked to the NCR when published). |
+| Root cause & corrective action | The AI judges whether the root cause is clear and the corrective action concrete and removes that cause. "Team informed" or "be more careful" is flagged. |
+| Did the problem come back? | A later NCR or bug about the same problem (raised after the closure, similar title and description, or linked) means the fix did not hold. |
+| Closed too early | No fix (bug, story, change) linked; or a field in **NCR verification fields** (e.g. *Verified by, Verification date*) is empty. |
+
+Each NCR gets one state, most serious first: 🔁 *problem came back*, ⚠ *weak corrective action*,
+🧪 *no verification test*, ⏳ *confirm the test passed*, ✅ *verified*. You mark an NCR verified once
+its test passed after the fix (with a note such as "SHOP-201 passed in 2.4.1"), and can post the
+findings as a comment on the NCR in Jira. Unchanged NCRs are not sent to the AI again.
+
+Test runs from Xray or Zephyr are not read yet, so "the test passed after the fix" is confirmed by
+you with **Mark verified**.
+
+## Release regression set
+
+Tab **Release regression**: pick a fix version and click **Build regression set**. No AI is used.
+
+- **Must**: the tests of the stories in the release.
+- **Should**: tests of other stories in the same components when the story is high priority or the
+  component has non-conformance reports, and regression tests linked to NCRs in those components.
+- **Could**: the other tests of stories in those components.
+
+Each test shows why it was picked, and whether it may need updating first. Copy the JQL
+(`key in (…)`) into Jira's search or a Test Plan / Test Execution, or download the list as CSV.
+Stories in the release without any test are listed separately.
+
+## Tests that may need updating
+
+Each analysis remembers the text of every story (summary, description, acceptance criteria). When a
+story changes, its linked tests that were last edited *before* the change are listed in the report
+under **Tests that may need updating**, with the lines that were removed and added. The AI is told
+about the change too, and names tests that no longer match in the missing scenarios. Click
+**Checked ✓** when a test still fits, so it is not flagged again for that change. The first analysis
+of a project only records the stories.
+
+## Traceability matrix (Excel)
+
+Report → **Traceability matrix (Excel)** downloads a workbook with four sheets: *Summary*,
+*Requirements* (tests, coverage group and score, NCRs, tests to update), *Tests* (requirements,
+NCRs, needs update, not linked) and *NCRs* (verification tests, related requirements, verification
+state, root cause, corrective action). Requirements of every status are included; keys link to Jira.
+
+## Test style (house style)
+
+Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check
+per step.*) and/or name up to 3 good existing tests. The AI copies their wording, level of detail
+and step format in every draft. Changing the style re-writes the drafts on the next analysis.
+
 ## Output language
 
 Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): pick or type a language, e.g. **Türkçe**,
@@ -335,6 +389,13 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/review` | check fields in the background (202); `GET …/review/progress`, `POST …/review/cancel` |
 | GET | `/api/projects/{key}/suggestions?status=open` | field suggestions (`open`, `applied`, `dismissed`, `failed`) |
 | POST | `/api/suggestions/{id}/apply` · `/dismiss` · `/reopen` | act on one suggestion; `POST /api/projects/{key}/suggestions/apply {"ids":[…]}` for several |
+| POST | `/api/projects/{key}/verify` | check resolved NCRs in the background (202); `GET …/verify` last result, `GET …/verify/progress`, `POST …/verify/cancel` |
+| POST / DELETE | `/api/projects/{key}/verify/{ncr}/mark` | mark an NCR verified (`{"note":"SHOP-201 passed in 2.4.1"}`) / undo |
+| POST | `/api/projects/{key}/verify/{ncr}/comment` | add a comment to the NCR in Jira (`{"text":"…"}`) |
+| GET | `/api/projects/{key}/versions` | the project's fix versions |
+| GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
+| GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |
+| POST | `/api/projects/{key}/stale/reviewed` | a test was checked against its changed story (`{"test","story","hash"}`) |
 | POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |
 | POST | `/api/projects/{key}/publish` | create approved drafts in Jira (`{"draft_ids":[1,2]}` optional) |
 | GET | `/api/update` | app version and update status (desktop app only) |

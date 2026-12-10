@@ -30,6 +30,8 @@ pub enum Stage {
     Drafts,
     /// Field review: checking components, priority, severity, labels and links.
     Review,
+    /// NCR verification: checking resolved non-conformance reports.
+    Verify,
     Finished,
 }
 
@@ -42,6 +44,7 @@ impl Stage {
             Stage::Analyse => "Analysing stories",
             Stage::Drafts => "Checking drafts for duplicates and saving them",
             Stage::Review => "Checking components, priority, severity, labels and test links",
+            Stage::Verify => "Checking resolved non-conformance reports",
             Stage::Finished => "Finished",
         }
     }

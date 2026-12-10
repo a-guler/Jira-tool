@@ -12,13 +12,17 @@ pub mod models;
 pub mod ncr;
 pub mod progress;
 pub mod publisher;
+pub mod release;
 pub mod review;
 pub mod schedule;
 pub mod secrets;
 pub mod server;
 pub mod settings;
+pub mod stale;
 pub mod store;
+pub mod traceability;
 pub mod updates;
+pub mod verify;
 
 use std::sync::Arc;
 

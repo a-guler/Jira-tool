@@ -47,9 +47,9 @@ async fn ncrs_feed_brief_stories_and_report() {
         .is_empty());
 
     // stories see the NCRs about them: by words (VAT after discount), by link, by component+words
-    assert_eq!(related(&rep, "SHOP-4"), ["SHOP-7"]);
+    assert_eq!(related(&rep, "SHOP-4"), ["SHOP-10", "SHOP-7"]);
     assert_eq!(related(&rep, "SHOP-5"), ["SHOP-8"]);
-    assert_eq!(related(&rep, "SHOP-2"), ["SHOP-9"]);
+    assert_eq!(related(&rep, "SHOP-2"), ["SHOP-9", "SHOP-11"]);
     assert!(
         related(&rep, "SHOP-1").is_empty(),
         "matched to the login story only"
@@ -66,10 +66,11 @@ async fn ncrs_feed_brief_stories_and_report() {
 
     // the report's NCR section
     let n = &rep["ncr"];
-    assert_eq!(n["total"], 3);
+    assert_eq!(n["total"], 5);
     assert_eq!(n["open"], 2);
-    assert_eq!(n["matched_to_stories"], 3);
-    assert_eq!(n["without_test_count"], 3);
+    assert_eq!(n["matched_to_stories"], 5);
+    // SHOP-11 has a linked test
+    assert_eq!(n["without_test_count"], 4);
     let comps: Vec<&str> = n["by_component"]
         .as_array()
         .unwrap()
@@ -79,6 +80,7 @@ async fn ncrs_feed_brief_stories_and_report() {
     assert!(comps.contains(&"(no component)") && comps.contains(&"Accounts"));
     // open NCRs are listed first
     assert_eq!(n["without_test"][2]["key"], "SHOP-8");
+    assert_eq!(n["without_test"][1]["open"], true);
     assert_eq!(n["without_test"][0]["open"], true);
 
     let md = report_to_markdown(&rep);

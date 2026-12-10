@@ -32,6 +32,15 @@ pub struct Issue {
     pub details: Vec<(String, String)>,
     pub parent: String,
     pub links: Vec<Link>,
+    /// Created / last updated / resolved, as Jira gives them (ISO 8601); empty if unknown.
+    #[serde(default)]
+    pub created: String,
+    #[serde(default)]
+    pub updated: String,
+    #[serde(default)]
+    pub resolved: String,
+    #[serde(default)]
+    pub fix_versions: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -103,6 +112,16 @@ pub struct ProjectBrief {
 pub struct Project {
     pub key: String,
     pub name: String,
+}
+
+/// A project version (fix version / release).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Version {
+    pub name: String,
+    #[serde(default)]
+    pub released: bool,
+    #[serde(default)]
+    pub release_date: String,
 }
 
 /// Where a requirement stands, used to group the report and filter the UI.

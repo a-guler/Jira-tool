@@ -9,8 +9,9 @@ use serde_json::json;
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, Link, Project};
+use crate::models::{Issue, Link, Project, Version};
 use crate::review::REVIEW_SYSTEM;
+use crate::verify::VERIFY_SYSTEM;
 
 #[allow(clippy::too_many_arguments)]
 fn issue(
@@ -47,6 +48,8 @@ fn issue(
 
 pub struct DemoJira {
     pub issues: Mutex<Vec<Issue>>,
+    /// Comments added: (issue key, text).
+    pub comments: Mutex<Vec<(String, String)>>,
     next: Mutex<u32>,
 }
 
@@ -108,6 +111,33 @@ impl Default for DemoJira {
                     "Penetration test: unlimited password guesses possible via the mobile app login.",
                     "", &["Accounts"], "Highest", &[])
             },
+            // Closed NCRs for the verification check: a vague corrective action and no linked fix,
+            // and one whose problem came back (SHOP-9) although a test was linked
+            Issue {
+                status: "Closed".into(),
+                done: true,
+                severity: "Minor".into(),
+                details: vec![
+                    ("Root cause".into(), "The expiry date was compared without the time zone.".into()),
+                    ("Corrective action".into(), "Team informed to be more careful with dates.".into()),
+                ],
+                ..issue("SHOP-10", "NCR", "Discount code accepted one day after its expiry date",
+                    "A customer used an expired discount code at checkout late in the evening.",
+                    "", &["Checkout"], "Medium", &[])
+            },
+            Issue {
+                status: "Closed".into(),
+                done: true,
+                severity: "Major".into(),
+                details: vec![
+                    ("Root cause".into(), "A password reset cleared the failed-attempt counter.".into()),
+                    ("Corrective action".into(), "Password reset keeps the counter; the lockout check moved to the auth service.".into()),
+                ],
+                links: vec![Link { link_type: "Tests".into(), direction: "inward".into(), key: "SHOP-103".into(), issue_type: "Test".into() }],
+                ..issue("SHOP-11", "NCR", "Account not locked after failed login attempts following a password reset",
+                    "After a password reset, failed login attempts were no longer counted.",
+                    "", &["Accounts"], "High", &[])
+            },
             issue("SHOP-104", "Test", "Search returns matching products",
                   "1. Search 'shoe' -> shoes listed", "", &[], "", &[]),
             issue("SHOP-105", "Test", "Search with no results shows message",
@@ -126,8 +156,41 @@ impl Default for DemoJira {
             issue("SHOP-103", "Test", "Logout clears session",
                   "1. Login 2. Click logout -> login page; back button does not restore session", "", &[], "", &[]),
         ];
+        // releases, and dates for the history checks
+        let mut issues = issues;
+        for i in &mut issues {
+            let (version, created, resolved) = match i.key.as_str() {
+                "SHOP-2" | "SHOP-3" | "SHOP-4" => ("2.4", "2026-11-02T09:00:00.000+0000", ""),
+                "SHOP-1" | "SHOP-5" | "SHOP-6" => ("2.3", "2026-08-03T09:00:00.000+0000", ""),
+                "SHOP-7" => ("", "2026-11-28T10:00:00.000+0000", ""),
+                "SHOP-8" => (
+                    "",
+                    "2026-09-10T10:00:00.000+0000",
+                    "2026-10-01T10:00:00.000+0000",
+                ),
+                "SHOP-9" => ("", "2026-11-15T10:00:00.000+0000", ""),
+                "SHOP-10" => (
+                    "",
+                    "2026-08-20T10:00:00.000+0000",
+                    "2026-08-25T10:00:00.000+0000",
+                ),
+                "SHOP-11" => (
+                    "",
+                    "2026-07-01T10:00:00.000+0000",
+                    "2026-07-20T10:00:00.000+0000",
+                ),
+                _ => ("", "2026-06-01T09:00:00.000+0000", ""),
+            };
+            if !version.is_empty() {
+                i.fix_versions = vec![version.into()];
+            }
+            i.created = created.into();
+            i.updated = created.into();
+            i.resolved = resolved.into();
+        }
         Self {
             issues: Mutex::new(issues),
+            comments: Mutex::new(vec![]),
             next: Mutex::new(200),
         }
     }
@@ -142,6 +205,32 @@ impl JiraApi for DemoJira {
         }])
     }
     async fn search(&self, jql: &str, _limit: usize) -> Result<Vec<Issue>> {
+        // `fixVersion = "X"`
+        if let Some(c) = Regex::new(r#"fixVersion = "([^"]*)""#)
+            .unwrap()
+            .captures(jql)
+        {
+            return Ok(self
+                .issues
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.fix_versions.iter().any(|v| v == &c[1]))
+                .cloned()
+                .collect());
+        }
+        // `key in (A, B)`
+        if let Some(c) = Regex::new(r"^key in \(([^)]*)\)").unwrap().captures(jql) {
+            let keys: Vec<String> = c[1].split(',').map(|k| k.trim().to_uppercase()).collect();
+            return Ok(self
+                .issues
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| keys.contains(&i.key))
+                .cloned()
+                .collect());
+        }
         // understands `issuetype = "X"` and `issuetype in ("X", "Y")`
         let types: Vec<String> =
             Regex::new(r#"issuetype (?:=|in) \(?([^)]*?)\)?(?: AND| ORDER|$)"#)
@@ -199,6 +288,27 @@ impl JiraApi for DemoJira {
                 issue_type: "Test".into(),
             });
         }
+        Ok(())
+    }
+    async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
+        Ok(vec![
+            Version {
+                name: "2.3".into(),
+                released: true,
+                release_date: "2026-09-30".into(),
+            },
+            Version {
+                name: "2.4".into(),
+                released: false,
+                release_date: "2026-12-20".into(),
+            },
+        ])
+    }
+    async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
+        self.comments
+            .lock()
+            .unwrap()
+            .push((key.to_string(), body.to_string()));
         Ok(())
     }
     async fn components(&self, _project: &str) -> Result<Vec<String>> {
@@ -288,6 +398,54 @@ fn demo_review(user: &str) -> String {
     json!({ "issues": issues }).to_string()
 }
 
+/// Demo NCR verification: vague words make a vague corrective action; NCRs without a linked test
+/// get a verification test.
+fn demo_verify(user: &str) -> String {
+    let line = |block: &str, name: &str| -> String {
+        block
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{name}: ")))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let mut out = vec![];
+    for block in user.split("\n=== ").skip(1) {
+        let key = block.split_whitespace().next().unwrap_or_default();
+        let summary = block
+            .lines()
+            .next()
+            .and_then(|l| l.split_once("] "))
+            .map(|x| x.1)
+            .unwrap_or_default()
+            .to_lowercase();
+        let (cause, action) = (line(block, "Root cause"), line(block, "Corrective action"));
+        let vague = ["informed", "careful", "monitor"]
+            .iter()
+            .any(|w| action.to_lowercase().contains(w));
+        let no_test = block.contains("Linked verification tests: (none)");
+        out.push(json!({
+            "key": key,
+            "root_cause": if cause.is_empty() { "missing" } else { "clear" },
+            "corrective_action": if action.is_empty() { "missing" } else if vague { "vague" } else { "concrete" },
+            "addresses_root_cause": !action.is_empty() && !vague,
+            "reason": if vague { "Informing the team does not stop the error from happening again; the date check itself must change." }
+                      else { "The corrective action changes the cause named in the root cause." },
+            "verification_test": no_test.then(|| json!({
+                "title": format!("Verify fix of {key}: {summary}"), "covers": key,
+                "scenario": format!("{key} must not happen again: {summary}"),
+                "type": "regression", "priority": "High",
+                "preconditions": if cause.is_empty() { "Test environment".to_string() } else { format!("Conditions from the root cause: {cause}") },
+                "steps": [
+                    {"action": format!("Recreate the situation of {key}"), "expected": "The situation is reproduced"},
+                    {"action": "Complete the flow", "expected": "The reported problem does not occur"}
+                ]
+            })),
+        }));
+    }
+    json!({ "ncrs": out }).to_string()
+}
+
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
 pub struct DemoAi;
 
@@ -301,6 +459,9 @@ impl Ai for DemoAi {
     ) -> Result<String> {
         if system.starts_with(REVIEW_SYSTEM) {
             return Ok(demo_review(user));
+        }
+        if system.starts_with(VERIFY_SYSTEM) {
+            return Ok(demo_verify(user));
         }
         if system.starts_with(BRIEF_SYSTEM) {
             let known: Vec<&str> = if user.contains("Non-conformance reports") {

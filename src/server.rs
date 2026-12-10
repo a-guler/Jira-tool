@@ -246,6 +246,24 @@ pub fn router(state: AppState) -> Router {
         .route("/api/suggestions/{id}/apply", post(apply_one))
         .route("/api/suggestions/{id}/dismiss", post(dismiss_one))
         .route("/api/suggestions/{id}/reopen", post(reopen_one))
+        .route(
+            "/api/projects/{key}/verify",
+            get(last_verify).post(start_verify),
+        )
+        .route("/api/projects/{key}/verify/progress", get(verify_progress))
+        .route("/api/projects/{key}/verify/cancel", post(cancel_verify))
+        .route(
+            "/api/projects/{key}/verify/{ncr}/mark",
+            post(mark_ncr).delete(unmark_ncr),
+        )
+        .route(
+            "/api/projects/{key}/verify/{ncr}/comment",
+            post(comment_ncr),
+        )
+        .route("/api/projects/{key}/versions", get(versions))
+        .route("/api/projects/{key}/regression", get(regression))
+        .route("/api/projects/{key}/traceability.xlsx", get(traceability))
+        .route("/api/projects/{key}/stale/reviewed", post(stale_reviewed))
         .route("/api/projects/{key}/report", get(report))
         .route("/api/projects/{key}/drafts", get(drafts))
         .route("/api/projects/{key}/publish", post(publish_drafts))
@@ -1276,4 +1294,224 @@ async fn update_install(
         }
     });
     Ok(Json(json!({"status": u.status().get()})))
+}
+
+// ---------------------------------------------------------------- NCR verification
+
+fn verify_job(key: &str) -> String {
+    format!("verify:{key}")
+}
+
+/// Check the resolved NCRs in the background (202), or 409 if a check is running.
+async fn start_verify(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
+    let t = match app.new_job(&verify_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let (a, job) = (app.get(), t.clone());
+    tokio::spawn(async move {
+        match a.verify_ncrs(&key, &job).await {
+            Ok(r) => {
+                let c = &r["counts"];
+                let attention = ["recurred", "weak_action", "no_test"]
+                    .iter()
+                    .map(|k| c[*k].as_u64().unwrap_or(0))
+                    .sum::<u64>();
+                job.set_note(&format!(
+                    "Checked {} resolved NCRs: {attention} need attention, {} new verification test draft{}.",
+                    r["resolved"],
+                    r["new_drafts"],
+                    if r["new_drafts"] == 1 { "" } else { "s" }
+                ));
+                job.finish(JobState::Done, None)
+            }
+            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
+            Err(e) => {
+                tracing::warn!("NCR verification of {key}: {e:#}");
+                job.finish(JobState::Failed, Some(format!("{e:#}")))
+            }
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+async fn verify_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.lock().unwrap();
+    Json(match jobs.get(&verify_job(&key)) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+async fn cancel_verify(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    if let Some(t) = app.jobs.lock().unwrap().get(&verify_job(&key)) {
+        t.cancel();
+    }
+    Json(json!({"ok": true}))
+}
+
+/// The last verification result (null when the project was never checked).
+async fn last_verify(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get().last_verification(&key)?.unwrap_or(Value::Null),
+    ))
+}
+
+#[derive(Deserialize)]
+struct NoteBody {
+    #[serde(default)]
+    note: String,
+}
+
+/// Mark an NCR verified (e.g. "SHOP-103 passed on 2026-12-01 in build 2.4.1").
+async fn mark_ncr(
+    State(app): State<AppState>,
+    Path((key, ncr)): Path<(String, String)>,
+    Json(b): Json<NoteBody>,
+) -> ApiResult<Json<Value>> {
+    let note = if b.note.trim().is_empty() {
+        "Verified"
+    } else {
+        b.note.trim()
+    };
+    app.store.set_ncr_mark(&key, &ncr, Some(note))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn unmark_ncr(
+    State(app): State<AppState>,
+    Path((key, ncr)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    app.store.set_ncr_mark(&key, &ncr, None)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+struct CommentBody {
+    text: String,
+}
+
+/// Add the verification findings as a comment on the NCR in Jira.
+async fn comment_ncr(
+    State(app): State<AppState>,
+    Path((key, ncr)): Path<(String, String)>,
+    Json(b): Json<CommentBody>,
+) -> ApiResult<Json<Value>> {
+    if !ncr.starts_with(&format!("{key}-")) || b.text.trim().is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "comment text and an NCR of this project are needed".into(),
+        ));
+    }
+    let a = app.get();
+    if a.s.dry_run {
+        tracing::info!("[dry-run] would comment on {ncr}");
+        return Ok(Json(json!({"ok": true, "dry_run": true})));
+    }
+    a.jira.add_comment(&ncr, b.text.trim()).await?;
+    Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+// ---------------------------------------------------------------- releases, traceability, stale tests
+
+async fn versions(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(app.get().jira.versions(&key).await?)))
+}
+
+#[derive(Deserialize)]
+struct RegressionQuery {
+    version: String,
+    format: Option<String>,
+}
+
+async fn regression(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<RegressionQuery>,
+) -> ApiResult<Response> {
+    if q.version.trim().is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "choose a version".into()));
+    }
+    let set = app.get().regression_for(&key, q.version.trim()).await?;
+    Ok(if q.format.as_deref() == Some("csv") {
+        let name = format!(
+            "regression-{key}-{}.csv",
+            q.version.trim().replace(['"', '/', '\\', ' '], "_")
+        );
+        (
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{name}\""),
+                ),
+            ],
+            // a BOM so Excel reads UTF-8
+            format!("\u{feff}{}", crate::release::to_csv(&set)),
+        )
+            .into_response()
+    } else {
+        Json(set).into_response()
+    })
+}
+
+async fn traceability(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
+    let bytes = app.get().traceability_xlsx(&key).await?;
+    let name = format!(
+        "traceability-{key}-{}.xlsx",
+        chrono::Local::now().format("%Y-%m-%d")
+    );
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct StaleReviewed {
+    test: String,
+    story: String,
+    hash: String,
+}
+
+/// The user checked a test against its changed story: do not flag it again for this change.
+async fn stale_reviewed(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<StaleReviewed>,
+) -> ApiResult<Json<Value>> {
+    app.store
+        .mark_test_reviewed(&key, &b.test, &b.story, &b.hash)?;
+    // drop it from the latest report too, so the page stays in step
+    if let Some(mut rep) = app.store.latest_report(&key)? {
+        if let Some(list) = rep["stale_tests"].as_array_mut() {
+            list.retain(|s| !(s["test"] == b.test.as_str() && s["story"] == b.story.as_str()));
+            let n = list.len();
+            rep["totals"]["tests_to_review"] = json!(n);
+            for r in rep["requirements"].as_array_mut().into_iter().flatten() {
+                if r["key"] == b.story.as_str() {
+                    if let Some(t) = r["tests_to_review"].as_array_mut() {
+                        t.retain(|x| x != b.test.as_str());
+                    }
+                }
+            }
+            app.store.replace_latest_report(&key, &rep)?;
+        }
+    }
+    Ok(Json(json!({"ok": true})))
 }

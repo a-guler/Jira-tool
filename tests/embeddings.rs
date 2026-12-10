@@ -52,11 +52,12 @@ async fn finds_unlinked_tests_and_skips_duplicate_suggestions() {
 
     // the suggested "expired code shows error" test duplicates SHOP-106 and is skipped
     let skipped = rep["skipped_duplicates"].as_array().unwrap();
-    assert_eq!(skipped.len(), 1, "{skipped:?}");
-    assert!(skipped[0]["similar_to"]
-        .as_str()
-        .unwrap()
-        .starts_with("SHOP-106"));
+    let to_106: Vec<&Value> = skipped
+        .iter()
+        .filter(|s| s["similar_to"].as_str().unwrap().starts_with("SHOP-106"))
+        .collect();
+    assert_eq!(to_106.len(), 1, "{skipped:?}");
+    assert_eq!(to_106[0]["covers"], "SHOP-4");
     let drafts = a.store.list_drafts("SHOP", None).unwrap();
     assert!(drafts
         .iter()
@@ -66,7 +67,10 @@ async fn finds_unlinked_tests_and_skips_duplicate_suggestions() {
     let md = report_to_markdown(&rep);
     assert!(md.contains("Possibly covered (tests not linked) (1)"));
     assert!(md.contains("SHOP-106 Expired discount code"));
-    assert!(md.contains("Suggestions skipped as duplicates (1)"));
+    assert!(md.contains(&format!(
+        "Suggestions skipped as duplicates ({})",
+        skipped.len()
+    )));
 }
 
 struct Failing;

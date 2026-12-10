@@ -95,6 +95,13 @@ pub struct Settings {
     pub use_ncrs: bool,
     /// Extra NCR fields to read (names or ids), e.g. Root cause, Corrective action.
     pub ncr_fields: Vec<String>,
+    /// NCR fields that record the verification of a fix (e.g. Verified by, Verification date);
+    /// a resolved NCR with any of them empty is flagged.
+    pub ncr_verification_fields: Vec<String>,
+    /// House style for test drafts: free-text rules the AI follows.
+    pub style_guide: String,
+    /// House style: keys of good existing tests the AI copies the style of (at most 3 are used).
+    pub style_example_tests: Vec<String>,
     /// Custom field that holds severity (id like customfield_10070, or its name); empty = none.
     pub severity_field: String,
     /// Allowed severity values (empty = the values seen in the project).
@@ -187,6 +194,9 @@ impl Settings {
                 "JIRA_NCR_FIELDS",
                 "Root cause,Corrective action,Containment action",
             ),
+            ncr_verification_fields: list("JIRA_NCR_VERIFICATION_FIELDS", ""),
+            style_guide: s("TEST_STYLE_GUIDE", ""),
+            style_example_tests: list("TEST_STYLE_EXAMPLES", ""),
             severity_field: s("JIRA_SEVERITY_FIELD", ""),
             severity_values: list("JIRA_SEVERITY_VALUES", ""),
             output_language: s("OUTPUT_LANGUAGE", ""),

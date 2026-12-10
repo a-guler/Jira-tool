@@ -39,6 +39,9 @@ pub struct SettingsPatch {
     pub ncr_types: Option<Vec<String>>,
     pub use_ncrs: Option<bool>,
     pub ncr_fields: Option<Vec<String>>,
+    pub ncr_verification_fields: Option<Vec<String>>,
+    pub style_guide: Option<String>,
+    pub style_example_tests: Option<Vec<String>>,
     pub severity_field: Option<String>,
     pub severity_values: Option<Vec<String>>,
     /// Language the AI writes in; empty = English.
@@ -177,6 +180,9 @@ impl SettingsPatch {
             ncr_types,
             use_ncrs,
             ncr_fields,
+            ncr_verification_fields,
+            style_guide,
+            style_example_tests,
             severity_field,
             severity_values,
             output_language,
@@ -390,6 +396,9 @@ pub fn public_view(s: &Settings) -> Value {
     v["ncr_types"] = json!(s.ncr_types);
     v["use_ncrs"] = json!(s.use_ncrs);
     v["ncr_fields"] = json!(s.ncr_fields);
+    v["ncr_verification_fields"] = json!(s.ncr_verification_fields);
+    v["style_guide"] = json!(s.style_guide);
+    v["style_example_tests"] = json!(s.style_example_tests);
     v["severity_field"] = json!(s.severity_field);
     v["severity_values"] = json!(s.severity_values);
     v["output_language"] = json!(s.output_language);

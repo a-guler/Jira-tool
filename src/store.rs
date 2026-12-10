@@ -75,7 +75,43 @@ CREATE TABLE IF NOT EXISTS field_suggestions (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS field_suggestions_project ON field_suggestions(project, status);
+-- The text of each story as last analysed, to notice when it changes (tests may need updating).
+CREATE TABLE IF NOT EXISTS story_text (
+    project TEXT NOT NULL,
+    key TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    body TEXT NOT NULL,
+    prev_body TEXT,              -- the text before the last change
+    changed_at TEXT,             -- when it changed (NULL: unchanged since first seen)
+    PRIMARY KEY (project, key)
+);
+-- Tests the user checked against a changed story (story text hash), so they are not flagged again.
+CREATE TABLE IF NOT EXISTS test_reviews (
+    project TEXT NOT NULL,
+    test TEXT NOT NULL,
+    story TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL,
+    PRIMARY KEY (project, test, story, hash)
+);
+-- NCR verification: manual marks (verified after a test passed) and the last check results.
+CREATE TABLE IF NOT EXISTS ncr_marks (
+    project TEXT NOT NULL,
+    key TEXT NOT NULL,
+    note TEXT NOT NULL,
+    marked_at TEXT NOT NULL,
+    PRIMARY KEY (project, key)
+);
 "#;
+
+/// A story whose text changed after it was first analysed.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct StoryChange {
+    pub hash: String,
+    pub changed_at: String,
+    pub before: String,
+    pub after: String,
+}
 
 /// A suggested correction of an issue field.
 #[derive(Clone, Debug, Default, Serialize, serde::Deserialize, PartialEq)]
@@ -254,6 +290,112 @@ impl Store {
             "INSERT OR REPLACE INTO analysis_cache(project, item, fingerprint, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![project, item, fingerprint, body.to_string(), now()],
         )?;
+        Ok(())
+    }
+
+    /// Record the story text seen now. Returns its last change, if it changed since it was first
+    /// seen; `updated` (Jira's last update time) dates a change noticed now.
+    pub fn story_seen(
+        &self,
+        project: &str,
+        key: &str,
+        body: &str,
+        updated: &str,
+    ) -> Result<Option<StoryChange>> {
+        let hash = crate::analyzer::fingerprint(&[body]);
+        let db = self.db.lock().unwrap();
+        let row: Option<(String, String, Option<String>, Option<String>)> = db
+            .query_row(
+                "SELECT hash, body, prev_body, changed_at FROM story_text WHERE project = ?1 AND key = ?2",
+                params![project, key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        match row {
+            None => {
+                db.execute(
+                    "INSERT INTO story_text(project, key, hash, body) VALUES (?1, ?2, ?3, ?4)",
+                    params![project, key, hash, body],
+                )?;
+                Ok(None)
+            }
+            Some((h, _, prev, Some(at))) if h == hash => Ok(Some(StoryChange {
+                hash,
+                changed_at: at,
+                before: prev.unwrap_or_default(),
+                after: body.to_string(),
+            })),
+            Some((h, _, _, None)) if h == hash => Ok(None),
+            Some((_, old, _, _)) => {
+                let at = if updated.is_empty() {
+                    now()
+                } else {
+                    updated.to_string()
+                };
+                db.execute(
+                    "UPDATE story_text SET hash = ?3, body = ?4, prev_body = ?5, changed_at = ?6 \
+                     WHERE project = ?1 AND key = ?2",
+                    params![project, key, hash, body, old, at],
+                )?;
+                Ok(Some(StoryChange {
+                    hash,
+                    changed_at: at,
+                    before: old,
+                    after: body.to_string(),
+                }))
+            }
+        }
+    }
+
+    /// The tests already checked against a story version: (test, story, story hash).
+    pub fn test_reviews(
+        &self,
+        project: &str,
+    ) -> Result<std::collections::HashSet<(String, String, String)>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare("SELECT test, story, hash FROM test_reviews WHERE project = ?1")?;
+        let rows = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn mark_test_reviewed(
+        &self,
+        project: &str,
+        test: &str,
+        story: &str,
+        hash: &str,
+    ) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO test_reviews(project, test, story, hash, reviewed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project, test, story, hash, now()],
+        )?;
+        Ok(())
+    }
+
+    /// NCRs marked as verified by hand: key -> (note, marked at).
+    pub fn ncr_marks(
+        &self,
+        project: &str,
+    ) -> Result<std::collections::HashMap<String, (String, String)>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare("SELECT key, note, marked_at FROM ncr_marks WHERE project = ?1")?;
+        let rows = st.query_map([project], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Mark an NCR as verified (`note`: e.g. which test passed), or clear the mark (None).
+    pub fn set_ncr_mark(&self, project: &str, key: &str, note: Option<&str>) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        match note {
+            Some(n) => db.execute(
+                "INSERT OR REPLACE INTO ncr_marks(project, key, note, marked_at) VALUES (?1, ?2, ?3, ?4)",
+                params![project, key, n, now()],
+            )?,
+            None => db.execute(
+                "DELETE FROM ncr_marks WHERE project = ?1 AND key = ?2",
+                params![project, key],
+            )?,
+        };
         Ok(())
     }
 
@@ -439,6 +581,15 @@ impl Store {
             )
             .optional()?;
         Ok(body.map(|b| serde_json::from_str(&b)).transpose()?)
+    }
+
+    /// Overwrite the latest report of a project (small corrections such as a reviewed test).
+    pub fn replace_latest_report(&self, project: &str, report: &Value) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "UPDATE reports SET body = ?2 WHERE id = (SELECT MAX(id) FROM reports WHERE project = ?1)",
+            params![project, report.to_string()],
+        )?;
+        Ok(())
     }
 
     /// Insert a draft. Returns `None` if the same test (project, requirement, title) already exists.

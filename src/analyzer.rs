@@ -146,6 +146,19 @@ pub struct Analyzer {
 /// Unlinked tests that look like they cover a story: story key -> (test, similarity).
 pub type PossibleTests = BTreeMap<String, Vec<(Issue, f32)>>;
 
+/// What the AI is shown with each story besides the story itself (all keyed by story key).
+#[derive(Default)]
+pub struct StoryContext<'a> {
+    /// Linked tests.
+    pub cov: BTreeMap<String, Vec<Issue>>,
+    /// Unlinked tests found by similarity.
+    pub possible: PossibleTests,
+    /// Related non-conformance reports.
+    pub related: BTreeMap<String, Vec<&'a Issue>>,
+    /// The story's text changed since it was first analysed.
+    pub changes: BTreeMap<String, crate::store::StoryChange>,
+}
+
 /// Requirement key -> tests linked to it (links may be stored on either side).
 pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Issue>> {
     let mut cov: BTreeMap<String, Vec<Issue>> =
@@ -253,14 +266,66 @@ impl Analyzer {
         Ok(b)
     }
 
+    /// The house-style part of the gap instructions: the team's rules and up to 3 example tests.
+    /// Empty when neither is set, so earlier cached results stay valid.
+    pub async fn house_style(&self) -> String {
+        let guide = self.s.style_guide.trim();
+        let keys: Vec<&str> = self
+            .s
+            .style_example_tests
+            .iter()
+            .map(|k| k.trim())
+            .filter(|k| !k.is_empty())
+            .take(3)
+            .collect();
+        let mut examples = Vec::new();
+        if !keys.is_empty() {
+            match self
+                .jira
+                .search(&format!("key in ({})", keys.join(", ")), keys.len())
+                .await
+            {
+                Ok(found) => {
+                    for k in &keys {
+                        if let Some(t) = found.iter().find(|t| t.key.eq_ignore_ascii_case(k)) {
+                            examples.push(format!(
+                                "--- {}: {}\n{}",
+                                t.key,
+                                t.summary,
+                                clip(&t.description, 1500)
+                            ));
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!("style example tests not read: {e:#}"),
+            }
+        }
+        if guide.is_empty() && examples.is_empty() {
+            return String::new();
+        }
+        let mut out =
+            "\n\nHOUSE STYLE: write suggested tests the way this team writes them.".to_string();
+        if !guide.is_empty() {
+            out.push_str(&format!("\nTeam rules:\n{guide}"));
+        }
+        if !examples.is_empty() {
+            out.push_str(&format!(
+                "\nExamples of good tests from this team. Copy their wording, level of detail, \
+                 title pattern and step format, never their content:\n{}",
+                examples.join("\n")
+            ));
+        }
+        out
+    }
+
     /// The text the AI gets for one story: the story, its tests and possibly related tests.
-    fn story_prompt(
-        &self,
-        r: &Issue,
-        cov: &BTreeMap<String, Vec<Issue>>,
-        possible: &PossibleTests,
-        ncrs: &[&Issue],
-    ) -> String {
+    fn story_prompt(&self, r: &Issue, ctx: &StoryContext) -> String {
+        let (cov, possible) = (&ctx.cov, &ctx.possible);
+        let ncrs = ctx
+            .related
+            .get(&r.key)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let mut p = vec![format!(
             "\n=== {} [{}] {}\nPriority: {} | Components: {}\nDescription:\n{}",
             r.key,
@@ -302,9 +367,13 @@ impl Analyzer {
                 ));
             }
         }
-        let section = crate::ncr::story_section(ncrs);
-        if !section.is_empty() {
-            p.push(section);
+        for section in [
+            crate::ncr::story_section(ncrs),
+            crate::stale::story_section(ctx.changes.get(&r.key)),
+        ] {
+            if !section.is_empty() {
+                p.push(section);
+            }
         }
         p.join("\n")
     }
@@ -345,15 +414,12 @@ impl Analyzer {
     /// requests at a time. Stories whose input is unchanged since an earlier run re-use that
     /// result. Each result is saved as soon as its batch returns, so a cancelled or crashed run
     /// continues where it stopped.
-    #[allow(clippy::too_many_arguments)]
     pub async fn gap_analysis(
         &self,
         project: &str,
         brief: &ProjectBrief,
         reqs: &[Issue],
-        cov: &BTreeMap<String, Vec<Issue>>,
-        possible: &PossibleTests,
-        related: &BTreeMap<String, Vec<&Issue>>,
+        ctx: &StoryContext<'_>,
         tracker: &Tracker,
     ) -> Result<Vec<StoryGap>> {
         use futures::stream::{self, StreamExt};
@@ -375,7 +441,11 @@ impl Analyzer {
         // Room per request when the context window is known: the instructions and project brief,
         // the stories, and space for the answer must all fit (10% kept free for estimate errors).
         let window = self.s.ai_context_tokens * 9 / 10;
-        let gap_system = format!("{GAP_SYSTEM}{}", language_rule(&self.s.output_language));
+        let gap_system = format!(
+            "{GAP_SYSTEM}{}{}",
+            self.house_style().await,
+            language_rule(&self.s.output_language)
+        );
         let gap_system = gap_system.as_str();
         let fixed = estimate_tokens(gap_system) + estimate_tokens(&context) + 100;
         let answer_room = |n: u64| {
@@ -389,8 +459,7 @@ impl Analyzer {
         // The stories the AI has to look at
         let mut todo: Vec<Todo> = Vec::new();
         for r in reqs {
-            let ncrs = related.get(&r.key).map(Vec::as_slice).unwrap_or_default();
-            let mut prompt = self.story_prompt(r, cov, possible, ncrs);
+            let mut prompt = self.story_prompt(r, ctx);
             if window > 0 {
                 prompt = clip_tokens(&prompt, max_story);
             }
@@ -661,9 +730,29 @@ impl Analyzer {
             }
             _ => (PossibleTests::new(), vec![]),
         };
+        let mut changes = BTreeMap::new();
+        for r in &reqs {
+            let body = crate::stale::story_body(r);
+            if let Some(c) = self.store.story_seen(project, &r.key, &body, &r.updated)? {
+                changes.insert(r.key.clone(), c);
+            }
+        }
+        let ctx = StoryContext {
+            cov,
+            possible,
+            related,
+            changes,
+        };
+        let stale = crate::stale::stale_tests(
+            &reqs,
+            &ctx.changes,
+            &ctx.cov,
+            &self.store.test_reviews(project)?,
+        );
         let mut gaps = self
-            .gap_analysis(project, &brief, &reqs, &cov, &possible, &related, tracker)
+            .gap_analysis(project, &brief, &reqs, &ctx, tracker)
             .await?;
+        let (cov, possible, related) = (&ctx.cov, &ctx.possible, &ctx.related);
         tracker.stage(Stage::Drafts);
         let reused = tracker.snapshot().reused;
 
@@ -793,6 +882,8 @@ impl Analyzer {
                     "related_ncrs": related.get(&g.key).map(|v| v.iter().map(|n| json!({
                         "key": n.key, "summary": n.summary, "status": n.status, "open": !n.done,
                     })).collect::<Vec<_>>()).unwrap_or_default(),
+                    "tests_to_review": stale.iter().filter(|s| s["story"] == g.key.as_str())
+                        .map(|s| s["test"].clone()).collect::<Vec<_>>(),
                     "suggested_count": g.suggested_tests.iter().filter(|t| !skipped_titles.contains(&t.title)).count(),
                     "suggested_titles": g.suggested_tests.iter().map(|t| t.title.clone())
                         .filter(|t| !skipped_titles.contains(t)).collect::<Vec<_>>(),
@@ -829,6 +920,7 @@ impl Analyzer {
                 "uncovered": reqs.len() - covered, "coverage_pct": pct, "avg_coverage_score": avg,
                 "new_drafts": new_drafts,
                 "possibly_covered": possible.len(),
+                "tests_to_review": stale.len(),
                 "duplicates_skipped": skipped.len(),
                 "reused_from_last_run": reused,
                 "tokens": tracker.tokens(),
@@ -845,6 +937,7 @@ impl Analyzer {
             "warnings": warnings,
             "categories": categories,
             "changes": changes,
+            "stale_tests": stale,
             "ncr": (!ncrs.is_empty()).then(|| crate::ncr::insights(&ncrs, &tests, &related_keys, &brief.known_problems)),
             "requirements": row_values,
         });
@@ -1016,6 +1109,30 @@ pub fn report_to_markdown(rep: &Value) -> String {
             out.push("No changes.".into());
             out.push(String::new());
         }
+    }
+    let stale = rep["stale_tests"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if !stale.is_empty() {
+        out.push(format!("## Tests that may need updating ({})", stale.len()));
+        out.push("Their story changed after the test was last edited.".into());
+        out.push(String::new());
+        for st in stale {
+            out.push(format!(
+                "- **{}** {} — story {} changed {}",
+                s(&st["test"]),
+                s(&st["test_summary"]),
+                s(&st["story"]),
+                s(&st["changed_at"])
+            ));
+            for (k, sign) in [("removed", "−"), ("added", "+")] {
+                for l in st[k].as_array().into_iter().flatten() {
+                    out.push(format!("  - {sign} {}", s(l)));
+                }
+            }
+        }
+        out.push(String::new());
     }
     let n = &rep["ncr"];
     if n.is_object() {

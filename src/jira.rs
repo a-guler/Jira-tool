@@ -5,7 +5,7 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
-use crate::models::{Issue, Link, Project};
+use crate::models::{Issue, Link, Project, Version};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 #[async_trait]
@@ -39,6 +39,16 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The project's versions (fix versions / releases), newest last as Jira lists them.
+    async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
+        Ok(vec![])
+    }
+
+    /// Add a comment to an issue.
+    async fn add_comment(&self, _key: &str, _body: &str) -> Result<()> {
+        anyhow::bail!("comments are not supported by this Jira connection")
+    }
+
     /// Change one field of an issue.
     async fn set_field(&self, _key: &str, _change: &FieldChange) -> Result<()> {
         anyhow::bail!("changing fields is not supported by this Jira connection")
@@ -64,6 +74,10 @@ const BASE_FIELDS: &[&str] = &[
     "labels",
     "parent",
     "issuelinks",
+    "created",
+    "updated",
+    "resolutiondate",
+    "fixVersions",
 ];
 
 /// Flatten Atlassian Document Format (Cloud rich text) or plain strings to text.
@@ -196,6 +210,10 @@ pub fn parse_issue_full(
             .collect(),
         parent: str_at(f, &["parent", "key"]).to_string(),
         links,
+        created: str_at(f, &["created"]).to_string(),
+        updated: str_at(f, &["updated"]).to_string(),
+        resolved: str_at(f, &["resolutiondate"]).to_string(),
+        fix_versions: names(&f["fixVersions"]),
     }
 }
 
@@ -265,11 +283,13 @@ impl JiraClient {
 
     /// The configured NCR detail fields as (label, id), leaving out those not found.
     async fn detail_fields(&self) -> Vec<(String, String)> {
-        if !self.s.use_ncrs {
-            return Vec::new();
-        }
         let mut out = Vec::new();
-        for name in &self.s.ncr_fields {
+        for name in self
+            .s
+            .ncr_fields
+            .iter()
+            .chain(&self.s.ncr_verification_fields)
+        {
             let id = self.field_id(name).await;
             if !id.is_empty() && !out.iter().any(|(_, i)| i == &id) {
                 out.push((name.trim().to_string(), id));
@@ -471,6 +491,38 @@ impl JiraApi for JiraClient {
             .map(|c| str_at(c, &["name"]).to_string())
             .filter(|n| !n.is_empty())
             .collect())
+    }
+
+    async fn versions(&self, project: &str) -> Result<Vec<Version>> {
+        let v = Self::send(self.req(
+            reqwest::Method::GET,
+            &format!("/rest/api/2/project/{project}/versions"),
+        ))
+        .await?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            .filter(|x| x["archived"].as_bool() != Some(true))
+            .map(|x| Version {
+                name: str_at(x, &["name"]).to_string(),
+                released: x["released"].as_bool().unwrap_or(false),
+                release_date: str_at(x, &["releaseDate"]).to_string(),
+            })
+            .filter(|x| !x.name.is_empty())
+            .collect())
+    }
+
+    async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
+        // REST v2 takes plain text (wiki markup) on Cloud and Server alike
+        Self::send(
+            self.req(
+                reqwest::Method::POST,
+                &format!("/rest/api/2/issue/{key}/comment"),
+            )
+            .json(&json!({ "body": body })),
+        )
+        .await?;
+        Ok(())
     }
 
     async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
