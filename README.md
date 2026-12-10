@@ -212,10 +212,21 @@ Settings → **Limits** (or the `AI_*` variables in `.env.example`; 0 = no limit
 | Max answer tokens (`AI_MAX_TOKENS`) | Longest answer per request. Too low and answers for big batches are cut off (a warning is logged). |
 | Token budget per analysis (`AI_TOKEN_BUDGET`) | The analysis stops starting new requests once this many tokens are used. Finished stories are saved, so the next run continues. |
 | Requests / tokens per minute (`AI_REQUESTS_PER_MINUTE`, `AI_TOKENS_PER_MINUTE`) | The gateway's quota: the app waits instead of running into 429 errors. |
+| Keep retrying when the gateway is busy (`AI_BUSY_WAIT_MINUTES`, default 30) | See below. |
 
 Token use comes from the `usage` numbers the server returns (OpenAI and Anthropic formats). For servers that return none
 it is estimated at about 4 characters per token and marked *estimated*. The progress panel shows tokens used, the budget,
 and an estimate for the run before it starts; the report shows the total.
+
+**When the gateway is busy.** A gateway may answer 429 (rate limit) or say it is overloaded (503, 529). The analysis then:
+1. reads how long to wait. It looks at the `retry-after` header, then `x-ratelimit-reset-*`, then the error message
+   ("Retry after 20 seconds", "try again in 1.5s"). If the gateway gives no time, it waits 5 s, 10 s, 20 s and so on, up to 2 minutes;
+2. pauses **every** parallel request for that long, so they do not all hit the limit again;
+3. continues by itself. The progress panel shows the wait.
+
+It gives up on a request only after the configured time (30 minutes by default). **Test connection** in Settings
+does not wait; it reports a busy gateway at once. If this happens often, set *Requests per minute* or
+*Tokens per minute* just under your quota, or lower `AI_CONCURRENCY`.
 
 ### Safety switches
 

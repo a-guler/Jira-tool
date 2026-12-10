@@ -133,7 +133,8 @@
   .bar > div { height:100%; background:var(--accent); transition:width .3s; }
   .job { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin-bottom:14px; }
   .job .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  .job .grow { flex:1; } .job .bar { max-width:none; height:10px; }
+  .job .grow { flex:1; }
+  .job .busy { margin-top:6px; font-size:13px; padding:6px 10px; border-radius:6px; background:var(--warn-soft); color:var(--warn-ink); border:1px solid var(--warn-line); } .job .bar { max-width:none; height:10px; }
   .job .steps { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; font-size:12px; }
   .job .steps span { padding:2px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); }
   .job .steps span.now { background:var(--accent-soft); color:var(--accent); font-weight:600; }
@@ -583,7 +584,8 @@ const SETTINGS_FORM = [
     { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. Too low and answers for big batches get cut off." },
     { k: "ai_token_budget", type: "number", label: "Token budget per analysis", help: "Stop an analysis after this many tokens (input + output). Finished stories are saved, so running again continues where it stopped." },
     { k: "ai_requests_per_minute", type: "number", label: "Requests per minute", help: "Your gateway's request quota. The app waits instead of getting 429 errors." },
-    { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." } ] },
+    { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." },
+    { k: "ai_busy_wait_minutes", type: "number", label: "Keep retrying when the gateway is busy (minutes)", help: "When the gateway answers 429 (rate limit) or \"overloaded\", the analysis pauses for as long as the gateway asks (e.g. \"retry after 20 seconds\") and then continues by itself. It gives up on a request only after this long. 0 = don't wait." } ] },
   { title: "Keeping my projects up to date", fields: [
     { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so this is cheap. 24 = daily, 168 = weekly, 0 = off." } ] },
   { title: "Coverage groups", fields: [
@@ -779,7 +781,9 @@ function renderJob(p) {
         el("b", {}, head), " ", el("span", { class: "muted" }, p.project),
         el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : (p.stage === "analyse" || p.stage === "drafts") ? pct : 2}%` })),
         el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — ")),
-        tokens ? el("div", { class: "muted", style: "font-size:12px" }, tokens) : null),
+        tokens ? el("div", { class: "muted", style: "font-size:12px" }, tokens) : null,
+        running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy (rate limit). Waiting ${dur(p.busy_wait_s)} as it asked, then continuing automatically.`) :
+        tk.busy_retries ? el("div", { class: "muted", style: "font-size:12px" }, `The gateway was busy ${tk.busy_retries} time${tk.busy_retries === 1 ? "" : "s"}; the analysis waited and continued.`) : null),
       running ? el("button", { onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Stopping…";
         try { await api(`/api/projects/${p.project}/analyze/cancel`, { method: "POST" }); } catch (err) { msg(err.message); }

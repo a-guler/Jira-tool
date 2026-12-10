@@ -119,6 +119,8 @@ pub struct Settings {
     pub ai_token_budget: u64,
     pub ai_requests_per_minute: u32,
     pub ai_tokens_per_minute: u64,
+    /// How long to keep retrying when the gateway is busy (429 / overloaded); 0 = don't.
+    pub ai_busy_wait_minutes: u32,
     pub redact_pii: bool,
 
     /// Embedding model (OpenAI-compatible /embeddings). Empty model = feature off.
@@ -202,6 +204,7 @@ impl Settings {
             ai_token_budget: n("AI_TOKEN_BUDGET", 0u64),
             ai_requests_per_minute: n("AI_REQUESTS_PER_MINUTE", 0u32),
             ai_tokens_per_minute: n("AI_TOKENS_PER_MINUTE", 0u64),
+            ai_busy_wait_minutes: n("AI_BUSY_WAIT_MINUTES", 30u32),
             redact_pii: b("REDACT_PII", true),
             emb_model: s("EMBEDDING_MODEL", ""),
             emb_base_url: s("EMBEDDING_BASE_URL", "")

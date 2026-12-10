@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::ai::{Ai, Tier};
+use crate::ai::{Ai, Busy, Tier};
 
 /// Tokens of one request as reported by the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,6 +35,9 @@ pub struct Totals {
     pub requests: u64,
     /// Requests whose usage was estimated because the server did not report it.
     pub estimated_requests: u64,
+    /// Times the gateway said it was busy (429 / overloaded) and the request was retried.
+    #[serde(default)]
+    pub busy_retries: u64,
 }
 
 impl Totals {
@@ -49,6 +52,7 @@ impl Totals {
             estimated_requests: self
                 .estimated_requests
                 .saturating_sub(base.estimated_requests),
+            busy_retries: self.busy_retries.saturating_sub(base.busy_retries),
         }
     }
 }
@@ -59,6 +63,9 @@ pub struct Meter {
     output: AtomicU64,
     requests: AtomicU64,
     estimated: AtomicU64,
+    busy: AtomicU64,
+    /// While the gateway is busy: when requests continue (unix ms), else 0.
+    paused_until_ms: AtomicU64,
 }
 
 impl Meter {
@@ -76,7 +83,21 @@ impl Meter {
             output_tokens: self.output.load(Ordering::Relaxed),
             requests: self.requests.load(Ordering::Relaxed),
             estimated_requests: self.estimated.load(Ordering::Relaxed),
+            busy_retries: self.busy.load(Ordering::Relaxed),
         }
+    }
+
+    /// Seconds until requests continue while the gateway is busy, if it is.
+    pub fn paused_for(&self) -> Option<u64> {
+        let until = self.paused_until_ms.load(Ordering::Relaxed);
+        let now = chrono::Utc::now().timestamp_millis() as u64;
+        (until > now).then(|| (until - now).div_ceil(1000))
+    }
+
+    fn note_busy(&self, wait: Duration) {
+        self.busy.fetch_add(1, Ordering::Relaxed);
+        let until = chrono::Utc::now().timestamp_millis() as u64 + wait.as_millis() as u64;
+        self.paused_until_ms.fetch_max(until, Ordering::Relaxed);
     }
 }
 
@@ -86,6 +107,8 @@ pub struct RateLimiter {
     tpm: u64,
     /// (time, tokens, counts as a request)
     log: tokio::sync::Mutex<VecDeque<(Instant, u64, bool)>>,
+    /// The gateway said it is busy: no request starts before this.
+    paused_until: std::sync::Mutex<Option<Instant>>,
 }
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -96,11 +119,31 @@ impl RateLimiter {
             rpm,
             tpm,
             log: Default::default(),
+            paused_until: Default::default(),
+        }
+    }
+
+    /// Hold every request until `until` (the gateway asked us to wait).
+    pub fn pause_until(&self, until: Instant) {
+        let mut p = self.paused_until.lock().unwrap();
+        if p.is_none_or(|t| t < until) {
+            *p = Some(until);
+        }
+    }
+
+    async fn wait_for_pause(&self) {
+        loop {
+            let until = *self.paused_until.lock().unwrap();
+            match until {
+                Some(t) if t > Instant::now() => tokio::time::sleep_until(t).await,
+                _ => return,
+            }
         }
     }
 
     /// Wait until a request of about `tokens` input tokens fits the limits, then book it.
     pub async fn acquire(&self, tokens: u64) {
+        self.wait_for_pause().await;
         if self.rpm == 0 && self.tpm == 0 {
             return;
         }
@@ -142,11 +185,19 @@ impl RateLimiter {
     }
 }
 
-/// Wraps an AI backend: waits for the rate limits and counts the tokens of every request.
+/// Wraps an AI backend: waits for the rate limits, counts the tokens of every request, and
+/// rides out a busy gateway (429 / overloaded): every request pauses for as long as the gateway
+/// asks, then continues, for up to `busy_wait` per request.
 pub struct Metered {
     inner: Arc<dyn Ai>,
     meter: Arc<Meter>,
     limiter: RateLimiter,
+    busy_wait: Duration,
+}
+
+/// Wait before retrying a busy gateway that did not say how long: 5 s, 10 s, 20 s ... 2 min.
+fn backoff(attempt: u32) -> Duration {
+    Duration::from_secs((5u64 << attempt.min(5)).min(120))
 }
 
 impl Metered {
@@ -155,7 +206,14 @@ impl Metered {
             inner,
             meter,
             limiter: RateLimiter::new(rpm, tpm),
+            busy_wait: Duration::from_secs(30 * 60),
         }
+    }
+
+    /// How long one request keeps retrying while the gateway is busy (0 = fail at once).
+    pub fn with_busy_wait(mut self, d: Duration) -> Self {
+        self.busy_wait = d;
+        self
     }
 }
 
@@ -176,8 +234,41 @@ impl Ai for Metered {
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
         let input_estimate = estimate_tokens(system) + estimate_tokens(user);
-        self.limiter.acquire(input_estimate).await;
-        let (text, usage) = self.inner.complete_tier(tier, system, user, schema).await?;
+        let started = Instant::now();
+        let mut attempt = 0u32;
+        let (text, usage) = loop {
+            self.limiter.acquire(input_estimate).await;
+            let err = match self.inner.complete_tier(tier, system, user, schema).await {
+                Ok(r) => break r,
+                Err(e) => e,
+            };
+            let Some(busy) = err.downcast_ref::<Busy>() else {
+                return Err(err);
+            };
+            // a little more than asked, plus a spread so parallel requests don't all restart at once
+            let spread = Duration::from_millis(
+                250 + (u64::from(attempt) * 397 + started.elapsed().subsec_millis() as u64) % 1500,
+            );
+            let wait = busy.wait.unwrap_or_else(|| backoff(attempt)) + spread;
+            if started.elapsed() + wait > self.busy_wait {
+                let mins = self.busy_wait.as_secs() / 60;
+                return Err(err.context(if mins == 0 {
+                    "the AI gateway is busy (rate limit or overloaded)".to_string()
+                } else {
+                    format!(
+                        "the AI gateway stayed busy for {mins} minutes; giving up on this request"
+                    )
+                }));
+            }
+            tracing::warn!(
+                "AI gateway busy ({}); all requests wait {:.0?} and retry",
+                busy.status,
+                wait
+            );
+            self.meter.note_busy(wait);
+            self.limiter.pause_until(Instant::now() + wait);
+            attempt += 1;
+        };
         let (u, estimated) = match usage {
             Some(u) => (u, false),
             None => (
@@ -230,12 +321,14 @@ mod tests {
             output_tokens: 5,
             requests: 2,
             estimated_requests: 0,
+            busy_retries: 0,
         };
         let b = Totals {
             input_tokens: 4,
             output_tokens: 1,
             requests: 1,
             estimated_requests: 0,
+            busy_retries: 0,
         };
         assert_eq!(a.since(&b).total(), 10);
     }

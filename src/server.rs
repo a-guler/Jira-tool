@@ -874,7 +874,9 @@ async fn test_ai(
     Json(patch): Json<SettingsPatch>,
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
-    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let (_, mut s) = app.preview(patch).map_err(bad_request)?;
+    // a quick check: report a busy gateway at once instead of waiting it out
+    s.ai_busy_wait_minutes = 0;
     let (_, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
     // The main model, then the light model if one is set.
     let mut tiers = vec![(Tier::Main, s.ai_model.clone())];

@@ -220,7 +220,9 @@ impl Gateway {
         Ok(Self { http, s: s.clone() })
     }
 
-    /// POST with retries on 429 / 5xx, honouring `retry-after`.
+    /// POST with a few quick retries on 500 / 502 / 504. A busy gateway (429, 503, 529) is
+    /// returned as a [`Busy`] error with the wait it asked for: the caller ([`crate::limits::Metered`])
+    /// pauses every request and retries for longer.
     async fn post(&self, url: &str, body: &Value, extra: &[(&str, &str)]) -> Result<(u16, Value)> {
         let mut attempt = 0u32;
         loop {
@@ -233,16 +235,23 @@ impl Gateway {
                 .await
                 .with_context(|| format!("AI gateway unreachable: {url}"))?;
             let status = resp.status().as_u16();
-            let retry_after = resp
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok());
-            let v: Value = resp.json().await.unwrap_or(Value::Null);
-            if matches!(status, 429 | 500 | 502 | 503 | 504 | 529) && attempt < 3 {
-                let wait = retry_after.unwrap_or(2u64.pow(attempt + 1));
-                tracing::warn!("gateway returned {status}, retrying in {wait}s");
-                tokio::time::sleep(Duration::from_secs(wait)).await;
+            let headers = resp.headers().clone();
+            let text = resp.text().await.unwrap_or_default();
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+            if matches!(status, 429 | 503 | 529) {
+                return Err(Busy {
+                    status,
+                    wait: retry_wait(&headers, &v),
+                    detail: v.to_string(),
+                }
+                .into());
+            }
+            if matches!(status, 500 | 502 | 504) && attempt < 3 {
+                let wait = retry_wait(&headers, &v)
+                    .unwrap_or(Duration::from_secs(2u64.pow(attempt + 1)))
+                    .min(Duration::from_secs(60));
+                tracing::warn!("gateway returned {status}, retrying in {wait:?}");
+                tokio::time::sleep(wait).await;
                 attempt += 1;
                 continue;
             }
@@ -386,5 +395,148 @@ impl Ai for Gateway {
 
     fn model_name(&self, tier: Tier) -> String {
         self.model_for(tier).to_string()
+    }
+}
+
+/// The gateway is busy: rate limited (429) or overloaded (503 / 529). `wait` is how long it asked
+/// us to wait, if it said.
+#[derive(Debug)]
+pub struct Busy {
+    pub status: u16,
+    pub wait: Option<Duration>,
+    pub detail: String,
+}
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AI gateway returned {}: {}", self.status, self.detail)
+    }
+}
+
+impl std::error::Error for Busy {}
+
+/// How long a busy gateway asks us to wait, from (in this order) the `retry-after-ms` and
+/// `retry-after` headers (seconds or an HTTP date), OpenAI-style `x-ratelimit-reset-*` headers
+/// ("20s", "1m30s", "250ms"), or the error message ("Retry after 20 seconds", "try again in 1.5s").
+pub fn retry_wait(headers: &reqwest::header::HeaderMap, body: &Value) -> Option<Duration> {
+    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(str::trim);
+    if let Some(ms) = h("retry-after-ms").and_then(|v| v.parse::<f64>().ok()) {
+        return Some(Duration::from_secs_f64(ms.max(0.0) / 1000.0));
+    }
+    if let Some(v) = h("retry-after") {
+        if let Ok(s) = v.parse::<f64>() {
+            return Some(Duration::from_secs_f64(s.max(0.0)));
+        }
+        if let Ok(t) = chrono::DateTime::parse_from_rfc2822(v) {
+            let secs = (t.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_milliseconds();
+            return Some(Duration::from_millis(secs.max(0) as u64));
+        }
+    }
+    let resets = [
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-reset-tokens",
+        "x-ratelimit-reset",
+    ]
+    .iter()
+    .filter_map(|k| h(k).and_then(parse_duration))
+    .max();
+    if resets.is_some() {
+        return resets;
+    }
+    let msg = match body {
+        Value::String(s) => s.clone(),
+        v => [&v["error"]["message"], &v["message"], &v["error"]]
+            .iter()
+            .find_map(|m| m.as_str().map(String::from))
+            .unwrap_or_else(|| v.to_string()),
+    };
+    wait_in_text(&msg)
+}
+
+/// "20s", "1m30s", "250ms", "1h", "1.5" (seconds).
+fn parse_duration(v: &str) -> Option<Duration> {
+    let re = regex::Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*(ms|h|m|s)?").ok()?;
+    let mut total = 0.0;
+    let mut any = false;
+    for c in re.captures_iter(v) {
+        let n: f64 = c[1].parse().ok()?;
+        total += n * match c.get(2).map(|u| u.as_str().to_ascii_lowercase()).as_deref() {
+            Some("ms") => 0.001,
+            Some("m") => 60.0,
+            Some("h") => 3600.0,
+            _ => 1.0,
+        };
+        any = true;
+    }
+    any.then(|| Duration::from_secs_f64(total))
+}
+
+/// A wait named in an error message, e.g. "Retry after 20 seconds", "try again in 1.5s",
+/// "Please retry in 500ms", "wait 2 minutes".
+fn wait_in_text(msg: &str) -> Option<Duration> {
+    let re = regex::Regex::new(
+        r"(?i)(?:retry|try again|wait)\w*\s+(?:after|in|for)?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hours?)?\b",
+    )
+    .ok()?;
+    let c = re.captures(msg)?;
+    let n: f64 = c[1].parse().ok()?;
+    let unit = c
+        .get(2)
+        .map(|u| u.as_str().to_ascii_lowercase())
+        .unwrap_or_default();
+    let secs = if unit.starts_with("ms") || unit.starts_with("milli") {
+        n / 1000.0
+    } else if unit.starts_with('m') {
+        n * 60.0
+    } else if unit.starts_with('h') {
+        n * 3600.0
+    } else {
+        n
+    };
+    Some(Duration::from_secs_f64(secs))
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+    use reqwest::header::{HeaderMap, HeaderValue};
+
+    fn hm(k: &'static str, v: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(k, HeaderValue::from_str(v).unwrap());
+        h
+    }
+
+    #[test]
+    fn reads_the_wait_from_headers_and_messages() {
+        let none = HeaderMap::new();
+        let body = serde_json::json!({"error":{"code":"rate_limit_exceeded","message":"Per-minute rate limit exceeded. Retry after 20 seconds.","param":null,"type":"requests"}});
+        assert_eq!(retry_wait(&none, &body), Some(Duration::from_secs(20)));
+        assert_eq!(
+            retry_wait(&hm("retry-after", "7"), &body),
+            Some(Duration::from_secs(7))
+        );
+        assert_eq!(
+            retry_wait(&hm("retry-after-ms", "1500"), &body),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(
+            retry_wait(&hm("x-ratelimit-reset-requests", "1m30s"), &Value::Null),
+            Some(Duration::from_secs(90))
+        );
+        assert_eq!(
+            wait_in_text("Rate limit reached. Please try again in 1.5s."),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(
+            wait_in_text("Please retry in 250ms"),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            wait_in_text("wait 2 minutes"),
+            Some(Duration::from_secs(120))
+        );
+        assert_eq!(wait_in_text("Too many requests"), None);
+        assert_eq!(retry_wait(&none, &Value::String("overloaded".into())), None);
     }
 }

@@ -69,6 +69,8 @@ pub struct SettingsPatch {
     pub ai_requests_per_minute: Option<u32>,
     /// 0 = no limit
     pub ai_tokens_per_minute: Option<u64>,
+    /// Minutes to keep retrying when the gateway is busy; 0 = don't wait.
+    pub ai_busy_wait_minutes: Option<u32>,
     pub redact_pii: Option<bool>,
 
     /// Embedding model name; empty = embeddings off.
@@ -254,6 +256,12 @@ impl SettingsPatch {
             }
             s.ai_tokens_per_minute = t;
         }
+        if let Some(m) = p.ai_busy_wait_minutes {
+            if m > 1440 {
+                bail!("Keep retrying for at most 1440 minutes (a day)");
+            }
+            s.ai_busy_wait_minutes = m;
+        }
         if let Some(n) = p.max_publish_per_run {
             if !(1..=500).contains(&n) {
                 bail!("Max issues per publish must be between 1 and 500");
@@ -354,6 +362,7 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_token_budget"] = json!(s.ai_token_budget);
     v["ai_requests_per_minute"] = json!(s.ai_requests_per_minute);
     v["ai_tokens_per_minute"] = json!(s.ai_tokens_per_minute);
+    v["ai_busy_wait_minutes"] = json!(s.ai_busy_wait_minutes);
     v
 }
 
@@ -406,12 +415,17 @@ pub fn build_backends(
 ) -> Result<(Arc<dyn JiraApi>, Arc<dyn Ai>)> {
     // Every backend is counted and rate-limited the same way.
     let metered = |ai: Arc<dyn Ai>| -> Arc<dyn Ai> {
-        Arc::new(Metered::new(
-            ai,
-            Arc::new(Meter::default()),
-            s.ai_requests_per_minute,
-            s.ai_tokens_per_minute,
-        ))
+        Arc::new(
+            Metered::new(
+                ai,
+                Arc::new(Meter::default()),
+                s.ai_requests_per_minute,
+                s.ai_tokens_per_minute,
+            )
+            .with_busy_wait(std::time::Duration::from_secs(
+                u64::from(s.ai_busy_wait_minutes) * 60,
+            )),
+        )
     };
     if s.demo_mode {
         return Ok((demo_jira.clone(), metered(Arc::new(DemoAi))));

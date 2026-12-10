@@ -165,10 +165,17 @@ impl Embedder for OpenAiEmbedder {
                 .await
                 .with_context(|| format!("embedding server unreachable: {}", self.url))?;
             let status = resp.status().as_u16();
+            let headers = resp.headers().clone();
             let v: Value = resp.json().await.unwrap_or(Value::Null);
-            if matches!(status, 429 | 500 | 502 | 503 | 504) && attempt < 3 {
+            // busy (rate limit / overloaded): wait as asked, for up to about 15 minutes in all
+            let busy = matches!(status, 429 | 503 | 529);
+            if (busy && attempt < 30) || (matches!(status, 500 | 502 | 504) && attempt < 3) {
+                let wait = crate::ai::retry_wait(&headers, &v)
+                    .unwrap_or(Duration::from_secs((5u64 << attempt.min(4)).min(60)))
+                    .min(Duration::from_secs(120));
+                tracing::warn!("embedding server returned {status}, retrying in {wait:?}");
                 attempt += 1;
-                tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
+                tokio::time::sleep(wait).await;
                 continue;
             }
             if !(200..300).contains(&status) {

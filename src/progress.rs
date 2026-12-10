@@ -72,6 +72,8 @@ pub struct Snapshot {
     pub token_budget: u64,
     /// Rough estimate of the tokens the stories still to analyse will need.
     pub tokens_estimate: Option<u64>,
+    /// The AI gateway is busy (rate limit / overloaded): seconds until requests continue.
+    pub busy_wait_s: Option<u64>,
 }
 
 /// Shared between the analysis task and the API.
@@ -138,6 +140,12 @@ impl Tracker {
         let mut s = self.snap.lock().unwrap().clone();
         if s.state == State::Running {
             s.tokens = tokens;
+            s.busy_wait_s = self
+                .meter
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|(m, _)| m.paused_for());
         }
         if s.state == State::Running {
             s.elapsed_s = self.started.elapsed().as_secs();
