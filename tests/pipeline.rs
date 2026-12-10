@@ -5,9 +5,9 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use jira_test_assistant::ai::{complete_json, extract_json, redact, Ai, Gateway};
+use jira_test_assistant::ai::{complete_json, extract_json, json_schema_for, redact, Ai, Gateway};
 use jira_test_assistant::analyzer::{report_to_markdown, Analyzer};
-use jira_test_assistant::config::{ApiStyle, Settings};
+use jira_test_assistant::config::{ApiStyle, JsonMode, Settings};
 use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::jira::{adf_to_text, parse_issue, JiraApi};
 use jira_test_assistant::models::{ProjectBrief, SuggestedTest, TestStep};
@@ -143,7 +143,7 @@ fn jira_parsing() {
 /// Starts a fake gateway; records (path, headers, body) and replies with `answers` in order.
 async fn fake_gateway(
     path: &'static str,
-    answers: Vec<Value>,
+    answers: Vec<(u16, Value)>,
 ) -> (String, Arc<Mutex<Vec<(HeaderMap, Value)>>>) {
     let seen = Arc::new(Mutex::new(vec![]));
     let (seen2, answers) = (seen.clone(), Arc::new(Mutex::new(answers)));
@@ -153,7 +153,8 @@ async fn fake_gateway(
             let (seen, answers) = (seen2.clone(), answers.clone());
             async move {
                 seen.lock().unwrap().push((h, b));
-                Json(answers.lock().unwrap().remove(0))
+                let (code, body) = answers.lock().unwrap().remove(0);
+                (axum::http::StatusCode::from_u16(code).unwrap(), Json(body))
             }
         }),
     );
@@ -169,8 +170,11 @@ async fn openai_style_gateway_with_repair() {
     let (url, seen) = fake_gateway(
         "/v1/chat/completions",
         vec![
-            json!({"choices": [{"message": {"content": "not json"}}]}),
-            json!({"choices": [{"message": {"content": ok}}]}),
+            (
+                200,
+                json!({"choices": [{"message": {"content": "not json"}}]}),
+            ),
+            (200, json!({"choices": [{"message": {"content": ok}}]})),
         ],
     )
     .await;
@@ -193,15 +197,19 @@ async fn openai_style_gateway_with_repair() {
     assert_eq!(h["api-key"], "k");
     assert_eq!(h["x-team"], "qa");
     assert_eq!(body["model"], "m1");
-    assert_eq!(body["response_format"], json!({"type": "json_object"}));
+    assert_eq!(body["response_format"]["type"], "json_schema");
+    let schema = &body["response_format"]["json_schema"]["schema"];
+    assert!(schema["properties"]["summary"].is_object());
 }
 
 #[tokio::test]
 async fn anthropic_style_gateway() {
-    let (url, seen) = fake_gateway("/v1/messages", vec![json!({
+    let (url, seen) = fake_gateway(
+        "/v1/messages",
+        vec![(200, json!({
         "stop_reason": "end_turn",
         "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "{\"summary\": \"hi\"}"}]
-    })]).await;
+    }))]).await;
     let mut s = Settings::demo();
     s.ai_api_style = ApiStyle::Anthropic;
     s.ai_base_url = url;
@@ -219,4 +227,55 @@ async fn anthropic_style_gateway() {
     assert_eq!(h["anthropic-beta"], "server-side-fallback-2026-07-01");
     assert_eq!(body["fallbacks"], "default");
     assert_eq!(body["model"], "claude-opus-5-5");
+}
+
+/// A local model server (Ollama / LM Studio / vLLM / llama.cpp): no API key, rejects
+/// `json_schema`, and the model is a reasoning model that writes <think> first.
+#[tokio::test]
+async fn local_openai_compatible_server() {
+    let answer = format!(
+        "<think>The user wants {{json}}... let me think.</think>\n{}",
+        json!({"summary": "local ok"})
+    );
+    let (url, seen) = fake_gateway(
+        "/v1/chat/completions",
+        vec![
+            (400, json!({"error": {"message": "'response_format.type' must be 'json_object' or 'text'"}})),
+            (200, json!({"choices": [{"message": {"content": answer}}]})),
+        ],
+    )
+    .await;
+    let mut s = Settings::demo();
+    s.ai_api_style = ApiStyle::OpenAi;
+    s.ai_base_url = format!("{url}/v1");
+    s.ai_api_key = String::new();
+    s.ai_model = "qwen3:8b".into();
+    s.ai_json_mode = JsonMode::Schema;
+    s.ai_max_tokens = Some(4096);
+    s.ai_extra_body = json!({"temperature": 0.1}).as_object().unwrap().clone();
+    let gw = Gateway::new(&s).unwrap();
+    let b: ProjectBrief = complete_json(&gw, "sys", "user", false).await.unwrap();
+    assert_eq!(b.summary, "local ok");
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    let (h, first) = &seen[0];
+    assert!(
+        h.get("authorization").is_none(),
+        "no auth header without a key"
+    );
+    assert_eq!(first["response_format"]["type"], "json_schema");
+    assert_eq!(first["max_tokens"], 4096);
+    assert_eq!(first["temperature"], 0.1);
+    assert_eq!(
+        seen[1].1["response_format"]["type"], "json_object",
+        "fell back"
+    );
+}
+
+#[test]
+fn schema_is_inlined_for_grammar_engines() {
+    let s = json_schema_for::<jira_test_assistant::models::GapAnalysis>().to_string();
+    assert!(!s.contains("$ref"), "{s}");
+    assert!(s.contains("suggested_tests") && s.contains("expected"));
 }

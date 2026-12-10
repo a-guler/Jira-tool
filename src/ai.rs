@@ -14,12 +14,13 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-use crate::config::{ApiStyle, Settings};
+use crate::config::{ApiStyle, JsonMode, Settings};
 
 /// A text-completion backend. Implemented by [`Gateway`] and the demo fake.
 #[async_trait]
 pub trait Ai: Send + Sync {
-    async fn complete(&self, system: &str, user: &str) -> Result<String>;
+    /// `schema` is the JSON schema the answer must match, for servers that can enforce it.
+    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String>;
 }
 
 fn redactions() -> &'static [(Regex, &'static str)] {
@@ -44,6 +45,11 @@ pub fn redact(text: &str) -> String {
 
 /// Parse a JSON object out of a model answer, tolerating ```json fences or surrounding prose.
 pub fn extract_json(text: &str) -> Result<Value> {
+    // Reasoning models (Qwen3, DeepSeek-R1, ...) may prefix the answer with <think>...</think>.
+    static THINK: OnceLock<Regex> = OnceLock::new();
+    let think = THINK.get_or_init(|| Regex::new(r"(?s)<think>.*?(</think>|$)").unwrap());
+    let stripped = think.replace_all(text, "");
+    let text = stripped.as_ref();
     static FENCE: OnceLock<Regex> = OnceLock::new();
     let fence = FENCE.get_or_init(|| Regex::new(r"(?s)```(?:json)?\s*(.*?)```").unwrap());
     let t = fence
@@ -59,6 +65,18 @@ pub fn extract_json(text: &str) -> Result<Value> {
     }
 }
 
+/// JSON schema for `T` with all sub-schemas inlined (no `$ref`), which local servers
+/// that turn schemas into grammars (llama.cpp, Ollama, vLLM) handle best.
+pub fn json_schema_for<T: JsonSchema>() -> Value {
+    let gen = schemars::gen::SchemaSettings::draft07()
+        .with(|s| {
+            s.inline_subschemas = true;
+            s.meta_schema = None;
+        })
+        .into_generator();
+    serde_json::to_value(gen.into_root_schema_for::<T>()).unwrap_or_default()
+}
+
 /// Ask for JSON matching `T`'s schema; one repair round-trip if the answer doesn't validate.
 pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
     ai: &dyn Ai,
@@ -71,11 +89,11 @@ pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
     } else {
         user.to_string()
     };
-    let schema = serde_json::to_string(&schemars::schema_for!(T))?;
+    let schema = json_schema_for::<T>();
     let system = format!(
         "{system}\n\nRespond with a single JSON object only, matching this JSON schema:\n{schema}"
     );
-    let text = ai.complete(&system, &user).await?;
+    let text = ai.complete(&system, &user, Some(&schema)).await?;
     let first =
         extract_json(&text).and_then(|v| serde_json::from_value::<T>(v).map_err(Into::into));
     match first {
@@ -85,7 +103,7 @@ pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
             let snippet: String = text.chars().take(4000).collect();
             let repair = format!("{user}\n\nYour previous answer did not match the schema.\nError: {e}\n\
                                   Previous answer:\n{snippet}\nReturn the corrected JSON object only.");
-            let text = ai.complete(&system, &repair).await?;
+            let text = ai.complete(&system, &repair, Some(&schema)).await?;
             Ok(serde_json::from_value(extract_json(&text)?)
                 .context("model answer did not match schema")?)
         }
@@ -106,9 +124,12 @@ impl Gateway {
                 HeaderValue::from_str(v)?,
             );
         }
-        let mut auth = HeaderValue::from_str(&format!("{}{}", s.ai_auth_prefix, s.ai_api_key))?;
-        auth.set_sensitive(true);
-        h.insert(HeaderName::from_bytes(s.ai_auth_header.as_bytes())?, auth);
+        // Local servers (Ollama, LM Studio, ...) usually need no key: then send no auth header.
+        if !s.ai_api_key.is_empty() {
+            let mut auth = HeaderValue::from_str(&format!("{}{}", s.ai_auth_prefix, s.ai_api_key))?;
+            auth.set_sensitive(true);
+            h.insert(HeaderName::from_bytes(s.ai_auth_header.as_bytes())?, auth);
+        }
         let http = Client::builder()
             .default_headers(h)
             .timeout(Duration::from_secs(s.ai_timeout_s))
@@ -146,27 +167,58 @@ impl Gateway {
         }
     }
 
-    async fn openai(&self, system: &str, user: &str) -> Result<String> {
+    async fn openai(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
         let url = format!("{}/chat/completions", self.s.ai_base_url);
-        let mut body = json!({
+        let mut base = json!({
             "model": self.s.ai_model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         });
-        if self.s.ai_json_mode {
-            body["response_format"] = json!({"type": "json_object"});
+        if let Some(m) = self.s.ai_max_tokens {
+            base["max_tokens"] = json!(m);
         }
-        let (mut status, mut v) = self.post(&url, &body, &[]).await?;
-        if status == 400 && self.s.ai_json_mode && v.to_string().contains("response_format") {
-            body.as_object_mut().unwrap().remove("response_format"); // gateway/model lacks JSON mode
-            (status, v) = self.post(&url, &body, &[]).await?;
+        for (k, v) in &self.s.ai_extra_body {
+            base[k] = v.clone();
         }
-        if !(200..300).contains(&status) {
-            bail!("AI gateway returned {status}: {v}");
+        let mut mode = Some(self.s.ai_json_mode);
+        loop {
+            let mut body = base.clone();
+            match (mode, schema) {
+                (Some(JsonMode::Schema), Some(sch)) => {
+                    body["response_format"] = json!({
+                        "type": "json_schema",
+                        "json_schema": {"name": "response", "schema": sch, "strict": false},
+                    });
+                }
+                (Some(JsonMode::Schema | JsonMode::Object), _) => {
+                    body["response_format"] = json!({"type": "json_object"});
+                }
+                _ => {}
+            }
+            let (status, v) = self.post(&url, &body, &[]).await?;
+            // Server doesn't support this response_format: fall back to a weaker one.
+            let rejected = (status == 400 || status == 422)
+                && body.get("response_format").is_some()
+                && v.to_string().to_lowercase().contains("response_format");
+            if rejected {
+                let current = if body["response_format"]["type"] == "json_schema" {
+                    JsonMode::Schema
+                } else {
+                    JsonMode::Object
+                };
+                tracing::warn!("server rejected response_format {current:?}; trying a weaker mode");
+                mode = current.weaker();
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                bail!("AI gateway returned {status}: {v}");
+            }
+            let msg = &v["choices"][0]["message"];
+            return msg["content"]
+                .as_str()
+                .filter(|c| !c.trim().is_empty())
+                .map(String::from)
+                .ok_or_else(|| anyhow!("empty or unexpected answer from the model server: {v}"));
         }
-        v["choices"][0]["message"]["content"]
-            .as_str()
-            .map(String::from)
-            .ok_or_else(|| anyhow!("unexpected gateway response: {v}"))
     }
 
     async fn anthropic(&self, system: &str, user: &str) -> Result<String> {
@@ -207,9 +259,9 @@ impl Gateway {
 
 #[async_trait]
 impl Ai for Gateway {
-    async fn complete(&self, system: &str, user: &str) -> Result<String> {
+    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
         match self.s.ai_api_style {
-            ApiStyle::OpenAi => self.openai(system, user).await,
+            ApiStyle::OpenAi => self.openai(system, user, schema).await,
             ApiStyle::Anthropic => self.anthropic(system, user).await,
         }
     }

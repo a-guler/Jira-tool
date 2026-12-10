@@ -151,7 +151,12 @@ pub struct DemoAi;
 
 #[async_trait]
 impl Ai for DemoAi {
-    async fn complete(&self, system: &str, user: &str) -> Result<String> {
+    async fn complete(
+        &self,
+        system: &str,
+        user: &str,
+        _schema: Option<&serde_json::Value>,
+    ) -> Result<String> {
         if system.starts_with(BRIEF_SYSTEM) {
             return Ok(json!({
                 "summary": "Demo Web Shop: an e-commerce site where visitors register, log in, add products to a cart and check out with optional discount codes.",

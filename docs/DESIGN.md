@@ -77,7 +77,8 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `AI_EXTRA_HEADERS` | `{"x-team":"qa"}` | Cost-center or tenant headers the gateway requires |
 | `AI_MODEL` | `claude-opus-5-5` | Model name as the gateway exposes it |
 
-- **`openai` style** – `POST {base}/chat/completions` with JSON-mode. Works with LiteLLM, Azure APIM, Portkey, Kong AI Gateway and most in-house gateways.
+- **`openai` style** – also covers **local model servers** (Ollama, LM Studio, vLLM, llama.cpp, LocalAI) and OpenRouter; no auth header is sent when `AI_API_KEY` is empty, `json_schema` structured output is used where supported (falling back to `json_object`, then prompt-only), and `<think>` blocks from reasoning models are stripped.
+  Gateway use: `POST {base}/chat/completions` with JSON-mode. Works with LiteLLM, Azure APIM, Portkey, Kong AI Gateway and most in-house gateways.
 - **`anthropic` style** – `POST {base}/v1/messages` (Anthropic Messages API, `anthropic-version: 2026-10-21`), Claude Opus 5.5 by default, with server-side refusal fallbacks (`AI_ANTHROPIC_FALLBACKS=false` turns them off if the gateway strips beta headers). There is no official Anthropic Rust SDK, so this adapter uses plain HTTP.
 - Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); an invalid answer is retried once with the validation error included.
 - **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.

@@ -43,6 +43,37 @@ pub enum ApiStyle {
     Anthropic,
 }
 
+/// How the OpenAI-style adapter asks for JSON (`response_format`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsonMode {
+    /// `{"type":"json_schema", ...}`: the server constrains output to our schema
+    /// (Ollama, LM Studio, vLLM, llama.cpp, OpenAI). Best for small local models.
+    Schema,
+    /// `{"type":"json_object"}`: any valid JSON object.
+    Object,
+    /// No `response_format`; rely on the prompt.
+    Off,
+}
+
+impl JsonMode {
+    pub fn parse(v: &str) -> Self {
+        match v.trim().to_lowercase().as_str() {
+            "json_object" | "object" | "true" | "1" | "yes" | "on" => JsonMode::Object,
+            "off" | "none" | "false" | "0" | "no" => JsonMode::Off,
+            _ => JsonMode::Schema,
+        }
+    }
+
+    /// The next, less strict mode to try when a server rejects this one.
+    pub fn weaker(self) -> Option<Self> {
+        match self {
+            JsonMode::Schema => Some(JsonMode::Object),
+            JsonMode::Object => Some(JsonMode::Off),
+            JsonMode::Off => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub demo_mode: bool,
@@ -66,7 +97,11 @@ pub struct Settings {
     pub ai_auth_prefix: String,
     pub ai_extra_headers: HashMap<String, String>,
     pub ai_model: String,
-    pub ai_json_mode: bool,
+    pub ai_json_mode: JsonMode,
+    /// Optional cap on answer length (`max_tokens`); unset = server default.
+    pub ai_max_tokens: Option<u32>,
+    /// Extra fields merged into every OpenAI-style request body, e.g. {"temperature":0.2}.
+    pub ai_extra_body: serde_json::Map<String, serde_json::Value>,
     pub ai_anthropic_fallbacks: bool,
     pub ai_timeout_s: u64,
     pub ai_batch_size: usize,
@@ -85,7 +120,7 @@ impl Settings {
         let headers_json = s("AI_EXTRA_HEADERS", "{}");
         Ok(Self {
             demo_mode: b("DEMO_MODE", false),
-            bind: s("BIND", "127.0.0.1:8000"),
+            bind: s("BIND", "127.0.0.1:8787"),
             jira_base_url: s("JIRA_BASE_URL", "").trim_end_matches('/').to_string(),
             jira_deployment: if s("JIRA_DEPLOYMENT", "cloud").eq_ignore_ascii_case("server") {
                 JiraDeployment::Server
@@ -118,7 +153,15 @@ impl Settings {
                 anyhow::anyhow!("AI_EXTRA_HEADERS must be a JSON object of strings: {e}")
             })?,
             ai_model: s("AI_MODEL", "claude-opus-5-5"),
-            ai_json_mode: b("AI_JSON_MODE", true),
+            ai_json_mode: JsonMode::parse(&s("AI_JSON_MODE", "json_schema")),
+            ai_max_tokens: env::var("AI_MAX_TOKENS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok()),
+            ai_extra_body: {
+                let raw = s("AI_EXTRA_BODY", "{}");
+                serde_json::from_str(if raw.trim().is_empty() { "{}" } else { &raw })
+                    .map_err(|e| anyhow::anyhow!("AI_EXTRA_BODY must be a JSON object: {e}"))?
+            },
             ai_anthropic_fallbacks: b("AI_ANTHROPIC_FALLBACKS", true),
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),

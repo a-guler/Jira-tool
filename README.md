@@ -8,14 +8,15 @@ A small Rust service that works through a Jira project for your QA team:
 4. **Drafts new test cases**: title, preconditions, steps and expected results, type and priority.
 5. **Adds them to Jira**: approved drafts become `Test` issues linked to their story (or all drafts, with auto mode).
 
-All AI calls go through **your company's AI gateway** (OpenAI-compatible or Anthropic Messages format).
+AI calls go to **any OpenAI-compatible server**: a local model (Ollama, LM Studio, vLLM, llama.cpp, LocalAI),
+your company's AI gateway, or OpenRouter. The Anthropic Messages format is supported too.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture.
 
 ## Quick start (demo, no credentials)
 
 ```bash
 DEMO_MODE=true cargo run
-# open http://127.0.0.1:8000 → Analyze project → Test case drafts → Approve → Add to Jira
+# open http://127.0.0.1:8787 → Analyze project → Test case drafts → Approve → Add to Jira
 ```
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
@@ -38,6 +39,32 @@ cargo run --release
 | Custom gateway auth | `AI_AUTH_HEADER` / `AI_AUTH_PREFIX` / `AI_EXTRA_HEADERS='{"x-cost-center":"qa"}'` |
 
 Ask your gateway team for the base URL, the auth header name and the model names it exposes.
+
+### Using a local model
+
+The `openai` mode speaks the standard `POST /v1/chat/completions` API, so any OpenAI-compatible server works.
+Leave `AI_API_KEY` empty and no auth header is sent.
+
+| Server | `AI_BASE_URL` | `AI_MODEL` example |
+|---|---|---|
+| Ollama | `http://localhost:11434/v1` | `qwen3:14b`, `llama3.1:8b` (the name from `ollama list`) |
+| LM Studio | `http://localhost:1234/v1` | the model id shown in LM Studio |
+| vLLM | `http://localhost:8000/v1` | the `--served-model-name` |
+| llama.cpp `llama-server` | `http://localhost:8080/v1` | any (single model) |
+| LocalAI | `http://localhost:8080/v1` | the model name in its config |
+
+Tips for local models:
+- **Structured output.** `AI_JSON_MODE=json_schema` (default) sends the exact schema, so the server forces valid JSON.
+  If a server rejects it, the app falls back to `json_object` and then to plain prompting.
+- **Context size matters most.** Each request holds the project brief plus `AI_BATCH_SIZE` stories with their tests.
+  For 7–14B models use `AI_BATCH_SIZE=2`–`4`, and give the server a context of at least 16k tokens
+  (Ollama: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`; llama.cpp: `-c 16384`; vLLM: `--max-model-len 16384`).
+  Ollama's default context is small and it silently cuts long prompts.
+- **Model size.** 14B+ instruction models (e.g. Qwen3 14B/32B, Llama 3.3 70B, Mistral Small) give noticeably better test cases than 7–8B.
+- **Reasoning models** (Qwen3, DeepSeek-R1) are fine: `<think>…</think>` text is stripped before parsing.
+- **Slow hardware.** `AI_TIMEOUT_S` (default 600) is per request; raise it on CPU-only machines.
+- `REDACT_PII=false` is reasonable when the model runs on your own machine and the data never leaves it.
+- In Docker, reach a model on the host with `AI_BASE_URL=http://host.docker.internal:11434/v1`.
 
 ### Safety switches
 
@@ -68,7 +95,7 @@ The API is a good hook for CI or a nightly job, e.g. `curl -X POST .../api/proje
 ```bash
 cargo test          # pipeline, Jira parsing, and both gateway formats against local mock servers
 cargo clippy --all-targets -- -D warnings
-docker build -t jira-test-assistant . && docker run -p 8000:8000 --env-file .env -v jta:/data jira-test-assistant
+docker build -t jira-test-assistant . && docker run -p 8787:8787 --env-file .env -v jta:/data jira-test-assistant
 ```
 
 ```
