@@ -11,6 +11,7 @@ pub mod limits;
 pub mod models;
 pub mod progress;
 pub mod publisher;
+pub mod schedule;
 pub mod secrets;
 pub mod server;
 pub mod settings;

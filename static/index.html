@@ -113,6 +113,7 @@
   .form .help { font-size:12px; color:var(--muted); margin-top:2px; }
   .form input[type=text], .form input[type=password], .form input[type=number], .form select, .form textarea {
     width:100%; max-width:560px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .form input[type=time] { width:140px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
   .form textarea { min-height:56px; font-family:ui-monospace, monospace; font-size:12px; }
   .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
   .secret-row input { flex:1; }
@@ -355,9 +356,22 @@ async function loadOverview() {
     return;
   }
   const h = o.auto_analyze_hours;
+  const settingsLink = text => el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, text);
+  const every = h === 24 ? "once a day" : h === 168 ? "once a week" : `every ${h} h`;
+  const when = ts => {
+    const d = new Date(ts), now = new Date(), tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+    const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === now.toDateString() ? `today at ${hm}` : d.toDateString() === tomorrow.toDateString() ? `tomorrow at ${hm}` : d.toLocaleString(undefined, { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  };
+  const win = o.auto_analyze_from && o.auto_analyze_to;
+  const nextWin = o.next_window && Date.parse(o.next_window) > Date.now() + 60000
+    ? ` Next run window: ${when(o.next_window)}.` : win ? " The window is open now." : "";
   const head = el("p", { class: "muted" }, h
-    ? `Kept up to date: each project is analysed again when its last analysis is older than ${h} h (while the app is open). Only new or changed stories go to the AI.`
-    : "", h ? "" : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " to keep these projects up to date without clicking Analyze."));
+    ? [win ? `Kept up to date ${every}, only between ${o.auto_analyze_from} and ${o.auto_analyze_to} (this computer's time).${nextWin} `
+           : `Kept up to date: each project is analysed again when its last analysis is older than ${h} h. `,
+       "Only new or changed stories go to the AI. The app must be open (it can be minimised) and the computer awake. ",
+       settingsLink("Change")]
+    : el("span", {}, "Tip: turn on ", settingsLink("automatic analysis"), " to keep these projects up to date without clicking Analyze, for example every night while the AI gateway is quiet."));
   const fmtDelta = (now, before, unit = "") => (now == null || before == null) ? null :
     el("span", { class: "delta" }, now === before ? "±0" : `${now > before ? "▲" : "▼"} ${Math.abs(Math.round((now - before) * 10) / 10)}${unit}`);
   const stat = (v, l, d) => el("div", { class: "stat" }, el("div", { class: "v" }, v ?? "–", d || null), el("div", { class: "l" }, l));
@@ -587,7 +601,9 @@ const SETTINGS_FORM = [
     { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." },
     { k: "ai_busy_wait_minutes", type: "number", label: "Keep retrying when the gateway is busy (minutes)", help: "When the gateway answers 429 (rate limit) or \"overloaded\", the analysis pauses for as long as the gateway asks (e.g. \"retry after 20 seconds\") and then continues by itself. It gives up on a request only after this long. 0 = don't wait." } ] },
   { title: "Keeping my projects up to date", fields: [
-    { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so this is cheap. 24 = daily, 168 = weekly, 0 = off." } ] },
+    { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so this is cheap. 24 = daily, 168 = weekly, 0 = off." },
+    { k: "auto_analyze_from", type: "time", label: "Only between", help: "Start of the quiet hours on this computer's clock, e.g. 22:00. Leave both times empty to run at any time." },
+    { k: "auto_analyze_to", type: "time", label: "and", help: "End of the quiet hours, e.g. 06:00 (the next morning). A run still going then pauses; finished stories are kept and it continues in the next window. Clicking Analyze yourself works at any time." } ] },
   { title: "Coverage groups", fields: [
     { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
     { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
@@ -611,7 +627,7 @@ async function loadSettings() {
     else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "json") input = el("textarea", { placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
     else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
-    else input = el("input", { type: f.type === "number" ? "number" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
+    else input = el("input", { type: f.type === "number" ? "number" : f.type === "time" ? "time" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
     inputs[f.k] = { f, input };
     let control = input;
     if (f.type === "secret") {
@@ -778,7 +794,7 @@ function renderJob(p) {
   box.replaceChildren(el("div", { class: "job" },
     el("div", { class: "row" },
       el("div", { class: "grow" },
-        el("b", {}, head), " ", el("span", { class: "muted" }, p.project),
+        el("b", {}, p.note && p.state === "cancelled" ? "Automatic analysis paused" : head), " ", el("span", { class: "muted" }, p.project + (p.automatic ? " · automatic" : "")),
         el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : (p.stage === "analyse" || p.stage === "drafts") ? pct : 2}%` })),
         el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — ")),
         tokens ? el("div", { class: "muted", style: "font-size:12px" }, tokens) : null,
@@ -790,6 +806,7 @@ function renderJob(p) {
       } }, "Cancel") : el("button", { onclick: () => box.replaceChildren() }, "Close")),
     running ? el("div", { class: "steps" }, stages.map(([k, label], i) =>
       el("span", { class: i === cur ? "now" : i < cur ? "past" : "" }, (i < cur ? "✓ " : "") + label))) : null,
+    p.note ? el("div", { class: "muted", style: "margin-top:6px;font-size:13px" }, p.note) : null,
     p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null));
 }
 

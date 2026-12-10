@@ -65,6 +65,10 @@ pub struct Snapshot {
     /// Estimated seconds left in the analysis step, once there is something to go by.
     pub eta_s: Option<u64>,
     pub error: Option<String>,
+    /// Information for the user, e.g. why an automatic run paused.
+    pub note: Option<String>,
+    /// Started by the scheduler (not by a click).
+    pub automatic: bool,
     pub started_at: String,
     /// AI tokens used by this run so far.
     pub tokens: Totals,
@@ -213,6 +217,14 @@ impl Tracker {
             s.stage = Stage::Finished;
             s.stage_label = Stage::Finished.label();
         }
+    }
+
+    pub fn set_note(&self, note: &str) {
+        self.snap.lock().unwrap().note = Some(note.into());
+    }
+
+    pub fn set_automatic(&self) {
+        self.snap.lock().unwrap().automatic = true;
     }
 
     pub fn cancel(&self) {

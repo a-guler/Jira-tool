@@ -92,6 +92,13 @@ The same code ships two ways:
 - The scheduler checks every 5 minutes. It starts a background analysis for each pinned project
   whose last summary is older than `auto_analyze_hours`, one at a time. It skips the pass until
   Jira and the AI are configured.
+- With an optional local time window (`auto_analyze_from`/`to`, may cross midnight; `schedule.rs`),
+  nothing starts outside the window.
+  - A project is due when its interval has passed. It is also due when it has not run since the
+    window opened and `interval - window length` has passed, so nightly runs don't drift.
+  - When the window closes, the running automatic job is cancelled with a note. Its finished
+    stories are cached, and no report is saved, so the project is still due in the next window
+    and continues there.
 
 ## 3. Pipeline in detail
 

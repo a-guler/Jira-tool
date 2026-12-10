@@ -233,3 +233,70 @@ async fn app_history(c: &reqwest::Client, base: &str) -> Vec<Value> {
         .unwrap()
         .clone()
 }
+
+#[tokio::test]
+async fn automatic_analysis_waits_for_its_window() {
+    // a window that is closed right now: one that ended a minute ago and starts in an hour
+    let now = chrono::Local::now();
+    let mut s = Settings::demo();
+    s.auto_analyze_hours = 24;
+    s.auto_analyze_from = (now + chrono::Duration::hours(1))
+        .format("%H:%M")
+        .to_string();
+    s.auto_analyze_to = (now - chrono::Duration::minutes(1))
+        .format("%H:%M")
+        .to_string();
+    let (app, base) = serve(s).await;
+    let c = reqwest::Client::new();
+    c.put(format!("{base}/api/prefs"))
+        .json(&json!({"pin": {"key": "SHOP", "name": "Webshop", "pinned": true}}))
+        .send()
+        .await
+        .unwrap();
+    scheduler_pass(&app).await.unwrap();
+    assert!(
+        app_history(&c, &base).await.is_empty(),
+        "outside the window: nothing runs"
+    );
+    let o: Value = c
+        .get(format!("{base}/api/overview"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(o["next_window"].is_string(), "{o}");
+
+    // open the window (started a minute ago, ends in an hour): it runs
+    let patch = json!({
+        "auto_analyze_from": (now - chrono::Duration::minutes(1)).format("%H:%M").to_string(),
+        "auto_analyze_to": (now + chrono::Duration::hours(1)).format("%H:%M").to_string(),
+    });
+    let r = c
+        .put(format!("{base}/api/settings"))
+        .json(&patch)
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+    tokio::time::timeout(Duration::from_secs(30), scheduler_pass(&app))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(app_history(&c, &base).await.len(), 1);
+
+    // settings are checked
+    for bad in [
+        json!({"auto_analyze_from": "25:00"}),
+        json!({"auto_analyze_from": "", "auto_analyze_to": "06:00"}),
+    ] {
+        let r = c
+            .put(format!("{base}/api/settings"))
+            .json(&bad)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400, "{bad}");
+    }
+}

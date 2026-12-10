@@ -79,6 +79,12 @@ Projects live for years, so the app remembers the ones you work on:
   pinned projects (`AUTO_ANALYZE_HOURS`, e.g. 24 = daily, 0 = off). It runs while the app is open,
   one project at a time. Unchanged stories re-use their earlier result, so only new or changed
   stories cost AI tokens, and new test drafts for them are waiting when you open the app.
+  **Quiet hours:** set *Only between … and …* (`AUTO_ANALYZE_FROM` / `AUTO_ANALYZE_TO`, e.g. 22:00 and 06:00,
+  this computer's time) to run the automatic analyses only at night, when the AI gateway is quiet. With
+  "every 24 h" each project runs once per night, at the start of the window, and does not drift later
+  each night. A run still going when the window closes pauses; stories finished so far are kept, and it
+  continues in the next window. **Analyze** by hand works at any time. The app must be open (it can be
+  minimised) and the computer awake (not asleep) during the window.
 - **Since the analysis before.** Each report, and its Markdown export, lists:
   - stories that got worse (moved to a more urgent group, or their score dropped 10 or more);
   - new stories;

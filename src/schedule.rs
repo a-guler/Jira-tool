@@ -1,0 +1,178 @@
+//! When automatic analysis may run: an optional daily time window in the computer's local time,
+//! e.g. 22:00–06:00, so big analyses use the AI gateway while it is quiet.
+use chrono::{DateTime, Duration, Local, NaiveTime, TimeZone};
+
+/// A daily window. `from == to` means all day.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    pub from: NaiveTime,
+    pub to: NaiveTime,
+}
+
+/// Parse "HH:MM" (also "H:MM"). Empty = none.
+pub fn parse_time(v: &str) -> Result<Option<NaiveTime>, String> {
+    let v = v.trim();
+    if v.is_empty() {
+        return Ok(None);
+    }
+    NaiveTime::parse_from_str(v, "%H:%M")
+        .or_else(|_| NaiveTime::parse_from_str(v, "%H:%M:%S"))
+        .map(Some)
+        .map_err(|_| format!("\"{v}\" is not a time like 22:00"))
+}
+
+impl Window {
+    /// The window from the two settings; None when both are empty (any time).
+    pub fn from_settings(from: &str, to: &str) -> Option<Window> {
+        match (parse_time(from), parse_time(to)) {
+            (Ok(Some(from)), Ok(Some(to))) => Some(Window { from, to }),
+            _ => None,
+        }
+    }
+
+    pub fn contains(&self, t: NaiveTime) -> bool {
+        match self.from.cmp(&self.to) {
+            std::cmp::Ordering::Equal => true,
+            std::cmp::Ordering::Less => self.from <= t && t < self.to,
+            // over midnight, e.g. 22:00–06:00
+            std::cmp::Ordering::Greater => t >= self.from || t < self.to,
+        }
+    }
+
+    /// Length of the window.
+    pub fn length(&self) -> Duration {
+        let d = self.to.signed_duration_since(self.from);
+        if d <= Duration::zero() {
+            d + Duration::days(1)
+        } else {
+            d
+        }
+    }
+
+    /// When the window that `now` is in opened (None when `now` is outside it).
+    pub fn opened<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> Option<DateTime<Tz>> {
+        if !self.contains(now.time()) {
+            return None;
+        }
+        let today = now.date_naive().and_time(self.from);
+        let start = if today <= now.naive_local() {
+            today
+        } else {
+            today - Duration::days(1)
+        };
+        now.timezone()
+            .from_local_datetime(&start)
+            .earliest()
+            .or_else(|| Some(now.clone()))
+    }
+
+    /// When the window opens next (now, if it is open).
+    pub fn next_open(&self, now: &DateTime<Local>) -> DateTime<Local> {
+        if self.contains(now.time()) {
+            return *now;
+        }
+        let today = now.date_naive().and_time(self.from);
+        let start = if today > now.naive_local() {
+            today
+        } else {
+            today + Duration::days(1)
+        };
+        Local.from_local_datetime(&start).earliest().unwrap_or(*now)
+    }
+}
+
+/// Is a project due for automatic analysis? `every` is the interval; with a window, a project
+/// that was not analysed since the window opened is also due once `every - window length` has
+/// passed, so a nightly run does not drift later each night.
+pub fn due<Tz: TimeZone>(
+    last: Option<DateTime<Tz>>,
+    now: &DateTime<Tz>,
+    every: Duration,
+    window: Option<&Window>,
+) -> bool {
+    if let Some(w) = window {
+        if !w.contains(now.time()) {
+            return false;
+        }
+    }
+    let Some(last) = last else { return true };
+    let elapsed = now.clone().signed_duration_since(last.clone());
+    if elapsed >= every {
+        return true;
+    }
+    match window.and_then(|w| Some((w, w.opened(now)?))) {
+        Some((w, opened)) => last < opened && elapsed >= every - w.length(),
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn t(h: u32, m: u32) -> NaiveTime {
+        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    }
+    fn at(d: u32, h: u32, m: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 3, d, h, m, 0).unwrap()
+    }
+
+    #[test]
+    fn windows() {
+        let night = Window {
+            from: t(22, 0),
+            to: t(6, 0),
+        };
+        assert!(night.contains(t(23, 0)) && night.contains(t(2, 0)) && night.contains(t(22, 0)));
+        assert!(!night.contains(t(6, 0)) && !night.contains(t(12, 0)));
+        assert_eq!(night.length(), Duration::hours(8));
+        assert_eq!(night.opened(&at(5, 2, 0)), Some(at(4, 22, 0)));
+        assert_eq!(night.opened(&at(5, 23, 0)), Some(at(5, 22, 0)));
+        assert_eq!(night.opened(&at(5, 12, 0)), None);
+        let day = Window {
+            from: t(9, 0),
+            to: t(17, 0),
+        };
+        assert!(day.contains(t(9, 0)) && !day.contains(t(17, 0)) && !day.contains(t(3, 0)));
+        assert!(Window {
+            from: t(0, 0),
+            to: t(0, 0)
+        }
+        .contains(t(13, 0)));
+        assert_eq!(parse_time("22:00"), Ok(Some(t(22, 0))));
+        assert_eq!(parse_time(" "), Ok(None));
+        assert!(parse_time("25:00").is_err() && parse_time("tonight").is_err());
+        assert_eq!(Window::from_settings("22:00", ""), None);
+    }
+
+    #[test]
+    fn nightly_runs_do_not_drift() {
+        let night = Window {
+            from: t(22, 0),
+            to: t(6, 0),
+        };
+        let day = Duration::hours(24);
+        // never analysed: due as soon as the window opens, not before
+        assert!(!due(None, &at(5, 21, 0), day, Some(&night)));
+        assert!(due(None, &at(5, 22, 0), day, Some(&night)));
+        // finished at 03:30 last night: due again when tonight's window opens (18.5 h later)
+        assert!(due(Some(at(5, 3, 30)), &at(5, 22, 5), day, Some(&night)));
+        // but not twice in the same night
+        assert!(!due(Some(at(5, 22, 40)), &at(5, 23, 30), day, Some(&night)));
+        // analysed by hand in the afternoon: tonight is too soon for "every 24 h" (8 h later)...
+        assert!(!due(Some(at(5, 14, 0)), &at(5, 22, 0), day, Some(&night)));
+        // ...so it runs the night after
+        assert!(due(Some(at(5, 14, 0)), &at(6, 22, 0), day, Some(&night)));
+        // hourly inside the window
+        assert!(due(
+            Some(at(5, 22, 0)),
+            &at(5, 23, 0),
+            Duration::hours(1),
+            Some(&night)
+        ));
+        // no window: plain interval
+        assert!(!due(Some(at(5, 3, 0)), &at(6, 2, 0), day, None));
+        assert!(due(Some(at(5, 3, 0)), &at(6, 3, 0), day, None));
+    }
+}

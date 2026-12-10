@@ -57,6 +57,9 @@ pub struct SettingsPatch {
     pub ai_concurrency: Option<usize>,
     /// Re-analyse pinned projects every N hours; 0 = off.
     pub auto_analyze_hours: Option<u32>,
+    /// "HH:MM" local time; empty = any time.
+    pub auto_analyze_from: Option<String>,
+    pub auto_analyze_to: Option<String>,
     /// Light model for simple jobs; empty = off.
     pub ai_light_model: Option<String>,
     /// Stories under this many tokens use the light model; 0 = none.
@@ -238,6 +241,19 @@ impl SettingsPatch {
             }
             s.auto_analyze_hours = h;
         }
+        if let Some(v) = &p.auto_analyze_from {
+            crate::schedule::parse_time(v)
+                .map_err(|e| anyhow::anyhow!("Automatic analysis from: {e}"))?;
+            s.auto_analyze_from = v.trim().to_string();
+        }
+        if let Some(v) = &p.auto_analyze_to {
+            crate::schedule::parse_time(v)
+                .map_err(|e| anyhow::anyhow!("Automatic analysis until: {e}"))?;
+            s.auto_analyze_to = v.trim().to_string();
+        }
+        if s.auto_analyze_from.is_empty() != s.auto_analyze_to.is_empty() {
+            bail!("Set both times of the automatic analysis window (e.g. 22:00 and 06:00), or neither");
+        }
         if let Some(c) = p.ai_context_tokens {
             if c != 0 && c < 2048 {
                 bail!("Context window must be 0 (unknown) or at least 2048 tokens");
@@ -358,6 +374,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_light_model"] = json!(s.ai_light_model);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
+    v["auto_analyze_from"] = json!(s.auto_analyze_from);
+    v["auto_analyze_to"] = json!(s.auto_analyze_to);
     v["ai_context_tokens"] = json!(s.ai_context_tokens);
     v["ai_token_budget"] = json!(s.ai_token_budget);
     v["ai_requests_per_minute"] = json!(s.ai_requests_per_minute);

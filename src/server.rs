@@ -543,9 +543,17 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
             "running": job,
         }));
     }
+    let next_window = {
+        let s = &app.get().s;
+        crate::schedule::Window::from_settings(&s.auto_analyze_from, &s.auto_analyze_to)
+            .map(|w| w.next_open(&chrono::Local::now()).to_rfc3339())
+    };
     Ok(Json(json!({
         "projects": out,
         "auto_analyze_hours": app.get().s.auto_analyze_hours,
+        "auto_analyze_from": app.get().s.auto_analyze_from,
+        "auto_analyze_to": app.get().s.auto_analyze_to,
+        "next_window": next_window,
     })))
 }
 
@@ -590,23 +598,38 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
     if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
         return Ok(());
     }
+    let window = || {
+        let s = &app.get().s;
+        crate::schedule::Window::from_settings(&s.auto_analyze_from, &s.auto_analyze_to)
+    };
+    let in_window = || window().is_none_or(|w| w.contains(chrono::Local::now().time()));
     for p in app.prefs().pinned {
-        let last = app.store.history(&p.key, 1)?.pop();
-        let due = match last.as_ref().and_then(|h| h["created_at"].as_str()) {
-            None => true,
-            Some(ts) => chrono::DateTime::parse_from_rfc3339(ts)
-                .map(|t| {
-                    chrono::Utc::now().signed_duration_since(t)
-                        >= chrono::Duration::hours(hours as i64)
-                })
-                .unwrap_or(true),
-        };
-        if !due {
+        let now = chrono::Local::now();
+        let last = app
+            .store
+            .history(&p.key, 1)?
+            .pop()
+            .and_then(|h| h["created_at"].as_str().map(String::from))
+            .and_then(|ts| chrono::DateTime::parse_from_rfc3339(&ts).ok())
+            .map(|t| t.with_timezone(&chrono::Local));
+        let every = chrono::Duration::hours(hours as i64);
+        if !crate::schedule::due(last, &now, every, window().as_ref()) {
             continue;
         }
         tracing::info!("automatic analysis of {} (every {hours}h)", p.key);
         if let Ok(t) = app.start_job(&p.key, false) {
+            t.set_automatic();
             while t.running() {
+                if !in_window() {
+                    // the quiet hours are over: stop; finished stories are re-used next time
+                    let w = window().map(|w| w.from.format("%H:%M").to_string());
+                    t.set_note(&format!(
+                        "Paused at the end of the automatic-analysis window. Stories finished so far are kept; it continues{}.",
+                        w.map(|f| format!(" at {f}")).unwrap_or_default()
+                    ));
+                    t.cancel();
+                    tracing::info!("automatic analysis of {} paused: window closed", p.key);
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             }
         }
