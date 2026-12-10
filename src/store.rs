@@ -15,6 +15,14 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at TEXT NOT NULL,
     body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS analysis_cache (
+    project TEXT NOT NULL,
+    item TEXT NOT NULL,          -- story key, or '__brief__'
+    fingerprint TEXT NOT NULL,   -- hash of everything the AI was sent for it
+    body TEXT NOT NULL,          -- the AI's result (JSON)
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project, item)
+);
 CREATE TABLE IF NOT EXISTS embeddings (
     model TEXT NOT NULL,
     text_key TEXT NOT NULL,
@@ -144,6 +152,49 @@ impl Store {
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// An earlier AI result for `item`, if it was made from the same input (`fingerprint`).
+    pub fn cached_result(
+        &self,
+        project: &str,
+        item: &str,
+        fingerprint: &str,
+    ) -> Result<Option<Value>> {
+        let body: Option<String> = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT body FROM analysis_cache WHERE project = ?1 AND item = ?2 AND fingerprint = ?3",
+                params![project, item, fingerprint],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(body.and_then(|b| serde_json::from_str(&b).ok()))
+    }
+
+    pub fn put_cached_result(
+        &self,
+        project: &str,
+        item: &str,
+        fingerprint: &str,
+        body: &Value,
+    ) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO analysis_cache(project, item, fingerprint, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project, item, fingerprint, body.to_string(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Forget earlier AI results for a project, so the next run analyses everything again.
+    pub fn clear_cached_results(&self, project: &str) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "DELETE FROM analysis_cache WHERE project = ?1",
+            params![project],
+        )?;
         Ok(())
     }
 

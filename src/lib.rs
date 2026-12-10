@@ -8,6 +8,7 @@ pub mod demo;
 pub mod embed;
 pub mod jira;
 pub mod models;
+pub mod progress;
 pub mod publisher;
 pub mod secrets;
 pub mod server;

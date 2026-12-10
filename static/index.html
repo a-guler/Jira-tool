@@ -77,6 +77,13 @@
   .upd .grow { flex:1; }
   .bar { height:8px; background:#dfe1e6; border-radius:4px; overflow:hidden; max-width:420px; margin-top:6px; }
   .bar > div { height:100%; background:var(--accent); transition:width .3s; }
+  .job { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin-bottom:14px; }
+  .job .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .job .grow { flex:1; } .job .bar { max-width:none; height:10px; }
+  .job .steps { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; font-size:12px; }
+  .job .steps span { padding:2px 8px; border-radius:10px; background:#f1f2f4; color:var(--muted); }
+  .job .steps span.now { background:#e9f2ff; color:var(--accent); font-weight:600; }
+  .job .steps span.past { color:#216e4e; }
   .notes { white-space:pre-wrap; font-size:13px; background:#f7f8f9; border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
 </style>
@@ -86,11 +93,13 @@
   <h1>Jira Test Assistant</h1>
   <label>Project <select id="project"></select></label>
   <button class="primary" id="analyze">Analyze project</button>
+  <label class="muted" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> all stories again</label>
   <span id="mode"></span>
   <span id="msg"></span>
 </header>
 <main>
   <div id="update-banner"></div>
+  <div id="job"></div>
   <div class="tabs">
     <button class="tab active" data-tab="report">Coverage report</button>
     <button class="tab" data-tab="drafts">Test case drafts</button>
@@ -136,7 +145,7 @@ async function init() {
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
   $("#project").replaceChildren();
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; loadReport(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; loadReport(); resumeJob(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     $("#report").replaceChildren(el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -148,10 +157,17 @@ async function init() {
     const ps = await api("/api/projects");
     ps.forEach(p => $("#project").append(el("option", { value: p.key }, `${p.key} — ${p.name}`)));
     loadReport();
+    resumeJob();
   } catch (e) {
     $("#report").replaceChildren(el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
   }
+}
+// Show a run that is still going (e.g. after reopening the window or switching projects).
+async function resumeJob() {
+  const key = project(); jobProject = null; clearTimeout(jobTimer); $("#job").replaceChildren(); $("#analyze").disabled = false;
+  if (!key) return;
+  try { const p = await api(`/api/projects/${key}/progress`); if (p.state === "running") watchJob(key); } catch {}
 }
 // ------------------------------------------------------------ updates
 let UPD = null, updPoll = null;
@@ -245,6 +261,7 @@ const SETTINGS_FORM = [
     { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
     { k: "ai_json_mode", type: "select", label: "JSON mode", opts: [["json_schema", "json_schema (best for local models)"], ["json_object", "json_object"], ["off", "off (prompt only)"]] },
     { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." },
+    { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "How many requests run at the same time. A gateway or vLLM handles 4–8; a single local GPU (Ollama, LM Studio) 1–2." },
     { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
     { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "0 = server default" },
     { k: "redact_pii", type: "bool", label: "Mask personal data", help: "Mask emails, tokens, IPs before sending text to the AI. Can be off for a local model." },
@@ -385,12 +402,70 @@ async function loadReport() {
   catch { $("#report").replaceChildren(el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), ".")); }
 }
 
+// ------------------------------------------------------------ analysis progress
+// Analysis runs on the server in the background; the page polls its progress, so it can be
+// left and reopened (e.g. switch tabs or projects) without stopping the run.
+const STAGES = [["fetch", "Jira"], ["brief", "Project brief"], ["embed", "Embeddings"], ["analyse", "Stories"], ["drafts", "Drafts"]];
+let jobTimer = null, jobProject = null;
+const dur = s => s == null ? "" : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+
 $("#analyze").onclick = async () => {
-  $("#analyze").disabled = true; msg("Analyzing… this calls Jira and the AI gateway, it can take a few minutes.");
-  try { const r = await api(`/api/projects/${project()}/analyze`, { method: "POST" }); renderReport(r); msg(`Done. ${r.totals.new_drafts} new draft(s).`); }
-  catch (e) { msg("Error: " + e.message); }
-  $("#analyze").disabled = false;
+  const key = project(); if (!key) return;
+  try {
+    await api(`/api/projects/${key}/analyze?background=true${$("#fresh").checked ? "&fresh=true" : ""}`, { method: "POST" });
+  } catch (e) {
+    if (!/already running/.test(e.message)) { msg("Error: " + e.message); return; }
+  }
+  $("#fresh").checked = false;
+  watchJob(key);
 };
+
+function watchJob(key) {
+  clearTimeout(jobTimer); jobProject = key;
+  const tick = async () => {
+    if (jobProject !== key) return;
+    let p; try { p = await api(`/api/projects/${key}/progress`); } catch { jobTimer = setTimeout(tick, 3000); return; }
+    renderJob(p);
+    if (p.state === "running") { jobTimer = setTimeout(tick, 1000); return; }
+    $("#analyze").disabled = false;
+    if (p.state === "done") {
+      msg(`Done in ${dur(p.elapsed_s)}.` + (p.reused ? ` ${p.reused} stor${p.reused === 1 ? "y" : "ies"} re-used from an earlier run.` : ""));
+      lastReport = null; await loadReport(); setTimeout(() => { if (jobProject === key) $("#job").replaceChildren(); }, 4000);
+    } else if (p.state === "cancelled") msg("Analysis cancelled. Stories finished so far are kept: the next run continues from there.");
+    else if (p.state === "failed") msg("");
+  };
+  tick();
+}
+
+function renderJob(p) {
+  const box = $("#job");
+  if (!p || p.state === "idle") { box.replaceChildren(); $("#analyze").disabled = false; return; }
+  const running = p.state === "running";
+  $("#analyze").disabled = running;
+  const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+  const stages = STAGES.filter(([k]) => k !== "embed" || p.embeddings);
+  const cur = stages.findIndex(([k]) => k === p.stage);
+  const head = running
+    ? `${p.stage_label}…`
+    : { done: "✓ Analysis finished", cancelled: "Analysis cancelled", failed: "✗ Analysis failed" }[p.state];
+  const counts = p.total ? [`${p.done} of ${p.total} stories (${pct}%)`,
+    p.reused ? `${p.reused} re-used from the last run` : null,
+    p.failed ? `${p.failed} could not be analysed` : null].filter(Boolean).join(" · ") : "";
+  const time = [`${dur(p.elapsed_s)} elapsed`, running && p.eta_s != null ? `about ${dur(p.eta_s)} left` : null].filter(Boolean).join(" · ");
+  box.replaceChildren(el("div", { class: "job" },
+    el("div", { class: "row" },
+      el("div", { class: "grow" },
+        el("b", {}, head), " ", el("span", { class: "muted" }, p.project),
+        el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : (p.stage === "analyse" || p.stage === "drafts") ? pct : 2}%` })),
+        el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — "))),
+      running ? el("button", { onclick: async e => {
+        e.target.disabled = true; e.target.textContent = "Stopping…";
+        try { await api(`/api/projects/${p.project}/analyze/cancel`, { method: "POST" }); } catch (err) { msg(err.message); }
+      } }, "Cancel") : el("button", { onclick: () => box.replaceChildren() }, "Close")),
+    running ? el("div", { class: "steps" }, stages.map(([k, label], i) =>
+      el("span", { class: i === cur ? "now" : i < cur ? "past" : "" }, (i < cur ? "✓ " : "") + label))) : null,
+    p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null));
+}
 
 const CATS = {
   no_tests:     { label: "Stories without tests",     d: "No test case linked" },

@@ -146,6 +146,20 @@ Tips for local models:
 - `REDACT_PII=false` is reasonable when the model runs on your own machine and the data never leaves it.
 - In Docker, reach a model on the host with `AI_BASE_URL=http://host.docker.internal:11434/v1`.
 
+### Big projects
+
+- **Progress**: *Analyze project* runs in the background. A panel shows the current step, stories done out of the total,
+  time elapsed and an estimate of the time left, with a **Cancel** button. You can switch projects or reopen the window;
+  the run keeps going and the panel comes back.
+- **Only changed stories are analysed again.** Each story's AI result is saved with a fingerprint of everything the AI
+  was given (story text, acceptance criteria, linked and similar tests, model, instructions). The next run re-uses results
+  for stories whose fingerprint is unchanged, so a second run of a large project takes a fraction of the time.
+  Results are saved after every batch: a cancelled or crashed run continues where it stopped.
+  Tick **all stories again** next to the button to ignore saved results (e.g. after changing the prompts).
+- **Parallel requests**: `AI_CONCURRENCY` (Settings → *Parallel AI requests*, default 3) sends that many batches at once.
+  Gateways and vLLM handle 4–8; a single local GPU (Ollama, LM Studio) is best at 1–2.
+  `AI_BATCH_SIZE` (stories per request) is the other knob: larger batches mean fewer requests but longer answers.
+
 ### Safety switches
 
 - `AUTO_PUBLISH=false` (default): nothing is written to Jira until a reviewer approves the draft.
@@ -164,7 +178,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects |
-| POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report |
+| POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |
+| GET | `/api/projects/{key}/progress` | progress of the current or last run: stage, done/total, re-used, elapsed, estimated time left |
+| POST | `/api/projects/{key}/analyze/cancel` | stop a running analysis (finished stories are kept) |
 | GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |
 | GET | `/api/projects/{key}/drafts?status=draft` | list drafts |
 | PUT | `/api/drafts/{id}` | edit a draft |
@@ -197,6 +213,7 @@ src/
   settings.rs   settings edited in the web UI
   demo.rs       fake Jira + fake AI + fake embedder
   updates.rs    update status shared by the API and the desktop updater
+  progress.rs   progress of a running analysis (stage, counts, time left, cancel)
   secrets.rs    where tokens are kept (database or OS credential manager)
   catalog.rs    model list from the AI server (/v1/models)
 src-tauri/      desktop app: window, embedded server, signed in-app updates

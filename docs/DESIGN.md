@@ -47,6 +47,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
+| Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
 | Desktop app | `src-tauri/` | Tauri v2 shell: starts the server on a random `127.0.0.1` port, opens it in a native window, implements `Updater` with the Tauri updater |
 
@@ -82,10 +83,14 @@ The same code ships two ways:
 2. **Project brief** (1 AI call) – the model gets a compact listing of epics/stories and returns: domain summary, main modules, user roles, key risks. Cached per project and reused in every later prompt so the model "knows" the project.
 3. **Coverage map** (no AI) – a story is covered by every Test issue linked to it. Output: `uncovered`, `covered` lists.
 3b. **Similarity (optional, embedding model)** – stories and tests are embedded; for each story the unlinked tests above the match threshold are kept as *possibly covering* tests (top 3). They are shown with a one-click Link button and given to the AI as context.
-4. **Gap analysis** (AI, batched e.g. 8 stories per call) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
+4. **Gap analysis** (AI, batched e.g. 8 stories per call, `AI_CONCURRENCY` calls at a time) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
    - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
    - `suggested_tests`: structured test cases for the missing scenarios.
 5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *possibly covered* (nothing linked, but similar tests found), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed.
+   Results are cached per story under a fingerprint of the exact AI input (story, tests, similar tests, model, instructions;
+   the AI-written brief is left out so it does not invalidate everything). Unchanged stories re-use the cached result; only new or
+   changed stories go to the AI. Results are written after each batch, so cancelled or crashed runs resume. The run reports its
+   stage and counts to a `Tracker` that the UI polls (`/progress`); cancel stops new batches and abandons in-flight ones.
 6. **Report** – JSON + Markdown: totals, counts per group, stories ordered most urgent first, gaps per story and the test cases that could be added.
 7. **Drafts** – with embeddings, suggestions too similar to an existing test, an earlier draft or each other are skipped and listed in the report.
     every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.

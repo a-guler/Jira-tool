@@ -5,7 +5,7 @@ default-members = ["."]
 
 [workspace.package]
 # The single place to set the version (used by the server, the desktop app and the updater).
-version = "0.2.0"
+version = "0.3.0"
 
 [package]
 name = "jira-test-assistant"
@@ -20,6 +20,7 @@ async-trait = "0.1"
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dotenvy = "0.15"
+futures = "0.3"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }

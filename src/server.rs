@@ -17,6 +17,7 @@ use crate::config::ApiStyle;
 use crate::config::Settings;
 use crate::demo::DemoJira;
 use crate::models::{Category, SuggestedTest};
+use crate::progress::{State as JobState, Tracker};
 use crate::publisher::publish;
 use crate::secrets::{SecretStore, SECRET_KEYS};
 use crate::settings::{build_backends, public_view, SettingsPatch};
@@ -40,6 +41,8 @@ pub struct App {
     loopback_only: bool,
     /// OS credential manager for tokens (desktop build). None = tokens live in the database.
     secrets: Option<Arc<dyn SecretStore>>,
+    /// Latest analysis per project (running or finished), for progress and cancel.
+    jobs: std::sync::Mutex<std::collections::HashMap<String, Arc<Tracker>>>,
 }
 
 impl App {
@@ -76,6 +79,7 @@ impl App {
             updater: None,
             loopback_only: true,
             secrets: None,
+            jobs: Default::default(),
         })
     }
 
@@ -158,6 +162,11 @@ impl App {
         Ok(())
     }
 
+    /// Replace the analyzer (tests, or embedding the server with custom backends).
+    pub fn set_analyzer(&self, a: Analyzer) {
+        *self.analyzer.write().unwrap() = Arc::new(a);
+    }
+
     pub fn get(&self) -> Arc<Analyzer> {
         self.analyzer.read().unwrap().clone()
     }
@@ -220,6 +229,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
         .route("/api/projects/{key}/analyze", post(analyze))
+        .route("/api/projects/{key}/analyze/cancel", post(cancel_analysis))
+        .route("/api/projects/{key}/progress", get(progress))
         .route("/api/projects/{key}/report", get(report))
         .route("/api/projects/{key}/drafts", get(drafts))
         .route("/api/projects/{key}/publish", post(publish_drafts))
@@ -296,14 +307,96 @@ async fn projects(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     Ok(Json(serde_json::to_value(a.jira.list_projects().await?)?))
 }
 
-async fn analyze(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
-    let a = app.get();
-    let mut rep = a.run(&key).await?;
-    if a.s.auto_publish {
-        let r = publish(&key, &a.s, a.jira.as_ref(), &a.store, None).await?;
-        rep["auto_publish"] = serde_json::to_value(r)?;
+#[derive(Deserialize, Default)]
+struct AnalyzeQuery {
+    /// Start the analysis and return at once; follow it with GET .../progress.
+    background: Option<bool>,
+    /// Ignore results from earlier runs and analyse every story again.
+    fresh: Option<bool>,
+}
+
+/// Run an analysis and record its outcome in `t`.
+async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyhow::Result<Value> {
+    let result = async {
+        let mut rep = a.run_tracked(key, t, fresh).await?;
+        if a.s.auto_publish {
+            let r = publish(key, &a.s, a.jira.as_ref(), &a.store, None).await?;
+            rep["auto_publish"] = serde_json::to_value(r)?;
+        }
+        Ok::<_, anyhow::Error>(rep)
     }
-    Ok(Json(rep))
+    .await;
+    match &result {
+        Ok(_) => t.finish(JobState::Done, None),
+        Err(e) if e.is::<crate::analyzer::Cancelled>() => t.finish(JobState::Cancelled, None),
+        Err(e) => t.finish(JobState::Failed, Some(format!("{e:#}"))),
+    }
+    result
+}
+
+async fn analyze(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<AnalyzeQuery>,
+) -> ApiResult<Response> {
+    let t = {
+        let mut jobs = app.jobs.lock().unwrap();
+        if let Some(running) = jobs.get(&key).filter(|t| t.running()) {
+            return Ok((
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "detail": "An analysis of this project is already running.",
+                    "progress": running.snapshot(),
+                })),
+            )
+                .into_response());
+        }
+        let t = Arc::new(Tracker::new(&key));
+        jobs.insert(key.clone(), t.clone());
+        t
+    };
+    let a = app.get();
+    let fresh = q.fresh.unwrap_or(false);
+    if q.background.unwrap_or(false) {
+        let job = t.clone();
+        tokio::spawn(async move {
+            if let Err(e) = run_job(a, &key, &job, fresh).await {
+                tracing::warn!("analysis of {key} ended: {e:#}");
+            }
+        });
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({"progress": t.snapshot()})),
+        )
+            .into_response());
+    }
+    Ok(Json(run_job(a, &key, &t, fresh).await?).into_response())
+}
+
+async fn progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.lock().unwrap();
+    Json(match jobs.get(&key) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+/// Stop a running analysis. Stories finished so far are kept and re-used by the next run.
+async fn cancel_analysis(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let jobs = app.jobs.lock().unwrap();
+    match jobs.get(&key).filter(|t| t.running()) {
+        Some(t) => {
+            t.cancel();
+            Ok(Json(json!({"ok": true})))
+        }
+        None => Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "No analysis is running for this project".into(),
+        )),
+    }
 }
 
 #[derive(Deserialize)]

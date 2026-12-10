@@ -53,6 +53,7 @@ pub struct SettingsPatch {
     pub ai_anthropic_fallbacks: Option<bool>,
     pub ai_timeout_s: Option<u64>,
     pub ai_batch_size: Option<usize>,
+    pub ai_concurrency: Option<usize>,
     pub redact_pii: Option<bool>,
 
     /// Embedding model name; empty = embeddings off.
@@ -202,6 +203,12 @@ impl SettingsPatch {
             }
             s.ai_batch_size = b;
         }
+        if let Some(c) = p.ai_concurrency {
+            if !(1..=16).contains(&c) {
+                bail!("Parallel AI requests must be between 1 and 16");
+            }
+            s.ai_concurrency = c;
+        }
         if let Some(n) = p.max_publish_per_run {
             if !(1..=500).contains(&n) {
                 bail!("Max issues per publish must be between 1 and 500");
@@ -279,6 +286,7 @@ pub fn public_view(s: &Settings) -> Value {
         "ai_anthropic_fallbacks": s.ai_anthropic_fallbacks,
         "ai_timeout_s": s.ai_timeout_s,
         "ai_batch_size": s.ai_batch_size,
+        "ai_concurrency": s.ai_concurrency,
         "redact_pii": s.redact_pii,
         "emb_model": s.emb_model,
         "emb_base_url": s.emb_base_url,

@@ -105,6 +105,8 @@ pub struct Settings {
     pub ai_anthropic_fallbacks: bool,
     pub ai_timeout_s: u64,
     pub ai_batch_size: usize,
+    /// AI requests sent at the same time during analysis.
+    pub ai_concurrency: usize,
     pub redact_pii: bool,
 
     /// Embedding model (OpenAI-compatible /embeddings). Empty model = feature off.
@@ -180,6 +182,7 @@ impl Settings {
             ai_anthropic_fallbacks: b("AI_ANTHROPIC_FALLBACKS", true),
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),
+            ai_concurrency: n("AI_CONCURRENCY", 3usize).clamp(1, 16),
             redact_pii: b("REDACT_PII", true),
             emb_model: s("EMBEDDING_MODEL", ""),
             emb_base_url: s("EMBEDDING_BASE_URL", "")

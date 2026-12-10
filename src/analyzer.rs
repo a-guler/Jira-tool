@@ -10,6 +10,7 @@ use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::jira::JiraApi;
 use crate::models::{Category, GapAnalysis, Issue, ProjectBrief, StoryGap};
+use crate::progress::{Stage, Tracker};
 use crate::store::Store;
 
 pub const BRIEF_SYSTEM: &str = "You are a senior QA architect. You read a Jira project's backlog and write a \
@@ -28,6 +29,39 @@ For each requirement you get its description, acceptance criteria and the existi
 Return one entry in `stories` for every requirement you were given.
 Do not invent behaviour that contradicts the requirement; when something is ambiguous, test the stated
 requirement and mention the ambiguity in `scenario`.";
+
+/// Raise when prompts or the result format change, so earlier cached results are not re-used.
+const CACHE_VERSION: &str = "1";
+
+/// The run was cancelled by the user.
+#[derive(Debug)]
+pub struct Cancelled;
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("analysis cancelled")
+    }
+}
+impl std::error::Error for Cancelled {}
+
+async fn wait_cancelled(t: &Tracker) {
+    while !t.cancelled() {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
+
+/// Stable 128-bit hash (two FNV-1a 64 passes), hex. Stable across Rust versions, unlike
+/// `DefaultHasher`, so cached results survive app updates.
+pub fn fingerprint(parts: &[&str]) -> String {
+    let mut a: u64 = 0xcbf29ce484222325;
+    let mut b: u64 = 0x84222325cbf29ce4;
+    for part in parts {
+        for byte in part.bytes().chain(std::iter::once(0xff)) {
+            a = (a ^ byte as u64).wrapping_mul(0x100000001b3);
+            b = (b ^ byte as u64).wrapping_mul(0x0100_0193_0000_01b3);
+        }
+    }
+    format!("{a:016x}{b:016x}")
+}
 
 fn clip(text: &str, n: usize) -> String {
     let t = text.trim();
@@ -130,16 +164,99 @@ impl Analyzer {
             })
             .collect();
         let user = format!("Project {project}. Backlog items:\n{}", lines.join("\n"));
-        complete_json(self.ai.as_ref(), BRIEF_SYSTEM, &user, self.s.redact_pii).await
+        let fp = self.fingerprint(BRIEF_SYSTEM, &user);
+        if let Some(b) = self
+            .store
+            .cached_result(project, "__brief__", &fp)?
+            .and_then(|v| serde_json::from_value::<ProjectBrief>(v).ok())
+        {
+            return Ok(b);
+        }
+        let b: ProjectBrief =
+            complete_json(self.ai.as_ref(), BRIEF_SYSTEM, &user, self.s.redact_pii).await?;
+        self.store
+            .put_cached_result(project, "__brief__", &fp, &serde_json::to_value(&b)?)?;
+        Ok(b)
     }
 
+    /// The text the AI gets for one story: the story, its tests and possibly related tests.
+    fn story_prompt(
+        &self,
+        r: &Issue,
+        cov: &BTreeMap<String, Vec<Issue>>,
+        possible: &PossibleTests,
+    ) -> String {
+        let mut p = vec![format!(
+            "\n=== {} [{}] {}\nPriority: {} | Components: {}\nDescription:\n{}",
+            r.key,
+            r.issue_type,
+            r.summary,
+            r.priority,
+            r.components.join(", "),
+            clip(&r.description, 3000)
+        )];
+        if !r.acceptance_criteria.is_empty() {
+            p.push(format!(
+                "Acceptance criteria:\n{}",
+                clip(&r.acceptance_criteria, 2000)
+            ));
+        }
+        let existing = cov.get(&r.key).map(Vec::as_slice).unwrap_or_default();
+        p.push(format!("Existing tests ({}):", existing.len()));
+        for t in existing {
+            p.push(format!(
+                "  - {}: {}\n    {}",
+                t.key,
+                t.summary,
+                clip(&t.description, 600)
+            ));
+        }
+        if let Some(maybe) = possible.get(&r.key).filter(|m| !m.is_empty()) {
+            p.push(format!(
+                "Possibly related tests NOT linked to this requirement ({}), found by similarity. \
+                 Count them as coverage only if they really test this requirement:",
+                maybe.len()
+            ));
+            for (t, sim) in maybe {
+                p.push(format!(
+                    "  - {}: {} (similarity {:.2})\n    {}",
+                    t.key,
+                    t.summary,
+                    sim,
+                    clip(&t.description, 400)
+                ));
+            }
+        }
+        p.join("\n")
+    }
+
+    /// Identifies the AI input for a cached result: the same story text, tests, model and
+    /// instructions give the same fingerprint.
+    fn fingerprint(&self, system: &str, input: &str) -> String {
+        fingerprint(&[
+            CACHE_VERSION,
+            &self.s.ai_model,
+            &self.s.ai_base_url,
+            system,
+            input,
+        ])
+    }
+
+    /// Ask the AI about each story, `ai_batch_size` stories per request and `ai_concurrency`
+    /// requests at a time. Stories whose input is unchanged since an earlier run re-use that
+    /// result. Each result is saved as soon as its batch returns, so a cancelled or crashed run
+    /// continues where it stopped.
     pub async fn gap_analysis(
         &self,
+        project: &str,
         brief: &ProjectBrief,
         reqs: &[Issue],
         cov: &BTreeMap<String, Vec<Issue>>,
         possible: &PossibleTests,
-    ) -> Vec<StoryGap> {
+        tracker: &Tracker,
+    ) -> Result<Vec<StoryGap>> {
+        use futures::stream::{self, StreamExt};
+
         let context = format!(
             "PROJECT BRIEF\n{}\nModules: {}\nRoles: {}\nKey risks: {}\n",
             brief.summary,
@@ -148,103 +265,127 @@ impl Analyzer {
             brief.key_risks.join(", ")
         );
         let mut out = Vec::new();
-        for (n, batch) in reqs.chunks(self.s.ai_batch_size).enumerate() {
-            let mut p = vec![context.clone(), "\nREQUIREMENTS TO REVIEW".into()];
-            for r in batch {
-                p.push(format!(
-                    "\n=== {} [{}] {}\nPriority: {} | Components: {}\nDescription:\n{}",
-                    r.key,
-                    r.issue_type,
-                    r.summary,
-                    r.priority,
-                    r.components.join(", "),
-                    clip(&r.description, 3000)
-                ));
-                if !r.acceptance_criteria.is_empty() {
-                    p.push(format!(
-                        "Acceptance criteria:\n{}",
-                        clip(&r.acceptance_criteria, 2000)
-                    ));
-                }
-                let existing = cov.get(&r.key).map(Vec::as_slice).unwrap_or_default();
-                p.push(format!("Existing tests ({}):", existing.len()));
-                for t in existing {
-                    p.push(format!(
-                        "  - {}: {}\n    {}",
-                        t.key,
-                        t.summary,
-                        clip(&t.description, 600)
-                    ));
-                }
-                if let Some(maybe) = possible.get(&r.key).filter(|m| !m.is_empty()) {
-                    p.push(format!(
-                        "Possibly related tests NOT linked to this requirement ({}), found by similarity. \
-                         Count them as coverage only if they really test this requirement:",
-                        maybe.len()
-                    ));
-                    for (t, sim) in maybe {
-                        p.push(format!(
-                            "  - {}: {} (similarity {:.2})\n    {}",
-                            t.key,
-                            t.summary,
-                            sim,
-                            clip(&t.description, 400)
-                        ));
-                    }
-                }
-            }
-            tracing::info!(
-                "gap analysis batch {} ({} requirements)",
-                n + 1,
-                batch.len()
-            );
-            let keys: HashSet<&str> = batch.iter().map(|r| r.key.as_str()).collect();
-            match complete_json::<GapAnalysis>(
-                self.ai.as_ref(),
-                GAP_SYSTEM,
-                &p.join("\n"),
-                self.s.redact_pii,
-            )
-            .await
+        // (story key, prompt, fingerprint) of the stories the AI has to look at
+        let mut todo: Vec<(String, String, String)> = Vec::new();
+        for r in reqs {
+            let prompt = self.story_prompt(r, cov, possible);
+            let fp = self.fingerprint(GAP_SYSTEM, &prompt);
+            match self
+                .store
+                .cached_result(project, &r.key, &fp)?
+                .and_then(|v| serde_json::from_value::<StoryGap>(v).ok())
             {
-                Ok(g) => {
-                    let mut seen = HashSet::new();
-                    for mut sg in g
-                        .stories
-                        .into_iter()
-                        .filter(|g| keys.contains(g.key.as_str()))
-                    {
-                        sg.coverage_score = sg.coverage_score.min(100);
-                        seen.insert(sg.key.clone());
-                        out.push(sg);
-                    }
-                    for r in batch.iter().filter(|r| !seen.contains(&r.key)) {
-                        out.push(StoryGap {
-                            key: r.key.clone(),
-                            coverage_score: 0,
-                            missing_scenarios: vec![
-                                "(not analysed: model skipped this requirement)".into(),
-                            ],
-                            suggested_tests: vec![],
-                            failed: true,
-                        });
-                    }
-                }
-                Err(e) => {
-                    tracing::error!("batch failed: {e:#}");
-                    for r in batch {
-                        out.push(StoryGap {
-                            key: r.key.clone(),
-                            coverage_score: 0,
-                            missing_scenarios: vec![format!("(analysis failed: {e})")],
-                            failed: true,
-                            suggested_tests: vec![],
-                        });
-                    }
-                }
+                Some(g) => out.push(g),
+                None => todo.push((r.key.clone(), prompt, fp)),
             }
         }
-        out
+        tracker.reused(out.len());
+        if !out.is_empty() {
+            tracing::info!(
+                "{project}: {} stories unchanged since the last run, re-used",
+                out.len()
+            );
+        }
+        tracker.stage(Stage::Analyse);
+
+        let batches: Vec<Vec<(String, String, String)>> = todo
+            .chunks(self.s.ai_batch_size)
+            .map(<[_]>::to_vec)
+            .collect();
+        let n_batches = batches.len();
+        let context = &context;
+        let results: Vec<Vec<StoryGap>> = stream::iter(batches.into_iter().enumerate())
+            .map(|(n, batch)| async move {
+                if tracker.cancelled() {
+                    return vec![];
+                }
+                let mut p = vec![context.clone(), "\nREQUIREMENTS TO REVIEW".into()];
+                p.extend(batch.iter().map(|(_, prompt, _)| prompt.clone()));
+                tracing::info!(
+                    "gap analysis batch {}/{n_batches} ({} stories)",
+                    n + 1,
+                    batch.len()
+                );
+                let user = p.join("\n");
+                let call = complete_json::<GapAnalysis>(
+                    self.ai.as_ref(),
+                    GAP_SYSTEM,
+                    &user,
+                    self.s.redact_pii,
+                );
+                let result = tokio::select! {
+                    r = call => r,
+                    _ = wait_cancelled(tracker) => return vec![],
+                };
+                let mut got = Vec::new();
+                match result {
+                    Ok(g) => {
+                        let mut by_key: BTreeMap<String, StoryGap> = g
+                            .stories
+                            .into_iter()
+                            .map(|mut sg| {
+                                sg.coverage_score = sg.coverage_score.min(100);
+                                (sg.key.clone(), sg)
+                            })
+                            .collect();
+                        for (key, _, fp) in &batch {
+                            match by_key.remove(key) {
+                                Some(sg) => {
+                                    if let Ok(v) = serde_json::to_value(&sg) {
+                                        if let Err(e) =
+                                            self.store.put_cached_result(project, key, fp, &v)
+                                        {
+                                            tracing::warn!(
+                                                "could not cache the result for {key}: {e:#}"
+                                            );
+                                        }
+                                    }
+                                    got.push(sg);
+                                }
+                                None => got.push(StoryGap {
+                                    key: key.clone(),
+                                    coverage_score: 0,
+                                    missing_scenarios: vec![
+                                        "(not analysed: model skipped this requirement)".into(),
+                                    ],
+                                    suggested_tests: vec![],
+                                    failed: true,
+                                }),
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        tracing::error!("batch failed: {e:#}");
+                        for (key, _, _) in &batch {
+                            got.push(StoryGap {
+                                key: key.clone(),
+                                coverage_score: 0,
+                                missing_scenarios: vec![format!("(analysis failed: {e})")],
+                                failed: true,
+                                suggested_tests: vec![],
+                            });
+                        }
+                    }
+                }
+                let failed = got.iter().filter(|g| g.failed).count();
+                tracker.batch_done(got.len() - failed, failed);
+                got
+            })
+            .buffer_unordered(self.s.ai_concurrency.max(1))
+            .collect()
+            .await;
+        if tracker.cancelled() {
+            anyhow::bail!(Cancelled);
+        }
+        out.extend(results.into_iter().flatten());
+        // Same order as the stories, whatever order the batches finished in.
+        let order: BTreeMap<&str, usize> = reqs
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.key.as_str(), i))
+            .collect();
+        out.sort_by_key(|g| order.get(g.key.as_str()).copied().unwrap_or(usize::MAX));
+        Ok(out)
     }
 
     /// (match, duplicate) similarity thresholds. The demo bag-of-words embedder scores lower
@@ -293,8 +434,27 @@ impl Analyzer {
     }
 
     /// Run the full pipeline, store the report and new drafts, and return the report.
+    /// Analyse a project (re-using unchanged results from earlier runs).
     pub async fn run(&self, project: &str) -> Result<Value> {
+        self.run_tracked(project, &Tracker::new(project), false)
+            .await
+    }
+
+    /// Analyse a project and report progress to `tracker`. `fresh` ignores earlier results.
+    pub async fn run_tracked(
+        &self,
+        project: &str,
+        tracker: &Tracker,
+        fresh: bool,
+    ) -> Result<Value> {
+        if fresh {
+            self.store.clear_cached_results(project)?;
+        }
+        tracker.uses_embeddings(self.embedder.is_some());
+        tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
+        tracker.set_total(reqs.len());
+        tracker.stage(Stage::Brief);
         let brief = if reqs.is_empty() {
             ProjectBrief {
                 summary: "No open requirements.".into(),
@@ -307,6 +467,7 @@ impl Analyzer {
         let mut warnings: Vec<String> = Vec::new();
         let (possible, test_vecs) = match &self.embedder {
             Some(e) if !reqs.is_empty() => {
+                tracker.stage(Stage::Embed);
                 match self.find_unlinked(e.as_ref(), &reqs, &tests, &cov).await {
                     Ok(x) => x,
                     Err(err) => {
@@ -318,7 +479,11 @@ impl Analyzer {
             }
             _ => (PossibleTests::new(), vec![]),
         };
-        let mut gaps = self.gap_analysis(&brief, &reqs, &cov, &possible).await;
+        let mut gaps = self
+            .gap_analysis(project, &brief, &reqs, &cov, &possible, tracker)
+            .await?;
+        tracker.stage(Stage::Drafts);
+        let reused = tracker.snapshot().reused;
 
         // Save drafts, skipping exact and (with embeddings) near-duplicates of existing tests,
         // of drafts from earlier runs, and of each other.
@@ -477,6 +642,7 @@ impl Analyzer {
                 "new_drafts": new_drafts,
                 "possibly_covered": possible.len(),
                 "duplicates_skipped": skipped.len(),
+                "reused_from_last_run": reused,
             },
             "embedding_model": self.embedder.as_ref().map(|e| e.model().to_string()),
             "thresholds_similarity": {"match": self.sim_thresholds().0, "duplicate": self.sim_thresholds().1},
