@@ -2,18 +2,50 @@ name: Release
 # Builds the desktop app for Windows, macOS and Linux, signs the update files and publishes a GitHub release.
 # Installed apps find it through releases/latest/download/latest.json and offer the update in-app.
 #
-# To release: bump [workspace.package] version in Cargo.toml, commit, then
-#   git tag v0.2.0 && git push origin v0.2.0
+# To release: raise [workspace.package] version in Cargo.toml and push to dev. Every push to dev runs
+# this workflow; it publishes only when no release exists yet for that version (tag vX.Y.Z), so
+# ordinary pushes build nothing. Pushing a tag v* also publishes.
 on:
   push:
+    branches: [dev]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# Never run two releases at once; a later push waits for the running one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/p' Cargo.toml | grep -m1 '^version' | cut -d'"' -f2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -z "$version" ]; then echo "::error::No version in [workspace.package]"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released: nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version v$version: building a release."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     strategy:
       fail-fast: false
       matrix:

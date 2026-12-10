@@ -52,8 +52,9 @@ checks its signature, installs it and restarts the app. Only files signed with t
 1. One time: add the update signing key as the repository secret `TAURI_SIGNING_PRIVATE_KEY`
    (Settings → Secrets and variables → Actions). If the key has a password, also add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
    Keep a backup of the key: without it, installed apps can no longer be updated.
-2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit.
-3. `git tag v0.2.0 && git push origin main v0.2.0`
+2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
+3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, and builds and publishes it
+   (it also creates the tag). Pushes that don't change the version release nothing. Pushing a tag `v*` also works.
 
 The **Release** workflow builds all installers, signs the update files and publishes the release with `latest.json`.
 Installed apps then offer the update.
