@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at TEXT NOT NULL,
     body TEXT NOT NULL
 );
+-- One small row per analysis, kept forever (full reports are trimmed to the latest few).
+CREATE TABLE IF NOT EXISTS report_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    report_id INTEGER,
+    summary TEXT NOT NULL        -- totals, counts per group, changes since the previous run
+);
+CREATE INDEX IF NOT EXISTS report_history_project ON report_history(project, id);
 CREATE TABLE IF NOT EXISTS analysis_cache (
     project TEXT NOT NULL,
     item TEXT NOT NULL,          -- story key, or '__brief__'
@@ -64,6 +73,19 @@ pub struct Draft {
     pub test: SuggestedTest,
 }
 
+/// Full reports kept per project; older runs live on in `report_history`.
+const KEEP_FULL_REPORTS: i64 = 20;
+
+/// The history summary of a report row (`body`), built in SQL.
+const SUMMARY_SQL: &str = "json_object(\
+    'totals', json_extract(body, '$.totals'), \
+    'categories', json_extract(body, '$.categories'), \
+    'changes', json_object(\
+        'new', json_array_length(json_extract(body, '$.changes.new')), \
+        'removed', json_array_length(json_extract(body, '$.changes.removed')), \
+        'worse', json_array_length(json_extract(body, '$.changes.worse')), \
+        'better', json_array_length(json_extract(body, '$.changes.better'))))";
+
 fn now() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
@@ -90,6 +112,15 @@ impl Store {
             conn
         };
         conn.execute_batch(SCHEMA)?;
+        // Reports saved before the history table existed get their history row.
+        conn.execute(
+            &format!(
+                "INSERT INTO report_history(project, created_at, report_id, summary) \
+                 SELECT project, created_at, id, {SUMMARY_SQL} FROM reports \
+                 WHERE id NOT IN (SELECT report_id FROM report_history WHERE report_id IS NOT NULL) ORDER BY id"
+            ),
+            [],
+        )?;
         Ok(Self {
             db: Mutex::new(conn),
         })
@@ -198,12 +229,74 @@ impl Store {
         Ok(())
     }
 
+    /// Save a report, add its summary to the project's history, and keep only the latest
+    /// `KEEP_FULL_REPORTS` full reports (the history keeps every run).
     pub fn save_report(&self, project: &str, report: &Value) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let created = now();
+        tx.execute(
             "INSERT INTO reports(project, created_at, body) VALUES (?1, ?2, ?3)",
-            params![project, now(), report.to_string()],
+            params![project, created, report.to_string()],
         )?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            &format!(
+                "INSERT INTO report_history(project, created_at, report_id, summary) \
+                 SELECT project, created_at, id, {SUMMARY_SQL} FROM reports WHERE id = ?1"
+            ),
+            [id],
+        )?;
+        tx.execute(
+            "DELETE FROM reports WHERE project = ?1 AND id NOT IN \
+             (SELECT id FROM reports WHERE project = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![project, KEEP_FULL_REPORTS],
+        )?;
+        tx.commit()?;
         Ok(())
+    }
+
+    /// Summaries of a project's analyses, oldest first (at most `limit`, the most recent).
+    pub fn history(&self, project: &str, limit: usize) -> Result<Vec<Value>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare(
+            "SELECT created_at, summary FROM report_history WHERE project = ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let mut rows: Vec<Value> = st
+            .query_map(params![project, limit as i64], |r| {
+                let created: String = r.get(0)?;
+                let summary: String = r.get(1)?;
+                Ok((created, summary))
+            })?
+            .filter_map(|r| r.ok())
+            .map(|(created, summary)| {
+                let mut v: Value = serde_json::from_str(&summary).unwrap_or_default();
+                v["created_at"] = Value::String(created);
+                v
+            })
+            .collect();
+        rows.reverse();
+        Ok(rows)
+    }
+
+    /// When each project was last analysed.
+    pub fn last_analysed(&self) -> Result<std::collections::HashMap<String, String>> {
+        let db = self.db.lock().unwrap();
+        let mut st =
+            db.prepare("SELECT project, MAX(created_at) FROM report_history GROUP BY project")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Number of drafts per status for a project.
+    pub fn draft_counts(&self, project: &str) -> Result<std::collections::BTreeMap<String, i64>> {
+        let db = self.db.lock().unwrap();
+        let mut st =
+            db.prepare("SELECT status, COUNT(*) FROM drafts WHERE project = ?1 GROUP BY status")?;
+        let rows = st.query_map([project], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
     pub fn latest_report(&self, project: &str) -> Result<Option<Value>> {

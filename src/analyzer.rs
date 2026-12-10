@@ -742,6 +742,9 @@ impl Analyzer {
             let order = Category::ALL.iter().position(|x| x == c).unwrap_or(9);
             (order, r["coverage_score"].as_u64().unwrap_or(0))
         });
+        let previous = self.store.latest_report(project)?;
+        let row_values: Vec<Value> = rows.iter().map(|(_, r)| r.clone()).collect();
+        let changes = changes_since(previous.as_ref(), &row_values);
         let categories: serde_json::Map<String, Value> = Category::ALL
             .iter()
             .map(|c| {
@@ -778,11 +781,73 @@ impl Analyzer {
             "skipped_duplicates": skipped,
             "warnings": warnings,
             "categories": categories,
-            "requirements": rows.into_iter().map(|(_, r)| r).collect::<Vec<_>>(),
+            "changes": changes,
+            "requirements": row_values,
         });
         self.store.save_report(project, &report)?;
         Ok(report)
     }
+}
+
+/// How urgent a group is: lower = more urgent (the order of `Category::ALL`).
+fn urgency(cat: &str) -> Option<usize> {
+    let c = Category::parse(cat)?;
+    (c != Category::NotAnalysed).then(|| Category::ALL.iter().position(|x| *x == c))?
+}
+
+/// What changed since the previous report: new and removed stories, and stories whose group or
+/// score got worse or better (a score change of 10 points or more counts within a group).
+/// Null when there is no previous report.
+pub fn changes_since(previous: Option<&Value>, rows: &[Value]) -> Value {
+    let Some(prev) = previous else {
+        return Value::Null;
+    };
+    let old: BTreeMap<&str, &Value> = prev["requirements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| Some((r["key"].as_str()?, r)))
+        .collect();
+    let brief = |r: &Value| json!({"key": r["key"], "summary": r["summary"], "category": r["category"], "coverage_score": r["coverage_score"]});
+    let (mut new, mut worse, mut better) = (vec![], vec![], vec![]);
+    let mut seen = HashSet::new();
+    for r in rows {
+        let Some(key) = r["key"].as_str() else {
+            continue;
+        };
+        seen.insert(key);
+        let Some(o) = old.get(key) else {
+            new.push(brief(r));
+            continue;
+        };
+        let (Some(u_old), Some(u_new)) = (
+            urgency(o["category"].as_str().unwrap_or_default()),
+            urgency(r["category"].as_str().unwrap_or_default()),
+        ) else {
+            continue;
+        };
+        let s_old = o["coverage_score"].as_i64().unwrap_or(0);
+        let s_new = r["coverage_score"].as_i64().unwrap_or(0);
+        let mut c = brief(r);
+        c["from_category"] = o["category"].clone();
+        c["from_score"] = json!(s_old);
+        if u_new < u_old || (u_new == u_old && s_new <= s_old - 10) {
+            worse.push(c);
+        } else if u_new > u_old || (u_new == u_old && s_new >= s_old + 10) {
+            better.push(c);
+        }
+    }
+    let removed: Vec<Value> = old
+        .iter()
+        .filter(|(k, _)| !seen.contains(*k))
+        .map(|(_, r)| json!({"key": r["key"], "summary": r["summary"]}))
+        .collect();
+    json!({
+        "since": prev["generated_at"],
+        "coverage_pct_before": prev["totals"]["coverage_pct"],
+        "avg_score_before": prev["totals"]["avg_coverage_score"],
+        "new": new, "removed": removed, "worse": worse, "better": better,
+    })
 }
 
 /// Render a stored report as Markdown (for Confluence, email, PR descriptions ...).
@@ -835,6 +900,48 @@ pub fn report_to_markdown(rep: &Value) -> String {
     if !cats.is_empty() {
         out.push(cats.join(" · "));
         out.push(String::new());
+    }
+    let ch = &rep["changes"];
+    if ch.is_object() {
+        out.push(format!(
+            "## Since the analysis before ({})",
+            s(&ch["since"])
+        ));
+        let mut any = false;
+        for (k, title) in [
+            ("worse", "Got worse"),
+            ("new", "New stories"),
+            ("better", "Improved"),
+            ("removed", "Removed or closed"),
+        ] {
+            let items = ch[k].as_array().map(Vec::as_slice).unwrap_or_default();
+            if items.is_empty() {
+                continue;
+            }
+            any = true;
+            out.push(format!("**{title} ({})**", items.len()));
+            for i in items {
+                let group = match (i["from_category"].as_str(), i["category"].as_str()) {
+                    (Some(f), Some(c)) if f != c => format!(
+                        " ({} → {})",
+                        Category::parse(f).map_or(f, |x| x.label()),
+                        Category::parse(c).map_or(c, |x| x.label())
+                    ),
+                    (Some(_), Some(_)) => format!(
+                        " (score {} → {})",
+                        s(&i["from_score"]),
+                        s(&i["coverage_score"])
+                    ),
+                    _ => String::new(),
+                };
+                out.push(format!("- {} — {}{group}", s(&i["key"]), s(&i["summary"])));
+            }
+            out.push(String::new());
+        }
+        if !any {
+            out.push("No changes.".into());
+            out.push(String::new());
+        }
     }
     for cat in Category::ALL {
         let rows: Vec<&Value> = rep["requirements"]

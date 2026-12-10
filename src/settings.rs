@@ -55,6 +55,8 @@ pub struct SettingsPatch {
     pub ai_timeout_s: Option<u64>,
     pub ai_batch_size: Option<usize>,
     pub ai_concurrency: Option<usize>,
+    /// Re-analyse pinned projects every N hours; 0 = off.
+    pub auto_analyze_hours: Option<u32>,
     /// Light model for simple jobs; empty = off.
     pub ai_light_model: Option<String>,
     /// Stories under this many tokens use the light model; 0 = none.
@@ -228,6 +230,12 @@ impl SettingsPatch {
         if let Some(n) = p.ai_light_story_tokens {
             s.ai_light_story_tokens = n;
         }
+        if let Some(h) = p.auto_analyze_hours {
+            if h > 24 * 90 {
+                bail!("Automatic analysis interval must be at most 2160 hours (90 days)");
+            }
+            s.auto_analyze_hours = h;
+        }
         if let Some(c) = p.ai_context_tokens {
             if c != 0 && c < 2048 {
                 bail!("Context window must be 0 (unknown) or at least 2048 tokens");
@@ -341,6 +349,7 @@ pub fn public_view(s: &Settings) -> Value {
     // (the json! macro has a size limit)
     v["ai_light_model"] = json!(s.ai_light_model);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
+    v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
     v["ai_context_tokens"] = json!(s.ai_context_tokens);
     v["ai_token_budget"] = json!(s.ai_token_budget);
     v["ai_requests_per_minute"] = json!(s.ai_requests_per_minute);

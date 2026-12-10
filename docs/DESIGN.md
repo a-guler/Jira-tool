@@ -76,6 +76,23 @@ The same code ships two ways:
   `UPDATE_ENDPOINT` can point the app at an internal mirror.
 - Versions come from one place: `[workspace.package] version` in `Cargo.toml`.
 
+### Long-lived projects
+
+- `project_prefs` setting: the pinned projects and the last one used. They are stored on the
+  server, because the desktop app's port and so its browser storage change on every start.
+- `report_history`: one small JSON summary per analysis, kept for good:
+  - totals;
+  - category counts;
+  - change counts.
+  Full reports are pruned to the latest 20 per project, in the same transaction as the insert.
+- Each report has a `changes` block from `changes_since(previous, rows)`:
+  - new and removed keys;
+  - *worse* or *better*: a move to a more or less urgent group, or a score change of 10 or more
+    within the group. Stories that were not analysed are skipped.
+- The scheduler checks every 5 minutes. It starts a background analysis for each pinned project
+  whose last summary is older than `auto_analyze_hours`, one at a time. It skips the pass until
+  Jira and the AI are configured.
+
 ## 3. Pipeline in detail
 
 1. **Fetch** (Jira, no AI)
@@ -139,7 +156,8 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 
 | Method & path | Purpose |
 |---|---|
-| `GET /api/projects` | List Jira projects |
+| `GET /api/projects` | List Jira projects (with pinned flag and last analysis time) |
+| `GET/PUT /api/prefs`, `GET /api/overview`, `GET /api/projects/{key}/history` | Pinned projects, their overview, coverage history |
 | `POST /api/projects/{key}/analyze` | Run the full pipeline; returns the report and creates drafts |
 | `GET /api/projects/{key}/report?format=md` | Latest report as JSON or Markdown |
 | `GET /api/projects/{key}/drafts` | List drafts |
@@ -152,7 +170,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 
 - **Xray / Zephyr Scale native steps** – a publisher adapter that writes steps into the test-management fields (Xray GraphQL, Zephyr Scale REST) instead of the description.
 - **Confluence ingestion** – read linked specs for a richer project brief.
-- **Scheduled runs** – nightly analysis, with a Slack/Teams message summarizing new gaps.
+- **Notifications** – a Slack/Teams message when an automatic analysis finds new gaps.
 - **Jira Forge app** – the same backend behind an "Analyze tests" panel inside Jira.
 - **SSO** for the web UI (OIDC via the company IdP) and per-user Jira OAuth instead of a service account.
 - **Feedback loop** – rejected drafts and their reasons feed back into the prompt to improve suggestions.

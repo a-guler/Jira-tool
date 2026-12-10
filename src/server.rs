@@ -1,4 +1,5 @@
 //! HTTP API and the embedded web UI.
+use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
@@ -228,6 +229,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/models", post(list_models))
         .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
+        .route("/api/prefs", get(get_prefs).put(put_prefs))
+        .route("/api/overview", get(overview))
+        .route("/api/projects/{key}/history", get(history))
         .route("/api/projects/{key}/analyze", post(analyze))
         .route("/api/projects/{key}/analyze/cancel", post(cancel_analysis))
         .route("/api/projects/{key}/progress", get(progress))
@@ -302,9 +306,18 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
     }))
 }
 
+/// All Jira projects, each with `pinned` and `last_analysed` (null if never).
 async fn projects(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let a = app.get();
-    Ok(Json(serde_json::to_value(a.jira.list_projects().await?)?))
+    let pinned: HashSet<String> = app.prefs().pinned.into_iter().map(|p| p.key).collect();
+    let analysed = app.store.last_analysed()?;
+    let mut list = serde_json::to_value(a.jira.list_projects().await?)?;
+    for p in list.as_array_mut().into_iter().flatten() {
+        let key = p["key"].as_str().unwrap_or_default().to_string();
+        p["pinned"] = json!(pinned.contains(&key));
+        p["last_analysed"] = json!(analysed.get(&key));
+    }
+    Ok(Json(list))
 }
 
 #[derive(Deserialize, Default)]
@@ -337,43 +350,240 @@ async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyho
     result
 }
 
-async fn analyze(
-    State(app): State<AppState>,
-    Path(key): Path<String>,
-    Query(q): Query<AnalyzeQuery>,
-) -> ApiResult<Response> {
-    let t = {
-        let mut jobs = app.jobs.lock().unwrap();
-        if let Some(running) = jobs.get(&key).filter(|t| t.running()) {
-            return Ok((
-                StatusCode::CONFLICT,
-                Json(json!({
-                    "detail": "An analysis of this project is already running.",
-                    "progress": running.snapshot(),
-                })),
-            )
-                .into_response());
+impl App {
+    /// Register a new analysis of `key`, unless one is running (then that one is returned as Err).
+    fn new_job(&self, key: &str) -> Result<Arc<Tracker>, Arc<Tracker>> {
+        let mut jobs = self.jobs.lock().unwrap();
+        if let Some(running) = jobs.get(key).filter(|t| t.running()) {
+            return Err(running.clone());
         }
-        let t = Arc::new(Tracker::new(&key));
-        jobs.insert(key.clone(), t.clone());
-        t
-    };
-    let a = app.get();
-    let fresh = q.fresh.unwrap_or(false);
-    if q.background.unwrap_or(false) {
-        let job = t.clone();
+        let t = Arc::new(Tracker::new(key));
+        jobs.insert(key.to_string(), t.clone());
+        Ok(t)
+    }
+
+    /// Start an analysis in the background. Err(running job) if one is already running.
+    pub fn start_job(&self, key: &str, fresh: bool) -> Result<Arc<Tracker>, Arc<Tracker>> {
+        let t = self.new_job(key)?;
+        let (a, job, key) = (self.get(), t.clone(), key.to_string());
         tokio::spawn(async move {
             if let Err(e) = run_job(a, &key, &job, fresh).await {
                 tracing::warn!("analysis of {key} ended: {e:#}");
             }
         });
-        return Ok((
-            StatusCode::ACCEPTED,
-            Json(json!({"progress": t.snapshot()})),
-        )
-            .into_response());
+        Ok(t)
     }
-    Ok(Json(run_job(a, &key, &t, fresh).await?).into_response())
+
+    pub fn prefs(&self) -> Prefs {
+        self.store
+            .get_setting(PREFS_KEY)
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_prefs(&self, p: &Prefs) -> anyhow::Result<()> {
+        self.store.put_setting(PREFS_KEY, &serde_json::to_value(p)?)
+    }
+}
+
+async fn analyze(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<AnalyzeQuery>,
+) -> ApiResult<Response> {
+    let fresh = q.fresh.unwrap_or(false);
+    let conflict = |running: Arc<Tracker>| {
+        Ok((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "detail": "An analysis of this project is already running.",
+                "progress": running.snapshot(),
+            })),
+        )
+            .into_response())
+    };
+    if q.background.unwrap_or(false) {
+        return match app.start_job(&key, fresh) {
+            Ok(t) => Ok((
+                StatusCode::ACCEPTED,
+                Json(json!({"progress": t.snapshot()})),
+            )
+                .into_response()),
+            Err(running) => conflict(running),
+        };
+    }
+    let t = match app.new_job(&key) {
+        Ok(t) => t,
+        Err(running) => return conflict(running),
+    };
+    Ok(Json(run_job(app.get(), &key, &t, fresh).await?).into_response())
+}
+
+// ---------------------------------------------------------------- my projects
+
+const PREFS_KEY: &str = "project_prefs";
+
+/// Per-user choices about projects, kept in the database.
+#[derive(Clone, Debug, Default, serde::Serialize, Deserialize)]
+pub struct Prefs {
+    /// "My projects": pinned to the top, shown in the overview and kept up to date.
+    #[serde(default)]
+    pub pinned: Vec<PinnedProject>,
+    /// The project opened last.
+    #[serde(default)]
+    pub last: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
+pub struct PinnedProject {
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+async fn get_prefs(State(app): State<AppState>) -> Json<Prefs> {
+    Json(app.prefs())
+}
+
+#[derive(Deserialize)]
+struct PrefsPatch {
+    /// Pin (true) or unpin (false) a project.
+    pin: Option<PinChange>,
+    /// Remember the project opened last.
+    last: Option<String>,
+    /// New order of the pinned projects (keys).
+    order: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct PinChange {
+    key: String,
+    #[serde(default)]
+    name: String,
+    pinned: bool,
+}
+
+async fn put_prefs(
+    State(app): State<AppState>,
+    Json(p): Json<PrefsPatch>,
+) -> ApiResult<Json<Prefs>> {
+    let mut prefs = app.prefs();
+    if let Some(c) = p.pin {
+        prefs.pinned.retain(|x| x.key != c.key);
+        if c.pinned {
+            prefs.pinned.push(PinnedProject {
+                key: c.key,
+                name: c.name,
+            });
+        }
+    }
+    if let Some(last) = p.last {
+        prefs.last = Some(last).filter(|k| !k.is_empty());
+    }
+    if let Some(order) = p.order {
+        prefs
+            .pinned
+            .sort_by_key(|x| order.iter().position(|k| *k == x.key).unwrap_or(usize::MAX));
+    }
+    app.save_prefs(&prefs)?;
+    Ok(Json(prefs))
+}
+
+/// One card per pinned project: latest numbers, what changed, drafts waiting, running analysis.
+async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let prefs = app.prefs();
+    let mut out = Vec::new();
+    for p in &prefs.pinned {
+        let hist = app.store.history(&p.key, 2)?;
+        let latest = hist.last().cloned();
+        let drafts = app.store.draft_counts(&p.key)?;
+        let job = app
+            .jobs
+            .lock()
+            .unwrap()
+            .get(&p.key)
+            .filter(|t| t.running())
+            .map(|t| json!(t.snapshot()));
+        out.push(json!({
+            "key": p.key,
+            "name": p.name,
+            "latest": latest,
+            "previous": (hist.len() == 2).then(|| hist[0].clone()),
+            "drafts": drafts,
+            "running": job,
+        }));
+    }
+    Ok(Json(json!({
+        "projects": out,
+        "auto_analyze_hours": app.get().s.auto_analyze_hours,
+    })))
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    limit: Option<usize>,
+}
+
+/// A summary of every analysis of the project, oldest first.
+async fn history(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<HistoryQuery>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(app
+        .store
+        .history(&key, q.limit.unwrap_or(1000).min(100_000))?)))
+}
+
+/// Keep pinned projects up to date: every few minutes, start an analysis of each pinned project
+/// whose last analysis is older than `auto_analyze_hours` (one project at a time). Unchanged
+/// stories re-use earlier results, so a run only sends new or changed stories to the AI.
+pub fn spawn_scheduler(app: AppState) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        loop {
+            if let Err(e) = scheduler_pass(&app).await {
+                tracing::warn!("automatic analysis: {e:#}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        }
+    });
+}
+
+/// One pass of the scheduler (public for tests).
+pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
+    let hours = app.get().s.auto_analyze_hours;
+    if hours == 0 {
+        return Ok(());
+    }
+    let a = app.get();
+    if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
+        return Ok(());
+    }
+    for p in app.prefs().pinned {
+        let last = app.store.history(&p.key, 1)?.pop();
+        let due = match last.as_ref().and_then(|h| h["created_at"].as_str()) {
+            None => true,
+            Some(ts) => chrono::DateTime::parse_from_rfc3339(ts)
+                .map(|t| {
+                    chrono::Utc::now().signed_duration_since(t)
+                        >= chrono::Duration::hours(hours as i64)
+                })
+                .unwrap_or(true),
+        };
+        if !due {
+            continue;
+        }
+        tracing::info!("automatic analysis of {} (every {hours}h)", p.key);
+        if let Ok(t) = app.start_job(&p.key, false) {
+            while t.running() {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {

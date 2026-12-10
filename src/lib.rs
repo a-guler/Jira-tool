@@ -39,6 +39,8 @@ pub async fn serve(
     if let Some(sec) = secrets {
         app = app.with_secrets(sec)?;
     }
-    axum::serve(listener, server::router(Arc::new(app))).await?;
+    let app = Arc::new(app);
+    server::spawn_scheduler(app.clone());
+    axum::serve(listener, server::router(app)).await?;
     Ok(())
 }

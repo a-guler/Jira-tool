@@ -62,6 +62,32 @@ Installed apps then offer the update.
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.
 
+## My projects: a tool for the long run
+
+Projects live for years, so the app remembers the ones you work on:
+
+- **Project picker with search.** Type part of a key or name, then use the arrow keys and Enter.
+  Click ☆ to pin a project. Pinned projects come first, then the ones analysed recently. The app
+  reopens on the last project you used.
+- **★ My projects tab.** One card per pinned project shows:
+  - coverage and its change since the run before;
+  - stories without tests;
+  - what changed (new stories, stories that got worse or better);
+  - drafts waiting for review;
+  - when it was last analysed, or how far the current run has got.
+- **Automatic analysis.** In Settings → *Keeping my projects up to date*, set how often to re-analyse
+  pinned projects (`AUTO_ANALYZE_HOURS`, e.g. 24 = daily, 0 = off). It runs while the app is open,
+  one project at a time. Unchanged stories re-use their earlier result, so only new or changed
+  stories cost AI tokens, and new test drafts for them are waiting when you open the app.
+- **Since the analysis before.** Each report, and its Markdown export, lists:
+  - stories that got worse (moved to a more urgent group, or their score dropped 10 or more);
+  - new stories;
+  - stories that improved;
+  - stories that were removed or closed.
+- **Coverage over time.** A chart of every analysis of the project, with a table view.
+- **History stays small.** The app keeps a short summary of every analysis for good. It keeps the
+  full reports only for the latest 20 runs of each project.
+
 ## Settings page
 
 Start the app and open **⚙ Settings** (it opens by itself on first run). There you set:
@@ -205,7 +231,10 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET / PUT | `/api/settings` | read settings (no secrets) / save changes |
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
-| GET | `/api/projects` | list projects |
+| GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
+| GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"order":["ABC","XYZ"]}`) |
+| GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status and any running analysis |
+| GET | `/api/projects/{key}/history?limit=100` | summary of every analysis, oldest first |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |
 | GET | `/api/projects/{key}/progress` | progress of the current or last run: stage, done/total, re-used, elapsed, estimated time left |
 | POST | `/api/projects/{key}/analyze/cancel` | stop a running analysis (finished stories are kept) |

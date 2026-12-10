@@ -19,6 +19,35 @@
   button { padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
   button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
+  .picker { position:relative; }
+  #project-btn { min-width:260px; max-width:420px; text-align:left; display:flex; gap:8px; align-items:center; }
+  #project-btn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #picker-panel { position:absolute; z-index:20; top:calc(100% + 4px); left:0; width:min(520px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(9,30,66,.18); padding:8px; }
+  #picker-panel input { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; margin-bottom:6px; box-sizing:border-box; }
+  #picker-panel .list { max-height:min(60vh, 460px); overflow:auto; }
+  #picker-panel .grp { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:8px 8px 4px; }
+  #picker-panel .opt { display:flex; gap:8px; align-items:center; padding:6px 8px; border-radius:6px; cursor:pointer; }
+  #picker-panel .opt.active, #picker-panel .opt:hover { background:#e9f2ff; }
+  #picker-panel .opt .k { font-weight:600; min-width:72px; }
+  #picker-panel .opt .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #picker-panel .opt .t { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .star { border:none; background:none; padding:0 2px; font-size:16px; line-height:1; color:#8590a2; cursor:pointer; }
+  .star.on { color:#cf9f02; }
+  #pin-btn { font-size:13px; }
+  .ov-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:12px; }
+  .ov { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .ov h3 { margin:0; font-size:15px; display:flex; gap:6px; align-items:center; }
+  .ov .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .ov .stat .v { font-size:20px; font-weight:600; } .ov .stat .l { font-size:12px; color:var(--muted); }
+  .ov .delta { font-size:12px; color:var(--muted); margin-left:4px; font-weight:400; }
+  .ov .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; }
+  .chg { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+  .chg h4 { margin:0 0 6px; font-size:13px; }
+  .chg ul { margin:0; padding-left:18px; font-size:13px; } .chg li { margin:2px 0; }
+  .trend svg { width:100%; height:auto; display:block; }
+  .trend .legend { display:flex; gap:16px; font-size:12px; color:var(--muted); margin:4px 0 6px; }
+  .trend .key { display:inline-block; width:14px; height:2px; vertical-align:middle; margin-right:6px; border-radius:1px; }
+  .trend .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12px; box-shadow:0 4px 12px rgba(9,30,66,.15); white-space:nowrap; }
   .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); }
   .tab { border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; color:var(--muted); }
   .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
@@ -91,7 +120,12 @@
 <body>
 <header>
   <h1>Jira Test Assistant</h1>
-  <label>Project <select id="project"></select></label>
+  <div class="picker" id="picker">
+    <button type="button" id="project-btn" aria-haspopup="listbox" title="Choose a project (search by key or name)"><span class="lbl" id="project-label">Choose a project</span><span>▾</span></button>
+    <div id="picker-panel" hidden></div>
+  </div>
+  <input type="hidden" id="project">
+  <button type="button" id="pin-btn" hidden></button>
   <button class="primary" id="analyze">Analyze project</button>
   <label class="muted" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> all stories again</label>
   <span id="mode"></span>
@@ -101,10 +135,12 @@
   <div id="update-banner"></div>
   <div id="job"></div>
   <div class="tabs">
+    <button class="tab" data-tab="overview">★ My projects</button>
     <button class="tab active" data-tab="report">Coverage report</button>
     <button class="tab" data-tab="drafts">Test case drafts</button>
     <button class="tab" data-tab="settings" style="margin-left:auto">⚙ Settings</button>
   </div>
+  <section id="overview" hidden></section>
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
   <section id="settings" hidden></section>
@@ -130,6 +166,8 @@ const scoreClass = s => s < 40 ? "s-bad" : s < 75 ? "s-mid" : "s-ok";
 
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
+  $("#overview").hidden = b.dataset.tab !== "overview";
+  if (b.dataset.tab === "overview") loadOverview();
   $("#report").hidden = b.dataset.tab !== "report";
   $("#drafts").hidden = b.dataset.tab !== "drafts";
   $("#settings").hidden = b.dataset.tab !== "settings";
@@ -144,8 +182,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").replaceChildren();
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; loadReport(); resumeJob(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     $("#report").replaceChildren(el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -154,15 +191,233 @@ async function init() {
     return;
   }
   try {
-    const ps = await api("/api/projects");
-    ps.forEach(p => $("#project").append(el("option", { value: p.key }, `${p.key} — ${p.name}`)));
-    loadReport();
-    resumeJob();
+    [PROJECTS, PREFS] = await Promise.all([api("/api/projects"), api("/api/prefs")]);
+    const known = k => k && PROJECTS.some(p => p.key === k);
+    const start = known(PREFS.last) ? PREFS.last : PREFS.pinned.map(p => p.key).find(known) || PROJECTS[0]?.key || "";
+    setProject(start, { save: false });
+    // People who pinned projects start on their overview.
+    if (PREFS.pinned.length) showTab("overview");
   } catch (e) {
     $("#report").replaceChildren(el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
   }
 }
+// ------------------------------------------------------------ project picker
+let PROJECTS = [], PREFS = { pinned: [], last: null }, pickerActive = 0;
+const showTab = name => document.querySelector(`.tab[data-tab="${name}"]`).click();
+const isPinned = key => PREFS.pinned.some(p => p.key === key);
+function ago(ts) {
+  if (!ts) return "never";
+  const s = (Date.now() - Date.parse(ts)) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} day${s < 172800 ? "" : "s"} ago`;
+  return new Date(ts).toLocaleDateString();
+}
+function setProject(key, { save = true } = {}) {
+  $("#project").value = key || "";
+  const p = PROJECTS.find(x => x.key === key);
+  $("#project-label").textContent = p ? `${p.key} — ${p.name}` : key || "Choose a project";
+  if (save && key) api("/api/prefs", { method: "PUT", body: JSON.stringify({ last: key }) }).then(x => PREFS = x).catch(() => {});
+  $("#project").onchange();
+}
+function updatePinBtn() {
+  const key = project(), b = $("#pin-btn");
+  b.hidden = !key;
+  b.textContent = isPinned(key) ? "★ Pinned" : "☆ Pin";
+  b.title = isPinned(key) ? "Remove from My projects" : "Add to My projects: shown first in the list, in the overview, and kept up to date";
+}
+async function togglePin(key) {
+  const p = PROJECTS.find(x => x.key === key) || PREFS.pinned.find(x => x.key === key) || { key, name: "" };
+  PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ pin: { key, name: p.name || "", pinned: !isPinned(key) } }) });
+  updatePinBtn();
+  if (!$("#overview").hidden) loadOverview();
+}
+$("#pin-btn").onclick = () => togglePin(project());
+
+function openPicker() {
+  const panel = $("#picker-panel");
+  const search = el("input", { type: "search", placeholder: `Search ${PROJECTS.length} projects by key or name…`, autocomplete: "off" });
+  const list = el("div", { class: "list", role: "listbox" });
+  panel.replaceChildren(search, list);
+  panel.hidden = false;
+  const draw = () => { pickerActive = 0; renderPickerList(list, search.value); };
+  search.oninput = draw;
+  search.onkeydown = e => {
+    const opts = [...list.querySelectorAll(".opt")];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      pickerActive = Math.max(0, Math.min(opts.length - 1, pickerActive + (e.key === "ArrowDown" ? 1 : -1)));
+      opts.forEach((o, i) => o.classList.toggle("active", i === pickerActive));
+      opts[pickerActive]?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") { e.preventDefault(); opts[pickerActive]?.click(); }
+    else if (e.key === "Escape") closePicker();
+  };
+  draw();
+  search.focus();
+}
+const closePicker = () => { $("#picker-panel").hidden = true; };
+$("#project-btn").onclick = () => $("#picker-panel").hidden ? openPicker() : closePicker();
+document.addEventListener("mousedown", e => { if (!$("#picker").contains(e.target)) closePicker(); });
+
+function renderPickerList(list, query) {
+  const q = query.trim().toLowerCase();
+  const score = p => {               // lower = better match; -1 = no match
+    const k = p.key.toLowerCase(), n = (p.name || "").toLowerCase();
+    if (!q) return 0;
+    if (k === q) return 0; if (k.startsWith(q)) return 1; if (n.startsWith(q)) return 2;
+    if (k.includes(q)) return 3; if (n.includes(q) || n.split(/\s+/).some(w => w.startsWith(q))) return 4;
+    return -1;
+  };
+  const match = p => score(p) >= 0;
+  const pinnedKeys = new Set(PREFS.pinned.map(p => p.key));
+  const pinned = PREFS.pinned.map(pp => PROJECTS.find(p => p.key === pp.key) || { key: pp.key, name: pp.name }).filter(match);
+  const recent = q ? [] : PROJECTS.filter(p => !pinnedKeys.has(p.key) && p.last_analysed)
+    .sort((a, b) => b.last_analysed.localeCompare(a.last_analysed)).slice(0, 5);
+  const recentKeys = new Set(recent.map(p => p.key));
+  const rest = PROJECTS.filter(p => !pinnedKeys.has(p.key) && !recentKeys.has(p.key) && match(p))
+    .sort((a, b) => score(a) - score(b) || a.key.localeCompare(b.key));
+  const LIMIT = 150;
+  const row = p => el("div", { class: "opt" + (p.key === project() ? " sel" : ""), role: "option", onclick: () => { closePicker(); setProject(p.key); } },
+    el("button", { class: "star" + (pinnedKeys.has(p.key) ? " on" : ""), title: pinnedKeys.has(p.key) ? "Unpin" : "Pin to My projects",
+      onclick: async e => { e.stopPropagation(); await togglePin(p.key); renderPickerList(list, query); } }, pinnedKeys.has(p.key) ? "★" : "☆"),
+    el("span", { class: "k" }, p.key), el("span", { class: "n" }, p.name || ""),
+    el("span", { class: "t" }, p.last_analysed ? ago(p.last_analysed) : ""));
+  const out = [];
+  if (pinned.length) out.push(el("div", { class: "grp" }, "★ My projects"), ...pinned.map(row));
+  if (recent.length) out.push(el("div", { class: "grp" }, "Recently analysed"), ...recent.map(row));
+  if (rest.length) out.push(el("div", { class: "grp" }, q ? `Matches (${rest.length})` : `All projects (${rest.length})`), ...rest.slice(0, LIMIT).map(row));
+  if (rest.length > LIMIT) out.push(el("div", { class: "grp" }, `${rest.length - LIMIT} more: type to narrow the list`));
+  if (!out.length) out.push(el("div", { class: "empty" }, `No project matches "${query}".`));
+  list.replaceChildren(...out);
+  list.querySelector(".opt")?.classList.add("active");
+}
+
+// ------------------------------------------------------------ my projects
+async function loadOverview() {
+  const box = $("#overview");
+  let o;
+  try { o = await api("/api/overview"); } catch (e) { box.replaceChildren(el("div", { class: "banner" }, e.message)); return; }
+  if (!o.projects.length) {
+    box.replaceChildren(el("div", { class: "empty" },
+      "No pinned projects yet. Open the project list and click ☆ next to the projects you work on (or ☆ Pin next to it). ",
+      "They show up here with their coverage and what changed, and can be re-analysed automatically."));
+    return;
+  }
+  const h = o.auto_analyze_hours;
+  const head = el("p", { class: "muted" }, h
+    ? `Kept up to date: each project is analysed again when its last analysis is older than ${h} h (while the app is open). Only new or changed stories go to the AI.`
+    : "", h ? "" : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " to keep these projects up to date without clicking Analyze."));
+  const fmtDelta = (now, before, unit = "") => (now == null || before == null) ? null :
+    el("span", { class: "delta" }, now === before ? "±0" : `${now > before ? "▲" : "▼"} ${Math.abs(Math.round((now - before) * 10) / 10)}${unit}`);
+  const stat = (v, l, d) => el("div", { class: "stat" }, el("div", { class: "v" }, v ?? "–", d || null), el("div", { class: "l" }, l));
+  const card = p => {
+    const t = p.latest?.totals, pt = p.previous?.totals, cats = p.latest?.categories || {}, ch = p.latest?.changes || {};
+    const waiting = p.drafts?.draft || 0, approved = p.drafts?.approved || 0;
+    const changes = [ch.new ? `${ch.new} new` : null, ch.worse ? `${ch.worse} got worse` : null, ch.better ? `${ch.better} improved` : null, ch.removed ? `${ch.removed} removed` : null].filter(Boolean);
+    const open = tab => { setProject(p.key); showTab(tab); };
+    return el("div", { class: "ov" },
+      el("h3", {}, el("button", { class: "star on", title: "Unpin", onclick: () => togglePin(p.key) }, "★"), p.key, el("span", { class: "muted", style: "font-weight:400" }, p.name)),
+      el("div", { class: "muted", style: "font-size:12px" }, p.running ? `Analysing… ${p.running.done} of ${p.running.total} stories` : `Last analysed ${ago(p.latest?.created_at)}`),
+      t ? el("div", { class: "stats" },
+        stat(t.coverage_pct + "%", "with at least one test", fmtDelta(t.coverage_pct, pt?.coverage_pct, " pts")),
+        stat(t.avg_coverage_score, "avg. coverage score", fmtDelta(t.avg_coverage_score, pt?.avg_coverage_score)),
+        stat(cats.no_tests?.count ?? 0, "stories without tests", fmtDelta(cats.no_tests?.count, p.previous?.categories?.no_tests?.count))) :
+        el("div", { class: "muted" }, "Not analysed yet."),
+      t ? el("div", { style: "font-size:13px" }, el("b", {}, "Since the run before: "), changes.length ? changes.join(" · ") : "no changes") : null,
+      el("div", { class: "acts" },
+        el("button", { onclick: () => open("report") }, "Open report"),
+        el("button", { onclick: () => open("drafts") }, waiting ? `Review ${waiting} draft${waiting === 1 ? "" : "s"}` : "Drafts", approved ? ` · ${approved} approved` : ""),
+        el("button", { class: "primary", disabled: p.running ? "" : null, onclick: async () => { setProject(p.key); showTab("report"); $("#analyze").click(); } }, "Analyze")));
+  };
+  box.replaceChildren(head, el("div", { class: "ov-grid" }, o.projects.map(card)));
+  if (o.projects.some(p => p.running)) { clearTimeout(loadOverview.t); loadOverview.t = setTimeout(() => { if (!$("#overview").hidden) loadOverview(); }, 3000); }
+}
+
+// ------------------------------------------------------------ report: changes and trend
+function changesCard(r) {
+  const c = r.changes;
+  if (!c) return null;
+  const n = k => (c[k] || []).length;
+  if (!n("new") && !n("worse") && !n("better") && !n("removed"))
+    return el("div", { class: "card muted" }, `No changes since the analysis before (${ago(c.since)}).`);
+  const lab = k => CATS[k]?.label || k;
+  const item = (x, showFrom) => el("li", {}, el("b", {}, x.key), " ", x.summary || "",
+    showFrom && x.from_category ? el("span", { class: "muted" }, x.from_category === x.category
+      ? ` (score ${x.from_score} → ${x.coverage_score})` : ` (${lab(x.from_category)} → ${lab(x.category)})`) :
+      x.category ? el("span", { class: "muted" }, ` (${lab(x.category)})`) : null);
+  const list = (title, k, showFrom) => n(k) ? el("div", {}, el("h4", {}, `${title} (${n(k)})`),
+    el("ul", {}, c[k].slice(0, 8).map(x => item(x, showFrom)), n(k) > 8 ? el("li", { class: "muted" }, `and ${n(k) - 8} more`) : null)) : null;
+  return el("div", { class: "card" },
+    el("h3", {}, `Since the analysis before (${ago(c.since)})`),
+    el("div", { class: "chg" }, list("Got worse", "worse", true), list("New stories", "new"), list("Improved", "better", true), list("Removed or closed", "removed")));
+}
+
+// Coverage over time. Palette slots 1-2 (blue, orange) of the validated categorical palette.
+const SERIES = [
+  { k: "coverage_pct", name: "Stories with a test (%)", color: "#257de0" },
+  { k: "avg_coverage_score", name: "Avg. coverage score", color: "#f47230" }];
+async function trendCard(key) {
+  let hist; try { hist = await api(`/api/projects/${key}/history?limit=2000`); } catch { return null; }
+  const pts = hist.filter(h => h.totals).map(h => ({ t: Date.parse(h.created_at), h }));
+  if (pts.length < 2) return null;
+  const W = 800, H = 230, L = 36, R = 64, T = 12, B = 28;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  const x = t => L + (W - L - R) * (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0));
+  const y = v => T + (H - T - B) * (1 - v / 100);
+  const ns = "http://www.w3.org/2000/svg";
+  const S = (tag, attrs, ...kids) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); kids.forEach(c => e.append(c)); return e; };
+  const svg = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Coverage over time" });
+  for (const g of [0, 25, 50, 75, 100]) {
+    svg.append(S("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: "#e4e6ea", "stroke-width": 1 }));
+    svg.append(S("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end", "font-size": 11, fill: "#5e6c84" }, String(g)));
+  }
+  const fmtDate = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  svg.append(S("text", { x: L, y: H - 8, "font-size": 11, fill: "#5e6c84" }, fmtDate(t0)));
+  svg.append(S("text", { x: W - R, y: H - 8, "font-size": 11, fill: "#5e6c84", "text-anchor": "end" }, fmtDate(t1)));
+  const ends = [];
+  for (const s of SERIES) {
+    const vals = pts.filter(p => p.h.totals[s.k] != null);
+    if (!vals.length) continue;
+    svg.append(S("path", { d: vals.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.h.totals[s.k]).toFixed(1)}`).join(""),
+      fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    if (vals.length <= 40) vals.forEach(p => svg.append(S("circle", { cx: x(p.t), cy: y(p.h.totals[s.k]), r: 4, fill: s.color, stroke: "#fff", "stroke-width": 2 })));
+    const last = vals[vals.length - 1];
+    ends.push({ y: y(last.h.totals[s.k]), v: last.h.totals[s.k], s });
+  }
+  // value at each line end (text ink, not series color); keep the two labels apart
+  ends.sort((a, b) => a.y - b.y);
+  if (ends.length === 2 && ends[1].y - ends[0].y < 14) { const m = (ends[0].y + ends[1].y) / 2; ends[0].y = m - 7; ends[1].y = m + 7; }
+  ends.forEach(e => svg.append(S("text", { x: W - R + 8, y: e.y + 4, "font-size": 12, fill: "#172b4d", "font-weight": 600 }, String(e.v))));
+  // hover: crosshair + tooltip for the nearest run
+  const wrap = el("div", { style: "position:relative" });
+  const cross = S("line", { y1: T, y2: H - B, stroke: "#8590a2", "stroke-width": 1, visibility: "hidden" });
+  const tip = el("div", { class: "tip", hidden: "" });
+  svg.append(cross);
+  const hit = S("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
+    let best = pts[0]; for (const p of pts) if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p;
+    const px = x(best.t); cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("b", {}, new Date(best.t).toLocaleString()),
+      ...SERIES.map(s => el("div", {}, el("span", { class: "key", style: `background:${s.color}` }), `${s.name}: ${best.h.totals[s.k] ?? "–"}`)),
+      el("div", { class: "muted" }, `${best.h.totals.requirements} stories · ${best.h.totals.tests} tests`));
+    tip.hidden = false;
+    const left = px * r.width / W; tip.style.left = Math.min(left + 12, r.width - 230) + "px"; tip.style.top = "8px";
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
+  svg.append(hit);
+  wrap.append(svg, tip);
+  const table = el("details", {}, el("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, "Show as table"),
+    el("table", {}, el("tr", {}, el("th", {}, "Analysed"), ...SERIES.map(s => el("th", {}, s.name)), el("th", {}, "Stories"), el("th", {}, "Without tests")),
+      [...pts].reverse().slice(0, 200).map(p => el("tr", {}, el("td", {}, new Date(p.t).toLocaleString()), ...SERIES.map(s => el("td", {}, p.h.totals[s.k] ?? "–")),
+        el("td", {}, p.h.totals.requirements), el("td", {}, p.h.categories?.no_tests?.count ?? "–")))));
+  return el("div", { class: "card trend" }, el("h3", {}, `Coverage over time (${pts.length} analyses)`),
+    el("div", { class: "legend" }, SERIES.map(s => el("span", {}, el("span", { class: "key", style: `background:${s.color}` }), s.name))),
+    wrap, table);
+}
+
 // Show a run that is still going (e.g. after reopening the window or switching projects).
 async function resumeJob() {
   const key = project(); jobProject = null; clearTimeout(jobTimer); $("#job").replaceChildren(); $("#analyze").disabled = false;
@@ -281,6 +536,8 @@ const SETTINGS_FORM = [
     { k: "ai_token_budget", type: "number", label: "Token budget per analysis", help: "Stop an analysis after this many tokens (input + output). Finished stories are saved, so running again continues where it stopped." },
     { k: "ai_requests_per_minute", type: "number", label: "Requests per minute", help: "Your gateway's request quota. The app waits instead of getting 429 errors." },
     { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." } ] },
+  { title: "Keeping my projects up to date", fields: [
+    { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so this is cheap. 24 = daily, 168 = weekly, 0 = off." } ] },
   { title: "Coverage groups", fields: [
     { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
     { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
@@ -519,6 +776,8 @@ function renderReport(r) {
       el("div", { class: "d" }, c === "weak" && th.weak_below ? `Score below ${th.weak_below}` :
                                 c === "improvable" && th.good_from ? `Score ${th.weak_below}–${th.good_from - 1}` :
                                 c === "good" && th.good_from ? `Score ${th.good_from}+` : CATS[c].d)))),
+    changesCard(r),
+    el("div", { id: "trend-slot" }),
     el("div", { class: "card" }, el("h3", {}, "What the assistant learned about this project"), el("div", {}, b.summary),
       b.modules?.length ? el("div", { class: "muted" }, "Modules: " + b.modules.join(", ")) : null,
       b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null),
@@ -548,6 +807,17 @@ function renderReport(r) {
       el("div", { class: "muted" }, "The embedding model found these suggested tests too similar to an existing test or draft."),
       el("ul", {}, r.skipped_duplicates.map(d => el("li", {}, `${d.title} — similar to ${d.similar_to} (${Math.round(d.similarity * 100)}%)`)))) : null);
   if ((r.warnings || []).length) $("#report").prepend(el("div", { class: "banner" }, r.warnings.join(" · ")));
+  // The trend chart loads after the report so it never slows the report down; filter clicks reuse it.
+  if (renderReport.trend?.key === r.project + r.generated_at) { if (renderReport.trend.node) $("#trend-slot").replaceWith(renderReport.trend.node); }
+  else {
+    const key = r.project + r.generated_at;
+    renderReport.trend = { key };
+    trendCard(r.project).then(node => {
+      if (renderReport.trend?.key !== key) return;
+      renderReport.trend.node = node;
+      if (node && $("#trend-slot")) $("#trend-slot").replaceWith(node);
+    });
+  }
 }
 
 async function linkTest(btn, t, q) {
