@@ -66,6 +66,14 @@ impl Default for DemoJira {
                   "- Expired code shows error\n- Only one code per order\n- Total never below 0", &["Checkout"], "Highest", &[]),
             issue("SHOP-5", "Bug", "Cart total wrong when quantity changed twice quickly",
                   "Double-clicking + updates the quantity but the total only increments once.", "", &["Cart"], "High", &[]),
+            issue("SHOP-6", "Story", "Search products by name",
+                  "Shoppers search the catalogue from the header search box.",
+                  "- Matching products are listed\n- No results shows a friendly message\n- Search is case-insensitive",
+                  &["Catalogue"], "Medium", &["SHOP-104", "SHOP-105"]),
+            issue("SHOP-104", "Test", "Search returns matching products",
+                  "1. Search 'shoe' -> shoes listed", "", &[], "", &[]),
+            issue("SHOP-105", "Test", "Search with no results shows message",
+                  "1. Search 'zzz' -> 'No products found'", "", &[], "", &[]),
             issue("SHOP-101", "Test", "Register with valid email and password",
                   "1. Open /register 2. Fill valid data 3. Submit -> account created", "", &[], "", &[]),
             issue("SHOP-102", "Test", "Login with valid credentials",
@@ -205,10 +213,13 @@ impl Ai for DemoAi {
                     ]
                 })
             }).collect();
+            let covered = n.min(criteria.len());
             let score = if n == 0 {
                 0
+            } else if covered == criteria.len() {
+                90
             } else {
-                (100 * n / (criteria.len() + 1)).min(90)
+                100 * covered / criteria.len()
             };
             stories.push(json!({
                 "key": key, "coverage_score": score,

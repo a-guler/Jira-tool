@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::ai::{complete_json, Ai};
 use crate::config::Settings;
 use crate::jira::JiraApi;
-use crate::models::{GapAnalysis, Issue, ProjectBrief, StoryGap};
+use crate::models::{Category, GapAnalysis, Issue, ProjectBrief, StoryGap};
 use crate::store::Store;
 
 pub const BRIEF_SYSTEM: &str = "You are a senior QA architect. You read a Jira project's backlog and write a \
@@ -203,6 +203,7 @@ impl Analyzer {
                                 "(not analysed: model skipped this requirement)".into(),
                             ],
                             suggested_tests: vec![],
+                            failed: true,
                         });
                     }
                 }
@@ -213,6 +214,7 @@ impl Analyzer {
                             key: r.key.clone(),
                             coverage_score: 0,
                             missing_scenarios: vec![format!("(analysis failed: {e})")],
+                            failed: true,
                             suggested_tests: vec![],
                         });
                     }
@@ -252,38 +254,77 @@ impl Analyzer {
                 }
             }
         }
-        gaps.sort_by_key(|g| g.coverage_score);
-
         let covered = cov.values().filter(|v| !v.is_empty()).count();
         let pct = if reqs.is_empty() {
             100.0
         } else {
             (1000.0 * covered as f64 / reqs.len() as f64).round() / 10.0
         };
-        let avg = (!gaps.is_empty()).then(|| {
-            (10.0 * gaps.iter().map(|g| g.coverage_score as f64).sum::<f64>() / gaps.len() as f64)
+        let scored: Vec<&StoryGap> = gaps.iter().filter(|g| !g.failed).collect();
+        let avg = (!scored.is_empty()).then(|| {
+            (10.0 * scored.iter().map(|g| g.coverage_score as f64).sum::<f64>()
+                / scored.len() as f64)
                 .round()
                 / 10.0
         });
+
         let find = |k: &str| reqs.iter().find(|r| r.key == k);
+        let mut rows: Vec<(Category, Value)> = gaps
+            .iter()
+            .map(|g| {
+                let linked: Vec<String> = cov
+                    .get(&g.key)
+                    .map(|v| v.iter().map(|t| t.key.clone()).collect())
+                    .unwrap_or_default();
+                let cat = Category::classify(
+                    linked.len(),
+                    g.coverage_score,
+                    g.failed,
+                    self.s.coverage_weak_below,
+                    self.s.coverage_good_from,
+                );
+                let row = json!({
+                    "key": g.key,
+                    "summary": find(&g.key).map(|r| r.summary.as_str()).unwrap_or_default(),
+                    "type": find(&g.key).map(|r| r.issue_type.as_str()).unwrap_or_default(),
+                    "category": cat,
+                    "linked_tests": linked,
+                    "coverage_score": g.coverage_score,
+                    "missing_scenarios": g.missing_scenarios,
+                    "suggested_count": g.suggested_tests.len(),
+                    "suggested_titles": g.suggested_tests.iter().map(|t| t.title.clone()).collect::<Vec<_>>(),
+                });
+                (cat, row)
+            })
+            .collect();
+        // Most urgent first: category order, then lowest score
+        rows.sort_by_key(|(c, r)| {
+            let order = Category::ALL.iter().position(|x| x == c).unwrap_or(9);
+            (order, r["coverage_score"].as_u64().unwrap_or(0))
+        });
+        let categories: serde_json::Map<String, Value> = Category::ALL
+            .iter()
+            .map(|c| {
+                let n = rows.iter().filter(|(rc, _)| rc == c).count();
+                (
+                    c.as_str().to_string(),
+                    json!({"label": c.label(), "count": n}),
+                )
+            })
+            .collect();
+
         let report = json!({
             "project": project,
             "generated_at": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
             "brief": brief,
+            "thresholds": {"weak_below": self.s.coverage_weak_below, "good_from": self.s.coverage_good_from},
             "totals": {
                 "requirements": reqs.len(), "tests": tests.len(), "covered": covered,
                 "uncovered": reqs.len() - covered, "coverage_pct": pct, "avg_coverage_score": avg,
                 "new_drafts": new_drafts,
             },
-            "requirements": gaps.iter().map(|g| json!({
-                "key": g.key,
-                "summary": find(&g.key).map(|r| r.summary.as_str()).unwrap_or_default(),
-                "type": find(&g.key).map(|r| r.issue_type.as_str()).unwrap_or_default(),
-                "linked_tests": cov.get(&g.key).map(|v| v.iter().map(|t| t.key.clone()).collect::<Vec<_>>()).unwrap_or_default(),
-                "coverage_score": g.coverage_score,
-                "missing_scenarios": g.missing_scenarios,
-                "suggested_count": g.suggested_tests.len(),
-            })).collect::<Vec<_>>(),
+            "categories": categories,
+            "requirements": rows.into_iter().map(|(_, r)| r).collect::<Vec<_>>(),
         });
         self.store.save_report(project, &report)?;
         Ok(report)
@@ -330,33 +371,72 @@ pub fn report_to_markdown(rep: &Value) -> String {
         s(&t["new_drafts"])
     ));
     out.push(String::new());
-    out.push("## Requirements (weakest first)".into());
-    for r in rep["requirements"].as_array().into_iter().flatten() {
-        let linked: Vec<String> = r["linked_tests"]
+    let cats: Vec<String> = Category::ALL
+        .iter()
+        .filter_map(|c| {
+            let n = rep["categories"][c.as_str()]["count"].as_u64()?;
+            (n > 0).then(|| format!("{}: **{n}**", c.label()))
+        })
+        .collect();
+    if !cats.is_empty() {
+        out.push(cats.join(" · "));
+        out.push(String::new());
+    }
+    for cat in Category::ALL {
+        let rows: Vec<&Value> = rep["requirements"]
             .as_array()
             .into_iter()
             .flatten()
-            .map(s)
+            .filter(|r| r["category"] == cat.as_str())
             .collect();
-        out.push(format!(
-            "### {} — {}  (score {}/100)",
-            s(&r["key"]),
-            s(&r["summary"]),
-            s(&r["coverage_score"])
-        ));
-        out.push(format!(
-            "Linked tests: {}  ",
-            if linked.is_empty() {
-                "**none**".into()
-            } else {
-                linked.join(", ")
-            }
-        ));
-        out.push(format!("Suggested new tests: {}", s(&r["suggested_count"])));
-        for m in r["missing_scenarios"].as_array().into_iter().flatten() {
-            out.push(format!("- {}", s(m)));
+        if rows.is_empty() {
+            continue;
         }
+        out.push(format!("## {} ({})", cat.label(), rows.len()));
         out.push(String::new());
+        for r in rows {
+            let linked: Vec<String> = r["linked_tests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(s)
+                .collect();
+            out.push(format!(
+                "### {} — {}  (score {}/100)",
+                s(&r["key"]),
+                s(&r["summary"]),
+                s(&r["coverage_score"])
+            ));
+            out.push(format!(
+                "Linked tests: {}  ",
+                if linked.is_empty() {
+                    "**none**".into()
+                } else {
+                    linked.join(", ")
+                }
+            ));
+            let missing: Vec<String> = r["missing_scenarios"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(s)
+                .collect();
+            if !missing.is_empty() {
+                out.push("**Missing:**".into());
+                out.extend(missing.iter().map(|m| format!("- {m}")));
+            }
+            let titles: Vec<String> = r["suggested_titles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(s)
+                .collect();
+            if !titles.is_empty() {
+                out.push("**Test cases that could be added (drafts ready for review):**".into());
+                out.extend(titles.iter().map(|t| format!("- [ ] {t}")));
+            }
+            out.push(String::new());
+        }
     }
     out.join("\n")
 }

@@ -57,9 +57,10 @@ The result is a **single static binary** (plus a SQLite file), easy to run on a 
 4. **Gap analysis** (AI, batched e.g. 8 stories per call) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
    - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
    - `suggested_tests`: structured test cases for the missing scenarios.
-5. **Report** – JSON + Markdown: totals, coverage %, list of uncovered stories, gaps per story, suggestions.
-6. **Drafts** – every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.
-7. **Publish** – for approved drafts (or all, when `AUTO_PUBLISH=true`):
+5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed.
+6. **Report** – JSON + Markdown: totals, counts per group, stories ordered most urgent first, gaps per story and the test cases that could be added.
+7. **Drafts** – every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.
+8. **Publish** – for approved drafts (or all, when `AUTO_PUBLISH=true`):
    - create an issue of type `Test` with description (preconditions + numbered steps/expected results), labels `ai-generated` plus the configured labels,
    - link it to the story with the configured link type (`Tests` for Xray, `Relates` otherwise),
    - store the new key on the draft (prevents double creation).

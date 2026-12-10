@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::analyzer::{report_to_markdown, Analyzer};
 use crate::config::ApiStyle;
-use crate::models::SuggestedTest;
+use crate::models::{Category, SuggestedTest};
 use crate::publisher::publish;
 use crate::store::Draft;
 
@@ -76,6 +76,8 @@ async fn analyze(State(a): State<AppState>, Path(key): Path<String>) -> ApiResul
 #[derive(Deserialize)]
 struct ReportQuery {
     format: Option<String>,
+    /// no_tests | weak | improvable | good | not_analysed (comma-separated for several)
+    category: Option<String>,
 }
 
 async fn report(
@@ -83,12 +85,24 @@ async fn report(
     Path(key): Path<String>,
     Query(q): Query<ReportQuery>,
 ) -> ApiResult<Response> {
-    let rep = a.store.latest_report(&key)?.ok_or_else(|| {
+    let mut rep = a.store.latest_report(&key)?.ok_or_else(|| {
         ApiError(
             StatusCode::NOT_FOUND,
             "No report yet - run an analysis first".into(),
         )
     })?;
+    if let Some(cats) = q.category.as_deref().filter(|c| !c.is_empty()) {
+        let wanted: Vec<&str> = cats.split(',').map(str::trim).collect();
+        if let Some(bad) = wanted.iter().find(|c| Category::parse(c).is_none()) {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("unknown category '{bad}'; use no_tests, weak, improvable, good or not_analysed"),
+            ));
+        }
+        if let Some(rows) = rep["requirements"].as_array_mut() {
+            rows.retain(|r| wanted.iter().any(|c| r["category"] == *c));
+        }
+    }
     Ok(if q.format.as_deref() == Some("md") {
         (
             [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],

@@ -66,6 +66,9 @@ pub struct StoryGap {
     pub missing_scenarios: Vec<String>,
     #[serde(default)]
     pub suggested_tests: Vec<SuggestedTest>,
+    /// Set by the analyzer when the AI call for this requirement failed (not part of the AI schema).
+    #[serde(skip)]
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -88,4 +91,75 @@ pub struct ProjectBrief {
 pub struct Project {
     pub key: String,
     pub name: String,
+}
+
+/// Where a requirement stands, used to group the report and filter the UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    /// No test case is linked at all.
+    NoTests,
+    /// Tests exist but miss important behaviour (score below the "weak" threshold).
+    Weak,
+    /// Reasonably covered, but useful tests could still be added.
+    Improvable,
+    /// Well covered.
+    Good,
+    /// The AI analysis failed for this requirement; see the reason in missing scenarios.
+    NotAnalysed,
+}
+
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::NoTests,
+        Category::Weak,
+        Category::Improvable,
+        Category::Good,
+        Category::NotAnalysed,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Category::NoTests => "no_tests",
+            Category::Weak => "weak",
+            Category::Improvable => "improvable",
+            Category::Good => "good",
+            Category::NotAnalysed => "not_analysed",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::NoTests => "Stories without tests",
+            Category::Weak => "Stories not covered well",
+            Category::Improvable => "Test cases could be added",
+            Category::Good => "Well covered",
+            Category::NotAnalysed => "Not analysed (error)",
+        }
+    }
+
+    /// `weak_below`: scores under this are weak; `good_from`: scores at or above this are good.
+    pub fn classify(
+        linked_tests: usize,
+        score: u8,
+        failed: bool,
+        weak_below: u8,
+        good_from: u8,
+    ) -> Self {
+        if linked_tests == 0 {
+            Category::NoTests
+        } else if failed {
+            Category::NotAnalysed
+        } else if score < weak_below {
+            Category::Weak
+        } else if score < good_from {
+            Category::Improvable
+        } else {
+            Category::Good
+        }
+    }
+
+    pub fn parse(v: &str) -> Option<Self> {
+        Category::ALL.into_iter().find(|c| c.as_str() == v)
+    }
 }

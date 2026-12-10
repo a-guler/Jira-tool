@@ -10,7 +10,7 @@ use jira_test_assistant::analyzer::{report_to_markdown, Analyzer};
 use jira_test_assistant::config::{ApiStyle, JsonMode, Settings};
 use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::jira::{adf_to_text, parse_issue, JiraApi};
-use jira_test_assistant::models::{ProjectBrief, SuggestedTest, TestStep};
+use jira_test_assistant::models::{Category, ProjectBrief, SuggestedTest, TestStep};
 use jira_test_assistant::publisher::{publish, render_description};
 use jira_test_assistant::store::Store;
 
@@ -32,8 +32,8 @@ async fn full_flow_review_then_publish() {
     let (a, jira) = setup(|_| {});
     let rep = a.run("SHOP").await.unwrap();
     let t = &rep["totals"];
-    assert_eq!(t["requirements"], 5);
-    assert_eq!(t["tests"], 3);
+    assert_eq!(t["requirements"], 6);
+    assert_eq!(t["tests"], 5);
     assert_eq!(t["uncovered"], 3);
     assert!(t["new_drafts"].as_u64().unwrap() > 0);
     assert!(report_to_markdown(&rep).contains("SHOP-4"));
@@ -83,7 +83,7 @@ async fn auto_publish_respects_dry_run_and_cap() {
             .await
             .unwrap()
             .len(),
-        3
+        5
     ); // nothing created
 }
 
@@ -278,4 +278,59 @@ fn schema_is_inlined_for_grammar_engines() {
     let s = json_schema_for::<jira_test_assistant::models::GapAnalysis>().to_string();
     assert!(!s.contains("$ref"), "{s}");
     assert!(s.contains("suggested_tests") && s.contains("expected"));
+}
+
+#[test]
+fn classification_thresholds() {
+    use Category::*;
+    let c = |tests, score, failed| Category::classify(tests, score, failed, 60, 85);
+    assert_eq!(c(0, 0, false), NoTests);
+    assert_eq!(c(0, 0, true), NoTests); // no tests is a fact even if the AI call failed
+    assert_eq!(c(2, 0, true), NotAnalysed);
+    assert_eq!(c(1, 59, false), Weak);
+    assert_eq!(c(1, 60, false), Improvable);
+    assert_eq!(c(1, 84, false), Improvable);
+    assert_eq!(c(1, 85, false), Good);
+}
+
+#[tokio::test]
+async fn report_groups_stories_by_category() {
+    let (a, _) = setup(|_| {});
+    let rep = a.run("SHOP").await.unwrap();
+    let count = |c: &str| rep["categories"][c]["count"].as_u64().unwrap();
+    assert_eq!(count("no_tests"), 3); // SHOP-3, SHOP-4, SHOP-5
+    assert_eq!(count("weak"), 1); // SHOP-1: 1 of 3 criteria tested
+    assert_eq!(count("improvable"), 1); // SHOP-6: 2 of 3 criteria tested
+    assert_eq!(count("good"), 1); // SHOP-2: all criteria tested
+    let cat_of = |k: &str| {
+        rep["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"] == k)
+            .unwrap()["category"]
+            .clone()
+    };
+    assert_eq!(cat_of("SHOP-6"), "improvable");
+    assert_eq!(cat_of("SHOP-2"), "good");
+    // most urgent first
+    assert_eq!(rep["requirements"][0]["category"], "no_tests");
+    // every suggestion is listed on its story
+    let r1 = rep["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "SHOP-1")
+        .unwrap();
+    assert_eq!(r1["suggested_titles"].as_array().unwrap().len(), 2);
+
+    let md = report_to_markdown(&rep);
+    for h in [
+        "## Stories without tests (3)",
+        "## Stories not covered well (1)",
+        "## Test cases could be added (1)",
+        "## Well covered (1)",
+    ] {
+        assert!(md.contains(h), "missing heading {h}\n{md}");
+    }
 }

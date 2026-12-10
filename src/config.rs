@@ -107,6 +107,11 @@ pub struct Settings {
     pub ai_batch_size: usize,
     pub redact_pii: bool,
 
+    /// Coverage score below this = "not covered well".
+    pub coverage_weak_below: u8,
+    /// Coverage score at or above this = "well covered" (between: "tests could be added").
+    pub coverage_good_from: u8,
+
     pub auto_publish: bool,
     pub dry_run: bool,
     pub max_publish_per_run: usize,
@@ -166,6 +171,8 @@ impl Settings {
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),
             redact_pii: b("REDACT_PII", true),
+            coverage_weak_below: n("COVERAGE_WEAK_BELOW", 60u8).min(100),
+            coverage_good_from: n("COVERAGE_GOOD_FROM", 85u8).min(100),
             auto_publish: b("AUTO_PUBLISH", false),
             dry_run: b("DRY_RUN", false),
             max_publish_per_run: n("MAX_PUBLISH_PER_RUN", 25),

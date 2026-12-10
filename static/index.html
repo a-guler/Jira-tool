@@ -46,6 +46,14 @@
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
   #msg { margin-left:auto; color:var(--muted); }
   .empty { padding:40px; text-align:center; color:var(--muted); }
+  .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:0 0 14px; }
+  .cat { text-align:left; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:8px; padding:10px 14px; cursor:pointer; }
+  .cat .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .cat .l { font-size:13px; } .cat .d { font-size:12px; color:var(--muted); }
+  .cat.active { box-shadow:0 0 0 2px var(--c) inset; }
+  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 12%, white); }
+  .c-no_tests { --c:#c9372c; } .c-weak { --c:#b65c02; } .c-improvable { --c:#0c66e4; } .c-good { --c:#1f845a; } .c-not_analysed { --c:#626f86; }
+  .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
 </style>
 </head>
 <body>
@@ -98,7 +106,7 @@ async function init() {
     " ", cfg.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
   const ps = await api("/api/projects");
   ps.forEach(p => $("#project").append(el("option", { value: p.key }, `${p.key} — ${p.name}`)));
-  $("#project").onchange = loadReport;
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; loadReport(); };
   loadReport();
 }
 
@@ -114,50 +122,94 @@ $("#analyze").onclick = async () => {
   $("#analyze").disabled = false;
 };
 
+const CATS = {
+  no_tests:     { label: "Stories without tests",     d: "No test case linked" },
+  weak:         { label: "Not covered well",          d: "Tests miss important behaviour" },
+  improvable:   { label: "Test cases could be added", d: "Covered, but gaps remain" },
+  good:         { label: "Well covered",              d: "No important gaps found" },
+  not_analysed: { label: "Not analysed",              d: "AI call failed, see reason" },
+};
+let lastReport = null, catFilter = null;
+const badge = c => el("span", { class: "badge c-" + c }, (CATS[c] || { label: c }).label);
+
 function renderReport(r) {
+  lastReport = r;
   const t = r.totals;
   const kpi = (v, l) => el("div", { class: "kpi" }, el("div", { class: "v" }, v ?? "–"), el("div", { class: "l" }, l));
   const b = r.brief;
+  const cats = Object.keys(CATS).filter(c => c !== "not_analysed" || r.categories?.[c]?.count);
+  const rows = r.requirements.filter(q => !catFilter || q.category === catFilter);
+  const th = r.thresholds || {};
   $("#report").replaceChildren(
     el("div", { class: "kpis" },
-      kpi(t.requirements, "Requirements"), kpi(t.tests, "Existing tests"), kpi(t.uncovered, "Without any test"),
-      kpi(t.coverage_pct + "%", "Requirements with ≥1 test"), kpi(t.avg_coverage_score, "Avg. coverage quality (0–100)"),
-      kpi(t.new_drafts, "New drafts")),
+      kpi(t.requirements, "Stories & bugs"), kpi(t.tests, "Existing tests"),
+      kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score, "Avg. coverage score (0–100)"),
+      kpi(t.new_drafts, "New test drafts")),
+    el("div", { class: "cats" }, cats.map(c => el("button", {
+        class: `cat c-${c}${catFilter === c ? " active" : ""}`,
+        title: "Click to filter the table",
+        onclick: () => { catFilter = catFilter === c ? null : c; renderReport(lastReport); } },
+      el("div", { class: "v" }, r.categories?.[c]?.count ?? 0),
+      el("div", { class: "l" }, CATS[c].label),
+      el("div", { class: "d" }, c === "weak" && th.weak_below ? `Score below ${th.weak_below}` :
+                                c === "improvable" && th.good_from ? `Score ${th.weak_below}–${th.good_from - 1}` :
+                                c === "good" && th.good_from ? `Score ${th.good_from}+` : CATS[c].d)))),
     el("div", { class: "card" }, el("h3", {}, "What the assistant learned about this project"), el("div", {}, b.summary),
       b.modules?.length ? el("div", { class: "muted" }, "Modules: " + b.modules.join(", ")) : null,
       b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null),
-    el("div", { class: "toolbar" }, el("b", {}, "Requirements, weakest coverage first"),
-      el("a", { href: `/api/projects/${r.project}/report?format=md`, target: "_blank", style: "margin-left:auto" }, "Download Markdown report")),
-    el("table", {},
-      el("thead", {}, el("tr", {}, ["Requirement", "Linked tests", "Score", "Missing scenarios", "Suggested"].map(h => el("th", {}, h)))),
-      el("tbody", {}, r.requirements.map(q => el("tr", {},
+    el("div", { class: "toolbar" },
+      el("b", {}, catFilter ? `${CATS[catFilter].label} (${rows.length})` : "All stories, most urgent first"),
+      catFilter ? el("button", { onclick: () => { catFilter = null; renderReport(lastReport); } }, "Show all") : null,
+      el("a", { href: `/api/projects/${r.project}/report?format=md${catFilter ? "&category=" + catFilter : ""}`, target: "_blank", style: "margin-left:auto" }, "Download Markdown report")),
+    rows.length ? el("table", {},
+      el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios", "Test cases that could be added"].map(h => el("th", {}, h)))),
+      el("tbody", {}, rows.map(q => el("tr", {},
         el("td", {}, el("b", {}, q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary)),
+        el("td", {}, badge(q.category)),
         el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none")),
         el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
         el("td", {}, el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m)))),
-        el("td", {}, q.suggested_count))))));
+        el("td", {}, (q.suggested_titles || []).length
+          ? [el("ul", { class: "sugg" }, q.suggested_titles.map(x => el("li", {}, x))),
+             el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(q.key); } }, "Review drafts →")]
+          : el("span", { class: "muted" }, "–")))))) :
+      el("div", { class: "empty" }, "No stories in this group."));
+}
+
+let draftFilter = { cat: "", story: "" };
+function openDrafts(story) {
+  draftFilter = { cat: "", story };
+  document.querySelector('.tab[data-tab="drafts"]').click();
 }
 
 async function loadDrafts() {
-  const ds = await api(`/api/projects/${project()}/drafts`);
-  const approved = ds.filter(d => d.status === "approved").length;
-  const box = $("#drafts");
-  box.replaceChildren(
+  if (!lastReport) { try { lastReport = await api(`/api/projects/${project()}/report`); } catch {} }
+  const catOf = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.category]));
+  const all = await api(`/api/projects/${project()}/drafts`);
+  const ds = all.filter(d => (!draftFilter.cat || catOf[d.covers] === draftFilter.cat) && (!draftFilter.story || d.covers === draftFilter.story));
+  const approved = all.filter(d => d.status === "approved").length;
+  const sel = el("select", { onchange: e => { draftFilter = { cat: e.target.value, story: "" }; loadDrafts(); } },
+    el("option", { value: "" }, "All stories"),
+    Object.keys(CATS).map(c => el("option", { value: c, ...(draftFilter.cat === c ? { selected: "" } : {}) }, CATS[c].label)));
+  $("#drafts").replaceChildren(
     el("div", { class: "toolbar" },
-      el("span", {}, `${ds.length} draft(s) · ${approved} approved`),
-      el("button", { onclick: () => bulk(ds, "approve") }, "Approve all pending"),
+      el("label", {}, "Show drafts for ", sel),
+      draftFilter.story ? el("span", {}, "Story ", el("b", {}, draftFilter.story), " ",
+        el("button", { onclick: () => { draftFilter.story = ""; loadDrafts(); } }, "×")) : null,
+      el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`),
+      el("button", { onclick: () => bulk(ds, "approve") }, "Approve shown pending"),
       el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
-    ...(ds.length ? ds.map(draftCard) : [el("div", { class: "empty" }, "No drafts yet. Run an analysis first.")]));
+    ...(ds.length ? ds.map(d => draftCard(d, catOf[d.covers])) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
 }
 
-function draftCard(d) {
+function draftCard(d, cat) {
   const t = d.test;
   const locked = d.status === "published";
   const card = el("div", { class: "card" },
     el("div", { class: "draft-head" },
       el("div", {},
         el("h3", {}, t.title),
-        el("div", { class: "muted" }, `Covers ${t.covers} · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
+        el("div", { class: "muted" }, `Covers ${t.covers} `, cat ? badge(cat) : "", ` · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
           d.jira_key ? ` → ${d.jira_key}` : "", d.note ? ` · ${d.note}` : ""),
         t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
       locked ? null : el("div", { class: "actions" },

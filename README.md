@@ -3,7 +3,16 @@
 A small Rust service that works through a Jira project for your QA team:
 
 1. **Learns the project**: reads epics, stories, bugs and existing tests, and writes a short project brief.
-2. **Reports coverage**: which requirements have no tests, and how well the linked tests cover the rest (score 0–100).
+2. **Reports coverage**: every story and bug gets a coverage score (0–100) and lands in one group:
+
+   | Group | Meaning |
+   |---|---|
+   | **Stories without tests** | no test case linked |
+   | **Not covered well** | tests exist, score below `COVERAGE_WEAK_BELOW` (60) |
+   | **Test cases could be added** | score between the two thresholds: covered, but gaps remain |
+   | **Well covered** | score at or above `COVERAGE_GOOD_FROM` (85) |
+
+   In the UI, click a group to filter; each story lists its missing scenarios and the test cases that could be added.
 3. **Finds missing tests**: untested acceptance criteria, negative paths, edge cases, regressions for bugs.
 4. **Drafts new test cases**: title, preconditions, steps and expected results, type and priority.
 5. **Adds them to Jira**: approved drafts become `Test` issues linked to their story (or all drafts, with auto mode).
@@ -82,7 +91,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 |---|---|---|
 | GET | `/api/projects` | list projects |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report |
-| GET | `/api/projects/{key}/report?format=md` | latest report (JSON or Markdown) |
+| GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |
 | GET | `/api/projects/{key}/drafts?status=draft` | list drafts |
 | PUT | `/api/drafts/{id}` | edit a draft |
 | POST | `/api/drafts/{id}/approve` · `/reject` | review |
