@@ -85,6 +85,9 @@ Projects live for years, so the app remembers the ones you work on:
   - stories that improved;
   - stories that were removed or closed.
 - **Coverage over time.** A chart of every analysis of the project, with a table view.
+- **Dark mode.** The button at the right of the top bar switches between *same as the system*
+  (the default, which follows Windows/macOS as it changes), light and dark. The choice is saved
+  with your other preferences.
 - **History stays small.** The app keeps a short summary of every analysis for good. It keeps the
   full reports only for the latest 20 runs of each project.
 
@@ -232,7 +235,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
-| GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"order":["ABC","XYZ"]}`) |
+| GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"order":["ABC","XYZ"]}`) |
 | GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status and any running analysis |
 | GET | `/api/projects/{key}/history?limit=100` | summary of every analysis, oldest first |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |

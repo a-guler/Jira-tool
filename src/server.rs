@@ -426,7 +426,7 @@ async fn analyze(
 const PREFS_KEY: &str = "project_prefs";
 
 /// Per-user choices about projects, kept in the database.
-#[derive(Clone, Debug, Default, serde::Serialize, Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
 pub struct Prefs {
     /// "My projects": pinned to the top, shown in the overview and kept up to date.
     #[serde(default)]
@@ -434,6 +434,23 @@ pub struct Prefs {
     /// The project opened last.
     #[serde(default)]
     pub last: Option<String>,
+    /// "system" (follow the OS), "light" or "dark".
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            pinned: vec![],
+            last: None,
+            theme: default_theme(),
+        }
+    }
+}
+
+fn default_theme() -> String {
+    "system".into()
 }
 
 #[derive(Clone, Debug, serde::Serialize, Deserialize)]
@@ -455,6 +472,8 @@ struct PrefsPatch {
     last: Option<String>,
     /// New order of the pinned projects (keys).
     order: Option<Vec<String>>,
+    /// "system", "light" or "dark".
+    theme: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -486,6 +505,15 @@ async fn put_prefs(
         prefs
             .pinned
             .sort_by_key(|x| order.iter().position(|k| *k == x.key).unwrap_or(usize::MAX));
+    }
+    if let Some(theme) = p.theme {
+        if !["system", "light", "dark"].contains(&theme.as_str()) {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "theme must be system, light or dark".into(),
+            ));
+        }
+        prefs.theme = theme;
     }
     app.save_prefs(&prefs)?;
     Ok(Json(prefs))

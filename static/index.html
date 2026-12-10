@@ -4,35 +4,55 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jira Test Assistant</title>
+<script>
+  document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+</script>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#172b4d; --muted:#5e6c84; --line:#dfe1e6; --accent:#0c66e4;
-          --ok:#1f845a; --warn:#b65c02; --bad:#c9372c; }
+  :root { color-scheme:light;
+          --bg:#f6f7f9; --card:#fff; --ink:#172b4d; --muted:#5e6c84; --line:#dfe1e6; --accent:#0c66e4; --on-accent:#fff;
+          --ok:#1f845a; --warn:#b65c02; --bad:#c9372c; --past:#216e4e;
+          --accent-soft:#e9f2ff; --accent-line:#b3d4ff; --warn-soft:#fff4e5; --warn-line:#f5cd8f; --warn-ink:#7a4100;
+          --ok-soft:#dcfff1; --ok-ink:#164b35; --bad-soft:#ffeceb; --bad-ink:#5d1f1a; --neutral-soft:#f1f2f4; --subtle:#f7f8f9;
+          --track:#dfe1e6; --star:#8590a2; --star-on:#cf9f02; --shadow:rgba(9,30,66,.18);
+          --grid:#e4e6ea; --cross:#8590a2; --series-1:#257de0; --series-2:#f47230;
+          --c-no_tests:#c9372c; --c-unlinked:#6e5dc6; --c-weak:#b65c02; --c-improvable:#0c66e4; --c-good:#1f845a; --c-not_analysed:#626f86; }
+  /* Dark theme: its own steps for the dark surface (chart series validated against --card). */
+  :root[data-theme=dark] { color-scheme:dark;
+          --bg:#161a1d; --card:#22272b; --ink:#dee4ea; --muted:#9fadbc; --line:#38414a; --accent:#579dff; --on-accent:#161a1d;
+          --ok:#4bce97; --warn:#fea362; --bad:#f87168; --past:#7ee2b8;
+          --accent-soft:#1c2b41; --accent-line:#09326c; --warn-soft:#38291e; --warn-line:#5f3811; --warn-ink:#fec195;
+          --ok-soft:#1c3329; --ok-ink:#baf3db; --bad-soft:#42221f; --bad-ink:#ffd5d2; --neutral-soft:#2c333a; --subtle:#1d2125;
+          --track:#38414a; --star:#738496; --star-on:#e2b203; --shadow:rgba(0,0,0,.5);
+          --grid:#2f363c; --cross:#8c9bab; --series-1:#338ced; --series-2:#e76624;
+          --c-no_tests:#f87168; --c-unlinked:#9f8fef; --c-weak:#fea362; --c-improvable:#579dff; --c-good:#4bce97; --c-not_analysed:#8c9bab; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
   header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
   header h1 { font-size:17px; margin:0 12px 0 0; }
-  .pill { font-size:12px; padding:2px 8px; border-radius:10px; background:#e9f2ff; color:var(--accent); }
-  .pill.demo { background:#fff4e5; color:var(--warn); }
+  .pill { font-size:12px; padding:2px 8px; border-radius:10px; background:var(--accent-soft); color:var(--accent); }
+  .pill.demo { background:var(--warn-soft); color:var(--warn); }
   main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
-  select, button, input, textarea { font:inherit; }
+  select, button, input, textarea { font:inherit; color:inherit; }
+  input, select, textarea { background:var(--card); }
+  a { color:var(--accent); }
   select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; }
   button { padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
   .picker { position:relative; }
   #project-btn { min-width:260px; max-width:420px; text-align:left; display:flex; gap:8px; align-items:center; }
   #project-btn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #picker-panel { position:absolute; z-index:20; top:calc(100% + 4px); left:0; width:min(520px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(9,30,66,.18); padding:8px; }
+  #picker-panel { position:absolute; z-index:20; top:calc(100% + 4px); left:0; width:min(520px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:8px; }
   #picker-panel input { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; margin-bottom:6px; box-sizing:border-box; }
   #picker-panel .list { max-height:min(60vh, 460px); overflow:auto; }
   #picker-panel .grp { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:8px 8px 4px; }
   #picker-panel .opt { display:flex; gap:8px; align-items:center; padding:6px 8px; border-radius:6px; cursor:pointer; }
-  #picker-panel .opt.active, #picker-panel .opt:hover { background:#e9f2ff; }
+  #picker-panel .opt.active, #picker-panel .opt:hover { background:var(--accent-soft); }
   #picker-panel .opt .k { font-weight:600; min-width:72px; }
   #picker-panel .opt .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #picker-panel .opt .t { font-size:12px; color:var(--muted); white-space:nowrap; }
-  .star { border:none; background:none; padding:0 2px; font-size:16px; line-height:1; color:#8590a2; cursor:pointer; }
-  .star.on { color:#cf9f02; }
+  .star { border:none; background:none; padding:0 2px; font-size:16px; line-height:1; color:var(--star); cursor:pointer; }
+  .star.on { color:var(--star-on); }
   #pin-btn { font-size:13px; }
   .ov-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:12px; }
   .ov { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
@@ -45,9 +65,14 @@
   .chg h4 { margin:0 0 6px; font-size:13px; }
   .chg ul { margin:0; padding-left:18px; font-size:13px; } .chg li { margin:2px 0; }
   .trend svg { width:100%; height:auto; display:block; }
+  .trend .grid { stroke:var(--grid); } .trend .axis { fill:var(--muted); } .trend .endv { fill:var(--ink); }
+  .trend .cross { stroke:var(--cross); } .trend .dot { stroke:var(--card); }
+  .s-1 { stroke:var(--series-1); fill:var(--series-1); } .s-2 { stroke:var(--series-2); fill:var(--series-2); }
+  .trend path.s-1, .trend path.s-2 { fill:none; } .key.s-1 { background:var(--series-1); } .key.s-2 { background:var(--series-2); }
+  #theme-btn { margin-left:auto; padding:6px 10px; }
   .trend .legend { display:flex; gap:16px; font-size:12px; color:var(--muted); margin:4px 0 6px; }
   .trend .key { display:inline-block; width:14px; height:2px; vertical-align:middle; margin-right:6px; border-radius:1px; }
-  .trend .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12px; box-shadow:0 4px 12px rgba(9,30,66,.15); white-space:nowrap; }
+  .trend .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12px; box-shadow:0 4px 12px var(--shadow); white-space:nowrap; }
   .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); }
   .tab { border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; color:var(--muted); }
   .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
@@ -60,29 +85,29 @@
   .muted { color:var(--muted); }
   table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { background:#f1f2f4; font-weight:600; font-size:12px; color:var(--muted); }
+  th { background:var(--neutral-soft); font-weight:600; font-size:12px; color:var(--muted); }
   .score { font-weight:600; font-variant-numeric:tabular-nums; }
   .s-bad { color:var(--bad); } .s-mid { color:var(--warn); } .s-ok { color:var(--ok); }
   ul { margin:4px 0 0; padding-left:18px; }
-  .status { font-size:12px; padding:1px 8px; border-radius:10px; background:#f1f2f4; }
-  .status.approved { background:#dcfff1; color:var(--ok); } .status.rejected { background:#ffeceb; color:var(--bad); }
-  .status.published { background:#e9f2ff; color:var(--accent); } .status.failed { background:#ffeceb; color:var(--bad); }
+  .status { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--neutral-soft); }
+  .status.approved { background:var(--ok-soft); color:var(--ok); } .status.rejected { background:var(--bad-soft); color:var(--bad); }
+  .status.published { background:var(--accent-soft); color:var(--accent); } .status.failed { background:var(--bad-soft); color:var(--bad); }
   .draft-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
   .actions { display:flex; gap:6px; flex-shrink:0; }
   .steps td { font-size:13px; }
   .editor input, .editor textarea { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin:2px 0 8px; }
   .editor textarea { min-height:70px; font-family:ui-monospace, monospace; font-size:12px; }
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
-  #msg { margin-left:auto; color:var(--muted); }
+  #msg { color:var(--muted); }
   .empty { padding:40px; text-align:center; color:var(--muted); }
   .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:0 0 14px; }
   .cat { text-align:left; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:8px; padding:10px 14px; cursor:pointer; }
   .cat .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
   .cat .l { font-size:13px; } .cat .d { font-size:12px; color:var(--muted); }
   .cat.active { box-shadow:0 0 0 2px var(--c) inset; }
-  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 12%, white); }
-  .c-no_tests { --c:#c9372c; } .c-unlinked { --c:#6e5dc6; } .c-weak { --c:#b65c02; } .c-improvable { --c:#0c66e4; } .c-good { --c:#1f845a; } .c-not_analysed { --c:#626f86; }
-  .banner { background:#fff4e5; border:1px solid #f5cd8f; color:#7a4100; border-radius:8px; padding:10px 14px; margin-bottom:14px; }
+  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 14%, var(--card)); }
+  .c-no_tests { --c:var(--c-no_tests); } .c-unlinked { --c:var(--c-unlinked); } .c-weak { --c:var(--c-weak); } .c-improvable { --c:var(--c-improvable); } .c-good { --c:var(--c-good); } .c-not_analysed { --c:var(--c-not_analysed); }
+  .banner { background:var(--warn-soft); border:1px solid var(--warn-line); color:var(--warn-ink); border-radius:8px; padding:10px 14px; margin-bottom:14px; }
   .form { display:grid; grid-template-columns:minmax(180px, 260px) 1fr; gap:10px 16px; align-items:start; }
   .form label.k { padding-top:6px; font-weight:500; }
   .form .help { font-size:12px; color:var(--muted); margin-top:2px; }
@@ -91,10 +116,10 @@
   .form textarea { min-height:56px; font-family:ui-monospace, monospace; font-size:12px; }
   .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
   .secret-row input { flex:1; }
-  .set { font-size:12px; padding:1px 8px; border-radius:10px; background:#dcfff1; color:var(--ok); white-space:nowrap; }
-  .unset { font-size:12px; padding:1px 8px; border-radius:10px; background:#f1f2f4; color:var(--muted); white-space:nowrap; }
+  .set { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--ok-soft); color:var(--ok); white-space:nowrap; }
+  .unset { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
   .test-result { margin-top:10px; font-size:13px; padding:8px 12px; border-radius:6px; }
-  .test-result.ok { background:#dcfff1; color:#164b35; } .test-result.bad { background:#ffeceb; color:#5d1f1a; white-space:pre-wrap; word-break:break-word; }
+  .test-result.ok { background:var(--ok-soft); color:var(--ok-ink); } .test-result.bad { background:var(--bad-soft); color:var(--bad-ink); white-space:pre-wrap; word-break:break-word; }
   .model-row { display:flex; gap:6px; align-items:center; max-width:560px; } .form .model-row input { flex:1 1 0; min-width:0; } .form .model-row select { flex:1 1 0; min-width:0; }
   .model-row button { white-space:nowrap; }
   .model-note { font-size:12px; margin-top:4px; }
@@ -102,18 +127,18 @@
   .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
   .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
   button.small { font-size:12px; padding:1px 8px; }
-  .upd { display:flex; gap:12px; align-items:center; background:#e9f2ff; border:1px solid #b3d4ff; border-radius:8px; padding:10px 14px; margin-bottom:14px; }
+  .upd { display:flex; gap:12px; align-items:center; background:var(--accent-soft); border:1px solid var(--accent-line); border-radius:8px; padding:10px 14px; margin-bottom:14px; }
   .upd .grow { flex:1; }
-  .bar { height:8px; background:#dfe1e6; border-radius:4px; overflow:hidden; max-width:420px; margin-top:6px; }
+  .bar { height:8px; background:var(--track); border-radius:4px; overflow:hidden; max-width:420px; margin-top:6px; }
   .bar > div { height:100%; background:var(--accent); transition:width .3s; }
-  .job { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin-bottom:14px; }
+  .job { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin-bottom:14px; }
   .job .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   .job .grow { flex:1; } .job .bar { max-width:none; height:10px; }
   .job .steps { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; font-size:12px; }
-  .job .steps span { padding:2px 8px; border-radius:10px; background:#f1f2f4; color:var(--muted); }
-  .job .steps span.now { background:#e9f2ff; color:var(--accent); font-weight:600; }
-  .job .steps span.past { color:#216e4e; }
-  .notes { white-space:pre-wrap; font-size:13px; background:#f7f8f9; border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
+  .job .steps span { padding:2px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); }
+  .job .steps span.now { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .job .steps span.past { color:var(--past); }
+  .notes { white-space:pre-wrap; font-size:13px; background:var(--subtle); border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
 </style>
 </head>
@@ -130,6 +155,7 @@
   <label class="muted" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> all stories again</label>
   <span id="mode"></span>
   <span id="msg"></span>
+  <button type="button" id="theme-btn"></button>
 </header>
 <main>
   <div id="update-banner"></div>
@@ -192,6 +218,7 @@ async function init() {
   }
   try {
     [PROJECTS, PREFS] = await Promise.all([api("/api/projects"), api("/api/prefs")]);
+    applyTheme(PREFS.theme);
     const known = k => k && PROJECTS.some(p => p.key === k);
     const start = known(PREFS.last) ? PREFS.last : PREFS.pinned.map(p => p.key).find(known) || PROJECTS[0]?.key || "";
     setProject(start, { save: false });
@@ -202,6 +229,27 @@ async function init() {
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
   }
 }
+// ------------------------------------------------------------ theme
+// "system" follows the operating system and changes with it; saved with the other preferences.
+const THEMES = { system: ["◐", "Theme: same as the system"], light: ["☀", "Theme: light"], dark: ["☾", "Theme: dark"] };
+const darkMq = matchMedia("(prefers-color-scheme: dark)");
+let theme = "system";
+function applyTheme(t) {
+  theme = THEMES[t] ? t : "system";
+  document.documentElement.dataset.theme = theme === "system" ? (darkMq.matches ? "dark" : "light") : theme;
+  const [icon, label] = THEMES[theme];
+  $("#theme-btn").textContent = icon;
+  $("#theme-btn").title = `${label} (click to change)`;
+  $("#theme-btn").setAttribute("aria-label", label);
+}
+darkMq.addEventListener("change", () => applyTheme(theme));
+$("#theme-btn").onclick = () => {
+  const next = { system: "light", light: "dark", dark: "system" }[theme];
+  applyTheme(next);
+  api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: next }) }).then(x => PREFS = x).catch(() => {});
+};
+applyTheme("system");
+
 // ------------------------------------------------------------ project picker
 let PROJECTS = [], PREFS = { pinned: [], last: null }, pickerActive = 0;
 const showTab = name => document.querySelector(`.tab[data-tab="${name}"]`).click();
@@ -356,8 +404,8 @@ function changesCard(r) {
 
 // Coverage over time. Palette slots 1-2 (blue, orange) of the validated categorical palette.
 const SERIES = [
-  { k: "coverage_pct", name: "Stories with a test (%)", color: "#257de0" },
-  { k: "avg_coverage_score", name: "Avg. coverage score", color: "#f47230" }];
+  { k: "coverage_pct", name: "Stories with a test (%)", cls: "s-1" },
+  { k: "avg_coverage_score", name: "Avg. coverage score", cls: "s-2" }];
 async function trendCard(key) {
   let hist; try { hist = await api(`/api/projects/${key}/history?limit=2000`); } catch { return null; }
   const pts = hist.filter(h => h.totals).map(h => ({ t: Date.parse(h.created_at), h }));
@@ -370,29 +418,29 @@ async function trendCard(key) {
   const S = (tag, attrs, ...kids) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); kids.forEach(c => e.append(c)); return e; };
   const svg = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Coverage over time" });
   for (const g of [0, 25, 50, 75, 100]) {
-    svg.append(S("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: "#e4e6ea", "stroke-width": 1 }));
-    svg.append(S("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end", "font-size": 11, fill: "#5e6c84" }, String(g)));
+    svg.append(S("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), class: "grid", "stroke-width": 1 }));
+    svg.append(S("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end", "font-size": 11, class: "axis" }, String(g)));
   }
   const fmtDate = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-  svg.append(S("text", { x: L, y: H - 8, "font-size": 11, fill: "#5e6c84" }, fmtDate(t0)));
-  svg.append(S("text", { x: W - R, y: H - 8, "font-size": 11, fill: "#5e6c84", "text-anchor": "end" }, fmtDate(t1)));
+  svg.append(S("text", { x: L, y: H - 8, "font-size": 11, class: "axis" }, fmtDate(t0)));
+  svg.append(S("text", { x: W - R, y: H - 8, "font-size": 11, class: "axis", "text-anchor": "end" }, fmtDate(t1)));
   const ends = [];
   for (const s of SERIES) {
     const vals = pts.filter(p => p.h.totals[s.k] != null);
     if (!vals.length) continue;
     svg.append(S("path", { d: vals.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.h.totals[s.k]).toFixed(1)}`).join(""),
-      fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
-    if (vals.length <= 40) vals.forEach(p => svg.append(S("circle", { cx: x(p.t), cy: y(p.h.totals[s.k]), r: 4, fill: s.color, stroke: "#fff", "stroke-width": 2 })));
+      class: s.cls, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    if (vals.length <= 40) vals.forEach(p => svg.append(S("circle", { cx: x(p.t), cy: y(p.h.totals[s.k]), r: 4, class: s.cls + " dot", "stroke-width": 2 })));
     const last = vals[vals.length - 1];
     ends.push({ y: y(last.h.totals[s.k]), v: last.h.totals[s.k], s });
   }
   // value at each line end (text ink, not series color); keep the two labels apart
   ends.sort((a, b) => a.y - b.y);
   if (ends.length === 2 && ends[1].y - ends[0].y < 14) { const m = (ends[0].y + ends[1].y) / 2; ends[0].y = m - 7; ends[1].y = m + 7; }
-  ends.forEach(e => svg.append(S("text", { x: W - R + 8, y: e.y + 4, "font-size": 12, fill: "#172b4d", "font-weight": 600 }, String(e.v))));
+  ends.forEach(e => svg.append(S("text", { x: W - R + 8, y: e.y + 4, "font-size": 12, class: "endv", "font-weight": 600 }, String(e.v))));
   // hover: crosshair + tooltip for the nearest run
   const wrap = el("div", { style: "position:relative" });
-  const cross = S("line", { y1: T, y2: H - B, stroke: "#8590a2", "stroke-width": 1, visibility: "hidden" });
+  const cross = S("line", { y1: T, y2: H - B, class: "cross", "stroke-width": 1, visibility: "hidden" });
   const tip = el("div", { class: "tip", hidden: "" });
   svg.append(cross);
   const hit = S("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
@@ -401,7 +449,7 @@ async function trendCard(key) {
     let best = pts[0]; for (const p of pts) if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p;
     const px = x(best.t); cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     tip.replaceChildren(el("b", {}, new Date(best.t).toLocaleString()),
-      ...SERIES.map(s => el("div", {}, el("span", { class: "key", style: `background:${s.color}` }), `${s.name}: ${best.h.totals[s.k] ?? "–"}`)),
+      ...SERIES.map(s => el("div", {}, el("span", { class: "key " + s.cls }), `${s.name}: ${best.h.totals[s.k] ?? "–"}`)),
       el("div", { class: "muted" }, `${best.h.totals.requirements} stories · ${best.h.totals.tests} tests`));
     tip.hidden = false;
     const left = px * r.width / W; tip.style.left = Math.min(left + 12, r.width - 230) + "px"; tip.style.top = "8px";
@@ -414,7 +462,7 @@ async function trendCard(key) {
       [...pts].reverse().slice(0, 200).map(p => el("tr", {}, el("td", {}, new Date(p.t).toLocaleString()), ...SERIES.map(s => el("td", {}, p.h.totals[s.k] ?? "–")),
         el("td", {}, p.h.totals.requirements), el("td", {}, p.h.categories?.no_tests?.count ?? "–")))));
   return el("div", { class: "card trend" }, el("h3", {}, `Coverage over time (${pts.length} analyses)`),
-    el("div", { class: "legend" }, SERIES.map(s => el("span", {}, el("span", { class: "key", style: `background:${s.color}` }), s.name))),
+    el("div", { class: "legend" }, SERIES.map(s => el("span", {}, el("span", { class: "key " + s.cls }), s.name))),
     wrap, table);
 }
 

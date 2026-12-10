@@ -128,6 +128,15 @@ async fn pin_projects_and_see_them_in_the_overview() {
         }
     };
     assert_eq!(get("/api/prefs").await["pinned"], json!([]));
+    assert_eq!(get("/api/prefs").await["theme"], "system");
+    assert_eq!(put(json!({"theme": "dark"})).await["theme"], "dark");
+    let bad = c
+        .put(format!("{base}/api/prefs"))
+        .json(&json!({"theme": "pink"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
     let p = put(json!({"pin": {"key": "SHOP", "name": "Webshop", "pinned": true}})).await;
     assert_eq!(p["pinned"][0]["key"], "SHOP");
     put(json!({"pin": {"key": "SHOP", "name": "Webshop", "pinned": true}})).await; // no duplicate
