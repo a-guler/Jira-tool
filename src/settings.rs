@@ -37,6 +37,8 @@ pub struct SettingsPatch {
     pub extra_jql: Option<String>,
     pub test_labels: Option<Vec<String>>,
     pub ncr_types: Option<Vec<String>>,
+    pub use_ncrs: Option<bool>,
+    pub ncr_fields: Option<Vec<String>>,
     pub severity_field: Option<String>,
     pub severity_values: Option<Vec<String>>,
     /// Language the AI writes in; empty = English.
@@ -173,6 +175,8 @@ impl SettingsPatch {
             extra_jql,
             test_labels,
             ncr_types,
+            use_ncrs,
+            ncr_fields,
             severity_field,
             severity_values,
             output_language,
@@ -384,6 +388,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
     v["ncr_types"] = json!(s.ncr_types);
+    v["use_ncrs"] = json!(s.use_ncrs);
+    v["ncr_fields"] = json!(s.ncr_fields);
     v["severity_field"] = json!(s.severity_field);
     v["severity_values"] = json!(s.severity_values);
     v["output_language"] = json!(s.output_language);

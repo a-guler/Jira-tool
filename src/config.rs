@@ -91,6 +91,10 @@ pub struct Settings {
     pub test_labels: Vec<String>,
     /// Issue types reviewed as NCRs (non-conformance reports) in the field review.
     pub ncr_types: Vec<String>,
+    /// Use NCRs as knowledge: project brief, related NCRs per story, NCR insights.
+    pub use_ncrs: bool,
+    /// Extra NCR fields to read (names or ids), e.g. Root cause, Corrective action.
+    pub ncr_fields: Vec<String>,
     /// Custom field that holds severity (id like customfield_10070, or its name); empty = none.
     pub severity_field: String,
     /// Allowed severity values (empty = the values seen in the project).
@@ -178,6 +182,11 @@ impl Settings {
             extra_jql: s("JIRA_EXTRA_JQL", "statusCategory != Done"),
             test_labels: list("JIRA_TEST_LABELS", "ai-generated"),
             ncr_types: list("JIRA_NCR_TYPES", "NCR"),
+            use_ncrs: b("USE_NCRS", true),
+            ncr_fields: list(
+                "JIRA_NCR_FIELDS",
+                "Root cause,Corrective action,Containment action",
+            ),
             severity_field: s("JIRA_SEVERITY_FIELD", ""),
             severity_values: list("JIRA_SEVERITY_VALUES", ""),
             output_language: s("OUTPUT_LANGUAGE", ""),

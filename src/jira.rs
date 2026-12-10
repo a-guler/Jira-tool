@@ -123,8 +123,26 @@ fn field_text(v: &Value) -> String {
     }
 }
 
+/// Text of a free-form field: plain or rich text (ADF), or the name of a select / user value.
+fn detail_text(v: &Value) -> String {
+    let rich = v.is_string() || v.get("type").and_then(Value::as_str) == Some("doc");
+    let t = if rich { adf_to_text(v) } else { field_text(v) };
+    t.trim().to_string()
+}
+
 /// Like [`parse_issue`], also reading the severity custom field `severity_field`.
 pub fn parse_issue_with(raw: &Value, ac_field: &str, severity_field: &str) -> Issue {
+    parse_issue_full(raw, ac_field, severity_field, &[])
+}
+
+/// Like [`parse_issue_with`], also reading `details`: (label, field id) pairs such as
+/// ("Root cause", "customfield_10070"). Empty values are left out.
+pub fn parse_issue_full(
+    raw: &Value,
+    ac_field: &str,
+    severity_field: &str,
+    details: &[(String, String)],
+) -> Issue {
     let f = &raw["fields"];
     let mut links = Vec::new();
     for l in f["issuelinks"].as_array().into_iter().flatten() {
@@ -162,6 +180,7 @@ pub fn parse_issue_with(raw: &Value, ac_field: &str, severity_field: &str) -> Is
             adf_to_text(&f[ac_field])
         },
         status: str_at(f, &["status", "name"]).to_string(),
+        done: str_at(f, &["status", "statusCategory", "key"]) == "done",
         priority: str_at(f, &["priority", "name"]).to_string(),
         severity: if severity_field.is_empty() {
             String::new()
@@ -170,6 +189,11 @@ pub fn parse_issue_with(raw: &Value, ac_field: &str, severity_field: &str) -> Is
         },
         components: names(&f["components"]),
         labels: names(&f["labels"]),
+        details: details
+            .iter()
+            .map(|(label, id)| (label.clone(), detail_text(&f[id.as_str()])))
+            .filter(|(_, v)| !v.is_empty())
+            .collect(),
         parent: str_at(f, &["parent", "key"]).to_string(),
         links,
     }
@@ -178,8 +202,8 @@ pub fn parse_issue_with(raw: &Value, ac_field: &str, severity_field: &str) -> Is
 pub struct JiraClient {
     http: Client,
     s: Settings,
-    /// The severity field's id, looked up once when the setting holds a name.
-    severity_id: tokio::sync::OnceCell<String>,
+    /// All Jira fields as (id, name), fetched once to resolve field names to ids.
+    all_fields: tokio::sync::OnceCell<Vec<(String, String)>>,
 }
 
 impl JiraClient {
@@ -190,36 +214,68 @@ impl JiraClient {
         Ok(Self {
             http,
             s: s.clone(),
-            severity_id: Default::default(),
+            all_fields: Default::default(),
         })
     }
 
     /// The severity field id: the setting itself (customfield_…), or the id of the field with
     /// that name. Empty when no severity field is set or found.
     async fn severity_id(&self) -> String {
-        let want = self.s.severity_field.trim().to_string();
-        if want.is_empty() || want.starts_with("customfield_") || want == "priority" {
-            return want;
+        self.field_id(&self.s.severity_field).await
+    }
+
+    /// A field's id: `want` itself when it already is one (customfield_…, priority, …), else
+    /// the id of the field with that name. Empty when nothing is set or found.
+    async fn field_id(&self, want: &str) -> String {
+        let want = want.trim();
+        if want.is_empty()
+            || want.starts_with("customfield_")
+            || BASE_FIELDS.contains(&want)
+            || want == "environment"
+        {
+            return want.to_string();
         }
-        self.severity_id
+        let all = self
+            .all_fields
             .get_or_init(|| async {
                 let fields = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
                     .await
                     .unwrap_or_default();
-                let id = fields
+                fields
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|f| str_at(f, &["name"]).eq_ignore_ascii_case(&want))
-                    .map(|f| str_at(f, &["id"]).to_string())
-                    .unwrap_or_default();
-                if id.is_empty() {
-                    tracing::warn!("severity field \"{want}\" not found in Jira");
-                }
-                id
+                    .map(|f| {
+                        (
+                            str_at(f, &["id"]).to_string(),
+                            str_at(f, &["name"]).to_string(),
+                        )
+                    })
+                    .collect()
             })
-            .await
-            .clone()
+            .await;
+        match all.iter().find(|(_, n)| n.eq_ignore_ascii_case(want)) {
+            Some((id, _)) => id.clone(),
+            None => {
+                tracing::warn!("field \"{want}\" not found in Jira");
+                String::new()
+            }
+        }
+    }
+
+    /// The configured NCR detail fields as (label, id), leaving out those not found.
+    async fn detail_fields(&self) -> Vec<(String, String)> {
+        if !self.s.use_ncrs {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for name in &self.s.ncr_fields {
+            let id = self.field_id(name).await;
+            if !id.is_empty() && !out.iter().any(|(_, i)| i == &id) {
+                out.push((name.trim().to_string(), id));
+            }
+        }
+        out
     }
 
     fn req(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
@@ -269,6 +325,7 @@ impl JiraApi for JiraClient {
 
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         let severity = self.severity_id().await;
+        let details = self.detail_fields().await;
         let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
         if !self.s.acceptance_criteria_field.is_empty() {
             fields.push(&self.s.acceptance_criteria_field);
@@ -276,6 +333,7 @@ impl JiraApi for JiraClient {
         if !severity.is_empty() {
             fields.push(&severity);
         }
+        fields.extend(details.iter().map(|(_, id)| id.as_str()));
         let fields = fields.join(",");
         let mut raw: Vec<Value> = Vec::new();
         match self.s.jira_deployment {
@@ -332,7 +390,7 @@ impl JiraApi for JiraClient {
         raw.truncate(limit);
         Ok(raw
             .iter()
-            .map(|r| parse_issue_with(r, &self.s.acceptance_criteria_field, &severity))
+            .map(|r| parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details))
             .collect())
     }
 

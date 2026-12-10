@@ -9,6 +9,7 @@ pub mod embed;
 pub mod jira;
 pub mod limits;
 pub mod models;
+pub mod ncr;
 pub mod progress;
 pub mod publisher;
 pub mod review;

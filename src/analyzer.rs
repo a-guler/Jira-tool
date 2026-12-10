@@ -16,7 +16,10 @@ use crate::store::Store;
 
 pub const BRIEF_SYSTEM: &str = "You are a senior QA architect. You read a Jira project's backlog and write a \
 concise brief that another QA engineer can use to understand the product: what it does, its main modules, \
-the user roles involved, and the riskiest areas that deserve the most testing.";
+the user roles involved, and the riskiest areas that deserve the most testing.
+When non-conformance reports (NCRs) are given, they show how the product is really used and where it \
+failed: use them to sharpen key_risks, and list in known_problems the recurring problem themes they show \
+(at most 8, each as \"Area: problem\", most frequent or severe first). Without NCRs leave known_problems empty.";
 
 pub const GAP_SYSTEM: &str = "You are a senior QA engineer reviewing test coverage for Jira requirements.
 For each requirement you get its description, acceptance criteria and the existing linked test cases.
@@ -208,7 +211,12 @@ impl Analyzer {
         Ok((reqs, tests))
     }
 
-    pub async fn project_brief(&self, project: &str, reqs: &[Issue]) -> Result<ProjectBrief> {
+    pub async fn project_brief(
+        &self,
+        project: &str,
+        reqs: &[Issue],
+        ncrs: &[Issue],
+    ) -> Result<ProjectBrief> {
         let lines: Vec<String> = reqs
             .iter()
             .take(300)
@@ -221,7 +229,14 @@ impl Analyzer {
                 format!("- {} [{}] {}{}", i.key, i.issue_type, i.summary, comps)
             })
             .collect();
-        let user = format!("Project {project}. Backlog items:\n{}", lines.join("\n"));
+        let mut user = format!("Project {project}. Backlog items:\n{}", lines.join("\n"));
+        if !ncrs.is_empty() {
+            user.push_str(&format!(
+                "\n\nNon-conformance reports, newest first ({} in total):\n{}",
+                ncrs.len(),
+                crate::ncr::brief_lines(ncrs).join("\n")
+            ));
+        }
         let system = format!("{BRIEF_SYSTEM}{}", language_rule(&self.s.output_language));
         let fp = self.fingerprint(Tier::Light, &system, &user);
         if let Some(b) = self
@@ -244,6 +259,7 @@ impl Analyzer {
         r: &Issue,
         cov: &BTreeMap<String, Vec<Issue>>,
         possible: &PossibleTests,
+        ncrs: &[&Issue],
     ) -> String {
         let mut p = vec![format!(
             "\n=== {} [{}] {}\nPriority: {} | Components: {}\nDescription:\n{}",
@@ -286,6 +302,10 @@ impl Analyzer {
                 ));
             }
         }
+        let section = crate::ncr::story_section(ncrs);
+        if !section.is_empty() {
+            p.push(section);
+        }
         p.join("\n")
     }
 
@@ -325,6 +345,7 @@ impl Analyzer {
     /// requests at a time. Stories whose input is unchanged since an earlier run re-use that
     /// result. Each result is saved as soon as its batch returns, so a cancelled or crashed run
     /// continues where it stopped.
+    #[allow(clippy::too_many_arguments)]
     pub async fn gap_analysis(
         &self,
         project: &str,
@@ -332,17 +353,24 @@ impl Analyzer {
         reqs: &[Issue],
         cov: &BTreeMap<String, Vec<Issue>>,
         possible: &PossibleTests,
+        related: &BTreeMap<String, Vec<&Issue>>,
         tracker: &Tracker,
     ) -> Result<Vec<StoryGap>> {
         use futures::stream::{self, StreamExt};
 
-        let context = format!(
+        let mut context = format!(
             "PROJECT BRIEF\n{}\nModules: {}\nRoles: {}\nKey risks: {}\n",
             brief.summary,
             brief.modules.join(", "),
             brief.user_roles.join(", "),
             brief.key_risks.join(", ")
         );
+        if !brief.known_problems.is_empty() {
+            context.push_str(&format!(
+                "Known problems (from non-conformance reports): {}\n",
+                brief.known_problems.join("; ")
+            ));
+        }
         let mut out = Vec::new();
         // Room per request when the context window is known: the instructions and project brief,
         // the stories, and space for the answer must all fit (10% kept free for estimate errors).
@@ -361,7 +389,8 @@ impl Analyzer {
         // The stories the AI has to look at
         let mut todo: Vec<Todo> = Vec::new();
         for r in reqs {
-            let mut prompt = self.story_prompt(r, cov, possible);
+            let ncrs = related.get(&r.key).map(Vec::as_slice).unwrap_or_default();
+            let mut prompt = self.story_prompt(r, cov, possible, ncrs);
             if window > 0 {
                 prompt = clip_tokens(&prompt, max_story);
             }
@@ -588,6 +617,20 @@ impl Analyzer {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
+        let mut warnings: Vec<String> = Vec::new();
+        let ncrs = match self.fetch_ncrs(project).await {
+            Ok(n) => n,
+            Err(err) => {
+                tracing::warn!("NCRs not read: {err:#}");
+                warnings.push(format!("Non-conformance reports not read: {err:#}"));
+                vec![]
+            }
+        };
+        // NCR types analysed as requirements are not also used as related knowledge
+        let ncrs: Vec<Issue> = ncrs
+            .into_iter()
+            .filter(|n| !reqs.iter().any(|r| r.key == n.key))
+            .collect();
         tracker.set_total(reqs.len());
         tracker.stage(Stage::Brief);
         let brief = if reqs.is_empty() {
@@ -596,10 +639,14 @@ impl Analyzer {
                 ..Default::default()
             }
         } else {
-            self.project_brief(project, &reqs).await?
+            self.project_brief(project, &reqs, &ncrs).await?
         };
+        let related = crate::ncr::relate(&reqs, &ncrs);
+        let related_keys: BTreeMap<String, Vec<String>> = related
+            .iter()
+            .map(|(k, v)| (k.clone(), v.iter().map(|n| n.key.clone()).collect()))
+            .collect();
         let cov = coverage_map(&reqs, &tests);
-        let mut warnings: Vec<String> = Vec::new();
         let (possible, test_vecs) = match &self.embedder {
             Some(e) if !reqs.is_empty() => {
                 tracker.stage(Stage::Embed);
@@ -615,7 +662,7 @@ impl Analyzer {
             _ => (PossibleTests::new(), vec![]),
         };
         let mut gaps = self
-            .gap_analysis(project, &brief, &reqs, &cov, &possible, tracker)
+            .gap_analysis(project, &brief, &reqs, &cov, &possible, &related, tracker)
             .await?;
         tracker.stage(Stage::Drafts);
         let reused = tracker.snapshot().reused;
@@ -743,6 +790,9 @@ impl Analyzer {
                     "possible_tests": maybe.iter().map(|(t, sim)| json!({
                         "key": t.key, "summary": t.summary, "similarity": ((*sim as f64) * 100.0).round() / 100.0,
                     })).collect::<Vec<_>>(),
+                    "related_ncrs": related.get(&g.key).map(|v| v.iter().map(|n| json!({
+                        "key": n.key, "summary": n.summary, "status": n.status, "open": !n.done,
+                    })).collect::<Vec<_>>()).unwrap_or_default(),
                     "suggested_count": g.suggested_tests.iter().filter(|t| !skipped_titles.contains(&t.title)).count(),
                     "suggested_titles": g.suggested_tests.iter().map(|t| t.title.clone())
                         .filter(|t| !skipped_titles.contains(t)).collect::<Vec<_>>(),
@@ -795,6 +845,7 @@ impl Analyzer {
             "warnings": warnings,
             "categories": categories,
             "changes": changes,
+            "ncr": (!ncrs.is_empty()).then(|| crate::ncr::insights(&ncrs, &tests, &related_keys, &brief.known_problems)),
             "requirements": row_values,
         });
         self.store.save_report(project, &report)?;
@@ -889,6 +940,16 @@ pub fn report_to_markdown(rep: &Value) -> String {
         ));
         out.push(String::new());
     }
+    if let Some(k) = rep["brief"]["known_problems"]
+        .as_array()
+        .filter(|k| !k.is_empty())
+    {
+        out.push(format!(
+            "**Known problems (from NCRs):** {}",
+            k.iter().map(s).collect::<Vec<_>>().join("; ")
+        ));
+        out.push(String::new());
+    }
     out.push("## Summary".into());
     out.push("| Requirements | Tests | Covered | Uncovered | Coverage | Avg. quality score | New drafts |".into());
     out.push("|---|---|---|---|---|---|---|".into());
@@ -956,6 +1017,67 @@ pub fn report_to_markdown(rep: &Value) -> String {
             out.push(String::new());
         }
     }
+    let n = &rep["ncr"];
+    if n.is_object() {
+        out.push(format!(
+            "## Non-conformance reports ({} in total, {} open)",
+            s(&n["total"]),
+            s(&n["open"])
+        ));
+        out.push("| Component | NCRs | Open | By severity |".into());
+        out.push("|---|---|---|---|".into());
+        for c in n["by_component"].as_array().into_iter().flatten() {
+            let sev: Vec<String> = c["severity"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| format!("{} {v}", if k == "unset" { "no severity" } else { k }))
+                .collect();
+            out.push(format!(
+                "| {} | {} | {} | {} |",
+                s(&c["component"]),
+                s(&c["total"]),
+                s(&c["open"]),
+                sev.join(", ")
+            ));
+        }
+        out.push(String::new());
+        let without = n["without_test"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if !without.is_empty() {
+            out.push(format!(
+                "**No test linked ({})** — a regression test would catch these again:",
+                s(&n["without_test_count"])
+            ));
+            for i in without {
+                let stories: Vec<String> = i["stories"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(s)
+                    .collect();
+                out.push(format!(
+                    "- {} — {} ({}{}){}",
+                    s(&i["key"]),
+                    s(&i["summary"]),
+                    s(&i["status"]),
+                    i["severity"]
+                        .as_str()
+                        .filter(|v| !v.is_empty())
+                        .map(|v| format!(", {v}"))
+                        .unwrap_or_default(),
+                    if stories.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" → related to {}", stories.join(", "))
+                    }
+                ));
+            }
+            out.push(String::new());
+        }
+    }
     for cat in Category::ALL {
         let rows: Vec<&Value> = rep["requirements"]
             .as_array()
@@ -1005,6 +1127,23 @@ pub fn report_to_markdown(rep: &Value) -> String {
             if !maybe.is_empty() {
                 out.push("**Possibly covered by (not linked in Jira):**".into());
                 out.extend(maybe.iter().map(|m| format!("- {m}")));
+            }
+            let ncrs: Vec<String> = r["related_ncrs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|n| {
+                    format!(
+                        "{} {} ({})",
+                        s(&n["key"]),
+                        s(&n["summary"]),
+                        s(&n["status"])
+                    )
+                })
+                .collect();
+            if !ncrs.is_empty() {
+                out.push("**Related non-conformance reports:**".into());
+                out.extend(ncrs.iter().map(|m| format!("- {m}")));
             }
             let missing: Vec<String> = r["missing_scenarios"]
                 .as_array()

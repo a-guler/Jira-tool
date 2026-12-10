@@ -136,6 +136,9 @@
   .model-note { font-size:12px; margin-top:4px; }
   .presets { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; } .presets button { font-size:12px; padding:2px 8px; }
   .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
+  .ncr-tag { font-size:12px; font-weight:600; padding:1px 6px; border-radius:6px; background:var(--accent-soft); color:var(--accent); }
+  .ncr-tag.open { background:var(--warn-soft); color:var(--warn-ink); }
+  details.ncr > summary { cursor:pointer; } details.ncr table { margin-top:6px; }
   .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
   button.small { font-size:12px; padding:1px 8px; }
   .upd { display:flex; gap:12px; align-items:center; background:var(--accent-soft); border:1px solid var(--accent-line); border-radius:8px; padding:10px 14px; margin-bottom:14px; }
@@ -703,7 +706,9 @@ const SETTINGS_FORM = [
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
-    { k: "ncr_types", type: "list", label: "NCR issue types", help: "Issue types of non-conformance reports, checked in Field suggestions (component, severity, priority, labels). Comma-separated, e.g. NCR, Non-conformance. To also check them for missing tests, add them to Story issue types." },
+    { k: "ncr_types", type: "list", label: "NCR issue types", help: "Issue types of non-conformance reports. Comma-separated, e.g. NCR, Non-conformance. Their fields are checked in Field suggestions; with \"Learn from NCRs\" on, the analysis also learns from them. To get regression test drafts for every NCR on its own, also add them to Story issue types." },
+    { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "Read the project's NCRs (open and closed) during the analysis: the project summary learns the recurring problems, each story is shown the NCRs about it so regression tests are suggested, and the report gets an NCR overview." },
+    { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },
     { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
     { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first. Empty = the values already used in the project." } ] },
   { title: "AI server", test: "ai", fields: [
@@ -991,7 +996,9 @@ function renderReport(r) {
     el("div", { id: "trend-slot" }),
     el("div", { class: "card" }, el("h3", {}, "What the assistant learned about this project"), el("div", {}, b.summary),
       b.modules?.length ? el("div", { class: "muted" }, "Modules: " + b.modules.join(", ")) : null,
-      b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null),
+      b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null,
+      b.known_problems?.length ? el("div", { class: "muted" }, "Known problems (from NCRs): " + b.known_problems.join("; ")) : null),
+    ncrCard(r),
     el("div", { class: "toolbar" },
       el("b", {}, catFilter ? `${CATS[catFilter].label} (${rows.length})` : "All stories, most urgent first"),
       catFilter ? el("button", { onclick: () => { catFilter = null; renderReport(lastReport); } }, "Show all") : null,
@@ -999,7 +1006,10 @@ function renderReport(r) {
     rows.length ? el("table", {},
       el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios", "Test cases that could be added"].map(h => el("th", {}, h)))),
       el("tbody", {}, rows.map(q => el("tr", {},
-        el("td", {}, el("b", {}, q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary)),
+        el("td", {}, el("b", {}, q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary),
+          (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
+            q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
+              el("span", { class: "ncr-tag" + (n.open ? " open" : "") }, n.key), el("span", { class: "muted" }, n.status)))) : null),
         el("td", {}, badge(q.category)),
         el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none"),
           (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),
@@ -1029,6 +1039,29 @@ function renderReport(r) {
       if (node && $("#trend-slot")) $("#trend-slot").replaceWith(node);
     });
   }
+}
+
+// ------------------------------------------------------------ report: non-conformance reports
+function ncrCard(r) {
+  const n = r.ncr;
+  if (!n) return null;
+  const sev = s => Object.entries(s || {}).map(([k, v]) => `${k === "unset" ? "no severity" : k} ${v}`).join(", ");
+  const wo = n.without_test || [];
+  return el("details", { class: "card ncr", open: true },
+    el("summary", {}, el("h3", { style: "display:inline" }, `Non-conformance reports: ${n.total} (${n.open} open)`),
+      el("span", { class: "muted" }, ` · ${n.matched_to_stories} matched to stories · ${n.without_test_count} without a linked test`)),
+    el("div", { class: "muted", style: "margin:6px 0" }, "The analysis read these NCRs: stories with related NCRs got regression test suggestions that name the NCR."),
+    el("table", {},
+      el("thead", {}, el("tr", {}, ["Component", "NCRs", "Open", "By severity"].map(h => el("th", {}, h)))),
+      el("tbody", {}, (n.by_component || []).map(c => el("tr", {},
+        el("td", {}, c.component), el("td", {}, c.total),
+        el("td", { class: c.open ? "s-bad" : "muted" }, c.open), el("td", {}, sev(c.severity)))))),
+    wo.length ? [el("div", { style: "margin-top:10px" }, el("b", {}, `No test linked (${n.without_test_count})`),
+        el("span", { class: "muted" }, " — a regression test would catch these again; open ones first")),
+      el("ul", {}, wo.map(i => el("li", {},
+        el("span", { class: "ncr-tag" + (i.open ? " open" : "") }, i.key), ` ${i.summary} `,
+        el("span", { class: "muted" }, `(${[i.status, i.severity].filter(Boolean).join(", ")})`),
+        i.stories?.length ? el("span", {}, " → ", i.stories.map(s => el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(s); } }, s + " "))) : null)))] : null);
 }
 
 async function linkTest(btn, t, q) {

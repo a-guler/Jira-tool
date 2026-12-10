@@ -91,6 +91,30 @@ Nothing changes in Jira without a click. With `DRY_RUN=true`, Jira is not change
 
 Unchanged issues are not sent to the AI again, so checking a big project a second time is quick.
 
+## Learning from non-conformance reports (NCRs)
+
+NCRs show how the product is really used and where it went wrong, so the analysis reads them too
+(Settings → Jira → **Learn from NCRs**, `USE_NCRS`, on by default). The NCR issue types are set in
+**NCR issue types** (`JIRA_NCR_TYPES`, e.g. `NCR, Non-conformance`).
+
+- **All NCRs are read, open and closed** (newest 1000), with summary, description, component,
+  severity, status and the fields in **NCR detail fields** (`JIRA_NCR_FIELDS`, default
+  `Root cause, Corrective action, Containment action`: names as shown in Jira, or `customfield_…` ids;
+  fields that don't exist are skipped).
+- **The project summary learns from them**: besides modules and risks it lists the *known problems*,
+  the recurring problem themes per area (e.g. "Checkout: tax wrong after discounts"). Every story
+  analysis sees them.
+- **Each story gets the NCRs about it** (up to 3): the NCRs linked to it, or else the NCRs that match
+  it best by words and component. The AI sees their root cause and corrective action, and suggests a
+  regression test that would catch each one again, naming the NCR key in the scenario. An NCR is given
+  to its best-matching stories only, so its regression test is not suggested several times.
+- **The report has an NCR section**: NCRs per component (total, open, by severity) and the NCRs that
+  no test is linked to, open ones first, with the stories they were matched to. Each story row shows
+  its related NCRs. The Markdown report includes the same.
+
+To get a regression test draft for *every* NCR on its own, also add the NCR type to **Story issue
+types**: each NCR is then analysed like a bug (it is not used as related knowledge at the same time).
+
 ## Output language
 
 Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): pick or type a language, e.g. **Türkçe**,

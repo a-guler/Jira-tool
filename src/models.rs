@@ -18,12 +18,18 @@ pub struct Issue {
     pub description: String,
     pub acceptance_criteria: String,
     pub status: String,
+    /// The status is in Jira's "done" category (closed, resolved, ...).
+    #[serde(default)]
+    pub done: bool,
     pub priority: String,
     /// Value of the severity field (if one is configured).
     #[serde(default)]
     pub severity: String,
     pub components: Vec<String>,
     pub labels: Vec<String>,
+    /// Extra fields read for NCRs, e.g. ("Root cause", "…").
+    #[serde(default)]
+    pub details: Vec<(String, String)>,
     pub parent: String,
     pub links: Vec<Link>,
 }
@@ -88,6 +94,9 @@ pub struct ProjectBrief {
     pub user_roles: Vec<String>,
     #[serde(default)]
     pub key_risks: Vec<String>,
+    /// Recurring problems learnt from non-conformance reports, e.g. "Checkout: VAT after discounts".
+    #[serde(default)]
+    pub known_problems: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

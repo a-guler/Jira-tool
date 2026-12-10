@@ -153,6 +153,25 @@ The same code ships two ways:
    `{"value": …}` for a select list, then the plain value for a text field). A link uses `issueLink`.
    Dry run changes nothing.
 
+### NCRs as knowledge (`ncr.rs`)
+
+1. `fetch_ncrs`: `project = KEY AND issuetype in (ncr_types) ORDER BY created DESC`, all statuses,
+   up to 1000. Extra fields from `ncr_fields` are resolved by name through `/rest/api/2/field` (once)
+   and read into `Issue.details`; `Issue.done` comes from the status category. NCRs that are also
+   requirements (NCR type in the story types) are left out here.
+2. Brief: one line per NCR (newest 150: key, status, severity, summary, components, first detail)
+   is added to the brief input; the model returns `known_problems`, which go into the context of
+   every gap-analysis batch.
+3. `relate(stories, ncrs)`: an NCR scores 1000 for a story it is linked to (either side), else the
+   number of shared significant words (4+ letters, stop words out, crude stemming) plus 1 for a
+   shared component; it needs 3 words, or 2 when components do not disagree. Each NCR goes only to
+   its best-scoring stories; each story keeps its top 3. The story prompt gets a "Related
+   non-conformance reports" section (description and details clipped), asking for a regression
+   test per NCR that names the NCR key. Stories without related NCRs keep the same prompt, so their
+   cached results stay valid.
+4. Report `ncr`: total/open, per component counts by severity, NCRs without a linked test (open
+   first, with matched stories), the brief's known problems; each requirement row has `related_ncrs`.
+
 ### Output language
 
 `language_rule(output_language)` is appended to the brief, gap and review instructions. It leaves keys

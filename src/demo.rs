@@ -74,9 +74,39 @@ impl Default for DemoJira {
             // A non-conformance report with no component, and too low a priority
             Issue {
                 labels: vec!["invoice".into()],
+                status: "In Progress".into(),
+                details: vec![
+                    ("Root cause".into(), "VAT was calculated on the line prices before the discount, using the old rate table.".into()),
+                    ("Corrective action".into(), "Recalculate VAT after discounts; check invoice totals before release.".into()),
+                ],
                 ..issue("SHOP-7", "NCR", "Invoice PDF shows wrong VAT rate for discounted orders",
                     "Customers received invoices with 18% VAT instead of 20% after applying a discount code at checkout. Accounting must correct the invoices.",
                     "", &[], "Low", &[])
+            },
+            // Older NCRs: one closed and linked to its bug, one open about the account lockout
+            Issue {
+                status: "Closed".into(),
+                done: true,
+                severity: "Major".into(),
+                details: vec![
+                    ("Root cause".into(), "Two quantity updates raced; the second response overwrote the first total.".into()),
+                    ("Corrective action".into(), "Quantity updates are serialised and the total is recomputed on the server.".into()),
+                ],
+                links: vec![Link { link_type: "Relates".into(), direction: "outward".into(), key: "SHOP-5".into(), issue_type: "Bug".into() }],
+                ..issue("SHOP-8", "NCR", "Customers charged for a wrong quantity after changing the cart quickly",
+                    "Several orders were charged for one item less than the cart showed after customers clicked + repeatedly.",
+                    "", &["Cart"], "High", &[])
+            },
+            Issue {
+                status: "Open".into(),
+                severity: "Critical".into(),
+                details: vec![
+                    ("Root cause".into(), "The mobile login endpoint does not count failed attempts, so the lockout never triggers.".into()),
+                    ("Containment action".into(), "Rate limit on the mobile login endpoint at the gateway.".into()),
+                ],
+                ..issue("SHOP-9", "NCR", "Account not locked after 5 failed login attempts from the mobile app",
+                    "Penetration test: unlimited password guesses possible via the mobile app login.",
+                    "", &["Accounts"], "Highest", &[])
             },
             issue("SHOP-104", "Test", "Search returns matching products",
                   "1. Search 'shoe' -> shoes listed", "", &[], "", &[]),
@@ -273,7 +303,17 @@ impl Ai for DemoAi {
             return Ok(demo_review(user));
         }
         if system.starts_with(BRIEF_SYSTEM) {
+            let known: Vec<&str> = if user.contains("Non-conformance reports") {
+                vec![
+                    "Checkout: tax and totals wrong after discounts",
+                    "Accounts: login protection bypassed from the mobile app",
+                    "Cart: totals out of step after quick quantity changes",
+                ]
+            } else {
+                vec![]
+            };
             return Ok(json!({
+                "known_problems": known,
                 "summary": "Demo Web Shop: an e-commerce site where visitors register, log in, add products to a cart and check out with optional discount codes.",
                 "modules": ["Accounts", "Cart", "Checkout"],
                 "user_roles": ["Visitor", "Registered shopper"],
@@ -282,6 +322,7 @@ impl Ai for DemoAi {
         }
         let n_re = Regex::new(r"Existing tests \((\d+)\)").unwrap();
         let ac_re = Regex::new(r"(?s)Acceptance criteria:\n(.*?)\nExisting tests").unwrap();
+        let ncr_re = Regex::new(r"\n  - (\S+) \[[^\]]*\] (.+)").unwrap();
         let mut stories = vec![];
         for block in user.split("\n=== ").skip(1) {
             let key = block.split_whitespace().next().unwrap_or_default();
@@ -320,6 +361,22 @@ impl Ai for DemoAi {
                     ]
                 })
             }).collect();
+            // a regression test for each related non-conformance report
+            let mut tests = tests;
+            if let Some((_, ncr_part)) = block.split_once("Related non-conformance reports") {
+                for cap in ncr_re.captures_iter(ncr_part) {
+                    let (ncr, what) = (&cap[1], cap[2].to_lowercase());
+                    tests.push(json!({
+                        "title": format!("{key}: regression for {ncr} – {what}"), "covers": key,
+                        "scenario": format!("Regression for {ncr}: {what}"),
+                        "type": "regression", "priority": "High", "preconditions": "Test environment with seeded demo data",
+                        "steps": [
+                            {"action": format!("Recreate the situation reported in {ncr}"), "expected": "Situation reproduced"},
+                            {"action": "Complete the flow", "expected": "The problem reported in the NCR does not occur"}
+                        ]
+                    }));
+                }
+            }
             let covered = n.min(criteria.len());
             let score = if n == 0 {
                 0
