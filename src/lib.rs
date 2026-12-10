@@ -2,12 +2,14 @@
 //! draft new test cases with the company AI gateway, and add approved ones to Jira.
 pub mod ai;
 pub mod analyzer;
+pub mod catalog;
 pub mod config;
 pub mod demo;
 pub mod embed;
 pub mod jira;
 pub mod models;
 pub mod publisher;
+pub mod secrets;
 pub mod server;
 pub mod settings;
 pub mod store;
@@ -20,6 +22,7 @@ pub async fn serve(
     s: config::Settings,
     listener: tokio::net::TcpListener,
     updater: Option<Arc<dyn updates::Updater>>,
+    secrets: Option<Arc<dyn secrets::SecretStore>>,
 ) -> anyhow::Result<()> {
     if s.demo_mode {
         tracing::warn!("DEMO_MODE: using a fake Jira project and a fake AI");
@@ -30,6 +33,9 @@ pub async fn serve(
     let mut app = server::App::new(s, store, admin_token)?.with_loopback_only(loopback);
     if let Some(u) = updater {
         app = app.with_updater(u);
+    }
+    if let Some(sec) = secrets {
+        app = app.with_secrets(sec)?;
     }
     axum::serve(listener, server::router(Arc::new(app))).await?;
     Ok(())

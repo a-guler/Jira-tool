@@ -11,5 +11,5 @@ async fn main() -> Result<()> {
     let s = Settings::from_env()?;
     let listener = tokio::net::TcpListener::bind(&s.bind).await?;
     tracing::info!("Jira Test Assistant on http://{}", listener.local_addr()?);
-    jira_test_assistant::serve(s, listener, None).await
+    jira_test_assistant::serve(s, listener, None, None).await
 }

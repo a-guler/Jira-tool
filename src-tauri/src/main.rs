@@ -2,6 +2,8 @@
 //! native window. Updates come from signed GitHub releases (Tauri updater).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod keychain;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -113,9 +115,12 @@ fn main() {
                 pending: tokio::sync::Mutex::new(None),
             });
             let for_server: Arc<dyn Updater> = updater.clone();
+            // Tokens go to the OS credential manager when it works here.
+            let secrets = keychain::Keychain::open()
+                .map(|k| Arc::new(k) as Arc<dyn jira_test_assistant::secrets::SecretStore>);
             tauri::async_runtime::spawn(async move {
                 let result = match tokio::net::TcpListener::from_std(std_listener) {
-                    Ok(l) => jira_test_assistant::serve(s, l, Some(for_server)).await,
+                    Ok(l) => jira_test_assistant::serve(s, l, Some(for_server), secrets).await,
                     Err(e) => Err(e.into()),
                 };
                 if let Err(e) = result {

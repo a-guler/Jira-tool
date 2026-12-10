@@ -45,6 +45,8 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Publisher | `src/publisher.rs` | Turns approved drafts into Jira issues and links; dry-run and per-run cap |
 | API + UI | `src/server.rs`, `static/index.html` | REST endpoints (axum); the one-page review UI is compiled into the binary |
 | Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
+| Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
+| Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
 | Desktop app | `src-tauri/` | Tauri v2 shell: starts the server on a random `127.0.0.1` port, opens it in a native window, implements `Updater` with the Tauri updater |
 
@@ -116,6 +118,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - Settings (including tokens) can be edited in the web UI. Tokens are write-only from the browser's point of view, stored in the owner-only SQLite file, and `ADMIN_TOKEN` can protect changes when the app is reachable by others.
 
 - On a loopback address the server rejects requests whose `Host` is not local (DNS rebinding) and state-changing requests from another `Origin` (CSRF), so websites open in the user's browser cannot drive the app.
+- In the desktop app, tokens live in the OS credential manager (Windows Credential Manager, macOS Keychain, Secret Service), not in the database.
 - Updates are only installed when their signature matches the public key compiled into the app.
 
 - **Human in the loop by default**: `AUTO_PUBLISH=false`, so nothing is written to Jira until someone approves it.

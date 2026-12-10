@@ -66,6 +66,9 @@
   .unset { font-size:12px; padding:1px 8px; border-radius:10px; background:#f1f2f4; color:var(--muted); white-space:nowrap; }
   .test-result { margin-top:10px; font-size:13px; padding:8px 12px; border-radius:6px; }
   .test-result.ok { background:#dcfff1; color:#164b35; } .test-result.bad { background:#ffeceb; color:#5d1f1a; white-space:pre-wrap; word-break:break-word; }
+  .model-row { display:flex; gap:6px; align-items:center; max-width:560px; } .form .model-row input { flex:1 1 0; min-width:0; } .form .model-row select { flex:1 1 0; min-width:0; }
+  .model-row button { white-space:nowrap; }
+  .model-note { font-size:12px; margin-top:4px; }
   .presets { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; } .presets button { font-size:12px; padding:2px 8px; }
   .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
   .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
@@ -236,7 +239,7 @@ const SETTINGS_FORM = [
   { title: "AI server", test: "ai", fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
-    { k: "ai_model", label: "Model", ph: "qwen3:14b", help: "The model name as the server knows it (e.g. from `ollama list`)." },
+    { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Pick from the models the server lists, or type the name as the server knows it (e.g. from `ollama list`)." },
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
     { k: "ai_auth_header", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
     { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
@@ -249,7 +252,7 @@ const SETTINGS_FORM = [
     { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
     { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}' } ] },
   { title: "Embedding model (optional)", test: "embedding", fields: [
-    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", help: "Leave empty to turn embeddings off. Used to find tests that aren't linked to their story, skip duplicate suggestions, and pick related tests as context." },
+    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", models: "embedding", help: "Pick from the server's models or type a name. Leave empty to turn embeddings off. Used to find tests that aren't linked to their story, skip duplicate suggestions, and pick related tests as context." },
     { k: "emb_base_url", label: "Server address", ph: "empty = same as the AI server", help: "OpenAI-compatible server with /embeddings. Leave empty to use the AI server above (and its key)." },
     { k: "emb_api_key", type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." },
     { k: "emb_match_threshold", type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which an unlinked test is shown as \"possibly covers\" a story. Use the test button to see typical values for your model." },
@@ -269,6 +272,7 @@ async function loadSettings() {
   const cur = await api("/api/settings");
   clearSecrets = new Set();
   const inputs = {};
+  const modelLoaders = [];
   const field = f => {
     const v = cur[f.k];
     let input;
@@ -281,9 +285,34 @@ async function loadSettings() {
     let control = input;
     if (f.type === "secret") {
       const isSet = cur[f.k + "_set"];
-      const state = el("span", { class: isSet ? "set" : "unset" }, isSet ? "set" : "not set");
+      const state = el("span", { class: isSet ? "set" : "unset", title: "Stored in " + cur.secret_storage }, isSet ? "set" : "not set");
       control = el("div", { class: "secret-row" }, input, state,
         isSet ? el("button", { type: "button", onclick: e => { clearSecrets.add(f.k); state.className = "unset"; state.textContent = "will be removed"; input.value = ""; e.target.disabled = true; } }, "Remove") : null);
+    }
+    if (f.models) {
+      const pick = el("select", { style: "display:none", onchange: () => { if (pick.value) input.value = pick.value; } });
+      const note = el("div", { class: "model-note muted" });
+      const load = async quiet => {
+        note.textContent = "Loading models…";
+        try {
+          const r = await api(`/api/settings/models?target=${f.models}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
+          if (!r.ok) { note.textContent = quiet ? "" : "✗ " + r.message; pick.style.display = "none"; return; }
+          const preferEmb = f.models === "embedding";
+          const first = r.models.filter(m => m.embedding === preferEmb), rest = r.models.filter(m => m.embedding !== preferEmb);
+          const opts = ms => ms.map(m => el("option", { value: m.id, ...(m.id === input.value ? { selected: "" } : {}) }, m.id));
+          const groups = [];
+          if (first.length) groups.push(el("optgroup", { label: preferEmb ? "Embedding models" : "Chat models" }, opts(first)));
+          if (rest.length) groups.push(el("optgroup", { label: preferEmb ? "Other models" : "Embedding models" }, opts(rest)));
+          pick.replaceChildren(el("option", { value: "" }, `— choose (${r.models.length}) —`), ...groups);
+          if (r.models.some(m => m.id === input.value)) pick.value = input.value;
+          pick.style.display = "";
+          const known = !input.value || r.models.some(m => m.id === input.value);
+          note.textContent = `${r.models.length} model(s) from ${r.source}` + (known ? "" : ` · "${input.value}" is not in the list`);
+        } catch (e) { note.textContent = quiet ? "" : "✗ " + e.message; }
+      };
+      modelLoaders.push(load);
+      control = el("div", {}, el("div", { class: "model-row" }, input, pick,
+        el("button", { type: "button", title: "Ask the server which models it has (GET /v1/models)", onclick: () => load(false) }, "↻ Load models")), note);
     }
     if (f.presets) control = el("div", {}, control, el("div", { class: "presets" }, el("span", { class: "muted" }, "Local servers:"),
       PRESETS.map(([n, u]) => el("button", { type: "button", onclick: () => {
@@ -333,7 +362,8 @@ async function loadSettings() {
 
   $("#settings").replaceChildren(
     el("div", { class: "card", id: "update-card" }),
-    el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. Tokens are stored in the local database and never shown again."),
+    el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
+      "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
     ...SETTINGS_FORM.map(sec => el("div", { class: "card" },
       el("h3", {}, sec.title),
       el("div", { class: "form" }, sec.fields.flatMap(field)),
@@ -346,6 +376,8 @@ async function loadSettings() {
       el("span", { id: "settings-status", class: "muted" })));
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
+  // Fill the model lists quietly when a server is already set up.
+  if (cur.ai_base_url || cur.emb_base_url || cur.demo_mode) modelLoaders.forEach(l => l(true));
 }
 
 async function loadReport() {

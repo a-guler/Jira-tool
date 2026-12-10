@@ -103,6 +103,16 @@ impl SettingsPatch {
         self
     }
 
+    /// The secret field called `key` (one of [`crate::secrets::SECRET_KEYS`]).
+    pub fn secret_mut(&mut self, key: &str) -> Option<&mut Option<String>> {
+        match key {
+            "jira_api_token" => Some(&mut self.jira_api_token),
+            "ai_api_key" => Some(&mut self.ai_api_key),
+            "emb_api_key" => Some(&mut self.emb_api_key),
+            _ => None,
+        }
+    }
+
     /// Merge `newer` on top of `self` (field by field).
     pub fn merge(self, newer: SettingsPatch) -> SettingsPatch {
         let newer = newer.normalise();

@@ -66,12 +66,19 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 Start the app and open **⚙ Settings** (it opens by itself on first run). There you set:
 
 - **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, acceptance-criteria field
-- **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size
+- **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
+  **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you pick the chat and embedding model from a list.
 - **Coverage groups** limits and **publishing** options (auto-publish, dry run)
 
 **Test Jira connection** and **Test AI connection** check the values in the form before you save.
 Saved values apply immediately (no restart) and override `.env`. They are stored in the SQLite database
 (`DB_PATH`, file readable by its owner only). Tokens are never sent back to the browser: the page only shows *set* / *not set*.
+
+**Tokens in the credential manager.** The desktop app keeps the Jira token and API keys in the operating system's
+credential manager: **Windows Credential Manager**, **macOS Keychain**, or the Secret Service keyring on Linux (GNOME Keyring, KWallet).
+They are saved under `io.github.a-guler.jira-test-assistant`; tokens saved earlier in the database are moved there on start.
+If no credential manager is available (e.g. a Linux machine without a keyring), the app falls back to the database;
+the Settings page shows where tokens are kept. The web server version always uses the database.
 
 If others can reach the app (e.g. `BIND=0.0.0.0` in Docker), set `ADMIN_TOKEN`: saving settings then requires it.
 On the default local address the app also refuses requests from other websites (cross-site and DNS-rebinding protection).
@@ -154,6 +161,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 |---|---|---|
 | GET / PUT | `/api/settings` | read settings (no secrets) / save changes |
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
+| POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report |
 | GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |
@@ -188,5 +196,7 @@ src/
   settings.rs   settings edited in the web UI
   demo.rs       fake Jira + fake AI + fake embedder
   updates.rs    update status shared by the API and the desktop updater
+  secrets.rs    where tokens are kept (database or OS credential manager)
+  catalog.rs    model list from the AI server (/v1/models)
 src-tauri/      desktop app: window, embedded server, signed in-app updates
 ```

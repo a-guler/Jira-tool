@@ -2,6 +2,7 @@
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
+use anyhow::Context;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
@@ -17,6 +18,7 @@ use crate::config::Settings;
 use crate::demo::DemoJira;
 use crate::models::{Category, SuggestedTest};
 use crate::publisher::publish;
+use crate::secrets::{SecretStore, SECRET_KEYS};
 use crate::settings::{build_backends, public_view, SettingsPatch};
 use crate::store::{Draft, Store};
 use crate::updates::{Phase, Updater};
@@ -36,6 +38,8 @@ pub struct App {
     updater: Option<Arc<dyn Updater>>,
     /// Bound to 127.0.0.1 only: also reject requests whose Host is not local (DNS rebinding).
     loopback_only: bool,
+    /// OS credential manager for tokens (desktop build). None = tokens live in the database.
+    secrets: Option<Arc<dyn SecretStore>>,
 }
 
 impl App {
@@ -71,6 +75,7 @@ impl App {
             env_settings,
             updater: None,
             loopback_only: true,
+            secrets: None,
         })
     }
 
@@ -85,16 +90,93 @@ impl App {
         self
     }
 
-    pub fn get(&self) -> Arc<Analyzer> {
-        self.analyzer.read().unwrap().clone()
+    /// Keep tokens in `store` (e.g. the OS credential manager) instead of the database.
+    /// Tokens already saved in the database are moved there.
+    pub fn with_secrets(mut self, store: Arc<dyn SecretStore>) -> anyhow::Result<Self> {
+        self.secrets = Some(store);
+        let mut db = self.db_patch()?;
+        if SECRET_KEYS
+            .iter()
+            .any(|k| db.secret_mut(k).is_some_and(|v| v.is_some()))
+        {
+            self.save_patch(&mut db)?;
+            tracing::info!("moved saved tokens to {}", self.secret_storage());
+        }
+        let mut s = self.env_settings.clone();
+        if let Err(e) = self.saved_patch()?.apply(&mut s) {
+            tracing::warn!("ignoring saved settings that are no longer valid: {e:#}");
+            s = self.env_settings.clone();
+        }
+        let (jira, ai) = build_backends(&s, &self.demo_jira)?;
+        let embedder = crate::embed::build(&s)?;
+        *self.analyzer.write().unwrap() = Arc::new(Analyzer {
+            s,
+            jira,
+            ai,
+            store: self.store.clone(),
+            embedder,
+        });
+        Ok(self)
     }
 
-    fn saved_patch(&self) -> anyhow::Result<SettingsPatch> {
+    /// Where tokens are kept, for the UI.
+    pub fn secret_storage(&self) -> String {
+        match &self.secrets {
+            Some(s) => s.name(),
+            None => "the local database".into(),
+        }
+    }
+
+    /// The patch as stored in the database (without tokens from the credential manager).
+    fn db_patch(&self) -> anyhow::Result<SettingsPatch> {
         Ok(self
             .store
             .get_setting(SETTINGS_KEY)?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default())
+    }
+
+    /// Store a merged patch. With a credential manager, tokens go there and are removed from
+    /// the patch written to the database; an empty token removes it from the credential manager.
+    fn save_patch(&self, merged: &mut SettingsPatch) -> anyhow::Result<()> {
+        if let Some(sec) = &self.secrets {
+            for k in SECRET_KEYS {
+                let field = merged.secret_mut(k).expect("known secret");
+                match field.take() {
+                    Some(v) if !v.is_empty() => sec
+                        .set(k, &v)
+                        .with_context(|| format!("could not save the token in {}", sec.name()))?,
+                    Some(_) => sec.delete(k).with_context(|| {
+                        format!("could not remove the token from {}", sec.name())
+                    })?,
+                    None => {}
+                }
+            }
+        }
+        self.store
+            .put_setting(SETTINGS_KEY, &serde_json::to_value(&*merged)?)?;
+        Ok(())
+    }
+
+    pub fn get(&self) -> Arc<Analyzer> {
+        self.analyzer.read().unwrap().clone()
+    }
+
+    /// Saved settings, with tokens filled in from the credential manager.
+    fn saved_patch(&self) -> anyhow::Result<SettingsPatch> {
+        let mut p = self.db_patch()?;
+        if let Some(sec) = &self.secrets {
+            for k in SECRET_KEYS {
+                let field = p.secret_mut(k).expect("known secret");
+                if field.is_none() {
+                    match sec.get(k) {
+                        Ok(v) => *field = v,
+                        Err(e) => tracing::warn!("could not read {k} from {}: {e:#}", sec.name()),
+                    }
+                }
+            }
+        }
+        Ok(p)
     }
 
     /// Settings = environment + saved + `patch` (not stored). Errors if a value is invalid.
@@ -134,6 +216,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/test-jira", post(test_jira))
         .route("/api/settings/test-ai", post(test_ai))
         .route("/api/settings/test-embedding", post(test_embedding))
+        .route("/api/settings/models", post(list_models))
         .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
         .route("/api/projects/{key}/analyze", post(analyze))
@@ -357,7 +440,9 @@ async fn publish_drafts(
 // ---------------------------------------------------------------- settings
 
 async fn get_settings(State(app): State<AppState>) -> Json<Value> {
-    Json(public_view(&app.get().s))
+    let mut v = public_view(&app.get().s);
+    v["secret_storage"] = json!(app.secret_storage());
+    Json(v)
 }
 
 fn check_admin(app: &App, headers: &HeaderMap) -> ApiResult<()> {
@@ -386,12 +471,12 @@ async fn save_settings(
     Json(patch): Json<SettingsPatch>,
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
-    let (merged, s) = app.preview(patch).map_err(bad_request)?;
+    let (mut merged, s) = app.preview(patch).map_err(bad_request)?;
     let (jira, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
     let embedder = crate::embed::build(&s).map_err(bad_request)?;
-    app.store
-        .put_setting(SETTINGS_KEY, &serde_json::to_value(&merged)?)?;
-    let view = public_view(&s);
+    app.save_patch(&mut merged)?;
+    let mut view = public_view(&s);
+    view["secret_storage"] = json!(app.secret_storage());
     *app.analyzer.write().unwrap() = Arc::new(Analyzer {
         s,
         jira,
@@ -521,6 +606,41 @@ async fn test_embedding(
             };
             json!({"ok": false, "message": explain(&err, "the embedding server", url)})
         }
+    }))
+}
+
+#[derive(Deserialize)]
+struct ModelsQuery {
+    /// "chat" (default) or "embedding"
+    target: Option<String>,
+}
+
+/// List the models the AI (or embedding) server offers, using the settings in the form.
+async fn list_models(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<ModelsQuery>,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    use crate::catalog::{list_models, Target};
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let target = match q.target.as_deref() {
+        Some("embedding") => Target::Embedding,
+        _ => Target::Chat,
+    };
+    if s.demo_mode {
+        return Ok(Json(json!({"ok": true, "source": "demo", "models": [
+            {"id": "demo-ai", "embedding": false}, {"id": "demo-embedding", "embedding": true}]})));
+    }
+    let url = if target == Target::Embedding && !s.emb_base_url.is_empty() {
+        s.emb_base_url.clone()
+    } else {
+        s.ai_base_url.clone()
+    };
+    Ok(Json(match list_models(&s, target).await {
+        Ok((source, models)) => json!({"ok": true, "source": source, "models": models}),
+        Err(e) => json!({"ok": false, "message": explain(&e, "the server", &url)}),
     }))
 }
 

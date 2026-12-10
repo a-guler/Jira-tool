@@ -19,3 +19,5 @@ async-trait = "0.1"
 tokio = { version = "1", features = ["sync", "time", "net"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# OS credential manager for tokens: Windows Credential Manager, macOS Keychain, Linux Secret Service.
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
