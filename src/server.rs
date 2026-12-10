@@ -1,23 +1,94 @@
 //! HTTP API and the embedded web UI.
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+use std::time::Instant;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::ai::complete_json;
 use crate::analyzer::{report_to_markdown, Analyzer};
 use crate::config::ApiStyle;
+use crate::config::Settings;
+use crate::demo::DemoJira;
 use crate::models::{Category, SuggestedTest};
 use crate::publisher::publish;
-use crate::store::Draft;
+use crate::settings::{build_backends, public_view, SettingsPatch};
+use crate::store::{Draft, Store};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
 
-pub type AppState = Arc<Analyzer>;
+/// Shared state. The analyzer (settings + Jira/AI clients) is swapped when settings are saved.
+pub struct App {
+    analyzer: RwLock<Arc<Analyzer>>,
+    store: Arc<Store>,
+    demo_jira: Arc<DemoJira>,
+    /// If set, saving settings requires this value in the `X-Admin-Token` header.
+    admin_token: Option<String>,
+    /// Settings from the environment, before UI overrides.
+    env_settings: Settings,
+}
+
+impl App {
+    /// Start from environment settings plus any saved in the database.
+    pub fn new(
+        env_settings: Settings,
+        store: Arc<Store>,
+        admin_token: Option<String>,
+    ) -> anyhow::Result<Self> {
+        let demo_jira = Arc::new(DemoJira::default());
+        let mut s = env_settings.clone();
+        if let Some(saved) = store.get_setting(SETTINGS_KEY)? {
+            let patch: SettingsPatch = serde_json::from_value(saved).unwrap_or_default();
+            if let Err(e) = patch.apply(&mut s) {
+                tracing::warn!("ignoring saved settings that are no longer valid: {e:#}");
+                s = env_settings.clone();
+            }
+        }
+        let (jira, ai) = build_backends(&s, &demo_jira)?;
+        let analyzer = Analyzer {
+            s,
+            jira,
+            ai,
+            store: store.clone(),
+        };
+        Ok(Self {
+            analyzer: RwLock::new(Arc::new(analyzer)),
+            store,
+            demo_jira,
+            admin_token,
+            env_settings,
+        })
+    }
+
+    pub fn get(&self) -> Arc<Analyzer> {
+        self.analyzer.read().unwrap().clone()
+    }
+
+    fn saved_patch(&self) -> anyhow::Result<SettingsPatch> {
+        Ok(self
+            .store
+            .get_setting(SETTINGS_KEY)?
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default())
+    }
+
+    /// Settings = environment + saved + `patch` (not stored). Errors if a value is invalid.
+    fn preview(&self, patch: SettingsPatch) -> anyhow::Result<(SettingsPatch, Settings)> {
+        let merged = self.saved_patch()?.merge(patch);
+        let mut s = self.env_settings.clone();
+        merged.apply(&mut s)?;
+        Ok((merged, s))
+    }
+}
+
+const SETTINGS_KEY: &str = "ui_settings";
+
+pub type AppState = Arc<App>;
 
 /// Error type that turns into `{"detail": "..."}` with a status code.
 pub struct ApiError(StatusCode, String);
@@ -39,6 +110,9 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Html(INDEX_HTML) }))
         .route("/api/config", get(config))
+        .route("/api/settings", get(get_settings).put(save_settings))
+        .route("/api/settings/test-jira", post(test_jira))
+        .route("/api/settings/test-ai", post(test_ai))
         .route("/api/projects", get(projects))
         .route("/api/projects/{key}/analyze", post(analyze))
         .route("/api/projects/{key}/report", get(report))
@@ -50,21 +124,27 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn config(State(a): State<AppState>) -> Json<Value> {
+async fn config(State(app): State<AppState>) -> Json<Value> {
+    let a = app.get();
     let s = &a.s;
     Json(json!({
         "demo_mode": s.demo_mode, "auto_publish": s.auto_publish, "dry_run": s.dry_run,
         "model": s.ai_model,
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
         "test_issue_type": s.test_issue_type, "link_type": s.test_link_type,
+        "jira_configured": crate::settings::jira_configured(s),
+        "ai_configured": crate::settings::ai_configured(s),
+        "settings_need_token": app.admin_token.is_some(),
     }))
 }
 
-async fn projects(State(a): State<AppState>) -> ApiResult<Json<Value>> {
+async fn projects(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let a = app.get();
     Ok(Json(serde_json::to_value(a.jira.list_projects().await?)?))
 }
 
-async fn analyze(State(a): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+async fn analyze(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    let a = app.get();
     let mut rep = a.run(&key).await?;
     if a.s.auto_publish {
         let r = publish(&key, &a.s, a.jira.as_ref(), &a.store, None).await?;
@@ -81,10 +161,11 @@ struct ReportQuery {
 }
 
 async fn report(
-    State(a): State<AppState>,
+    State(app): State<AppState>,
     Path(key): Path<String>,
     Query(q): Query<ReportQuery>,
 ) -> ApiResult<Response> {
+    let a = app.get();
     let mut rep = a.store.latest_report(&key)?.ok_or_else(|| {
         ApiError(
             StatusCode::NOT_FOUND,
@@ -120,10 +201,11 @@ struct DraftQuery {
 }
 
 async fn drafts(
-    State(a): State<AppState>,
+    State(app): State<AppState>,
     Path(key): Path<String>,
     Query(q): Query<DraftQuery>,
 ) -> ApiResult<Json<Vec<Draft>>> {
+    let a = app.get();
     Ok(Json(a.store.list_drafts(&key, q.status.as_deref())?))
 }
 
@@ -139,10 +221,11 @@ fn editable(a: &Analyzer, id: i64) -> ApiResult<Draft> {
 }
 
 async fn edit_draft(
-    State(a): State<AppState>,
+    State(app): State<AppState>,
     Path(id): Path<i64>,
     Json(t): Json<SuggestedTest>,
 ) -> ApiResult<Json<Option<Draft>>> {
+    let a = app.get();
     editable(&a, id)?;
     a.store.update_test(id, &t)?;
     Ok(Json(a.store.get_draft(id)?))
@@ -162,18 +245,20 @@ async fn set(a: &Analyzer, id: i64, status: &str, r: Review) -> ApiResult<Json<O
 }
 
 async fn approve(
-    State(a): State<AppState>,
+    State(app): State<AppState>,
     Path(id): Path<i64>,
     Json(r): Json<Review>,
 ) -> ApiResult<Json<Option<Draft>>> {
+    let a = app.get();
     set(&a, id, "approved", r).await
 }
 
 async fn reject(
-    State(a): State<AppState>,
+    State(app): State<AppState>,
     Path(id): Path<i64>,
     Json(r): Json<Review>,
 ) -> ApiResult<Json<Option<Draft>>> {
+    let a = app.get();
     set(&a, id, "rejected", r).await
 }
 
@@ -183,10 +268,11 @@ struct PublishRequest {
 }
 
 async fn publish_drafts(
-    State(a): State<AppState>,
+    State(app): State<AppState>,
     Path(key): Path<String>,
     Json(req): Json<PublishRequest>,
 ) -> ApiResult<Json<Value>> {
+    let a = app.get();
     let r = publish(
         &key,
         &a.s,
@@ -196,4 +282,129 @@ async fn publish_drafts(
     )
     .await?;
     Ok(Json(serde_json::to_value(r)?))
+}
+
+// ---------------------------------------------------------------- settings
+
+async fn get_settings(State(app): State<AppState>) -> Json<Value> {
+    Json(public_view(&app.get().s))
+}
+
+fn check_admin(app: &App, headers: &HeaderMap) -> ApiResult<()> {
+    if let Some(t) = &app.admin_token {
+        let given = headers
+            .get("x-admin-token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        if given != t {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Admin token missing or wrong".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn bad_request(e: anyhow::Error) -> ApiError {
+    ApiError(StatusCode::BAD_REQUEST, format!("{e:#}"))
+}
+
+async fn save_settings(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (merged, s) = app.preview(patch).map_err(bad_request)?;
+    let (jira, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    app.store
+        .put_setting(SETTINGS_KEY, &serde_json::to_value(&merged)?)?;
+    let view = public_view(&s);
+    *app.analyzer.write().unwrap() = Arc::new(Analyzer {
+        s,
+        jira,
+        ai,
+        store: app.store.clone(),
+    });
+    tracing::info!("settings saved from the web UI");
+    Ok(Json(view))
+}
+
+/// Try the Jira connection with the settings in the form (saved + unsaved changes).
+async fn test_jira(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let (jira, _) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let t = Instant::now();
+    Ok(Json(match jira.list_projects().await {
+        Ok(p) => json!({
+            "ok": true,
+            "message": format!("Connected. {} project(s) visible{}.", p.len(),
+                if p.is_empty() { String::new() } else {
+                    format!(": {}", p.iter().take(8).map(|p| p.key.as_str()).collect::<Vec<_>>().join(", "))
+                }),
+            "ms": t.elapsed().as_millis(),
+        }),
+        Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
+    }))
+}
+
+/// Turn common connection errors into advice; keep the technical detail after it.
+fn explain(e: &anyhow::Error, what: &str, url: &str) -> String {
+    let raw = format!("{e:#}");
+    let hint = if raw.contains("error sending request") || raw.contains("Connect") {
+        format!("Could not reach {what} at {url}. Check the address, and that this machine can reach it (VPN, proxy, firewall).")
+    } else if raw.contains("401") {
+        format!("{what} rejected the credentials (401). Check the email and token.")
+    } else if raw.contains("403") {
+        format!("{what} refused access (403). The account may lack permission, or the auth header/prefix is wrong.")
+    } else if raw.contains("404") {
+        format!("{what} answered 404. The address may be wrong (for AI servers it usually ends in /v1), or the model name is unknown.")
+    } else {
+        return raw;
+    };
+    format!("{hint}\n\nDetails: {raw}")
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct Pong {
+    reply: String,
+}
+
+/// Send a tiny request to the AI server with the settings in the form.
+async fn test_ai(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let (_, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let t = Instant::now();
+    let r: anyhow::Result<Pong> = if s.demo_mode {
+        Ok(Pong {
+            reply: "pong (demo AI)".into(),
+        })
+    } else {
+        complete_json(
+            ai.as_ref(),
+            "You are a connectivity check.",
+            "Set `reply` to the word pong.",
+            false,
+        )
+        .await
+    };
+    Ok(Json(match r {
+        Ok(p) => json!({
+            "ok": true,
+            "message": format!("Model '{}' answered in {:.1}s: \"{}\"", s.ai_model,
+                t.elapsed().as_secs_f64(), p.reply.chars().take(80).collect::<String>()),
+        }),
+        Err(e) => json!({"ok": false, "message": explain(&e, "the AI server", &s.ai_base_url)}),
+    }))
 }

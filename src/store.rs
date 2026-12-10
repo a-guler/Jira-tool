@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at TEXT NOT NULL,
     body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project TEXT NOT NULL,
@@ -61,12 +66,40 @@ impl Store {
             if let Some(dir) = std::path::Path::new(path).parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            Connection::open(path)?
+            let conn = Connection::open(path)?;
+            // The database holds saved tokens: keep it readable by the owner only.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+            }
+            conn
         };
         conn.execute_batch(SCHEMA)?;
         Ok(Self {
             db: Mutex::new(conn),
         })
+    }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<Value>> {
+        let v: Option<String> = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(v.map(|v| serde_json::from_str(&v)).transpose()?)
+    }
+
+    pub fn put_setting(&self, key: &str, value: &Value) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "INSERT INTO settings(key, value, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![key, value.to_string(), now()],
+        )?;
+        Ok(())
     }
 
     pub fn save_report(&self, project: &str, report: &Value) -> Result<()> {

@@ -8,4 +8,5 @@ pub mod jira;
 pub mod models;
 pub mod publisher;
 pub mod server;
+pub mod settings;
 pub mod store;

@@ -1,0 +1,306 @@
+//! Settings edited from the web UI.
+//!
+//! `.env` / environment variables give the defaults; values saved in the UI are stored in the
+//! SQLite database and override them. Secrets (Jira token, AI key) are never sent back to the
+//! browser: the UI only learns whether they are set.
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use anyhow::{bail, Result};
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::ai::{Ai, Gateway};
+use crate::config::{ApiStyle, JiraDeployment, JsonMode, Settings};
+use crate::demo::{DemoAi, DemoJira};
+use crate::jira::{JiraApi, JiraClient};
+use crate::models::{Issue, Project};
+
+/// A partial update of the editable settings. `None` = leave unchanged.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsPatch {
+    pub demo_mode: Option<bool>,
+
+    pub jira_base_url: Option<String>,
+    /// "cloud" | "server"
+    pub jira_deployment: Option<String>,
+    pub jira_email: Option<String>,
+    /// Secret. Empty string = keep the current value (use `clear` to remove it).
+    pub jira_api_token: Option<String>,
+    pub requirement_types: Option<Vec<String>>,
+    pub test_issue_type: Option<String>,
+    pub test_link_type: Option<String>,
+    pub acceptance_criteria_field: Option<String>,
+    pub extra_jql: Option<String>,
+    pub test_labels: Option<Vec<String>>,
+
+    /// "openai" | "anthropic"
+    pub ai_api_style: Option<String>,
+    pub ai_base_url: Option<String>,
+    /// Secret. Empty string = keep the current value (use `clear` to remove it).
+    pub ai_api_key: Option<String>,
+    pub ai_auth_header: Option<String>,
+    pub ai_auth_prefix: Option<String>,
+    pub ai_extra_headers: Option<HashMap<String, String>>,
+    pub ai_model: Option<String>,
+    /// "json_schema" | "json_object" | "off"
+    pub ai_json_mode: Option<String>,
+    /// 0 = server default
+    pub ai_max_tokens: Option<u32>,
+    pub ai_extra_body: Option<Map<String, Value>>,
+    pub ai_anthropic_fallbacks: Option<bool>,
+    pub ai_timeout_s: Option<u64>,
+    pub ai_batch_size: Option<usize>,
+    pub redact_pii: Option<bool>,
+
+    pub coverage_weak_below: Option<u8>,
+    pub coverage_good_from: Option<u8>,
+
+    pub auto_publish: Option<bool>,
+    pub dry_run: Option<bool>,
+    pub max_publish_per_run: Option<usize>,
+
+    /// Secrets to remove: "jira_api_token" and/or "ai_api_key". Not stored.
+    #[serde(default, skip_serializing)]
+    pub clear: Vec<String>,
+}
+
+fn url_ok(u: &str) -> bool {
+    u.is_empty() || u.starts_with("http://") || u.starts_with("https://")
+}
+
+impl SettingsPatch {
+    /// Drop empty secrets (= "keep current") and apply `clear`.
+    fn normalise(mut self) -> Self {
+        if self.jira_api_token.as_deref() == Some("") {
+            self.jira_api_token = None;
+        }
+        if self.ai_api_key.as_deref() == Some("") {
+            self.ai_api_key = None;
+        }
+        for c in std::mem::take(&mut self.clear) {
+            match c.as_str() {
+                "jira_api_token" => self.jira_api_token = Some(String::new()),
+                "ai_api_key" => self.ai_api_key = Some(String::new()),
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// Merge `newer` on top of `self` (field by field).
+    pub fn merge(self, newer: SettingsPatch) -> SettingsPatch {
+        let newer = newer.normalise();
+        let mut a = serde_json::to_value(self).unwrap_or_default();
+        if let (Some(a), Value::Object(b)) = (
+            a.as_object_mut(),
+            serde_json::to_value(newer).unwrap_or_default(),
+        ) {
+            for (k, v) in b {
+                if !v.is_null() {
+                    a.insert(k, v);
+                }
+            }
+        }
+        serde_json::from_value(a).unwrap_or_default()
+    }
+
+    /// Apply to `s`, validating every value.
+    pub fn apply(&self, s: &mut Settings) -> Result<()> {
+        let p = self.clone().normalise();
+        macro_rules! set {
+            ($($f:ident),*) => { $( if let Some(v) = &p.$f { s.$f = v.clone(); } )* };
+        }
+        set!(
+            demo_mode,
+            jira_email,
+            jira_api_token,
+            requirement_types,
+            test_issue_type,
+            test_link_type,
+            acceptance_criteria_field,
+            extra_jql,
+            test_labels,
+            ai_api_key,
+            ai_auth_header,
+            ai_auth_prefix,
+            ai_extra_headers,
+            ai_model,
+            ai_extra_body,
+            ai_anthropic_fallbacks,
+            redact_pii,
+            auto_publish,
+            dry_run
+        );
+        if let Some(u) = &p.jira_base_url {
+            if !url_ok(u.trim()) {
+                bail!("Jira address must start with http:// or https://");
+            }
+            s.jira_base_url = u.trim().trim_end_matches('/').to_string();
+        }
+        if let Some(u) = &p.ai_base_url {
+            if !url_ok(u.trim()) {
+                bail!("AI server address must start with http:// or https://");
+            }
+            s.ai_base_url = u.trim().trim_end_matches('/').to_string();
+        }
+        if let Some(d) = &p.jira_deployment {
+            s.jira_deployment = match d.as_str() {
+                "cloud" => JiraDeployment::Cloud,
+                "server" => JiraDeployment::Server,
+                _ => bail!("Jira deployment must be 'cloud' or 'server'"),
+            };
+        }
+        if let Some(st) = &p.ai_api_style {
+            s.ai_api_style = match st.as_str() {
+                "openai" => ApiStyle::OpenAi,
+                "anthropic" => ApiStyle::Anthropic,
+                _ => bail!("AI API style must be 'openai' or 'anthropic'"),
+            };
+        }
+        if let Some(m) = &p.ai_json_mode {
+            s.ai_json_mode = JsonMode::parse(m);
+        }
+        if let Some(m) = p.ai_max_tokens {
+            s.ai_max_tokens = (m > 0).then_some(m);
+        }
+        if let Some(t) = p.ai_timeout_s {
+            if !(5..=7200).contains(&t) {
+                bail!("AI timeout must be between 5 and 7200 seconds");
+            }
+            s.ai_timeout_s = t;
+        }
+        if let Some(b) = p.ai_batch_size {
+            if !(1..=50).contains(&b) {
+                bail!("Stories per AI request must be between 1 and 50");
+            }
+            s.ai_batch_size = b;
+        }
+        if let Some(n) = p.max_publish_per_run {
+            if !(1..=500).contains(&n) {
+                bail!("Max issues per publish must be between 1 and 500");
+            }
+            s.max_publish_per_run = n;
+        }
+        if let Some(w) = p.coverage_weak_below {
+            s.coverage_weak_below = w.min(100);
+        }
+        if let Some(g) = p.coverage_good_from {
+            s.coverage_good_from = g.min(100);
+        }
+        if s.coverage_weak_below > s.coverage_good_from {
+            bail!("'Not covered well' limit must not be above the 'Well covered' limit");
+        }
+        if s.requirement_types.is_empty() {
+            bail!("At least one story issue type is needed");
+        }
+        Ok(())
+    }
+}
+
+/// Settings as shown in the UI: everything except secret values.
+pub fn public_view(s: &Settings) -> Value {
+    json!({
+        "demo_mode": s.demo_mode,
+        "jira_base_url": s.jira_base_url,
+        "jira_deployment": if s.jira_deployment == JiraDeployment::Server { "server" } else { "cloud" },
+        "jira_email": s.jira_email,
+        "jira_api_token_set": !s.jira_api_token.is_empty(),
+        "requirement_types": s.requirement_types,
+        "test_issue_type": s.test_issue_type,
+        "test_link_type": s.test_link_type,
+        "acceptance_criteria_field": s.acceptance_criteria_field,
+        "extra_jql": s.extra_jql,
+        "test_labels": s.test_labels,
+        "ai_api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
+        "ai_base_url": s.ai_base_url,
+        "ai_api_key_set": !s.ai_api_key.is_empty(),
+        "ai_auth_header": s.ai_auth_header,
+        "ai_auth_prefix": s.ai_auth_prefix,
+        "ai_extra_headers": s.ai_extra_headers,
+        "ai_model": s.ai_model,
+        "ai_json_mode": match s.ai_json_mode { JsonMode::Schema => "json_schema", JsonMode::Object => "json_object", JsonMode::Off => "off" },
+        "ai_max_tokens": s.ai_max_tokens.unwrap_or(0),
+        "ai_extra_body": s.ai_extra_body,
+        "ai_anthropic_fallbacks": s.ai_anthropic_fallbacks,
+        "ai_timeout_s": s.ai_timeout_s,
+        "ai_batch_size": s.ai_batch_size,
+        "redact_pii": s.redact_pii,
+        "coverage_weak_below": s.coverage_weak_below,
+        "coverage_good_from": s.coverage_good_from,
+        "auto_publish": s.auto_publish,
+        "dry_run": s.dry_run,
+        "max_publish_per_run": s.max_publish_per_run,
+        "jira_configured": jira_configured(s),
+        "ai_configured": ai_configured(s),
+    })
+}
+
+pub fn jira_configured(s: &Settings) -> bool {
+    s.demo_mode || (!s.jira_base_url.is_empty() && !s.jira_api_token.is_empty())
+}
+
+pub fn ai_configured(s: &Settings) -> bool {
+    s.demo_mode || !s.ai_base_url.is_empty()
+}
+
+/// Stand-in used until Jira / the AI server are configured: every call explains what to do.
+struct NotConfigured(&'static str);
+
+#[async_trait]
+impl JiraApi for NotConfigured {
+    async fn list_projects(&self) -> Result<Vec<Project>> {
+        bail!("{}", self.0)
+    }
+    async fn search(&self, _: &str, _: usize) -> Result<Vec<Issue>> {
+        bail!("{}", self.0)
+    }
+    async fn create_issue(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[String],
+        _: Option<&str>,
+    ) -> Result<String> {
+        bail!("{}", self.0)
+    }
+    async fn link(&self, _: &str, _: &str, _: &str) -> Result<()> {
+        bail!("{}", self.0)
+    }
+}
+
+#[async_trait]
+impl Ai for NotConfigured {
+    async fn complete(&self, _: &str, _: &str, _: Option<&Value>) -> Result<String> {
+        bail!("{}", self.0)
+    }
+}
+
+/// Build the Jira and AI clients for `s` (demo fakes, real clients, or "not configured").
+pub fn build_backends(
+    s: &Settings,
+    demo_jira: &Arc<DemoJira>,
+) -> Result<(Arc<dyn JiraApi>, Arc<dyn Ai>)> {
+    if s.demo_mode {
+        return Ok((demo_jira.clone(), Arc::new(DemoAi)));
+    }
+    let jira: Arc<dyn JiraApi> = if jira_configured(s) {
+        Arc::new(JiraClient::new(s)?)
+    } else {
+        Arc::new(NotConfigured(
+            "Jira is not configured yet: open Settings and enter the Jira address and API token",
+        ))
+    };
+    let ai: Arc<dyn Ai> = if ai_configured(s) {
+        Arc::new(Gateway::new(s)?)
+    } else {
+        Arc::new(NotConfigured(
+            "The AI server is not configured yet: open Settings and enter its address",
+        ))
+    };
+    Ok((jira, ai))
+}

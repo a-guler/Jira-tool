@@ -36,6 +36,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Module | File | Responsibility |
 |---|---|---|
 | Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
+| Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC), parse issues and links, create issues, create links |
 | AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
@@ -85,6 +86,8 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.
 
 ## 5. Safety & governance
+
+- Settings (including tokens) can be edited in the web UI. Tokens are write-only from the browser's point of view, stored in the owner-only SQLite file, and `ADMIN_TOKEN` can protect changes when the app is reachable by others.
 
 - **Human in the loop by default**: `AUTO_PUBLISH=false`, so nothing is written to Jira until someone approves it.
 - `DRY_RUN=true` makes publishing log the payload instead of calling Jira.

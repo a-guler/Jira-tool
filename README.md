@@ -30,10 +30,24 @@ DEMO_MODE=true cargo run
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
 
-## Connect to your Jira and AI gateway
+## Settings page
+
+Start the app and open **⚙ Settings** (it opens by itself on first run). There you set:
+
+- **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, acceptance-criteria field
+- **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size
+- **Coverage groups** limits and **publishing** options (auto-publish, dry run)
+
+**Test Jira connection** and **Test AI connection** check the values in the form before you save.
+Saved values apply immediately (no restart) and override `.env`. They are stored in the SQLite database
+(`DB_PATH`, file readable by its owner only). Tokens are never sent back to the browser: the page only shows *set* / *not set*.
+
+If others can reach the app (e.g. `BIND=0.0.0.0` in Docker), set `ADMIN_TOKEN`: saving settings then requires it.
+
+## Connect with a .env file instead
 
 ```bash
-cp .env.example .env     # fill in Jira and gateway settings
+cp .env.example .env     # optional: everything can also be set in the Settings page
 cargo run --release
 ```
 
@@ -89,6 +103,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 
 | Method | Path | |
 |---|---|---|
+| GET / PUT | `/api/settings` | read settings (no secrets) / save changes |
+| POST | `/api/settings/test-jira` · `/test-ai` | test a connection with the given (unsaved) values |
 | GET | `/api/projects` | list projects |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report |
 | GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |

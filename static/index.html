@@ -53,6 +53,21 @@
   .cat.active { box-shadow:0 0 0 2px var(--c) inset; }
   .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 12%, white); }
   .c-no_tests { --c:#c9372c; } .c-weak { --c:#b65c02; } .c-improvable { --c:#0c66e4; } .c-good { --c:#1f845a; } .c-not_analysed { --c:#626f86; }
+  .banner { background:#fff4e5; border:1px solid #f5cd8f; color:#7a4100; border-radius:8px; padding:10px 14px; margin-bottom:14px; }
+  .form { display:grid; grid-template-columns:minmax(180px, 260px) 1fr; gap:10px 16px; align-items:start; }
+  .form label.k { padding-top:6px; font-weight:500; }
+  .form .help { font-size:12px; color:var(--muted); margin-top:2px; }
+  .form input[type=text], .form input[type=password], .form input[type=number], .form select, .form textarea {
+    width:100%; max-width:560px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .form textarea { min-height:56px; font-family:ui-monospace, monospace; font-size:12px; }
+  .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
+  .secret-row input { flex:1; }
+  .set { font-size:12px; padding:1px 8px; border-radius:10px; background:#dcfff1; color:var(--ok); white-space:nowrap; }
+  .unset { font-size:12px; padding:1px 8px; border-radius:10px; background:#f1f2f4; color:var(--muted); white-space:nowrap; }
+  .test-result { margin-top:10px; font-size:13px; padding:8px 12px; border-radius:6px; }
+  .test-result.ok { background:#dcfff1; color:#164b35; } .test-result.bad { background:#ffeceb; color:#5d1f1a; white-space:pre-wrap; word-break:break-word; }
+  .presets { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; } .presets button { font-size:12px; padding:2px 8px; }
+  .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
 </style>
 </head>
@@ -68,9 +83,11 @@
   <div class="tabs">
     <button class="tab active" data-tab="report">Coverage report</button>
     <button class="tab" data-tab="drafts">Test case drafts</button>
+    <button class="tab" data-tab="settings" style="margin-left:auto">⚙ Settings</button>
   </div>
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
+  <section id="settings" hidden></section>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -95,19 +112,157 @@ document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
   $("#report").hidden = b.dataset.tab !== "report";
   $("#drafts").hidden = b.dataset.tab !== "drafts";
+  $("#settings").hidden = b.dataset.tab !== "settings";
   if (b.dataset.tab === "drafts") loadDrafts();
+  if (b.dataset.tab === "settings") loadSettings();
 });
 
+let CFG = {};
 async function init() {
-  const cfg = await api("/api/config");
-  $("#mode").append(
-    cfg.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${cfg.api_style} · ${cfg.model}`),
-    " ", cfg.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
-    " ", cfg.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  const ps = await api("/api/projects");
-  ps.forEach(p => $("#project").append(el("option", { value: p.key }, `${p.key} — ${p.name}`)));
+  CFG = await api("/api/config");
+  $("#mode").replaceChildren(
+    CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
+    " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
+    " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
+  $("#project").replaceChildren();
   $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; loadReport(); };
-  loadReport();
+  if (!CFG.jira_configured || !CFG.ai_configured) {
+    $("#report").replaceChildren(el("div", { class: "banner" },
+      `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
+      el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Open Settings"), " to connect them, or turn on demo mode to try the tool."));
+    openSettings();
+    return;
+  }
+  try {
+    const ps = await api("/api/projects");
+    ps.forEach(p => $("#project").append(el("option", { value: p.key }, `${p.key} — ${p.name}`)));
+    loadReport();
+  } catch (e) {
+    $("#report").replaceChildren(el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
+      el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
+  }
+}
+const openSettings = () => document.querySelector('.tab[data-tab="settings"]').click();
+
+// ------------------------------------------------------------ settings
+const SETTINGS_FORM = [
+  { title: "Mode", fields: [
+    { k: "demo_mode", type: "bool", label: "Demo mode", help: "Use a built-in fake Jira project and a fake AI. Turn off to use your real Jira and AI server." } ] },
+  { title: "Jira", test: "jira", fields: [
+    { k: "jira_base_url", label: "Jira address", ph: "https://yourcompany.atlassian.net" },
+    { k: "jira_deployment", type: "select", label: "Jira type", opts: [["cloud", "Jira Cloud (atlassian.net)"], ["server", "Jira Data Center / Server (self-hosted)"]] },
+    { k: "jira_email", label: "Account email", help: "Jira Cloud only: the email of the account the token belongs to." },
+    { k: "jira_api_token", type: "secret", label: "API token", help: "Cloud: create at id.atlassian.com → Security → API tokens. Data Center/Server: a Personal Access Token from your Jira profile." },
+    { k: "requirement_types", type: "list", label: "Story issue types", help: "Comma-separated, e.g. Story, Bug" },
+    { k: "test_issue_type", label: "Test case issue type", help: "Issue type used for test cases (Xray and Zephyr use \"Test\")." },
+    { k: "test_link_type", label: "Link type", help: "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\"." },
+    { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
+    { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
+    { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" } ] },
+  { title: "AI server", test: "ai", fields: [
+    { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
+    { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
+    { k: "ai_model", label: "Model", ph: "qwen3:14b", help: "The model name as the server knows it (e.g. from `ollama list`)." },
+    { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
+    { k: "ai_auth_header", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
+    { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
+    { k: "ai_json_mode", type: "select", label: "JSON mode", opts: [["json_schema", "json_schema (best for local models)"], ["json_object", "json_object"], ["off", "off (prompt only)"]] },
+    { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." },
+    { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
+    { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "0 = server default" },
+    { k: "redact_pii", type: "bool", label: "Mask personal data", help: "Mask emails, tokens, IPs before sending text to the AI. Can be off for a local model." },
+    { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
+    { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
+    { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}' } ] },
+  { title: "Coverage groups", fields: [
+    { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
+    { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
+  { title: "Publishing to Jira", fields: [
+    { k: "auto_publish", type: "bool", label: "Auto-publish", help: "Create all drafts in Jira without review. Off = only approved drafts." },
+    { k: "dry_run", type: "bool", label: "Dry run", help: "Only log what would be created; write nothing to Jira." },
+    { k: "max_publish_per_run", type: "number", label: "Max issues per publish" } ] },
+];
+const PRESETS = [["Ollama", "http://localhost:11434/v1"], ["LM Studio", "http://localhost:1234/v1"], ["vLLM", "http://localhost:8000/v1"], ["llama.cpp", "http://localhost:8080/v1"]];
+let clearSecrets = new Set();
+
+async function loadSettings() {
+  const cur = await api("/api/settings");
+  clearSecrets = new Set();
+  const inputs = {};
+  const field = f => {
+    const v = cur[f.k];
+    let input;
+    if (f.type === "bool") input = el("input", { type: "checkbox", ...(v ? { checked: "" } : {}) });
+    else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
+    else if (f.type === "json") input = el("textarea", { placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
+    else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
+    else input = el("input", { type: f.type === "number" ? "number" : "text", value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
+    inputs[f.k] = { f, input };
+    let control = input;
+    if (f.type === "secret") {
+      const isSet = cur[f.k + "_set"];
+      const state = el("span", { class: isSet ? "set" : "unset" }, isSet ? "set" : "not set");
+      control = el("div", { class: "secret-row" }, input, state,
+        isSet ? el("button", { type: "button", onclick: e => { clearSecrets.add(f.k); state.className = "unset"; state.textContent = "will be removed"; input.value = ""; e.target.disabled = true; } }, "Remove") : null);
+    }
+    if (f.presets) control = el("div", {}, control, el("div", { class: "presets" }, el("span", { class: "muted" }, "Local servers:"),
+      PRESETS.map(([n, u]) => el("button", { type: "button", onclick: () => {
+        input.value = u; inputs.ai_api_style.input.value = "openai"; inputs.ai_json_mode.input.value = "json_schema";
+        inputs.ai_auth_header.input.value = "Authorization"; inputs.ai_auth_prefix.input.value = "Bearer ";
+        if (inputs.ai_model.input.value.startsWith("claude-")) { inputs.ai_model.input.value = ""; inputs.ai_model.input.focus(); }
+      } }, n))));
+    return [el("label", { class: "k" }, f.label || f.k), el("div", {}, control, f.help ? el("div", { class: "help" }, f.help) : null)];
+  };
+  const tokenInput = el("input", { type: "password", placeholder: "admin token" });
+  const result = { jira: el("div"), ai: el("div") };
+  const collect = () => {
+    const p = {};
+    for (const [k, { f, input }] of Object.entries(inputs)) {
+      if (f.type === "bool") p[k] = input.checked;
+      else if (f.type === "number") p[k] = Number(input.value || 0);
+      else if (f.type === "list") p[k] = input.value.split(",").map(x => x.trim()).filter(Boolean);
+      else if (f.type === "json") {
+        try { p[k] = input.value.trim() ? JSON.parse(input.value) : {}; }
+        catch { throw new Error(`"${f.label}" is not valid JSON`); }
+      } else p[k] = input.value;
+    }
+    p.clear = [...clearSecrets];
+    return p;
+  };
+  const headers = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": tokenInput.value } : {}) });
+  const show = (box, ok, text) => box.replaceChildren(el("div", { class: "test-result " + (ok ? "ok" : "bad") }, (ok ? "✓ " : "✗ ") + text));
+  const test = async which => {
+    show(result[which], true, "Testing…");
+    try {
+      const r = await api(`/api/settings/test-${which}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
+      show(result[which], r.ok, r.message);
+    } catch (e) { show(result[which], false, e.message); }
+  };
+  const save = async () => {
+    try {
+      await api("/api/settings", { method: "PUT", headers: headers(), body: JSON.stringify(collect()) });
+      msg("Settings saved and applied.");
+      lastReport = null; catFilter = null;
+      await init();
+      await loadSettings();
+      $("#settings-status").textContent = CFG.jira_configured && CFG.ai_configured
+        ? "✓ Saved. Go to Coverage report to analyze a project."
+        : "✓ Saved. Still missing: " + [!CFG.jira_configured && "Jira address/token", !CFG.ai_configured && "AI server address"].filter(Boolean).join(", ");
+    } catch (e) { msg(""); $("#settings-status").textContent = "Not saved: " + e.message; }
+  };
+
+  $("#settings").replaceChildren(
+    el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. Tokens are stored in the local database and never shown again."),
+    ...SETTINGS_FORM.map(sec => el("div", { class: "card" },
+      el("h3", {}, sec.title),
+      el("div", { class: "form" }, sec.fields.flatMap(field)),
+      sec.test ? el("div", { style: "margin-top:12px" },
+        el("button", { type: "button", onclick: () => test(sec.test) }, sec.test === "jira" ? "Test Jira connection" : "Test AI connection"),
+        result[sec.test]) : null)),
+    el("div", { class: "savebar" },
+      CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
+      el("button", { class: "primary", onclick: save }, "Save settings"),
+      el("span", { id: "settings-status", class: "muted" })));
 }
 
 async function loadReport() {
