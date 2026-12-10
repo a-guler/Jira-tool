@@ -1,0 +1,216 @@
+//! Client for the company AI gateway.
+//!
+//! `AI_API_STYLE=openai`    -> `POST {AI_BASE_URL}/chat/completions`
+//! `AI_API_STYLE=anthropic` -> `POST {AI_BASE_URL}/v1/messages` (Anthropic Messages API)
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use async_trait::async_trait;
+use regex::Regex;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::Client;
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
+
+use crate::config::{ApiStyle, Settings};
+
+/// A text-completion backend. Implemented by [`Gateway`] and the demo fake.
+#[async_trait]
+pub trait Ai: Send + Sync {
+    async fn complete(&self, system: &str, user: &str) -> Result<String>;
+}
+
+fn redactions() -> &'static [(Regex, &'static str)] {
+    static R: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    R.get_or_init(|| {
+        vec![
+            (Regex::new(r"(?i)\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+").unwrap(), "$1=<redacted>"),
+            (Regex::new(r"\b(?:eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b").unwrap(), "<secret>"),
+            (Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap(), "<email>"),
+            (Regex::new(r"\b\d{1,3}(?:\.\d{1,3}){3}\b").unwrap(), "<ip>"),
+            (Regex::new(r"\b(?:\d[ -]?){13,19}\b").unwrap(), "<number>"),
+        ]
+    })
+}
+
+/// Remove obvious secrets and personal data before text leaves the company network.
+pub fn redact(text: &str) -> String {
+    redactions().iter().fold(text.to_string(), |t, (re, rep)| {
+        re.replace_all(&t, *rep).into_owned()
+    })
+}
+
+/// Parse a JSON object out of a model answer, tolerating ```json fences or surrounding prose.
+pub fn extract_json(text: &str) -> Result<Value> {
+    static FENCE: OnceLock<Regex> = OnceLock::new();
+    let fence = FENCE.get_or_init(|| Regex::new(r"(?s)```(?:json)?\s*(.*?)```").unwrap());
+    let t = fence
+        .captures(text)
+        .map(|c| c[1].to_string())
+        .unwrap_or_else(|| text.trim().to_string());
+    if let Ok(v) = serde_json::from_str(&t) {
+        return Ok(v);
+    }
+    match (t.find('{'), t.rfind('}')) {
+        (Some(a), Some(b)) if b > a => Ok(serde_json::from_str(&t[a..=b])?),
+        _ => bail!("no JSON object in model answer"),
+    }
+}
+
+/// Ask for JSON matching `T`'s schema; one repair round-trip if the answer doesn't validate.
+pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
+    ai: &dyn Ai,
+    system: &str,
+    user: &str,
+    redact_pii: bool,
+) -> Result<T> {
+    let user = if redact_pii {
+        redact(user)
+    } else {
+        user.to_string()
+    };
+    let schema = serde_json::to_string(&schemars::schema_for!(T))?;
+    let system = format!(
+        "{system}\n\nRespond with a single JSON object only, matching this JSON schema:\n{schema}"
+    );
+    let text = ai.complete(&system, &user).await?;
+    let first =
+        extract_json(&text).and_then(|v| serde_json::from_value::<T>(v).map_err(Into::into));
+    match first {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            tracing::warn!("invalid JSON from model, asking it to repair: {e}");
+            let snippet: String = text.chars().take(4000).collect();
+            let repair = format!("{user}\n\nYour previous answer did not match the schema.\nError: {e}\n\
+                                  Previous answer:\n{snippet}\nReturn the corrected JSON object only.");
+            let text = ai.complete(&system, &repair).await?;
+            Ok(serde_json::from_value(extract_json(&text)?)
+                .context("model answer did not match schema")?)
+        }
+    }
+}
+
+pub struct Gateway {
+    http: Client,
+    s: Settings,
+}
+
+impl Gateway {
+    pub fn new(s: &Settings) -> Result<Self> {
+        let mut h = HeaderMap::new();
+        for (k, v) in &s.ai_extra_headers {
+            h.insert(
+                HeaderName::from_bytes(k.as_bytes())?,
+                HeaderValue::from_str(v)?,
+            );
+        }
+        let mut auth = HeaderValue::from_str(&format!("{}{}", s.ai_auth_prefix, s.ai_api_key))?;
+        auth.set_sensitive(true);
+        h.insert(HeaderName::from_bytes(s.ai_auth_header.as_bytes())?, auth);
+        let http = Client::builder()
+            .default_headers(h)
+            .timeout(Duration::from_secs(s.ai_timeout_s))
+            .build()?;
+        Ok(Self { http, s: s.clone() })
+    }
+
+    /// POST with retries on 429 / 5xx, honouring `retry-after`.
+    async fn post(&self, url: &str, body: &Value, extra: &[(&str, &str)]) -> Result<(u16, Value)> {
+        let mut attempt = 0u32;
+        loop {
+            let mut rb = self.http.post(url).json(body);
+            for (k, v) in extra {
+                rb = rb.header(*k, *v);
+            }
+            let resp = rb
+                .send()
+                .await
+                .with_context(|| format!("AI gateway unreachable: {url}"))?;
+            let status = resp.status().as_u16();
+            let retry_after = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok());
+            let v: Value = resp.json().await.unwrap_or(Value::Null);
+            if matches!(status, 429 | 500 | 502 | 503 | 504 | 529) && attempt < 3 {
+                let wait = retry_after.unwrap_or(2u64.pow(attempt + 1));
+                tracing::warn!("gateway returned {status}, retrying in {wait}s");
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                attempt += 1;
+                continue;
+            }
+            return Ok((status, v));
+        }
+    }
+
+    async fn openai(&self, system: &str, user: &str) -> Result<String> {
+        let url = format!("{}/chat/completions", self.s.ai_base_url);
+        let mut body = json!({
+            "model": self.s.ai_model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        });
+        if self.s.ai_json_mode {
+            body["response_format"] = json!({"type": "json_object"});
+        }
+        let (mut status, mut v) = self.post(&url, &body, &[]).await?;
+        if status == 400 && self.s.ai_json_mode && v.to_string().contains("response_format") {
+            body.as_object_mut().unwrap().remove("response_format"); // gateway/model lacks JSON mode
+            (status, v) = self.post(&url, &body, &[]).await?;
+        }
+        if !(200..300).contains(&status) {
+            bail!("AI gateway returned {status}: {v}");
+        }
+        v["choices"][0]["message"]["content"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| anyhow!("unexpected gateway response: {v}"))
+    }
+
+    async fn anthropic(&self, system: &str, user: &str) -> Result<String> {
+        // Base URL may or may not already end in /v1
+        let base = self.s.ai_base_url.trim_end_matches("/v1");
+        let url = format!("{base}/v1/messages");
+        let mut body = json!({
+            "model": self.s.ai_model,
+            "max_tokens": 32000,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            "output_config": {"effort": "high"},
+        });
+        let mut extra = vec![("anthropic-version", "2026-10-21")];
+        if self.s.ai_anthropic_fallbacks {
+            // On a policy decline, the API re-runs the request on a fallback model in the same call.
+            body["fallbacks"] = json!("default");
+            extra.push(("anthropic-beta", "server-side-fallback-2026-07-01"));
+        }
+        let (status, v) = self.post(&url, &body, &extra).await?;
+        if !(200..300).contains(&status) {
+            bail!("AI gateway returned {status}: {v}");
+        }
+        match v["stop_reason"].as_str() {
+            Some("refusal") => bail!("model declined the request: {}", v["stop_details"]),
+            Some("max_tokens") => tracing::warn!("answer hit max_tokens and may be truncated"),
+            _ => {}
+        }
+        Ok(v["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str())
+            .collect())
+    }
+}
+
+#[async_trait]
+impl Ai for Gateway {
+    async fn complete(&self, system: &str, user: &str) -> Result<String> {
+        match self.s.ai_api_style {
+            ApiStyle::OpenAi => self.openai(system, user).await,
+            ApiStyle::Anthropic => self.anthropic(system, user).await,
+        }
+    }
+}

@@ -1,0 +1,113 @@
+# Jira Test Assistant — Design
+
+## 1. Goal
+
+A tool that, for any Jira project:
+
+1. **Learns the project** – reads epics, stories, bugs, components and existing test cases, and builds a short "project brief".
+2. **Analyzes coverage** – maps every requirement (story/bug) to the test cases linked to it.
+3. **Reports gaps** – stories with no tests, and stories whose tests miss scenarios (negative paths, edge cases, acceptance criteria not exercised).
+4. **Suggests new test cases** – structured tests (title, preconditions, steps, expected results, priority, type).
+5. **Prepares drafts** – suggestions are saved as drafts that a QA engineer can edit, approve or reject.
+6. **Adds them to Jira** – approved drafts (or all drafts, if auto mode is on) are created as Jira issues and linked to the story they cover.
+
+All AI calls go through the **company AI gateway**. Jira and AI credentials never reach the browser.
+
+## 2. Architecture
+
+```
+ ┌────────────────────┐        ┌─────────────────────────────────────────────┐
+ │  Web UI (browser)  │  HTTP  │  Backend (Rust · axum · tokio)              │
+ │  - project picker  │◄──────►│                                             │
+ │  - coverage report │        │  ┌───────────┐   ┌──────────────────────┐   │
+ │  - draft review    │        │  │ Analyzer  │──►│ AI Gateway client    │───┼──► Company AI gateway
+ │  - push to Jira    │        │  │ pipeline  │   │ (openai | anthropic) │   │    (OpenAI-compatible
+ └────────────────────┘        │  └─────┬─────┘   └──────────────────────┘   │     or Anthropic format)
+                               │        │                                    │
+                               │  ┌─────▼─────┐   ┌──────────────────────┐   │
+                               │  │ Jira      │   │ Draft store (SQLite) │   │
+                               │  │ client    │   │ drafts, runs, audit  │   │
+                               │  └─────┬─────┘   └──────────────────────┘   │
+                               └────────┼────────────────────────────────────┘
+                                        ▼
+                                  Jira Cloud / Data Center (REST API v2)
+```
+
+| Module | File | Responsibility |
+|---|---|---|
+| Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
+| Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC), parse issues and links, create issues, create links |
+| AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round |
+| Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
+| Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
+| Publisher | `src/publisher.rs` | Turns approved drafts into Jira issues and links; dry-run and per-run cap |
+| API + UI | `src/server.rs`, `static/index.html` | REST endpoints (axum); the one-page review UI is compiled into the binary |
+| Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
+
+The result is a **single static binary** (plus a SQLite file), easy to run on a VM, in Docker or in Kubernetes.
+
+## 3. Pipeline in detail
+
+1. **Fetch** (Jira, no AI)
+   - Requirements: `project = KEY AND issuetype in (Story, Bug) AND statusCategory != Done` (JQL configurable).
+   - Tests: `project = KEY AND issuetype = Test` (issue type configurable; Xray/Zephyr use `Test` too).
+   - For each issue: summary, description, acceptance-criteria custom field (optional), components, labels, parent/epic, issue links.
+2. **Project brief** (1 AI call) – the model gets a compact listing of epics/stories and returns: domain summary, main modules, user roles, key risks. Cached per project and reused in every later prompt so the model "knows" the project.
+3. **Coverage map** (no AI) – a story is covered by every Test issue linked to it. Output: `uncovered`, `covered` lists.
+4. **Gap analysis** (AI, batched e.g. 8 stories per call) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
+   - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
+   - `suggested_tests`: structured test cases for the missing scenarios.
+5. **Report** – JSON + Markdown: totals, coverage %, list of uncovered stories, gaps per story, suggestions.
+6. **Drafts** – every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.
+7. **Publish** – for approved drafts (or all, when `AUTO_PUBLISH=true`):
+   - create an issue of type `Test` with description (preconditions + numbered steps/expected results), labels `ai-generated` plus the configured labels,
+   - link it to the story with the configured link type (`Tests` for Xray, `Relates` otherwise),
+   - store the new key on the draft (prevents double creation).
+
+## 4. AI gateway integration
+
+The gateway client only needs a base URL, an auth header and a model name, all from `.env`:
+
+| Setting | Example | Meaning |
+|---|---|---|
+| `AI_API_STYLE` | `openai` / `anthropic` | Request format the gateway speaks |
+| `AI_BASE_URL` | `https://ai-gateway.mycompany.com/v1` | Gateway URL |
+| `AI_API_KEY` | `***` | Key/token issued by the gateway team |
+| `AI_AUTH_HEADER` / `AI_AUTH_PREFIX` | `Authorization` / `Bearer ` | Some gateways use `api-key`, `x-api-key`, `Ocp-Apim-Subscription-Key` |
+| `AI_EXTRA_HEADERS` | `{"x-team":"qa"}` | Cost-center or tenant headers the gateway requires |
+| `AI_MODEL` | `claude-opus-5-5` | Model name as the gateway exposes it |
+
+- **`openai` style** – `POST {base}/chat/completions` with JSON-mode. Works with LiteLLM, Azure APIM, Portkey, Kong AI Gateway and most in-house gateways.
+- **`anthropic` style** – `POST {base}/v1/messages` (Anthropic Messages API, `anthropic-version: 2026-10-21`), Claude Opus 5.5 by default, with server-side refusal fallbacks (`AI_ANTHROPIC_FALLBACKS=false` turns them off if the gateway strips beta headers). There is no official Anthropic Rust SDK, so this adapter uses plain HTTP.
+- Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); an invalid answer is retried once with the validation error included.
+- **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.
+
+## 5. Safety & governance
+
+- **Human in the loop by default**: `AUTO_PUBLISH=false`, so nothing is written to Jira until someone approves it.
+- `DRY_RUN=true` makes publishing log the payload instead of calling Jira.
+- `MAX_PUBLISH_PER_RUN` caps how many issues can be created in one go.
+- Every created issue is labeled `ai-generated` and the description says it was AI-drafted, so the issues are easy to find, review or bulk-delete.
+- Least-privilege Jira account: read on the projects, plus *Create issues* and *Link issues* only.
+- Audit trail: each draft keeps who approved it and when, and the Jira key it produced.
+
+## 6. REST API
+
+| Method & path | Purpose |
+|---|---|
+| `GET /api/projects` | List Jira projects |
+| `POST /api/projects/{key}/analyze` | Run the full pipeline; returns the report and creates drafts |
+| `GET /api/projects/{key}/report?format=md` | Latest report as JSON or Markdown |
+| `GET /api/projects/{key}/drafts` | List drafts |
+| `PUT /api/drafts/{id}` | Edit a draft (title, steps, …) |
+| `POST /api/drafts/{id}/approve` / `reject` | Review |
+| `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
+
+## 7. Roadmap
+
+- **Xray / Zephyr Scale native steps** – a publisher adapter that writes steps into the test-management fields (Xray GraphQL, Zephyr Scale REST) instead of the description.
+- **Confluence ingestion** – read linked specs for a richer project brief.
+- **Scheduled runs** – nightly analysis, with a Slack/Teams message summarizing new gaps.
+- **Jira Forge app** – the same backend behind an "Analyze tests" panel inside Jira.
+- **SSO** for the web UI (OIDC via the company IdP) and per-user Jira OAuth instead of a service account.
+- **Feedback loop** – rejected drafts and their reasons feed back into the prompt to improve suggestions.

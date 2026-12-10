@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jira Test Assistant</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#172b4d; --muted:#5e6c84; --line:#dfe1e6; --accent:#0c66e4;
+          --ok:#1f845a; --warn:#b65c02; --bad:#c9372c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 12px 0 0; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:10px; background:#e9f2ff; color:var(--accent); }
+  .pill.demo { background:#fff4e5; color:var(--warn); }
+  main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
+  select, button, input, textarea { font:inherit; }
+  select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; }
+  button { padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); }
+  .tab { border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; color:var(--muted); }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--muted); font-size:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  .card h3 { margin:0 0 6px; font-size:15px; }
+  .muted { color:var(--muted); }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#f1f2f4; font-weight:600; font-size:12px; color:var(--muted); }
+  .score { font-weight:600; font-variant-numeric:tabular-nums; }
+  .s-bad { color:var(--bad); } .s-mid { color:var(--warn); } .s-ok { color:var(--ok); }
+  ul { margin:4px 0 0; padding-left:18px; }
+  .status { font-size:12px; padding:1px 8px; border-radius:10px; background:#f1f2f4; }
+  .status.approved { background:#dcfff1; color:var(--ok); } .status.rejected { background:#ffeceb; color:var(--bad); }
+  .status.published { background:#e9f2ff; color:var(--accent); } .status.failed { background:#ffeceb; color:var(--bad); }
+  .draft-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+  .actions { display:flex; gap:6px; flex-shrink:0; }
+  .steps td { font-size:13px; }
+  .editor input, .editor textarea { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin:2px 0 8px; }
+  .editor textarea { min-height:70px; font-family:ui-monospace, monospace; font-size:12px; }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  #msg { margin-left:auto; color:var(--muted); }
+  .empty { padding:40px; text-align:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jira Test Assistant</h1>
+  <label>Project <select id="project"></select></label>
+  <button class="primary" id="analyze">Analyze project</button>
+  <span id="mode"></span>
+  <span id="msg"></span>
+</header>
+<main>
+  <div class="tabs">
+    <button class="tab active" data-tab="report">Coverage report</button>
+    <button class="tab" data-tab="drafts">Test case drafts</button>
+  </div>
+  <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
+  <section id="drafts" hidden></section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+const msg = t => { $("#msg").textContent = t; };
+const project = () => $("#project").value;
+const scoreClass = s => s < 40 ? "s-bad" : s < 75 ? "s-mid" : "s-ok";
+
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
+  $("#report").hidden = b.dataset.tab !== "report";
+  $("#drafts").hidden = b.dataset.tab !== "drafts";
+  if (b.dataset.tab === "drafts") loadDrafts();
+});
+
+async function init() {
+  const cfg = await api("/api/config");
+  $("#mode").append(
+    cfg.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${cfg.api_style} · ${cfg.model}`),
+    " ", cfg.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
+    " ", cfg.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
+  const ps = await api("/api/projects");
+  ps.forEach(p => $("#project").append(el("option", { value: p.key }, `${p.key} — ${p.name}`)));
+  $("#project").onchange = loadReport;
+  loadReport();
+}
+
+async function loadReport() {
+  try { renderReport(await api(`/api/projects/${project()}/report`)); }
+  catch { $("#report").replaceChildren(el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), ".")); }
+}
+
+$("#analyze").onclick = async () => {
+  $("#analyze").disabled = true; msg("Analyzing… this calls Jira and the AI gateway, it can take a few minutes.");
+  try { const r = await api(`/api/projects/${project()}/analyze`, { method: "POST" }); renderReport(r); msg(`Done. ${r.totals.new_drafts} new draft(s).`); }
+  catch (e) { msg("Error: " + e.message); }
+  $("#analyze").disabled = false;
+};
+
+function renderReport(r) {
+  const t = r.totals;
+  const kpi = (v, l) => el("div", { class: "kpi" }, el("div", { class: "v" }, v ?? "–"), el("div", { class: "l" }, l));
+  const b = r.brief;
+  $("#report").replaceChildren(
+    el("div", { class: "kpis" },
+      kpi(t.requirements, "Requirements"), kpi(t.tests, "Existing tests"), kpi(t.uncovered, "Without any test"),
+      kpi(t.coverage_pct + "%", "Requirements with ≥1 test"), kpi(t.avg_coverage_score, "Avg. coverage quality (0–100)"),
+      kpi(t.new_drafts, "New drafts")),
+    el("div", { class: "card" }, el("h3", {}, "What the assistant learned about this project"), el("div", {}, b.summary),
+      b.modules?.length ? el("div", { class: "muted" }, "Modules: " + b.modules.join(", ")) : null,
+      b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null),
+    el("div", { class: "toolbar" }, el("b", {}, "Requirements, weakest coverage first"),
+      el("a", { href: `/api/projects/${r.project}/report?format=md`, target: "_blank", style: "margin-left:auto" }, "Download Markdown report")),
+    el("table", {},
+      el("thead", {}, el("tr", {}, ["Requirement", "Linked tests", "Score", "Missing scenarios", "Suggested"].map(h => el("th", {}, h)))),
+      el("tbody", {}, r.requirements.map(q => el("tr", {},
+        el("td", {}, el("b", {}, q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary)),
+        el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none")),
+        el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
+        el("td", {}, el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m)))),
+        el("td", {}, q.suggested_count))))));
+}
+
+async function loadDrafts() {
+  const ds = await api(`/api/projects/${project()}/drafts`);
+  const approved = ds.filter(d => d.status === "approved").length;
+  const box = $("#drafts");
+  box.replaceChildren(
+    el("div", { class: "toolbar" },
+      el("span", {}, `${ds.length} draft(s) · ${approved} approved`),
+      el("button", { onclick: () => bulk(ds, "approve") }, "Approve all pending"),
+      el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
+    ...(ds.length ? ds.map(draftCard) : [el("div", { class: "empty" }, "No drafts yet. Run an analysis first.")]));
+}
+
+function draftCard(d) {
+  const t = d.test;
+  const locked = d.status === "published";
+  const card = el("div", { class: "card" },
+    el("div", { class: "draft-head" },
+      el("div", {},
+        el("h3", {}, t.title),
+        el("div", { class: "muted" }, `Covers ${t.covers} · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
+          d.jira_key ? ` → ${d.jira_key}` : "", d.note ? ` · ${d.note}` : ""),
+        t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
+      locked ? null : el("div", { class: "actions" },
+        el("button", { onclick: () => edit(d, card) }, "Edit"),
+        el("button", { onclick: () => review(d.id, "reject") }, "Reject"),
+        el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve"))),
+    t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
+    el("table", { class: "steps", style: "margin-top:8px" },
+      el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", {}, "Expected result"))),
+      el("tbody", {}, t.steps.map((s, i) => el("tr", {}, el("td", {}, i + 1), el("td", {}, s.action), el("td", {}, s.expected))))));
+  return card;
+}
+
+function edit(d, card) {
+  const t = d.test;
+  const title = el("input", { value: t.title });
+  const pre = el("input", { value: t.preconditions || "" });
+  const steps = el("textarea", {}, t.steps.map(s => `${s.action} => ${s.expected}`).join("\n"));
+  card.replaceChildren(el("div", { class: "editor" },
+    el("label", {}, "Title"), title, el("label", {}, "Preconditions"), pre,
+    el("label", {}, "Steps (one per line: action => expected)"), steps,
+    el("div", { class: "actions" },
+      el("button", { onclick: loadDrafts }, "Cancel"),
+      el("button", { class: "primary", onclick: async () => {
+        const parsed = steps.value.split("\n").filter(l => l.trim()).map(l => {
+          const [a, ...e] = l.split("=>"); return { action: a.trim(), expected: e.join("=>").trim() || "-" }; });
+        await api(`/api/drafts/${d.id}`, { method: "PUT", body: JSON.stringify({ ...t, title: title.value, preconditions: pre.value, steps: parsed }) });
+        loadDrafts();
+      } }, "Save"))));
+}
+
+async function review(id, action) { await api(`/api/drafts/${id}/${action}`, { method: "POST", body: "{}" }); loadDrafts(); }
+async function bulk(ds, action) {
+  for (const d of ds.filter(d => d.status === "draft")) await api(`/api/drafts/${d.id}/${action}`, { method: "POST", body: "{}" });
+  loadDrafts();
+}
+async function publishApproved() {
+  if (!confirm("Create the approved test cases in Jira and link them to their stories?")) return;
+  msg("Publishing…");
+  const r = await api(`/api/projects/${project()}/publish`, { method: "POST", body: "{}" });
+  msg(r.dry_run ? `Dry run: ${r.created.length} would be created.` : `Created ${r.created.length}, failed ${r.failed.length}.`);
+  loadDrafts();
+}
+init().catch(e => msg("Error: " + e.message));
+</script>
+</body>
+</html>

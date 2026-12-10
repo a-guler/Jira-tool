@@ -1,0 +1,301 @@
+//! Jira REST client (Cloud and Server/Data Center, REST API v2).
+use anyhow::{Context, Result};
+use async_trait::async_trait;
+use reqwest::{Client, RequestBuilder, StatusCode};
+use serde_json::{json, Value};
+
+use crate::config::{JiraDeployment, Settings};
+use crate::models::{Issue, Link, Project};
+
+/// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
+#[async_trait]
+pub trait JiraApi: Send + Sync {
+    async fn list_projects(&self) -> Result<Vec<Project>>;
+    async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>>;
+    async fn create_issue(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+    ) -> Result<String>;
+    /// Link `test_key` to `requirement_key` so the test "tests" the requirement.
+    async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()>;
+}
+
+const BASE_FIELDS: &[&str] = &[
+    "summary",
+    "description",
+    "issuetype",
+    "status",
+    "priority",
+    "components",
+    "labels",
+    "parent",
+    "issuelinks",
+];
+
+/// Flatten Atlassian Document Format (Cloud rich text) or plain strings to text.
+pub fn adf_to_text(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(adf_to_text).collect(),
+        Value::Object(o) => {
+            if o.get("type").and_then(Value::as_str) == Some("text") {
+                return o
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+            }
+            let inner = o.get("content").map(adf_to_text).unwrap_or_default();
+            let block = matches!(
+                o.get("type").and_then(Value::as_str),
+                Some("paragraph" | "heading" | "listItem" | "codeBlock" | "tableRow")
+            );
+            if block {
+                inner + "\n"
+            } else {
+                inner
+            }
+        }
+        other => other.to_string(),
+    }
+}
+
+fn str_at<'a>(v: &'a Value, path: &[&str]) -> &'a str {
+    let mut cur = v;
+    for p in path {
+        cur = &cur[*p];
+    }
+    cur.as_str().unwrap_or_default()
+}
+
+/// Convert a raw Jira issue JSON into our [`Issue`].
+pub fn parse_issue(raw: &Value, ac_field: &str) -> Issue {
+    let f = &raw["fields"];
+    let mut links = Vec::new();
+    for l in f["issuelinks"].as_array().into_iter().flatten() {
+        for (field, dir) in [("inwardIssue", "inward"), ("outwardIssue", "outward")] {
+            if let Some(other) = l.get(field) {
+                links.push(Link {
+                    link_type: str_at(l, &["type", "name"]).to_string(),
+                    direction: dir.to_string(),
+                    key: str_at(other, &["key"]).to_string(),
+                    issue_type: str_at(other, &["fields", "issuetype", "name"]).to_string(),
+                });
+            }
+        }
+    }
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| {
+                c.get("name")
+                    .and_then(Value::as_str)
+                    .or(c.as_str())
+                    .map(String::from)
+            })
+            .collect()
+    };
+    Issue {
+        key: str_at(raw, &["key"]).to_string(),
+        issue_type: str_at(f, &["issuetype", "name"]).to_string(),
+        summary: str_at(f, &["summary"]).to_string(),
+        description: adf_to_text(&f["description"]),
+        acceptance_criteria: if ac_field.is_empty() {
+            String::new()
+        } else {
+            adf_to_text(&f[ac_field])
+        },
+        status: str_at(f, &["status", "name"]).to_string(),
+        priority: str_at(f, &["priority", "name"]).to_string(),
+        components: names(&f["components"]),
+        labels: names(&f["labels"]),
+        parent: str_at(f, &["parent", "key"]).to_string(),
+        links,
+    }
+}
+
+pub struct JiraClient {
+    http: Client,
+    s: Settings,
+}
+
+impl JiraClient {
+    pub fn new(s: &Settings) -> Result<Self> {
+        let http = Client::builder()
+            .timeout(std::time::Duration::from_secs(60))
+            .build()?;
+        Ok(Self { http, s: s.clone() })
+    }
+
+    fn req(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
+        let r = self
+            .http
+            .request(method, format!("{}{}", self.s.jira_base_url, path))
+            .header("Accept", "application/json");
+        match self.s.jira_deployment {
+            // Cloud: account email + API token
+            JiraDeployment::Cloud => r.basic_auth(&self.s.jira_email, Some(&self.s.jira_api_token)),
+            // Server / Data Center: Personal Access Token
+            JiraDeployment::Server => r.bearer_auth(&self.s.jira_api_token),
+        }
+    }
+
+    async fn send(rb: RequestBuilder) -> Result<Value> {
+        let resp = rb.send().await?;
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            anyhow::bail!(
+                "Jira returned {status}: {}",
+                text.chars().take(500).collect::<String>()
+            );
+        }
+        Ok(if text.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text)?
+        })
+    }
+}
+
+#[async_trait]
+impl JiraApi for JiraClient {
+    async fn list_projects(&self) -> Result<Vec<Project>> {
+        let v = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/project")).await?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| Project {
+                key: str_at(p, &["key"]).into(),
+                name: str_at(p, &["name"]).into(),
+            })
+            .collect())
+    }
+
+    async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
+        if !self.s.acceptance_criteria_field.is_empty() {
+            fields.push(&self.s.acceptance_criteria_field);
+        }
+        let fields = fields.join(",");
+        let mut raw: Vec<Value> = Vec::new();
+        match self.s.jira_deployment {
+            JiraDeployment::Cloud => {
+                // Enhanced search with token pagination (the old /search is retired on Cloud)
+                let mut token: Option<String> = None;
+                while raw.len() < limit {
+                    let mut q = vec![
+                        ("jql", jql.to_string()),
+                        ("fields", fields.clone()),
+                        ("maxResults", "100".into()),
+                    ];
+                    if let Some(t) = &token {
+                        q.push(("nextPageToken", t.clone()));
+                    }
+                    let v = Self::send(
+                        self.req(reqwest::Method::GET, "/rest/api/2/search/jql")
+                            .query(&q),
+                    )
+                    .await
+                    .context("Jira search failed")?;
+                    raw.extend(v["issues"].as_array().cloned().unwrap_or_default());
+                    token = v["nextPageToken"].as_str().map(String::from);
+                    if token.is_none() || v["isLast"].as_bool() == Some(true) {
+                        break;
+                    }
+                }
+            }
+            JiraDeployment::Server => {
+                let mut start = 0usize;
+                while raw.len() < limit {
+                    let q = [
+                        ("jql", jql.to_string()),
+                        ("fields", fields.clone()),
+                        ("startAt", start.to_string()),
+                        ("maxResults", "100".into()),
+                    ];
+                    let v = Self::send(
+                        self.req(reqwest::Method::GET, "/rest/api/2/search")
+                            .query(&q),
+                    )
+                    .await
+                    .context("Jira search failed")?;
+                    let page = v["issues"].as_array().cloned().unwrap_or_default();
+                    start += page.len();
+                    let done = page.is_empty() || start as u64 >= v["total"].as_u64().unwrap_or(0);
+                    raw.extend(page);
+                    if done {
+                        break;
+                    }
+                }
+            }
+        }
+        raw.truncate(limit);
+        Ok(raw
+            .iter()
+            .map(|r| parse_issue(r, &self.s.acceptance_criteria_field))
+            .collect())
+    }
+
+    async fn create_issue(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+    ) -> Result<String> {
+        let summary: String = summary.chars().take(250).collect();
+        let mut fields = json!({
+            "project": {"key": project},
+            "issuetype": {"name": issue_type},
+            "summary": summary,
+            "description": description,
+            "labels": labels,
+        });
+        if let Some(p) = priority {
+            fields["priority"] = json!({"name": p});
+        }
+        let post = |f: &Value| {
+            self.req(reqwest::Method::POST, "/rest/api/2/issue")
+                .json(&json!({"fields": f}))
+        };
+        let resp = post(&fields).send().await?;
+        let resp = if resp.status() == StatusCode::BAD_REQUEST && priority.is_some() {
+            // The project's priority scheme may not have this value: retry without it.
+            fields.as_object_mut().unwrap().remove("priority");
+            post(&fields).send().await?
+        } else {
+            resp
+        };
+        let status = resp.status();
+        let v: Value = resp.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            anyhow::bail!("Creating issue failed ({status}): {v}");
+        }
+        Ok(str_at(&v, &["key"]).to_string())
+    }
+
+    async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
+        // inwardIssue <outward description> outwardIssue, e.g. TEST-1 "tests" STORY-1
+        let body = json!({
+            "type": {"name": link_type},
+            "inwardIssue": {"key": test_key},
+            "outwardIssue": {"key": requirement_key},
+        });
+        Self::send(
+            self.req(reqwest::Method::POST, "/rest/api/2/issueLink")
+                .json(&body),
+        )
+        .await?;
+        Ok(())
+    }
+}
