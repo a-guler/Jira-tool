@@ -44,7 +44,19 @@ impl Updater for TauriUpdater {
                 .build()?,
             None => self.app.updater()?,
         };
-        let update = updater.check().await?;
+        let update = match updater.check().await {
+            Ok(u) => u,
+            // Every endpoint failed: usually no release is published yet, or the update server
+            // cannot be reached from this network.
+            Err(tauri_plugin_updater::Error::ReleaseNotFound) => {
+                return Err(anyhow!(
+                    "No published release was found on the update server. Updates start working once a \
+                     release is published (see README: Publishing a new version). If releases exist, this \
+                     computer may not be able to reach github.com (proxy or firewall)."
+                ))
+            }
+            Err(e) => return Err(e.into()),
+        };
         let info = update.as_ref().map(|u| UpdateInfo {
             version: u.version.clone(),
             current_version: u.current_version.clone(),
