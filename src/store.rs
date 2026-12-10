@@ -57,7 +57,44 @@ CREATE TABLE IF NOT EXISTS drafts (
     updated_at TEXT NOT NULL,
     UNIQUE(project, covers, title)
 );
+-- Field review: suggested corrections of component, priority, severity, labels or test links.
+CREATE TABLE IF NOT EXISTS field_suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    issue_key TEXT NOT NULL,
+    issue_type TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    field TEXT NOT NULL,                   -- component | priority | severity | labels | link
+    current TEXT NOT NULL,
+    suggested TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    confidence INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',   -- open | applied | dismissed | failed
+    note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS field_suggestions_project ON field_suggestions(project, status);
 "#;
+
+/// A suggested correction of an issue field.
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize, PartialEq)]
+pub struct FieldSuggestion {
+    #[serde(default)]
+    pub id: i64,
+    pub issue_key: String,
+    pub issue_type: String,
+    pub summary: String,
+    pub field: String,
+    pub current: String,
+    pub suggested: String,
+    pub reason: String,
+    pub confidence: i64,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Draft {
@@ -297,6 +334,97 @@ impl Store {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Replace the open suggestions of a project with `new`. Suggestions the user dismissed or
+    /// applied before (same issue, field and value) are not offered again. Returns how many were
+    /// saved.
+    pub fn replace_suggestions(&self, project: &str, new: &[FieldSuggestion]) -> Result<usize> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute(
+            "DELETE FROM field_suggestions WHERE project = ?1 AND status IN ('open', 'failed')",
+            [project],
+        )?;
+        let mut saved = 0;
+        for s in new {
+            let seen: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM field_suggestions WHERE project = ?1 AND issue_key = ?2 \
+                 AND field = ?3 AND suggested = ?4 AND status IN ('dismissed', 'applied'))",
+                params![project, s.issue_key, s.field, s.suggested],
+                |r| r.get(0),
+            )?;
+            if seen {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO field_suggestions(project, issue_key, issue_type, summary, field, current, \
+                 suggested, reason, confidence, status, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'open', ?10, ?10)",
+                params![
+                    project, s.issue_key, s.issue_type, s.summary, s.field, s.current, s.suggested,
+                    s.reason, s.confidence, now()
+                ],
+            )?;
+            saved += 1;
+        }
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    /// Suggestions of a project, optionally only those with `status`; most confident first.
+    pub fn suggestions(&self, project: &str, status: Option<&str>) -> Result<Vec<FieldSuggestion>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare(
+            "SELECT id, issue_key, issue_type, summary, field, current, suggested, reason, confidence, \
+             status, note FROM field_suggestions WHERE project = ?1 AND (?2 IS NULL OR status = ?2) \
+             ORDER BY status = 'open' DESC, confidence DESC, issue_key, field",
+        )?;
+        let rows = st.query_map(params![project, status], |r| {
+            Ok(FieldSuggestion {
+                id: r.get(0)?,
+                issue_key: r.get(1)?,
+                issue_type: r.get(2)?,
+                summary: r.get(3)?,
+                field: r.get(4)?,
+                current: r.get(5)?,
+                suggested: r.get(6)?,
+                reason: r.get(7)?,
+                confidence: r.get(8)?,
+                status: r.get(9)?,
+                note: r.get(10)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn suggestion(&self, id: i64) -> Result<Option<(String, FieldSuggestion)>> {
+        let project: Option<String> = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT project FROM field_suggestions WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(project) = project else {
+            return Ok(None);
+        };
+        let s = self
+            .suggestions(&project, None)?
+            .into_iter()
+            .find(|s| s.id == id);
+        Ok(s.map(|s| (project, s)))
+    }
+
+    pub fn set_suggestion_status(&self, id: i64, status: &str, note: Option<&str>) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "UPDATE field_suggestions SET status = ?2, note = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, status, note, now()],
+        )?;
+        Ok(())
     }
 
     pub fn latest_report(&self, project: &str) -> Result<Option<Value>> {

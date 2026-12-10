@@ -125,6 +125,40 @@ The same code ships two ways:
    - link it to the story with the configured link type (`Tests` for Xray, `Relates` otherwise),
    - store the new key on the draft (prevents double creation).
 
+### Field review (`review.rs`)
+
+1. Fetch the issues:
+   - stories and bugs (the requirement types);
+   - NCR types (`ncr_types`);
+   - tests.
+2. Collect the vocabulary:
+   - components from `/project/{key}/components`;
+   - priorities from `/priority`;
+   - severities from the setting, the connection, or the values in use;
+   - labels in use, most used first.
+3. Build one block per issue: its current values and a short description. A test's block also has
+   its linked stories and up to 3 candidate stories, found by word overlap.
+4. Re-use the cached review of an issue when its fingerprint is unchanged. The fingerprint covers
+   the prompt, the vocabulary and the block.
+5. Send the remaining blocks in batches of 8 (in parallel), with JSON output.
+6. Check every suggestion, or drop it. It must be:
+   - one of the allowed values (spelled as Jira has it);
+   - actually a change;
+   - a link only for tests, and only to a real story;
+   - severity only when a severity field is set, and only for bugs or NCRs;
+   - at least 50% confidence.
+7. Replace the project's open suggestions. A value the user already dismissed or applied is not
+   offered again.
+8. Apply: `PUT /issue/{key}` with `components`, `priority`, `labels`, or the severity field (first
+   `{"value": …}` for a select list, then the plain value for a text field). A link uses `issueLink`.
+   Dry run changes nothing.
+
+### Output language
+
+`language_rule(output_language)` is appended to the brief, gap and review instructions. It leaves keys
+and fixed enum values (type, priority, field) in English. English adds nothing, so existing cached
+results stay valid.
+
 ## 4. AI gateway integration
 
 The gateway client only needs a base URL, an auth header and a model name, all from `.env`:

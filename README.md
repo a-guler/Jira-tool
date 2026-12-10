@@ -62,6 +62,44 @@ Installed apps then offer the update.
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.
 
+## Field suggestions: component, severity, priority, labels, test links
+
+The **Field suggestions** tab finds issues that are classified wrongly. Click **Check fields** and the AI reads:
+- stories and bugs;
+- NCRs (non-conformance reports; their issue types are set in Settings → Jira → *NCR issue types*);
+- test cases.
+
+It suggests a fix only where a value is clearly wrong or missing:
+
+| Field | What it checks |
+|---|---|
+| Component | Missing or wrong component, chosen from the project's real component list |
+| Priority | Priority that does not match the impact described (e.g. wrong amounts on invoices at *Low*) |
+| Severity | Bugs and NCRs only. Set *Severity field* (its name, e.g. `Severity`, or `customfield_…`) and optionally the allowed values |
+| Labels | Typos and inconsistent variants of labels in use (`regresion` → `regression`), obviously missing labels |
+| Test link | A test that verifies another story than the one it is linked to, or is linked to none |
+
+Each suggestion shows the current and suggested value, a one-line reason, and how sure the AI is.
+Suggestions below 50% are not shown.
+
+You decide on each one:
+- **Apply** changes the field in Jira. For a test link, it adds the link; remove a wrong old link yourself.
+- **Dismiss** means it is not suggested again. **Undo** brings it back.
+- You can select several and apply them together.
+
+Nothing changes in Jira without a click. With `DRY_RUN=true`, Jira is not changed at all.
+
+Unchanged issues are not sent to the AI again, so checking a big project a second time is quick.
+
+## Output language
+
+Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): pick or type a language, e.g. **Türkçe**,
+Deutsch or Español. It applies to the test drafts (titles, steps, expected results), the missing
+scenarios, the project summary and the reasons for field suggestions.
+
+Jira values stay as they are: component, priority and label names and issue keys are not translated.
+Empty means English. After a change, the next analysis writes each story again once in the new language.
+
 ## My projects: a tool for the long run
 
 Projects live for years, so the app remembers the ones you work on:
@@ -270,6 +308,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/drafts?status=draft` | list drafts |
 | PUT | `/api/drafts/{id}` | edit a draft |
 | POST | `/api/drafts/{id}/approve` · `/reject` | review |
+| POST | `/api/projects/{key}/review` | check fields in the background (202); `GET …/review/progress`, `POST …/review/cancel` |
+| GET | `/api/projects/{key}/suggestions?status=open` | field suggestions (`open`, `applied`, `dismissed`, `failed`) |
+| POST | `/api/suggestions/{id}/apply` · `/dismiss` · `/reopen` | act on one suggestion; `POST /api/projects/{key}/suggestions/apply {"ids":[…]}` for several |
 | POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |
 | POST | `/api/projects/{key}/publish` | create approved drafts in Jira (`{"draft_ids":[1,2]}` optional) |
 | GET | `/api/update` | app version and update status (desktop app only) |

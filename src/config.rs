@@ -89,6 +89,14 @@ pub struct Settings {
     pub acceptance_criteria_field: String,
     pub extra_jql: String,
     pub test_labels: Vec<String>,
+    /// Issue types reviewed as NCRs (non-conformance reports) in the field review.
+    pub ncr_types: Vec<String>,
+    /// Custom field that holds severity (id like customfield_10070, or its name); empty = none.
+    pub severity_field: String,
+    /// Allowed severity values (empty = the values seen in the project).
+    pub severity_values: Vec<String>,
+    /// Language for everything the AI writes (test drafts, reasons); empty = English.
+    pub output_language: String,
 
     pub ai_api_style: ApiStyle,
     pub ai_base_url: String,
@@ -169,6 +177,10 @@ impl Settings {
             acceptance_criteria_field: s("JIRA_AC_FIELD", ""),
             extra_jql: s("JIRA_EXTRA_JQL", "statusCategory != Done"),
             test_labels: list("JIRA_TEST_LABELS", "ai-generated"),
+            ncr_types: list("JIRA_NCR_TYPES", "NCR"),
+            severity_field: s("JIRA_SEVERITY_FIELD", ""),
+            severity_values: list("JIRA_SEVERITY_VALUES", ""),
+            output_language: s("OUTPUT_LANGUAGE", ""),
             ai_api_style: if style == "anthropic" {
                 ApiStyle::Anthropic
             } else {

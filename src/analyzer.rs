@@ -31,6 +31,21 @@ Return one entry in `stories` for every requirement you were given.
 Do not invent behaviour that contradicts the requirement; when something is ambiguous, test the stated
 requirement and mention the ambiguity in `scenario`.";
 
+/// The instruction that makes the AI write in `lang` (empty or English: none, so English results
+/// stay cached). Fixed values (type, priority, keys) stay as specified so Jira accepts them.
+pub fn language_rule(lang: &str) -> String {
+    let l = lang.trim();
+    if l.is_empty() || ["english", "en", "en-us", "en-gb"].contains(&l.to_lowercase().as_str()) {
+        return String::new();
+    }
+    format!(
+        "\n\nLANGUAGE: write every human-readable text (titles, scenarios, preconditions, steps, \
+         expected results, missing scenarios, summaries, reasons) in {l}. Keep JSON keys, Jira issue \
+         keys, names of Jira components/priorities/labels, and the fixed values given for fields \
+         such as `type`, `priority`, `field` and `category` exactly as specified."
+    )
+}
+
 /// Raise when prompts or the result format change, so earlier cached results are not re-used.
 const CACHE_VERSION: &str = "1";
 
@@ -86,7 +101,7 @@ fn clip_tokens(text: &str, tokens: u64) -> String {
     )
 }
 
-async fn wait_cancelled(t: &Tracker) {
+pub(crate) async fn wait_cancelled(t: &Tracker) {
     while !t.cancelled() {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
@@ -106,7 +121,7 @@ pub fn fingerprint(parts: &[&str]) -> String {
     format!("{a:016x}{b:016x}")
 }
 
-fn clip(text: &str, n: usize) -> String {
+pub(crate) fn clip(text: &str, n: usize) -> String {
     let t = text.trim();
     if t.chars().count() <= n {
         t.to_string()
@@ -207,7 +222,8 @@ impl Analyzer {
             })
             .collect();
         let user = format!("Project {project}. Backlog items:\n{}", lines.join("\n"));
-        let fp = self.fingerprint(Tier::Light, BRIEF_SYSTEM, &user);
+        let system = format!("{BRIEF_SYSTEM}{}", language_rule(&self.s.output_language));
+        let fp = self.fingerprint(Tier::Light, &system, &user);
         if let Some(b) = self
             .store
             .cached_result(project, "__brief__", &fp)?
@@ -215,13 +231,8 @@ impl Analyzer {
         {
             return Ok(b);
         }
-        let b: ProjectBrief = complete_json(
-            &Light(self.ai.as_ref()),
-            BRIEF_SYSTEM,
-            &user,
-            self.s.redact_pii,
-        )
-        .await?;
+        let b: ProjectBrief =
+            complete_json(&Light(self.ai.as_ref()), &system, &user, self.s.redact_pii).await?;
         self.store
             .put_cached_result(project, "__brief__", &fp, &serde_json::to_value(&b)?)?;
         Ok(b)
@@ -280,7 +291,7 @@ impl Analyzer {
 
     /// Identifies the AI input for a cached result: the same story text, tests, model and
     /// instructions give the same fingerprint.
-    fn fingerprint(&self, tier: Tier, system: &str, input: &str) -> String {
+    pub(crate) fn fingerprint(&self, tier: Tier, system: &str, input: &str) -> String {
         fingerprint(&[
             CACHE_VERSION,
             self.model(tier),
@@ -336,7 +347,9 @@ impl Analyzer {
         // Room per request when the context window is known: the instructions and project brief,
         // the stories, and space for the answer must all fit (10% kept free for estimate errors).
         let window = self.s.ai_context_tokens * 9 / 10;
-        let fixed = estimate_tokens(GAP_SYSTEM) + estimate_tokens(&context) + 100;
+        let gap_system = format!("{GAP_SYSTEM}{}", language_rule(&self.s.output_language));
+        let gap_system = gap_system.as_str();
+        let fixed = estimate_tokens(gap_system) + estimate_tokens(&context) + 100;
         let answer_room = |n: u64| {
             self.s
                 .ai_max_tokens
@@ -353,7 +366,7 @@ impl Analyzer {
                 prompt = clip_tokens(&prompt, max_story);
             }
             let tier = self.tier_for(&prompt);
-            let fp = self.fingerprint(tier, GAP_SYSTEM, &prompt);
+            let fp = self.fingerprint(tier, gap_system, &prompt);
             match self
                 .store
                 .cached_result(project, &r.key, &fp)?
@@ -430,7 +443,7 @@ impl Analyzer {
                     batch.len()
                 );
                 let user = p.join("\n");
-                let call = complete_json::<GapAnalysis>(ai, GAP_SYSTEM, &user, self.s.redact_pii);
+                let call = complete_json::<GapAnalysis>(ai, gap_system, &user, self.s.redact_pii);
                 let result = tokio::select! {
                     r = call => r,
                     _ = wait_cancelled(tracker) => return vec![],

@@ -36,6 +36,11 @@ pub struct SettingsPatch {
     pub acceptance_criteria_field: Option<String>,
     pub extra_jql: Option<String>,
     pub test_labels: Option<Vec<String>>,
+    pub ncr_types: Option<Vec<String>>,
+    pub severity_field: Option<String>,
+    pub severity_values: Option<Vec<String>>,
+    /// Language the AI writes in; empty = English.
+    pub output_language: Option<String>,
 
     /// "openai" | "anthropic"
     pub ai_api_style: Option<String>,
@@ -167,6 +172,10 @@ impl SettingsPatch {
             acceptance_criteria_field,
             extra_jql,
             test_labels,
+            ncr_types,
+            severity_field,
+            severity_values,
+            output_language,
             ai_api_key,
             ai_auth_header,
             ai_auth_prefix,
@@ -374,6 +383,10 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_light_model"] = json!(s.ai_light_model);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
+    v["ncr_types"] = json!(s.ncr_types);
+    v["severity_field"] = json!(s.severity_field);
+    v["severity_values"] = json!(s.severity_values);
+    v["output_language"] = json!(s.output_language);
     v["auto_analyze_from"] = json!(s.auto_analyze_from);
     v["auto_analyze_to"] = json!(s.auto_analyze_to);
     v["ai_context_tokens"] = json!(s.ai_context_tokens);

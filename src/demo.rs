@@ -8,8 +8,9 @@ use serde_json::json;
 
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
-use crate::jira::JiraApi;
+use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, Link, Project};
+use crate::review::REVIEW_SYSTEM;
 
 #[allow(clippy::too_many_arguments)]
 fn issue(
@@ -70,6 +71,13 @@ impl Default for DemoJira {
                   "Shoppers search the catalogue from the header search box.",
                   "- Matching products are listed\n- No results shows a friendly message\n- Search is case-insensitive",
                   &["Catalogue"], "Medium", &["SHOP-104", "SHOP-105"]),
+            // A non-conformance report with no component, and too low a priority
+            Issue {
+                labels: vec!["invoice".into()],
+                ..issue("SHOP-7", "NCR", "Invoice PDF shows wrong VAT rate for discounted orders",
+                    "Customers received invoices with 18% VAT instead of 20% after applying a discount code at checkout. Accounting must correct the invoices.",
+                    "", &[], "Low", &[])
+            },
             issue("SHOP-104", "Test", "Search returns matching products",
                   "1. Search 'shoe' -> shoes listed", "", &[], "", &[]),
             issue("SHOP-105", "Test", "Search with no results shows message",
@@ -80,8 +88,11 @@ impl Default for DemoJira {
                   "", &[], "", &[]),
             issue("SHOP-101", "Test", "Register with valid email and password",
                   "1. Open /register 2. Fill valid data 3. Submit -> account created", "", &[], "", &[]),
-            issue("SHOP-102", "Test", "Login with valid credentials",
-                  "1. Open /login 2. Enter valid credentials -> dashboard shown", "", &[], "", &[]),
+            Issue {
+                labels: vec!["regresion".into()],
+                ..issue("SHOP-102", "Test", "Login with valid credentials",
+                    "1. Open /login 2. Enter valid credentials -> dashboard shown", "", &[], "", &[])
+            },
             issue("SHOP-103", "Test", "Logout clears session",
                   "1. Login 2. Click logout -> login page; back button does not restore session", "", &[], "", &[]),
         ];
@@ -101,19 +112,23 @@ impl JiraApi for DemoJira {
         }])
     }
     async fn search(&self, jql: &str, _limit: usize) -> Result<Vec<Issue>> {
-        let want_tests = jql.contains("issuetype = \"Test\"");
+        // understands `issuetype = "X"` and `issuetype in ("X", "Y")`
+        let types: Vec<String> =
+            Regex::new(r#"issuetype (?:=|in) \(?([^)]*?)\)?(?: AND| ORDER|$)"#)
+                .unwrap()
+                .captures(jql)
+                .map(|c| {
+                    c[1].split(',')
+                        .map(|t| t.trim().trim_matches('"').to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
         Ok(self
             .issues
             .lock()
             .unwrap()
             .iter()
-            .filter(|i| {
-                if want_tests {
-                    i.issue_type == "Test"
-                } else {
-                    i.issue_type != "Test"
-                }
-            })
+            .filter(|i| types.is_empty() || types.contains(&i.issue_type))
             .cloned()
             .collect())
     }
@@ -156,6 +171,91 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
+    async fn components(&self, _project: &str) -> Result<Vec<String>> {
+        Ok(["Accounts", "Cart", "Catalogue", "Checkout"]
+            .map(String::from)
+            .to_vec())
+    }
+    async fn priorities(&self) -> Result<Vec<String>> {
+        Ok(["Highest", "High", "Medium", "Low", "Lowest"]
+            .map(String::from)
+            .to_vec())
+    }
+    async fn severities(&self) -> Result<Vec<String>> {
+        Ok(["Critical", "Major", "Minor", "Trivial"]
+            .map(String::from)
+            .to_vec())
+    }
+    async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
+        let mut issues = self.issues.lock().unwrap();
+        let i = issues
+            .iter_mut()
+            .find(|i| i.key == key)
+            .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
+        match change {
+            FieldChange::Components(c) => i.components = c.clone(),
+            FieldChange::Priority(p) => i.priority = p.clone(),
+            FieldChange::Severity(s) => i.severity = s.clone(),
+            FieldChange::Labels(l) => i.labels = l.clone(),
+        }
+        Ok(())
+    }
+}
+
+/// Demo field review: rule-based suggestions for each issue block.
+fn demo_review(user: &str) -> String {
+    let field = |block: &str, name: &str| -> String {
+        Regex::new(&format!(r"{name}: ([^|\n]*)"))
+            .unwrap()
+            .captures(block)
+            .map(|c| c[1].trim().to_string())
+            .unwrap_or_default()
+    };
+    let candidate = Regex::new(r"Candidate stories: (\S+)").unwrap();
+    let mut issues = vec![];
+    for block in user.split("\n=== ").skip(1) {
+        let key = block.split_whitespace().next().unwrap_or_default();
+        let head = block.lines().next().unwrap_or_default().to_lowercase();
+        let is_test = head.contains("[test]");
+        let is_defect = head.contains("[bug]") || head.contains("[ncr]");
+        let mut s = vec![];
+        if field(block, "Components") == "(none)" && !is_test {
+            let comp = [
+                ("invoice", "Checkout"),
+                ("discount", "Checkout"),
+                ("cart", "Cart"),
+                ("search", "Catalogue"),
+                ("login", "Accounts"),
+            ]
+            .iter()
+            .find(|(w, _)| head.contains(w))
+            .map(|x| x.1);
+            if let Some(c) = comp {
+                s.push(json!({"field": "component", "suggested": c, "reason": format!("The issue is about {}, which belongs to {c}.", c.to_lowercase()), "confidence": 85}));
+            }
+        }
+        if is_test && field(block, "Components") == "(none)" && head.contains("search") {
+            s.push(json!({"field": "component", "suggested": "Catalogue", "reason": "The test checks product search, part of the Catalogue component.", "confidence": 80}));
+        }
+        if is_defect && field(block, "Severity") == "(none)" {
+            let money = head.contains("vat") || head.contains("total");
+            s.push(json!({"field": "severity", "suggested": if money { "Major" } else { "Minor" },
+                "reason": if money { "Wrong amounts reach customers and accounting." } else { "Limited impact described." }, "confidence": 75}));
+        }
+        if head.contains("vat") && field(block, "Priority") == "Low" {
+            s.push(json!({"field": "priority", "suggested": "High", "reason": "Customers get invoices with a wrong tax amount; this has legal and financial impact.", "confidence": 90}));
+        }
+        if field(block, "Labels").contains("regresion") {
+            s.push(json!({"field": "labels", "suggested": "regression", "reason": "Typo: the project uses the label 'regression'.", "confidence": 95}));
+        }
+        if is_test && block.contains("Linked stories: (none)") {
+            if let Some(c) = candidate.captures(block) {
+                s.push(json!({"field": "link", "suggested": &c[1], "reason": format!("The test verifies behaviour described in {}, but is not linked to it.", &c[1]), "confidence": 80}));
+            }
+        }
+        issues.push(json!({"key": key, "suggestions": s}));
+    }
+    json!({ "issues": issues }).to_string()
 }
 
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
@@ -169,6 +269,9 @@ impl Ai for DemoAi {
         user: &str,
         _schema: Option<&serde_json::Value>,
     ) -> Result<String> {
+        if system.starts_with(REVIEW_SYSTEM) {
+            return Ok(demo_review(user));
+        }
         if system.starts_with(BRIEF_SYSTEM) {
             return Ok(json!({
                 "summary": "Demo Web Shop: an e-commerce site where visitors register, log in, add products to a cart and check out with optional discount codes.",

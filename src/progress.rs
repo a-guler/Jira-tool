@@ -28,6 +28,8 @@ pub enum Stage {
     Embed,
     Analyse,
     Drafts,
+    /// Field review: checking components, priority, severity, labels and links.
+    Review,
     Finished,
 }
 
@@ -39,6 +41,7 @@ impl Stage {
             Stage::Embed => "Matching tests with the embedding model",
             Stage::Analyse => "Analysing stories",
             Stage::Drafts => "Checking drafts for duplicates and saving them",
+            Stage::Review => "Checking components, priority, severity, labels and test links",
             Stage::Finished => "Finished",
         }
     }

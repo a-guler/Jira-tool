@@ -23,6 +23,35 @@ pub trait JiraApi: Send + Sync {
     ) -> Result<String>;
     /// Link `test_key` to `requirement_key` so the test "tests" the requirement.
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()>;
+
+    /// The project's components (empty if unknown).
+    async fn components(&self, _project: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+
+    /// Severity values the connection knows (empty: use the setting or the values in use).
+    async fn severities(&self) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+
+    /// The priorities Jira offers, highest first (empty if unknown).
+    async fn priorities(&self) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+
+    /// Change one field of an issue.
+    async fn set_field(&self, _key: &str, _change: &FieldChange) -> Result<()> {
+        anyhow::bail!("changing fields is not supported by this Jira connection")
+    }
+}
+
+/// A change to an issue field, from an accepted suggestion.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldChange {
+    Components(Vec<String>),
+    Priority(String),
+    Severity(String),
+    Labels(Vec<String>),
 }
 
 const BASE_FIELDS: &[&str] = &[
@@ -76,6 +105,26 @@ fn str_at<'a>(v: &'a Value, path: &[&str]) -> &'a str {
 
 /// Convert a raw Jira issue JSON into our [`Issue`].
 pub fn parse_issue(raw: &Value, ac_field: &str) -> Issue {
+    parse_issue_with(raw, ac_field, "")
+}
+
+/// The text of a select / text / user-picker style custom field value.
+fn field_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Object(o) => ["value", "name", "displayName"]
+            .iter()
+            .find_map(|k| o.get(*k).and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_string(),
+        Value::Array(a) => a.iter().map(field_text).collect::<Vec<_>>().join(", "),
+        Value::Null => String::new(),
+        o => o.to_string(),
+    }
+}
+
+/// Like [`parse_issue`], also reading the severity custom field `severity_field`.
+pub fn parse_issue_with(raw: &Value, ac_field: &str, severity_field: &str) -> Issue {
     let f = &raw["fields"];
     let mut links = Vec::new();
     for l in f["issuelinks"].as_array().into_iter().flatten() {
@@ -114,6 +163,11 @@ pub fn parse_issue(raw: &Value, ac_field: &str) -> Issue {
         },
         status: str_at(f, &["status", "name"]).to_string(),
         priority: str_at(f, &["priority", "name"]).to_string(),
+        severity: if severity_field.is_empty() {
+            String::new()
+        } else {
+            field_text(&f[severity_field])
+        },
         components: names(&f["components"]),
         labels: names(&f["labels"]),
         parent: str_at(f, &["parent", "key"]).to_string(),
@@ -124,6 +178,8 @@ pub fn parse_issue(raw: &Value, ac_field: &str) -> Issue {
 pub struct JiraClient {
     http: Client,
     s: Settings,
+    /// The severity field's id, looked up once when the setting holds a name.
+    severity_id: tokio::sync::OnceCell<String>,
 }
 
 impl JiraClient {
@@ -131,7 +187,39 @@ impl JiraClient {
         let http = Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()?;
-        Ok(Self { http, s: s.clone() })
+        Ok(Self {
+            http,
+            s: s.clone(),
+            severity_id: Default::default(),
+        })
+    }
+
+    /// The severity field id: the setting itself (customfield_…), or the id of the field with
+    /// that name. Empty when no severity field is set or found.
+    async fn severity_id(&self) -> String {
+        let want = self.s.severity_field.trim().to_string();
+        if want.is_empty() || want.starts_with("customfield_") || want == "priority" {
+            return want;
+        }
+        self.severity_id
+            .get_or_init(|| async {
+                let fields = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
+                    .await
+                    .unwrap_or_default();
+                let id = fields
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|f| str_at(f, &["name"]).eq_ignore_ascii_case(&want))
+                    .map(|f| str_at(f, &["id"]).to_string())
+                    .unwrap_or_default();
+                if id.is_empty() {
+                    tracing::warn!("severity field \"{want}\" not found in Jira");
+                }
+                id
+            })
+            .await
+            .clone()
     }
 
     fn req(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
@@ -180,9 +268,13 @@ impl JiraApi for JiraClient {
     }
 
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        let severity = self.severity_id().await;
         let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
         if !self.s.acceptance_criteria_field.is_empty() {
             fields.push(&self.s.acceptance_criteria_field);
+        }
+        if !severity.is_empty() {
+            fields.push(&severity);
         }
         let fields = fields.join(",");
         let mut raw: Vec<Value> = Vec::new();
@@ -240,7 +332,7 @@ impl JiraApi for JiraClient {
         raw.truncate(limit);
         Ok(raw
             .iter()
-            .map(|r| parse_issue(r, &self.s.acceptance_criteria_field))
+            .map(|r| parse_issue_with(r, &self.s.acceptance_criteria_field, &severity))
             .collect())
     }
 
@@ -296,6 +388,57 @@ impl JiraApi for JiraClient {
                 .json(&body),
         )
         .await?;
+        Ok(())
+    }
+
+    async fn components(&self, project: &str) -> Result<Vec<String>> {
+        let v = Self::send(self.req(
+            reqwest::Method::GET,
+            &format!("/rest/api/2/project/{project}/components"),
+        ))
+        .await?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| str_at(c, &["name"]).to_string())
+            .filter(|n| !n.is_empty())
+            .collect())
+    }
+
+    async fn priorities(&self) -> Result<Vec<String>> {
+        let v = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/priority")).await?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| str_at(c, &["name"]).to_string())
+            .filter(|n| !n.is_empty())
+            .collect())
+    }
+
+    async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
+        let put = |fields: Value| {
+            self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{key}"))
+                .json(&json!({ "fields": fields }))
+        };
+        let names = |v: &[String]| v.iter().map(|n| json!({"name": n})).collect::<Vec<_>>();
+        match change {
+            FieldChange::Components(c) => Self::send(put(json!({"components": names(c)}))).await?,
+            FieldChange::Priority(p) => Self::send(put(json!({"priority": {"name": p}}))).await?,
+            FieldChange::Labels(l) => Self::send(put(json!({"labels": l}))).await?,
+            FieldChange::Severity(s) => {
+                let id = self.severity_id().await;
+                if id.is_empty() {
+                    anyhow::bail!("no severity field is set in Settings → Jira");
+                }
+                // a select list takes {"value": …}; a text field takes the plain value
+                match Self::send(put(json!({ id.as_str(): {"value": s} }))).await {
+                    Ok(v) => v,
+                    Err(first) => Self::send(put(json!({ id.as_str(): s })))
+                        .await
+                        .map_err(|_| first)?,
+                }
+            }
+        };
         Ok(())
     }
 }

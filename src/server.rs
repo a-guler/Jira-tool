@@ -235,6 +235,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/analyze", post(analyze))
         .route("/api/projects/{key}/analyze/cancel", post(cancel_analysis))
         .route("/api/projects/{key}/progress", get(progress))
+        .route("/api/projects/{key}/review", post(start_review))
+        .route("/api/projects/{key}/review/progress", get(review_progress))
+        .route("/api/projects/{key}/review/cancel", post(cancel_review))
+        .route("/api/projects/{key}/suggestions", get(list_suggestions))
+        .route(
+            "/api/projects/{key}/suggestions/apply",
+            post(apply_suggestions),
+        )
+        .route("/api/suggestions/{id}/apply", post(apply_one))
+        .route("/api/suggestions/{id}/dismiss", post(dismiss_one))
+        .route("/api/suggestions/{id}/reopen", post(reopen_one))
         .route("/api/projects/{key}/report", get(report))
         .route("/api/projects/{key}/drafts", get(drafts))
         .route("/api/projects/{key}/publish", post(publish_drafts))
@@ -299,7 +310,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "demo_mode": s.demo_mode, "auto_publish": s.auto_publish, "dry_run": s.dry_run,
         "model": s.ai_model,
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
-        "test_issue_type": s.test_issue_type, "link_type": s.test_link_type,
+        "test_issue_type": s.test_issue_type, "link_type": s.test_link_type, "ncr_types": s.ncr_types,
         "jira_configured": crate::settings::jira_configured(s),
         "ai_configured": crate::settings::ai_configured(s),
         "settings_need_token": app.admin_token.is_some(),
@@ -1061,6 +1072,147 @@ async fn link_test(
         a.s.test_link_type
     );
     Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+// ---------------------------------------------------------------- field review
+
+fn review_job(key: &str) -> String {
+    format!("review:{key}")
+}
+
+/// Start a field review of the project in the background (202), or 409 if one is running.
+async fn start_review(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
+    let t = match app.new_job(&review_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let (a, job) = (app.get(), t.clone());
+    tokio::spawn(async move {
+        match a.review_fields(&key, &job).await {
+            Ok(r) => {
+                job.set_note(&format!(
+                    "Checked {} issues: {} suggestion{}.",
+                    r["issues_checked"],
+                    r["suggestions"],
+                    if r["suggestions"] == 1 { "" } else { "s" }
+                ));
+                job.finish(JobState::Done, None)
+            }
+            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
+            Err(e) => {
+                tracing::warn!("field review of {key}: {e:#}");
+                job.finish(JobState::Failed, Some(format!("{e:#}")))
+            }
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+async fn review_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.lock().unwrap();
+    Json(match jobs.get(&review_job(&key)) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+async fn cancel_review(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    if let Some(t) = app.jobs.lock().unwrap().get(&review_job(&key)) {
+        t.cancel();
+    }
+    Json(json!({"ok": true}))
+}
+
+#[derive(Deserialize)]
+struct SuggestionQuery {
+    status: Option<String>,
+}
+
+async fn list_suggestions(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<SuggestionQuery>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(app
+        .store
+        .suggestions(&key, q.status.as_deref())?)))
+}
+
+/// Apply one suggestion to Jira. Returns the updated suggestion.
+async fn apply(
+    a: &Analyzer,
+    store: &Store,
+    id: i64,
+) -> anyhow::Result<crate::store::FieldSuggestion> {
+    let (_, s) = store
+        .suggestion(id)?
+        .ok_or_else(|| anyhow::anyhow!("suggestion {id} not found"))?;
+    if s.status == "applied" {
+        return Ok(s);
+    }
+    let result = if a.s.dry_run {
+        tracing::info!(
+            "[dry-run] would set {} of {} to {}",
+            s.field,
+            s.issue_key,
+            s.suggested
+        );
+        Ok(Some("dry run: Jira was not changed"))
+    } else if let Some(change) = crate::review::field_change(&s) {
+        a.jira.set_field(&s.issue_key, &change).await.map(|_| None)
+    } else {
+        // link: the test should also cover this story
+        a.jira
+            .link(&s.issue_key, &s.suggested, &a.s.test_link_type)
+            .await
+            .map(|_| Some("linked; remove a wrong old link in Jira if there is one"))
+    };
+    match result {
+        Ok(note) => store.set_suggestion_status(id, "applied", note)?,
+        Err(e) => store.set_suggestion_status(id, "failed", Some(&format!("{e:#}")))?,
+    }
+    Ok(store.suggestion(id)?.map(|x| x.1).unwrap_or(s))
+}
+
+async fn apply_one(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    Ok(Json(json!(apply(&a, &app.store, id).await?)))
+}
+
+#[derive(Deserialize)]
+struct ApplyRequest {
+    ids: Vec<i64>,
+}
+
+async fn apply_suggestions(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(r): Json<ApplyRequest>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let mut out = vec![];
+    for id in r.ids {
+        match app.store.suggestion(id)? {
+            Some((project, _)) if project == key => out.push(apply(&a, &app.store, id).await?),
+            _ => {}
+        }
+    }
+    let failed = out.iter().filter(|s| s.status == "failed").count();
+    Ok(Json(
+        json!({"applied": out.len() - failed, "failed": failed, "suggestions": out}),
+    ))
+}
+
+async fn dismiss_one(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    app.store.set_suggestion_status(id, "dismissed", None)?;
+    Ok(Json(json!(app.store.suggestion(id)?.map(|x| x.1))))
+}
+
+async fn reopen_one(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    app.store.set_suggestion_status(id, "open", None)?;
+    Ok(Json(json!(app.store.suggestion(id)?.map(|x| x.1))))
 }
 
 // ---------------------------------------------------------------- updates

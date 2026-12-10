@@ -19,6 +19,9 @@ pub struct Issue {
     pub acceptance_criteria: String,
     pub status: String,
     pub priority: String,
+    /// Value of the severity field (if one is configured).
+    #[serde(default)]
+    pub severity: String,
     pub components: Vec<String>,
     pub labels: Vec<String>,
     pub parent: String,

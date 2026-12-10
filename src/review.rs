@@ -1,0 +1,618 @@
+//! Field review: the AI checks stories, bugs, NCRs and tests for a wrong or missing component,
+//! priority, severity or labels, and tests that look linked to the wrong story. The results are
+//! suggestions the user applies to Jira, or dismisses.
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use anyhow::Result;
+use futures::stream::{self, StreamExt};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::ai::{complete_json, Tier};
+use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, Cancelled};
+use crate::jira::FieldChange;
+use crate::models::Issue;
+use crate::progress::{Stage, Tracker};
+use crate::store::FieldSuggestion;
+
+pub const REVIEW_SYSTEM: &str = "You are a meticulous Jira QA lead. You check whether issues are \
+classified correctly and suggest corrections. You get the project's allowed components, priorities, \
+severities and the labels in use, then a list of issues (stories, bugs, NCRs = non-conformance \
+reports, and test cases) with their current values.
+For each issue, suggest a correction ONLY when a value is clearly wrong, missing or inconsistent:
+- component: the component(s) the issue belongs to, chosen from the allowed list only. `suggested` is \
+  the full corrected list, comma-separated.
+- priority: one value from the allowed list, judged by impact and urgency (e.g. data loss, security, \
+  money, many users -> higher; cosmetic -> lower). Do not change a priority for small differences.
+- severity: only for bugs and NCRs, and only when severities are given; one value from the list, \
+  judged by the technical impact described.
+- labels: the full corrected label list, comma-separated. Fix typos and inconsistent variants of \
+  labels in use (e.g. 'regresion' -> 'regression'), add an obviously missing common label. Prefer \
+  labels already used in the project; never invent many new ones. Labels contain no spaces.
+- link: only for test cases. When the test clearly verifies a different story than the one(s) it is \
+  linked to, or is linked to none although one of its candidate stories clearly matches, set \
+  `suggested` to that story's key.
+For every suggestion give a short `reason` (one sentence, concrete) and `confidence` 0-100 (how sure \
+you are; below 50 means do not suggest it at all).
+Return one entry in `issues` for every issue you were given; `suggestions` may be empty. Most issues \
+are fine: suggest nothing for them.";
+
+/// Bump when the prompt or the result format changes, so cached reviews are not re-used.
+const REVIEW_VERSION: &str = "review-1";
+/// Suggestions below this confidence are not shown.
+const MIN_CONFIDENCE: i64 = 50;
+/// Issues per AI request.
+const BATCH: usize = 8;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FieldReview {
+    pub issues: Vec<IssueReview>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema, serde::Serialize, Clone)]
+pub struct IssueReview {
+    /// Jira key of the issue
+    pub key: String,
+    pub suggestions: Vec<FieldFix>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema, serde::Serialize, Clone)]
+pub struct FieldFix {
+    /// component | priority | severity | labels | link
+    pub field: String,
+    /// The corrected value; for component and labels the full list, comma-separated; for link a story key
+    pub suggested: String,
+    /// One concrete sentence: why
+    pub reason: String,
+    /// 0-100
+    pub confidence: i64,
+}
+
+/// What the project allows, sent with every request.
+struct Vocabulary {
+    components: Vec<String>,
+    priorities: Vec<String>,
+    severities: Vec<String>,
+    labels: Vec<String>,
+}
+
+fn list(v: &[String]) -> String {
+    if v.is_empty() {
+        "(none given)".into()
+    } else {
+        v.join(", ")
+    }
+}
+
+fn split(v: &str) -> Vec<String> {
+    v.split(',')
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
+/// Map `v` to the spelling in `allowed` (case-insensitive). With an empty list anything goes.
+fn canonical(v: &str, allowed: &[String]) -> Option<String> {
+    if allowed.is_empty() {
+        return Some(v.trim().to_string()).filter(|x| !x.is_empty());
+    }
+    allowed
+        .iter()
+        .find(|a| a.eq_ignore_ascii_case(v.trim()))
+        .cloned()
+}
+
+fn same_set(a: &[String], b: &[String]) -> bool {
+    let n = |v: &[String]| v.iter().map(|x| x.to_lowercase()).collect::<BTreeSet<_>>();
+    n(a) == n(b)
+}
+
+/// Words of a text for a rough "is this test about that story" match.
+fn words(t: &str) -> BTreeSet<String> {
+    t.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4)
+        .map(String::from)
+        .collect()
+}
+
+/// Turn the AI's suggestion into a checked one; None when it is invalid or changes nothing.
+fn check(
+    fix: &FieldFix,
+    issue: &Issue,
+    voc: &Vocabulary,
+    severity_on: bool,
+    story_keys: &BTreeSet<String>,
+    linked: &[String],
+    test_type: &str,
+) -> Option<FieldSuggestion> {
+    let field = match fix.field.trim().to_lowercase().as_str() {
+        "component" | "components" => "component",
+        "priority" => "priority",
+        "severity" => "severity",
+        "label" | "labels" => "labels",
+        "link" | "links" | "story" => "link",
+        _ => return None,
+    };
+    if fix.confidence < MIN_CONFIDENCE {
+        return None;
+    }
+    let is_test = issue.issue_type.eq_ignore_ascii_case(test_type);
+    let (current, suggested) = match field {
+        "component" => {
+            let new: Vec<String> = split(&fix.suggested)
+                .iter()
+                .filter_map(|c| canonical(c, &voc.components))
+                .collect();
+            if new.is_empty() || same_set(&new, &issue.components) {
+                return None;
+            }
+            (issue.components.join(", "), new.join(", "))
+        }
+        "priority" => {
+            let new = canonical(&fix.suggested, &voc.priorities)?;
+            if new.eq_ignore_ascii_case(&issue.priority) {
+                return None;
+            }
+            (issue.priority.clone(), new)
+        }
+        "severity" => {
+            if !severity_on || is_test {
+                return None;
+            }
+            let new = canonical(&fix.suggested, &voc.severities)?;
+            if new.eq_ignore_ascii_case(&issue.severity) {
+                return None;
+            }
+            (issue.severity.clone(), new)
+        }
+        "labels" => {
+            let new: Vec<String> = split(&fix.suggested)
+                .into_iter()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>().join("-"))
+                .collect();
+            if new.is_empty() || same_set(&new, &issue.labels) {
+                return None;
+            }
+            (issue.labels.join(", "), new.join(", "))
+        }
+        _ => {
+            // link: a test should cover another story
+            let key = fix.suggested.trim().to_uppercase();
+            if !is_test || !story_keys.contains(&key) || linked.contains(&key) {
+                return None;
+            }
+            (linked.join(", "), key)
+        }
+    };
+    Some(FieldSuggestion {
+        issue_key: issue.key.clone(),
+        issue_type: issue.issue_type.clone(),
+        summary: issue.summary.clone(),
+        field: field.into(),
+        current,
+        suggested,
+        reason: fix.reason.trim().to_string(),
+        confidence: fix.confidence.clamp(0, 100),
+        ..Default::default()
+    })
+}
+
+/// The change in Jira for an accepted suggestion (None for a link, which is a new issue link).
+pub fn field_change(s: &FieldSuggestion) -> Option<FieldChange> {
+    match s.field.as_str() {
+        "component" => Some(FieldChange::Components(split(&s.suggested))),
+        "priority" => Some(FieldChange::Priority(s.suggested.clone())),
+        "severity" => Some(FieldChange::Severity(s.suggested.clone())),
+        "labels" => Some(FieldChange::Labels(split(&s.suggested))),
+        _ => None,
+    }
+}
+
+impl Analyzer {
+    /// Review the fields of the project's stories, bugs, NCRs and tests. Saves the suggestions and
+    /// returns a summary.
+    pub async fn review_fields(&self, project: &str, tracker: &Tracker) -> Result<Value> {
+        tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
+        tracker.stage(Stage::Fetch);
+        let (reqs, tests) = self.fetch(project).await?;
+        let mut issues: Vec<Issue> = reqs.clone();
+        let ncr_types: Vec<&String> = self
+            .s
+            .ncr_types
+            .iter()
+            .filter(|t| !self.s.requirement_types.contains(t))
+            .collect();
+        if !ncr_types.is_empty() {
+            let types = ncr_types
+                .iter()
+                .map(|t| format!("\"{t}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ncrs = self
+                .jira
+                .search(
+                    &format!("project = \"{project}\" AND issuetype in ({types}) ORDER BY key"),
+                    2000,
+                )
+                .await?;
+            let have: BTreeSet<String> = issues.iter().map(|i| i.key.clone()).collect();
+            issues.extend(ncrs.into_iter().filter(|i| !have.contains(&i.key)));
+        }
+        let story_keys: BTreeSet<String> = reqs.iter().map(|i| i.key.clone()).collect();
+        // test -> stories it is linked to (links are listed on either side)
+        let mut linked: HashMap<String, Vec<String>> = HashMap::new();
+        for t in &tests {
+            for l in &t.links {
+                if story_keys.contains(&l.key) {
+                    linked.entry(t.key.clone()).or_default().push(l.key.clone());
+                }
+            }
+        }
+        for r in &reqs {
+            for l in &r.links {
+                let e = linked.entry(l.key.clone()).or_default();
+                if !e.contains(&r.key) {
+                    e.push(r.key.clone());
+                }
+            }
+        }
+        issues.extend(tests.iter().cloned());
+
+        // What the project allows
+        let seen = |f: &dyn Fn(&Issue) -> Vec<String>| -> Vec<String> {
+            let mut count: BTreeMap<String, usize> = BTreeMap::new();
+            for i in &issues {
+                for v in f(i) {
+                    if !v.is_empty() {
+                        *count.entry(v).or_default() += 1;
+                    }
+                }
+            }
+            let mut v: Vec<(String, usize)> = count.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            v.into_iter().map(|x| x.0).collect()
+        };
+        let mut components = self.jira.components(project).await.unwrap_or_default();
+        if components.is_empty() {
+            components = seen(&|i| i.components.clone());
+        }
+        let mut priorities = self.jira.priorities().await.unwrap_or_default();
+        if priorities.is_empty() {
+            priorities = seen(&|i| vec![i.priority.clone()]);
+        }
+        let mut severities = self.s.severity_values.clone();
+        if severities.is_empty() {
+            severities = self.jira.severities().await.unwrap_or_default();
+        }
+        if severities.is_empty() {
+            severities = seen(&|i| vec![i.severity.clone()]);
+        }
+        let severity_on = !self.s.severity_field.is_empty()
+            || !self.jira.severities().await.unwrap_or_default().is_empty();
+        let mut labels = seen(&|i| i.labels.clone());
+        labels.truncate(150);
+        let voc = Vocabulary {
+            components,
+            priorities,
+            severities: if severity_on { severities } else { vec![] },
+            labels,
+        };
+        let context = format!(
+            "Project {project}.\nAllowed components: {}\nPriorities (highest first): {}\nSeverities: {}\nLabels in use (most used first): {}\nNCR issue types: {}\nTest case issue type: {}",
+            list(&voc.components),
+            list(&voc.priorities),
+            if severity_on { list(&voc.severities) } else { "(not used: never suggest severity)".into() },
+            list(&voc.labels),
+            list(&self.s.ncr_types),
+            self.s.test_issue_type,
+        );
+        let system = format!("{REVIEW_SYSTEM}{}", language_rule(&self.s.output_language));
+
+        // One block per issue
+        let story_words: Vec<(String, String, BTreeSet<String>)> = reqs
+            .iter()
+            .map(|r| {
+                (
+                    r.key.clone(),
+                    r.summary.clone(),
+                    words(&format!("{} {}", r.summary, r.description)),
+                )
+            })
+            .collect();
+        let summary_of: HashMap<&str, &Issue> = reqs.iter().map(|r| (r.key.as_str(), r)).collect();
+        let block = |i: &Issue| -> String {
+            let mut b = format!(
+                "\n=== {} [{}] {}\nStatus: {} | Priority: {} | Severity: {} | Components: {} | Labels: {}\nDescription: {}",
+                i.key,
+                i.issue_type,
+                i.summary,
+                i.status,
+                if i.priority.is_empty() { "(none)" } else { &i.priority },
+                if !severity_on { "(not used)" } else if i.severity.is_empty() { "(none)" } else { &i.severity },
+                if i.components.is_empty() { "(none)".into() } else { i.components.join(", ") },
+                if i.labels.is_empty() { "(none)".into() } else { i.labels.join(", ") },
+                clip(&i.description, 1200),
+            );
+            if i.issue_type.eq_ignore_ascii_case(&self.s.test_issue_type) {
+                let links = linked.get(&i.key).cloned().unwrap_or_default();
+                b.push_str("\nLinked stories: ");
+                if links.is_empty() {
+                    b.push_str("(none)");
+                }
+                for k in &links {
+                    if let Some(s) = summary_of.get(k.as_str()) {
+                        b.push_str(&format!(
+                            "{k} \"{}\" {{{}}}; ",
+                            s.summary,
+                            s.components.join(", ")
+                        ));
+                    }
+                }
+                // a few stories that look related, for link suggestions
+                let mine = words(&format!("{} {}", i.summary, i.description));
+                let mut cand: Vec<(usize, &String, &String)> = story_words
+                    .iter()
+                    .map(|(k, s, w)| (w.intersection(&mine).count(), k, s))
+                    .filter(|(n, k, _)| *n >= 2 && !links.contains(k))
+                    .collect();
+                cand.sort_by_key(|c| std::cmp::Reverse(c.0));
+                if !cand.is_empty() {
+                    b.push_str("\nCandidate stories: ");
+                    for (_, k, s) in cand.iter().take(3) {
+                        b.push_str(&format!("{k} \"{s}\"; "));
+                    }
+                }
+            }
+            b
+        };
+
+        // Re-use earlier reviews of unchanged issues
+        let mut results: Vec<IssueReview> = Vec::new();
+        let mut todo: Vec<(String, String, String)> = Vec::new(); // key, block, fingerprint
+        for i in &issues {
+            let b = block(i);
+            let fp = self.fingerprint(
+                Tier::Main,
+                &format!("{REVIEW_VERSION}{system}"),
+                &format!("{context}\n{b}"),
+            );
+            let item = format!("review:{}", i.key);
+            match self
+                .store
+                .cached_result(project, &item, &fp)?
+                .and_then(|v| serde_json::from_value::<IssueReview>(v).ok())
+            {
+                Some(r) => results.push(r),
+                None => todo.push((i.key.clone(), b, fp)),
+            }
+        }
+        tracker.set_total(issues.len());
+        tracker.reused(results.len());
+        tracker.stage(Stage::Review);
+
+        let batches: Vec<Vec<(String, String, String)>> =
+            todo.chunks(BATCH).map(|c| c.to_vec()).collect();
+        let (context, system) = (&context, system.as_str());
+        let fresh: Vec<Vec<IssueReview>> =
+            stream::iter(batches)
+                .map(|batch| async move {
+                    if tracker.cancelled() || tracker.over_budget() {
+                        return vec![];
+                    }
+                    let mut p = vec![context.clone(), "\nISSUES TO CHECK".into()];
+                    p.extend(batch.iter().map(|b| b.1.clone()));
+                    let user = p.join("\n");
+                    let call = complete_json::<FieldReview>(
+                        self.ai.as_ref(),
+                        system,
+                        &user,
+                        self.s.redact_pii,
+                    );
+                    let result = tokio::select! {
+                        r = call => r,
+                        _ = wait_cancelled(tracker) => return vec![],
+                    };
+                    let mut got = vec![];
+                    match result {
+                        Ok(r) => {
+                            let by_key: HashMap<String, IssueReview> = r
+                                .issues
+                                .into_iter()
+                                .map(|x| (x.key.to_uppercase(), x))
+                                .collect();
+                            for (key, _, fp) in &batch {
+                                // an issue the AI left out counts as fine
+                                let rev = by_key.get(&key.to_uppercase()).cloned().unwrap_or(
+                                    IssueReview {
+                                        key: key.clone(),
+                                        suggestions: vec![],
+                                    },
+                                );
+                                if let Ok(v) = serde_json::to_value(&rev) {
+                                    let _ = self.store.put_cached_result(
+                                        project,
+                                        &format!("review:{key}"),
+                                        fp,
+                                        &v,
+                                    );
+                                }
+                                got.push(IssueReview {
+                                    key: key.clone(),
+                                    ..rev
+                                });
+                            }
+                            tracker.batch_done(batch.len(), 0);
+                        }
+                        Err(e) => {
+                            tracing::warn!("field review batch failed: {e:#}");
+                            tracker.batch_done(0, batch.len());
+                        }
+                    }
+                    got
+                })
+                .buffer_unordered(self.s.ai_concurrency.max(1))
+                .collect()
+                .await;
+        if tracker.cancelled() {
+            return Err(Cancelled.into());
+        }
+        results.extend(fresh.into_iter().flatten());
+
+        // Check every suggestion against the issue and what the project allows
+        let by_key: HashMap<&str, &Issue> = issues.iter().map(|i| (i.key.as_str(), i)).collect();
+        let mut out: Vec<FieldSuggestion> = Vec::new();
+        for r in &results {
+            let Some(issue) = by_key.get(r.key.as_str()) else {
+                continue;
+            };
+            let links = linked.get(&r.key).cloned().unwrap_or_default();
+            let mut fields_done = BTreeSet::new();
+            for f in &r.suggestions {
+                if let Some(s) = check(
+                    f,
+                    issue,
+                    &voc,
+                    severity_on,
+                    &story_keys,
+                    &links,
+                    &self.s.test_issue_type,
+                ) {
+                    if fields_done.insert(s.field.clone()) {
+                        out.push(s);
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| {
+            b.confidence
+                .cmp(&a.confidence)
+                .then(a.issue_key.cmp(&b.issue_key))
+        });
+        let saved = self.store.replace_suggestions(project, &out)?;
+        let mut by_field: BTreeMap<&str, usize> = BTreeMap::new();
+        for s in &out {
+            *by_field.entry(s.field.as_str()).or_default() += 1;
+        }
+        tracker.stage(Stage::Finished);
+        Ok(json!({
+            "project": project,
+            "issues_checked": issues.len(),
+            "reused": issues.len() - todo.len(),
+            "suggestions": saved,
+            "by_field": by_field,
+            "severity_used": severity_on,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn voc() -> Vocabulary {
+        Vocabulary {
+            components: vec!["Cart".into(), "Checkout".into()],
+            priorities: vec![
+                "Highest".into(),
+                "High".into(),
+                "Medium".into(),
+                "Low".into(),
+            ],
+            severities: vec!["Critical".into(), "Major".into(), "Minor".into()],
+            labels: vec![],
+        }
+    }
+
+    fn fix(field: &str, v: &str, c: i64) -> FieldFix {
+        FieldFix {
+            field: field.into(),
+            suggested: v.into(),
+            reason: "r".into(),
+            confidence: c,
+        }
+    }
+
+    #[test]
+    fn suggestions_are_checked() {
+        let issue = Issue {
+            key: "P-1".into(),
+            issue_type: "Bug".into(),
+            priority: "Low".into(),
+            components: vec!["Cart".into()],
+            labels: vec!["regresion".into()],
+            ..Default::default()
+        };
+        let keys: BTreeSet<String> = ["P-2".to_string()].into();
+        let c = |f: FieldFix| check(&f, &issue, &voc(), true, &keys, &[], "Test");
+        // spelled as Jira has it; only allowed values
+        assert_eq!(
+            c(fix("Components", "checkout", 80)).unwrap().suggested,
+            "Checkout"
+        );
+        assert!(c(fix("component", "Payments", 80)).is_none());
+        assert!(c(fix("component", "cart", 80)).is_none()); // no change
+        assert_eq!(c(fix("priority", "high", 70)).unwrap().current, "Low");
+        assert!(c(fix("priority", "High", 30)).is_none()); // not sure enough
+        assert_eq!(c(fix("severity", "major", 90)).unwrap().suggested, "Major");
+        assert_eq!(
+            c(fix("labels", "regression, ui fix", 90))
+                .unwrap()
+                .suggested,
+            "regression, ui-fix"
+        );
+        assert!(c(fix("link", "P-2", 90)).is_none()); // not a test
+        assert!(c(fix("colour", "red", 90)).is_none());
+        // severity off: never
+        assert!(check(
+            &fix("severity", "Major", 90),
+            &issue,
+            &voc(),
+            false,
+            &keys,
+            &[],
+            "Test"
+        )
+        .is_none());
+        let test = Issue {
+            key: "P-9".into(),
+            issue_type: "Test".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            check(
+                &fix("link", "p-2", 90),
+                &test,
+                &voc(),
+                true,
+                &keys,
+                &[],
+                "Test"
+            )
+            .unwrap()
+            .suggested,
+            "P-2"
+        );
+        assert!(check(
+            &fix("link", "P-3", 90),
+            &test,
+            &voc(),
+            true,
+            &keys,
+            &[],
+            "Test"
+        )
+        .is_none());
+        assert!(check(
+            &fix("link", "P-2", 90),
+            &test,
+            &voc(),
+            true,
+            &keys,
+            &["P-2".into()],
+            "Test"
+        )
+        .is_none());
+    }
+}

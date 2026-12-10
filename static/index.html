@@ -73,6 +73,16 @@
   .trend .legend { display:flex; gap:16px; font-size:12px; color:var(--muted); margin:4px 0 6px; }
   .trend .key { display:inline-block; width:14px; height:2px; vertical-align:middle; margin-right:6px; border-radius:1px; }
   .trend .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12px; box-shadow:0 4px 12px var(--shadow); white-space:nowrap; }
+  .fbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .fbar select { max-width:220px; }
+  #fields-count:not(:empty) { font-size:11px; padding:0 6px; border-radius:9px; background:var(--accent-soft); color:var(--accent); margin-left:2px; }
+  table.fs td { font-size:13px; }
+  table.fs .chg { display:flex; flex-direction:column; gap:2px; }
+  table.fs .old { color:var(--muted); text-decoration:line-through; } table.fs .old.none { text-decoration:none; font-style:italic; }
+  table.fs .new { font-weight:600; }
+  .conf { display:inline-block; width:46px; height:6px; background:var(--track); border-radius:3px; overflow:hidden; vertical-align:middle; margin-right:6px; }
+  .conf > div { height:100%; background:var(--accent); }
+  .ftype { font-size:11px; padding:0 6px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
   .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); }
   .tab { border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; color:var(--muted); }
   .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
@@ -111,7 +121,7 @@
   .form { display:grid; grid-template-columns:minmax(180px, 260px) 1fr; gap:10px 16px; align-items:start; }
   .form label.k { padding-top:6px; font-weight:500; }
   .form .help { font-size:12px; color:var(--muted); margin-top:2px; }
-  .form input[type=text], .form input[type=password], .form input[type=number], .form select, .form textarea {
+  .form input[type=text], .form input[type=search], .form input[type=password], .form input[type=number], .form select, .form textarea {
     width:100%; max-width:560px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
   .form input[type=time] { width:140px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
   .form textarea { min-height:56px; font-family:ui-monospace, monospace; font-size:12px; }
@@ -166,11 +176,13 @@
     <button class="tab" data-tab="overview">★ My projects</button>
     <button class="tab active" data-tab="report">Coverage report</button>
     <button class="tab" data-tab="drafts">Test case drafts</button>
+    <button class="tab" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
     <button class="tab" data-tab="settings" style="margin-left:auto">⚙ Settings</button>
   </div>
   <section id="overview" hidden></section>
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
+  <section id="fields" hidden></section>
   <section id="settings" hidden></section>
 </main>
 <script>
@@ -198,6 +210,8 @@ document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.tab === "overview") loadOverview();
   $("#report").hidden = b.dataset.tab !== "report";
   $("#drafts").hidden = b.dataset.tab !== "drafts";
+  $("#fields").hidden = b.dataset.tab !== "fields";
+  if (b.dataset.tab === "fields") loadFields();
   $("#settings").hidden = b.dataset.tab !== "settings";
   if (b.dataset.tab === "drafts") loadDrafts();
   if (b.dataset.tab === "settings") loadSettings();
@@ -210,7 +224,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     $("#report").replaceChildren(el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -481,6 +495,121 @@ async function trendCard(key) {
     wrap, table);
 }
 
+// ------------------------------------------------------------ field suggestions
+const FIELDS = { component: "Component", priority: "Priority", severity: "Severity", labels: "Labels", link: "Test link" };
+const fieldsState = { field: "", kind: "", status: "open", sel: new Set(), timer: null };
+const kindOf = s => s.issue_type === CFG.test_issue_type ? "test" : (CFG.ncr_types || []).includes(s.issue_type) ? "ncr" : "story";
+
+async function countFields() {
+  try {
+    const s = await api(`/api/projects/${project()}/suggestions?status=open`);
+    $("#fields-count").textContent = s.length ? String(s.length) : "";
+  } catch { $("#fields-count").textContent = ""; }
+}
+
+async function startReview() {
+  try { await api(`/api/projects/${project()}/review`, { method: "POST" }); } catch (e) { msg(e.message); }
+  watchReview();
+}
+
+async function watchReview() {
+  clearTimeout(fieldsState.timer);
+  const key = project();
+  let p; try { p = await api(`/api/projects/${key}/review/progress`); } catch { return; }
+  if (key !== project()) return;
+  const box = $("#review-job");
+  if (!box) return;
+  if (p.state === "idle" || fieldsState.closed === key + p.started_at) { box.replaceChildren(); return; }
+  const running = p.state === "running";
+  const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+  const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
+  box.replaceChildren(el("div", { class: "job" }, el("div", { class: "row" },
+    el("div", { class: "grow" },
+      el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Field check finished", cancelled: "Field check cancelled", failed: "✗ Field check failed", limit_reached: "Token budget reached" }[p.state]),
+      el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
+      el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} issues` : "", p.reused ? `${p.reused} unchanged since the last check` : "",
+        p.failed ? `${p.failed} could not be checked` : "", `${dur(p.elapsed_s)}`, used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
+      running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
+      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
+    running ? el("button", { onclick: () => api(`/api/projects/${key}/review/cancel`, { method: "POST" }) }, "Cancel")
+            : el("button", { onclick: () => { fieldsState.closed = key + p.started_at; box.replaceChildren(); } }, "Close"))));
+  $("#review-btn").disabled = running;
+  if (running) fieldsState.timer = setTimeout(watchReview, 1500);
+  else if (p.state === "done" && !fieldsState.shown?.[key + p.started_at]) {
+    fieldsState.shown = { ...(fieldsState.shown || {}), [key + p.started_at]: true };
+    countFields();
+    loadFields();
+  }
+}
+
+async function loadFields() {
+  const key = project(), st = fieldsState;
+  const all = await api(`/api/projects/${key}/suggestions${st.status ? "?status=" + st.status : ""}`);
+  if (key !== project()) return;
+  const rows = all.filter(s => (!st.field || s.field === st.field) && (!st.kind || kindOf(s) === st.kind));
+  const openRows = rows.filter(s => s.status === "open" || s.status === "failed");
+  [...st.sel].forEach(id => { if (!openRows.some(s => s.id === id)) st.sel.delete(id); });
+  const pick = (name, value, opts) => el("select", { onchange: e => { st[name] = e.target.value; st.sel.clear(); loadFields(); } },
+    opts.map(([v, l]) => el("option", { value: v, ...(value === v ? { selected: "" } : {}) }, l)));
+  const act = async (s, what) => {
+    try {
+      const r = await api(`/api/suggestions/${s.id}/${what}`, { method: "POST" });
+      if (what === "apply" && r.status === "failed") msg(`${s.issue_key}: ${r.note}`);
+    } catch (e) { msg(e.message); }
+    st.sel.delete(s.id); loadFields(); countFields();
+  };
+  const applySelected = async () => {
+    const ids = [...st.sel];
+    if (!ids.length) return;
+    if (!confirm(`Change ${ids.length} issue field${ids.length === 1 ? "" : "s"} in Jira?`)) return;
+    try {
+      const r = await api(`/api/projects/${key}/suggestions/apply`, { method: "POST", body: JSON.stringify({ ids }) });
+      msg(`${r.applied} applied in Jira${r.failed ? `, ${r.failed} failed (see the rows)` : ""}.`);
+    } catch (e) { msg(e.message); }
+    st.sel.clear(); loadFields(); countFields();
+  };
+  const all_ = el("input", { type: "checkbox", title: "Select all shown", onchange: e => { openRows.forEach(s => e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id)); loadFields(); } });
+  if (openRows.length && openRows.every(s => st.sel.has(s.id))) all_.checked = true;
+  const valueCell = s => {
+    const none = !s.current;
+    return el("div", { class: "chg" },
+      el("span", { class: "old" + (none ? " none" : "") }, none ? (s.field === "link" ? "not linked" : "empty") : s.current),
+      el("span", { class: "new" }, (s.field === "link" ? "→ link to " : "→ ") + s.suggested));
+  };
+  const statusCell = s => s.status === "open" ? el("div", { class: "actions" },
+      el("button", { class: "primary small", onclick: () => act(s, "apply"), title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply"),
+      el("button", { class: "small", onclick: () => act(s, "dismiss"), title: "Not right: don't suggest this again" }, "Dismiss"))
+    : el("div", {}, el("span", { class: "status " + (s.status === "applied" ? "approved" : s.status === "dismissed" ? "rejected" : "failed") }, s.status),
+        s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
+        s.status !== "applied" ? el("button", { class: "small", style: "margin-top:4px", onclick: () => act(s, s.status === "failed" ? "apply" : "reopen") }, s.status === "failed" ? "Retry" : "Undo") : null);
+  const counts = Object.fromEntries(Object.keys(FIELDS).map(f => [f, all.filter(s => s.field === f).length]));
+  $("#fields").replaceChildren(
+    el("div", { class: "fbar" },
+      el("button", { class: "primary", id: "review-btn", onclick: startReview, title: "Let the AI check components, priorities, severities, labels and test links. Unchanged issues are not sent again." }, "Check fields"),
+      pick("field", st.field, [["", "All fields"], ...Object.entries(FIELDS).map(([k, l]) => [k, `${l} (${counts[k]})`])]),
+      pick("kind", st.kind, [["", "All issue types"], ["story", "Stories & bugs"], ["ncr", "NCRs"], ["test", "Tests"]]),
+      pick("status", st.status, [["open", "To review"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["", "All"]]),
+      el("span", { class: "muted" }, `${rows.length} shown`),
+      el("button", { style: "margin-left:auto", onclick: applySelected, ...(st.sel.size ? {} : { disabled: "" }) }, `Apply ${st.sel.size || ""} selected in Jira`)),
+    el("div", { id: "review-job" }),
+    rows.length ? el("table", { class: "fs" },
+      el("thead", {}, el("tr", {}, el("th", {}, all_), ...["Issue", "Field", "Change", "Why", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, rows.map(s => el("tr", {},
+        el("td", {}, s.status === "open" || s.status === "failed" ? el("input", { type: "checkbox", ...(st.sel.has(s.id) ? { checked: "" } : {}),
+          onchange: e => { e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id); loadFields(); } }) : null),
+        el("td", {}, el("b", {}, s.issue_key), " ", el("span", { class: "ftype" }, s.issue_type), el("div", {}, s.summary)),
+        el("td", {}, FIELDS[s.field] || s.field),
+        el("td", {}, valueCell(s)),
+        el("td", {}, s.reason, el("div", { class: "muted", style: "font-size:12px;margin-top:2px", title: "How sure the AI is" },
+          el("span", { class: "conf" }, el("div", { style: `width:${s.confidence}%` })), `${s.confidence}% sure`)),
+        el("td", {}, statusCell(s)))))) :
+      el("div", { class: "empty" }, all.length || st.status !== "open"
+        ? "Nothing here with these filters."
+        : "No suggestions yet. Click Check fields: the AI looks for wrong or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story. You review every change before it goes to Jira."));
+  watchReview();
+}
+
 // Show a run that is still going (e.g. after reopening the window or switching projects).
 async function resumeJob() {
   const key = project(); jobProject = null; clearTimeout(jobTimer); $("#job").replaceChildren(); $("#analyze").disabled = false;
@@ -559,6 +688,10 @@ const openSettings = () => document.querySelector('.tab[data-tab="settings"]').c
 const SETTINGS_FORM = [
   { title: "Mode", fields: [
     { k: "demo_mode", type: "bool", label: "Demo mode", help: "Use a built-in fake Jira project and a fake AI. Turn off to use your real Jira and AI server." } ] },
+  { title: "Language", fields: [
+    { k: "output_language", type: "suggest", label: "Write tests in", ph: "English",
+      opts: ["English", "Türkçe", "Deutsch", "Français", "Español", "Italiano", "Português", "Nederlands", "Polski", "Русский", "العربية", "中文", "日本語", "한국어"],
+      help: "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons. Pick one or type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English." } ] },
   { title: "Jira", test: "jira", fields: [
     { k: "jira_base_url", label: "Jira address", ph: "https://yourcompany.atlassian.net" },
     { k: "jira_deployment", type: "select", label: "Jira type", opts: [["cloud", "Jira Cloud (atlassian.net)"], ["server", "Jira Data Center / Server (self-hosted)"]] },
@@ -569,7 +702,10 @@ const SETTINGS_FORM = [
     { k: "test_link_type", label: "Link type", help: "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\"." },
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
-    { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" } ] },
+    { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
+    { k: "ncr_types", type: "list", label: "NCR issue types", help: "Issue types of non-conformance reports, checked in Field suggestions (component, severity, priority, labels). Comma-separated, e.g. NCR, Non-conformance. To also check them for missing tests, add them to Story issue types." },
+    { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
+    { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first. Empty = the values already used in the project." } ] },
   { title: "AI server", test: "ai", fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
@@ -626,10 +762,15 @@ async function loadSettings() {
     if (f.type === "bool") input = el("input", { type: "checkbox", ...(v ? { checked: "" } : {}) });
     else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "json") input = el("textarea", { placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
+    else if (f.type === "suggest") {
+      const id = "dl-" + f.k;
+      input = el("input", { type: "text", list: id, value: v ?? "", placeholder: f.ph || "" });
+      input._list = el("datalist", { id }, f.opts.map(o => el("option", { value: o })));
+    }
     else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
     else input = el("input", { type: f.type === "number" ? "number" : f.type === "time" ? "time" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
     inputs[f.k] = { f, input };
-    let control = input;
+    let control = input._list ? el("div", {}, input, input._list) : input;
     if (f.type === "secret") {
       const isSet = cur[f.k + "_set"];
       const state = el("span", { class: isSet ? "set" : "unset", title: "Stored in " + cur.secret_storage }, isSet ? "set" : "not set");
