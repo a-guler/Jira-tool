@@ -47,6 +47,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
+| Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated); token estimates for batch sizing |
 | Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
 | Desktop app | `src-tauri/` | Tauri v2 shell: starts the server on a random `127.0.0.1` port, opens it in a native window, implements `Updater` with the Tauri updater |

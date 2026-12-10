@@ -5,6 +5,8 @@ use std::time::Instant;
 
 use serde::Serialize;
 
+use crate::limits::{Meter, Totals};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -13,6 +15,8 @@ pub enum State {
     Done,
     Failed,
     Cancelled,
+    /// Stopped at the token budget; finished stories are kept for the next run.
+    LimitReached,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -60,6 +64,12 @@ pub struct Snapshot {
     pub eta_s: Option<u64>,
     pub error: Option<String>,
     pub started_at: String,
+    /// AI tokens used by this run so far.
+    pub tokens: Totals,
+    /// Token budget of this run (0 = none).
+    pub token_budget: u64,
+    /// Rough estimate of the tokens the stories still to analyse will need.
+    pub tokens_estimate: Option<u64>,
 }
 
 /// Shared between the analysis task and the API.
@@ -69,6 +79,9 @@ pub struct Tracker {
     started: Instant,
     /// When the analysis step started and how many stories were then already done (re-used).
     analyse_start: Mutex<Option<(Instant, usize)>>,
+    /// Usage counters of the AI backend and their values when the run started.
+    meter: Mutex<Option<(std::sync::Arc<Meter>, Totals)>>,
+    limit_hit: AtomicBool,
 }
 
 impl Tracker {
@@ -83,11 +96,47 @@ impl Tracker {
             cancel: AtomicBool::new(false),
             started: Instant::now(),
             analyse_start: Mutex::new(None),
+            meter: Mutex::new(None),
+            limit_hit: AtomicBool::new(false),
         }
     }
 
+    /// Count this run's tokens from `meter`, against `budget` (0 = none).
+    pub fn attach_meter(&self, meter: Option<std::sync::Arc<Meter>>, budget: u64) {
+        *self.meter.lock().unwrap() = meter.map(|m| {
+            let base = m.totals();
+            (m, base)
+        });
+        self.snap.lock().unwrap().token_budget = budget;
+    }
+
+    /// Tokens used by this run so far.
+    pub fn tokens(&self) -> Totals {
+        match &*self.meter.lock().unwrap() {
+            Some((m, base)) => m.totals().since(base),
+            None => Totals::default(),
+        }
+    }
+
+    /// True once the token budget is used up (and remembers it).
+    pub fn over_budget(&self) -> bool {
+        let budget = self.snap.lock().unwrap().token_budget;
+        if budget > 0 && self.tokens().total() >= budget {
+            self.limit_hit.store(true, Ordering::Relaxed);
+        }
+        self.limit_hit.load(Ordering::Relaxed)
+    }
+
+    pub fn set_estimate(&self, tokens: u64) {
+        self.snap.lock().unwrap().tokens_estimate = Some(tokens);
+    }
+
     pub fn snapshot(&self) -> Snapshot {
+        let tokens = self.tokens();
         let mut s = self.snap.lock().unwrap().clone();
+        if s.state == State::Running {
+            s.tokens = tokens;
+        }
         if s.state == State::Running {
             s.elapsed_s = self.started.elapsed().as_secs();
             s.eta_s = self.eta(&s);
@@ -142,6 +191,10 @@ impl Tracker {
         s.error = error;
         s.elapsed_s = self.started.elapsed().as_secs();
         s.eta_s = None;
+        drop(s);
+        let tokens = self.tokens();
+        let mut s = self.snap.lock().unwrap();
+        s.tokens = tokens;
         if state == State::Done {
             s.stage = Stage::Finished;
             s.stage_label = Stage::Finished.label();

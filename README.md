@@ -160,6 +160,21 @@ Tips for local models:
   Gateways and vLLM handle 4–8; a single local GPU (Ollama, LM Studio) is best at 1–2.
   `AI_BATCH_SIZE` (stories per request) is the other knob: larger batches mean fewer requests but longer answers.
 
+### Token limits
+
+Settings → **Limits** (or the `AI_*` variables in `.env.example`; 0 = no limit):
+
+| Setting | What it does |
+|---|---|
+| Context window (`AI_CONTEXT_TOKENS`) | The model's context size. Batches get fewer stories when they would not fit, and very long stories are cut. Set it for local models (Ollama `num_ctx`, often 8k–32k). |
+| Max answer tokens (`AI_MAX_TOKENS`) | Longest answer per request. Too low and answers for big batches are cut off (a warning is logged). |
+| Token budget per analysis (`AI_TOKEN_BUDGET`) | The analysis stops starting new requests once this many tokens are used. Finished stories are saved, so the next run continues. |
+| Requests / tokens per minute (`AI_REQUESTS_PER_MINUTE`, `AI_TOKENS_PER_MINUTE`) | The gateway's quota: the app waits instead of running into 429 errors. |
+
+Token use comes from the `usage` numbers the server returns (OpenAI and Anthropic formats). For servers that return none
+it is estimated at about 4 characters per token and marked *estimated*. The progress panel shows tokens used, the budget,
+and an estimate for the run before it starts; the report shows the total.
+
 ### Safety switches
 
 - `AUTO_PUBLISH=false` (default): nothing is written to Jira until a reviewer approves the draft.
@@ -214,6 +229,7 @@ src/
   demo.rs       fake Jira + fake AI + fake embedder
   updates.rs    update status shared by the API and the desktop updater
   progress.rs   progress of a running analysis (stage, counts, time left, cancel)
+  limits.rs     token counting, rate limits, token estimates
   secrets.rs    where tokens are kept (database or OS credential manager)
   catalog.rs    model list from the AI server (/v1/models)
 src-tauri/      desktop app: window, embedded server, signed in-app updates

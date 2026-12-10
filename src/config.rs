@@ -107,6 +107,12 @@ pub struct Settings {
     pub ai_batch_size: usize,
     /// AI requests sent at the same time during analysis.
     pub ai_concurrency: usize,
+    /// Model context window in tokens; 0 = unknown.
+    pub ai_context_tokens: u64,
+    /// Most tokens one analysis may use; 0 = no limit.
+    pub ai_token_budget: u64,
+    pub ai_requests_per_minute: u32,
+    pub ai_tokens_per_minute: u64,
     pub redact_pii: bool,
 
     /// Embedding model (OpenAI-compatible /embeddings). Empty model = feature off.
@@ -183,6 +189,10 @@ impl Settings {
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),
             ai_concurrency: n("AI_CONCURRENCY", 3usize).clamp(1, 16),
+            ai_context_tokens: n("AI_CONTEXT_TOKENS", 0u64),
+            ai_token_budget: n("AI_TOKEN_BUDGET", 0u64),
+            ai_requests_per_minute: n("AI_REQUESTS_PER_MINUTE", 0u32),
+            ai_tokens_per_minute: n("AI_TOKENS_PER_MINUTE", 0u64),
             redact_pii: b("REDACT_PII", true),
             emb_model: s("EMBEDDING_MODEL", ""),
             emb_base_url: s("EMBEDDING_BASE_URL", "")

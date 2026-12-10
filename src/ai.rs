@@ -2,7 +2,7 @@
 //!
 //! `AI_API_STYLE=openai`    -> `POST {AI_BASE_URL}/chat/completions`
 //! `AI_API_STYLE=anthropic` -> `POST {AI_BASE_URL}/v1/messages` (Anthropic Messages API)
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -15,12 +15,39 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use crate::config::{ApiStyle, JsonMode, Settings};
+use crate::limits::{Meter, TokenUsage};
 
 /// A text-completion backend. Implemented by [`Gateway`] and the demo fake.
 #[async_trait]
 pub trait Ai: Send + Sync {
     /// `schema` is the JSON schema the answer must match, for servers that can enforce it.
     async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String>;
+
+    /// Like `complete`, plus the token usage the server reported (None if it reports none).
+    async fn complete_usage(
+        &self,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        Ok((self.complete(system, user, schema).await?, None))
+    }
+
+    /// Token counters, when this backend keeps them (see [`crate::limits::Metered`]).
+    fn meter(&self) -> Option<Arc<Meter>> {
+        None
+    }
+}
+
+/// Usage from an OpenAI (`prompt_tokens`/`completion_tokens`) or Anthropic
+/// (`input_tokens`/`output_tokens`) response.
+fn usage_of(v: &Value) -> Option<TokenUsage> {
+    let u = v.get("usage")?;
+    let n = |a: &str, b: &str| u.get(a).or_else(|| u.get(b)).and_then(Value::as_u64);
+    Some(TokenUsage {
+        input: n("prompt_tokens", "input_tokens")?,
+        output: n("completion_tokens", "output_tokens").unwrap_or(0),
+    })
 }
 
 fn redactions() -> &'static [(Regex, &'static str)] {
@@ -167,7 +194,12 @@ impl Gateway {
         }
     }
 
-    async fn openai(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+    async fn openai(
+        &self,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
         let url = format!("{}/chat/completions", self.s.ai_base_url);
         let mut base = json!({
             "model": self.s.ai_model,
@@ -213,21 +245,25 @@ impl Gateway {
                 bail!("AI gateway returned {status}: {v}");
             }
             let msg = &v["choices"][0]["message"];
-            return msg["content"]
+            if v["choices"][0]["finish_reason"] == "length" {
+                tracing::warn!("answer hit the max answer tokens limit and may be cut off");
+            }
+            let text = msg["content"]
                 .as_str()
                 .filter(|c| !c.trim().is_empty())
                 .map(String::from)
-                .ok_or_else(|| anyhow!("empty or unexpected answer from the model server: {v}"));
+                .ok_or_else(|| anyhow!("empty or unexpected answer from the model server: {v}"))?;
+            return Ok((text, usage_of(&v)));
         }
     }
 
-    async fn anthropic(&self, system: &str, user: &str) -> Result<String> {
+    async fn anthropic(&self, system: &str, user: &str) -> Result<(String, Option<TokenUsage>)> {
         // Base URL may or may not already end in /v1
         let base = self.s.ai_base_url.trim_end_matches("/v1");
         let url = format!("{base}/v1/messages");
         let mut body = json!({
             "model": self.s.ai_model,
-            "max_tokens": 32000,
+            "max_tokens": self.s.ai_max_tokens.unwrap_or(32000),
             "system": system,
             "messages": [{"role": "user", "content": user}],
             "output_config": {"effort": "high"},
@@ -247,19 +283,29 @@ impl Gateway {
             Some("max_tokens") => tracing::warn!("answer hit max_tokens and may be truncated"),
             _ => {}
         }
-        Ok(v["content"]
+        let text = v["content"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|b| b["type"] == "text")
             .filter_map(|b| b["text"].as_str())
-            .collect())
+            .collect();
+        Ok((text, usage_of(&v)))
     }
 }
 
 #[async_trait]
 impl Ai for Gateway {
     async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+        Ok(self.complete_usage(system, user, schema).await?.0)
+    }
+
+    async fn complete_usage(
+        &self,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
         match self.s.ai_api_style {
             ApiStyle::OpenAi => self.openai(system, user, schema).await,
             ApiStyle::Anthropic => self.anthropic(system, user).await,

@@ -9,6 +9,7 @@ use crate::ai::{complete_json, Ai};
 use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::jira::JiraApi;
+use crate::limits::estimate_tokens;
 use crate::models::{Category, GapAnalysis, Issue, ProjectBrief, StoryGap};
 use crate::progress::{Stage, Tracker};
 use crate::store::Store;
@@ -42,6 +43,38 @@ impl std::fmt::Display for Cancelled {
     }
 }
 impl std::error::Error for Cancelled {}
+
+/// The run stopped at its token budget.
+#[derive(Debug)]
+pub struct BudgetReached(pub u64);
+impl std::fmt::Display for BudgetReached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "token budget of {} reached. Finished stories are saved: run the analysis again to continue, \
+             or raise the budget in Settings",
+            self.0
+        )
+    }
+}
+impl std::error::Error for BudgetReached {}
+
+/// Tokens kept free for each story's answer when sizing batches, if no answer limit is set.
+const ANSWER_TOKENS_PER_STORY: u64 = 800;
+/// Typical answer size per story, for the up-front estimate.
+const TYPICAL_ANSWER_TOKENS: u64 = 450;
+
+/// Cut `text` to about `tokens` tokens.
+fn clip_tokens(text: &str, tokens: u64) -> String {
+    if estimate_tokens(text) <= tokens {
+        return text.to_string();
+    }
+    let keep = (tokens as usize).saturating_mul(4);
+    format!(
+        "{} …[cut to fit the model's context window]",
+        text.chars().take(keep).collect::<String>()
+    )
+}
 
 async fn wait_cancelled(t: &Tracker) {
     while !t.cancelled() {
@@ -265,10 +298,25 @@ impl Analyzer {
             brief.key_risks.join(", ")
         );
         let mut out = Vec::new();
+        // Room per request when the context window is known: the instructions and project brief,
+        // the stories, and space for the answer must all fit (10% kept free for estimate errors).
+        let window = self.s.ai_context_tokens * 9 / 10;
+        let fixed = estimate_tokens(GAP_SYSTEM) + estimate_tokens(&context) + 100;
+        let answer_room = |n: u64| {
+            self.s
+                .ai_max_tokens
+                .map(u64::from)
+                .unwrap_or(ANSWER_TOKENS_PER_STORY * n)
+        };
+        let max_story = window.saturating_sub(fixed + answer_room(1)).max(500);
+
         // (story key, prompt, fingerprint) of the stories the AI has to look at
         let mut todo: Vec<(String, String, String)> = Vec::new();
         for r in reqs {
-            let prompt = self.story_prompt(r, cov, possible);
+            let mut prompt = self.story_prompt(r, cov, possible);
+            if window > 0 {
+                prompt = clip_tokens(&prompt, max_story);
+            }
             let fp = self.fingerprint(GAP_SYSTEM, &prompt);
             match self
                 .store
@@ -288,15 +336,39 @@ impl Analyzer {
         }
         tracker.stage(Stage::Analyse);
 
-        let batches: Vec<Vec<(String, String, String)>> = todo
-            .chunks(self.s.ai_batch_size)
-            .map(<[_]>::to_vec)
-            .collect();
+        // Up to `ai_batch_size` stories per request, fewer when they would not fit the window.
+        let mut batches: Vec<Vec<(String, String, String)>> = Vec::new();
+        let mut cur: Vec<(String, String, String)> = Vec::new();
+        let mut cur_tokens = 0;
+        for item in todo {
+            let t = estimate_tokens(&item.1);
+            let n = cur.len() as u64 + 1;
+            let too_big = window > 0 && fixed + cur_tokens + t + answer_room(n) > window;
+            if !cur.is_empty() && (cur.len() >= self.s.ai_batch_size || too_big) {
+                batches.push(std::mem::take(&mut cur));
+                cur_tokens = 0;
+            }
+            cur_tokens += t;
+            cur.push(item);
+        }
+        if !cur.is_empty() {
+            batches.push(cur);
+        }
+        tracker.set_estimate(
+            batches
+                .iter()
+                .map(|b| {
+                    fixed
+                        + b.iter().map(|i| estimate_tokens(&i.1)).sum::<u64>()
+                        + TYPICAL_ANSWER_TOKENS * b.len() as u64
+                })
+                .sum(),
+        );
         let n_batches = batches.len();
         let context = &context;
         let results: Vec<Vec<StoryGap>> = stream::iter(batches.into_iter().enumerate())
             .map(|(n, batch)| async move {
-                if tracker.cancelled() {
+                if tracker.cancelled() || tracker.over_budget() {
                     return vec![];
                 }
                 let mut p = vec![context.clone(), "\nREQUIREMENTS TO REVIEW".into()];
@@ -377,6 +449,9 @@ impl Analyzer {
         if tracker.cancelled() {
             anyhow::bail!(Cancelled);
         }
+        if tracker.over_budget() {
+            anyhow::bail!(BudgetReached(self.s.ai_token_budget));
+        }
         out.extend(results.into_iter().flatten());
         // Same order as the stories, whatever order the batches finished in.
         let order: BTreeMap<&str, usize> = reqs
@@ -451,6 +526,7 @@ impl Analyzer {
             self.store.clear_cached_results(project)?;
         }
         tracker.uses_embeddings(self.embedder.is_some());
+        tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
         tracker.set_total(reqs.len());
@@ -643,6 +719,7 @@ impl Analyzer {
                 "possibly_covered": possible.len(),
                 "duplicates_skipped": skipped.len(),
                 "reused_from_last_run": reused,
+                "tokens": tracker.tokens(),
             },
             "embedding_model": self.embedder.as_ref().map(|e| e.model().to_string()),
             "thresholds_similarity": {"match": self.sim_thresholds().0, "duplicate": self.sim_thresholds().1},

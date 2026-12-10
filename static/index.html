@@ -263,7 +263,6 @@ const SETTINGS_FORM = [
     { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." },
     { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "How many requests run at the same time. A gateway or vLLM handles 4–8; a single local GPU (Ollama, LM Studio) 1–2." },
     { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
-    { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "0 = server default" },
     { k: "redact_pii", type: "bool", label: "Mask personal data", help: "Mask emails, tokens, IPs before sending text to the AI. Can be off for a local model." },
     { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
     { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
@@ -274,6 +273,12 @@ const SETTINGS_FORM = [
     { k: "emb_api_key", type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." },
     { k: "emb_match_threshold", type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which an unlinked test is shown as \"possibly covers\" a story. Use the test button to see typical values for your model." },
     { k: "emb_dup_threshold", type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." } ] },
+  { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token).", fields: [
+    { k: "ai_context_tokens", type: "number", label: "Context window (tokens)", ph: "0", help: "The model's context size, e.g. 8192, 32768 or 131072 (Ollama: num_ctx). Batches are made smaller so each request fits, and very long stories are cut. 0 = unknown, no check." },
+    { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. Too low and answers for big batches get cut off." },
+    { k: "ai_token_budget", type: "number", label: "Token budget per analysis", help: "Stop an analysis after this many tokens (input + output). Finished stories are saved, so running again continues where it stopped." },
+    { k: "ai_requests_per_minute", type: "number", label: "Requests per minute", help: "Your gateway's request quota. The app waits instead of getting 429 errors." },
+    { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." } ] },
   { title: "Coverage groups", fields: [
     { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
     { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
@@ -383,6 +388,7 @@ async function loadSettings() {
       "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
     ...SETTINGS_FORM.map(sec => el("div", { class: "card" },
       el("h3", {}, sec.title),
+      sec.note ? el("p", { class: "muted", style: "margin-top:-4px" }, sec.note) : null,
       el("div", { class: "form" }, sec.fields.flatMap(field)),
       sec.test ? el("div", { style: "margin-top:12px" },
         el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model" }[sec.test]),
@@ -407,6 +413,7 @@ async function loadReport() {
 // left and reopened (e.g. switch tabs or projects) without stopping the run.
 const STAGES = [["fetch", "Jira"], ["brief", "Project brief"], ["embed", "Embeddings"], ["analyse", "Stories"], ["drafts", "Drafts"]];
 let jobTimer = null, jobProject = null;
+const fmtTok = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n);
 const dur = s => s == null ? "" : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 
 $("#analyze").onclick = async () => {
@@ -433,6 +440,7 @@ function watchJob(key) {
       lastReport = null; await loadReport(); setTimeout(() => { if (jobProject === key) $("#job").replaceChildren(); }, 4000);
     } else if (p.state === "cancelled") msg("Analysis cancelled. Stories finished so far are kept: the next run continues from there.");
     else if (p.state === "failed") msg("");
+    else if (p.state === "limit_reached") msg("Stopped at the token budget. Click Analyze project again to continue with the remaining stories.");
   };
   tick();
 }
@@ -447,17 +455,23 @@ function renderJob(p) {
   const cur = stages.findIndex(([k]) => k === p.stage);
   const head = running
     ? `${p.stage_label}…`
-    : { done: "✓ Analysis finished", cancelled: "Analysis cancelled", failed: "✗ Analysis failed" }[p.state];
+    : { done: "✓ Analysis finished", cancelled: "Analysis cancelled", failed: "✗ Analysis failed", limit_reached: "Token budget reached" }[p.state];
   const counts = p.total ? [`${p.done} of ${p.total} stories (${pct}%)`,
     p.reused ? `${p.reused} re-used from the last run` : null,
     p.failed ? `${p.failed} could not be analysed` : null].filter(Boolean).join(" · ") : "";
   const time = [`${dur(p.elapsed_s)} elapsed`, running && p.eta_s != null ? `about ${dur(p.eta_s)} left` : null].filter(Boolean).join(" · ");
+  const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
+  const tokens = [
+    used || tk.requests ? `${fmtTok(used)} tokens used (${fmtTok(tk.input_tokens)} in · ${fmtTok(tk.output_tokens)} out${tk.estimated_requests ? ", estimated" : ""})` : null,
+    p.token_budget ? `budget ${fmtTok(p.token_budget)} (${Math.min(100, Math.round(100 * used / p.token_budget))}%)` : null,
+    running && p.tokens_estimate ? `~${fmtTok(p.tokens_estimate)} estimated for this run` : null].filter(Boolean).join(" · ");
   box.replaceChildren(el("div", { class: "job" },
     el("div", { class: "row" },
       el("div", { class: "grow" },
         el("b", {}, head), " ", el("span", { class: "muted" }, p.project),
         el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : (p.stage === "analyse" || p.stage === "drafts") ? pct : 2}%` })),
-        el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — "))),
+        el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — ")),
+        tokens ? el("div", { class: "muted", style: "font-size:12px" }, tokens) : null),
       running ? el("button", { onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Stopping…";
         try { await api(`/api/projects/${p.project}/analyze/cancel`, { method: "POST" }); } catch (err) { msg(err.message); }
@@ -490,7 +504,8 @@ function renderReport(r) {
     el("div", { class: "kpis" },
       kpi(t.requirements, "Stories & bugs"), kpi(t.tests, "Existing tests"),
       kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score, "Avg. coverage score (0–100)"),
-      kpi(t.new_drafts, "New test drafts")),
+      kpi(t.new_drafts, "New test drafts"),
+      t.tokens ? kpi(fmtTok(t.tokens.input_tokens + t.tokens.output_tokens), `AI tokens (${fmtTok(t.tokens.input_tokens)} in · ${fmtTok(t.tokens.output_tokens)} out${t.tokens.estimated_requests ? ", estimated" : ""})`) : null),
     el("div", { class: "cats" }, cats.map(c => el("button", {
         class: `cat c-${c}${catFilter === c ? " active" : ""}`,
         title: "Click to filter the table",

@@ -15,6 +15,7 @@ use crate::ai::{Ai, Gateway};
 use crate::config::{ApiStyle, JiraDeployment, JsonMode, Settings};
 use crate::demo::{DemoAi, DemoJira};
 use crate::jira::{JiraApi, JiraClient};
+use crate::limits::{Meter, Metered};
 use crate::models::{Issue, Project};
 
 /// A partial update of the editable settings. `None` = leave unchanged.
@@ -54,6 +55,14 @@ pub struct SettingsPatch {
     pub ai_timeout_s: Option<u64>,
     pub ai_batch_size: Option<usize>,
     pub ai_concurrency: Option<usize>,
+    /// Model context window in tokens; 0 = unknown (batches are not size-checked).
+    pub ai_context_tokens: Option<u64>,
+    /// Most tokens (input + output) one analysis may use; 0 = no limit.
+    pub ai_token_budget: Option<u64>,
+    /// 0 = no limit
+    pub ai_requests_per_minute: Option<u32>,
+    /// 0 = no limit
+    pub ai_tokens_per_minute: Option<u64>,
     pub redact_pii: Option<bool>,
 
     /// Embedding model name; empty = embeddings off.
@@ -209,6 +218,24 @@ impl SettingsPatch {
             }
             s.ai_concurrency = c;
         }
+        if let Some(c) = p.ai_context_tokens {
+            if c != 0 && c < 2048 {
+                bail!("Context window must be 0 (unknown) or at least 2048 tokens");
+            }
+            s.ai_context_tokens = c;
+        }
+        if let Some(b) = p.ai_token_budget {
+            s.ai_token_budget = b;
+        }
+        if let Some(r) = p.ai_requests_per_minute {
+            s.ai_requests_per_minute = r;
+        }
+        if let Some(t) = p.ai_tokens_per_minute {
+            if t != 0 && t < 1000 {
+                bail!("Tokens per minute must be 0 (no limit) or at least 1000");
+            }
+            s.ai_tokens_per_minute = t;
+        }
         if let Some(n) = p.max_publish_per_run {
             if !(1..=500).contains(&n) {
                 bail!("Max issues per publish must be between 1 and 500");
@@ -261,7 +288,7 @@ impl SettingsPatch {
 
 /// Settings as shown in the UI: everything except secret values.
 pub fn public_view(s: &Settings) -> Value {
-    json!({
+    let mut v = json!({
         "demo_mode": s.demo_mode,
         "jira_base_url": s.jira_base_url,
         "jira_deployment": if s.jira_deployment == JiraDeployment::Server { "server" } else { "cloud" },
@@ -300,7 +327,13 @@ pub fn public_view(s: &Settings) -> Value {
         "max_publish_per_run": s.max_publish_per_run,
         "jira_configured": jira_configured(s),
         "ai_configured": ai_configured(s),
-    })
+    });
+    // (the json! macro has a size limit)
+    v["ai_context_tokens"] = json!(s.ai_context_tokens);
+    v["ai_token_budget"] = json!(s.ai_token_budget);
+    v["ai_requests_per_minute"] = json!(s.ai_requests_per_minute);
+    v["ai_tokens_per_minute"] = json!(s.ai_tokens_per_minute);
+    v
 }
 
 pub fn jira_configured(s: &Settings) -> bool {
@@ -350,8 +383,17 @@ pub fn build_backends(
     s: &Settings,
     demo_jira: &Arc<DemoJira>,
 ) -> Result<(Arc<dyn JiraApi>, Arc<dyn Ai>)> {
+    // Every backend is counted and rate-limited the same way.
+    let metered = |ai: Arc<dyn Ai>| -> Arc<dyn Ai> {
+        Arc::new(Metered::new(
+            ai,
+            Arc::new(Meter::default()),
+            s.ai_requests_per_minute,
+            s.ai_tokens_per_minute,
+        ))
+    };
     if s.demo_mode {
-        return Ok((demo_jira.clone(), Arc::new(DemoAi)));
+        return Ok((demo_jira.clone(), metered(Arc::new(DemoAi))));
     }
     let jira: Arc<dyn JiraApi> = if jira_configured(s) {
         Arc::new(JiraClient::new(s)?)
@@ -361,7 +403,7 @@ pub fn build_backends(
         ))
     };
     let ai: Arc<dyn Ai> = if ai_configured(s) {
-        Arc::new(Gateway::new(s)?)
+        metered(Arc::new(Gateway::new(s)?))
     } else {
         Arc::new(NotConfigured(
             "The AI server is not configured yet: open Settings and enter its address",

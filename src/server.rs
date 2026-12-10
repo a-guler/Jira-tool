@@ -329,6 +329,9 @@ async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyho
     match &result {
         Ok(_) => t.finish(JobState::Done, None),
         Err(e) if e.is::<crate::analyzer::Cancelled>() => t.finish(JobState::Cancelled, None),
+        Err(e) if e.is::<crate::analyzer::BudgetReached>() => {
+            t.finish(JobState::LimitReached, Some(format!("{e:#}")))
+        }
         Err(e) => t.finish(JobState::Failed, Some(format!("{e:#}"))),
     }
     result
