@@ -70,6 +70,11 @@
   .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
   .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
   button.small { font-size:12px; padding:1px 8px; }
+  .upd { display:flex; gap:12px; align-items:center; background:#e9f2ff; border:1px solid #b3d4ff; border-radius:8px; padding:10px 14px; margin-bottom:14px; }
+  .upd .grow { flex:1; }
+  .bar { height:8px; background:#dfe1e6; border-radius:4px; overflow:hidden; max-width:420px; margin-top:6px; }
+  .bar > div { height:100%; background:var(--accent); transition:width .3s; }
+  .notes { white-space:pre-wrap; font-size:13px; background:#f7f8f9; border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
 </style>
 </head>
@@ -82,6 +87,7 @@
   <span id="msg"></span>
 </header>
 <main>
+  <div id="update-banner"></div>
   <div class="tabs">
     <button class="tab active" data-tab="report">Coverage report</button>
     <button class="tab" data-tab="drafts">Test case drafts</button>
@@ -144,6 +150,72 @@ async function init() {
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
   }
 }
+// ------------------------------------------------------------ updates
+let UPD = null, updPoll = null;
+async function refreshUpdate() {
+  try { UPD = await api("/api/update"); } catch { return; }
+  renderUpdateBanner();
+  if ($("#update-card")) renderUpdateCard();
+  const busy = ["checking", "downloading", "installing", "restarting"].includes(UPD.status?.phase);
+  if (busy && !updPoll) updPoll = setInterval(refreshUpdate, 700);
+  if (!busy && updPoll) { clearInterval(updPoll); updPoll = null; }
+}
+function renderUpdateBanner() {
+  const st = UPD?.status, box = $("#update-banner");
+  if (!UPD?.supported || !st) return box.replaceChildren();
+  if (st.phase === "available") box.replaceChildren(el("div", { class: "upd" },
+    el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is available`), ` (you have ${UPD.current_version}).`),
+    el("button", { onclick: () => { openSettings(); } }, "What's new"),
+    el("button", { class: "primary", onclick: installUpdate }, "Update now")));
+  else if (["downloading", "installing", "restarting"].includes(st.phase)) box.replaceChildren(el("div", { class: "upd" },
+    el("div", { class: "grow" }, updateProgressText(st), progressBar(st))));
+  else box.replaceChildren();
+}
+const progressBar = st => el("div", { class: "bar" }, el("div", { style: `width:${st.total ? Math.min(100, 100 * st.downloaded / st.total) : (st.phase === "downloading" ? 5 : 100)}%` }));
+function updateProgressText(st) {
+  const mb = n => (n / 1048576).toFixed(1) + " MB";
+  return st.phase === "downloading" ? `Downloading update… ${mb(st.downloaded)}${st.total ? " of " + mb(st.total) : ""}`
+       : st.phase === "installing" ? "Installing update…"
+       : "Update installed. Restarting…";
+}
+async function checkUpdate() {
+  UPD.status = { ...(UPD.status || {}), phase: "checking" }; renderUpdateCard();
+  try { await api("/api/update/check", { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); }
+  refreshUpdate();
+}
+async function installUpdate() {
+  if (!confirm(`Download and install version ${UPD.status.available.version}? The app restarts when it's done. Your settings and drafts are kept.`)) return;
+  try {
+    await api("/api/update/install", { method: "POST", body: "{}", headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
+  } catch (e) { msg("Error: " + e.message); }
+  refreshUpdate();
+}
+function renderUpdateCard() {
+  const box = $("#update-card"); if (!box || !UPD) return;
+  const st = UPD.status || {};
+  if (!UPD.supported) return box.replaceChildren(el("h3", {}, "About"),
+    el("div", {}, `Version ${UPD.current_version}.`), el("div", { class: "muted" }, "Running as a server: update by installing a newer release (in-app updates are available in the desktop app)."));
+  const busy = ["downloading", "installing", "restarting"].includes(st.phase);
+  const line = {
+    checking: "Checking for updates…",
+    up_to_date: "You have the latest version.",
+    available: `Version ${st.available?.version} is available${st.available?.date ? " (released " + st.available.date + ")" : ""}.`,
+    failed: "Could not check or install updates: " + (st.error || "unknown error"),
+    idle: "Not checked yet.",
+  }[st.phase] || updateProgressText(st);
+  box.replaceChildren(
+    el("h3", {}, "About & updates"),
+    el("div", {}, `Installed version: `, el("b", {}, UPD.current_version)),
+    el("div", { class: st.phase === "failed" ? "s-bad" : "muted", style: "margin-top:4px" }, line,
+      st.last_checked ? el("span", { class: "muted" }, ` Last checked ${new Date(st.last_checked).toLocaleString()}.`) : ""),
+    busy ? progressBar(st) : null,
+    st.phase === "available" && st.available?.notes ? el("div", { class: "notes" }, st.available.notes) : null,
+    el("div", { style: "margin-top:10px; display:flex; gap:8px" },
+      el("button", { onclick: checkUpdate, ...(busy || st.phase === "checking" ? { disabled: "" } : {}) }, "Check for updates"),
+      st.phase === "available" ? el("button", { class: "primary", onclick: installUpdate }, `Download and install ${st.available.version}`) : null),
+    el("div", { class: "help muted", style: "margin-top:8px; font-size:12px" }, "Updates are downloaded from the project's GitHub releases and their signature is verified before installing."));
+}
+
 const openSettings = () => document.querySelector('.tab[data-tab="settings"]').click();
 
 // ------------------------------------------------------------ settings
@@ -260,6 +332,7 @@ async function loadSettings() {
   };
 
   $("#settings").replaceChildren(
+    el("div", { class: "card", id: "update-card" }),
     el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. Tokens are stored in the local database and never shown again."),
     ...SETTINGS_FORM.map(sec => el("div", { class: "card" },
       el("h3", {}, sec.title),
@@ -271,6 +344,8 @@ async function loadSettings() {
       CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
       el("button", { class: "primary", onclick: save }, "Save settings"),
       el("span", { id: "settings-status", class: "muted" })));
+  if (!UPD) await refreshUpdate();
+  renderUpdateCard();
 }
 
 async function loadReport() {
@@ -437,6 +512,8 @@ async function publishApproved() {
   loadDrafts();
 }
 init().catch(e => msg("Error: " + e.message));
+refreshUpdate();
+setTimeout(refreshUpdate, 5000);
 </script>
 </body>
 </html>

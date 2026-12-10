@@ -11,3 +11,26 @@ pub mod publisher;
 pub mod server;
 pub mod settings;
 pub mod store;
+pub mod updates;
+
+use std::sync::Arc;
+
+/// Build the app state and serve it on `listener` until the process ends.
+pub async fn serve(
+    s: config::Settings,
+    listener: tokio::net::TcpListener,
+    updater: Option<Arc<dyn updates::Updater>>,
+) -> anyhow::Result<()> {
+    if s.demo_mode {
+        tracing::warn!("DEMO_MODE: using a fake Jira project and a fake AI");
+    }
+    let store = Arc::new(store::Store::open(&s.db_path)?);
+    let admin_token = std::env::var("ADMIN_TOKEN").ok().filter(|t| !t.is_empty());
+    let loopback = listener.local_addr()?.ip().is_loopback();
+    let mut app = server::App::new(s, store, admin_token)?.with_loopback_only(loopback);
+    if let Some(u) = updater {
+        app = app.with_updater(u);
+    }
+    axum::serve(listener, server::router(Arc::new(app))).await?;
+    Ok(())
+}

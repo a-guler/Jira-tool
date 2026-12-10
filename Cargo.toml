@@ -1,6 +1,15 @@
+[workspace]
+members = [".", "src-tauri"]
+# `cargo build` / `cargo test` at the root build the server only; the desktop app needs system webview libraries.
+default-members = ["."]
+
+[workspace.package]
+# The single place to set the version (used by the server, the desktop app and the updater).
+version = "0.1.0"
+
 [package]
 name = "jira-test-assistant"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "Analyzes Jira projects, reports missing test coverage, drafts new test cases via the company AI gateway and adds them to Jira."
 license = "MIT"

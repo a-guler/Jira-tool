@@ -2,3 +2,5 @@
 /data
 .env
 *.db
+node_modules
+/src-tauri/gen

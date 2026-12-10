@@ -22,7 +22,7 @@ AI calls go to **any OpenAI-compatible server**: a local model (Ollama, LM Studi
 your company's AI gateway, or OpenRouter. The Anthropic Messages format is supported too.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture.
 
-## Quick start (demo, no credentials)
+## Quick start: web version (demo, no credentials)
 
 ```bash
 DEMO_MODE=true cargo run
@@ -30,6 +30,36 @@ DEMO_MODE=true cargo run
 ```
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
+
+## Desktop app (Windows, macOS, Linux)
+
+Download the installer for your system from the
+[latest release](https://github.com/a-guler/Jira-tool/releases/latest)
+(`.msi`/`.exe` for Windows, `.dmg` for macOS, `.AppImage`/`.deb`/`.rpm` for Linux) and install it. The app runs the
+same assistant inside its own window; data and settings live in your user profile
+(e.g. `%APPDATA%\io.github.a-guler.jira-test-assistant` on Windows), and nothing listens on the network outside your machine.
+
+### Updates inside the app
+
+The app checks for a new version at startup, and you can check yourself under **⚙ Settings → App updates**.
+When a new version exists, a banner shows its version and release notes; **Update now** downloads it,
+checks its signature, installs it and restarts the app. Only files signed with the project's update key are accepted.
+
+`UPDATE_ENDPOINT=https://…/latest.json` points the app at another update server (e.g. an internal mirror of the releases).
+
+### Publishing a new version
+
+1. One time: add the update signing key as the repository secret `TAURI_SIGNING_PRIVATE_KEY`
+   (Settings → Secrets and variables → Actions). If the key has a password, also add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+   Keep a backup of the key: without it, installed apps can no longer be updated.
+2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit.
+3. `git tag v0.2.0 && git push origin main v0.2.0`
+
+The **Release** workflow builds all installers, signs the update files and publishes the release with `latest.json`.
+Installed apps then offer the update.
+
+To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
+`libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.
 
 ## Settings page
 
@@ -44,6 +74,7 @@ Saved values apply immediately (no restart) and override `.env`. They are stored
 (`DB_PATH`, file readable by its owner only). Tokens are never sent back to the browser: the page only shows *set* / *not set*.
 
 If others can reach the app (e.g. `BIND=0.0.0.0` in Docker), set `ADMIN_TOKEN`: saving settings then requires it.
+On the default local address the app also refuses requests from other websites (cross-site and DNS-rebinding protection).
 
 ## Connect with a .env file instead
 
@@ -131,6 +162,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/drafts/{id}/approve` · `/reject` | review |
 | POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |
 | POST | `/api/projects/{key}/publish` | create approved drafts in Jira (`{"draft_ids":[1,2]}` optional) |
+| GET | `/api/update` | app version and update status (desktop app only) |
+| POST | `/api/update/check` · `/install` | check for / install an update (desktop app only) |
 
 The API is a good hook for CI or a nightly job, e.g. `curl -X POST .../api/projects/ABC/analyze`.
 
@@ -154,4 +187,6 @@ src/
   embed.rs      embedding client, cache, similarity
   settings.rs   settings edited in the web UI
   demo.rs       fake Jira + fake AI + fake embedder
+  updates.rs    update status shared by the API and the desktop updater
+src-tauri/      desktop app: window, embedded server, signed in-app updates
 ```

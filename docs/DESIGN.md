@@ -45,8 +45,31 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Publisher | `src/publisher.rs` | Turns approved drafts into Jira issues and links; dry-run and per-run cap |
 | API + UI | `src/server.rs`, `static/index.html` | REST endpoints (axum); the one-page review UI is compiled into the binary |
 | Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
+| Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
+| Desktop app | `src-tauri/` | Tauri v2 shell: starts the server on a random `127.0.0.1` port, opens it in a native window, implements `Updater` with the Tauri updater |
 
-The result is a **single static binary** (plus a SQLite file), easy to run on a VM, in Docker or in Kubernetes.
+The same code ships two ways:
+
+- **Web server**: a single static binary (plus a SQLite file), easy to run on a VM, in Docker or in Kubernetes.
+- **Desktop app** (Windows, macOS, Linux): the server runs inside the app on a random loopback port and the UI opens in a native window.
+  The database lives in the user's app-data folder.
+
+### In-app updates
+
+```
+ GitHub release vX.Y.Z ── latest.json (version, notes, per-platform URL + signature)
+          ▲                         │
+ tag push │ Release workflow        ▼  check at startup / "Check now"
+ (tauri-action: build, sign)    Desktop app ── download ── verify minisign signature ── install ── restart
+```
+
+- The Release workflow (`.github/workflows/release.yml`) runs on a `v*` tag: it builds the installers for all platforms,
+  signs the update files with `TAURI_SIGNING_PRIVATE_KEY` and uploads them with `latest.json` to a GitHub release.
+- The app has the matching public key compiled in, so it rejects any file that is not signed with the project key,
+  even when it comes from the right URL. Release builds accept only https update servers.
+- The UI polls `GET /api/update`; `POST /api/update/install` starts the download and shows its progress.
+  `UPDATE_ENDPOINT` can point the app at an internal mirror.
+- Versions come from one place: `[workspace.package] version` in `Cargo.toml`.
 
 ## 3. Pipeline in detail
 
@@ -92,6 +115,9 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 
 - Settings (including tokens) can be edited in the web UI. Tokens are write-only from the browser's point of view, stored in the owner-only SQLite file, and `ADMIN_TOKEN` can protect changes when the app is reachable by others.
 
+- On a loopback address the server rejects requests whose `Host` is not local (DNS rebinding) and state-changing requests from another `Origin` (CSRF), so websites open in the user's browser cannot drive the app.
+- Updates are only installed when their signature matches the public key compiled into the app.
+
 - **Human in the loop by default**: `AUTO_PUBLISH=false`, so nothing is written to Jira until someone approves it.
 - `DRY_RUN=true` makes publishing log the payload instead of calling Jira.
 - `MAX_PUBLISH_PER_RUN` caps how many issues can be created in one go.
@@ -110,6 +136,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `PUT /api/drafts/{id}` | Edit a draft (title, steps, …) |
 | `POST /api/drafts/{id}/approve` / `reject` | Review |
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
+| `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap
 

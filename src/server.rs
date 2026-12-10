@@ -19,6 +19,7 @@ use crate::models::{Category, SuggestedTest};
 use crate::publisher::publish;
 use crate::settings::{build_backends, public_view, SettingsPatch};
 use crate::store::{Draft, Store};
+use crate::updates::{Phase, Updater};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
 
@@ -31,6 +32,10 @@ pub struct App {
     admin_token: Option<String>,
     /// Settings from the environment, before UI overrides.
     env_settings: Settings,
+    /// In-app updates (desktop build only).
+    updater: Option<Arc<dyn Updater>>,
+    /// Bound to 127.0.0.1 only: also reject requests whose Host is not local (DNS rebinding).
+    loopback_only: bool,
 }
 
 impl App {
@@ -64,7 +69,20 @@ impl App {
             demo_jira,
             admin_token,
             env_settings,
+            updater: None,
+            loopback_only: true,
         })
+    }
+
+    pub fn with_updater(mut self, u: Arc<dyn Updater>) -> Self {
+        self.updater = Some(u);
+        self
+    }
+
+    /// Set to false when the server listens on a non-loopback address (e.g. 0.0.0.0 in Docker).
+    pub fn with_loopback_only(mut self, v: bool) -> Self {
+        self.loopback_only = v;
+        self
     }
 
     pub fn get(&self) -> Arc<Analyzer> {
@@ -125,7 +143,55 @@ pub fn router(state: AppState) -> Router {
         .route("/api/drafts/{id}", put(edit_draft))
         .route("/api/drafts/{id}/approve", post(approve))
         .route("/api/drafts/{id}/reject", post(reject))
+        .route("/api/update", get(update_status))
+        .route("/api/update/check", post(update_check))
+        .route("/api/update/install", post(update_install))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
+}
+
+fn host_only(h: &str) -> &str {
+    let h = h.trim();
+    if let Some(rest) = h.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or_default();
+    }
+    h.rsplit_once(':').map(|(a, _)| a).unwrap_or(h)
+}
+
+/// Protect the local server from other websites open in the user's browser:
+/// - changing requests must come from this app's own page (Origin = Host), which blocks CSRF;
+/// - when bound to loopback, the Host must be a loopback name, which blocks DNS rebinding.
+async fn guard(
+    State(app): State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    if app.loopback_only && !matches!(host_only(&host), "127.0.0.1" | "localhost" | "::1") {
+        return ApiError(StatusCode::FORBIDDEN, "Host not allowed".into()).into_response();
+    }
+    if !matches!(
+        *req.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD
+    ) {
+        if let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+        {
+            let origin_host = origin.split("://").nth(1).unwrap_or_default();
+            if origin_host != host {
+                return ApiError(StatusCode::FORBIDDEN, "Cross-site request blocked".into())
+                    .into_response();
+            }
+        }
+    }
+    next.run(req).await
 }
 
 async fn config(State(app): State<AppState>) -> Json<Value> {
@@ -492,4 +558,67 @@ async fn link_test(
         a.s.test_link_type
     );
     Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+// ---------------------------------------------------------------- updates
+
+async fn update_status(State(app): State<AppState>) -> Json<Value> {
+    Json(match &app.updater {
+        None => json!({"supported": false, "current_version": env!("CARGO_PKG_VERSION")}),
+        Some(u) => {
+            json!({"supported": true, "current_version": u.current_version(), "status": u.status().get()})
+        }
+    })
+}
+
+fn updater(app: &App) -> ApiResult<Arc<dyn Updater>> {
+    app.updater.clone().ok_or_else(|| {
+        ApiError(
+            StatusCode::NOT_FOUND,
+            "Updates are only available in the desktop app".into(),
+        )
+    })
+}
+
+async fn update_check(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let u = updater(&app)?;
+    crate::updates::check_and_record(u.as_ref()).await;
+    Ok(Json(json!({"status": u.status().get()})))
+}
+
+/// Starts the download and install in the background; the UI polls `GET /api/update`.
+async fn update_install(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(_): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let u = updater(&app)?;
+    let st = u.status().get();
+    if st.available.is_none() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "No update available: check for updates first".into(),
+        ));
+    }
+    if matches!(
+        st.phase,
+        Phase::Downloading | Phase::Installing | Phase::Restarting
+    ) {
+        return Ok(Json(json!({"status": st})));
+    }
+    u.status().update(|s| {
+        s.phase = Phase::Downloading;
+        s.downloaded = 0;
+        s.total = None;
+        s.error = None;
+    });
+    let u2 = u.clone();
+    tokio::spawn(async move {
+        if let Err(e) = u2.install().await {
+            tracing::error!("update failed: {e:#}");
+            u2.status().fail(&e);
+        }
+    });
+    Ok(Json(json!({"status": u.status().get()})))
 }
