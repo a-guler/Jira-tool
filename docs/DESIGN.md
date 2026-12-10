@@ -47,6 +47,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
+| Light model | `src/ai.rs` (`Tier`, `Light`) | Requests carry a tier: `Main` or `Light`. The gateway sends `Light` to `AI_LIGHT_MODEL` (main model if unset). The brief is always `Light`; stories under `AI_LIGHT_STORY_TOKENS` too, batched separately |
 | Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated); token estimates for batch sizing |
 | Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |

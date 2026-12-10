@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::ai::complete_json;
+use crate::ai::{complete_json, Light, Tier};
 use crate::analyzer::{report_to_markdown, Analyzer};
 use crate::config::ApiStyle;
 use crate::config::Settings;
@@ -638,28 +638,52 @@ async fn test_ai(
     check_admin(&app, &headers)?;
     let (_, s) = app.preview(patch).map_err(bad_request)?;
     let (_, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
-    let t = Instant::now();
-    let r: anyhow::Result<Pong> = if s.demo_mode {
-        Ok(Pong {
-            reply: "pong (demo AI)".into(),
-        })
-    } else {
-        complete_json(
-            ai.as_ref(),
-            "You are a connectivity check.",
-            "Set `reply` to the word pong.",
-            false,
-        )
-        .await
-    };
-    Ok(Json(match r {
-        Ok(p) => json!({
-            "ok": true,
-            "message": format!("Model '{}' answered in {:.1}s: \"{}\"", s.ai_model,
-                t.elapsed().as_secs_f64(), p.reply.chars().take(80).collect::<String>()),
-        }),
-        Err(e) => json!({"ok": false, "message": explain(&e, "the AI server", &s.ai_base_url)}),
-    }))
+    // The main model, then the light model if one is set.
+    let mut tiers = vec![(Tier::Main, s.ai_model.clone())];
+    if !s.ai_light_model.is_empty() {
+        tiers.push((Tier::Light, s.ai_light_model.clone()));
+    }
+    let mut lines = Vec::new();
+    for (tier, model) in tiers {
+        let t = Instant::now();
+        let light = Light(ai.as_ref());
+        let target: &dyn crate::ai::Ai = if tier == Tier::Light {
+            &light
+        } else {
+            ai.as_ref()
+        };
+        let r: anyhow::Result<Pong> = if s.demo_mode {
+            Ok(Pong {
+                reply: "pong (demo AI)".into(),
+            })
+        } else {
+            complete_json(
+                target,
+                "You are a connectivity check.",
+                "Set `reply` to the word pong.",
+                false,
+            )
+            .await
+        };
+        let which = if tier == Tier::Light {
+            "Light model"
+        } else {
+            "Model"
+        };
+        match r {
+            Ok(p) => lines.push(format!(
+                "{which} '{model}' answered in {:.1}s: \"{}\"",
+                t.elapsed().as_secs_f64(),
+                p.reply.chars().take(80).collect::<String>()
+            )),
+            Err(e) => {
+                let msg = explain(&e, "the AI server", &s.ai_base_url);
+                lines.push(format!("{which} '{model}' failed: {msg}"));
+                return Ok(Json(json!({"ok": false, "message": lines.join("\n")})));
+            }
+        }
+    }
+    Ok(Json(json!({"ok": true, "message": lines.join("\n")})))
 }
 
 /// Send one short text to the embedding model with the settings in the form.

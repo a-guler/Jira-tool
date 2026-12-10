@@ -55,6 +55,10 @@ pub struct SettingsPatch {
     pub ai_timeout_s: Option<u64>,
     pub ai_batch_size: Option<usize>,
     pub ai_concurrency: Option<usize>,
+    /// Light model for simple jobs; empty = off.
+    pub ai_light_model: Option<String>,
+    /// Stories under this many tokens use the light model; 0 = none.
+    pub ai_light_story_tokens: Option<u64>,
     /// Model context window in tokens; 0 = unknown (batches are not size-checked).
     pub ai_context_tokens: Option<u64>,
     /// Most tokens (input + output) one analysis may use; 0 = no limit.
@@ -218,6 +222,12 @@ impl SettingsPatch {
             }
             s.ai_concurrency = c;
         }
+        if let Some(m) = &p.ai_light_model {
+            s.ai_light_model = m.trim().to_string();
+        }
+        if let Some(n) = p.ai_light_story_tokens {
+            s.ai_light_story_tokens = n;
+        }
         if let Some(c) = p.ai_context_tokens {
             if c != 0 && c < 2048 {
                 bail!("Context window must be 0 (unknown) or at least 2048 tokens");
@@ -329,6 +339,8 @@ pub fn public_view(s: &Settings) -> Value {
         "ai_configured": ai_configured(s),
     });
     // (the json! macro has a size limit)
+    v["ai_light_model"] = json!(s.ai_light_model);
+    v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["ai_context_tokens"] = json!(s.ai_context_tokens);
     v["ai_token_budget"] = json!(s.ai_token_budget);
     v["ai_requests_per_minute"] = json!(s.ai_requests_per_minute);

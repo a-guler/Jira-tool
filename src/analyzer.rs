@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Ai};
+use crate::ai::{complete_json, Ai, Light, Tier};
 use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::jira::JiraApi;
@@ -43,6 +43,16 @@ impl std::fmt::Display for Cancelled {
     }
 }
 impl std::error::Error for Cancelled {}
+
+/// A story the AI still has to analyse.
+#[derive(Clone)]
+struct Todo {
+    key: String,
+    prompt: String,
+    /// Fingerprint of the input, for the result cache.
+    fp: String,
+    tier: Tier,
+}
 
 /// The run stopped at its token budget.
 #[derive(Debug)]
@@ -197,7 +207,7 @@ impl Analyzer {
             })
             .collect();
         let user = format!("Project {project}. Backlog items:\n{}", lines.join("\n"));
-        let fp = self.fingerprint(BRIEF_SYSTEM, &user);
+        let fp = self.fingerprint(Tier::Light, BRIEF_SYSTEM, &user);
         if let Some(b) = self
             .store
             .cached_result(project, "__brief__", &fp)?
@@ -205,8 +215,13 @@ impl Analyzer {
         {
             return Ok(b);
         }
-        let b: ProjectBrief =
-            complete_json(self.ai.as_ref(), BRIEF_SYSTEM, &user, self.s.redact_pii).await?;
+        let b: ProjectBrief = complete_json(
+            &Light(self.ai.as_ref()),
+            BRIEF_SYSTEM,
+            &user,
+            self.s.redact_pii,
+        )
+        .await?;
         self.store
             .put_cached_result(project, "__brief__", &fp, &serde_json::to_value(&b)?)?;
         Ok(b)
@@ -265,14 +280,34 @@ impl Analyzer {
 
     /// Identifies the AI input for a cached result: the same story text, tests, model and
     /// instructions give the same fingerprint.
-    fn fingerprint(&self, system: &str, input: &str) -> String {
+    fn fingerprint(&self, tier: Tier, system: &str, input: &str) -> String {
         fingerprint(&[
             CACHE_VERSION,
-            &self.s.ai_model,
+            self.model(tier),
             &self.s.ai_base_url,
             system,
             input,
         ])
+    }
+
+    /// The model a tier uses (the light model falls back to the main one).
+    pub fn model(&self, tier: Tier) -> &str {
+        match tier {
+            Tier::Light if !self.s.ai_light_model.is_empty() => &self.s.ai_light_model,
+            _ => &self.s.ai_model,
+        }
+    }
+
+    /// Short stories go to the light model when one is set and a size limit is given.
+    fn tier_for(&self, prompt: &str) -> Tier {
+        if !self.s.ai_light_model.is_empty()
+            && self.s.ai_light_story_tokens > 0
+            && estimate_tokens(prompt) < self.s.ai_light_story_tokens
+        {
+            Tier::Light
+        } else {
+            Tier::Main
+        }
     }
 
     /// Ask the AI about each story, `ai_batch_size` stories per request and `ai_concurrency`
@@ -310,21 +345,27 @@ impl Analyzer {
         };
         let max_story = window.saturating_sub(fixed + answer_room(1)).max(500);
 
-        // (story key, prompt, fingerprint) of the stories the AI has to look at
-        let mut todo: Vec<(String, String, String)> = Vec::new();
+        // The stories the AI has to look at
+        let mut todo: Vec<Todo> = Vec::new();
         for r in reqs {
             let mut prompt = self.story_prompt(r, cov, possible);
             if window > 0 {
                 prompt = clip_tokens(&prompt, max_story);
             }
-            let fp = self.fingerprint(GAP_SYSTEM, &prompt);
+            let tier = self.tier_for(&prompt);
+            let fp = self.fingerprint(tier, GAP_SYSTEM, &prompt);
             match self
                 .store
                 .cached_result(project, &r.key, &fp)?
                 .and_then(|v| serde_json::from_value::<StoryGap>(v).ok())
             {
                 Some(g) => out.push(g),
-                None => todo.push((r.key.clone(), prompt, fp)),
+                None => todo.push(Todo {
+                    key: r.key.clone(),
+                    prompt,
+                    fp,
+                    tier,
+                }),
             }
         }
         tracker.reused(out.len());
@@ -336,15 +377,19 @@ impl Analyzer {
         }
         tracker.stage(Stage::Analyse);
 
-        // Up to `ai_batch_size` stories per request, fewer when they would not fit the window.
-        let mut batches: Vec<Vec<(String, String, String)>> = Vec::new();
-        let mut cur: Vec<(String, String, String)> = Vec::new();
+        // Up to `ai_batch_size` stories per request, fewer when they would not fit the window;
+        // each request goes to one model, so light and main stories are batched apart.
+        tracker.light_stories(todo.iter().filter(|t| t.tier == Tier::Light).count());
+        todo.sort_by_key(|t| t.tier == Tier::Main);
+        let mut batches: Vec<Vec<Todo>> = Vec::new();
+        let mut cur: Vec<Todo> = Vec::new();
         let mut cur_tokens = 0;
         for item in todo {
-            let t = estimate_tokens(&item.1);
+            let t = estimate_tokens(&item.prompt);
             let n = cur.len() as u64 + 1;
             let too_big = window > 0 && fixed + cur_tokens + t + answer_room(n) > window;
-            if !cur.is_empty() && (cur.len() >= self.s.ai_batch_size || too_big) {
+            let other_model = cur.first().is_some_and(|c| c.tier != item.tier);
+            if !cur.is_empty() && (cur.len() >= self.s.ai_batch_size || too_big || other_model) {
                 batches.push(std::mem::take(&mut cur));
                 cur_tokens = 0;
             }
@@ -359,7 +404,7 @@ impl Analyzer {
                 .iter()
                 .map(|b| {
                     fixed
-                        + b.iter().map(|i| estimate_tokens(&i.1)).sum::<u64>()
+                        + b.iter().map(|i| estimate_tokens(&i.prompt)).sum::<u64>()
                         + TYPICAL_ANSWER_TOKENS * b.len() as u64
                 })
                 .sum(),
@@ -372,19 +417,20 @@ impl Analyzer {
                     return vec![];
                 }
                 let mut p = vec![context.clone(), "\nREQUIREMENTS TO REVIEW".into()];
-                p.extend(batch.iter().map(|(_, prompt, _)| prompt.clone()));
+                p.extend(batch.iter().map(|t| t.prompt.clone()));
+                let light = Light(self.ai.as_ref());
+                let ai: &dyn Ai = if batch[0].tier == Tier::Light {
+                    &light
+                } else {
+                    self.ai.as_ref()
+                };
                 tracing::info!(
                     "gap analysis batch {}/{n_batches} ({} stories)",
                     n + 1,
                     batch.len()
                 );
                 let user = p.join("\n");
-                let call = complete_json::<GapAnalysis>(
-                    self.ai.as_ref(),
-                    GAP_SYSTEM,
-                    &user,
-                    self.s.redact_pii,
-                );
+                let call = complete_json::<GapAnalysis>(ai, GAP_SYSTEM, &user, self.s.redact_pii);
                 let result = tokio::select! {
                     r = call => r,
                     _ = wait_cancelled(tracker) => return vec![],
@@ -400,7 +446,7 @@ impl Analyzer {
                                 (sg.key.clone(), sg)
                             })
                             .collect();
-                        for (key, _, fp) in &batch {
+                        for Todo { key, fp, .. } in &batch {
                             match by_key.remove(key) {
                                 Some(sg) => {
                                     if let Ok(v) = serde_json::to_value(&sg) {
@@ -428,7 +474,7 @@ impl Analyzer {
                     }
                     Err(e) => {
                         tracing::error!("batch failed: {e:#}");
-                        for (key, _, _) in &batch {
+                        for Todo { key, .. } in &batch {
                             got.push(StoryGap {
                                 key: key.clone(),
                                 coverage_score: 0,
@@ -720,8 +766,14 @@ impl Analyzer {
                 "duplicates_skipped": skipped.len(),
                 "reused_from_last_run": reused,
                 "tokens": tracker.tokens(),
+                "light_model_stories": tracker.snapshot().light_stories,
             },
             "embedding_model": self.embedder.as_ref().map(|e| e.model().to_string()),
+            "models": {
+                "main": self.s.ai_model,
+                "light": (!self.s.ai_light_model.is_empty()).then(|| self.s.ai_light_model.clone()),
+                "light_story_tokens": self.s.ai_light_story_tokens,
+            },
             "thresholds_similarity": {"match": self.sim_thresholds().0, "duplicate": self.sim_thresholds().1},
             "skipped_duplicates": skipped,
             "warnings": warnings,

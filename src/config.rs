@@ -107,6 +107,10 @@ pub struct Settings {
     pub ai_batch_size: usize,
     /// AI requests sent at the same time during analysis.
     pub ai_concurrency: usize,
+    /// Smaller, faster model on the same server for simple jobs; empty = off.
+    pub ai_light_model: String,
+    /// Stories whose prompt is under this many tokens go to the light model; 0 = none.
+    pub ai_light_story_tokens: u64,
     /// Model context window in tokens; 0 = unknown.
     pub ai_context_tokens: u64,
     /// Most tokens one analysis may use; 0 = no limit.
@@ -189,6 +193,8 @@ impl Settings {
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),
             ai_concurrency: n("AI_CONCURRENCY", 3usize).clamp(1, 16),
+            ai_light_model: s("AI_LIGHT_MODEL", ""),
+            ai_light_story_tokens: n("AI_LIGHT_STORY_TOKENS", 0u64),
             ai_context_tokens: n("AI_CONTEXT_TOKENS", 0u64),
             ai_token_budget: n("AI_TOKEN_BUDGET", 0u64),
             ai_requests_per_minute: n("AI_REQUESTS_PER_MINUTE", 0u32),

@@ -160,6 +160,19 @@ Tips for local models:
   Gateways and vLLM handle 4–8; a single local GPU (Ollama, LM Studio) is best at 1–2.
   `AI_BATCH_SIZE` (stories per request) is the other knob: larger batches mean fewer requests but longer answers.
 
+### Light model for simple jobs
+
+Settings → AI server → **Light model** (`AI_LIGHT_MODEL`): a smaller, faster model on the same server and key,
+e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
+
+- It always writes the **project brief** (a summary of the backlog, which doesn't need the big model).
+- With **Light model for stories under (tokens)** (`AI_LIGHT_STORY_TOKENS`), short stories (story text plus its tests,
+  about 4 characters per token) also go to it; longer, more complex stories stay on the main model.
+  Each request goes to one model, so the two never share a batch.
+- Fixing a malformed answer stays on the main model, because it redoes the whole task.
+- Token counts and per-minute limits cover both models. *Test AI connection* checks both.
+- A story's saved result belongs to the model that made it: moving the limit makes those stories run again on the other model.
+
 ### Token limits
 
 Settings → **Limits** (or the `AI_*` variables in `.env.example`; 0 = no limit):

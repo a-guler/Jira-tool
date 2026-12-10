@@ -256,6 +256,8 @@ const SETTINGS_FORM = [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
     { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Pick from the models the server lists, or type the name as the server knows it (e.g. from `ollama list`)." },
+    { k: "ai_light_model", label: "Light model (optional)", ph: "e.g. qwen3:4b", models: "chat", help: "A smaller, faster model on the same server for simple jobs: learning the project, and short stories if set below. Leave empty to use the main model for everything." },
+    { k: "ai_light_story_tokens", type: "number", label: "Light model for stories under (tokens)", help: "Stories whose prompt (story + its tests) is shorter than this go to the light model; longer ones stay on the main model. About 4 characters per token: 800 ≈ a short story with a couple of tests. 0 = only the project brief uses the light model." },
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
     { k: "ai_auth_header", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
     { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
@@ -458,7 +460,8 @@ function renderJob(p) {
     : { done: "✓ Analysis finished", cancelled: "Analysis cancelled", failed: "✗ Analysis failed", limit_reached: "Token budget reached" }[p.state];
   const counts = p.total ? [`${p.done} of ${p.total} stories (${pct}%)`,
     p.reused ? `${p.reused} re-used from the last run` : null,
-    p.failed ? `${p.failed} could not be analysed` : null].filter(Boolean).join(" · ") : "";
+    p.failed ? `${p.failed} could not be analysed` : null,
+    p.light_stories ? `${p.light_stories} on the light model` : null].filter(Boolean).join(" · ") : "";
   const time = [`${dur(p.elapsed_s)} elapsed`, running && p.eta_s != null ? `about ${dur(p.eta_s)} left` : null].filter(Boolean).join(" · ");
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
   const tokens = [
@@ -505,6 +508,7 @@ function renderReport(r) {
       kpi(t.requirements, "Stories & bugs"), kpi(t.tests, "Existing tests"),
       kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score, "Avg. coverage score (0–100)"),
       kpi(t.new_drafts, "New test drafts"),
+      r.models?.light ? kpi(t.light_model_stories ?? 0, `Stories on the light model (${r.models.light}) this run`) : null,
       t.tokens ? kpi(fmtTok(t.tokens.input_tokens + t.tokens.output_tokens), `AI tokens (${fmtTok(t.tokens.input_tokens)} in · ${fmtTok(t.tokens.output_tokens)} out${t.tokens.estimated_requests ? ", estimated" : ""})`) : null),
     el("div", { class: "cats" }, cats.map(c => el("button", {
         class: `cat c-${c}${catFilter === c ? " active" : ""}`,

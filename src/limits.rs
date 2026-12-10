@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::ai::Ai;
+use crate::ai::{Ai, Tier};
 
 /// Tokens of one request as reported by the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -162,9 +162,22 @@ impl Metered {
 #[async_trait]
 impl Ai for Metered {
     async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+        Ok(self
+            .complete_tier(Tier::Main, system, user, schema)
+            .await?
+            .0)
+    }
+
+    async fn complete_tier(
+        &self,
+        tier: Tier,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
         let input_estimate = estimate_tokens(system) + estimate_tokens(user);
         self.limiter.acquire(input_estimate).await;
-        let (text, usage) = self.inner.complete_usage(system, user, schema).await?;
+        let (text, usage) = self.inner.complete_tier(tier, system, user, schema).await?;
         let (u, estimated) = match usage {
             Some(u) => (u, false),
             None => (
@@ -177,11 +190,15 @@ impl Ai for Metered {
         };
         self.meter.add(u, estimated);
         self.limiter.record(u.output).await;
-        Ok(text)
+        Ok((text, Some(u)))
     }
 
     fn meter(&self) -> Option<Arc<Meter>> {
         Some(self.meter.clone())
+    }
+
+    fn model_name(&self, tier: Tier) -> String {
+        self.inner.model_name(tier)
     }
 }
 

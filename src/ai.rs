@@ -30,12 +30,68 @@ pub trait Ai: Send + Sync {
         user: &str,
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
+        self.complete_tier(Tier::Main, system, user, schema).await
+    }
+
+    /// Complete with the main or the light model. Backends without a light model use the main one.
+    async fn complete_tier(
+        &self,
+        _tier: Tier,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
         Ok((self.complete(system, user, schema).await?, None))
+    }
+
+    /// Name of the model used for `tier` (for caching and the report).
+    fn model_name(&self, _tier: Tier) -> String {
+        String::new()
     }
 
     /// Token counters, when this backend keeps them (see [`crate::limits::Metered`]).
     fn meter(&self) -> Option<Arc<Meter>> {
         None
+    }
+}
+
+/// Which model a request should go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tier {
+    /// The configured model: story analysis.
+    Main,
+    /// The light model (if set) for simple jobs: the project brief, short stories.
+    Light,
+}
+
+/// An [`Ai`] that sends everything to the light model of `0` (or its main model if none is set).
+pub struct Light<'a>(pub &'a dyn Ai);
+
+#[async_trait]
+impl Ai for Light<'_> {
+    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+        Ok(self
+            .0
+            .complete_tier(Tier::Light, system, user, schema)
+            .await?
+            .0)
+    }
+    async fn complete_tier(
+        &self,
+        _tier: Tier,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        self.0
+            .complete_tier(Tier::Light, system, user, schema)
+            .await
+    }
+    fn meter(&self) -> Option<Arc<Meter>> {
+        self.0.meter()
+    }
+    fn model_name(&self, _tier: Tier) -> String {
+        self.0.model_name(Tier::Light)
     }
 }
 
@@ -194,15 +250,24 @@ impl Gateway {
         }
     }
 
+    /// The model for `tier`: the light model when one is set, otherwise the main model.
+    fn model_for(&self, tier: Tier) -> &str {
+        match tier {
+            Tier::Light if !self.s.ai_light_model.is_empty() => &self.s.ai_light_model,
+            _ => &self.s.ai_model,
+        }
+    }
+
     async fn openai(
         &self,
+        model: &str,
         system: &str,
         user: &str,
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
         let url = format!("{}/chat/completions", self.s.ai_base_url);
         let mut base = json!({
-            "model": self.s.ai_model,
+            "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         });
         if let Some(m) = self.s.ai_max_tokens {
@@ -257,12 +322,17 @@ impl Gateway {
         }
     }
 
-    async fn anthropic(&self, system: &str, user: &str) -> Result<(String, Option<TokenUsage>)> {
+    async fn anthropic(
+        &self,
+        model: &str,
+        system: &str,
+        user: &str,
+    ) -> Result<(String, Option<TokenUsage>)> {
         // Base URL may or may not already end in /v1
         let base = self.s.ai_base_url.trim_end_matches("/v1");
         let url = format!("{base}/v1/messages");
         let mut body = json!({
-            "model": self.s.ai_model,
+            "model": model,
             "max_tokens": self.s.ai_max_tokens.unwrap_or(32000),
             "system": system,
             "messages": [{"role": "user", "content": user}],
@@ -300,15 +370,21 @@ impl Ai for Gateway {
         Ok(self.complete_usage(system, user, schema).await?.0)
     }
 
-    async fn complete_usage(
+    async fn complete_tier(
         &self,
+        tier: Tier,
         system: &str,
         user: &str,
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
+        let model = self.model_for(tier);
         match self.s.ai_api_style {
-            ApiStyle::OpenAi => self.openai(system, user, schema).await,
-            ApiStyle::Anthropic => self.anthropic(system, user).await,
+            ApiStyle::OpenAi => self.openai(model, system, user, schema).await,
+            ApiStyle::Anthropic => self.anthropic(model, system, user).await,
         }
+    }
+
+    fn model_name(&self, tier: Tier) -> String {
+        self.model_for(tier).to_string()
     }
 }

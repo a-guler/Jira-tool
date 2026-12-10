@@ -59,6 +59,8 @@ pub struct Snapshot {
     pub failed: usize,
     /// The run includes the embedding step (an embedding model is set).
     pub embeddings: bool,
+    /// Stories this run sends to the light model.
+    pub light_stories: usize,
     pub elapsed_s: u64,
     /// Estimated seconds left in the analysis step, once there is something to go by.
     pub eta_s: Option<u64>,
@@ -172,6 +174,10 @@ impl Tracker {
     }
 
     /// Stories re-used from an earlier run (counted as done).
+    pub fn light_stories(&self, n: usize) {
+        self.snap.lock().unwrap().light_stories = n;
+    }
+
     pub fn reused(&self, n: usize) {
         let mut s = self.snap.lock().unwrap();
         s.reused += n;
