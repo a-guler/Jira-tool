@@ -74,6 +74,10 @@ impl Default for DemoJira {
                   "1. Search 'shoe' -> shoes listed", "", &[], "", &[]),
             issue("SHOP-105", "Test", "Search with no results shows message",
                   "1. Search 'zzz' -> 'No products found'", "", &[], "", &[]),
+            // Exists in Jira but nobody linked it to SHOP-4
+            issue("SHOP-106", "Test", "Expired discount code shows error at checkout",
+                  "1. Add a product to the cart 2. Apply an expired discount code at checkout -> error shown, total unchanged",
+                  "", &[], "", &[]),
             issue("SHOP-101", "Test", "Register with valid email and password",
                   "1. Open /register 2. Fill valid data 3. Submit -> account created", "", &[], "", &[]),
             issue("SHOP-102", "Test", "Login with valid credentials",

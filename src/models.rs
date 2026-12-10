@@ -99,6 +99,8 @@ pub struct Project {
 pub enum Category {
     /// No test case is linked at all.
     NoTests,
+    /// No test is linked, but the embedding model found tests that look like they cover it.
+    Unlinked,
     /// Tests exist but miss important behaviour (score below the "weak" threshold).
     Weak,
     /// Reasonably covered, but useful tests could still be added.
@@ -110,8 +112,9 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 5] = [
+    pub const ALL: [Category; 6] = [
         Category::NoTests,
+        Category::Unlinked,
         Category::Weak,
         Category::Improvable,
         Category::Good,
@@ -121,6 +124,7 @@ impl Category {
     pub fn as_str(self) -> &'static str {
         match self {
             Category::NoTests => "no_tests",
+            Category::Unlinked => "unlinked",
             Category::Weak => "weak",
             Category::Improvable => "improvable",
             Category::Good => "good",
@@ -131,6 +135,7 @@ impl Category {
     pub fn label(self) -> &'static str {
         match self {
             Category::NoTests => "Stories without tests",
+            Category::Unlinked => "Possibly covered (tests not linked)",
             Category::Weak => "Stories not covered well",
             Category::Improvable => "Test cases could be added",
             Category::Good => "Well covered",
@@ -138,15 +143,19 @@ impl Category {
         }
     }
 
+    /// `possible_tests`: unlinked tests the embedding model matched to the story.
     /// `weak_below`: scores under this are weak; `good_from`: scores at or above this are good.
     pub fn classify(
         linked_tests: usize,
+        possible_tests: usize,
         score: u8,
         failed: bool,
         weak_below: u8,
         good_from: u8,
     ) -> Self {
-        if linked_tests == 0 {
+        if linked_tests == 0 && possible_tests > 0 {
+            Category::Unlinked
+        } else if linked_tests == 0 {
             Category::NoTests
         } else if failed {
             Category::NotAnalysed

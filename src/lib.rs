@@ -4,6 +4,7 @@ pub mod ai;
 pub mod analyzer;
 pub mod config;
 pub mod demo;
+pub mod embed;
 pub mod jira;
 pub mod models;
 pub mod publisher;

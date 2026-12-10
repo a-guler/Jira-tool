@@ -23,6 +23,7 @@ fn setup(f: impl FnOnce(&mut Settings)) -> (Analyzer, Arc<DemoJira>) {
         jira: jira.clone(),
         ai: Arc::new(DemoAi),
         store: Arc::new(Store::open(":memory:").unwrap()),
+        embedder: None,
     };
     (a, jira)
 }
@@ -33,7 +34,7 @@ async fn full_flow_review_then_publish() {
     let rep = a.run("SHOP").await.unwrap();
     let t = &rep["totals"];
     assert_eq!(t["requirements"], 6);
-    assert_eq!(t["tests"], 5);
+    assert_eq!(t["tests"], 6);
     assert_eq!(t["uncovered"], 3);
     assert!(t["new_drafts"].as_u64().unwrap() > 0);
     assert!(report_to_markdown(&rep).contains("SHOP-4"));
@@ -83,7 +84,7 @@ async fn auto_publish_respects_dry_run_and_cap() {
             .await
             .unwrap()
             .len(),
-        5
+        6
     ); // nothing created
 }
 
@@ -283,7 +284,7 @@ fn schema_is_inlined_for_grammar_engines() {
 #[test]
 fn classification_thresholds() {
     use Category::*;
-    let c = |tests, score, failed| Category::classify(tests, score, failed, 60, 85);
+    let c = |tests, score, failed| Category::classify(tests, 0, score, failed, 60, 85);
     assert_eq!(c(0, 0, false), NoTests);
     assert_eq!(c(0, 0, true), NoTests); // no tests is a fact even if the AI call failed
     assert_eq!(c(2, 0, true), NotAnalysed);
@@ -291,6 +292,8 @@ fn classification_thresholds() {
     assert_eq!(c(1, 60, false), Improvable);
     assert_eq!(c(1, 84, false), Improvable);
     assert_eq!(c(1, 85, false), Good);
+    assert_eq!(Category::classify(0, 2, 0, false, 60, 85), Unlinked);
+    assert_eq!(Category::classify(1, 2, 90, false, 60, 85), Good); // linked tests win
 }
 
 #[tokio::test]

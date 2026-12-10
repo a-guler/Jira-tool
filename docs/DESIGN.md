@@ -39,6 +39,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC), parse issues and links, create issues, create links |
 | AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round |
+| Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
 | Publisher | `src/publisher.rs` | Turns approved drafts into Jira issues and links; dry-run and per-run cap |
@@ -55,12 +56,14 @@ The result is a **single static binary** (plus a SQLite file), easy to run on a 
    - For each issue: summary, description, acceptance-criteria custom field (optional), components, labels, parent/epic, issue links.
 2. **Project brief** (1 AI call) – the model gets a compact listing of epics/stories and returns: domain summary, main modules, user roles, key risks. Cached per project and reused in every later prompt so the model "knows" the project.
 3. **Coverage map** (no AI) – a story is covered by every Test issue linked to it. Output: `uncovered`, `covered` lists.
+3b. **Similarity (optional, embedding model)** – stories and tests are embedded; for each story the unlinked tests above the match threshold are kept as *possibly covering* tests (top 3). They are shown with a one-click Link button and given to the AI as context.
 4. **Gap analysis** (AI, batched e.g. 8 stories per call) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
    - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
    - `suggested_tests`: structured test cases for the missing scenarios.
-5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed.
+5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *possibly covered* (nothing linked, but similar tests found), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed.
 6. **Report** – JSON + Markdown: totals, counts per group, stories ordered most urgent first, gaps per story and the test cases that could be added.
-7. **Drafts** – every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.
+7. **Drafts** – with embeddings, suggestions too similar to an existing test, an earlier draft or each other are skipped and listed in the report.
+    every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.
 8. **Publish** – for approved drafts (or all, when `AUTO_PUBLISH=true`):
    - create an issue of type `Test` with description (preconditions + numbered steps/expected results), labels `ai-generated` plus the configured labels,
    - link it to the story with the configured link type (`Tests` for Xray, `Relates` otherwise),

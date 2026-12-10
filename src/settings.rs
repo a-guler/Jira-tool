@@ -55,6 +55,15 @@ pub struct SettingsPatch {
     pub ai_batch_size: Option<usize>,
     pub redact_pii: Option<bool>,
 
+    /// Embedding model name; empty = embeddings off.
+    pub emb_model: Option<String>,
+    /// Empty = same server and key as the chat model.
+    pub emb_base_url: Option<String>,
+    /// Secret. Empty string = keep the current value (use `clear` to remove it).
+    pub emb_api_key: Option<String>,
+    pub emb_match_threshold: Option<f32>,
+    pub emb_dup_threshold: Option<f32>,
+
     pub coverage_weak_below: Option<u8>,
     pub coverage_good_from: Option<u8>,
 
@@ -80,10 +89,14 @@ impl SettingsPatch {
         if self.ai_api_key.as_deref() == Some("") {
             self.ai_api_key = None;
         }
+        if self.emb_api_key.as_deref() == Some("") {
+            self.emb_api_key = None;
+        }
         for c in std::mem::take(&mut self.clear) {
             match c.as_str() {
                 "jira_api_token" => self.jira_api_token = Some(String::new()),
                 "ai_api_key" => self.ai_api_key = Some(String::new()),
+                "emb_api_key" => self.emb_api_key = Some(String::new()),
                 _ => {}
             }
         }
@@ -132,7 +145,8 @@ impl SettingsPatch {
             ai_anthropic_fallbacks,
             redact_pii,
             auto_publish,
-            dry_run
+            dry_run,
+            emb_api_key
         );
         if let Some(u) = &p.jira_base_url {
             if !url_ok(u.trim()) {
@@ -184,6 +198,34 @@ impl SettingsPatch {
             }
             s.max_publish_per_run = n;
         }
+        if let Some(m) = &p.emb_model {
+            s.emb_model = m.trim().to_string();
+        }
+        if let Some(u) = &p.emb_base_url {
+            if !url_ok(u.trim()) {
+                bail!("Embedding server address must start with http:// or https://");
+            }
+            s.emb_base_url = u.trim().trim_end_matches('/').to_string();
+        }
+        for (v, target, name) in [
+            (
+                p.emb_match_threshold,
+                &mut s.emb_match_threshold,
+                "Match threshold",
+            ),
+            (
+                p.emb_dup_threshold,
+                &mut s.emb_dup_threshold,
+                "Duplicate threshold",
+            ),
+        ] {
+            if let Some(v) = v {
+                if !(0.0..=1.0).contains(&v) {
+                    bail!("{name} must be between 0 and 1");
+                }
+                *target = v;
+            }
+        }
         if let Some(w) = p.coverage_weak_below {
             s.coverage_weak_below = w.min(100);
         }
@@ -228,6 +270,11 @@ pub fn public_view(s: &Settings) -> Value {
         "ai_timeout_s": s.ai_timeout_s,
         "ai_batch_size": s.ai_batch_size,
         "redact_pii": s.redact_pii,
+        "emb_model": s.emb_model,
+        "emb_base_url": s.emb_base_url,
+        "emb_api_key_set": !s.emb_api_key.is_empty(),
+        "emb_match_threshold": s.emb_match_threshold,
+        "emb_dup_threshold": s.emb_dup_threshold,
         "coverage_weak_below": s.coverage_weak_below,
         "coverage_good_from": s.coverage_good_from,
         "auto_publish": s.auto_publish,

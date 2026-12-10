@@ -15,6 +15,12 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at TEXT NOT NULL,
     body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS embeddings (
+    model TEXT NOT NULL,
+    text_key TEXT NOT NULL,
+    vector BLOB NOT NULL,       -- little-endian f32, normalised
+    PRIMARY KEY (model, text_key)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -99,6 +105,43 @@ impl Store {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             params![key, value.to_string(), now()],
         )?;
+        Ok(())
+    }
+
+    pub fn get_embeddings(
+        &self,
+        model: &str,
+        keys: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<f32>>> {
+        let db = self.db.lock().unwrap();
+        let mut st =
+            db.prepare("SELECT vector FROM embeddings WHERE model = ?1 AND text_key = ?2")?;
+        let mut out = std::collections::HashMap::new();
+        for k in keys {
+            let blob: Option<Vec<u8>> = st.query_row(params![model, k], |r| r.get(0)).optional()?;
+            if let Some(b) = blob {
+                out.insert(
+                    k.clone(),
+                    b.chunks_exact(4)
+                        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                        .collect(),
+                );
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn put_embeddings(&self, model: &str, rows: &[(String, Vec<f32>)]) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        for (k, v) in rows {
+            let blob: Vec<u8> = v.iter().flat_map(|f| f.to_le_bytes()).collect();
+            tx.execute(
+                "INSERT OR REPLACE INTO embeddings(model, text_key, vector) VALUES (?1, ?2, ?3)",
+                params![model, k, blob],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

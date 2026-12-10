@@ -107,6 +107,16 @@ pub struct Settings {
     pub ai_batch_size: usize,
     pub redact_pii: bool,
 
+    /// Embedding model (OpenAI-compatible /embeddings). Empty model = feature off.
+    pub emb_model: String,
+    /// Empty = use the chat model's server and key.
+    pub emb_base_url: String,
+    pub emb_api_key: String,
+    /// Cosine similarity from which an unlinked test is suggested for a story.
+    pub emb_match_threshold: f32,
+    /// Cosine similarity from which a suggested test counts as a duplicate of an existing one.
+    pub emb_dup_threshold: f32,
+
     /// Coverage score below this = "not covered well".
     pub coverage_weak_below: u8,
     /// Coverage score at or above this = "well covered" (between: "tests could be added").
@@ -171,6 +181,13 @@ impl Settings {
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),
             redact_pii: b("REDACT_PII", true),
+            emb_model: s("EMBEDDING_MODEL", ""),
+            emb_base_url: s("EMBEDDING_BASE_URL", "")
+                .trim_end_matches('/')
+                .to_string(),
+            emb_api_key: s("EMBEDDING_API_KEY", ""),
+            emb_match_threshold: n("EMBEDDING_MATCH_THRESHOLD", 0.70f32).clamp(0.0, 1.0),
+            emb_dup_threshold: n("EMBEDDING_DUPLICATE_THRESHOLD", 0.90f32).clamp(0.0, 1.0),
             coverage_weak_below: n("COVERAGE_WEAK_BELOW", 60u8).min(100),
             coverage_good_from: n("COVERAGE_GOOD_FROM", 85u8).min(100),
             auto_publish: b("AUTO_PUBLISH", false),

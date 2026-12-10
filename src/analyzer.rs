@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::ai::{complete_json, Ai};
 use crate::config::Settings;
+use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::jira::JiraApi;
 use crate::models::{Category, GapAnalysis, Issue, ProjectBrief, StoryGap};
 use crate::store::Store;
@@ -43,7 +44,12 @@ pub struct Analyzer {
     pub jira: Arc<dyn JiraApi>,
     pub ai: Arc<dyn Ai>,
     pub store: Arc<Store>,
+    /// Optional embedding model: unlinked-test matching, duplicate detection, better context.
+    pub embedder: Option<Arc<dyn Embedder>>,
 }
+
+/// Unlinked tests that look like they cover a story: story key -> (test, similarity).
+pub type PossibleTests = BTreeMap<String, Vec<(Issue, f32)>>;
 
 /// Requirement key -> tests linked to it (links may be stored on either side).
 pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Issue>> {
@@ -132,6 +138,7 @@ impl Analyzer {
         brief: &ProjectBrief,
         reqs: &[Issue],
         cov: &BTreeMap<String, Vec<Issue>>,
+        possible: &PossibleTests,
     ) -> Vec<StoryGap> {
         let context = format!(
             "PROJECT BRIEF\n{}\nModules: {}\nRoles: {}\nKey risks: {}\n",
@@ -168,6 +175,22 @@ impl Analyzer {
                         t.summary,
                         clip(&t.description, 600)
                     ));
+                }
+                if let Some(maybe) = possible.get(&r.key).filter(|m| !m.is_empty()) {
+                    p.push(format!(
+                        "Possibly related tests NOT linked to this requirement ({}), found by similarity. \
+                         Count them as coverage only if they really test this requirement:",
+                        maybe.len()
+                    ));
+                    for (t, sim) in maybe {
+                        p.push(format!(
+                            "  - {}: {} (similarity {:.2})\n    {}",
+                            t.key,
+                            t.summary,
+                            sim,
+                            clip(&t.description, 400)
+                        ));
+                    }
                 }
             }
             tracing::info!(
@@ -224,6 +247,51 @@ impl Analyzer {
         out
     }
 
+    /// (match, duplicate) similarity thresholds. The demo bag-of-words embedder scores lower
+    /// than real embedding models, so demo mode uses its own values.
+    pub fn sim_thresholds(&self) -> (f32, f32) {
+        if self.s.demo_mode {
+            (0.5, 0.6)
+        } else {
+            (self.s.emb_match_threshold, self.s.emb_dup_threshold)
+        }
+    }
+
+    /// Embed stories and tests; for each story, the unlinked tests most similar to it.
+    /// Returns the matches and the test vectors (reused for duplicate detection).
+    pub async fn find_unlinked(
+        &self,
+        e: &dyn Embedder,
+        reqs: &[Issue],
+        tests: &[Issue],
+        cov: &BTreeMap<String, Vec<Issue>>,
+    ) -> Result<(PossibleTests, Vec<Vec<f32>>)> {
+        let req_texts: Vec<String> = reqs.iter().map(issue_text).collect();
+        let test_texts: Vec<String> = tests.iter().map(issue_text).collect();
+        let rv = embed_cached(e, &self.store, &req_texts).await?;
+        let tv = embed_cached(e, &self.store, &test_texts).await?;
+        let mut out = PossibleTests::new();
+        for (r, rvec) in reqs.iter().zip(&rv) {
+            let linked: HashSet<&str> = cov
+                .get(&r.key)
+                .map(|v| v.iter().map(|t| t.key.as_str()).collect())
+                .unwrap_or_default();
+            let mut m: Vec<(Issue, f32)> = tests
+                .iter()
+                .zip(&tv)
+                .filter(|(t, _)| !linked.contains(t.key.as_str()))
+                .map(|(t, v)| (t.clone(), cosine(rvec, v)))
+                .filter(|(_, sim)| *sim >= self.sim_thresholds().0)
+                .collect();
+            m.sort_by(|a, b| b.1.total_cmp(&a.1));
+            m.truncate(3);
+            if !m.is_empty() {
+                out.insert(r.key.clone(), m);
+            }
+        }
+        Ok((out, tv))
+    }
+
     /// Run the full pipeline, store the report and new drafts, and return the report.
     pub async fn run(&self, project: &str) -> Result<Value> {
         let (reqs, tests) = self.fetch(project).await?;
@@ -236,24 +304,103 @@ impl Analyzer {
             self.project_brief(project, &reqs).await?
         };
         let cov = coverage_map(&reqs, &tests);
-        let mut gaps = self.gap_analysis(&brief, &reqs, &cov).await;
+        let mut warnings: Vec<String> = Vec::new();
+        let (possible, test_vecs) = match &self.embedder {
+            Some(e) if !reqs.is_empty() => {
+                match self.find_unlinked(e.as_ref(), &reqs, &tests, &cov).await {
+                    Ok(x) => x,
+                    Err(err) => {
+                        tracing::warn!("embedding step skipped: {err:#}");
+                        warnings.push(format!("Embedding model not used: {err:#}"));
+                        (PossibleTests::new(), vec![])
+                    }
+                }
+            }
+            _ => (PossibleTests::new(), vec![]),
+        };
+        let mut gaps = self.gap_analysis(&brief, &reqs, &cov, &possible).await;
 
+        // Save drafts, skipping exact and (with embeddings) near-duplicates of existing tests,
+        // of drafts from earlier runs, and of each other.
         let existing: HashSet<String> = tests
             .iter()
             .map(|t| t.summary.trim().to_lowercase())
             .collect();
-        let mut new_drafts = 0;
+        let mut candidates: Vec<crate::models::SuggestedTest> = Vec::new();
         for g in &mut gaps {
             for t in &mut g.suggested_tests {
                 t.covers = g.key.clone();
-                if existing.contains(&t.title.trim().to_lowercase()) {
-                    continue;
-                }
-                if self.store.add_draft(project, t)?.is_some() {
-                    new_drafts += 1;
+                if !existing.contains(&t.title.trim().to_lowercase()) {
+                    candidates.push(t.clone());
                 }
             }
         }
+        let mut skipped: Vec<Value> = Vec::new();
+        let mut keep = vec![true; candidates.len()];
+        if let (Some(e), false) = (
+            &self.embedder,
+            candidates.is_empty() || test_vecs.len() != tests.len(),
+        ) {
+            let earlier = self.store.list_drafts(project, None)?;
+            let draft_text =
+                |t: &crate::models::SuggestedTest| format!("{}\n{}", t.title, t.scenario);
+            let texts: Vec<String> = candidates.iter().map(draft_text).collect();
+            let earlier_texts: Vec<String> = earlier.iter().map(|d| draft_text(&d.test)).collect();
+            match (
+                embed_cached(e.as_ref(), &self.store, &texts).await,
+                embed_cached(e.as_ref(), &self.store, &earlier_texts).await,
+            ) {
+                (Ok(cv), Ok(ev)) => {
+                    for i in 0..candidates.len() {
+                        let mut best: Option<(String, f32)> = None;
+                        let mut consider = |name: String, sim: f32| {
+                            if sim >= self.sim_thresholds().1
+                                && best.as_ref().is_none_or(|b| sim > b.1)
+                            {
+                                best = Some((name, sim));
+                            }
+                        };
+                        for (t, v) in tests.iter().zip(&test_vecs) {
+                            consider(format!("{}: {}", t.key, t.summary), cosine(&cv[i], v));
+                        }
+                        for (d, v) in earlier.iter().zip(&ev) {
+                            // a draft identical to an earlier one is handled by the database
+                            if d.test.title != candidates[i].title {
+                                consider(format!("draft: {}", d.test.title), cosine(&cv[i], v));
+                            }
+                        }
+                        for j in 0..i {
+                            if keep[j] {
+                                consider(
+                                    format!("draft: {}", candidates[j].title),
+                                    cosine(&cv[i], &cv[j]),
+                                );
+                            }
+                        }
+                        if let Some((name, sim)) = best {
+                            keep[i] = false;
+                            skipped.push(json!({
+                                "title": candidates[i].title, "covers": candidates[i].covers,
+                                "similar_to": name, "similarity": ((sim as f64) * 100.0).round() / 100.0,
+                            }));
+                        }
+                    }
+                }
+                (Err(err), _) | (_, Err(err)) => {
+                    warnings.push(format!("Duplicate check skipped: {err:#}"));
+                }
+            }
+        }
+        let mut new_drafts = 0;
+        for (t, k) in candidates.iter().zip(&keep) {
+            if *k && self.store.add_draft(project, t)?.is_some() {
+                new_drafts += 1;
+            }
+        }
+        let skipped_titles: HashSet<String> = skipped
+            .iter()
+            .filter_map(|s| s["title"].as_str().map(String::from))
+            .collect();
         let covered = cov.values().filter(|v| !v.is_empty()).count();
         let pct = if reqs.is_empty() {
             100.0
@@ -276,8 +423,10 @@ impl Analyzer {
                     .get(&g.key)
                     .map(|v| v.iter().map(|t| t.key.clone()).collect())
                     .unwrap_or_default();
+                let maybe = possible.get(&g.key).map(Vec::as_slice).unwrap_or_default();
                 let cat = Category::classify(
                     linked.len(),
+                    maybe.len(),
                     g.coverage_score,
                     g.failed,
                     self.s.coverage_weak_below,
@@ -291,8 +440,12 @@ impl Analyzer {
                     "linked_tests": linked,
                     "coverage_score": g.coverage_score,
                     "missing_scenarios": g.missing_scenarios,
-                    "suggested_count": g.suggested_tests.len(),
-                    "suggested_titles": g.suggested_tests.iter().map(|t| t.title.clone()).collect::<Vec<_>>(),
+                    "possible_tests": maybe.iter().map(|(t, sim)| json!({
+                        "key": t.key, "summary": t.summary, "similarity": ((*sim as f64) * 100.0).round() / 100.0,
+                    })).collect::<Vec<_>>(),
+                    "suggested_count": g.suggested_tests.iter().filter(|t| !skipped_titles.contains(&t.title)).count(),
+                    "suggested_titles": g.suggested_tests.iter().map(|t| t.title.clone())
+                        .filter(|t| !skipped_titles.contains(t)).collect::<Vec<_>>(),
                 });
                 (cat, row)
             })
@@ -322,7 +475,13 @@ impl Analyzer {
                 "requirements": reqs.len(), "tests": tests.len(), "covered": covered,
                 "uncovered": reqs.len() - covered, "coverage_pct": pct, "avg_coverage_score": avg,
                 "new_drafts": new_drafts,
+                "possibly_covered": possible.len(),
+                "duplicates_skipped": skipped.len(),
             },
+            "embedding_model": self.embedder.as_ref().map(|e| e.model().to_string()),
+            "thresholds_similarity": {"match": self.sim_thresholds().0, "duplicate": self.sim_thresholds().1},
+            "skipped_duplicates": skipped,
+            "warnings": warnings,
             "categories": categories,
             "requirements": rows.into_iter().map(|(_, r)| r).collect::<Vec<_>>(),
         });
@@ -415,6 +574,23 @@ pub fn report_to_markdown(rep: &Value) -> String {
                     linked.join(", ")
                 }
             ));
+            let maybe: Vec<String> = r["possible_tests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| {
+                    format!(
+                        "{} {} (similarity {})",
+                        s(&t["key"]),
+                        s(&t["summary"]),
+                        s(&t["similarity"])
+                    )
+                })
+                .collect();
+            if !maybe.is_empty() {
+                out.push("**Possibly covered by (not linked in Jira):**".into());
+                out.extend(maybe.iter().map(|m| format!("- {m}")));
+            }
             let missing: Vec<String> = r["missing_scenarios"]
                 .as_array()
                 .into_iter()
@@ -437,6 +613,24 @@ pub fn report_to_markdown(rep: &Value) -> String {
             }
             out.push(String::new());
         }
+    }
+    if let Some(d) = rep["skipped_duplicates"]
+        .as_array()
+        .filter(|d| !d.is_empty())
+    {
+        out.push(format!(
+            "## Suggestions skipped as duplicates ({})",
+            d.len()
+        ));
+        for x in d {
+            out.push(format!(
+                "- {} — similar to {} ({})",
+                s(&x["title"]),
+                s(&x["similar_to"]),
+                s(&x["similarity"])
+            ));
+        }
+        out.push(String::new());
     }
     out.join("\n")
 }

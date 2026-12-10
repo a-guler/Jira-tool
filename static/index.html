@@ -46,13 +46,13 @@
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
   #msg { margin-left:auto; color:var(--muted); }
   .empty { padding:40px; text-align:center; color:var(--muted); }
-  .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:0 0 14px; }
+  .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:0 0 14px; }
   .cat { text-align:left; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:8px; padding:10px 14px; cursor:pointer; }
   .cat .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
   .cat .l { font-size:13px; } .cat .d { font-size:12px; color:var(--muted); }
   .cat.active { box-shadow:0 0 0 2px var(--c) inset; }
   .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 12%, white); }
-  .c-no_tests { --c:#c9372c; } .c-weak { --c:#b65c02; } .c-improvable { --c:#0c66e4; } .c-good { --c:#1f845a; } .c-not_analysed { --c:#626f86; }
+  .c-no_tests { --c:#c9372c; } .c-unlinked { --c:#6e5dc6; } .c-weak { --c:#b65c02; } .c-improvable { --c:#0c66e4; } .c-good { --c:#1f845a; } .c-not_analysed { --c:#626f86; }
   .banner { background:#fff4e5; border:1px solid #f5cd8f; color:#7a4100; border-radius:8px; padding:10px 14px; margin-bottom:14px; }
   .form { display:grid; grid-template-columns:minmax(180px, 260px) 1fr; gap:10px 16px; align-items:start; }
   .form label.k { padding-top:6px; font-weight:500; }
@@ -68,6 +68,8 @@
   .test-result.ok { background:#dcfff1; color:#164b35; } .test-result.bad { background:#ffeceb; color:#5d1f1a; white-space:pre-wrap; word-break:break-word; }
   .presets { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; } .presets button { font-size:12px; padding:2px 8px; }
   .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
+  .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
+  button.small { font-size:12px; padding:1px 8px; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
 </style>
 </head>
@@ -174,6 +176,12 @@ const SETTINGS_FORM = [
     { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
     { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
     { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}' } ] },
+  { title: "Embedding model (optional)", test: "embedding", fields: [
+    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", help: "Leave empty to turn embeddings off. Used to find tests that aren't linked to their story, skip duplicate suggestions, and pick related tests as context." },
+    { k: "emb_base_url", label: "Server address", ph: "empty = same as the AI server", help: "OpenAI-compatible server with /embeddings. Leave empty to use the AI server above (and its key)." },
+    { k: "emb_api_key", type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." },
+    { k: "emb_match_threshold", type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which an unlinked test is shown as \"possibly covers\" a story. Use the test button to see typical values for your model." },
+    { k: "emb_dup_threshold", type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." } ] },
   { title: "Coverage groups", fields: [
     { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
     { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
@@ -196,7 +204,7 @@ async function loadSettings() {
     else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "json") input = el("textarea", { placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
     else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
-    else input = el("input", { type: f.type === "number" ? "number" : "text", value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
+    else input = el("input", { type: f.type === "number" ? "number" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
     inputs[f.k] = { f, input };
     let control = input;
     if (f.type === "secret") {
@@ -214,7 +222,7 @@ async function loadSettings() {
     return [el("label", { class: "k" }, f.label || f.k), el("div", {}, control, f.help ? el("div", { class: "help" }, f.help) : null)];
   };
   const tokenInput = el("input", { type: "password", placeholder: "admin token" });
-  const result = { jira: el("div"), ai: el("div") };
+  const result = { jira: el("div"), ai: el("div"), embedding: el("div") };
   const collect = () => {
     const p = {};
     for (const [k, { f, input }] of Object.entries(inputs)) {
@@ -257,7 +265,7 @@ async function loadSettings() {
       el("h3", {}, sec.title),
       el("div", { class: "form" }, sec.fields.flatMap(field)),
       sec.test ? el("div", { style: "margin-top:12px" },
-        el("button", { type: "button", onclick: () => test(sec.test) }, sec.test === "jira" ? "Test Jira connection" : "Test AI connection"),
+        el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model" }[sec.test]),
         result[sec.test]) : null)),
     el("div", { class: "savebar" },
       CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
@@ -279,6 +287,7 @@ $("#analyze").onclick = async () => {
 
 const CATS = {
   no_tests:     { label: "Stories without tests",     d: "No test case linked" },
+  unlinked:     { label: "Possibly covered",          d: "Similar tests exist but aren't linked" },
   weak:         { label: "Not covered well",          d: "Tests miss important behaviour" },
   improvable:   { label: "Test cases could be added", d: "Covered, but gaps remain" },
   good:         { label: "Well covered",              d: "No important gaps found" },
@@ -292,7 +301,7 @@ function renderReport(r) {
   const t = r.totals;
   const kpi = (v, l) => el("div", { class: "kpi" }, el("div", { class: "v" }, v ?? "–"), el("div", { class: "l" }, l));
   const b = r.brief;
-  const cats = Object.keys(CATS).filter(c => c !== "not_analysed" || r.categories?.[c]?.count);
+  const cats = Object.keys(CATS).filter(c => (c !== "not_analysed" || r.categories?.[c]?.count) && (c !== "unlinked" || r.embedding_model || r.categories?.[c]?.count));
   const rows = r.requirements.filter(q => !catFilter || q.category === catFilter);
   const th = r.thresholds || {};
   $("#report").replaceChildren(
@@ -321,14 +330,33 @@ function renderReport(r) {
       el("tbody", {}, rows.map(q => el("tr", {},
         el("td", {}, el("b", {}, q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary)),
         el("td", {}, badge(q.category)),
-        el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none")),
+        el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none"),
+          (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),
+            q.possible_tests.map(t => el("div", { class: "maybe-row" },
+              el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
+              el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
         el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
         el("td", {}, el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m)))),
         el("td", {}, (q.suggested_titles || []).length
           ? [el("ul", { class: "sugg" }, q.suggested_titles.map(x => el("li", {}, x))),
              el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(q.key); } }, "Review drafts →")]
           : el("span", { class: "muted" }, "–")))))) :
-      el("div", { class: "empty" }, "No stories in this group."));
+      el("div", { class: "empty" }, "No stories in this group."),
+    (r.skipped_duplicates || []).length ? el("div", { class: "card", style: "margin-top:14px" },
+      el("h3", {}, `Suggestions skipped as duplicates (${r.skipped_duplicates.length})`),
+      el("div", { class: "muted" }, "The embedding model found these suggested tests too similar to an existing test or draft."),
+      el("ul", {}, r.skipped_duplicates.map(d => el("li", {}, `${d.title} — similar to ${d.similar_to} (${Math.round(d.similarity * 100)}%)`)))) : null);
+  if ((r.warnings || []).length) $("#report").prepend(el("div", { class: "banner" }, r.warnings.join(" · ")));
+}
+
+async function linkTest(btn, t, q) {
+  if (!confirm(`Link ${t.key} ("${t.summary}") to ${q.key} in Jira?`)) return;
+  btn.disabled = true; btn.textContent = "Linking…";
+  try {
+    const r = await api(`/api/projects/${project()}/links`, { method: "POST", body: JSON.stringify({ test: t.key, requirement: q.key }) });
+    btn.textContent = r.dry_run ? "Dry run ✓" : "Linked ✓";
+    msg(r.dry_run ? "Dry run: nothing written." : `Linked ${t.key} to ${q.key}. Run the analysis again to update the scores.`);
+  } catch (e) { btn.disabled = false; btn.textContent = "Link"; msg("Error: " + e.message); }
 }
 
 let draftFilter = { cat: "", story: "" };

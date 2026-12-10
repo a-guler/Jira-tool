@@ -50,11 +50,13 @@ impl App {
             }
         }
         let (jira, ai) = build_backends(&s, &demo_jira)?;
+        let embedder = crate::embed::build(&s)?;
         let analyzer = Analyzer {
             s,
             jira,
             ai,
             store: store.clone(),
+            embedder,
         };
         Ok(Self {
             analyzer: RwLock::new(Arc::new(analyzer)),
@@ -113,6 +115,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings", get(get_settings).put(save_settings))
         .route("/api/settings/test-jira", post(test_jira))
         .route("/api/settings/test-ai", post(test_ai))
+        .route("/api/settings/test-embedding", post(test_embedding))
+        .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
         .route("/api/projects/{key}/analyze", post(analyze))
         .route("/api/projects/{key}/report", get(report))
@@ -318,6 +322,7 @@ async fn save_settings(
     check_admin(&app, &headers)?;
     let (merged, s) = app.preview(patch).map_err(bad_request)?;
     let (jira, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let embedder = crate::embed::build(&s).map_err(bad_request)?;
     app.store
         .put_setting(SETTINGS_KEY, &serde_json::to_value(&merged)?)?;
     let view = public_view(&s);
@@ -326,6 +331,7 @@ async fn save_settings(
         jira,
         ai,
         store: app.store.clone(),
+        embedder,
     });
     tracing::info!("settings saved from the web UI");
     Ok(Json(view))
@@ -407,4 +413,83 @@ async fn test_ai(
         }),
         Err(e) => json!({"ok": false, "message": explain(&e, "the AI server", &s.ai_base_url)}),
     }))
+}
+
+/// Send one short text to the embedding model with the settings in the form.
+async fn test_embedding(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let Some(e) = crate::embed::build(&s).map_err(bad_request)? else {
+        return Ok(Json(
+            json!({"ok": false, "message": "No embedding model set: enter a model name (and an address, or set up the AI server)."}),
+        ));
+    };
+    let t = Instant::now();
+    let texts = [
+        "User can reset a forgotten password by email".to_string(),
+        "Reset password link is emailed and lets the user set a new password".to_string(),
+        "Export monthly invoices as PDF".to_string(),
+    ];
+    Ok(Json(match e.embed(&texts).await {
+        Ok(v) => {
+            let v: Vec<Vec<f32>> = v.into_iter().map(crate::embed::normalize).collect();
+            let close = crate::embed::cosine(&v[0], &v[1]);
+            let far = crate::embed::cosine(&v[0], &v[2]);
+            json!({
+                "ok": true,
+                "message": format!(
+                    "Model '{}' answered in {:.1}s, {} dimensions. Similarity of related texts {:.2}, unrelated {:.2} \
+                     (use these to judge the match threshold).",
+                    e.model(), t.elapsed().as_secs_f64(), v[0].len(), close, far),
+            })
+        }
+        Err(err) => {
+            let url = if s.emb_base_url.is_empty() {
+                &s.ai_base_url
+            } else {
+                &s.emb_base_url
+            };
+            json!({"ok": false, "message": explain(&err, "the embedding server", url)})
+        }
+    }))
+}
+
+#[derive(Deserialize)]
+struct LinkRequest {
+    test: String,
+    requirement: String,
+}
+
+/// Link an existing (unlinked) test to a story, after the user clicked "Link" in the report.
+async fn link_test(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(req): Json<LinkRequest>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let prefix = format!("{key}-");
+    if !req.test.starts_with(&prefix) || !req.requirement.starts_with(&prefix) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("both issues must belong to project {key}"),
+        ));
+    }
+    if a.s.dry_run {
+        tracing::info!("[dry-run] would link {} to {}", req.test, req.requirement);
+        return Ok(Json(json!({"ok": true, "dry_run": true})));
+    }
+    a.jira
+        .link(&req.test, &req.requirement, &a.s.test_link_type)
+        .await?;
+    tracing::info!(
+        "linked {} to {} ({})",
+        req.test,
+        req.requirement,
+        a.s.test_link_type
+    );
+    Ok(Json(json!({"ok": true, "dry_run": false})))
 }

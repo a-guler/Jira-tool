@@ -8,6 +8,7 @@ A small Rust service that works through a Jira project for your QA team:
    | Group | Meaning |
    |---|---|
    | **Stories without tests** | no test case linked |
+   | **Possibly covered** | nothing linked, but the embedding model found tests that look like they cover it (one-click **Link**) |
    | **Not covered well** | tests exist, score below `COVERAGE_WEAK_BELOW` (60) |
    | **Test cases could be added** | score between the two thresholds: covered, but gaps remain |
    | **Well covered** | score at or above `COVERAGE_GOOD_FROM` (85) |
@@ -63,6 +64,23 @@ cargo run --release
 
 Ask your gateway team for the base URL, the auth header name and the model names it exposes.
 
+### Embedding model (optional)
+
+With an embedding model (any OpenAI-compatible `/v1/embeddings` endpoint: Ollama, vLLM, LM Studio, llama.cpp, TEI, gateways)
+the tool also:
+
+- **finds tests that aren't linked** to their story and shows them as *Possibly covered*, with a **Link** button
+  (writes the link to Jira only when you click it; respects dry run),
+- **skips suggested tests that duplicate** an existing test or an earlier draft (listed under *Suggestions skipped as duplicates*),
+- **gives the AI the likely-related tests** for each story as context.
+
+Set it in **Settings → Embedding model**: the model name (e.g. `nomic-embed-text`, `bge-m3`, `multilingual-e5-large`)
+and, if it runs on a different server than the chat model, its address and key. Leave the address empty to use the AI server.
+**Test embedding model** shows how similar a related and an unrelated pair of sentences look to your model.
+Use that to tune the *match* (default 0.70) and *duplicate* (default 0.90) thresholds, because every model scores differently.
+Vectors are cached in the database, so later runs only embed new or changed issues.
+If the embedding server fails, the analysis still runs without it and shows a warning.
+
 ### Using a local model
 
 The `openai` mode speaks the standard `POST /v1/chat/completions` API, so any OpenAI-compatible server works.
@@ -104,13 +122,14 @@ Use a Jira service account that can only browse the projects, create issues and 
 | Method | Path | |
 |---|---|---|
 | GET / PUT | `/api/settings` | read settings (no secrets) / save changes |
-| POST | `/api/settings/test-jira` · `/test-ai` | test a connection with the given (unsaved) values |
+| POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
 | GET | `/api/projects` | list projects |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report |
 | GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |
 | GET | `/api/projects/{key}/drafts?status=draft` | list drafts |
 | PUT | `/api/drafts/{id}` | edit a draft |
 | POST | `/api/drafts/{id}/approve` · `/reject` | review |
+| POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |
 | POST | `/api/projects/{key}/publish` | create approved drafts in Jira (`{"draft_ids":[1,2]}` optional) |
 
 The API is a good hook for CI or a nightly job, e.g. `curl -X POST .../api/projects/ABC/analyze`.
@@ -132,5 +151,7 @@ src/
   publisher.rs  approved drafts → Jira issues + links
   store.rs      SQLite: reports and drafts
   server.rs     axum routes; serves static/index.html
-  demo.rs       fake Jira + fake AI
+  embed.rs      embedding client, cache, similarity
+  settings.rs   settings edited in the web UI
+  demo.rs       fake Jira + fake AI + fake embedder
 ```
