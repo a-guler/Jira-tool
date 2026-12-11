@@ -242,3 +242,98 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
         "description mode"
     );
 }
+
+#[tokio::test]
+async fn drafts_export() {
+    use jira_test_assistant::export::{select, to_csv, to_xlsx};
+    let (a, _) = setup(|_| {});
+    approve(&a, "SHOP-1").await;
+    let all = a.store.list_drafts("SHOP", None).unwrap();
+    let approved = select(&all, "approved");
+    assert_eq!(approved.len(), 1);
+    assert_eq!(select(&all, "all").len(), all.len());
+
+    let csv = to_csv(&approved);
+    let lines: Vec<&str> = csv.lines().collect();
+    assert!(lines[0].starts_with("TCID,Summary,Covers"));
+    let t = &approved[0].test;
+    assert_eq!(lines.len(), 1 + t.steps.len(), "one row per step");
+    assert!(lines[1].starts_with(&format!("\"1\",\"{}\",\"SHOP-1\"", t.title)));
+    // later steps leave the test's fields empty
+    assert!(lines[2].starts_with("\"1\",\"\",\"\""));
+    assert!(lines[2].contains(&format!("\"2\",\"{}\"", t.steps[1].action)));
+
+    let x = to_xlsx(&select(&all, "all"), None).unwrap();
+    assert_eq!(&x[..2], b"PK", "a zip (xlsx) file");
+}
+
+#[tokio::test]
+async fn export_and_overview_endpoints() {
+    use jira_test_assistant::server::{router, App};
+    use serde_json::{json, Value};
+    let app = Arc::new(
+        App::new(
+            Settings::demo(),
+            Arc::new(Store::open(":memory:").unwrap()),
+            None,
+        )
+        .unwrap(),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+    let c = reqwest::Client::new();
+    c.post(format!("{base}/api/projects/SHOP/analyze"))
+        .send()
+        .await
+        .unwrap();
+    let r = c
+        .get(format!(
+            "{base}/api/projects/SHOP/drafts/export?format=csv&status=open"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.headers()["content-disposition"]
+        .to_str()
+        .unwrap()
+        .contains(".csv"));
+    let body = r.text().await.unwrap();
+    assert!(body.starts_with('\u{feff}'));
+    assert!(body.lines().count() > 10);
+    let r = c
+        .get(format!("{base}/api/projects/SHOP/drafts/export?format=pdf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    let r = c
+        .get(format!("{base}/api/projects/SHOP/drafts/export"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    // pin SHOP: the overview says what waits
+    let r = c
+        .put(format!("{base}/api/prefs"))
+        .json(&json!({"pin": {"key": "SHOP", "name": "Demo Web Shop", "pinned": true}}))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+    let o: Value = c
+        .get(format!("{base}/api/overview"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let w = &o["projects"][0]["attention"];
+    assert!(w.is_object(), "{o}");
+    assert_eq!(w["open_ncrs"], 2, "{w}");
+    assert_eq!(w["field_suggestions"], 0);
+    assert_eq!(w["ncrs_to_check"], 0, "not checked yet");
+}

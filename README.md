@@ -62,6 +62,20 @@ Installed apps then offer the update.
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.
 
+## Reviewing drafts
+
+- **Search** the report and the drafts by key or any words (title, scenario, steps). The report's
+  *Missing scenarios* column links to the drafts written for each story.
+- **Filter** drafts by status (to review, approved, rejected, in Jira); **Compact** hides the steps.
+- **Edit** a draft: title, scenario, priority, preconditions, and the steps as a table. Insert,
+  delete and move steps up or down.
+- **Approve shown pending** approves only what the filters and the search leave visible.
+- **Export** the shown drafts as **Excel** (a sheet with a row per test, and one with a row per step)
+  or **CSV** with one row per step grouped by *TCID*, the layout the Xray and Zephyr test case
+  importers read.
+- In **Field suggestions**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
+  about, to apply them together.
+
 ## Adding test cases to Jira: steps and fix version
 
 **Add N approved to Jira** creates the approved drafts as test issues, links each to its story and:
@@ -230,6 +244,8 @@ Projects live for years, so the app remembers the ones you work on:
   - stories without tests;
   - what changed (new stories, stories that got worse or better);
   - drafts waiting for review;
+  - **what waits for you**: resolved NCRs that need attention, open NCRs, tests that may need
+    updating, field suggestions and test set suggestions. Each one opens the tab where you handle it;
   - when it was last analysed, or how far the current run has got.
 - **Automatic analysis.** In Settings → *Keeping my projects up to date*, set how often to re-analyse
   pinned projects (`AUTO_ANALYZE_HOURS`, e.g. 24 = daily, 0 = off). It runs while the app is open,
@@ -255,7 +271,9 @@ Projects live for years, so the app remembers the ones you work on:
 
 ## Settings page
 
-Start the app and open **⚙ Settings** (it opens by itself on first run). There you set:
+Start the app and open **⚙ Settings** (it opens by itself on first run). The menu on the left
+jumps to a section, and **Search settings** shows only the fields whose name or help matches
+(e.g. "fix version", "token"). There you set:
 
 - **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, acceptance-criteria field
 - **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
@@ -417,7 +435,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
 | GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"order":["ABC","XYZ"]}`) |
-| GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status and any running analysis |
+| GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status, what waits (`attention`) and any running analysis |
 | GET | `/api/projects/{key}/history?limit=100` | summary of every analysis, oldest first |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |
 | GET | `/api/projects/{key}/progress` | progress of the current or last run: stage, done/total, re-used, elapsed, estimated time left |
@@ -437,6 +455,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/testsets/suggest` | grouping suggestions in the background (202); `GET …/testsets/suggestions`, `…/progress`, `POST …/cancel`, `POST …/suggestions/{id}/dismiss` · `reopen` |
 | GET | `/api/projects/{key}/versions` | the project's fix versions |
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
+| GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv&status=all` | drafts as Excel or CSV (one row per step) |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |
 | POST | `/api/projects/{key}/stale/reviewed` | a test was checked against its changed story (`{"test","story","hash"}`) |
 | POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |

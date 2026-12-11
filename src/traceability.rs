@@ -10,13 +10,13 @@ use crate::analyzer::{coverage_map, Analyzer};
 use crate::models::Issue;
 
 /// A cell: plain text, a number, or a Jira key (a link when the Jira address is known).
-enum Cell {
+pub(crate) enum Cell {
     Text(String),
     Num(f64),
     Key(String),
 }
 
-fn text(s: impl Into<String>) -> Cell {
+pub(crate) fn text(s: impl Into<String>) -> Cell {
     Cell::Text(s.into())
 }
 
@@ -24,7 +24,7 @@ fn joined<'a>(v: impl IntoIterator<Item = &'a String>) -> Cell {
     Cell::Text(v.into_iter().cloned().collect::<Vec<_>>().join(", "))
 }
 
-fn sheet(
+pub(crate) fn sheet(
     wb: &mut Workbook,
     name: &str,
     headers: &[(&str, f64)],

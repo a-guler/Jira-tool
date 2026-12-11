@@ -203,6 +203,12 @@ gets the diff, so the AI names tests that no longer match.
 `rust_xlsxwriter` workbook: Summary, Requirements, Tests, NCRs; frozen header, filters, links to
 `/browse/KEY` when a Jira address is set.
 
+### Drafts export (`export.rs`)
+
+CSV: one row per step, the test's fields on its first row, grouped by TCID (Xray / Zephyr test case
+importer layout), with a BOM for Excel. Excel: *Test cases* (row per test) and *Steps* (the CSV
+layout), written with the traceability sheet helper.
+
 ### Publishing steps and versions (`publisher.rs`)
 
 `JiraApi::create_test` sends `fixVersions`; on 400 the fields Jira names in `errors`

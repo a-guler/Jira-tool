@@ -54,6 +54,21 @@
   .star { border:none; background:none; padding:0 2px; font-size:16px; line-height:1; color:var(--star); cursor:pointer; }
   .star.on { color:var(--star-on); }
   #pin-btn { font-size:13px; }
+  input.search { min-width:240px; }
+  a.drafts-link { display:inline-block; margin-top:6px; font-size:13px; }
+  .set-layout { display:grid; grid-template-columns:200px 1fr; gap:18px; align-items:start; }
+  .set-nav { position:sticky; top:12px; display:flex; flex-direction:column; gap:2px; }
+  .set-nav input { min-width:0; width:100%; margin-bottom:8px; }
+  .set-nav a { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; font-size:14px; }
+  .set-nav a:hover { background:var(--accent-soft); color:var(--accent); }
+  @media (max-width:900px) { .set-layout { grid-template-columns:1fr; } .set-nav { position:static; flex-direction:row; flex-wrap:wrap; } .set-nav input { width:auto; flex:1 0 100%; } }
+  .step-edit { width:100%; } .step-edit td { vertical-align:top; padding:4px 6px; } .step-edit td:first-child { width:28px; padding-top:10px; }
+  .step-edit textarea { width:100%; min-height:34px; resize:vertical; font:inherit; overflow:hidden; }
+  .step-tools { white-space:nowrap; width:1%; } .step-tools button { padding:2px 7px; } button.danger:hover { color:var(--bad); }
+  .editor-row { display:flex; gap:12px; align-items:flex-end; } .editor-row .grow { flex:1; }
+  .export { font-size:13px; color:var(--muted); display:inline-flex; gap:8px; }
+  .todo { font-size:13px; display:flex; flex-wrap:wrap; gap:2px 10px; align-items:baseline; }
+  .todo a { text-decoration:none; border-bottom:1px dotted currentColor; } .todo a:not([class]) { color:var(--accent); }
   .ov-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:12px; }
   .ov { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
   .ov h3 { margin:0; font-size:15px; display:flex; gap:6px; align-items:center; }
@@ -107,7 +122,8 @@
   .card.draft-rejected { opacity:.6; } .card.draft-approved { border-left:3px solid var(--ok); }
   .steps td { font-size:13px; }
   .editor input, .editor textarea { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin:2px 0 8px; }
-  .editor textarea { min-height:70px; font-family:ui-monospace, monospace; font-size:12px; }
+  .editor textarea { min-height:52px; font:inherit; font-size:14px; }
+  .editor .step-edit textarea { min-height:34px; margin:0; font-size:13px; } .editor select { margin:2px 0 8px; }
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
   #msg { color:var(--muted); }
   .empty { padding:40px; text-align:center; color:var(--muted); }
@@ -233,6 +249,25 @@ function jk(key, cls) {
   const attrs = { class: cls || null };
   return CFG.jira_url ? el("a", { ...attrs, class: ((cls || "") + " jk").trim(), href: `${CFG.jira_url}/browse/${encodeURIComponent(key)}`, target: "_blank", rel: "noopener", title: `Open ${key} in Jira` }, key)
                       : el(cls ? "span" : "b", attrs, key);
+}
+// A search box that hides the `rows` (elements with data-text) not matching every word typed.
+// The text is kept per id, so it survives re-rendering.
+const searches = {};
+function searchBox(id, ph, rows, hits) {
+  const apply = () => {
+    const words = (searches[id] || "").toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0, all = 0;
+    document.querySelectorAll(rows).forEach(r => {
+      all++;
+      const ok = words.every(w => (r.dataset.text || "").includes(w));
+      r.style.display = ok ? "" : "none"; shown += ok;
+    });
+    if (hits && $(hits)) $(hits).textContent = words.length ? `${shown} of ${all} match` : "";
+  };
+  const input = el("input", { type: "search", id, placeholder: ph, value: searches[id] || "", class: "search",
+    oninput: e => { searches[id] = e.target.value; apply(); } });
+  setTimeout(apply);
+  return input;
 }
 // replaceChildren, skipping null / false / nested arrays like el() does
 function fill(node, ...kids) {
@@ -409,6 +444,21 @@ function renderPickerList(list, query) {
 }
 
 // ------------------------------------------------------------ my projects
+// What waits in a pinned project: each item opens the tab where it is handled.
+function todo(p, open) {
+  const a = p.attention || {}, n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+  const items = [
+    [a.ncrs_to_check, "bad", n(a.ncrs_to_check, "resolved NCR needs attention", "resolved NCRs need attention"), "ncr"],
+    [a.open_ncrs, "mid", n(a.open_ncrs, "open NCR", "open NCRs"), "report"],
+    [a.tests_to_update, "mid", n(a.tests_to_update, "test may need updating", "tests may need updating"), "report"],
+    [a.field_suggestions, "", n(a.field_suggestions, "field suggestion", "field suggestions"), "fields"],
+    [a.test_set_suggestions, "", n(a.test_set_suggestions, "test set suggestion", "test set suggestions"), "sets"],
+  ].filter(([v]) => v);
+  return el("div", { class: "todo" }, el("b", {}, "Waiting for you: "), items.length
+    ? items.map(([, cls, text, tab]) => el("a", { href: "#", class: cls ? "s-" + cls : null, onclick: e => { e.preventDefault(); open(tab); } }, text))
+    : el("span", { class: "muted" }, "nothing"));
+}
+
 async function loadOverview() {
   const box = $("#overview");
   let o;
@@ -453,6 +503,7 @@ async function loadOverview() {
         stat(cats.no_tests?.count ?? 0, "stories without tests", fmtDelta(cats.no_tests?.count, p.previous?.categories?.no_tests?.count))) :
         el("div", { class: "muted" }, "Not analysed yet."),
       t ? el("div", { style: "font-size:13px" }, el("b", {}, "Since the run before: "), changes.length ? changes.join(" · ") : "no changes") : null,
+      todo(p, open),
       el("div", { class: "acts" },
         el("button", { onclick: () => open("report") }, "Open report"),
         el("button", { onclick: () => open("drafts") }, waiting ? `Review ${waiting} draft${waiting === 1 ? "" : "s"}` : "Drafts", approved ? ` · ${approved} approved` : ""),
@@ -643,7 +694,13 @@ async function loadFields() {
       pick("kind", st.kind, [["", "All issue types"], ["story", "Stories & bugs"], ["ncr", "NCRs"], ["test", "Tests"]]),
       pick("status", st.status, [["open", "To review"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["", "All"]]),
       el("span", { class: "muted" }, `${rows.length} shown`),
-      el("button", { style: "margin-left:auto", onclick: applySelected, ...(st.sel.size ? {} : { disabled: "" }) }, `Apply ${st.sel.size || ""} selected in Jira`)),
+      openRows.length ? el("select", { title: "Tick the suggestions the AI is most sure about (of those shown), then apply them together",
+        onchange: e => { const min = +e.target.value; if (min >= 0) { st.sel.clear(); openRows.filter(s => s.status === "open" && s.confidence >= min).forEach(s => st.sel.add(s.id)); } else st.sel.clear(); loadFields(); } },
+        el("option", { value: "" }, "Select…"),
+        [90, 80, 70].map(m => el("option", { value: m }, `${m}% sure or more (${openRows.filter(s => s.status === "open" && s.confidence >= m).length})`)),
+        el("option", { value: 0 }, `All shown (${openRows.filter(s => s.status === "open").length})`),
+        el("option", { value: -1 }, "None")) : null,
+      el("button", { class: st.sel.size ? "primary" : "", style: "margin-left:auto", onclick: applySelected, ...(st.sel.size ? {} : { disabled: "" }) }, `Apply ${st.sel.size || ""} selected in Jira`)),
     el("div", { id: "review-job" }),
     rows.length ? el("table", { class: "fs" },
       el("thead", {}, el("tr", {}, el("th", {}, all_), ...["Issue", "Field", "Change", "Why", ""].map(h => el("th", {}, h)))),
@@ -1191,6 +1248,27 @@ const SETTINGS_FORM = [
 const PRESETS = [["Ollama", "http://localhost:11434/v1"], ["LM Studio", "http://localhost:1234/v1"], ["vLLM", "http://localhost:8000/v1"], ["llama.cpp", "http://localhost:8080/v1"]];
 let clearSecrets = new Set();
 
+// Settings search: show the fields whose label, help or name has every word typed; a section
+// whose title matches shows all its fields.
+let settingsQuery = "";
+function filterSettings() {
+  const words = settingsQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  let any = false;
+  document.querySelectorAll("#settings .set-sec").forEach(sec => {
+    const titleHit = words.length && words.every(w => sec.dataset.title.includes(w));
+    let shown = 0;
+    sec.querySelectorAll(".sf").forEach(f => {
+      const ok = !words.length || titleHit || words.every(w => f.dataset.text.includes(w));
+      f.style.display = ok ? "" : "none"; shown += ok;
+    });
+    sec.style.display = shown ? "" : "none";
+    const link = document.querySelector(`#settings .set-nav a[data-sec="${sec.id.slice(4)}"]`);
+    if (link) link.style.display = shown ? "" : "none";
+    any ||= !!shown;
+  });
+  const upd = $("#update-card"); if (upd) upd.style.display = words.length ? "none" : "";
+  if ($("#settings-none")) $("#settings-none").style.display = any ? "none" : "";
+}
 async function loadSettings() {
   const cur = await api("/api/settings");
   clearSecrets = new Set();
@@ -1249,7 +1327,8 @@ async function loadSettings() {
         inputs.ai_auth_header.input.value = "Authorization"; inputs.ai_auth_prefix.input.value = "Bearer ";
         if (inputs.ai_model.input.value.startsWith("claude-")) { inputs.ai_model.input.value = ""; inputs.ai_model.input.focus(); }
       } }, n))));
-    return [el("label", { class: "k" }, f.label || f.k), el("div", {}, control, f.help ? el("div", { class: "help" }, f.help) : null)];
+    const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
+    return [el("label", { class: "k sf", "data-text": text }, f.label || f.k), el("div", { class: "sf", "data-text": text }, control, f.help ? el("div", { class: "help" }, f.help) : null)];
   };
   const tokenInput = el("input", { type: "password", placeholder: "admin token" });
   const result = { jira: el("div"), ai: el("div"), embedding: el("div") };
@@ -1289,11 +1368,17 @@ async function loadSettings() {
     } catch (e) { msg(""); $("#settings-status").textContent = "Not saved: " + e.message; }
   };
 
-  fill($("#settings"), 
+  const nav = el("nav", { class: "set-nav" },
+    el("input", { type: "search", class: "search", placeholder: "Search settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); } }),
+    el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
+    SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)));
+  const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  fill($("#settings"), el("div", { class: "set-layout" }, nav, el("div", { class: "set-main" },
     el("div", { class: "card", id: "update-card" }),
     el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
       "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
-    ...SETTINGS_FORM.map(sec => el("div", { class: "card" },
+    el("div", { id: "settings-none", class: "empty", style: "display:none" }, "No setting matches."),
+    ...SETTINGS_FORM.map((sec, i) => el("div", { class: "card set-sec", id: "sec-" + i, "data-title": sec.title.toLowerCase() },
       el("h3", {}, sec.title),
       sec.note ? el("p", { class: "muted", style: "margin-top:-4px" }, sec.note) : null,
       el("div", { class: "form" }, sec.fields.flatMap(field)),
@@ -1303,7 +1388,8 @@ async function loadSettings() {
     el("div", { class: "savebar" },
       CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
       el("button", { class: "primary", onclick: save }, "Save settings"),
-      el("span", { id: "settings-status", class: "muted" })));
+      el("span", { id: "settings-status", class: "muted" })))));
+  filterSettings();
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
   // Fill the model lists quietly when a server is already set up.
@@ -1439,11 +1525,12 @@ function renderReport(r) {
     el("div", { class: "toolbar" },
       el("b", {}, catFilter ? `${CATS[catFilter].label} (${rows.length})` : "All stories, most urgent first"),
       catFilter ? el("button", { onclick: () => { catFilter = null; renderReport(lastReport); } }, "Show all") : null,
+      searchBox("report-search", "Search stories, tests, scenarios…", "#report-table tbody tr", "#report-hits"), el("span", { id: "report-hits", class: "muted" }),
       el("a", { href: `/api/projects/${r.project}/report?format=md${catFilter ? "&category=" + catFilter : ""}`, target: "_blank", style: "margin-left:auto" }, "Download Markdown report"),
       el("a", { href: `/api/projects/${r.project}/traceability.xlsx`, title: "Requirements ↔ tests ↔ NCRs with coverage, tests to update and NCR verification state, for audits" }, "Traceability matrix (Excel)")),
-    rows.length ? el("table", {},
-      el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios", "Test cases that could be added"].map(h => el("th", {}, h)))),
-      el("tbody", {}, rows.map(q => el("tr", {},
+    rows.length ? el("table", { id: "report-table" },
+      el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios"].map(h => el("th", {}, h)))),
+      el("tbody", {}, rows.map(q => el("tr", { "data-text": [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase() },
         el("td", {}, jk(q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary),
           (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
             q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
@@ -1456,11 +1543,9 @@ function renderReport(r) {
               el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
               el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
         el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
-        el("td", {}, el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m)))),
-        el("td", {}, (q.suggested_titles || []).length
-          ? [el("ul", { class: "sugg" }, q.suggested_titles.map(x => el("li", {}, x))),
-             el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(q.key); } }, "Review drafts →")]
-          : el("span", { class: "muted" }, "–")))))) :
+        el("td", {}, q.missing_scenarios.length ? el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m))) : el("span", { class: "muted" }, "–"),
+          (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
+            `📝 ${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} → review`) : null))))) :
       el("div", { class: "empty" }, "No stories in this group."),
     (r.skipped_duplicates || []).length ? el("div", { class: "card", style: "margin-top:14px" },
       el("h3", {}, `Suggestions skipped as duplicates (${r.skipped_duplicates.length})`),
@@ -1587,23 +1672,31 @@ async function loadDrafts() {
   const sel = el("select", { onchange: e => { draftFilter = { ...draftFilter, cat: e.target.value, story: "" }; loadDrafts(); } },
     el("option", { value: "" }, "All stories"),
     Object.keys(CATS).map(c => el("option", { value: c, ...(draftFilter.cat === c ? { selected: "" } : {}) }, CATS[c].label)));
+  // the drafts the search box leaves visible
+  const searched = () => ds.filter(d => (searches["drafts-search"] || "").toLowerCase().split(/\s+/).filter(Boolean).every(w => draftText(d).includes(w)));
   fill($("#drafts"), 
     el("div", { class: "toolbar" },
       el("label", {}, "Show drafts for ", sel), stSel,
       draftFilter.story ? el("span", {}, "Story ", el("b", {}, draftFilter.story), " ",
         el("button", { onclick: () => { draftFilter.story = ""; loadDrafts(); } }, "×")) : null,
-      el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`),
-      el("button", { onclick: () => bulk(ds, "approve") }, "Approve shown pending"),
+      searchBox("drafts-search", "Search drafts…", "#drafts > .card", "#drafts-hits"), el("span", { id: "drafts-hits", class: "s-mid" }),
+      el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`)),
+    el("div", { class: "toolbar" },
+      el("button", { title: "Approve the drafts shown (after the filters and search) that wait for review", onclick: () => bulk(searched(), "approve") }, "Approve shown pending"),
       el("label", { title: "Hide the steps to see more drafts at once" }, el("input", { type: "checkbox", ...(draftFilter.compact ? { checked: "" } : {}), onchange: e => { draftFilter.compact = e.target.checked; loadDrafts(); } }), " Compact"),
-      el("label", { title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
+      el("span", { class: "export" }, "Export",
+        ["xlsx", "csv"].map(f => el("a", { href: `/api/projects/${project()}/drafts/export?format=${f}&status=${st}`,
+          title: f === "csv" ? "One row per step, grouped by TCID: the layout the Xray and Zephyr test case importers read" : "Excel: one sheet with a row per test, one with a row per step" }, f === "csv" ? "CSV" : "Excel"))),
+      el("label", { style: "margin-left:auto", title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
       el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
     ...(ds.length ? ds.map(d => draftCard(d, catOf[d.covers], draftFilter.compact)) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
 }
 
+const draftText = d => { const t = d.test; return [t.title, t.covers, t.scenario, t.type, t.preconditions, d.jira_key, ...t.steps.flatMap(s => [s.action, s.expected])].join(" ").toLowerCase(); };
 function draftCard(d, cat, compact) {
   const t = d.test;
   const locked = d.status === "published";
-  const card = el("div", { class: "card draft-" + d.status },
+  const card = el("div", { class: "card draft-" + d.status, "data-text": draftText(d) },
     el("div", { class: "draft-head" },
       el("div", {},
         el("h3", {}, t.title),
@@ -1628,19 +1721,50 @@ function draftCard(d, cat, compact) {
 function edit(d, card) {
   const t = d.test;
   const title = el("input", { value: t.title });
-  const pre = el("input", { value: t.preconditions || "" });
-  const steps = el("textarea", {}, t.steps.map(s => `${s.action} => ${s.expected}`).join("\n"));
+  const scenario = el("input", { value: t.scenario || "" });
+  const pre = el("textarea", { rows: 2 }, t.preconditions || "");
+  const prio = el("select", {}, ["Highest", "High", "Medium", "Low", "Lowest"].concat(["Highest", "High", "Medium", "Low", "Lowest"].includes(t.priority) ? [] : [t.priority])
+    .map(p => el("option", { value: p, ...(p === t.priority ? { selected: "" } : {}) }, p)));
+  const steps = t.steps.map(s => ({ ...s }));
+  const box = el("div");
+  const grow = e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; };
+  const draw = (focus) => {
+    fill(box, el("table", { class: "step-edit" },
+      el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", {}, "Expected result"), el("th", {}))),
+      el("tbody", {}, steps.map((st, i) => el("tr", {},
+        el("td", { class: "muted" }, i + 1),
+        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "action", placeholder: "What the tester does", oninput: e => { st.action = e.target.value; grow(e); } }, st.action)),
+        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "expected", placeholder: "What should happen", oninput: e => { st.expected = e.target.value; grow(e); } }, st.expected)),
+        el("td", { class: "step-tools" },
+          el("button", { type: "button", class: "small", title: "Move up", disabled: i ? null : "", onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; draw([i - 1, "action"]); } }, "↑"),
+          el("button", { type: "button", class: "small", title: "Move down", disabled: i < steps.length - 1 ? null : "", onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; draw([i + 1, "action"]); } }, "↓"),
+          el("button", { type: "button", class: "small", title: "Insert a step below", onclick: () => { steps.splice(i + 1, 0, { action: "", expected: "" }); draw([i + 1, "action"]); } }, "+"),
+          el("button", { type: "button", class: "small danger", title: "Delete this step", onclick: () => { steps.splice(i, 1); draw(); } }, "×")))))),
+      el("button", { type: "button", class: "small", style: "margin-top:6px", onclick: () => { steps.push({ action: "", expected: "" }); draw([steps.length - 1, "action"]); } }, "+ Add step"));
+    box.querySelectorAll("textarea").forEach(ta => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; });
+    if (focus) box.querySelector(`textarea[data-i="${focus[0]}"][data-f="${focus[1]}"]`)?.focus();
+  };
+  const err = el("span", { class: "s-bad" });
   fill(card, el("div", { class: "editor" },
-    el("label", {}, "Title"), title, el("label", {}, "Preconditions"), pre,
-    el("label", {}, "Steps (one per line: action => expected)"), steps,
-    el("div", { class: "actions" },
+    el("label", {}, "Title"), title,
+    el("div", { class: "editor-row" }, el("div", { class: "grow" }, el("label", {}, "Scenario"), scenario), el("div", {}, el("label", {}, "Priority"), prio)),
+    el("label", {}, "Preconditions"), pre,
+    el("label", {}, "Steps"), box,
+    el("div", { class: "actions", style: "margin-top:10px" },
       el("button", { onclick: loadDrafts }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
-        const parsed = steps.value.split("\n").filter(l => l.trim()).map(l => {
-          const [a, ...e] = l.split("=>"); return { action: a.trim(), expected: e.join("=>").trim() || "-" }; });
-        await api(`/api/drafts/${d.id}`, { method: "PUT", body: JSON.stringify({ ...t, title: title.value, preconditions: pre.value, steps: parsed }) });
-        loadDrafts();
-      } }, "Save"))));
+        const clean = steps.map(s => ({ action: s.action.trim(), expected: s.expected.trim() })).filter(s => s.action || s.expected);
+        if (!title.value.trim()) return err.textContent = "The test needs a title.";
+        if (!clean.length) return err.textContent = "Add at least one step.";
+        if (clean.some(s => !s.action)) return err.textContent = "Every step needs an action.";
+        try {
+          await api(`/api/drafts/${d.id}`, { method: "PUT", body: JSON.stringify({ ...t, title: title.value.trim(), scenario: scenario.value.trim(),
+            priority: prio.value, preconditions: pre.value.trim(), steps: clean.map(s => ({ ...s, expected: s.expected || "-" })) }) });
+          msg("Draft saved."); loadDrafts();
+        } catch (e) { err.textContent = e.message; }
+      } }, "Save"), err)));
+  draw();
+  title.focus();
 }
 
 async function review(id, action) { await api(`/api/drafts/${id}/${action}`, { method: "POST", body: "{}" }); loadDrafts(); }

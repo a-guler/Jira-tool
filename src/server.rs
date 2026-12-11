@@ -282,6 +282,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/versions", get(versions))
         .route("/api/projects/{key}/regression", get(regression))
         .route("/api/projects/{key}/traceability.xlsx", get(traceability))
+        .route("/api/projects/{key}/drafts/export", get(export_drafts))
         .route("/api/projects/{key}/stale/reviewed", post(stale_reviewed))
         .route("/api/projects/{key}/report", get(report))
         .route("/api/projects/{key}/drafts", get(drafts))
@@ -586,12 +587,14 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
             .get(&p.key)
             .filter(|t| t.running())
             .map(|t| json!(t.snapshot()));
+        let attention = needs_work(&app, &p.key)?;
         out.push(json!({
             "key": p.key,
             "name": p.name,
             "latest": latest,
             "previous": (hist.len() == 2).then(|| hist[0].clone()),
             "drafts": drafts,
+            "attention": attention,
             "running": job,
         }));
     }
@@ -607,6 +610,36 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
         "auto_analyze_to": app.get().s.auto_analyze_to,
         "next_window": next_window,
     })))
+}
+
+/// What waits for the user in a project, from the last runs (nothing is fetched from Jira).
+fn needs_work(app: &App, key: &str) -> anyhow::Result<Value> {
+    let a = app.get();
+    let fields = app.store.suggestions(key, Some("open"))?.len();
+    let ncrs = a.last_verification(key)?.map_or(0, |r| {
+        ["recurred", "weak_action", "no_test"]
+            .iter()
+            .map(|k| r["counts"][*k].as_u64().unwrap_or(0))
+            .sum::<u64>()
+    });
+    let report = app.store.latest_report(key)?;
+    let stale = report
+        .as_ref()
+        .and_then(|r| r["totals"]["tests_to_review"].as_u64())
+        .unwrap_or(0);
+    let open_ncrs = report
+        .as_ref()
+        .and_then(|r| r["ncr"]["open"].as_u64())
+        .unwrap_or(0);
+    let sets = a.test_set_suggestions(key)?.map_or(0, |v| {
+        v["suggestions"]
+            .as_array()
+            .map_or(0, |x| x.iter().filter(|s| s["status"] == "open").count())
+    });
+    Ok(json!({
+        "field_suggestions": fields, "ncrs_to_check": ncrs, "open_ncrs": open_ncrs,
+        "tests_to_update": stale, "test_set_suggestions": sets,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -1709,6 +1742,60 @@ async fn traceability(State(app): State<AppState>, Path(key): Path<String>) -> A
             ),
         ],
         bytes,
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct ExportQuery {
+    /// csv | xlsx
+    format: Option<String>,
+    /// all | open | draft | approved | rejected | published
+    status: Option<String>,
+}
+
+/// Drafts as CSV (one row per step, for the Xray / Zephyr importers) or Excel.
+async fn export_drafts(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<ExportQuery>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    let all = a.store.list_drafts(&key, None)?;
+    let drafts = crate::export::select(&all, q.status.as_deref().unwrap_or("all"));
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    let (ctype, name, body): (&str, String, Vec<u8>) = match q.format.as_deref() {
+        Some("csv") => (
+            "text/csv; charset=utf-8",
+            format!("test-cases-{key}-{date}.csv"),
+            // a BOM so Excel reads UTF-8
+            format!("\u{feff}{}", crate::export::to_csv(&drafts)).into_bytes(),
+        ),
+        Some("xlsx") | None => {
+            let browse = (!a.s.demo_mode && !a.s.jira_base_url.is_empty())
+                .then_some(a.s.jira_base_url.trim_end_matches('/'));
+            (
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                format!("test-cases-{key}-{date}.xlsx"),
+                crate::export::to_xlsx(&drafts, browse)?,
+            )
+        }
+        Some(f) => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("format must be csv or xlsx, not {f}"),
+            ))
+        }
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, ctype.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        body,
     )
         .into_response())
 }
