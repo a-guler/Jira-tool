@@ -269,7 +269,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `GET /api/projects/{key}/report?format=md` | Latest report as JSON or Markdown |
 | `GET /api/projects/{key}/drafts` | List drafts |
 | `PUT /api/drafts/{id}` | Edit a draft (title, steps, …) |
-| `POST /api/drafts/{id}/approve` / `reject` | Review |
+| `POST /api/drafts/{id}/approve` / `reject` / `reopen` | Review |
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |

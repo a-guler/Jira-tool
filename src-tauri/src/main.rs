@@ -102,6 +102,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
 
@@ -146,7 +147,18 @@ fn main() {
             });
 
             let url = format!("http://127.0.0.1:{port}/").parse()?;
+            let opener = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                // links that open a new tab (Jira issues, help pages) go to the system browser
+                .on_new_window(move |url, _| {
+                    use tauri_plugin_opener::OpenerExt;
+                    if matches!(url.scheme(), "http" | "https") {
+                        if let Err(e) = opener.opener().open_url(url.as_str(), None::<&str>) {
+                            tracing::warn!("could not open {url}: {e}");
+                        }
+                    }
+                    tauri::webview::NewWindowResponse::Deny
+                })
                 .title("Jira Test Assistant")
                 .inner_size(1360.0, 900.0)
                 .min_inner_size(900.0, 600.0)

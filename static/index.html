@@ -75,7 +75,7 @@
   .trend .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12px; box-shadow:0 4px 12px var(--shadow); white-space:nowrap; }
   .fbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .fbar select { max-width:220px; }
-  #fields-count:not(:empty) { font-size:11px; padding:0 6px; border-radius:9px; background:var(--accent-soft); color:var(--accent); margin-left:2px; }
+  #fields-count:not(:empty), #ncr-count:not(:empty) { font-size:11px; padding:0 6px; border-radius:9px; background:var(--accent-soft); color:var(--accent); margin-left:2px; }
   table.fs td { font-size:13px; }
   table.fs .chg { display:flex; flex-direction:column; gap:2px; }
   table.fs .old { color:var(--muted); text-decoration:line-through; } table.fs .old.none { text-decoration:none; font-style:italic; }
@@ -83,8 +83,8 @@
   .conf { display:inline-block; width:46px; height:6px; background:var(--track); border-radius:3px; overflow:hidden; vertical-align:middle; margin-right:6px; }
   .conf > div { height:100%; background:var(--accent); }
   .ftype { font-size:11px; padding:0 6px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
-  .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); }
-  .tab { border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; color:var(--muted); }
+  .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:thin; }
+  .tab { white-space:nowrap; flex-shrink:0; border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; color:var(--muted); }
   .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
   .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px; }
   .kpi { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
@@ -104,6 +104,7 @@
   .status.published { background:var(--accent-soft); color:var(--accent); } .status.failed { background:var(--bad-soft); color:var(--bad); }
   .draft-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
   .actions { display:flex; gap:6px; flex-shrink:0; }
+  .card.draft-rejected { opacity:.6; } .card.draft-approved { border-left:3px solid var(--ok); }
   .steps td { font-size:13px; }
   .editor input, .editor textarea { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin:2px 0 8px; }
   .editor textarea { min-height:70px; font-family:ui-monospace, monospace; font-size:12px; }
@@ -156,6 +157,9 @@
   .chip button:hover { color:var(--bad); }
   .pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:2px 14px; margin-top:8px; font-size:13px; }
   .pick label { display:flex; gap:6px; align-items:baseline; } .pick label.off { color:var(--muted); text-decoration:line-through; }
+  a.jk { color:inherit; font-weight:600; text-decoration:none; border-bottom:1px dotted var(--muted); }
+  a.jk:hover { color:var(--accent); border-bottom-color:var(--accent); }
+  a.jk.ncr-tag { border-bottom:none; }
   .ncr-tag { font-size:12px; font-weight:600; padding:1px 6px; border-radius:6px; background:var(--accent-soft); color:var(--accent); }
   .ncr-tag.open { background:var(--warn-soft); color:var(--warn-ink); }
   details.ncr > summary { cursor:pointer; } details.ncr table { margin-top:6px; }
@@ -221,8 +225,19 @@ function el(tag, attrs = {}, ...kids) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined) e.setAttribute(k, v);
   }
-  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
   return e;
+}
+// An issue key, linked to Jira when its address is known (opens in the browser).
+function jk(key, cls) {
+  const attrs = { class: cls || null };
+  return CFG.jira_url ? el("a", { ...attrs, class: ((cls || "") + " jk").trim(), href: `${CFG.jira_url}/browse/${encodeURIComponent(key)}`, target: "_blank", rel: "noopener", title: `Open ${key} in Jira` }, key)
+                      : el(cls ? "span" : "b", attrs, key);
+}
+// replaceChildren, skipping null / false / nested arrays like el() does
+function fill(node, ...kids) {
+  node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false).map(k => k instanceof Node ? k : String(k)));
+  return node;
 }
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
@@ -255,13 +270,13 @@ document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
 let CFG = {};
 async function init() {
   CFG = await api("/api/config");
-  $("#mode").replaceChildren(
+  fill($("#mode"), 
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
   $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); setState.view = null; if (!$("#sets").hidden) loadSets(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
-    $("#report").replaceChildren(el("div", { class: "banner" },
+    fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
       el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Open Settings"), " to connect them, or turn on demo mode to try the tool."));
     openSettings();
@@ -276,7 +291,7 @@ async function init() {
     // People who pinned projects start on their overview.
     if (PREFS.pinned.length) showTab("overview");
   } catch (e) {
-    $("#report").replaceChildren(el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
+    fill($("#report"), el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
   }
 }
@@ -339,7 +354,7 @@ function openPicker() {
   const panel = $("#picker-panel");
   const search = el("input", { type: "search", placeholder: `Search ${PROJECTS.length} projects by key or name…`, autocomplete: "off" });
   const list = el("div", { class: "list", role: "listbox" });
-  panel.replaceChildren(search, list);
+  fill(panel, search, list);
   panel.hidden = false;
   const draw = () => { pickerActive = 0; renderPickerList(list, search.value); };
   search.oninput = draw;
@@ -389,7 +404,7 @@ function renderPickerList(list, query) {
   if (rest.length) out.push(el("div", { class: "grp" }, q ? `Matches (${rest.length})` : `All projects (${rest.length})`), ...rest.slice(0, LIMIT).map(row));
   if (rest.length > LIMIT) out.push(el("div", { class: "grp" }, `${rest.length - LIMIT} more: type to narrow the list`));
   if (!out.length) out.push(el("div", { class: "empty" }, `No project matches "${query}".`));
-  list.replaceChildren(...out);
+  fill(list, ...out);
   list.querySelector(".opt")?.classList.add("active");
 }
 
@@ -397,9 +412,9 @@ function renderPickerList(list, query) {
 async function loadOverview() {
   const box = $("#overview");
   let o;
-  try { o = await api("/api/overview"); } catch (e) { box.replaceChildren(el("div", { class: "banner" }, e.message)); return; }
+  try { o = await api("/api/overview"); } catch (e) { fill(box, el("div", { class: "banner" }, e.message)); return; }
   if (!o.projects.length) {
-    box.replaceChildren(el("div", { class: "empty" },
+    fill(box, el("div", { class: "empty" },
       "No pinned projects yet. Open the project list and click ☆ next to the projects you work on (or ☆ Pin next to it). ",
       "They show up here with their coverage and what changed, and can be re-analysed automatically."));
     return;
@@ -443,7 +458,7 @@ async function loadOverview() {
         el("button", { onclick: () => open("drafts") }, waiting ? `Review ${waiting} draft${waiting === 1 ? "" : "s"}` : "Drafts", approved ? ` · ${approved} approved` : ""),
         el("button", { class: "primary", disabled: p.running ? "" : null, onclick: async () => { setProject(p.key); showTab("report"); $("#analyze").click(); } }, "Analyze")));
   };
-  box.replaceChildren(head, el("div", { class: "ov-grid" }, o.projects.map(card)));
+  fill(box, head, el("div", { class: "ov-grid" }, o.projects.map(card)));
   if (o.projects.some(p => p.running)) { clearTimeout(loadOverview.t); loadOverview.t = setTimeout(() => { if (!$("#overview").hidden) loadOverview(); }, 3000); }
 }
 
@@ -455,7 +470,7 @@ function changesCard(r) {
   if (!n("new") && !n("worse") && !n("better") && !n("removed"))
     return el("div", { class: "card muted" }, `No changes since the analysis before (${ago(c.since)}).`);
   const lab = k => CATS[k]?.label || k;
-  const item = (x, showFrom) => el("li", {}, el("b", {}, x.key), " ", x.summary || "",
+  const item = (x, showFrom) => el("li", {}, jk(x.key), " ", x.summary || "",
     showFrom && x.from_category ? el("span", { class: "muted" }, x.from_category === x.category
       ? ` (score ${x.from_score} → ${x.coverage_score})` : ` (${lab(x.from_category)} → ${lab(x.category)})`) :
       x.category ? el("span", { class: "muted" }, ` (${lab(x.category)})`) : null);
@@ -512,7 +527,7 @@ async function trendCard(key) {
     const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
     let best = pts[0]; for (const p of pts) if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p;
     const px = x(best.t); cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
-    tip.replaceChildren(el("b", {}, new Date(best.t).toLocaleString()),
+    fill(tip, el("b", {}, new Date(best.t).toLocaleString()),
       ...SERIES.map(s => el("div", {}, el("span", { class: "key " + s.cls }), `${s.name}: ${best.h.totals[s.k] ?? "–"}`)),
       el("div", { class: "muted" }, `${best.h.totals.requirements} stories · ${best.h.totals.tests} tests`));
     tip.hidden = false;
@@ -556,11 +571,11 @@ async function watchReview() {
   if (key !== project()) return;
   const box = $("#review-job");
   if (!box) return;
-  if (p.state === "idle" || fieldsState.closed === key + p.started_at) { box.replaceChildren(); return; }
+  if (p.state === "idle" || fieldsState.closed === key + p.started_at) { fill(box); return; }
   const running = p.state === "running";
   const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
-  box.replaceChildren(el("div", { class: "job" }, el("div", { class: "row" },
+  fill(box, el("div", { class: "job" }, el("div", { class: "row" },
     el("div", { class: "grow" },
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Field check finished", cancelled: "Field check cancelled", failed: "✗ Field check failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
@@ -570,7 +585,7 @@ async function watchReview() {
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/review/cancel`, { method: "POST" }) }, "Cancel")
-            : el("button", { onclick: () => { fieldsState.closed = key + p.started_at; box.replaceChildren(); } }, "Close"))));
+            : el("button", { onclick: () => { fieldsState.closed = key + p.started_at; fill(box); } }, "Close"))));
   $("#review-btn").disabled = running;
   if (running) fieldsState.timer = setTimeout(watchReview, 1500);
   else if (p.state === "done" && !fieldsState.shown?.[key + p.started_at]) {
@@ -621,7 +636,7 @@ async function loadFields() {
         s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
         s.status !== "applied" ? el("button", { class: "small", style: "margin-top:4px", onclick: () => act(s, s.status === "failed" ? "apply" : "reopen") }, s.status === "failed" ? "Retry" : "Undo") : null);
   const counts = Object.fromEntries(Object.keys(FIELDS).map(f => [f, all.filter(s => s.field === f).length]));
-  $("#fields").replaceChildren(
+  fill($("#fields"), 
     el("div", { class: "fbar" },
       el("button", { class: "primary", id: "review-btn", onclick: startReview, title: "Let the AI check components, priorities, severities, labels and test links. Unchanged issues are not sent again." }, "Check fields"),
       pick("field", st.field, [["", "All fields"], ...Object.entries(FIELDS).map(([k, l]) => [k, `${l} (${counts[k]})`])]),
@@ -635,7 +650,7 @@ async function loadFields() {
       el("tbody", {}, rows.map(s => el("tr", {},
         el("td", {}, s.status === "open" || s.status === "failed" ? el("input", { type: "checkbox", ...(st.sel.has(s.id) ? { checked: "" } : {}),
           onchange: e => { e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id); loadFields(); } }) : null),
-        el("td", {}, el("b", {}, s.issue_key), " ", el("span", { class: "ftype" }, s.issue_type), el("div", {}, s.summary)),
+        el("td", {}, jk(s.issue_key), " ", el("span", { class: "ftype" }, s.issue_type), el("div", {}, s.summary)),
         el("td", {}, FIELDS[s.field] || s.field),
         el("td", {}, valueCell(s)),
         el("td", {}, s.reason, el("div", { class: "muted", style: "font-size:12px;margin-top:2px", title: "How sure the AI is" },
@@ -677,11 +692,11 @@ async function watchVerify() {
   if (key !== project()) return;
   const box = $("#verify-job");
   if (!box) return;
-  if (p.state === "idle" || verifyState.closed === key + p.started_at) { box.replaceChildren(); return; }
+  if (p.state === "idle" || verifyState.closed === key + p.started_at) { fill(box); return; }
   const running = p.state === "running";
   const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
-  box.replaceChildren(el("div", { class: "job" }, el("div", { class: "row" },
+  fill(box, el("div", { class: "job" }, el("div", { class: "row" },
     el("div", { class: "grow" },
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ NCR check finished", cancelled: "NCR check cancelled", failed: "✗ NCR check failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
@@ -691,7 +706,7 @@ async function watchVerify() {
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/verify/cancel`, { method: "POST" }) }, "Cancel")
-            : el("button", { onclick: () => { verifyState.closed = key + p.started_at; box.replaceChildren(); } }, "Close"))));
+            : el("button", { onclick: () => { verifyState.closed = key + p.started_at; fill(box); } }, "Close"))));
   if ($("#verify-btn")) $("#verify-btn").disabled = running;
   if (running) verifyState.timer = setTimeout(watchVerify, 1500);
   else if (p.state === "done" && !verifyState.shown[key + p.started_at]) {
@@ -740,7 +755,7 @@ async function loadVerify() {
       .map(([v, l]) => el("option", { value: v, ...(st.filter === v ? { selected: "" } : {}) }, l)));
   const keyList = (list, title) => list?.length ? el("div", {}, el("span", { class: "muted" }, title + " "),
     list.map((x, i) => [i ? ", " : "", el("span", { title: x.summary || "" }, x.key || x)])) : null;
-  $("#ncr").replaceChildren(
+  fill($("#ncr"), 
     el("div", { class: "fbar" },
       el("button", { class: "primary", id: "verify-btn", onclick: startVerify, title: "Check every resolved NCR. The AI judges root cause and corrective action; unchanged NCRs are not sent again." }, "Check resolved NCRs"),
       r ? pick : null,
@@ -753,7 +768,7 @@ async function loadVerify() {
     : rows.length ? el("table", { class: "fs" },
       el("thead", {}, el("tr", {}, ["NCR", "State", "Findings", "Verification tests", ""].map(h => el("th", {}, h)))),
       el("tbody", {}, rows.map(n => el("tr", {},
-        el("td", {}, el("b", {}, n.key), " ", el("span", { class: "muted" }, [n.severity, n.resolved ? "closed " + n.resolved.slice(0, 10) : ""].filter(Boolean).join(" · ")),
+        el("td", {}, jk(n.key), " ", el("span", { class: "muted" }, [n.severity, n.resolved ? "closed " + n.resolved.slice(0, 10) : ""].filter(Boolean).join(" · ")),
           el("div", {}, n.summary),
           (n.details || []).length ? el("details", {}, el("summary", { class: "muted" }, "Root cause & actions"),
             n.details.map(d => el("div", { style: "font-size:13px;margin-top:3px" }, el("b", {}, d.label + ": "), d.value))) : null),
@@ -765,7 +780,9 @@ async function loadVerify() {
           : el("span", { class: "muted" }, n.verdict === null ? "Not checked by the AI (failed or over budget)" : "–"),
           keyList(n.recurrences, "Reported again in:")),
         el("td", {}, (n.tests || []).length ? n.tests.join(", ") : el("span", { class: "s-bad" }, "none"),
-          keyList(n.possible_tests, "Maybe tested by (not linked):"),
+          n.possible_tests?.length ? el("div", {}, el("span", { class: "muted" }, "Maybe tested by (not linked):"),
+            n.possible_tests.map(x => el("div", { class: "maybe-row" }, el("span", { title: x.summary || "" }, jk(x.key || x)),
+              el("button", { class: "small", title: `Link ${x.key || x} to ${n.key} in Jira`, onclick: e => linkTest(e.target, { key: x.key || x, summary: x.summary || "" }, n) }, "Link")))) : null,
           n.has_draft ? el("div", {}, el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(n.key); } }, "Verification test draft →")) : null),
         el("td", {}, el("div", { class: "actions", style: "flex-direction:column;align-items:stretch" },
           n.mark ? el("button", { class: "small", onclick: () => unmark(n) }, "Undo verified")
@@ -795,7 +812,8 @@ async function loadRelease() {
     renderRelease();
   };
   relState.build = build;
-  renderRelease();
+  // cheap (no AI): build straight away
+  if (!relState.set && relState.version) build(); else renderRelease();
 }
 
 function renderRelease(busy) {
@@ -807,7 +825,7 @@ function renderRelease(busy) {
   const sel = el("select", { onchange: e => { relState.version = e.target.value; relState.set = null; renderRelease(); } },
     vers.length ? [...vers].reverse().map(v => el("option", { value: v.name, ...(v.name === relState.version ? { selected: "" } : {}) },
       `${v.name}${v.released ? " (released)" : ""}${v.release_date ? " · " + v.release_date : ""}`)) : el("option", { value: "" }, "No versions in this project"));
-  $("#release").replaceChildren(
+  fill($("#release"), 
     el("div", { class: "fbar" }, el("b", {}, "Release"), sel,
       el("button", { class: "primary", onclick: () => relState.build(), ...(relState.version && !busy ? {} : { disabled: "" }) }, "Build regression set"),
       s ? el("a", { href: `/api/projects/${key}/regression?version=${encodeURIComponent(s.version)}&format=csv`, style: "margin-left:auto" }, "Download CSV (Excel)") : null),
@@ -827,7 +845,7 @@ function renderRelease(busy) {
         el("thead", {}, el("tr", {}, ["", "Test", "Why", "Stories"].map(h => el("th", {}, h)))),
         el("tbody", {}, s.tests.map(x => el("tr", {},
           el("td", {}, el("span", { class: "tier " + x.tier }, x.tier)),
-          el("td", {}, el("b", {}, x.key), el("div", {}, x.summary), x.needs_update ? el("div", { class: "s-mid", style: "font-size:12px" }, "⚠ may need updating first (its story changed)") : null),
+          el("td", {}, jk(x.key), el("div", {}, x.summary), x.needs_update ? el("div", { class: "s-mid", style: "font-size:12px" }, "⚠ may need updating first (its story changed)") : null),
           el("td", {}, el("ul", { class: "flags" }, x.reasons.map(r => el("li", {}, r)))),
           el("td", { style: "white-space:nowrap" }, x.stories.join(", ")))))) : el("div", { class: "empty" }, "No existing tests are linked to these stories or components.")));
 }
@@ -865,11 +883,11 @@ async function watchSets() {
   if (key !== project()) return;
   const box = $("#sets-job");
   if (!box) return;
-  if (p.state === "idle" || setState.closed === key + p.started_at) { box.replaceChildren(); return; }
+  if (p.state === "idle" || setState.closed === key + p.started_at) { fill(box); return; }
   const running = p.state === "running";
   const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
-  box.replaceChildren(el("div", { class: "job" }, el("div", { class: "row" },
+  fill(box, el("div", { class: "job" }, el("div", { class: "row" },
     el("div", { class: "grow" },
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
@@ -879,7 +897,7 @@ async function watchSets() {
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/testsets/cancel`, { method: "POST" }) }, "Cancel")
-            : el("button", { onclick: () => { setState.closed = key + p.started_at; box.replaceChildren(); } }, "Close"))));
+            : el("button", { onclick: () => { setState.closed = key + p.started_at; fill(box); } }, "Close"))));
   if ($("#group-btn")) $("#group-btn").disabled = running;
   if (running) setState.timer = setTimeout(watchSets, 1500);
   else if (p.state === "done" && !setState.shown[key + p.started_at]) {
@@ -936,7 +954,7 @@ function setCard(s) {
   input.onkeydown = e => { if (e.key === "Enter") add(); };
   return el("div", { class: "card" },
     el("div", { class: "draft-head" },
-      el("div", {}, el("b", {}, s.key), " ", s.name, " ", el("span", { class: "status" }, s.status), el("span", { class: "muted" }, ` · ${s.tests.length} test${s.tests.length === 1 ? "" : "s"}`)),
+      el("div", {}, jk(s.key), " ", s.name, " ", el("span", { class: "status" }, s.status), el("span", { class: "muted" }, ` · ${s.tests.length} test${s.tests.length === 1 ? "" : "s"}`)),
       el("div", { class: "actions" }, input, el("button", { class: "small", onclick: add }, "Add"))),
     s.tests.length ? el("div", { class: "chips" }, s.tests.map(t => el("span", { class: "chip", title: t.summary },
       el("b", {}, t.key), " ", t.summary.length > 48 ? t.summary.slice(0, 46) + "…" : t.summary,
@@ -995,9 +1013,9 @@ function suggCard(s) {
 
 function renderSets(busy) {
   const v = setState.view, g = setState.sugg;
-  if (!v) return $("#sets").replaceChildren(el("div", { class: "empty" }, busy || "Could not read the test sets."));
+  if (!v) return fill($("#sets"), el("div", { class: "empty" }, busy || "Could not read the test sets."));
   const open = (g?.suggestions || []).filter(s => s.status === "open"), done = (g?.suggestions || []).filter(s => s.status !== "open");
-  $("#sets").replaceChildren(el("div", {},
+  fill($("#sets"), el("div", {},
     el("datalist", { id: "set-tests" }, v.tests.map(t => el("option", { value: t.key }, t.summary))),
     el("div", { class: "kpis" },
       el("div", { class: "kpi" }, el("div", { class: "v" }, v.sets.length), el("div", { class: "l" }, "Test sets")),
@@ -1024,7 +1042,7 @@ function renderSets(busy) {
 
 // Show a run that is still going (e.g. after reopening the window or switching projects).
 async function resumeJob() {
-  const key = project(); jobProject = null; clearTimeout(jobTimer); $("#job").replaceChildren(); $("#analyze").disabled = false;
+  const key = project(); jobProject = null; clearTimeout(jobTimer); fill($("#job")); $("#analyze").disabled = false;
   if (!key) return;
   try { const p = await api(`/api/projects/${key}/progress`); if (p.state === "running") watchJob(key); } catch {}
 }
@@ -1040,14 +1058,14 @@ async function refreshUpdate() {
 }
 function renderUpdateBanner() {
   const st = UPD?.status, box = $("#update-banner");
-  if (!UPD?.supported || !st) return box.replaceChildren();
-  if (st.phase === "available") box.replaceChildren(el("div", { class: "upd" },
+  if (!UPD?.supported || !st) return fill(box);
+  if (st.phase === "available") fill(box, el("div", { class: "upd" },
     el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is available`), ` (you have ${UPD.current_version}).`),
     el("button", { onclick: () => { openSettings(); } }, "What's new"),
     el("button", { class: "primary", onclick: installUpdate }, "Update now")));
-  else if (["downloading", "installing", "restarting"].includes(st.phase)) box.replaceChildren(el("div", { class: "upd" },
+  else if (["downloading", "installing", "restarting"].includes(st.phase)) fill(box, el("div", { class: "upd" },
     el("div", { class: "grow" }, updateProgressText(st), progressBar(st))));
-  else box.replaceChildren();
+  else fill(box);
 }
 const progressBar = st => el("div", { class: "bar" }, el("div", { style: `width:${st.total ? Math.min(100, 100 * st.downloaded / st.total) : (st.phase === "downloading" ? 5 : 100)}%` }));
 function updateProgressText(st) {
@@ -1071,7 +1089,7 @@ async function installUpdate() {
 function renderUpdateCard() {
   const box = $("#update-card"); if (!box || !UPD) return;
   const st = UPD.status || {};
-  if (!UPD.supported) return box.replaceChildren(el("h3", {}, "About"),
+  if (!UPD.supported) return fill(box, el("h3", {}, "About"),
     el("div", {}, `Version ${UPD.current_version}.`), el("div", { class: "muted" }, "Running as a server: update by installing a newer release (in-app updates are available in the desktop app)."));
   const busy = ["downloading", "installing", "restarting"].includes(st.phase);
   const line = {
@@ -1081,7 +1099,7 @@ function renderUpdateCard() {
     failed: "Could not check or install updates: " + (st.error || "unknown error"),
     idle: "Not checked yet.",
   }[st.phase] || updateProgressText(st);
-  box.replaceChildren(
+  fill(box, 
     el("h3", {}, "About & updates"),
     el("div", {}, `Installed version: `, el("b", {}, UPD.current_version)),
     el("div", { class: st.phase === "failed" ? "s-bad" : "muted", style: "margin-top:4px" }, line,
@@ -1189,7 +1207,7 @@ async function loadSettings() {
       input._list = el("datalist", { id }, f.opts.map(o => el("option", { value: o })));
     }
     else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
-    else input = el("input", { type: f.type === "number" ? "number" : f.type === "time" ? "time" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : (v ?? ""), placeholder: f.ph || "" });
+    else input = el("input", { type: f.type === "number" ? "number" : f.type === "time" ? "time" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : typeof v === "number" ? +v.toFixed(4) : (v ?? ""), placeholder: f.ph || "" });
     inputs[f.k] = { f, input };
     let control = input._list ? el("div", {}, input, input._list) : input;
     if (f.type === "secret") {
@@ -1212,7 +1230,7 @@ async function loadSettings() {
           const groups = [];
           if (first.length) groups.push(el("optgroup", { label: preferEmb ? "Embedding models" : "Chat models" }, opts(first)));
           if (rest.length) groups.push(el("optgroup", { label: preferEmb ? "Other models" : "Embedding models" }, opts(rest)));
-          pick.replaceChildren(el("option", { value: "" }, `— choose (${r.models.length}) —`), ...groups);
+          fill(pick, el("option", { value: "" }, `— choose (${r.models.length}) —`), ...groups);
           if (r.models.some(m => m.id === input.value)) pick.value = input.value;
           pick.style.display = "";
           const known = !input.value || r.models.some(m => m.id === input.value);
@@ -1248,7 +1266,7 @@ async function loadSettings() {
     return p;
   };
   const headers = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": tokenInput.value } : {}) });
-  const show = (box, ok, text) => box.replaceChildren(el("div", { class: "test-result " + (ok ? "ok" : "bad") }, (ok ? "✓ " : "✗ ") + text));
+  const show = (box, ok, text) => fill(box, el("div", { class: "test-result " + (ok ? "ok" : "bad") }, (ok ? "✓ " : "✗ ") + text));
   const test = async which => {
     show(result[which], true, "Testing…");
     try {
@@ -1269,7 +1287,7 @@ async function loadSettings() {
     } catch (e) { msg(""); $("#settings-status").textContent = "Not saved: " + e.message; }
   };
 
-  $("#settings").replaceChildren(
+  fill($("#settings"), 
     el("div", { class: "card", id: "update-card" }),
     el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
       "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
@@ -1292,7 +1310,7 @@ async function loadSettings() {
 
 async function loadReport() {
   try { renderReport(await api(`/api/projects/${project()}/report`)); }
-  catch { $("#report").replaceChildren(el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), ".")); }
+  catch { fill($("#report"), el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), ".")); }
 }
 
 // ------------------------------------------------------------ analysis progress
@@ -1324,7 +1342,7 @@ function watchJob(key) {
     $("#analyze").disabled = false;
     if (p.state === "done") {
       msg(`Done in ${dur(p.elapsed_s)}.` + (p.reused ? ` ${p.reused} stor${p.reused === 1 ? "y" : "ies"} re-used from an earlier run.` : ""));
-      lastReport = null; await loadReport(); setTimeout(() => { if (jobProject === key) $("#job").replaceChildren(); }, 4000);
+      lastReport = null; await loadReport(); setTimeout(() => { if (jobProject === key) fill($("#job")); }, 4000);
     } else if (p.state === "cancelled") msg("Analysis cancelled. Stories finished so far are kept: the next run continues from there.");
     else if (p.state === "failed") msg("");
     else if (p.state === "limit_reached") msg("Stopped at the token budget. Click Analyze project again to continue with the remaining stories.");
@@ -1334,7 +1352,7 @@ function watchJob(key) {
 
 function renderJob(p) {
   const box = $("#job");
-  if (!p || p.state === "idle") { box.replaceChildren(); $("#analyze").disabled = false; return; }
+  if (!p || p.state === "idle") { fill(box); $("#analyze").disabled = false; return; }
   const running = p.state === "running";
   $("#analyze").disabled = running;
   const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
@@ -1353,7 +1371,7 @@ function renderJob(p) {
     used || tk.requests ? `${fmtTok(used)} tokens used (${fmtTok(tk.input_tokens)} in · ${fmtTok(tk.output_tokens)} out${tk.estimated_requests ? ", estimated" : ""})` : null,
     p.token_budget ? `budget ${fmtTok(p.token_budget)} (${Math.min(100, Math.round(100 * used / p.token_budget))}%)` : null,
     running && p.tokens_estimate ? `~${fmtTok(p.tokens_estimate)} estimated for this run` : null].filter(Boolean).join(" · ");
-  box.replaceChildren(el("div", { class: "job" },
+  fill(box, el("div", { class: "job" },
     el("div", { class: "row" },
       el("div", { class: "grow" },
         el("b", {}, p.note && p.state === "cancelled" ? "Automatic analysis paused" : head), " ", el("span", { class: "muted" }, p.project + (p.automatic ? " · automatic" : "")),
@@ -1366,7 +1384,7 @@ function renderJob(p) {
       running ? el("button", { onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Stopping…";
         try { await api(`/api/projects/${p.project}/analyze/cancel`, { method: "POST" }); } catch (err) { msg(err.message); }
-      } }, "Cancel") : el("button", { onclick: () => box.replaceChildren() }, "Close")),
+      } }, "Cancel") : el("button", { onclick: () => fill(box) }, "Close")),
     running ? el("div", { class: "steps" }, stages.map(([k, label], i) =>
       el("span", { class: i === cur ? "now" : i < cur ? "past" : "" }, (i < cur ? "✓ " : "") + label))) : null,
     p.note ? el("div", { class: "muted", style: "margin-top:6px;font-size:13px" }, p.note) : null,
@@ -1392,7 +1410,7 @@ function renderReport(r) {
   const cats = Object.keys(CATS).filter(c => (c !== "not_analysed" || r.categories?.[c]?.count) && (c !== "unlinked" || r.embedding_model || r.categories?.[c]?.count));
   const rows = r.requirements.filter(q => !catFilter || q.category === catFilter);
   const th = r.thresholds || {};
-  $("#report").replaceChildren(
+  fill($("#report"), 
     el("div", { class: "kpis" },
       kpi(t.requirements, "Stories & bugs"), kpi(t.tests, "Existing tests"),
       kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score, "Avg. coverage score (0–100)"),
@@ -1424,10 +1442,10 @@ function renderReport(r) {
     rows.length ? el("table", {},
       el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios", "Test cases that could be added"].map(h => el("th", {}, h)))),
       el("tbody", {}, rows.map(q => el("tr", {},
-        el("td", {}, el("b", {}, q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary),
+        el("td", {}, jk(q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary),
           (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
             q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
-              el("span", { class: "ncr-tag" + (n.open ? " open" : "") }, n.key), el("span", { class: "muted" }, n.status)))) : null),
+              jk(n.key, "ncr-tag" + (n.open ? " open" : "")), el("span", { class: "muted" }, n.status)))) : null),
         el("td", {}, badge(q.category)),
         el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none"),
           (q.tests_to_review || []).length ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + q.tests_to_review.join(", ")) : null,
@@ -1507,7 +1525,7 @@ function ncrCard(r) {
     wo.length ? [el("div", { style: "margin-top:10px" }, el("b", {}, `No test linked (${n.without_test_count})`),
         el("span", { class: "muted" }, " — a regression test would catch these again; open ones first")),
       el("ul", {}, wo.map(i => el("li", {},
-        el("span", { class: "ncr-tag" + (i.open ? " open" : "") }, i.key), ` ${i.summary} `,
+        jk(i.key, "ncr-tag" + (i.open ? " open" : "")), ` ${i.summary} `,
         el("span", { class: "muted" }, `(${[i.status, i.severity].filter(Boolean).join(", ")})`),
         i.stories?.length ? el("span", {}, " → ", i.stories.map(s => el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(s); } }, s + " "))) : null)))] : null);
 }
@@ -1532,38 +1550,49 @@ async function loadDrafts() {
   if (!lastReport) { try { lastReport = await api(`/api/projects/${project()}/report`); } catch {} }
   const catOf = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.category]));
   const all = await api(`/api/projects/${project()}/drafts`);
-  const ds = all.filter(d => (!draftFilter.cat || catOf[d.covers] === draftFilter.cat) && (!draftFilter.story || d.covers === draftFilter.story));
+  const st = draftFilter.status || "open";
+  const inStatus = d => st === "all" || (st === "open" ? ["draft", "approved"].includes(d.status) : d.status === st);
+  const scoped = all.filter(d => (!draftFilter.cat || catOf[d.covers] === draftFilter.cat) && (!draftFilter.story || d.covers === draftFilter.story));
+  const ds = scoped.filter(inStatus);
+  const nStatus = k => scoped.filter(d => k === "all" || (k === "open" ? ["draft", "approved"].includes(d.status) : d.status === k)).length;
+  const stSel = el("select", { onchange: e => { draftFilter.status = e.target.value; loadDrafts(); } },
+    [["open", "To review & approved"], ["draft", "To review"], ["approved", "Approved"], ["rejected", "Rejected"], ["published", "In Jira"], ["all", "All"]]
+      .map(([v, l]) => el("option", { value: v, ...(st === v ? { selected: "" } : {}) }, `${l} (${nStatus(v)})`)));
   const approved = all.filter(d => d.status === "approved").length;
-  const sel = el("select", { onchange: e => { draftFilter = { cat: e.target.value, story: "" }; loadDrafts(); } },
+  const sel = el("select", { onchange: e => { draftFilter = { ...draftFilter, cat: e.target.value, story: "" }; loadDrafts(); } },
     el("option", { value: "" }, "All stories"),
     Object.keys(CATS).map(c => el("option", { value: c, ...(draftFilter.cat === c ? { selected: "" } : {}) }, CATS[c].label)));
-  $("#drafts").replaceChildren(
+  fill($("#drafts"), 
     el("div", { class: "toolbar" },
-      el("label", {}, "Show drafts for ", sel),
+      el("label", {}, "Show drafts for ", sel), stSel,
       draftFilter.story ? el("span", {}, "Story ", el("b", {}, draftFilter.story), " ",
         el("button", { onclick: () => { draftFilter.story = ""; loadDrafts(); } }, "×")) : null,
       el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`),
       el("button", { onclick: () => bulk(ds, "approve") }, "Approve shown pending"),
+      el("label", { title: "Hide the steps to see more drafts at once" }, el("input", { type: "checkbox", ...(draftFilter.compact ? { checked: "" } : {}), onchange: e => { draftFilter.compact = e.target.checked; loadDrafts(); } }), " Compact"),
       el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
-    ...(ds.length ? ds.map(d => draftCard(d, catOf[d.covers])) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
+    ...(ds.length ? ds.map(d => draftCard(d, catOf[d.covers], draftFilter.compact)) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
 }
 
-function draftCard(d, cat) {
+function draftCard(d, cat, compact) {
   const t = d.test;
   const locked = d.status === "published";
-  const card = el("div", { class: "card" },
+  const card = el("div", { class: "card draft-" + d.status },
     el("div", { class: "draft-head" },
       el("div", {},
         el("h3", {}, t.title),
         el("div", { class: "muted" }, `Covers ${t.covers} `, cat ? badge(cat) : "", ` · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
-          d.jira_key ? ` → ${d.jira_key}` : "", d.note ? ` · ${d.note}` : ""),
+          d.jira_key ? [" → ", jk(d.jira_key)] : "", d.note ? ` · ${d.note}` : ""),
         t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),
-        el("button", { onclick: () => review(d.id, "reject") }, "Reject"),
-        el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve"))),
-    t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
-    el("table", { class: "steps", style: "margin-top:8px" },
+        d.status === "draft" ? [
+          el("button", { onclick: () => review(d.id, "reject") }, "Reject"),
+          el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve")]
+        : [el("span", { class: "s-" + (d.status === "approved" ? "ok" : "bad"), style: "align-self:center; font-weight:600" }, d.status === "approved" ? "✓ Approved" : "✗ Rejected"),
+          el("button", { title: "Back to review", onclick: () => review(d.id, "reopen") }, "Undo")])),
+    compact ? null : t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
+    compact ? null : el("table", { class: "steps", style: "margin-top:8px" },
       el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", {}, "Expected result"))),
       el("tbody", {}, t.steps.map((s, i) => el("tr", {}, el("td", {}, i + 1), el("td", {}, s.action), el("td", {}, s.expected))))));
   return card;
@@ -1574,7 +1603,7 @@ function edit(d, card) {
   const title = el("input", { value: t.title });
   const pre = el("input", { value: t.preconditions || "" });
   const steps = el("textarea", {}, t.steps.map(s => `${s.action} => ${s.expected}`).join("\n"));
-  card.replaceChildren(el("div", { class: "editor" },
+  fill(card, el("div", { class: "editor" },
     el("label", {}, "Title"), title, el("label", {}, "Preconditions"), pre,
     el("label", {}, "Steps (one per line: action => expected)"), steps,
     el("div", { class: "actions" },

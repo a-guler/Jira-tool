@@ -289,6 +289,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/drafts/{id}", put(edit_draft))
         .route("/api/drafts/{id}/approve", post(approve))
         .route("/api/drafts/{id}/reject", post(reject))
+        .route("/api/drafts/{id}/reopen", post(reopen_draft))
         .route("/api/update", get(update_status))
         .route("/api/update/check", post(update_check))
         .route("/api/update/install", post(update_install))
@@ -348,6 +349,8 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "model": s.ai_model,
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
         "test_issue_type": s.test_issue_type, "link_type": s.test_link_type, "ncr_types": s.ncr_types,
+        // for links to issues; none in demo mode
+        "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },
         "jira_configured": crate::settings::jira_configured(s),
         "ai_configured": crate::settings::ai_configured(s),
         "settings_need_token": app.admin_token.is_some(),
@@ -818,6 +821,16 @@ async fn reject(
 ) -> ApiResult<Json<Option<Draft>>> {
     let a = app.get();
     set(&a, id, "rejected", r).await
+}
+
+/// Back to pending review (undo approve / reject).
+async fn reopen_draft(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+    Json(r): Json<Review>,
+) -> ApiResult<Json<Option<Draft>>> {
+    let a = app.get();
+    set(&a, id, "draft", r).await
 }
 
 #[derive(Deserialize, Default)]

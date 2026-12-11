@@ -409,7 +409,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |
 | GET | `/api/projects/{key}/drafts?status=draft` | list drafts |
 | PUT | `/api/drafts/{id}` | edit a draft |
-| POST | `/api/drafts/{id}/approve` · `/reject` | review |
+| POST | `/api/drafts/{id}/approve` · `/reject` · `/reopen` | review (reopen = back to pending) |
 | POST | `/api/projects/{key}/review` | check fields in the background (202); `GET …/review/progress`, `POST …/review/cancel` |
 | GET | `/api/projects/{key}/suggestions?status=open` | field suggestions (`open`, `applied`, `dismissed`, `failed`) |
 | POST | `/api/suggestions/{id}/apply` · `/dismiss` · `/reopen` | act on one suggestion; `POST /api/projects/{key}/suggestions/apply {"ids":[…]}` for several |
