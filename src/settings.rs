@@ -43,6 +43,8 @@ pub struct SettingsPatch {
     pub style_guide: Option<String>,
     pub test_set_type: Option<String>,
     pub test_set_mode: Option<String>,
+    pub test_steps_mode: Option<String>,
+    pub test_fix_version: Option<String>,
     pub style_example_tests: Option<Vec<String>>,
     pub severity_field: Option<String>,
     pub severity_values: Option<Vec<String>>,
@@ -234,6 +236,16 @@ impl SettingsPatch {
             }
             s.test_set_mode = m;
         }
+        if let Some(m) = &p.test_steps_mode {
+            let m = m.trim().to_lowercase();
+            if !["auto", "xray", "zephyr", "description"].contains(&m.as_str()) {
+                bail!("Test steps must be 'auto', 'xray', 'zephyr' or 'description'");
+            }
+            s.test_steps_mode = m;
+        }
+        if let Some(v) = &p.test_fix_version {
+            s.test_fix_version = v.trim().to_string();
+        }
         if let Some(m) = &p.ai_json_mode {
             s.ai_json_mode = JsonMode::parse(m);
         }
@@ -410,6 +422,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["style_guide"] = json!(s.style_guide);
     v["test_set_type"] = json!(s.test_set_type);
     v["test_set_mode"] = json!(s.test_set_mode);
+    v["test_steps_mode"] = json!(s.test_steps_mode);
+    v["test_fix_version"] = json!(s.test_fix_version);
     v["style_example_tests"] = json!(s.style_example_tests);
     v["severity_field"] = json!(s.severity_field);
     v["severity_values"] = json!(s.severity_values);

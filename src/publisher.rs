@@ -1,4 +1,6 @@
 //! Creates approved drafts as Jira test issues and links them to their requirement.
+use std::collections::{BTreeSet, HashMap};
+
 use anyhow::Result;
 use serde::Serialize;
 
@@ -17,6 +19,12 @@ pub struct PublishResult {
 pub struct Created {
     pub draft: i64,
     pub jira_key: Option<String>,
+    /// Fix versions set on the test (empty: none)
+    pub fix_versions: Vec<String>,
+    /// Where the steps went: "xray", "zephyr" or "description"
+    pub steps: String,
+    /// Problems that did not stop the test from being created
+    pub warnings: Vec<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct Failed {
@@ -26,6 +34,11 @@ pub struct Failed {
 
 /// Jira wiki-markup description (accepted by REST v2 on Cloud and Server).
 pub fn render_description(t: &SuggestedTest) -> String {
+    description(t, true)
+}
+
+/// The description; `steps`: with the steps table (when they are not written as test steps).
+pub fn description(t: &SuggestedTest, steps: bool) -> String {
     let cell = |s: &str| s.replace('|', "/").replace('\n', " ");
     let mut l = vec![
         format!("*Covers:* {}", t.covers),
@@ -39,14 +52,16 @@ pub fn render_description(t: &SuggestedTest) -> String {
             String::new(),
         ]);
     }
-    l.extend(["h3. Steps".into(), "||#||Action||Expected result||".into()]);
-    for (i, s) in t.steps.iter().enumerate() {
-        l.push(format!(
-            "|{}|{}|{}|",
-            i + 1,
-            cell(&s.action),
-            cell(&s.expected)
-        ));
+    if steps {
+        l.extend(["h3. Steps".into(), "||#||Action||Expected result||".into()]);
+        for (i, s) in t.steps.iter().enumerate() {
+            l.push(format!(
+                "|{}|{}|{}|",
+                i + 1,
+                cell(&s.action),
+                cell(&s.expected)
+            ));
+        }
     }
     l.extend([
         String::new(),
@@ -63,6 +78,32 @@ pub async fn publish(
     store: &Store,
     ids: Option<&[i64]>,
 ) -> Result<PublishResult> {
+    publish_with(project, s, jira, store, ids, None).await
+}
+
+/// The fix versions for a new test of `covers`: `choice` "story" copies the covered issue's,
+/// "" means none, anything else is a version name.
+fn versions_for(
+    choice: &str,
+    covers: &str,
+    of_story: &HashMap<String, Vec<String>>,
+) -> Vec<String> {
+    match choice.trim() {
+        "" => vec![],
+        "story" => of_story.get(covers).cloned().unwrap_or_default(),
+        v => vec![v.to_string()],
+    }
+}
+
+/// [`publish`] with a fix version choice (None: the setting `test_fix_version`).
+pub async fn publish_with(
+    project: &str,
+    s: &Settings,
+    jira: &dyn JiraApi,
+    store: &Store,
+    ids: Option<&[i64]>,
+    fix_version: Option<&str>,
+) -> Result<PublishResult> {
     let mut candidates = store.list_drafts(project, Some("approved"))?;
     match ids {
         Some(ids) => candidates.retain(|d| ids.contains(&d.id)),
@@ -70,6 +111,20 @@ pub async fn publish(
         None => {}
     }
     candidates.truncate(s.max_publish_per_run);
+    let choice = fix_version.unwrap_or(&s.test_fix_version).to_string();
+    // the covered stories' fix versions, in one search
+    let mut of_story: HashMap<String, Vec<String>> = HashMap::new();
+    if choice.trim() == "story" && !candidates.is_empty() && !s.dry_run {
+        let keys: BTreeSet<&str> = candidates.iter().map(|d| d.test.covers.as_str()).collect();
+        let jql = format!(
+            "key in ({})",
+            keys.iter().copied().collect::<Vec<_>>().join(", ")
+        );
+        match jira.search(&jql, keys.len()).await {
+            Ok(found) => of_story.extend(found.into_iter().map(|i| (i.key, i.fix_versions))),
+            Err(e) => tracing::warn!("reading the stories' fix versions failed: {e:#}"),
+        }
+    }
 
     let mut res = PublishResult {
         dry_run: s.dry_run,
@@ -86,35 +141,75 @@ pub async fn publish(
             res.created.push(Created {
                 draft: d.id,
                 jira_key: None,
+                fix_versions: versions_for(&choice, &t.covers, &of_story),
+                steps: String::new(),
+                warnings: vec![],
             });
             continue;
         }
+        let mut versions = versions_for(&choice, &t.covers, &of_story);
         match jira
-            .create_issue(
+            .create_test(
                 project,
                 &s.test_issue_type,
                 &t.title,
                 &render_description(t),
                 &s.test_labels,
                 Some(&t.priority),
+                &versions,
             )
             .await
         {
-            Ok(key) => {
+            Ok((key, dropped)) => {
                 store.mark_published(d.id, &key)?;
+                let mut warnings = vec![];
+                if dropped.iter().any(|f| f == "fixVersions") {
+                    warnings.push(format!(
+                        "fix version {} not set (Jira refused it)",
+                        versions.join(", ")
+                    ));
+                    versions.clear();
+                }
+                // The issue exists even if a later step fails: keep the key, record the problem.
+                let steps = match jira.add_test_steps(&key, &t.steps).await {
+                    Ok(Some(api)) => {
+                        // the steps are test steps now: take the table out of the description
+                        if let Err(e) = jira.set_description(&key, &description(t, false)).await {
+                            tracing::warn!("{key}: removing the steps table from the description failed: {e:#}");
+                        }
+                        api.to_string()
+                    }
+                    Ok(None) => "description".to_string(),
+                    Err(e) => {
+                        tracing::warn!("{key}: adding test steps failed: {e:#}");
+                        warnings.push(format!("steps kept in the description: {e}"));
+                        "description".to_string()
+                    }
+                };
                 if let Err(e) = jira.link(&key, &t.covers, &s.test_link_type).await {
-                    // The issue exists even if linking failed: keep the key, record the problem.
                     tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
-                    store.set_status(
-                        d.id,
-                        "published",
-                        None,
-                        Some(&format!("link failed: {e}")),
-                    )?;
+                    warnings.push(format!("link failed: {e}"));
+                }
+                let mut note: Vec<String> = vec![];
+                if !versions.is_empty() {
+                    note.push(format!("fix version {}", versions.join(", ")));
+                }
+                if steps != "description" {
+                    note.push(format!(
+                        "{} steps",
+                        if steps == "xray" { "Xray" } else { "Zephyr" }
+                    ));
+                }
+                note.extend(warnings.iter().cloned());
+                if !note.is_empty() {
+                    store.set_status(d.id, "published", None, Some(&note.join(" · ")))?;
                 }
                 res.created.push(Created {
                     draft: d.id,
                     jira_key: Some(key),
+                    fix_versions: versions,
+                    steps,
+                    warnings,
                 });
             }
             Err(e) => {

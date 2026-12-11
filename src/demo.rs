@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, Link, Project, Version};
+use crate::models::{Issue, Link, Project, TestStep, Version};
 use crate::review::REVIEW_SYSTEM;
 use crate::testsets::GROUP_SYSTEM;
 use crate::verify::VERIFY_SYSTEM;
@@ -51,6 +51,8 @@ pub struct DemoJira {
     pub issues: Mutex<Vec<Issue>>,
     /// Comments added: (issue key, text).
     pub comments: Mutex<Vec<(String, String)>>,
+    /// Test steps added through the (pretend) Xray API: (test key, steps).
+    pub steps: Mutex<Vec<(String, Vec<TestStep>)>>,
     next: Mutex<u32>,
 }
 
@@ -201,6 +203,7 @@ impl Default for DemoJira {
         Self {
             issues: Mutex::new(issues),
             comments: Mutex::new(vec![]),
+            steps: Mutex::new(vec![]),
             next: Mutex::new(200),
         }
     }
@@ -282,6 +285,61 @@ impl JiraApi for DemoJira {
             ..Default::default()
         });
         Ok(key)
+    }
+    async fn create_test(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fix_versions: &[String],
+    ) -> Result<(String, Vec<String>)> {
+        let key = self
+            .create_issue(project, issue_type, summary, description, labels, priority)
+            .await?;
+        // like Jira: a version that does not exist is refused
+        let known = ["2.3", "2.4"];
+        let ok = fix_versions.iter().all(|v| known.contains(&v.as_str()));
+        if ok {
+            if let Some(i) = self
+                .issues
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .find(|i| i.key == key)
+            {
+                i.fix_versions = fix_versions.to_vec();
+            }
+        }
+        Ok((
+            key,
+            if ok {
+                vec![]
+            } else {
+                vec!["fixVersions".into()]
+            },
+        ))
+    }
+    async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        self.steps
+            .lock()
+            .unwrap()
+            .push((key.to_string(), steps.to_vec()));
+        Ok(Some("xray"))
+    }
+    async fn set_description(&self, key: &str, description: &str) -> Result<()> {
+        if let Some(i) = self
+            .issues
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|i| i.key == key)
+        {
+            i.description = description.to_string();
+        }
+        Ok(())
     }
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
         if let Some(r) = self

@@ -350,6 +350,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
         "test_issue_type": s.test_issue_type, "link_type": s.test_link_type, "ncr_types": s.ncr_types,
         // for links to issues; none in demo mode
+        "test_fix_version": s.test_fix_version, "test_steps_mode": s.test_steps_mode,
         "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },
         "jira_configured": crate::settings::jira_configured(s),
         "ai_configured": crate::settings::ai_configured(s),
@@ -836,6 +837,8 @@ async fn reopen_draft(
 #[derive(Deserialize, Default)]
 struct PublishRequest {
     draft_ids: Option<Vec<i64>>,
+    /// "story" | "" (none) | a version name; default: the setting
+    fix_version: Option<String>,
 }
 
 async fn publish_drafts(
@@ -844,12 +847,13 @@ async fn publish_drafts(
     Json(req): Json<PublishRequest>,
 ) -> ApiResult<Json<Value>> {
     let a = app.get();
-    let r = publish(
+    let r = crate::publisher::publish_with(
         &key,
         &a.s,
         a.jira.as_ref(),
         &a.store,
         req.draft_ids.as_deref(),
+        req.fix_version.as_deref(),
     )
     .await?;
     Ok(Json(serde_json::to_value(r)?))

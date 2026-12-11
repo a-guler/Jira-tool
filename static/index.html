@@ -1136,6 +1136,8 @@ const SETTINGS_FORM = [
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
+    { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud the steps go in the description (Xray / Zephyr Cloud use separate APIs). If writing steps fails, they stay in the description." },
+    { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", ph: "empty = no fix version", opts: ["story"], help: "\"story\" = the fix version of the story the test covers; empty = none; or a version name, e.g. 2.4. You can also pick one on the drafts page before adding tests to Jira. A version Jira does not know is left out." },
     { k: "test_set_type", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, the app looks for one named like a test set." },
     { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. Xray Cloud is not supported: links are used there." },
     { k: "ncr_types", type: "list", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports, exactly as your Jira calls them (e.g. NonconformityReport). Comma-separated. If the name does not exist in a project, the app looks for a type named like a non-conformity report and tells you which one it used. Their fields are checked in Field suggestions; with \"Learn from NCRs\" on, the analysis also learns from them. To get regression test drafts for every NCR on its own, also add them to Story issue types." },
@@ -1541,6 +1543,23 @@ async function linkTest(btn, t, q) {
 }
 
 let draftFilter = { cat: "", story: "" };
+// fix version for new tests: "story" (same as the story), "" (none) or a version name
+const pubVersion = { project: null, choice: "story", versions: [] };
+let verOf = {}, approvedCount = () => 0;
+function versionSelect() {
+  const opts = [["story", "Same as story"], ["", "None"],
+    ...[...pubVersion.versions].filter(v => !v.released).reverse().map(v => [v.name, v.name]),
+    ...pubVersion.versions.filter(v => v.released).reverse().map(v => [v.name, `${v.name} (released)`])];
+  if (pubVersion.choice && !opts.some(([v]) => v === pubVersion.choice)) opts.push([pubVersion.choice, pubVersion.choice]);
+  return el("select", { onchange: e => { pubVersion.choice = e.target.value; loadDrafts(); } },
+    opts.map(([v, l]) => el("option", { value: v, ...(pubVersion.choice === v ? { selected: "" } : {}) }, l)));
+}
+// the fix versions a draft's test will get
+function versionsOf(d) {
+  if (d.status === "published") return null;
+  const c = pubVersion.choice;
+  return c === "story" ? (verOf[d.test.covers] || []) : c ? [c] : [];
+}
 function openDrafts(story) {
   draftFilter = { cat: "", story };
   document.querySelector('.tab[data-tab="drafts"]').click();
@@ -1549,7 +1568,12 @@ function openDrafts(story) {
 async function loadDrafts() {
   if (!lastReport) { try { lastReport = await api(`/api/projects/${project()}/report`); } catch {} }
   const catOf = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.category]));
+  verOf = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.fix_versions || []]));
   const all = await api(`/api/projects/${project()}/drafts`);
+  if (pubVersion.project !== project()) {
+    Object.assign(pubVersion, { project: project(), choice: CFG.test_fix_version ?? "story", versions: [] });
+    api(`/api/projects/${project()}/versions`).then(v => { pubVersion.versions = v; if (!$("#drafts").hidden && approvedCount()) loadDrafts(); }).catch(() => {});
+  }
   const st = draftFilter.status || "open";
   const inStatus = d => st === "all" || (st === "open" ? ["draft", "approved"].includes(d.status) : d.status === st);
   const scoped = all.filter(d => (!draftFilter.cat || catOf[d.covers] === draftFilter.cat) && (!draftFilter.story || d.covers === draftFilter.story));
@@ -1559,6 +1583,7 @@ async function loadDrafts() {
     [["open", "To review & approved"], ["draft", "To review"], ["approved", "Approved"], ["rejected", "Rejected"], ["published", "In Jira"], ["all", "All"]]
       .map(([v, l]) => el("option", { value: v, ...(st === v ? { selected: "" } : {}) }, `${l} (${nStatus(v)})`)));
   const approved = all.filter(d => d.status === "approved").length;
+  approvedCount = () => approved;
   const sel = el("select", { onchange: e => { draftFilter = { ...draftFilter, cat: e.target.value, story: "" }; loadDrafts(); } },
     el("option", { value: "" }, "All stories"),
     Object.keys(CATS).map(c => el("option", { value: c, ...(draftFilter.cat === c ? { selected: "" } : {}) }, CATS[c].label)));
@@ -1570,6 +1595,7 @@ async function loadDrafts() {
       el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`),
       el("button", { onclick: () => bulk(ds, "approve") }, "Approve shown pending"),
       el("label", { title: "Hide the steps to see more drafts at once" }, el("input", { type: "checkbox", ...(draftFilter.compact ? { checked: "" } : {}), onchange: e => { draftFilter.compact = e.target.checked; loadDrafts(); } }), " Compact"),
+      el("label", { title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
       el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
     ...(ds.length ? ds.map(d => draftCard(d, catOf[d.covers], draftFilter.compact)) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
 }
@@ -1582,7 +1608,8 @@ function draftCard(d, cat, compact) {
       el("div", {},
         el("h3", {}, t.title),
         el("div", { class: "muted" }, `Covers ${t.covers} `, cat ? badge(cat) : "", ` · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
-          d.jira_key ? [" → ", jk(d.jira_key)] : "", d.note ? ` · ${d.note}` : ""),
+          d.jira_key ? [" → ", jk(d.jira_key)] : "",
+          versionsOf(d)?.length ? el("span", { class: "ftype", title: "Fix version the test gets in Jira" }, "🏷 " + versionsOf(d).join(", ")) : "", d.note ? ` · ${d.note}` : ""),
         t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),
@@ -1622,10 +1649,21 @@ async function bulk(ds, action) {
   loadDrafts();
 }
 async function publishApproved() {
-  if (!confirm("Create the approved test cases in Jira and link them to their stories?")) return;
+  const v = pubVersion.choice === "story" ? "the fix version of its story" : pubVersion.choice ? `fix version ${pubVersion.choice}` : "no fix version";
+  if (!confirm(`Create the approved test cases in Jira, link them to their stories and give each ${v}?`)) return;
   msg("Publishing…");
-  const r = await api(`/api/projects/${project()}/publish`, { method: "POST", body: "{}" });
-  msg(r.dry_run ? `Dry run: ${r.created.length} would be created.` : `Created ${r.created.length}, failed ${r.failed.length}.`);
+  try {
+    const r = await api(`/api/projects/${project()}/publish`, { method: "POST", body: JSON.stringify({ fix_version: pubVersion.choice }) });
+    const c = r.created || [];
+    const steps = [...new Set(c.map(x => x.steps).filter(Boolean))];
+    const vers = [...new Set(c.flatMap(x => x.fix_versions))];
+    const warn = c.flatMap(x => x.warnings.map(w => `${x.jira_key}: ${w}`));
+    msg(r.dry_run ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
+      : [`Created ${c.length}${r.failed.length ? `, failed ${r.failed.length}` : ""}.`,
+         steps.length ? "Steps: " + steps.map(x => ({ xray: "as Xray test steps", zephyr: "as Zephyr test steps", description: "in the description" }[x] || x)).join(" / ") + "." : "",
+         vers.length ? `Fix version: ${vers.join(", ")}.` : "",
+         warn.length ? "⚠ " + warn.join("; ") : ""].filter(Boolean).join(" "));
+  } catch (e) { msg("Error: " + e.message); }
   loadDrafts();
 }
 init().catch(e => msg("Error: " + e.message));

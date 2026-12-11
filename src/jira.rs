@@ -5,9 +5,11 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
-use crate::models::{Issue, Link, Project, Version};
+use crate::models::{Issue, Link, Project, TestStep, Version};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
+// create_test takes the issue's fields one by one, like create_issue
+#[allow(clippy::too_many_arguments)]
 #[async_trait]
 pub trait JiraApi: Send + Sync {
     async fn list_projects(&self) -> Result<Vec<Project>>;
@@ -21,6 +23,40 @@ pub trait JiraApi: Send + Sync {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String>;
+    /// Create a test case with fix versions. Returns its key and the fields Jira refused and that
+    /// were left out (e.g. "fixVersions" when the version does not exist).
+    async fn create_test(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fix_versions: &[String],
+    ) -> Result<(String, Vec<String>)> {
+        let key = self
+            .create_issue(project, issue_type, summary, description, labels, priority)
+            .await?;
+        let dropped = if fix_versions.is_empty() {
+            vec![]
+        } else {
+            vec!["fixVersions".into()]
+        };
+        Ok((key, dropped))
+    }
+    /// Write a test's steps as real test steps (Xray or Zephyr). `None`: no step API, so the steps
+    /// stay in the description; otherwise the tool that took them ("xray" / "zephyr").
+    async fn add_test_steps(
+        &self,
+        _key: &str,
+        _steps: &[TestStep],
+    ) -> Result<Option<&'static str>> {
+        Ok(None)
+    }
+    async fn set_description(&self, _key: &str, _description: &str) -> Result<()> {
+        Ok(())
+    }
     /// Link `test_key` to `requirement_key` so the test "tests" the requirement.
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()>;
 
@@ -245,6 +281,8 @@ pub struct JiraClient {
     all_fields: tokio::sync::OnceCell<Vec<(String, String)>>,
     /// Test sets are kept by Xray's REST API (true) or as issue links (false); decided once.
     xray_sets: tokio::sync::OnceCell<bool>,
+    /// The test step API found in auto mode (None: none)
+    steps_api: tokio::sync::OnceCell<Option<&'static str>>,
 }
 
 impl JiraClient {
@@ -257,6 +295,7 @@ impl JiraClient {
             s: s.clone(),
             all_fields: Default::default(),
             xray_sets: Default::default(),
+            steps_api: Default::default(),
         })
     }
 
@@ -303,6 +342,116 @@ impl JiraClient {
                 String::new()
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fix_versions: &[String],
+    ) -> Result<(String, Vec<String>)> {
+        let summary: String = summary.chars().take(250).collect();
+        let mut fields = json!({
+            "project": {"key": project},
+            "issuetype": {"name": issue_type},
+            "summary": summary,
+            "description": description,
+            "labels": labels,
+        });
+        if let Some(p) = priority {
+            fields["priority"] = json!({"name": p});
+        }
+        if !fix_versions.is_empty() {
+            fields["fixVersions"] = json!(fix_versions
+                .iter()
+                .map(|v| json!({"name": v}))
+                .collect::<Vec<_>>());
+        }
+        let post = |f: &Value| {
+            self.req(reqwest::Method::POST, "/rest/api/2/issue")
+                .json(&json!({"fields": f}))
+        };
+        let mut dropped = vec![];
+        let mut resp = post(&fields).send().await?;
+        if resp.status() == StatusCode::BAD_REQUEST {
+            // Leave out the optional fields Jira refused (a priority the scheme lacks, a version
+            // that does not exist or a field not on the create screen) and try once more.
+            let v: Value = resp.json().await.unwrap_or(Value::Null);
+            let refused: Vec<String> = v["errors"]
+                .as_object()
+                .map(|e| e.keys().cloned().collect())
+                .unwrap_or_default();
+            let obj = fields.as_object_mut().unwrap();
+            for f in ["priority", "fixVersions"] {
+                let named = refused.iter().any(|r| r == f);
+                // older behaviour: an unnamed refusal is blamed on the priority
+                let guess = refused.is_empty() && f == "priority";
+                if obj.contains_key(f) && (named || guess) {
+                    obj.remove(f);
+                    dropped.push(f.to_string());
+                }
+            }
+            if dropped.is_empty() {
+                anyhow::bail!("Creating issue failed (400 Bad Request): {v}");
+            }
+            tracing::warn!("creating issue: left out {} ({v})", dropped.join(", "));
+            resp = post(&fields).send().await?;
+        }
+        let status = resp.status();
+        let v: Value = resp.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            anyhow::bail!("Creating issue failed ({status}): {v}");
+        }
+        Ok((str_at(&v, &["key"]).to_string(), dropped))
+    }
+
+    /// Which test step API the server has: Xray (Server/DC) or Zephyr Squad, tried on `key`.
+    async fn probe_steps_api(&self, key: &str) -> Option<&'static str> {
+        let ok = |r: reqwest::Result<reqwest::Response>| matches!(r, Ok(resp) if resp.status().is_success());
+        let found = if ok(self
+            .req(
+                reqwest::Method::GET,
+                &format!("/rest/raven/1.0/api/test/{key}/step"),
+            )
+            .send()
+            .await)
+        {
+            Some("xray")
+        } else {
+            match self.issue_id(key).await {
+                Ok(id)
+                    if ok(self
+                        .req(
+                            reqwest::Method::GET,
+                            &format!("/rest/zapi/latest/teststep/{id}"),
+                        )
+                        .send()
+                        .await) =>
+                {
+                    Some("zephyr")
+                }
+                _ => None,
+            }
+        };
+        tracing::info!(
+            "test steps: {}",
+            found.unwrap_or("in the description (no Xray or Zephyr step API)")
+        );
+        found
+    }
+
+    async fn issue_id(&self, key: &str) -> Result<String> {
+        let v = Self::send(
+            self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{key}"))
+                .query(&[("fields", "summary")]),
+        )
+        .await?;
+        Ok(str_at(&v, &["id"]).to_string())
     }
 
     /// Whether test sets are read and changed through Xray (Server / Data Center) rather than as
@@ -480,35 +629,96 @@ impl JiraApi for JiraClient {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String> {
-        let summary: String = summary.chars().take(250).collect();
-        let mut fields = json!({
-            "project": {"key": project},
-            "issuetype": {"name": issue_type},
-            "summary": summary,
-            "description": description,
-            "labels": labels,
-        });
-        if let Some(p) = priority {
-            fields["priority"] = json!({"name": p});
-        }
-        let post = |f: &Value| {
-            self.req(reqwest::Method::POST, "/rest/api/2/issue")
-                .json(&json!({"fields": f}))
+        Ok(self
+            .create(
+                project,
+                issue_type,
+                summary,
+                description,
+                labels,
+                priority,
+                &[],
+            )
+            .await?
+            .0)
+    }
+
+    async fn create_test(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fix_versions: &[String],
+    ) -> Result<(String, Vec<String>)> {
+        self.create(
+            project,
+            issue_type,
+            summary,
+            description,
+            labels,
+            priority,
+            fix_versions,
+        )
+        .await
+    }
+
+    async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        let api = match self.s.test_steps_mode.as_str() {
+            "description" => None,
+            "xray" => Some("xray"),
+            "zephyr" => Some("zephyr"),
+            // auto: the step APIs exist on Server / Data Center only
+            _ if self.s.jira_deployment == JiraDeployment::Cloud => None,
+            _ => {
+                *self
+                    .steps_api
+                    .get_or_init(|| self.probe_steps_api(key))
+                    .await
+            }
         };
-        let resp = post(&fields).send().await?;
-        let resp = if resp.status() == StatusCode::BAD_REQUEST && priority.is_some() {
-            // The project's priority scheme may not have this value: retry without it.
-            fields.as_object_mut().unwrap().remove("priority");
-            post(&fields).send().await?
-        } else {
-            resp
-        };
-        let status = resp.status();
-        let v: Value = resp.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            anyhow::bail!("Creating issue failed ({status}): {v}");
+        match api {
+            Some("xray") => {
+                for st in steps {
+                    Self::send(
+                        self.req(
+                            reqwest::Method::PUT,
+                            &format!("/rest/raven/1.0/api/test/{key}/step"),
+                        )
+                        .json(&json!({"step": st.action, "data": "", "result": st.expected})),
+                    )
+                    .await
+                    .context("adding Xray test steps")?;
+                }
+            }
+            Some("zephyr") => {
+                let id = self.issue_id(key).await?;
+                for st in steps {
+                    Self::send(
+                        self.req(
+                            reqwest::Method::POST,
+                            &format!("/rest/zapi/latest/teststep/{id}"),
+                        )
+                        .json(&json!({"step": st.action, "data": "", "result": st.expected})),
+                    )
+                    .await
+                    .context("adding Zephyr test steps")?;
+                }
+            }
+            _ => return Ok(None),
         }
-        Ok(str_at(&v, &["key"]).to_string())
+        Ok(api)
+    }
+
+    async fn set_description(&self, key: &str, description: &str) -> Result<()> {
+        Self::send(
+            self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{key}"))
+                .json(&json!({"fields": {"description": description}})),
+        )
+        .await?;
+        Ok(())
     }
 
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {

@@ -869,6 +869,7 @@ impl Analyzer {
                     "key": g.key,
                     "summary": find(&g.key).map(|r| r.summary.as_str()).unwrap_or_default(),
                     "type": find(&g.key).map(|r| r.issue_type.as_str()).unwrap_or_default(),
+                    "fix_versions": find(&g.key).map(|r| r.fix_versions.clone()).unwrap_or_default(),
                     "category": cat,
                     "linked_tests": linked,
                     "coverage_score": g.coverage_score,

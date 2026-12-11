@@ -203,6 +203,16 @@ gets the diff, so the AI names tests that no longer match.
 `rust_xlsxwriter` workbook: Summary, Requirements, Tests, NCRs; frozen header, filters, links to
 `/browse/KEY` when a Jira address is set.
 
+### Publishing steps and versions (`publisher.rs`)
+
+`JiraApi::create_test` sends `fixVersions`; on 400 the fields Jira names in `errors`
+(priority, fixVersions) are left out and the create is retried once. `add_test_steps` writes
+Xray Server/DC steps (`PUT /rest/raven/1.0/api/test/{key}/step`) or Zephyr Squad steps
+(`POST /rest/zapi/latest/teststep/{issueId}`); in auto mode the API is probed once on the first new
+test. When steps were written, the description is replaced by one without the steps table. The
+story fix versions come from one `key in (…)` search. Results per test: fix_versions, steps,
+warnings; a note on the draft records them.
+
 ### Test sets (`testsets.rs`)
 
 Set type: `test_set_type` matched against the project's issue types, else a type named like

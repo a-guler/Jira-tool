@@ -5,7 +5,7 @@ default-members = ["."]
 
 [workspace.package]
 # The single place to set the version (used by the server, the desktop app and the updater).
-version = "0.12.1"
+version = "0.13.0"
 
 [package]
 name = "jira-test-assistant"

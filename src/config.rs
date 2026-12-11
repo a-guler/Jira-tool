@@ -102,6 +102,10 @@ pub struct Settings {
     pub test_set_type: String,
     /// How test set members are kept: auto | xray (Server/DC REST API) | links (issue links).
     pub test_set_mode: String,
+    /// Where the steps of new tests go: auto | xray | zephyr | description.
+    pub test_steps_mode: String,
+    /// Fix version of new tests: "story" (the story's fix versions), "" (none) or a version name.
+    pub test_fix_version: String,
     /// House style for test drafts: free-text rules the AI follows.
     pub style_guide: String,
     /// House style: keys of good existing tests the AI copies the style of (at most 3 are used).
@@ -202,6 +206,8 @@ impl Settings {
             style_guide: s("TEST_STYLE_GUIDE", ""),
             test_set_type: s("JIRA_TEST_SET_TYPE", "Test Set"),
             test_set_mode: s("JIRA_TEST_SET_MODE", "auto"),
+            test_steps_mode: s("JIRA_TEST_STEPS", "auto").to_lowercase(),
+            test_fix_version: s("TEST_FIX_VERSION", "story"),
             style_example_tests: list("TEST_STYLE_EXAMPLES", ""),
             severity_field: s("JIRA_SEVERITY_FIELD", ""),
             severity_values: list("JIRA_SEVERITY_VALUES", ""),

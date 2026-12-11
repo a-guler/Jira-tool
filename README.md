@@ -62,6 +62,22 @@ Installed apps then offer the update.
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.
 
+## Adding test cases to Jira: steps and fix version
+
+**Add N approved to Jira** creates the approved drafts as test issues, links each to its story and:
+
+- writes the steps as **real test steps** (they show in the test's Steps section and in test runs):
+  through **Xray** or **Zephyr Squad** on Jira Data Center / Server, found automatically. The
+  description then keeps the covered story, type, scenario and preconditions. Without a step API
+  (Jira Cloud, or *Test steps* set to *A table in the description*) the steps are a table in the
+  description, as before. If writing the steps fails, they stay in the description.
+- sets the **Fix Version**: by default the fix version of the story the test covers. Pick another
+  (or none) next to the button, or change the default in *Settings → Jira → Fix version of new
+  tests*. A version Jira refuses is left out and the test is still created.
+
+Each draft shows the version it will get (🏷 2.4); after publishing it shows the Jira key, the
+fix version and where the steps went.
+
 ## Field suggestions: component, severity, priority, labels, test links
 
 The **Field suggestions** tab finds issues that are classified wrongly. Click **Check fields** and the AI reads:
