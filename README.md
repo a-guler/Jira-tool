@@ -34,7 +34,7 @@ Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
 ## Desktop app (Windows, macOS, Linux)
 
 Download the installer for your system from the
-[latest release](https://github.com/a-guler/Jira-tool/releases/latest)
+[latest release](https://github.com/a-guler/JIRA-Test-Assistant-Releases/releases/latest)
 (`.msi`/`.exe` for Windows, `.dmg` for macOS, `.AppImage`/`.deb`/`.rpm` for Linux) and install it. The app runs the
 same assistant inside its own window; data and settings live in your user profile
 (e.g. `%APPDATA%\io.github.a-guler.jira-test-assistant` on Windows), and nothing listens on the network outside your machine.
@@ -52,12 +52,17 @@ checks its signature, installs it and restarts the app. Only files signed with t
 1. One time: add the update signing key as the repository secret `TAURI_SIGNING_PRIVATE_KEY`
    (Settings → Secrets and variables → Actions). If the key has a password, also add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
    Keep a backup of the key: without it, installed apps can no longer be updated.
+   Also add `RELEASES_TOKEN`: a fine-grained token with *Contents: read and write* on
+   [a-guler/JIRA-Test-Assistant-Releases](https://github.com/a-guler/JIRA-Test-Assistant-Releases),
+   the public repository the releases are published to (so this repository can stay private).
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
 3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, and builds and publishes it
    (it also creates the tag). Pushes that don't change the version release nothing. Pushing a tag `v*` also works.
 
-The **Release** workflow builds all installers, signs the update files and publishes the release with `latest.json`.
-Installed apps then offer the update.
+The **Release** workflow builds all installers, signs the update files and publishes the release with
+`latest.json` in the releases repository. Installed apps then offer the update. While this repository is
+public the release is copied here too, because apps before 0.15.0 look for updates only here; from 0.15.0
+the app looks in the releases repository first.
 
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.

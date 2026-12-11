@@ -1,6 +1,12 @@
 name: Release
-# Builds the desktop app for Windows, macOS and Linux, signs the update files and publishes a GitHub release.
-# Installed apps find it through releases/latest/download/latest.json and offer the update in-app.
+# Builds the desktop app for Windows, macOS and Linux, signs the update files and publishes the release
+# in the public repository a-guler/JIRA-Test-Assistant-Releases, so this repository can be private.
+# Installed apps find it through releases/latest/download/latest.json there and offer the update in-app.
+# The secret RELEASES_TOKEN is a fine-grained token with Contents: read and write on that repository.
+#
+# While this repository is public, each release is also copied here: apps older than 0.15.0 look for
+# updates only here, so this is how they reach 0.15.0 (which looks in the releases repository first).
+# Once this repository is private the copy step is skipped by itself.
 #
 # To release: raise [workspace.package] version in Cargo.toml and push to dev. Every push to dev runs
 # this workflow; it publishes only when no release exists yet for that version (tag vX.Y.Z), so
@@ -13,6 +19,9 @@ on:
 
 permissions:
   contents: write
+
+env:
+  RELEASES_REPO: a-guler/JIRA-Test-Assistant-Releases
 
 # Never run two releases at once; a later push waits for the running one.
 concurrency:
@@ -29,18 +38,24 @@ jobs:
       - uses: actions/checkout@v4
       - id: v
         shell: bash
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/p' Cargo.toml | grep -m1 '^version' | cut -d'"' -f2)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [ -z "$version" ]; then echo "::error::No version in [workspace.package]"; exit 1; fi
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
-          elif git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+          elif git ls-remote --exit-code --tags "https://github.com/$RELEASES_REPO" "refs/tags/v$version" > /dev/null; then
             echo "v$version is already released: nothing to do."
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
             echo "New version v$version: building a release."
             echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -q "release=true" "$GITHUB_OUTPUT" && [ -z "$RELEASES_TOKEN" ]; then
+            echo "::error::The secret RELEASES_TOKEN is missing: add a fine-grained token with Contents read and write on $RELEASES_REPO (Settings → Secrets and variables → Actions)."
+            exit 1
           fi
 
   build:
@@ -76,11 +91,16 @@ jobs:
       - run: npm ci
       - uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # the token for the public releases repository, not this one
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: .
+          owner: a-guler
+          repo: JIRA-Test-Assistant-Releases
+          # the tag is made in the releases repository, which has none of this repository's commits
+          commitish: main
           tagName: v__VERSION__
           releaseName: Jira Test Assistant v__VERSION__
           releaseBody: See the commits since the previous release for what changed.
@@ -88,3 +108,24 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+  # Copy the release here while this repository is public (see the top of this file).
+  mirror:
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          mkdir assets
+          gh release download "$TAG" -R "$RELEASES_REPO" -D assets
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" assets/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Jira Test Assistant $TAG" \
+              --notes "Also published in https://github.com/$RELEASES_REPO/releases. Newer versions are published there only."
+          fi

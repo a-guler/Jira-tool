@@ -29,6 +29,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg3RTdGNDA5QjQ1NzVFODcKUldTSFhsZTBDZlRuaDIvc0ljMXJ0bXZWL2ZnWWsvY2IvNWd1NUxBSWgzdWhLVkhNeEJIWWtlYmIK",
       "endpoints": [
+        "https://github.com/a-guler/JIRA-Test-Assistant-Releases/releases/latest/download/latest.json",
         "https://github.com/a-guler/Jira-tool/releases/latest/download/latest.json"
       ],
       "windows": {
