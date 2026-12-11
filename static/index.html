@@ -150,6 +150,12 @@
   .tier.could { background:var(--accent-soft); color:var(--accent); }
   .jql { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:8px 0; }
   .jql code { font-size:12px; background:var(--accent-soft); padding:3px 6px; border-radius:6px; max-width:640px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chip { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:2px 4px 2px 8px; border-radius:10px; background:var(--neutral-soft); }
+  .chip button { border:none; background:none; padding:0 4px; color:var(--muted); cursor:pointer; line-height:1; }
+  .chip button:hover { color:var(--bad); }
+  .pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:2px 14px; margin-top:8px; font-size:13px; }
+  .pick label { display:flex; gap:6px; align-items:baseline; } .pick label.off { color:var(--muted); text-decoration:line-through; }
   .ncr-tag { font-size:12px; font-weight:600; padding:1px 6px; border-radius:6px; background:var(--accent-soft); color:var(--accent); }
   .ncr-tag.open { background:var(--warn-soft); color:var(--warn-ink); }
   details.ncr > summary { cursor:pointer; } details.ncr table { margin-top:6px; }
@@ -196,6 +202,7 @@
     <button class="tab" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
     <button class="tab" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
     <button class="tab" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
+    <button class="tab" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
     <button class="tab" data-tab="settings" style="margin-left:auto">⚙ Settings</button>
   </div>
   <section id="overview" hidden></section>
@@ -204,6 +211,7 @@
   <section id="fields" hidden></section>
   <section id="ncr" hidden></section>
   <section id="release" hidden></section>
+  <section id="sets" hidden></section>
   <section id="settings" hidden></section>
 </main>
 <script>
@@ -237,6 +245,8 @@ document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.tab === "ncr") loadVerify();
   $("#release").hidden = b.dataset.tab !== "release";
   if (b.dataset.tab === "release") loadRelease();
+  $("#sets").hidden = b.dataset.tab !== "sets";
+  if (b.dataset.tab === "sets") loadSets();
   $("#settings").hidden = b.dataset.tab !== "settings";
   if (b.dataset.tab === "drafts") loadDrafts();
   if (b.dataset.tab === "settings") loadSettings();
@@ -249,7 +259,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); setState.view = null; if (!$("#sets").hidden) loadSets(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     $("#report").replaceChildren(el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -822,6 +832,196 @@ function renderRelease(busy) {
           el("td", { style: "white-space:nowrap" }, x.stories.join(", ")))))) : el("div", { class: "empty" }, "No existing tests are linked to these stories or components.")));
 }
 
+// ------------------------------------------------------------ test sets
+const setState = { view: null, sugg: null, project: null, timer: null, shown: {}, closed: null, adding: null, sel: {} };
+
+async function loadSets() {
+  const key = project();
+  if (!key) return;
+  if (setState.project !== key) Object.assign(setState, { project: key, view: null, sugg: null, sel: {}, adding: null });
+  if (!setState.view) {
+    renderSets("Reading test sets from Jira…");
+    try {
+      const [v, sg] = await Promise.all([api(`/api/projects/${key}/testsets`), api(`/api/projects/${key}/testsets/suggestions`)]);
+      if (key !== project()) return;
+      setState.view = v; setState.sugg = sg;
+    } catch (e) { msg(e.message); renderSets(); return; }
+  }
+  renderSets();
+  watchSets();
+}
+
+async function reloadSets() { setState.view = null; await loadSets(); }
+
+async function startGroup() {
+  try { await api(`/api/projects/${project()}/testsets/suggest`, { method: "POST" }); } catch (e) { msg(e.message); }
+  watchSets();
+}
+
+async function watchSets() {
+  clearTimeout(setState.timer);
+  const key = project();
+  let p; try { p = await api(`/api/projects/${key}/testsets/progress`); } catch { return; }
+  if (key !== project()) return;
+  const box = $("#sets-job");
+  if (!box) return;
+  if (p.state === "idle" || setState.closed === key + p.started_at) { box.replaceChildren(); return; }
+  const running = p.state === "running";
+  const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+  const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
+  box.replaceChildren(el("div", { class: "job" }, el("div", { class: "row" },
+    el("div", { class: "grow" },
+      el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed", limit_reached: "Token budget reached" }[p.state]),
+      el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
+      el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} parts` : "", p.reused ? `${p.reused} unchanged since last time` : "",
+        p.failed ? `${p.failed} failed` : "", dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
+      running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
+      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
+    running ? el("button", { onclick: () => api(`/api/projects/${key}/testsets/cancel`, { method: "POST" }) }, "Cancel")
+            : el("button", { onclick: () => { setState.closed = key + p.started_at; box.replaceChildren(); } }, "Close"))));
+  if ($("#group-btn")) $("#group-btn").disabled = running;
+  if (running) setState.timer = setTimeout(watchSets, 1500);
+  else if (p.state === "done" && !setState.shown[key + p.started_at]) {
+    setState.shown[key + p.started_at] = true;
+    setState.sel = {};
+    try { setState.sugg = await api(`/api/projects/${key}/testsets/suggestions`); } catch {}
+    renderSets(); watchSets();
+  }
+}
+
+const testSummary = k => (setState.view?.tests || []).find(t => t.key === k)?.summary || setState.sugg?.summaries?.[k] || "";
+const dryNote = r => r.dry_run ? " (dry run: nothing was changed in Jira)" : "";
+
+async function changeSet(set, add, remove, suggestion) {
+  try {
+    const r = await api(`/api/projects/${project()}/testsets/${set}/tests`, { method: "POST", body: JSON.stringify({ add, remove, suggestion }) });
+    msg(`${set}: ${[add.length ? `${add.length} added` : "", remove.length ? `${remove.length} removed` : ""].filter(Boolean).join(", ")}${dryNote(r)}.`);
+    if (suggestion) markSugg(suggestion, "applied");
+    await reloadSets();
+  } catch (e) { msg(e.message); }
+}
+
+async function newSet(name, description, tests, suggestion) {
+  try {
+    const r = await api(`/api/projects/${project()}/testsets`, { method: "POST", body: JSON.stringify({ name, description, tests, suggestion }) });
+    msg(r.key ? `Created ${r.key} "${name}" with ${tests.length} tests.` : `Would create "${name}" with ${tests.length} tests${dryNote(r)}.`);
+    if (suggestion) markSugg(suggestion, "applied");
+    await reloadSets();
+  } catch (e) { msg(e.message); }
+}
+
+function markSugg(id, status) {
+  const s = setState.sugg?.suggestions?.find(x => x.id === id);
+  if (s) s.status = status;
+}
+
+async function suggStatus(id, action) {
+  try { await api(`/api/projects/${project()}/testsets/suggestions/${id}/${action}`, { method: "POST" }); markSugg(id, action === "dismiss" ? "dismissed" : "open"); renderSets(); }
+  catch (e) { msg(e.message); }
+}
+
+function setCard(s) {
+  const key = project(), v = setState.view;
+  const inSet = new Set(s.tests.map(t => t.key));
+  const input = el("input", { list: "set-tests", placeholder: "Add a test: key or words from its title", style: "min-width:280px" });
+  const add = () => {
+    const q = input.value.trim(); if (!q) return;
+    const t = v.tests.find(x => x.key.toUpperCase() === q.toUpperCase()) || v.tests.find(x => `${x.key} ${x.summary}` === q)
+           || v.tests.filter(x => x.summary.toLowerCase().includes(q.toLowerCase())).find(x => !inSet.has(x.key));
+    if (!t) return msg(`No test matches "${q}".`);
+    if (inSet.has(t.key)) return msg(`${t.key} is already in ${s.key}.`);
+    changeSet(s.key, [t.key], []);
+  };
+  input.onkeydown = e => { if (e.key === "Enter") add(); };
+  return el("div", { class: "card" },
+    el("div", { class: "draft-head" },
+      el("div", {}, el("b", {}, s.key), " ", s.name, " ", el("span", { class: "status" }, s.status), el("span", { class: "muted" }, ` · ${s.tests.length} test${s.tests.length === 1 ? "" : "s"}`)),
+      el("div", { class: "actions" }, input, el("button", { class: "small", onclick: add }, "Add"))),
+    s.tests.length ? el("div", { class: "chips" }, s.tests.map(t => el("span", { class: "chip", title: t.summary },
+      el("b", {}, t.key), " ", t.summary.length > 48 ? t.summary.slice(0, 46) + "…" : t.summary,
+      el("button", { title: `Take ${t.key} out of ${s.key}`, onclick: () => { if (confirm(`Take ${t.key} out of ${s.key}?`)) changeSet(s.key, [], [t.key]); } }, "×"))))
+      : el("div", { class: "muted", style: "margin-top:6px" }, "No tests in this set yet."));
+}
+
+function newSetForm() {
+  const v = setState.view;
+  const name = el("input", { placeholder: "Name, e.g. Checkout – smoke", style: "min-width:260px" });
+  const desc = el("input", { placeholder: "Purpose (optional)", style: "min-width:320px" });
+  const keys = el("input", { placeholder: "Test keys, comma separated (optional)", style: "min-width:320px" });
+  return el("div", { class: "card" }, el("b", {}, "New test set"),
+    el("div", { class: "fbar", style: "margin:8px 0 0" }, name, desc, keys,
+      el("button", { class: "primary", onclick: () => {
+        if (!name.value.trim()) return msg("Give the set a name.");
+        const ts = keys.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+        const bad = ts.filter(k => !v.tests.some(t => t.key === k));
+        if (bad.length) return msg(`Not tests of this project: ${bad.join(", ")}`);
+        setState.adding = null; newSet(name.value.trim(), desc.value.trim(), ts);
+      } }, "Create in Jira"),
+      el("button", { onclick: () => { setState.adding = null; renderSets(); } }, "Cancel")));
+}
+
+function suggCard(s) {
+  const sel = setState.sel[s.id] ||= { tests: new Set(s.tests), name: s.name };
+  const open = s.status === "open";
+  const reasons = Object.fromEntries((s.reasons || []).map(r => [r.test, r.reason]));
+  const title = { new_set: "New set", add: `Add to ${s.set}`, remove: `Take out of ${s.set}` }[s.kind];
+  const chosen = () => s.tests.filter(t => sel.tests.has(t));
+  const apply = () => {
+    const ts = chosen();
+    if (!ts.length) return msg("Tick at least one test.");
+    if (s.kind === "new_set") newSet(sel.name.trim() || s.name, s.purpose || "", ts, s.id);
+    else if (s.kind === "add") changeSet(s.set, ts, [], s.id);
+    else changeSet(s.set, [], ts, s.id);
+  };
+  return el("div", { class: "card", style: open ? "" : "opacity:.6" },
+    el("div", { class: "draft-head" },
+      el("div", { class: "grow" },
+        el("span", { class: "ftype" }, title), " ", s.source === "rule" ? el("span", { class: "ftype" }, "rule") : el("span", { class: "ftype" }, "AI"), " ",
+        s.kind === "new_set" && open ? el("input", { value: sel.name, style: "min-width:280px; font-weight:600", oninput: e => { sel.name = e.target.value; } })
+          : el("b", {}, s.kind === "new_set" ? s.name : `${s.set} ${s.name}`),
+        s.purpose ? el("div", { class: "muted", style: "margin-top:4px" }, s.purpose) : null),
+      el("div", { class: "actions" }, open ? [
+        el("button", { class: "primary", onclick: apply }, s.kind === "new_set" ? "Create in Jira" : s.kind === "add" ? "Add tests" : "Take out"),
+        el("button", { onclick: () => suggStatus(s.id, "dismiss") }, "Dismiss")]
+        : [el("span", { class: "status" }, s.status), el("button", { class: "small", onclick: () => suggStatus(s.id, "reopen") }, "Reopen")])),
+    el("div", { class: "pick" }, s.tests.map(t => {
+      const box = el("input", { type: "checkbox", ...(sel.tests.has(t) ? { checked: "" } : {}), ...(open ? {} : { disabled: "" }),
+        onchange: e => { e.target.checked ? sel.tests.add(t) : sel.tests.delete(t); e.target.parentNode.classList.toggle("off", !e.target.checked); } });
+      return el("label", { class: sel.tests.has(t) ? "" : "off", title: reasons[t] || "" }, box, el("span", {}, el("b", {}, t), " ", testSummary(t),
+        reasons[t] ? el("div", { class: "muted", style: "font-size:12px" }, reasons[t]) : null));
+    })));
+}
+
+function renderSets(busy) {
+  const v = setState.view, g = setState.sugg;
+  if (!v) return $("#sets").replaceChildren(el("div", { class: "empty" }, busy || "Could not read the test sets."));
+  const open = (g?.suggestions || []).filter(s => s.status === "open"), done = (g?.suggestions || []).filter(s => s.status !== "open");
+  $("#sets").replaceChildren(el("div", {},
+    el("datalist", { id: "set-tests" }, v.tests.map(t => el("option", { value: t.key }, t.summary))),
+    el("div", { class: "kpis" },
+      el("div", { class: "kpi" }, el("div", { class: "v" }, v.sets.length), el("div", { class: "l" }, "Test sets")),
+      el("div", { class: "kpi" }, el("div", { class: "v" }, v.tests.length), el("div", { class: "l" }, "Tests")),
+      el("div", { class: "kpi" }, el("div", { class: `v ${v.tests_in_no_set ? "s-mid" : ""}` }, v.tests_in_no_set), el("div", { class: "l" }, "Tests in no set")),
+      el("div", { class: "kpi" }, el("div", { class: "v" }, open.length), el("div", { class: "l" }, "Open suggestions"))),
+    v.note ? el("div", { class: "banner" }, v.note) : null,
+    el("div", { class: "fbar" },
+      el("button", { id: "group-btn", class: "primary", onclick: startGroup }, "Suggest groups"),
+      el("button", { onclick: () => { setState.adding = true; renderSets(); }, ...(v.set_type ? {} : { disabled: "" }) }, "New set"),
+      el("button", { onclick: reloadSets }, "Reload"),
+      el("span", { class: "muted" }, v.set_type ? `Issue type "${v.set_type}" · members via ${v.mode === "xray" ? "Xray" : "issue links"}` : "")),
+    el("div", { id: "sets-job" }),
+    setState.adding ? newSetForm() : null,
+    g ? el("div", {},
+      el("h3", {}, "Suggestions", el("span", { class: "muted", style: "font-weight:normal; font-size:13px" }, ` · made ${ago(g.checked_at)}${g.failed_parts ? ` · ${g.failed_parts} part(s) failed` : ""}`)),
+      open.length ? open.map(suggCard) : el("div", { class: "muted", style: "margin-bottom:12px" }, "No open suggestions."),
+      done.length ? el("details", {}, el("summary", { class: "muted" }, `${done.length} applied or dismissed`), done.map(suggCard)) : null)
+      : el("div", { class: "empty" }, "Click ", el("b", {}, "Suggest groups"), " to get suggestions: new sets grouped by feature or flow, tests to add to an existing set, tests that don't belong in their set, a smoke set (one test per high-priority story) and an NCR regression set. You can rename a suggestion and untick tests before anything goes to Jira."),
+    el("h3", {}, "Existing sets"),
+    v.sets.length ? v.sets.map(setCard) : el("div", { class: "muted" }, v.set_type ? "This project has no test sets yet." : "No test set issue type found.")));
+  if (busy) msg(busy);
+}
+
 // Show a run that is still going (e.g. after reopening the window or switching projects).
 async function resumeJob() {
   const key = project(); jobProject = null; clearTimeout(jobTimer); $("#job").replaceChildren(); $("#analyze").disabled = false;
@@ -918,6 +1118,8 @@ const SETTINGS_FORM = [
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
+    { k: "test_set_type", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, the app looks for one named like a test set." },
+    { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. Xray Cloud is not supported: links are used there." },
     { k: "ncr_types", type: "list", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports, exactly as your Jira calls them (e.g. NonconformityReport). Comma-separated. If the name does not exist in a project, the app looks for a type named like a non-conformity report and tells you which one it used. Their fields are checked in Field suggestions; with \"Learn from NCRs\" on, the analysis also learns from them. To get regression test drafts for every NCR on its own, also add them to Story issue types." },
     { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "Read the project's NCRs (open and closed) during the analysis: the project summary learns the recurring problems, each story is shown the NCRs about it so regression tests are suggested, and the report gets an NCR overview." },
     { k: "ncr_verification_fields", type: "list", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification. Names as shown in Jira, or ids." },

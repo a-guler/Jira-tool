@@ -32,6 +32,8 @@ pub enum Stage {
     Review,
     /// NCR verification: checking resolved non-conformance reports.
     Verify,
+    /// Test sets: grouping tests into suggested sets.
+    Group,
     Finished,
 }
 
@@ -45,6 +47,7 @@ impl Stage {
             Stage::Drafts => "Checking drafts for duplicates and saving them",
             Stage::Review => "Checking components, priority, severity, labels and test links",
             Stage::Verify => "Checking resolved non-conformance reports",
+            Stage::Group => "Grouping tests into sets",
             Stage::Finished => "Finished",
         }
     }

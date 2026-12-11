@@ -98,6 +98,10 @@ pub struct Settings {
     /// NCR fields that record the verification of a fix (e.g. Verified by, Verification date);
     /// a resolved NCR with any of them empty is flagged.
     pub ncr_verification_fields: Vec<String>,
+    /// Issue type of test sets (Xray: "Test Set").
+    pub test_set_type: String,
+    /// How test set members are kept: auto | xray (Server/DC REST API) | links (issue links).
+    pub test_set_mode: String,
     /// House style for test drafts: free-text rules the AI follows.
     pub style_guide: String,
     /// House style: keys of good existing tests the AI copies the style of (at most 3 are used).
@@ -196,6 +200,8 @@ impl Settings {
             ),
             ncr_verification_fields: list("JIRA_NCR_VERIFICATION_FIELDS", ""),
             style_guide: s("TEST_STYLE_GUIDE", ""),
+            test_set_type: s("JIRA_TEST_SET_TYPE", "Test Set"),
+            test_set_mode: s("JIRA_TEST_SET_MODE", "auto"),
             style_example_tests: list("TEST_STYLE_EXAMPLES", ""),
             severity_field: s("JIRA_SEVERITY_FIELD", ""),
             severity_values: list("JIRA_SEVERITY_VALUES", ""),

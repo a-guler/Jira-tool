@@ -203,6 +203,17 @@ gets the diff, so the AI names tests that no longer match.
 `rust_xlsxwriter` workbook: Summary, Requirements, Tests, NCRs; frozen header, filters, links to
 `/browse/KEY` when a Jira address is set.
 
+### Test sets (`testsets.rs`)
+
+Set type: `test_set_type` matched against the project's issue types, else a type named like
+"test set". Members: `JiraApi::test_set_tests` (Xray Server/DC raven API, probed once; `None` →
+the set's links to tests); `change_test_set` adds/removes through Xray or links. Grouping: tests
+bucketed by the component of their stories, ≤80 per AI call, cached per chunk fingerprint
+(`GROUP_VERSION`). The AI's groups become *add* suggestions (when it names an existing set),
+*new_set* (≥2 tests, not 80% inside one set) and *remove* (misplaced). A smoke set and an NCR
+regression set are added by rule. Saved as setting `testsets:{project}`; statuses
+(open/applied/dismissed) carry over to identical suggestions.
+
 ### House style
 
 `style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap
@@ -260,6 +271,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `PUT /api/drafts/{id}` | Edit a draft (title, steps, …) |
 | `POST /api/drafts/{id}/approve` / `reject` | Review |
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
+| `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

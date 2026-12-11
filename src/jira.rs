@@ -54,6 +54,22 @@ pub trait JiraApi: Send + Sync {
         anyhow::bail!("comments are not supported by this Jira connection")
     }
 
+    /// The tests in a test set, when the connection keeps them apart from issue links (Xray on
+    /// Server / Data Center). None: the set's members are the tests linked to it.
+    async fn test_set_tests(&self, _set_key: &str) -> Result<Option<Vec<String>>> {
+        Ok(None)
+    }
+
+    /// Add tests to and remove tests from a test set.
+    async fn change_test_set(
+        &self,
+        _set_key: &str,
+        _add: &[String],
+        _remove: &[String],
+    ) -> Result<()> {
+        anyhow::bail!("changing test sets is not supported by this Jira connection")
+    }
+
     /// Change one field of an issue.
     async fn set_field(&self, _key: &str, _change: &FieldChange) -> Result<()> {
         anyhow::bail!("changing fields is not supported by this Jira connection")
@@ -227,6 +243,8 @@ pub struct JiraClient {
     s: Settings,
     /// All Jira fields as (id, name), fetched once to resolve field names to ids.
     all_fields: tokio::sync::OnceCell<Vec<(String, String)>>,
+    /// Test sets are kept by Xray's REST API (true) or as issue links (false); decided once.
+    xray_sets: tokio::sync::OnceCell<bool>,
 }
 
 impl JiraClient {
@@ -238,6 +256,7 @@ impl JiraClient {
             http,
             s: s.clone(),
             all_fields: Default::default(),
+            xray_sets: Default::default(),
         })
     }
 
@@ -284,6 +303,39 @@ impl JiraClient {
                 String::new()
             }
         }
+    }
+
+    /// Whether test sets are read and changed through Xray (Server / Data Center) rather than as
+    /// issue links. `probe`: a test set key to try the Xray API on, in auto mode.
+    async fn uses_xray_sets(&self, probe: &str) -> bool {
+        match self.s.test_set_mode.as_str() {
+            "xray" => return true,
+            "links" => return false,
+            _ => {}
+        }
+        // Xray's REST API for test sets exists on Server / Data Center only
+        if self.s.jira_deployment == JiraDeployment::Cloud {
+            return false;
+        }
+        *self
+            .xray_sets
+            .get_or_init(|| async {
+                let r = self
+                    .req(
+                        reqwest::Method::GET,
+                        &format!("/rest/raven/1.0/api/testset/{probe}/test"),
+                    )
+                    .query(&[("limit", "1")])
+                    .send()
+                    .await;
+                let ok = matches!(&r, Ok(resp) if resp.status().is_success());
+                tracing::info!(
+                    "test sets: {}",
+                    if ok { "Xray REST API" } else { "issue links" }
+                );
+                ok
+            })
+            .await
     }
 
     /// The configured NCR detail fields as (label, id), leaving out those not found.
@@ -496,6 +548,84 @@ impl JiraApi for JiraClient {
             .map(|c| str_at(c, &["name"]).to_string())
             .filter(|n| !n.is_empty())
             .collect())
+    }
+
+    async fn test_set_tests(&self, set_key: &str) -> Result<Option<Vec<String>>> {
+        if !self.uses_xray_sets(set_key).await {
+            return Ok(None);
+        }
+        let mut keys = Vec::new();
+        for page in 1..=50 {
+            let v = Self::send(
+                self.req(
+                    reqwest::Method::GET,
+                    &format!("/rest/raven/1.0/api/testset/{set_key}/test"),
+                )
+                .query(&[("page", page.to_string()), ("limit", "200".to_string())]),
+            )
+            .await?;
+            let got: Vec<String> = v
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| str_at(t, &["key"]).to_string())
+                .filter(|k| !k.is_empty())
+                .collect();
+            let n = got.len();
+            keys.extend(got);
+            if n < 200 {
+                break;
+            }
+        }
+        Ok(Some(keys))
+    }
+
+    async fn change_test_set(
+        &self,
+        set_key: &str,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<()> {
+        if self.uses_xray_sets(set_key).await {
+            Self::send(
+                self.req(
+                    reqwest::Method::POST,
+                    &format!("/rest/raven/1.0/api/testset/{set_key}/test"),
+                )
+                .json(&json!({ "add": add, "remove": remove })),
+            )
+            .await?;
+            return Ok(());
+        }
+        for t in add {
+            self.link(t, set_key, &self.s.test_link_type).await?;
+        }
+        if !remove.is_empty() {
+            // a link is removed by its id, found on the set
+            let v = Self::send(
+                self.req(
+                    reqwest::Method::GET,
+                    &format!("/rest/api/2/issue/{set_key}"),
+                )
+                .query(&[("fields", "issuelinks")]),
+            )
+            .await?;
+            for l in v["fields"]["issuelinks"].as_array().into_iter().flatten() {
+                let other = l["inwardIssue"]["key"]
+                    .as_str()
+                    .or(l["outwardIssue"]["key"].as_str())
+                    .unwrap_or_default();
+                if remove.iter().any(|r| r == other) {
+                    let id = str_at(l, &["id"]);
+                    Self::send(self.req(
+                        reqwest::Method::DELETE,
+                        &format!("/rest/api/2/issueLink/{id}"),
+                    ))
+                    .await?;
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn issue_types(&self, project: &str) -> Result<Vec<String>> {

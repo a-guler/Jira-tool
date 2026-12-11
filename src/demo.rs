@@ -11,6 +11,7 @@ use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, Link, Project, Version};
 use crate::review::REVIEW_SYSTEM;
+use crate::testsets::GROUP_SYSTEM;
 use crate::verify::VERIFY_SYSTEM;
 
 #[allow(clippy::too_many_arguments)]
@@ -153,6 +154,15 @@ impl Default for DemoJira {
                 ..issue("SHOP-102", "Test", "Login with valid credentials",
                     "1. Open /login 2. Enter valid credentials -> dashboard shown", "", &[], "", &[])
             },
+            // A test set with a test that does not belong (product search)
+            Issue {
+                links: ["SHOP-101", "SHOP-102", "SHOP-104"]
+                    .iter()
+                    .map(|k| Link { link_type: "Relates".into(), direction: "inward".into(), key: k.to_string(), issue_type: "Test".into() })
+                    .collect(),
+                ..issue("SHOP-300", "Test Set", "Login and account tests",
+                    "Tests for registration, login and logout.", "", &[], "", &[])
+            },
             issue("SHOP-103", "Test", "Logout clears session",
                   "1. Login 2. Click logout -> login page; back button does not restore session", "", &[], "", &[]),
         ];
@@ -291,7 +301,33 @@ impl JiraApi for DemoJira {
         Ok(())
     }
     async fn issue_types(&self, _project: &str) -> Result<Vec<String>> {
-        Ok(["Story", "Bug", "NCR", "Test"].map(String::from).to_vec())
+        Ok(["Story", "Bug", "NCR", "Test", "Test Set"]
+            .map(String::from)
+            .to_vec())
+    }
+    async fn change_test_set(
+        &self,
+        set_key: &str,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<()> {
+        let mut issues = self.issues.lock().unwrap();
+        let set = issues
+            .iter_mut()
+            .find(|i| i.key == set_key)
+            .ok_or_else(|| anyhow::anyhow!("{set_key} not found"))?;
+        set.links.retain(|l| !remove.contains(&l.key));
+        for k in add {
+            if !set.links.iter().any(|l| &l.key == k) {
+                set.links.push(Link {
+                    link_type: "Relates".into(),
+                    direction: "inward".into(),
+                    key: k.clone(),
+                    issue_type: "Test".into(),
+                });
+            }
+        }
+        Ok(())
     }
     async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
         Ok(vec![
@@ -449,6 +485,73 @@ fn demo_verify(user: &str) -> String {
     json!({ "ncrs": out }).to_string()
 }
 
+/// Demo test set grouping by keywords; a search test in an account set is misplaced.
+fn demo_group(user: &str) -> String {
+    // "- SHOP-300 \"Login and account tests\" (3 tests): ..." -> sets whose name has the word
+    let set_named = |word: &str| -> String {
+        user.lines()
+            .take_while(|l| !l.starts_with("TESTS"))
+            .filter(|l| l.to_lowercase().contains(word))
+            .find_map(|l| {
+                l.strip_prefix("- ")
+                    .and_then(|r| r.split_whitespace().next())
+            })
+            .unwrap_or_default()
+            .to_string()
+    };
+    let topics: [(&str, &[&str], &str, &str); 3] = [
+        (
+            "Account access",
+            &[
+                "login", "log in", "logout", "register", "password", "account",
+            ],
+            "Signing up, logging in and out, and protecting accounts.",
+            "account",
+        ),
+        (
+            "Product search",
+            &["search", "filter", "find"],
+            "Finding products by name and filters.",
+            "search",
+        ),
+        (
+            "Checkout and discounts",
+            &["checkout", "discount", "order", "payment", "cart"],
+            "Paying for the cart, with and without discount codes.",
+            "checkout",
+        ),
+    ];
+    let tests: Vec<(&str, String, &str)> = user
+        .lines()
+        .skip_while(|l| !l.starts_with("TESTS"))
+        .filter_map(|l| {
+            let mut p = l.strip_prefix("- ")?.split(" | ");
+            let key = p.next()?;
+            let summary = p.next()?.to_lowercase();
+            let sets = l.rsplit("sets: ").next().unwrap_or_default();
+            Some((key, summary, sets))
+        })
+        .collect();
+    let mut groups = vec![];
+    for (name, words, purpose, set_word) in topics {
+        let keys: Vec<&str> = tests
+            .iter()
+            .filter(|(_, s, _)| words.iter().any(|w| s.contains(w)))
+            .map(|(k, _, _)| *k)
+            .collect();
+        if !keys.is_empty() {
+            groups.push(json!({"name": name, "purpose": purpose, "tests": keys, "existing_set": set_named(set_word)}));
+        }
+    }
+    let account = set_named("account");
+    let misplaced: Vec<serde_json::Value> = tests
+        .iter()
+        .filter(|(_, s, sets)| !account.is_empty() && sets.contains(account.as_str()) && s.contains("search"))
+        .map(|(k, _, _)| json!({"test": k, "set": account, "reason": "It tests product search, not account access."}))
+        .collect();
+    json!({"groups": groups, "misplaced": misplaced}).to_string()
+}
+
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
 pub struct DemoAi;
 
@@ -465,6 +568,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(VERIFY_SYSTEM) {
             return Ok(demo_verify(user));
+        }
+        if system.starts_with(GROUP_SYSTEM) {
+            return Ok(demo_group(user));
         }
         if system.starts_with(BRIEF_SYSTEM) {
             let known: Vec<&str> = if user.contains("Non-conformance reports") {

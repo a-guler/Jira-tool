@@ -41,6 +41,8 @@ pub struct SettingsPatch {
     pub ncr_fields: Option<Vec<String>>,
     pub ncr_verification_fields: Option<Vec<String>>,
     pub style_guide: Option<String>,
+    pub test_set_type: Option<String>,
+    pub test_set_mode: Option<String>,
     pub style_example_tests: Option<Vec<String>>,
     pub severity_field: Option<String>,
     pub severity_values: Option<Vec<String>>,
@@ -183,6 +185,7 @@ impl SettingsPatch {
             ncr_verification_fields,
             style_guide,
             style_example_tests,
+            test_set_type,
             severity_field,
             severity_values,
             output_language,
@@ -223,6 +226,13 @@ impl SettingsPatch {
                 "anthropic" => ApiStyle::Anthropic,
                 _ => bail!("AI API style must be 'openai' or 'anthropic'"),
             };
+        }
+        if let Some(m) = &p.test_set_mode {
+            let m = m.trim().to_lowercase();
+            if !["auto", "xray", "links"].contains(&m.as_str()) {
+                bail!("Test set members must be 'auto', 'xray' or 'links'");
+            }
+            s.test_set_mode = m;
         }
         if let Some(m) = &p.ai_json_mode {
             s.ai_json_mode = JsonMode::parse(m);
@@ -398,6 +408,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["ncr_fields"] = json!(s.ncr_fields);
     v["ncr_verification_fields"] = json!(s.ncr_verification_fields);
     v["style_guide"] = json!(s.style_guide);
+    v["test_set_type"] = json!(s.test_set_type);
+    v["test_set_mode"] = json!(s.test_set_mode);
     v["style_example_tests"] = json!(s.style_example_tests);
     v["severity_field"] = json!(s.severity_field);
     v["severity_values"] = json!(s.severity_values);

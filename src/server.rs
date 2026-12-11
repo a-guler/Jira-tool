@@ -260,6 +260,25 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/verify/{ncr}/comment",
             post(comment_ncr),
         )
+        .route(
+            "/api/projects/{key}/testsets",
+            get(test_sets).post(create_test_set),
+        )
+        .route("/api/projects/{key}/testsets/suggest", post(start_group))
+        .route("/api/projects/{key}/testsets/progress", get(group_progress))
+        .route("/api/projects/{key}/testsets/cancel", post(cancel_group))
+        .route(
+            "/api/projects/{key}/testsets/suggestions",
+            get(group_suggestions),
+        )
+        .route(
+            "/api/projects/{key}/testsets/suggestions/{id}/{action}",
+            post(group_suggestion_status),
+        )
+        .route(
+            "/api/projects/{key}/testsets/{set}/tests",
+            post(change_set_tests),
+        )
         .route("/api/projects/{key}/versions", get(versions))
         .route("/api/projects/{key}/regression", get(regression))
         .route("/api/projects/{key}/traceability.xlsx", get(traceability))
@@ -1415,6 +1434,201 @@ async fn comment_ncr(
     }
     a.jira.add_comment(&ncr, b.text.trim()).await?;
     Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+// ---------------------------------------------------------------- test sets
+
+fn group_job(key: &str) -> String {
+    format!("testsets:{key}")
+}
+
+async fn test_sets(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().test_sets_view(&key).await?))
+}
+
+/// Suggest groupings in the background (202), or 409 if it is running.
+async fn start_group(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
+    let t = match app.new_job(&group_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let (a, job) = (app.get(), t.clone());
+    tokio::spawn(async move {
+        match a.suggest_test_sets(&key, &job).await {
+            Ok(r) => {
+                let n = r["suggestions"].as_array().map_or(0, Vec::len);
+                let sets = r["sets"].as_u64().unwrap_or(0);
+                job.set_note(&format!(
+                    "{n} suggestion{} for {} tests in {sets} set{}.",
+                    if n == 1 { "" } else { "s" },
+                    r["tests"],
+                    if sets == 1 { "" } else { "s" }
+                ));
+                job.finish(JobState::Done, None)
+            }
+            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
+            Err(e) => {
+                tracing::warn!("test set suggestions for {key}: {e:#}");
+                job.finish(JobState::Failed, Some(format!("{e:#}")))
+            }
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+async fn group_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.lock().unwrap();
+    Json(match jobs.get(&group_job(&key)) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+async fn cancel_group(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    if let Some(t) = app.jobs.lock().unwrap().get(&group_job(&key)) {
+        t.cancel();
+    }
+    Json(json!({"ok": true}))
+}
+
+async fn group_suggestions(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get().test_set_suggestions(&key)?.unwrap_or(Value::Null),
+    ))
+}
+
+async fn group_suggestion_status(
+    State(app): State<AppState>,
+    Path((key, id, action)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let status = match action.as_str() {
+        "dismiss" => "dismissed",
+        "reopen" => "open",
+        _ => {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "use dismiss or reopen".into(),
+            ))
+        }
+    };
+    if !app.get().set_test_set_suggestion(&key, &id, status)? {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("no suggestion {id}"),
+        ));
+    }
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Test keys of this project, upper-cased and without repeats; an error names a foreign key.
+fn project_keys(key: &str, keys: &[String]) -> Result<Vec<String>, ApiError> {
+    let mut out: Vec<String> = vec![];
+    for k in keys {
+        let k = k.trim().to_uppercase();
+        if !k.starts_with(&format!("{key}-"))
+            || !k[key.len() + 1..].chars().all(|c| c.is_ascii_digit())
+        {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                format!("{k} is not an issue of {key}"),
+            ));
+        }
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+struct NewSet {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    tests: Vec<String>,
+    /// The suggestion this applies, marked applied on success
+    suggestion: Option<String>,
+}
+
+/// Create a test set in Jira with the given tests.
+async fn create_test_set(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<NewSet>,
+) -> ApiResult<Json<Value>> {
+    let tests = project_keys(&key, &b.tests)?;
+    if b.name.trim().is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the set needs a name".into(),
+        ));
+    }
+    let a = app.get();
+    let mark = |a: &Analyzer| -> ApiResult<()> {
+        if let Some(id) = &b.suggestion {
+            a.set_test_set_suggestion(&key, id, "applied")?;
+        }
+        Ok(())
+    };
+    if a.s.dry_run {
+        tracing::info!(
+            "[dry-run] would create test set \"{}\" with {} tests",
+            b.name.trim(),
+            tests.len()
+        );
+        mark(&a)?;
+        return Ok(Json(json!({"ok": true, "dry_run": true, "key": null})));
+    }
+    let new = a
+        .create_test_set(&key, b.name.trim(), b.description.trim(), &tests)
+        .await?;
+    mark(&a)?;
+    Ok(Json(json!({"ok": true, "dry_run": false, "key": new})))
+}
+
+#[derive(Deserialize)]
+struct SetChange {
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+    suggestion: Option<String>,
+}
+
+/// Add tests to a set and take tests out of it.
+async fn change_set_tests(
+    State(app): State<AppState>,
+    Path((key, set)): Path<(String, String)>,
+    Json(b): Json<SetChange>,
+) -> ApiResult<Json<Value>> {
+    let set = project_keys(&key, &[set])?.remove(0);
+    let (add, remove) = (project_keys(&key, &b.add)?, project_keys(&key, &b.remove)?);
+    if add.is_empty() && remove.is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "nothing to change".into(),
+        ));
+    }
+    let a = app.get();
+    if a.s.dry_run {
+        tracing::info!(
+            "[dry-run] would add {} and remove {} tests in {set}",
+            add.len(),
+            remove.len()
+        );
+    } else {
+        a.jira.change_test_set(&set, &add, &remove).await?;
+    }
+    if let Some(id) = &b.suggestion {
+        a.set_test_set_suggestion(&key, id, "applied")?;
+    }
+    Ok(Json(json!({"ok": true, "dry_run": a.s.dry_run})))
 }
 
 // ---------------------------------------------------------------- releases, traceability, stale tests

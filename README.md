@@ -166,6 +166,27 @@ Report → **Traceability matrix (Excel)** downloads a workbook with four sheets
 NCRs, needs update, not linked) and *NCRs* (verification tests, related requirements, verification
 state, root cause, corrective action). Requirements of every status are included; keys link to Jira.
 
+## Test sets: editing and grouping suggestions
+
+The **Test sets** tab lists the project's test sets with their tests. You can take a test out (×),
+add one by key or words from its title, and create a new set. **Suggest groups** proposes:
+
+- **new sets** – tests grouped by feature or user flow within each component (AI);
+- **tests to add** to an existing set whose topic they match (AI);
+- **tests that don't belong** in their set, with the reason (AI);
+- a **smoke set** – one test for each highest / high priority story (no AI);
+- an **NCR regression set** – the tests written for non-conformance reports (no AI).
+
+A suggested new set is left out when an existing set already holds 80% of its tests. Rename a
+suggestion and untick tests before you apply it; nothing changes in Jira until you click
+*Create in Jira*, *Add tests* or *Take out*. Dismissed suggestions stay dismissed the next time.
+
+Membership is read and changed through **Xray's REST API on Jira Data Center / Server**
+(`/rest/raven/1.0/api/testset/{key}/test`), or else through **issue links** between the set and
+its tests (link type from *Link type*). *Automatic* tries Xray first; on Jira Cloud links are used
+(Xray Cloud's GraphQL API is not supported). Settings: *Test set issue type* (default `Test Set`;
+if missing, a type named like a test set is used) and *Test set members* (automatic / Xray / links).
+
 ## Test style (house style)
 
 Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check
@@ -395,6 +416,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/verify` | check resolved NCRs in the background (202); `GET …/verify` last result, `GET …/verify/progress`, `POST …/verify/cancel` |
 | POST / DELETE | `/api/projects/{key}/verify/{ncr}/mark` | mark an NCR verified (`{"note":"SHOP-201 passed in 2.4.1"}`) / undo |
 | POST | `/api/projects/{key}/verify/{ncr}/comment` | add a comment to the NCR in Jira (`{"text":"…"}`) |
+| GET / POST | `/api/projects/{key}/testsets` | sets with their tests / create a set (`{"name","description","tests":[…]}`) |
+| POST | `/api/projects/{key}/testsets/{set}/tests` | change a set (`{"add":[…],"remove":[…]}`) |
+| POST | `/api/projects/{key}/testsets/suggest` | grouping suggestions in the background (202); `GET …/testsets/suggestions`, `…/progress`, `POST …/cancel`, `POST …/suggestions/{id}/dismiss` · `reopen` |
 | GET | `/api/projects/{key}/versions` | the project's fix versions |
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |

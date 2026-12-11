@@ -20,6 +20,7 @@ pub mod server;
 pub mod settings;
 pub mod stale;
 pub mod store;
+pub mod testsets;
 pub mod traceability;
 pub mod types;
 pub mod updates;
