@@ -250,36 +250,44 @@ impl Analyzer {
     /// The project's NCRs of every status, newest first. Empty when NCRs are not used, or when the
     /// NCR types are already analysed as requirements.
     pub async fn fetch_ncrs(&self, project: &str) -> Result<Vec<Issue>> {
+        Ok(self.fetch_ncrs_with_note(project).await?.0)
+    }
+
+    /// The NCRs the analysis uses (none when turned off), with a note about the NCR type setting.
+    pub async fn fetch_ncrs_with_note(
+        &self,
+        project: &str,
+    ) -> Result<(Vec<Issue>, Option<String>)> {
         if !self.s.use_ncrs {
-            return Ok(vec![]);
+            return Ok((vec![], None));
         }
-        self.fetch_ncrs_all(project).await
+        self.fetch_ncrs_noted(project).await
     }
 
     /// The project's NCRs of every status, newest first, whether or not the analysis uses them.
     pub async fn fetch_ncrs_all(&self, project: &str) -> Result<Vec<Issue>> {
-        let types: Vec<String> = self
-            .s
-            .ncr_types
-            .iter()
-            .filter(|t| !t.trim().is_empty())
-            .map(|t| format!("\"{}\"", t.trim()))
-            .collect();
+        Ok(self.fetch_ncrs_noted(project).await?.0)
+    }
+
+    /// Like [`Self::fetch_ncrs_all`], with a note when the NCR issue type setting does not
+    /// match the project (see [`Self::ncr_types_for`]).
+    pub async fn fetch_ncrs_noted(&self, project: &str) -> Result<(Vec<Issue>, Option<String>)> {
+        let (types, note) = self.ncr_types_for(project).await;
         if types.is_empty() {
-            return Ok(vec![]);
+            return Ok((vec![], note));
         }
         let ncrs = self
             .jira
             .search(
                 &format!(
                     "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
-                    types.join(", ")
+                    crate::types::jql_list(&types)
                 ),
                 MAX_NCRS,
             )
             .await?;
         tracing::info!("{project}: {} non-conformance reports", ncrs.len());
-        Ok(ncrs)
+        Ok((ncrs, note))
     }
 }
 

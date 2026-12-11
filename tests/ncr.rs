@@ -136,3 +136,89 @@ fn ncr_settings_apply() {
     assert!(!s.use_ncrs);
     assert_eq!(s.ncr_fields, ["Root cause", "customfield_9"]);
 }
+
+/// A Jira whose NCR type is called "NonconformityReport" and that rejects unknown issue types
+/// in JQL, as Jira does.
+struct RenamedNcrJira(DemoJira);
+
+#[async_trait::async_trait]
+impl jira_test_assistant::jira::JiraApi for RenamedNcrJira {
+    async fn list_projects(&self) -> anyhow::Result<Vec<jira_test_assistant::models::Project>> {
+        self.0.list_projects().await
+    }
+    async fn search(
+        &self,
+        jql: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<jira_test_assistant::models::Issue>> {
+        if jql.contains("\"NCR\"") {
+            anyhow::bail!("Jira returned 400: {{\"errorMessages\":[\"The value 'NCR' does not exist for the field 'issuetype'.\"]}}");
+        }
+        let mut out = self
+            .0
+            .search(&jql.replace("NonconformityReport", "NCR"), limit)
+            .await?;
+        for i in &mut out {
+            if i.issue_type == "NCR" {
+                i.issue_type = "NonconformityReport".into();
+            }
+        }
+        Ok(out)
+    }
+    async fn create_issue(
+        &self,
+        p: &str,
+        t: &str,
+        s: &str,
+        d: &str,
+        l: &[String],
+        pr: Option<&str>,
+    ) -> anyhow::Result<String> {
+        self.0.create_issue(p, t, s, d, l, pr).await
+    }
+    async fn link(&self, a: &str, b: &str, t: &str) -> anyhow::Result<()> {
+        self.0.link(a, b, t).await
+    }
+    async fn issue_types(&self, _project: &str) -> anyhow::Result<Vec<String>> {
+        Ok(["Story", "Bug", "NonconformityReport", "Test"]
+            .map(String::from)
+            .to_vec())
+    }
+}
+
+#[tokio::test]
+async fn wrong_ncr_type_name_is_found_by_itself() {
+    let mut a = analyzer(|s| s.ncr_types = vec!["NCR".into()]);
+    a.jira = Arc::new(RenamedNcrJira(DemoJira::default()));
+    // the analysis finds the NCRs anyway and says which type it used
+    let rep = a.run("SHOP").await.unwrap();
+    assert_eq!(rep["ncr"]["total"], 5);
+    let w = rep["warnings"][0].as_str().unwrap();
+    assert!(
+        w.contains("\"NCR\" does not exist") && w.contains("\"NonconformityReport\""),
+        "{w}"
+    );
+    // verification and the field review work too
+    let r = a
+        .verify_ncrs("SHOP", &jira_test_assistant::progress::Tracker::new("SHOP"))
+        .await
+        .unwrap();
+    assert_eq!(r["resolved"], 3);
+    assert!(r["type_note"]
+        .as_str()
+        .unwrap()
+        .contains("NonconformityReport"));
+    a.review_fields("SHOP", &jira_test_assistant::progress::Tracker::new("SHOP"))
+        .await
+        .unwrap();
+
+    // set correctly (any spelling): no note
+    a.s.ncr_types = vec!["Nonconformity Report".into()];
+    let rep = a.run("SHOP").await.unwrap();
+    assert_eq!(rep["ncr"]["total"], 5);
+    assert!(
+        rep["warnings"].as_array().unwrap().is_empty(),
+        "{}",
+        rep["warnings"]
+    );
+}

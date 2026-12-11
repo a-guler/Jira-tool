@@ -523,7 +523,9 @@ async function trendCard(key) {
 // ------------------------------------------------------------ field suggestions
 const FIELDS = { component: "Component", priority: "Priority", severity: "Severity", labels: "Labels", link: "Test link" };
 const fieldsState = { field: "", kind: "", status: "open", sel: new Set(), timer: null };
-const kindOf = s => s.issue_type === CFG.test_issue_type ? "test" : (CFG.ncr_types || []).includes(s.issue_type) ? "ncr" : "story";
+const isNcrType = t => (CFG.ncr_types || []).some(n => n.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase() === t.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase())
+  || /^ncr|non.?conform|uygunsuz/i.test(t);
+const kindOf = s => s.issue_type === CFG.test_issue_type ? "test" : isNcrType(s.issue_type) ? "ncr" : "story";
 
 async function countFields() {
   try {
@@ -734,6 +736,7 @@ async function loadVerify() {
       r ? pick : null,
       r ? el("span", { class: "muted" }, `Last checked ${ago(r.checked_at)} · ${r.resolved} resolved, ${r.open} still open`) : null),
     el("div", { id: "verify-job" }),
+    r?.type_note ? el("div", { class: "banner" }, r.type_note, " ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Open Settings")) : null,
     r && r.new_drafts ? el("div", { class: "card" }, `${r.new_drafts} verification test draft${r.new_drafts === 1 ? " was" : "s were"} written for NCRs without a test. `,
       el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(""); } }, "Review drafts →")) : null,
     !r ? el("div", { class: "empty" }, "Not checked yet. Click ", el("b", {}, "Check resolved NCRs"), ": for every closed NCR the tool checks that a verification test exists, that the root cause is clear and the corrective action concrete, that no later NCR or bug reports the same problem again, and that it was not closed without a linked fix. NCRs without a test get a verification test draft.")
@@ -915,7 +918,7 @@ const SETTINGS_FORM = [
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
-    { k: "ncr_types", type: "list", label: "NCR issue types", help: "Issue types of non-conformance reports. Comma-separated, e.g. NCR, Non-conformance. Their fields are checked in Field suggestions; with \"Learn from NCRs\" on, the analysis also learns from them. To get regression test drafts for every NCR on its own, also add them to Story issue types." },
+    { k: "ncr_types", type: "list", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports, exactly as your Jira calls them (e.g. NonconformityReport). Comma-separated. If the name does not exist in a project, the app looks for a type named like a non-conformity report and tells you which one it used. Their fields are checked in Field suggestions; with \"Learn from NCRs\" on, the analysis also learns from them. To get regression test drafts for every NCR on its own, also add them to Story issue types." },
     { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "Read the project's NCRs (open and closed) during the analysis: the project summary learns the recurring problems, each story is shown the NCRs about it so regression tests are suggested, and the report gets an NCR overview." },
     { k: "ncr_verification_fields", type: "list", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification. Names as shown in Jira, or ids." },
     { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },

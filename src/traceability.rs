@@ -90,13 +90,7 @@ fn linked_tests(i: &Issue, tests: &[Issue], test_keys: &BTreeSet<&str>) -> Vec<S
 impl Analyzer {
     /// The traceability matrix of `project` as an .xlsx file.
     pub async fn traceability_xlsx(&self, project: &str) -> Result<Vec<u8>> {
-        let types = self
-            .s
-            .requirement_types
-            .iter()
-            .map(|t| format!("\"{t}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let types = crate::types::jql_list(&self.requirement_types_for(project).await);
         // every status: an audit wants the closed requirements too
         let q_reqs = format!("project = \"{project}\" AND issuetype in ({types}) ORDER BY key");
         let q_tests = format!(

@@ -204,7 +204,7 @@ impl Analyzer {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
-        let ncrs = self.fetch_ncrs_all(project).await?;
+        let (ncrs, type_note) = self.fetch_ncrs_noted(project).await?;
         let resolved: Vec<&Issue> = ncrs.iter().filter(|n| n.done).collect();
         // what can show a problem came back: NCRs and bugs
         let later: Vec<&Issue> = ncrs
@@ -400,6 +400,7 @@ impl Analyzer {
             "not_checked_by_ai": rows.iter().filter(|r| r["verdict"].is_null()).count(),
             "new_drafts": new_drafts,
             "verification_fields": self.s.ncr_verification_fields,
+            "type_note": type_note,
             "ncrs": rows,
         });
         self.store

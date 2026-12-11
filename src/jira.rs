@@ -39,6 +39,11 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The names of the project's issue types (empty if unknown).
+    async fn issue_types(&self, _project: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+
     /// The project's versions (fix versions / releases), newest last as Jira lists them.
     async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
         Ok(vec![])
@@ -489,6 +494,22 @@ impl JiraApi for JiraClient {
             .into_iter()
             .flatten()
             .map(|c| str_at(c, &["name"]).to_string())
+            .filter(|n| !n.is_empty())
+            .collect())
+    }
+
+    async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
+        // the project resource lists its issue types on Cloud and Server alike
+        let v = Self::send(self.req(
+            reqwest::Method::GET,
+            &format!("/rest/api/2/project/{project}"),
+        ))
+        .await?;
+        Ok(v["issueTypes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|t| str_at(t, &["name"]).to_string())
             .filter(|n| !n.is_empty())
             .collect())
     }

@@ -234,13 +234,7 @@ pub fn to_csv(set: &Value) -> String {
 impl Analyzer {
     /// The regression set for `version` of `project`.
     pub async fn regression_for(&self, project: &str, version: &str) -> Result<Value> {
-        let types = self
-            .s
-            .requirement_types
-            .iter()
-            .map(|t| format!("\"{t}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let types = crate::types::jql_list(&self.requirement_types_for(project).await);
         let v = version.replace('"', "\\\"");
         let q_release = format!("project = \"{project}\" AND fixVersion = \"{v}\" ORDER BY key");
         // every status: closed stories are what regression testing protects

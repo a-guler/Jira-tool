@@ -187,13 +187,7 @@ pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Iss
 
 impl Analyzer {
     pub async fn fetch(&self, project: &str) -> Result<(Vec<Issue>, Vec<Issue>)> {
-        let types = self
-            .s
-            .requirement_types
-            .iter()
-            .map(|t| format!("\"{t}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let types = crate::types::jql_list(&self.requirement_types_for(project).await);
         let extra = if self.s.extra_jql.is_empty() {
             String::new()
         } else {
@@ -687,8 +681,11 @@ impl Analyzer {
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
         let mut warnings: Vec<String> = Vec::new();
-        let ncrs = match self.fetch_ncrs(project).await {
-            Ok(n) => n,
+        let ncrs = match self.fetch_ncrs_with_note(project).await {
+            Ok((n, note)) => {
+                warnings.extend(note);
+                n
+            }
             Err(err) => {
                 tracing::warn!("NCRs not read: {err:#}");
                 warnings.push(format!("Non-conformance reports not read: {err:#}"));

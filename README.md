@@ -95,7 +95,10 @@ Unchanged issues are not sent to the AI again, so checking a big project a secon
 
 NCRs show how the product is really used and where it went wrong, so the analysis reads them too
 (Settings → Jira → **Learn from NCRs**, `USE_NCRS`, on by default). The NCR issue types are set in
-**NCR issue types** (`JIRA_NCR_TYPES`, e.g. `NCR, Non-conformance`).
+**NCR issue types** (`JIRA_NCR_TYPES`, e.g. `NonconformityReport`). Names are matched ignoring case,
+spaces and dashes; a name the project doesn't have is left out, and if none matches, a type named like
+a non-conformity report (NCR, Non-conformance, Nonconformity Report, Uygunsuzluk …) is used and the
+report says so.
 
 - **All NCRs are read, open and closed** (newest 1000), with summary, description, component,
   severity, status and the fields in **NCR detail fields** (`JIRA_NCR_FIELDS`, default

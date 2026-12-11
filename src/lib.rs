@@ -21,6 +21,7 @@ pub mod settings;
 pub mod stale;
 pub mod store;
 pub mod traceability;
+pub mod types;
 pub mod updates;
 pub mod verify;
 

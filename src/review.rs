@@ -218,18 +218,19 @@ impl Analyzer {
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
         let mut issues: Vec<Issue> = reqs.clone();
-        let ncr_types: Vec<&String> = self
-            .s
-            .ncr_types
-            .iter()
-            .filter(|t| !self.s.requirement_types.contains(t))
+        let (ncr_types, _) = self.ncr_types_for(project).await;
+        let ncr_types: Vec<String> = ncr_types
+            .into_iter()
+            .filter(|t| {
+                !self
+                    .s
+                    .requirement_types
+                    .iter()
+                    .any(|r| r.eq_ignore_ascii_case(t))
+            })
             .collect();
         if !ncr_types.is_empty() {
-            let types = ncr_types
-                .iter()
-                .map(|t| format!("\"{t}\""))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let types = crate::types::jql_list(&ncr_types);
             let ncrs = self
                 .jira
                 .search(
@@ -305,7 +306,7 @@ impl Analyzer {
             list(&voc.priorities),
             if severity_on { list(&voc.severities) } else { "(not used: never suggest severity)".into() },
             list(&voc.labels),
-            list(&self.s.ncr_types),
+            list(&ncr_types),
             self.s.test_issue_type,
         );
         let system = format!("{REVIEW_SYSTEM}{}", language_rule(&self.s.output_language));

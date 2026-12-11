@@ -290,6 +290,9 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
+    async fn issue_types(&self, _project: &str) -> Result<Vec<String>> {
+        Ok(["Story", "Bug", "NCR", "Test"].map(String::from).to_vec())
+    }
     async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
         Ok(vec![
             Version {
