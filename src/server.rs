@@ -67,6 +67,7 @@ impl App {
             }
         }
         let (jira, ai) = build_backends(&s, &demo_jira)?;
+        let jira = crate::audit::Audited::wrap(jira, store.clone());
         let embedder = crate::embed::build(&s)?;
         let analyzer = Analyzer {
             s,
@@ -118,6 +119,7 @@ impl App {
             s = self.env_settings.clone();
         }
         let (jira, ai) = build_backends(&s, &self.demo_jira)?;
+        let jira = crate::audit::Audited::wrap(jira, self.store.clone());
         let embedder = crate::embed::build(&s)?;
         *self.analyzer.write().unwrap() = Arc::new(Analyzer {
             s,
@@ -298,15 +300,28 @@ pub fn router(state: AppState) -> Router {
             post(change_set_tests),
         )
         .route("/api/projects/{key}/versions", get(versions))
+        .route("/api/projects/{key}/components", get(components))
         .route("/api/projects/{key}/regression", get(regression))
+        .route(
+            "/api/projects/{key}/regression/execution",
+            post(regression_execution),
+        )
+        .route("/api/jira-log", get(jira_log))
         .route("/api/projects/{key}/tracking", get(tracking))
-        .route("/api/projects/{key}/reset", get(stored_data).post(reset_project))
-        .route("/api/storage/embeddings", get(embedding_storage).delete(clear_embeddings))
+        .route(
+            "/api/projects/{key}/reset",
+            get(stored_data).post(reset_project),
+        )
+        .route(
+            "/api/storage/embeddings",
+            get(embedding_storage).delete(clear_embeddings),
+        )
         .route("/api/projects/{key}/traceability.xlsx", get(traceability))
         .route("/api/projects/{key}/drafts/export", get(export_drafts))
         .route("/api/projects/{key}/stale/reviewed", post(stale_reviewed))
         .route("/api/projects/{key}/report", get(report))
-        .route("/api/projects/{key}/drafts", get(drafts))
+        .route("/api/projects/{key}/drafts", get(drafts).post(add_draft))
+        .route("/api/projects/{key}/drafts/bulk", post(bulk_edit_drafts))
         .route("/api/projects/{key}/publish", post(publish_drafts))
         .route("/api/drafts/{id}", put(edit_draft))
         .route("/api/drafts/{id}/approve", post(approve))
@@ -632,7 +647,8 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let prefs = app.prefs();
     let mut out = Vec::new();
     for p in &prefs.pinned {
-        let hist = app.store.history(&p.key, 2)?;
+        let long = app.store.history(&p.key, 12)?;
+        let hist = &long[long.len().saturating_sub(2)..];
         let latest = hist.last().cloned();
         let drafts = app.store.draft_counts(&p.key)?;
         let job = app
@@ -648,6 +664,8 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
             "name": p.name,
             "latest": latest,
             "previous": (hist.len() == 2).then(|| hist[0].clone()),
+            "trend": long.iter().map(|h| h["totals"]["coverage_pct"].clone()).collect::<Vec<_>>(),
+            "score_trend": long.iter().map(|h| h["totals"]["avg_coverage_score"].clone()).collect::<Vec<_>>(),
             "drafts": drafts,
             "attention": attention,
             "running": job,
@@ -1065,6 +1083,95 @@ async fn drafts(
     Ok(Json(a.store.list_drafts(&key, q.status.as_deref())?))
 }
 
+#[derive(Deserialize)]
+struct BulkEdit {
+    ids: Vec<i64>,
+    priority: Option<String>,
+    #[serde(rename = "type")]
+    test_type: Option<String>,
+    #[serde(default)]
+    add_labels: Vec<String>,
+    #[serde(default)]
+    remove_labels: Vec<String>,
+    /// Replace the components (an empty list clears them).
+    components: Option<Vec<String>>,
+}
+
+/// Change several drafts at once (priority, type, labels, components). Drafts already in Jira
+/// are left as they are.
+async fn bulk_edit_drafts(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<BulkEdit>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let clean = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect()
+    };
+    let (add, remove) = (clean(&b.add_labels), clean(&b.remove_labels));
+    let (mut changed, mut skipped) = (0, 0);
+    for id in &b.ids {
+        let Some(d) = a.store.get_draft(*id)? else {
+            skipped += 1;
+            continue;
+        };
+        if d.project != key || d.status == "published" {
+            skipped += 1;
+            continue;
+        }
+        let mut t = d.test.clone();
+        if let Some(p) = b
+            .priority
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            t.priority = p.to_string();
+        }
+        if let Some(ty) = b
+            .test_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            t.test_type = ty.to_string();
+        }
+        t.labels.retain(|l| !remove.contains(l));
+        for l in &add {
+            if !t.labels.contains(l) {
+                t.labels.push(l.clone());
+            }
+        }
+        if let Some(c) = &b.components {
+            t.components = clean(c);
+        }
+        if t != d.test {
+            a.store.update_test(*id, &t)?;
+            changed += 1;
+        }
+    }
+    Ok(Json(json!({"changed": changed, "skipped": skipped})))
+}
+
+/// Add a draft by hand, e.g. a suggestion the duplicate check skipped ("Create anyway").
+async fn add_draft(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(t): Json<SuggestedTest>,
+) -> ApiResult<Json<Value>> {
+    if t.title.trim().is_empty() || t.covers.trim().is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "A draft needs a title and the story it covers.".into(),
+        ));
+    }
+    let id = app.get().store.add_draft(&key, &t)?;
+    Ok(Json(json!({"id": id, "created": id.is_some()})))
+}
+
 fn editable(a: &Analyzer, id: i64) -> ApiResult<Draft> {
     let d = a
         .store
@@ -1189,6 +1296,7 @@ async fn save_settings(
     check_admin(&app, &headers)?;
     let (mut merged, s) = app.preview(patch).map_err(bad_request)?;
     let (jira, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let jira = crate::audit::Audited::wrap(jira, app.store.clone());
     let embedder = crate::embed::build(&s).map_err(bad_request)?;
     app.save_patch(&mut merged)?;
     let mut view = public_view(&s);
@@ -1991,12 +2099,21 @@ async fn versions(State(app): State<AppState>, Path(key): Path<String>) -> ApiRe
     Ok(Json(json!(app.get().jira.versions(&key).await?)))
 }
 
+async fn components(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(app.get().jira.components(&key).await?)))
+}
+
 // ---------------------------------------------------------------- stored data and reset
 
 /// How many embedding vectors are stored, their size and models.
 async fn embedding_storage(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let (count, bytes, models) = app.store.embedding_stats()?;
-    Ok(Json(json!({"count": count, "bytes": bytes, "models": models})))
+    Ok(Json(
+        json!({"count": count, "bytes": bytes, "models": models}),
+    ))
 }
 
 /// Delete the stored embedding vectors; they are computed again at the next analysis.
@@ -2011,7 +2128,10 @@ async fn clear_embeddings(
 }
 
 /// What the app keeps about a project (what a reset would delete).
-async fn stored_data(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+async fn stored_data(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
     Ok(Json(json!(app.store.project_counts(&key)?)))
 }
 
@@ -2042,9 +2162,14 @@ async fn reset_project(
     check_admin(&app, &headers)?;
     let busy = {
         let jobs = app.jobs.lock().unwrap();
-        [key.clone(), review_job(&key), verify_job(&key), group_job(&key)]
-            .iter()
-            .any(|j| jobs.get(j).is_some_and(|t| t.running()))
+        [
+            key.clone(),
+            review_job(&key),
+            verify_job(&key),
+            group_job(&key),
+        ]
+        .iter()
+        .any(|j| jobs.get(j).is_some_and(|t| t.running()))
     };
     if busy {
         return Err(ApiError(
@@ -2103,6 +2228,55 @@ async fn tracking(
         .filter(|v| !v.is_empty());
     let today = chrono::Local::now().date_naive();
     Ok(Json(app.get().tracking(&key, days, version, today).await?))
+}
+
+#[derive(Deserialize)]
+struct ExecutionBody {
+    version: String,
+    tests: Vec<String>,
+    #[serde(default)]
+    summary: String,
+}
+
+/// Create a test execution in Jira for a release with the chosen regression tests.
+async fn regression_execution(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<ExecutionBody>,
+) -> ApiResult<Json<Value>> {
+    let version = b.version.trim();
+    if version.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "choose a version".into()));
+    }
+    let tests = project_keys(&key, &b.tests)?;
+    if tests.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "no tests chosen".into()));
+    }
+    let summary = match b.summary.trim() {
+        "" => format!("Regression {version}"),
+        s => s.chars().take(250).collect(),
+    };
+    Ok(Json(
+        app.get()
+            .create_execution(&key, version, &summary, &tests)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct LogQuery {
+    #[serde(default)]
+    project: String,
+    limit: Option<usize>,
+}
+
+/// What the app changed in Jira, newest first.
+async fn jira_log(
+    State(app): State<AppState>,
+    Query(q): Query<LogQuery>,
+) -> ApiResult<Json<Value>> {
+    let limit = q.limit.unwrap_or(500).clamp(1, 5000);
+    Ok(Json(json!(app.store.jira_log(q.project.trim(), limit)?)))
 }
 
 #[derive(Deserialize)]

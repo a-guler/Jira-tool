@@ -60,6 +60,10 @@ pub struct TestRun {
 pub struct TestStep {
     pub action: String,
     pub expected: String,
+    /// Test data for the step (Xray's "Data" column), filled in by the reviewer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[schemars(skip)]
+    pub data: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -80,6 +84,14 @@ pub struct SuggestedTest {
     #[serde(default)]
     pub preconditions: String,
     pub steps: Vec<TestStep>,
+    /// Labels added by the reviewer (on top of the labels every new test gets).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub labels: Vec<String>,
+    /// Components set by the reviewer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub components: Vec<String>,
 }
 fn default_type() -> String {
     "functional".into()

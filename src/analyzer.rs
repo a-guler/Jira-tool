@@ -815,6 +815,7 @@ impl Analyzer {
                             skipped.push(json!({
                                 "title": candidates[i].title, "covers": candidates[i].covers,
                                 "similar_to": name, "similarity": ((sim as f64) * 100.0).round() / 100.0,
+                                "test": candidates[i],
                             }));
                         }
                     }
@@ -872,6 +873,10 @@ impl Analyzer {
                     "fix_versions": find(&g.key).map(|r| r.fix_versions.clone()).unwrap_or_default(),
                     "category": cat,
                     "linked_tests": linked,
+                    "linked_test_info": cov.get(&g.key).map(|v| v.iter().map(|t| json!({
+                        "key": t.key, "summary": t.summary, "status": t.status,
+                        "description": t.description.chars().take(400).collect::<String>(),
+                    })).collect::<Vec<_>>()).unwrap_or_default(),
                     "coverage_score": g.coverage_score,
                     "missing_scenarios": g.missing_scenarios,
                     "possible_tests": maybe.iter().map(|(t, sim)| json!({

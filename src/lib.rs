@@ -2,6 +2,7 @@
 //! draft new test cases with the company AI gateway, and add approved ones to Jira.
 pub mod ai;
 pub mod analyzer;
+pub mod audit;
 pub mod catalog;
 pub mod config;
 pub mod demo;
@@ -28,6 +29,7 @@ pub mod tracking;
 pub mod types;
 pub mod updates;
 pub mod verify;
+pub mod xray_cloud;
 
 use std::sync::Arc;
 

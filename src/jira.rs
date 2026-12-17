@@ -1,5 +1,5 @@
 //! Jira REST client (Cloud and Server/Data Center, REST API v2).
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
@@ -63,6 +63,20 @@ pub trait JiraApi: Send + Sync {
     /// offers it (Xray Server / Data Center). None: not available.
     async fn execution_runs(&self, _execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         Ok(None)
+    }
+
+    /// Add tests to a test execution. Returns how: "xray" (the test tool's own API) or "links"
+    /// (issue links between the execution and each test, `link_type`).
+    async fn add_tests_to_execution(
+        &self,
+        execution_key: &str,
+        tests: &[String],
+        link_type: &str,
+    ) -> Result<&'static str> {
+        for t in tests {
+            self.link(t, execution_key, link_type).await?;
+        }
+        Ok("links")
     }
 
     /// The project's components (empty if unknown).
@@ -294,6 +308,8 @@ pub struct JiraClient {
     steps_api: tokio::sync::OnceCell<Option<&'static str>>,
     /// Set once Xray's test execution API answered "not found": not asked again.
     no_xray_exec: std::sync::atomic::AtomicBool,
+    /// Xray Cloud's API, on Jira Cloud with an Xray API key.
+    xray: Option<crate::xray_cloud::XrayCloud>,
 }
 
 impl JiraClient {
@@ -301,7 +317,19 @@ impl JiraClient {
         let http = Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()?;
+        let xray = (s.jira_deployment == JiraDeployment::Cloud
+            && !s.xray_client_id.is_empty()
+            && !s.xray_client_secret.is_empty())
+        .then(|| {
+            crate::xray_cloud::XrayCloud::new(
+                http.clone(),
+                &s.xray_cloud_url,
+                &s.xray_client_id,
+                &s.xray_client_secret,
+            )
+        });
         Ok(Self {
+            xray,
             http,
             s: s.clone(),
             all_fields: Default::default(),
@@ -464,6 +492,45 @@ impl JiraClient {
         )
         .await?;
         Ok(str_at(&v, &["id"]).to_string())
+    }
+
+    /// Jira issue ids of `keys` (Xray Cloud names issues by id).
+    async fn issue_ids(
+        &self,
+        keys: &[String],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let mut out = std::collections::HashMap::new();
+        for chunk in keys.chunks(100) {
+            let jql = format!("key in ({})", chunk.join(","));
+            let path = if self.s.jira_deployment == JiraDeployment::Cloud {
+                "/rest/api/2/search/jql"
+            } else {
+                "/rest/api/2/search"
+            };
+            let v = Self::send(self.req(reqwest::Method::GET, path).query(&[
+                ("jql", jql.as_str()),
+                ("fields", "summary"),
+                ("maxResults", "100"),
+            ]))
+            .await?;
+            for i in v["issues"].as_array().into_iter().flatten() {
+                out.insert(
+                    str_at(i, &["key"]).to_string(),
+                    str_at(i, &["id"]).to_string(),
+                );
+            }
+        }
+        if let Some(k) = keys.iter().find(|k| !out.contains_key(*k)) {
+            bail!("{k} was not found in Jira");
+        }
+        Ok(out)
+    }
+
+    /// Xray Cloud, when it is to be used for test sets (not with "links").
+    fn xray_cloud_sets(&self) -> Option<&crate::xray_cloud::XrayCloud> {
+        self.xray
+            .as_ref()
+            .filter(|_| self.s.test_set_mode != "links")
     }
 
     /// Whether test sets are read and changed through Xray (Server / Data Center) rather than as
@@ -678,6 +745,16 @@ impl JiraApi for JiraClient {
     }
 
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        if let (Some(x), true) = (
+            &self.xray,
+            matches!(self.s.test_steps_mode.as_str(), "auto" | "xray"),
+        ) {
+            let id = self.issue_id(key).await?;
+            x.add_test_steps(&id, steps)
+                .await
+                .context("adding Xray Cloud test steps")?;
+            return Ok(Some("xray"));
+        }
         let api = match self.s.test_steps_mode.as_str() {
             "description" => None,
             "xray" => Some("xray"),
@@ -699,7 +776,7 @@ impl JiraApi for JiraClient {
                             reqwest::Method::PUT,
                             &format!("/rest/raven/1.0/api/test/{key}/step"),
                         )
-                        .json(&json!({"step": st.action, "data": "", "result": st.expected})),
+                        .json(&json!({"step": st.action, "data": st.data, "result": st.expected})),
                     )
                     .await
                     .context("adding Xray test steps")?;
@@ -713,7 +790,7 @@ impl JiraApi for JiraClient {
                             reqwest::Method::POST,
                             &format!("/rest/zapi/latest/teststep/{id}"),
                         )
-                        .json(&json!({"step": st.action, "data": "", "result": st.expected})),
+                        .json(&json!({"step": st.action, "data": st.data, "result": st.expected})),
                     )
                     .await
                     .context("adding Zephyr test steps")?;
@@ -773,6 +850,10 @@ impl JiraApi for JiraClient {
     }
 
     async fn test_set_tests(&self, set_key: &str) -> Result<Option<Vec<String>>> {
+        if let Some(x) = self.xray_cloud_sets() {
+            let id = self.issue_id(set_key).await?;
+            return Ok(Some(x.test_set_tests(&id).await?));
+        }
         if !self.uses_xray_sets(set_key).await {
             return Ok(None);
         }
@@ -808,6 +889,18 @@ impl JiraApi for JiraClient {
         add: &[String],
         remove: &[String],
     ) -> Result<()> {
+        if let Some(x) = self.xray_cloud_sets() {
+            let all: Vec<String> = [set_key.to_string()]
+                .into_iter()
+                .chain(add.iter().cloned())
+                .chain(remove.iter().cloned())
+                .collect();
+            let ids = self.issue_ids(&all).await?;
+            let id = |ks: &[String]| ks.iter().map(|k| ids[k].clone()).collect::<Vec<_>>();
+            return x
+                .change_test_set(&ids[set_key], &id(add), &id(remove))
+                .await;
+        }
         if self.uses_xray_sets(set_key).await {
             Self::send(
                 self.req(
@@ -885,8 +978,61 @@ impl JiraApi for JiraClient {
             .collect())
     }
 
+    async fn add_tests_to_execution(
+        &self,
+        execution_key: &str,
+        tests: &[String],
+        link_type: &str,
+    ) -> Result<&'static str> {
+        if tests.is_empty() {
+            return Ok(if self.xray.is_some() { "xray" } else { "links" });
+        }
+        if let Some(x) = &self.xray {
+            let all: Vec<String> = [execution_key.to_string()]
+                .into_iter()
+                .chain(tests.iter().cloned())
+                .collect();
+            let ids = self.issue_ids(&all).await?;
+            let test_ids: Vec<String> = tests.iter().map(|k| ids[k].clone()).collect();
+            x.add_tests_to_execution(&ids[execution_key], &test_ids)
+                .await
+                .context("adding tests to the Xray Cloud test execution")?;
+            return Ok("xray");
+        }
+        if self.s.jira_deployment == JiraDeployment::Server {
+            let r = self
+                .req(
+                    reqwest::Method::POST,
+                    &format!("/rest/raven/1.0/api/testexec/{execution_key}/test"),
+                )
+                .json(&json!({ "add": tests }))
+                .send()
+                .await?;
+            if r.status().is_success() {
+                return Ok("xray");
+            }
+            if r.status() != reqwest::StatusCode::NOT_FOUND {
+                let status = r.status();
+                let body = r.text().await.unwrap_or_default();
+                bail!(
+                    "Xray refused the tests ({status}): {}",
+                    body.chars().take(300).collect::<String>()
+                );
+            }
+        }
+        // no Xray: link the tests to the execution
+        for t in tests {
+            self.link(t, execution_key, link_type).await?;
+        }
+        Ok("links")
+    }
+
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         use std::sync::atomic::Ordering;
+        if let Some(x) = &self.xray {
+            let id = self.issue_id(execution_key).await?;
+            return Ok(Some(x.execution_runs(&id).await?));
+        }
         // Xray Server / Data Center; Xray Cloud has a separate API
         if self.s.jira_deployment != JiraDeployment::Server
             || self.no_xray_exec.load(Ordering::Relaxed)

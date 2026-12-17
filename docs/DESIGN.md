@@ -265,6 +265,32 @@ parts ("a · b", "label (3)", "3 things"). The English text is kept per node, so
 no reload. Jira data and AI output pass through unchanged, and `translate="no"` marks what must stay.
 The lead status report's Markdown is translated line by line (`trMd`) before it is shown or copied.
 
+### Xray Cloud (`xray_cloud.rs`)
+On Jira Cloud with an Xray API key (`xray_client_id`, secret `xray_client_secret`, `xray_cloud_url`),
+`JiraClient` talks to Xray's GraphQL API (`/api/v2/authenticate`, then `/api/v2/graphql` with a bearer
+token cached for 20 h). Xray names issues by Jira id, looked up in batches with `key in (…)`. Used for
+test steps (`addTestStep`, with data), test set members (`getTestSet`, `addTestsToTestSet`,
+`removeTestsFromTestSet`), run results (`getTestExecution.testRuns`) and adding tests to executions
+(`addTestsToTestExecution`).
+
+### Changes in Jira (`audit.rs`)
+`Audited` wraps the `JiraApi` built for the app: reads pass through, every successful write
+(create, steps, link, field, comment, test set, tests added to an execution) is logged in `jira_log`
+(project, issue, action, detail). Publishing, suggestions, NCR comments, test sets and test executions
+are all covered without each caller logging. Kept when a project is reset.
+
+### Regression set: last runs and test executions (`release.rs`)
+`recent_runs` reads the results of up to 15 test executions updated in the last 120 days;
+`last_runs` keeps each test's newest result (to-do runs do not hide an older one). A test that
+failed or was blocked last time is a must. `create_execution` creates the execution (type from the
+lead view settings, fix version = the release) and calls `add_tests_to_execution`: Xray on Data
+Center (`/rest/raven/1.0/api/testexec/{key}/test`), Xray Cloud, or issue links.
+
+### Drafts: test data, labels, components
+`TestStep.data` (Xray's Data column) and `SuggestedTest.labels` / `components` are reviewer-set
+(not in the AI schema, and left out of the stored JSON when empty, so cached AI answers stay valid).
+Labels are added to `test_labels` on publish; components are set right after the test is created.
+
 ### Stored data and project reset (`store.rs`)
 `Store::project_counts` / `reset_project` list and delete, in one transaction, what is kept per project: reports,
 history, cached AI answers (`analysis_cache`), unpublished drafts, field suggestions, story snapshots, test reviews,
@@ -332,6 +358,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
+| `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

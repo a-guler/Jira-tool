@@ -412,19 +412,25 @@ impl JiraApi for DemoJira {
     }
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         // the tests linked to the execution, with demo results for the 2.4 regression run
-        let Some(tests) = self
+        let Some((tests, is_exec)) = self
             .issues
             .lock()
             .unwrap()
             .iter()
             .find(|i| i.key == execution_key)
-            .map(|i| i.links.iter().map(|l| l.key.clone()).collect::<Vec<_>>())
+            .map(|i| {
+                (
+                    i.links.iter().map(|l| l.key.clone()).collect::<Vec<_>>(),
+                    i.issue_type == "Test Execution",
+                )
+            })
         else {
             return Ok(None);
         };
         let results: &[&str] = match execution_key {
             "SHOP-401" => &["PASS", "PASS", "FAIL", "TODO"],
-            "SHOP-402" | "PORTAL-200" => &[],
+            // executions created in the demo: nothing run yet
+            _ if is_exec => &[],
             _ => return Ok(None),
         };
         Ok(Some(
@@ -502,6 +508,18 @@ impl JiraApi for DemoJira {
             .unwrap()
             .push((key.to_string(), steps.to_vec()));
         Ok(Some("xray"))
+    }
+    async fn add_tests_to_execution(
+        &self,
+        execution_key: &str,
+        tests: &[String],
+        link_type: &str,
+    ) -> Result<&'static str> {
+        for t in tests {
+            self.link(t, execution_key, link_type).await?;
+        }
+        // like Xray: the tests belong to the execution
+        Ok("xray")
     }
     async fn set_description(&self, key: &str, description: &str) -> Result<()> {
         if let Some(i) = self

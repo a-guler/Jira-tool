@@ -7,7 +7,12 @@
 use anyhow::Result;
 
 /// Names of the secret settings. Each is stored under this name in the credential manager.
-pub const SECRET_KEYS: [&str; 3] = ["jira_api_token", "ai_api_key", "emb_api_key"];
+pub const SECRET_KEYS: [&str; 4] = [
+    "jira_api_token",
+    "ai_api_key",
+    "emb_api_key",
+    "xray_client_secret",
+];
 
 pub trait SecretStore: Send + Sync {
     /// Shown in the UI, e.g. "Windows Credential Manager".

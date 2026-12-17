@@ -102,6 +102,16 @@ CREATE TABLE IF NOT EXISTS ncr_marks (
     marked_at TEXT NOT NULL,
     PRIMARY KEY (project, key)
 );
+-- Everything the app wrote to Jira (kept when a project is reset: it is the audit trail).
+CREATE TABLE IF NOT EXISTS jira_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    project TEXT NOT NULL,
+    action TEXT NOT NULL,
+    issue TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS jira_log_project ON jira_log(project, id);
 "#;
 
 /// A project's data in the store, by kind: `FROM …` clauses that take the project as `?1`.
@@ -110,7 +120,10 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("reports", "reports WHERE project = ?1"),
     ("history", "report_history WHERE project = ?1"),
     ("ai_results", "analysis_cache WHERE project = ?1"),
-    ("drafts", "drafts WHERE project = ?1 AND status != 'published'"),
+    (
+        "drafts",
+        "drafts WHERE project = ?1 AND status != 'published'",
+    ),
     ("field_suggestions", "field_suggestions WHERE project = ?1"),
     ("story_texts", "story_text WHERE project = ?1"),
     ("test_reviews", "test_reviews WHERE project = ?1"),
@@ -396,6 +409,38 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Record a change the app made in Jira.
+    pub fn log_jira_write(
+        &self,
+        project: &str,
+        action: &str,
+        issue: &str,
+        detail: &str,
+    ) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO jira_log(at, project, action, issue, detail) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![now(), project, action, issue, detail],
+        )?;
+        Ok(())
+    }
+
+    /// The changes the app made in Jira, newest first; `project` "" = all projects.
+    pub fn jira_log(&self, project: &str, limit: usize) -> Result<Vec<serde_json::Value>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare(
+            "SELECT id, at, project, action, issue, detail FROM jira_log \
+             WHERE ?1 = '' OR project = ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![project, limit as i64], |r| {
+            Ok(serde_json::json!({
+                "id": r.get::<_, i64>(0)?, "at": r.get::<_, String>(1)?, "project": r.get::<_, String>(2)?,
+                "action": r.get::<_, String>(3)?, "issue": r.get::<_, String>(4)?, "detail": r.get::<_, String>(5)?,
+            }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Mark an NCR as verified (`note`: e.g. which test passed), or clear the mark (None).
     pub fn set_ncr_mark(&self, project: &str, key: &str, note: Option<&str>) -> Result<()> {
         let db = self.db.lock().unwrap();
@@ -438,11 +483,16 @@ impl Store {
     }
 
     /// What is stored for a project, per kind (see [`Store::reset_project`]).
-    pub fn project_counts(&self, project: &str) -> Result<std::collections::BTreeMap<&'static str, u64>> {
+    pub fn project_counts(
+        &self,
+        project: &str,
+    ) -> Result<std::collections::BTreeMap<&'static str, u64>> {
         let db = self.db.lock().unwrap();
         let mut out = std::collections::BTreeMap::new();
         for (name, sql) in PROJECT_DATA {
-            let n: i64 = db.query_row(&format!("SELECT COUNT(*) FROM {sql}"), [project], |r| r.get(0))?;
+            let n: i64 = db.query_row(&format!("SELECT COUNT(*) FROM {sql}"), [project], |r| {
+                r.get(0)
+            })?;
             out.insert(*name, n as u64);
         }
         let results: i64 = db.query_row(

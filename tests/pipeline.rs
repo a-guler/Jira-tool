@@ -100,7 +100,10 @@ fn description_rendering() {
         steps: vec![TestStep {
             action: "a|b".into(),
             expected: "c".into(),
+            data: String::new(),
         }],
+        labels: vec![],
+        components: vec![],
     };
     let d = render_description(&t);
     assert!(d.contains("|1|a/b|c|") && d.contains("X-1"));

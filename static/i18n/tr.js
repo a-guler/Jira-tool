@@ -27,7 +27,7 @@ window.I18N_TR = {
     "Analyze project": "Projeyi analiz et",
     "Analyze": "Analiz et",
     "Analyse this project now (only new or changed stories go to the AI)": "Bu projeyi şimdi analiz et (yalnızca yeni veya değişen story'ler yapay zekâya gider)",
-    "all stories again": "hepsini yeniden",
+    "all stories again": "hepsini yeniden", "Re-analyse unchanged stories": "Değişmeyenleri de analiz et", "Auto": "Otomatik", "Light": "Açık", "Dark": "Koyu",
     "Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts).": "Normalde son çalıştırmadan beri değişmeyen story'ler o sonucu yeniden kullanır. Her story'yi yapay zekâya yeniden göndermek için işaretleyin (ör. modeli veya istemleri değiştirdikten sonra).",
     "Demo mode": "Demo modu",
     "Auto-publish ON": "Otomatik yayın AÇIK",
@@ -409,6 +409,43 @@ window.I18N_TR = {
       "Tüm kayıtlı gömmeler silinsin mi? Her proje için bir sonraki analizde yeniden hesaplanırlar. Büyük projelerde bu biraz sürebilir.",
     "Something is running for this project. Wait for it to finish or cancel it, then reset.":
       "Bu proje için çalışan bir işlem var. Bitmesini bekleyin ya da iptal edin, sonra sıfırlayın.",
+    "Settings": "Ayarlar", "Jira changes": "Jira değişiklikleri", "Download CSV": "CSV indir", "Details": "Ayrıntılar", "When": "Ne zaman", "Test": "Test",
+    "Jira changes: everything this app changed in Jira (tests created, links, fields, comments, test sets and executions)":
+      "Jira değişiklikleri: bu uygulamanın Jira'da değiştirdiği her şey (oluşturulan testler, bağlantılar, alanlar, yorumlar, test setleri ve koşumlar)",
+    "Add it to the drafts anyway, for review": "Yine de inceleme için taslaklara ekle", "Create anyway": "Yine de oluştur",
+    "Draft created → review": "Taslak oluşturuldu → incele", "Already in the drafts": "Zaten taslaklarda",
+    "Tick the drafts shown (after the filters and search) to change them together": "Gösterilen taslakları (filtre ve aramadan sonra) birlikte değiştirmek için işaretle",
+    "Select shown": "Gösterilenleri seç", "Select for changing several drafts at once": "Birkaç taslağı birlikte değiştirmek için seç", "Clear selection": "Seçimi temizle",
+    "Keep": "Aynı kalsın", "Add labels": "Etiket ekle", "Remove labels": "Etiket kaldır", "e.g. smoke, sprint-42": "ör. smoke, sprint-42",
+    "labels to take off": "kaldırılacak etiketler", "Components": "Bileşenler", "Set to": "Şuna ayarla", "Clear": "Temizle", "Checkout, Payments": "Ödeme, Kampanyalar",
+    "Labels and components are set on the test when it is added to Jira. Drafts already in Jira are not changed.":
+      "Etiketler ve bileşenler test Jira'ya eklenirken ayarlanır. Jira'da olan taslaklar değişmez.",
+    "Component": "Bileşen", "Label": "Etiket",
+    "Test data": "Test verisi", "Input values (optional)": "Girdi değerleri (isteğe bağlı)", "What the tester does": "Testi yapanın yaptığı", "What should happen": "Ne olması gerektiği",
+    "Asks you to confirm first: this NCR has open findings": "Önce onay ister: bu NCR'de açık bulgular var",
+    "Writing to Jira in a few seconds…": "Birkaç saniye içinde Jira'ya yazılıyor…",
+    "Failed in their last run": "Son koşumunda başarısız olan", "Name": "Ad", "Last run": "Son koşum", "Blocked": "Engellendi", "Aborted": "Durduruldu",
+    "Run it: create a test execution in Jira": "Koştur: Jira'da test koşumu oluştur",
+    "The execution gets fix version": "Koşumun düzeltme sürümü:",
+    ". With Xray the tests are added to it as test runs; without Xray they are linked to it.": ". Xray ile testler ona test koşusu olarak eklenir; Xray yoksa ona bağlanır.",
+    "Last run results not available (they come from Xray: on Jira Cloud add the Xray API key in Settings → Jira).":
+      "Son koşum sonuçları yok (Xray'den gelir: Jira Cloud'da Ayarlar → Jira'ya Xray API anahtarını ekleyin).",
+    "All changes": "Tüm değişiklikler", "Created": "Oluşturuldu", "Test steps added": "Test adımları eklendi", "Linked": "Bağlandı", "Field changed": "Alan değişti",
+    "Commented": "Yorum eklendi", "Test set changed": "Test seti değişti", "Tests added to execution": "Testler koşuma eklendi",
+    "Search issue or details…": "Kayıt veya ayrıntı ara…", "This project": "Bu proje",
+    "Everything this app changed in Jira, newest first: tests it created, links, fields, comments, test sets and test executions. Kept when a project is reset.":
+      "Bu uygulamanın Jira'da değiştirdiği her şey, en yeni önce: oluşturduğu testler, bağlantılar, alanlar, yorumlar, test setleri ve test koşumları. Proje sıfırlansa da saklanır.",
+    "No changes of this kind.": "Bu türde değişiklik yok.",
+    "Nothing changed in Jira yet (changes are recorded from version 0.21 on).": "Jira'da henüz bir şey değişmedi (değişiklikler 0.21 sürümünden itibaren kaydedilir).",
+    "Xray Cloud client id": "Xray Cloud istemci kimliği", "Xray Cloud client secret": "Xray Cloud istemci sırrı", "Xray Cloud address": "Xray Cloud adresi",
+    "from Xray → Settings → API Keys": "Xray → Settings → API Keys bölümünden",
+    "Change only for another Xray region, e.g. https://eu.xray.cloud.getxray.app.": "Yalnızca başka bir Xray bölgesi için değiştirin, ör. https://eu.xray.cloud.getxray.app.",
+    "Jira Cloud with Xray only. With an Xray API key (client id and secret, created by a Jira admin in Xray's global settings → API Keys) the app writes real Xray test steps, reads and changes test set members, reads run results (pass / fail) and adds tests to test executions. Not needed on Jira Data Center / Server.":
+      "Yalnızca Xray'li Jira Cloud için. Bir Xray API anahtarıyla (istemci kimliği ve sırrı; bir Jira yöneticisi Xray genel ayarları → API Keys bölümünde oluşturur) uygulama gerçek Xray test adımları yazar, test seti üyelerini okur ve değiştirir, koşum sonuçlarını (başarılı / başarısız) okur ve testleri test koşumlarına ekler. Jira Data Center / Server'da gerekmez.",
+    "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud they become Xray test steps when the Xray API key below is set, otherwise they go in the description. If writing steps fails, they stay in the description.":
+      "Yeni test senaryolarının adımlarının nereye yazılacağı. Test adımı olarak testin Adımlar bölümünde ve test koşularında görünür. Jira Cloud'da aşağıdaki Xray API anahtarı girilmişse Xray test adımı olur, yoksa açıklamaya yazılır. Adımlar yazılamazsa açıklamada kalır.",
+    "How the tests of a set are read and changed. On Jira Cloud, Xray's API is used when the Xray API key below is set; otherwise links.":
+      "Bir setin testlerinin nasıl okunup değiştirileceği. Jira Cloud'da aşağıdaki Xray API anahtarı girilmişse Xray'in API'si, yoksa bağlantılar kullanılır.",
     "Finished": "Bitti",
   },
 
@@ -422,6 +459,26 @@ window.I18N_TR = {
       "$1 sıfırlansın mı? Uygulama bu projenin kapsam raporunu, kayıtlı yapay zekâ yanıtlarını, yayınlanmamış taslaklarını ve kontrol sonuçlarını unutur. Jira'da hiçbir şey değişmez."],
     [/^([A-Z][A-Z0-9_]+) reset \((\d+) items? removed\)\. Analysing again…$/, "$1 sıfırlandı ($2 öğe silindi). Yeniden analiz ediliyor…"],
     [/^([A-Z][A-Z0-9_]+) reset: (\d+) items? removed\.$/, "$1 sıfırlandı: $2 öğe silindi."],
+
+    // usability round (0.21)
+    [/^Approve all (\d+)$/, "Tümünü onayla ($1)"], [/^Approve the (\d+) drafts of ([A-Z][A-Z0-9_]+-\d+) that wait for review$/, "$2 için incelemeyi bekleyen $1 taslağı onayla"],
+    [/^(Must|Should|Could) \((\d+)\)$/, (m, k, n) => `${{ Must: "Mutlaka", Should: "Koşulmalı", Could: "Koşulabilir" }[k]} (${n})`],
+    [/^Create test execution with (\d+) tests?$/, "$1 testle test koşumu oluştur"],
+    [/^Created \((.+)\) with (\d+) tests?( as issue links \(Xray's API was not available\))?(?:, fix version (.+?))?\.$/,
+      (m, ty, n, links, v) => `oluşturuldu (${ty}), ${n} test` + (links ? " kayıt bağlantısı olarak (Xray API'si yoktu)" : "") + (v ? `, düzeltme sürümü ${v}` : "") + "."],
+    [/^Created, but adding the tests failed: (.+)$/, "oluşturuldu, ancak testler eklenemedi: $1"],
+    [/^Dry run: Jira was not changed \((\d+) tests?\)\.$/, "Deneme modu: Jira değişmedi ($1 test)."],
+    [/^Create a test execution "(.+)" in Jira for (.+) with (\d+) tests?\?$/, "Jira'da $2 için $3 testli \"$1\" test koşumu oluşturulsun mu?"],
+    [/^Failed in its last run \((.+)\)$/, "Son koşumunda başarısız ($1)"], [/^Blocked in its last run \((.+)\)$/, "Son koşumunda engellendi ($1)"],
+    [/^(\d+) changes?$/, "$1 değişiklik"], [/^This project \(([A-Z][A-Z0-9_]+)\)$/, "Bu proje ($1)"],
+    [/^Edit (\d+) selected…$/, "Seçili $1 taslağı düzenle…"], [/^Change (\d+) drafts?$/, "$1 taslağı değiştir"],
+    [/^(\d+) drafts? changed(?:, (\d+) skipped \(already in Jira\))?\.$/, (m, a, b) => `${a} taslak değişti` + (b ? `, ${b} atlandı (zaten Jira'da)` : "") + "."],
+    [/^Coverage (up|down) (\d+) pts over (\d+) analyses$/, (m, d, n, k) => `Kapsam ${k} analizde ${n} puan ${d === "up" ? "arttı" : "düştü"}`],
+    [/^Coverage steady over (\d+) analyses$/, "Kapsam $1 analizdir sabit"],
+    [/^([A-Z][A-Z0-9_]+-\d+): the problem came back after this NCR was closed \((.+)\)\. Mark it verified anyway\?$/, "$1: bu NCR kapatıldıktan sonra sorun geri geldi ($2). Yine de doğrulandı olarak işaretlensin mi?"],
+    [/^([A-Z][A-Z0-9_]+-\d+): the corrective action looks weak\. Mark it verified anyway\?$/, "$1: düzeltici faaliyet zayıf görünüyor. Yine de doğrulandı olarak işaretlensin mi?"],
+    [/^([A-Z][A-Z0-9_]+-\d+) has no linked verification test\. Mark it verified anyway\?$/, "$1 için bağlı doğrulama testi yok. Yine de doğrulandı olarak işaretlensin mi?"],
+    [/^(\d+) tests?(?: \(as links\))?: (.+)$/, (m, n, l) => `${n} test${m.includes("(as links)") ? " (bağlantı olarak)" : ""}: ${l}`],
 
     // found by walking the app; server messages
     [/^NCRs opened and resolved per week: (.*)$/, (m, x) => "Haftalık açılan ve kapanan NCR'ler: " + x.replace(/(\d+) opened, (\d+) resolved/g, "$1 açılan, $2 kapanan")],
@@ -449,7 +506,7 @@ window.I18N_TR = {
     // time
     [/^(\d+) min ago$/, "$1 dk önce"], [/^(\d+) h ago$/, "$1 sa önce"], [/^(\d+) days? ago$/, "$1 gün önce"],
     [/^(\d+)h (\d+)m$/, "$1 sa $2 dk"], [/^(\d+)m (\d+)s$/, "$1 dk $2 sn"], [/^(.+) elapsed$/, "$1 geçti"], [/^about (.+) left$/, "yaklaşık $1 kaldı"],
-    [/^Done in (.+)\.$/, "$1 içinde bitti."], [/^today at (.+)$/, "bugün $1"], [/^tomorrow at (.+)$/, "yarın $1"],
+    [/^Done in (\S+)\. (\d+) stor(?:y|ies) re-used from an earlier run\.$/, (m, t, n) => `${tr1(t)} içinde bitti. ${n} story önceki çalıştırmadan yeniden kullanıldı.`], [/^Done in (\S+)\.$/, (m, t) => `${tr1(t)} içinde bitti.`], [/^today at (.+)$/, "bugün $1"], [/^tomorrow at (.+)$/, "yarın $1"],
     [/^in (\d+) days$/, "$1 gün içinde"], [/^(\d+) days? overdue$/, "$1 gün gecikti"], [/^(\d+) days?$/, "$1 gün"],
     [/^every (\d+) h$/, "her $1 saatte"], [/^Read (just now|never|\d+ (?:min|h|days?) ago|\d.*)$/, m => "Okundu: " + tr1(m.slice(5))], [/^Checked (.+)\.$/, m => "Kontrol: " + tr1(m.slice(8, -1)) + "."],
     [/^Last analysed (.+)$/, m => "Son analiz: " + tr1(m.slice(14))], [/^Last checked (.+?) · (\d+) resolved, (\d+) still open$/, (m, a, b, c) => `Son kontrol: ${tr1(a)} · ${b} çözülmüş, ${c} hâlâ açık`],

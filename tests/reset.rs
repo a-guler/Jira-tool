@@ -73,7 +73,10 @@ async fn reset_project_and_embeddings() {
         .await
         .unwrap();
     assert_eq!(r["removed"], e["count"]);
-    assert_eq!(get(&c, format!("{base}/api/storage/embeddings")).await["count"], 0);
+    assert_eq!(
+        get(&c, format!("{base}/api/storage/embeddings")).await["count"],
+        0
+    );
 
     // reset, keeping the history and the manual NCR marks
     let r: Value = c
@@ -89,7 +92,13 @@ async fn reset_project_and_embeddings() {
     assert!(r["removed"].get("history").is_none());
     assert!(r["progress"].is_null());
     let after = get(&c, format!("{base}/api/projects/SHOP/reset")).await;
-    for k in ["reports", "drafts", "ai_results", "field_suggestions", "story_texts"] {
+    for k in [
+        "reports",
+        "drafts",
+        "ai_results",
+        "field_suggestions",
+        "story_texts",
+    ] {
         assert_eq!(after[k], 0, "{k}");
     }
     assert_eq!(after["history"], 1);
@@ -134,5 +143,10 @@ async fn reset_project_and_embeddings() {
         // nothing was re-used from an earlier run
         assert_eq!(p["reused"], 0, "{p}");
     }
-    assert!(get(&c, format!("{base}/api/storage/embeddings")).await["count"].as_u64().unwrap() > 0);
+    assert!(
+        get(&c, format!("{base}/api/storage/embeddings")).await["count"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
 }

@@ -103,7 +103,8 @@
   button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
   .picker { position:relative; }
-  #project-btn { min-width:260px; max-width:420px; text-align:left; display:flex; gap:8px; align-items:center; }
+  .picker { flex:0 1 300px; min-width:170px; }
+  #project-btn { width:100%; max-width:420px; text-align:left; display:flex; gap:8px; align-items:center; }
   #project-btn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #picker-panel { position:absolute; z-index:20; top:calc(100% + 4px); left:0; width:min(520px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:8px; }
   #picker-panel input { width:100%; margin-bottom:6px; }
@@ -188,7 +189,36 @@
   .editor textarea { min-height:52px; font:inherit; font-size:14px; }
   .editor .step-edit textarea { min-height:34px; margin:0; font-size:13px; } .editor select { margin:2px 0 8px; }
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
-  #msg { color:var(--muted); }
+  .dgroup { margin:0 0 14px; }
+  .dgroup > summary { display:flex; align-items:center; gap:10px; flex-wrap:wrap; cursor:pointer; padding:8px 4px; list-style:none; border-bottom:1px solid var(--line); margin-bottom:10px; }
+  .dgroup > summary::-webkit-details-marker { display:none; }
+  .dgroup > summary::before { content:"▸"; color:var(--muted); width:10px; transition:transform .12s; }
+  .dgroup[open] > summary::before { transform:rotate(90deg); }
+  .dg-key { font-weight:700; } .dg-title { font-weight:500; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:520px; }
+  .dg-count { font-size:13px; } .dgroup > summary button { margin-left:auto; }
+  .step-edit th.col-data, .step-edit td.col-data { width:24%; } .steps td.step-data { color:var(--muted); font-family:ui-monospace, monospace; font-size:12px; }
+  .ver-pill { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:12px; color:var(--accent); background:var(--accent-soft); border:1px solid var(--accent-line); }
+  .ltests > * { margin-bottom:3px; font-size:13px; } .ltests summary { cursor:pointer; } .ltest-desc { white-space:pre-wrap; font-size:12px; margin:4px 0 6px 12px; max-width:420px; }
+  ul.dups li { margin-bottom:8px; } ul.dups button { margin-top:3px; }
+  @media (max-width:1480px) { #theme-btn .tw, .tab .tw { display:none; } #theme-btn { min-width:36px; } .tab[data-tab=jlog], .tab[data-tab=settings] { font-size:16px; padding-left:10px; padding-right:10px; } }
+  header { gap:12px; }
+  @media (min-width:1100px) { header { flex-wrap:nowrap; } header > label, header .hbtns, header h1, .modes, #analyze, #pin-btn { flex:none; white-space:nowrap; } }
+  #mode .pill { white-space:nowrap; }
+  .exec-card .exec-row { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:6px 0; } .exec-card .exec-row button { margin-left:auto; }
+  .run { font-size:12px; font-weight:600; padding:1px 7px; border-radius:9px; } .run.pass { color:var(--good, #1f845a); background:rgba(31,132,90,.12); }
+  .run.fail { color:var(--bad); background:rgba(201,55,44,.12); } .run.todo { color:var(--muted); background:var(--neutral-soft); }
+  .jl-act { font-size:12px; font-weight:600; padding:1px 8px; border-radius:9px; background:var(--neutral-soft); }
+  .jl-created { background:var(--accent-soft); color:var(--accent); } .jl-field-changed, .jl-commented { background:rgba(232,140,0,.14); }
+  .bulk-card .bulk-grid { display:grid; grid-template-columns:140px minmax(200px, 420px); gap:8px 12px; align-items:center; }
+  .bulk-comp { display:flex; gap:8px; } .bulk-comp input { flex:1; }
+  .dsel { margin-right:8px; } .dmeta { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 4px; }
+  .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
+  .job-btns { display:flex; gap:8px; flex:none; }
+  /* header messages show as a toast at the bottom, so they never push the header around */
+  #msg { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:50; max-width:min(720px, 90vw);
+    padding:9px 16px; border-radius:8px; background:var(--ink); color:var(--card); font-size:14px; box-shadow:0 4px 16px rgba(0,0,0,.18);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #msg:empty { display:none; }
   .empty { padding:40px; text-align:center; color:var(--muted); }
   .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:0 0 14px; }
   .cat { text-align:left; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:8px; padding:10px 14px; cursor:pointer; }
@@ -289,7 +319,7 @@
   <input type="hidden" id="project">
   <button type="button" id="pin-btn" class="eng-only" hidden></button>
   <button class="primary eng-only" id="analyze">Analyze project</button>
-  <label class="muted eng-only" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> all stories again</label>
+  <label class="muted eng-only" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> Re-analyse unchanged stories</label>
   <span id="mode"></span>
   <span id="msg"></span>
   <span class="hbtns"><button type="button" id="lang-btn" translate="no"></button>
@@ -311,7 +341,8 @@
     <button class="tab lead-only" data-tab="lead-releases" title="Releases coming up in all projects, and how much of each is tested">Releases</button>
     <button class="tab lead-only" data-tab="lead-plans" title="Test plans and executions: who has them, when they are due, how far the runs are">Test plans &amp; runs</button>
     <button class="tab lead-only" data-tab="lead-report" title="A status report for your manager or the team, as Markdown or Excel">Status report</button>
-    <button class="tab" data-tab="settings" style="margin-left:auto">⚙ Settings</button>
+    <button class="tab" data-tab="jlog" style="margin-left:auto" title="Jira changes: everything this app changed in Jira (tests created, links, fields, comments, test sets and executions)" aria-label="Jira changes">🕘<span class="tw"> Jira changes</span></button>
+    <button class="tab" data-tab="settings" title="Settings" aria-label="Settings">⚙<span class="tw"> Settings</span></button>
   </div>
   <section id="overview" hidden></section>
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
@@ -321,6 +352,7 @@
   <section id="release" hidden></section>
   <section id="tracking" hidden></section>
   <section id="sets" hidden></section>
+  <section id="jlog" hidden></section>
   <section id="lead-portfolio" hidden></section>
   <section id="lead-releases" hidden></section>
   <section id="lead-plans" hidden></section>
@@ -357,6 +389,8 @@ function searchBox(id, ph, rows, hits) {
       r.style.display = ok ? "" : "none"; shown += ok;
     });
     if (hits && $(hits)) $(hits).textContent = words.length ? `${shown} of ${all} match` : "";
+    // groups (drafts per story) with nothing left to show are hidden too
+    document.querySelectorAll(".dgroup").forEach(g => { g.style.display = [...g.querySelectorAll(".dcard")].some(c => c.style.display !== "none") ? "" : "none"; });
   };
   const input = el("input", { type: "search", id, placeholder: ph, value: searches[id] || "", class: "search",
     oninput: e => { searches[id] = e.target.value; apply(); } });
@@ -373,7 +407,13 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
-const msg = t => { $("#msg").textContent = t; };
+// Header message: shown for a while, then cleared (errors stay longer); full text on hover.
+let msgTimer = null;
+const msg = t => {
+  const m = $("#msg"); clearTimeout(msgTimer);
+  m.textContent = t || ""; m.title = t || "";
+  if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(t) ? 20000 : 8000);
+};
 const project = () => $("#project").value;
 const scoreClass = s => s < 40 ? "s-bad" : s < 75 ? "s-mid" : "s-ok";
 
@@ -445,7 +485,8 @@ function tText(n) {
   n.nodeValue = t;
 }
 function tAttrs(e) {
-  if (tSkip(e)) return;
+  // a text area's text is the user's, but its placeholder and title are ours
+  if (e.tagName === "TEXTAREA" ? e.parentElement && tSkip(e.parentElement) : tSkip(e)) return;
   let m = T_ATTR.get(e);
   for (const a of T_ATTRS) {
     const cur = e.getAttribute(a);
@@ -506,7 +547,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), settings: () => loadSettings(),
+  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -526,7 +567,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#jlog").hidden) loadJiraLog(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -551,14 +592,14 @@ async function init() {
 }
 // ------------------------------------------------------------ theme
 // "system" follows the operating system and changes with it; saved with the other preferences.
-const THEMES = { system: ["◐", "Theme: same as the system"], light: ["☀", "Theme: light"], dark: ["☾", "Theme: dark"] };
+const THEMES = { system: ["◐", "Theme: same as the system", "Auto"], light: ["☀", "Theme: light", "Light"], dark: ["☾", "Theme: dark", "Dark"] };
 const darkMq = matchMedia("(prefers-color-scheme: dark)");
 let theme = "system";
 function applyTheme(t) {
   theme = THEMES[t] ? t : "system";
   document.documentElement.dataset.theme = theme === "system" ? (darkMq.matches ? "dark" : "light") : theme;
-  const [icon, label] = THEMES[theme];
-  $("#theme-btn").textContent = icon;
+  const [icon, label, word] = THEMES[theme];
+  fill($("#theme-btn"), el("span", { "aria-hidden": "true" }, icon), el("span", { class: "tw" }, " " + word));
   $("#theme-btn").title = `${label} (click to change)`;
   $("#theme-btn").setAttribute("aria-label", label);
 }
@@ -721,10 +762,12 @@ async function loadOverview() {
       el("div", { class: "muted", style: "font-size:12px" }, p.running ? `Analysing… ${p.running.done} of ${p.running.total} stories` : `Last analysed ${ago(p.latest?.created_at)}`),
       t ? el("div", { class: "stats" },
         stat(t.coverage_pct + "%", "with at least one test", fmtDelta(t.coverage_pct, pt?.coverage_pct, " pts")),
-        stat(t.avg_coverage_score, "avg. coverage score", fmtDelta(t.avg_coverage_score, pt?.avg_coverage_score)),
+        stat(t.avg_coverage_score == null ? "–" : Math.round(t.avg_coverage_score), "avg. coverage score", fmtDelta(t.avg_coverage_score, pt?.avg_coverage_score)),
         stat(cats.no_tests?.count ?? 0, "stories without tests", fmtDelta(cats.no_tests?.count, p.previous?.categories?.no_tests?.count))) :
         el("div", { class: "muted" }, "Not analysed yet."),
       t ? el("div", { style: "font-size:13px" }, el("b", {}, "Since the run before: "), changes.length ? changes.join(" · ") : "no changes") : null,
+      (p.trend || []).length > 1 ? el("div", { class: "ov-trend" }, sparkline(p.trend),
+        el("span", { class: "muted" }, trendWords(p.trend))) : null,
       todo(p, open),
       el("div", { class: "acts" },
         el("button", { onclick: () => open("report") }, "Open report"),
@@ -761,6 +804,13 @@ function dueText(days) {
   if (days == null) return "no date";
   if (days < 0) return `${plural(-days, "day")} overdue`;
   return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+}
+// "Coverage up 12 pts over 6 analyses" for a list of coverage percentages, oldest first.
+function trendWords(v) {
+  const x = v.map(Number).filter(n => !isNaN(n));
+  if (x.length < 2) return "";
+  const d = Math.round(x[x.length - 1] - x[0]);
+  return d === 0 ? `Coverage steady over ${x.length} analyses` : `Coverage ${d > 0 ? "up" : "down"} ${Math.abs(d)} pts over ${x.length} analyses`;
 }
 // A small line of the coverage history (share of stories with a test), newest on the right.
 function sparkline(values) {
@@ -1062,7 +1112,7 @@ async function trendCard(key) {
 
 // ------------------------------------------------------------ field suggestions
 const FIELDS = { component: "Component", priority: "Priority", severity: "Severity", labels: "Labels", link: "Test link" };
-const fieldsState = { field: "", kind: "", status: "open", sel: new Set(), timer: null };
+const fieldsState = { field: "", kind: "", status: "open", sel: new Set(), timer: null, pending: new Map() };
 const isNcrType = t => (CFG.ncr_types || []).some(n => n.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase() === t.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase())
   || /^ncr|non.?conform|uygunsuz/i.test(t);
 const kindOf = s => s.issue_type === CFG.test_issue_type ? "test" : isNcrType(s.issue_type) ? "ncr" : "story";
@@ -1144,8 +1194,11 @@ async function loadFields() {
       el("span", { class: "old" + (none ? " none" : "") }, none ? (s.field === "link" ? "not linked" : "empty") : s.current),
       el("span", { class: "new" }, (s.field === "link" ? "→ link to " : "→ ") + s.suggested));
   };
-  const statusCell = s => s.status === "open" ? el("div", { class: "actions" },
-      el("button", { class: "primary small", onclick: () => act(s, "apply"), title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply"),
+  const statusCell = s => fieldsState.pending.has(s.id) ? el("div", { class: "actions pending-apply" },
+      el("span", { class: "muted" }, "Writing to Jira in a few seconds…"),
+      el("button", { class: "small", onclick: () => { clearTimeout(fieldsState.pending.get(s.id)); fieldsState.pending.delete(s.id); loadFields(); } }, "Undo"))
+    : s.status === "open" ? el("div", { class: "actions" },
+      el("button", { class: "small", onclick: () => { fieldsState.pending.set(s.id, setTimeout(() => { fieldsState.pending.delete(s.id); act(s, "apply"); }, 5000)); loadFields(); }, title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply"),
       el("button", { class: "small", onclick: () => act(s, "dismiss"), title: "Not right: don't suggest this again" }, "Dismiss"))
     : el("div", {}, el("span", { class: "status " + (s.status === "applied" ? "approved" : s.status === "dismissed" ? "rejected" : "failed") }, s.status),
         s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
@@ -1255,6 +1308,10 @@ async function loadVerify() {
   const rows = all.filter(n => st.filter === "" || (st.filter === "attention" ? attention(n) : n.status === st.filter));
   const reload = () => { loadVerify(); countVerify(); };
   const mark = async n => {
+    const warn = { recurred: `${n.key}: the problem came back after this NCR was closed (${(n.recurrences || []).map(x => x.key || x).join(", ") || "a later report"}). Mark it verified anyway?`,
+      weak_action: `${n.key}: the corrective action looks weak. Mark it verified anyway?`,
+      no_test: `${n.key} has no linked verification test. Mark it verified anyway?` }[n.status];
+    if (warn && !confirm(warn)) return;
     const note = prompt(`Mark ${n.key} verified. Which test passed, and when? (e.g. "${(n.tests || [])[0] || "SHOP-201"} passed in 2.4.1 on ${new Date().toISOString().slice(0, 10)}")`, "");
     if (note === null) return;
     await api(`/api/projects/${key}/verify/${n.key}/mark`, { method: "POST", body: JSON.stringify({ note }) }).catch(e => msg(e.message));
@@ -1307,7 +1364,8 @@ async function loadVerify() {
           n.has_draft ? el("div", {}, el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(n.key); } }, "Verification test draft →")) : null),
         el("td", {}, el("div", { class: "actions", style: "flex-direction:column;align-items:stretch" },
           n.mark ? el("button", { class: "small", onclick: () => unmark(n) }, "Undo verified")
-                 : el("button", { class: "small primary", onclick: () => mark(n), title: "The verification test passed after the fix" }, "Mark verified"),
+                 : el("button", { class: "small" + (n.status === "unconfirmed" ? " primary" : ""), onclick: () => mark(n),
+                     title: n.status === "unconfirmed" ? "The verification test passed after the fix" : "Asks you to confirm first: this NCR has open findings" }, "Mark verified"),
           el("button", { class: "small", onclick: () => comment(n), title: "Add these findings as a comment on the NCR in Jira" }, "Comment in Jira"))))))) :
       el("div", { class: "empty" }, st.filter === "attention" ? "Nothing needs attention. 🎉" : "Nothing here with this filter."));
   watchVerify();
@@ -1356,19 +1414,95 @@ function renderRelease(busy) {
       el("div", { class: "kpis" },
         el("div", { class: "kpi" }, el("div", { class: "v" }, s.stories.length), el("div", { class: "l" }, `Stories in ${s.version}`)),
         ...["must", "should", "could"].map(k => el("div", { class: "kpi" }, el("div", { class: "v" }, s.counts[k]), el("div", { class: "l" }, { must: "Must run", should: "Should run", could: "Could run" }[k]))),
-        el("div", { class: "kpi" }, el("div", { class: `v ${s.untested_stories.length ? "s-bad" : ""}` }, s.untested_stories.length), el("div", { class: "l" }, "Stories in the release without tests"))),
-      el("div", { class: "muted" }, `Components: ${s.components.join(", ") || "none"}`),
+        el("div", { class: "kpi" }, el("div", { class: `v ${s.untested_stories.length ? "s-bad" : ""}` }, s.untested_stories.length), el("div", { class: "l" }, "Stories in the release without tests")),
+        s.runs_read ? el("div", { class: "kpi" }, el("div", { class: `v ${s.failed_last_time ? "s-bad" : ""}` }, s.failed_last_time), el("div", { class: "l" }, "Failed in their last run")) : null),
+      el("div", { class: "muted" }, `Components: ${s.components.join(", ") || "none"}`,
+        s.runs_read ? "" : " · Last run results not available (they come from Xray: on Jira Cloud add the Xray API key in Settings → Jira)."),
+      s.tests.length ? execCard(key, s) : null,
       jqlRow("Must:", s.jql_must), jqlRow("Must + should:", s.jql_must_should), jqlRow("All:", s.jql_all),
       s.untested_stories.length ? el("div", { class: "banner" }, el("b", {}, "No tests yet: "),
         s.untested_stories.map((u, i) => [i ? ", " : "", el("a", { href: "#", title: u.summary, onclick: e => { e.preventDefault(); openDrafts(u.key); } }, u.key)]),
         " — run the analysis to get test drafts for them.") : null,
       s.tests.length ? el("table", {},
-        el("thead", {}, el("tr", {}, ["", "Test", "Why", "Stories"].map(h => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ["", "Test", "Why", "Last run", "Stories"].map(h => el("th", {}, h)))),
         el("tbody", {}, s.tests.map(x => el("tr", {},
           el("td", {}, el("span", { class: "tier " + x.tier }, x.tier)),
           el("td", {}, jk(x.key), el("div", {}, x.summary), x.needs_update ? el("div", { class: "s-mid", style: "font-size:12px" }, "⚠ may need updating first (its story changed)") : null),
           el("td", {}, el("ul", { class: "flags" }, x.reasons.map(r => el("li", {}, r)))),
+          el("td", { style: "white-space:nowrap" }, x.last_run ? [el("span", { class: "run " + runClass(x.last_run.status) }, runLabel(x.last_run.status)), el("div", { class: "muted", style: "font-size:12px" }, x.last_run.execution)] : el("span", { class: "muted" }, "–")),
           el("td", { style: "white-space:nowrap" }, x.stories.join(", ")))))) : el("div", { class: "empty" }, "No existing tests are linked to these stories or components.")));
+}
+const runClass = st => /^(PASS|PASSED)$/.test(st) ? "pass" : /^(FAIL|FAILED|BLOCKED|ABORTED)$/.test(st) ? "fail" : "todo";
+const runLabel = st => ({ PASS: "Passed", PASSED: "Passed", FAIL: "Failed", FAILED: "Failed", BLOCKED: "Blocked", ABORTED: "Aborted", TODO: "To do", EXECUTING: "Running" }[st] || st);
+// "Create test execution": the chosen tiers' tests become a Test Execution for the release in Jira.
+function execCard(key, s) {
+  const tiers = relState.execTiers || (relState.execTiers = new Set(["must", "should"]));
+  const chosen = () => s.tests.filter(t => tiers.has(t.tier)).map(t => t.key);
+  const name = el("input", { value: relState.execName || `Regression ${s.version}`, style: "min-width:260px", oninput: e => relState.execName = e.target.value });
+  const count = el("b");
+  const btn = el("button", { class: "primary" });
+  const update = () => { const n = chosen().length; count.textContent = plural(n, "test"); btn.textContent = `Create test execution with ${plural(n, "test")}`; n ? btn.removeAttribute("disabled") : btn.setAttribute("disabled", ""); };
+  const result = el("div");
+  btn.onclick = async () => {
+    const tests = chosen();
+    if (!confirm(`Create a test execution "${name.value.trim() || "Regression " + s.version}" in Jira for ${s.version} with ${plural(tests.length, "test")}?`)) return;
+    btn.setAttribute("disabled", "");
+    try {
+      const r = await api(`/api/projects/${key}/regression/execution`, { method: "POST", body: JSON.stringify({ version: s.version, tests, summary: name.value }) });
+      fill(result, r.dry_run ? el("div", { class: "test-result ok" }, `Dry run: Jira was not changed (${plural(r.tests, "test")}).`)
+        : r.error ? el("div", { class: "test-result bad" }, jk(r.key), " ", el("span", {}, "Created, but adding the tests failed: " + r.error))
+        : el("div", { class: "test-result ok" }, "✓ ", jk(r.key), " ", el("span", {}, `Created (${r.issue_type}) with ${plural(r.tests, "test")}`
+            + (r.how === "links" ? " as issue links (Xray's API was not available)" : "") + (r.fix_version ? `, fix version ${r.fix_version}` : "") + ".")));
+    } catch (e) { fill(result, el("div", { class: "test-result bad" }, e.message)); }
+    update();
+  };
+  const box = (t, label) => el("label", { class: "check" }, el("input", { type: "checkbox", ...(tiers.has(t) ? { checked: "" } : {}),
+    onchange: e => { e.target.checked ? tiers.add(t) : tiers.delete(t); update(); } }), el("span", {}, `${label} (${s.counts[t]})`));
+  update();
+  return el("div", { class: "card exec-card" },
+    el("h3", {}, "Run it: create a test execution in Jira"),
+    el("div", { class: "exec-row" }, box("must", "Must"), box("should", "Should"), box("could", "Could"),
+      el("label", {}, "Name ", name), btn),
+    el("div", { class: "muted", style: "font-size:12px" }, "The execution gets fix version ", el("b", {}, s.version), ". With Xray the tests are added to it as test runs; without Xray they are linked to it."),
+    result);
+}
+
+// ------------------------------------------------------------ changes in Jira (audit trail)
+const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", "field changed": "Field changed",
+  commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution" };
+const jlogState = { scope: "project", action: "" };
+async function loadJiraLog() {
+  const box = $("#jlog");
+  const scoped = jlogState.scope === "project" && project();
+  let rows;
+  try { rows = await api(`/api/jira-log?limit=2000${scoped ? "&project=" + encodeURIComponent(project()) : ""}`); }
+  catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  const shown = rows.filter(r => !jlogState.action || r.action === jlogState.action);
+  const csv = () => {
+    const q = v => `"${String(v).replace(/"/g, '""')}"`;
+    const text = "\ufeff" + [["When", "Project", "Issue", "Change", "Details"], ...shown.map(r => [r.at, r.project, r.issue, JLOG_ACTIONS[r.action] || r.action, r.detail])]
+      .map(r => r.map(q).join(",")).join("\r\n");
+    const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: `jira-changes${scoped ? "-" + project() : ""}.csv` });
+    a.click(); URL.revokeObjectURL(a.href);
+  };
+  const pick = (k, opts) => el("select", { onchange: e => { jlogState[k] = e.target.value; loadJiraLog(); } },
+    opts.map(([v, l]) => el("option", { value: v, ...(jlogState[k] === v ? { selected: "" } : {}) }, l)));
+  fill(box,
+    el("div", { class: "fbar" },
+      pick("scope", [["project", project() ? `This project (${project()})` : "This project"], ["all", "All projects"]]),
+      pick("action", [["", "All changes"], ...Object.entries(JLOG_ACTIONS)]),
+      searchBox("jlog-search", "Search issue or details…", "#jlog tbody tr", "#jlog-hits"), el("span", { id: "jlog-hits", class: "muted" }),
+      el("span", { class: "muted" }, plural(shown.length, "change")),
+      shown.length ? el("button", { style: "margin-left:auto", onclick: csv }, "Download CSV") : null),
+    el("p", { class: "muted", style: "margin-top:0" }, "Everything this app changed in Jira, newest first: tests it created, links, fields, comments, test sets and test executions. Kept when a project is reset."),
+    shown.length ? el("table", { class: "fs" },
+      el("thead", {}, el("tr", {}, ["When", "Issue", "Change", "Details"].map(h => el("th", {}, h)))),
+      el("tbody", {}, shown.map(r => el("tr", { "data-text": [r.issue, r.action, r.detail].join(" ").toLowerCase() },
+        el("td", { style: "white-space:nowrap", title: new Date(r.at).toLocaleString(LOC()) }, ago(r.at)),
+        el("td", { style: "white-space:nowrap" }, jk(r.issue)),
+        el("td", { style: "white-space:nowrap" }, el("span", { class: "jl-act jl-" + r.action.replace(/ /g, "-") }, JLOG_ACTIONS[r.action] || r.action)),
+        el("td", {}, r.detail)))))
+    : el("div", { class: "empty" }, rows.length ? "No changes of this kind." : "Nothing changed in Jira yet (changes are recorded from version 0.21 on)."));
 }
 
 // ------------------------------------------------------------ execution & NCR tracking
@@ -1919,10 +2053,13 @@ const SETTINGS_FORM = [
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
-    { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud the steps go in the description (Xray / Zephyr Cloud use separate APIs). If writing steps fails, they stay in the description." },
+    { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud they become Xray test steps when the Xray API key below is set, otherwise they go in the description. If writing steps fails, they stay in the description." },
     { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", ph: "empty = no fix version", opts: ["story"], help: "\"story\" = the fix version of the story the test covers; empty = none; or a version name, e.g. 2.4. You can also pick one on the drafts page before adding tests to Jira. A version Jira does not know is left out." },
     { k: "test_set_type", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, the app looks for one named like a test set." },
-    { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. Xray Cloud is not supported: links are used there." },
+    { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. On Jira Cloud, Xray's API is used when the Xray API key below is set; otherwise links." },
+    { k: "xray_client_id", label: "Xray Cloud client id", ph: "from Xray → Settings → API Keys", help: "Jira Cloud with Xray only. With an Xray API key (client id and secret, created by a Jira admin in Xray's global settings → API Keys) the app writes real Xray test steps, reads and changes test set members, reads run results (pass / fail) and adds tests to test executions. Not needed on Jira Data Center / Server." },
+    { k: "xray_client_secret", type: "secret", label: "Xray Cloud client secret" },
+    { k: "xray_cloud_url", label: "Xray Cloud address", ph: "https://xray.cloud.getxray.app", help: "Change only for another Xray region, e.g. https://eu.xray.cloud.getxray.app." },
     { k: "ncr_types", type: "list", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports, exactly as your Jira calls them (e.g. NonconformityReport). Comma-separated. If the name does not exist in a project, the app looks for a type named like a non-conformity report and tells you which one it used. Their fields are checked in Field suggestions; with \"Learn from NCRs\" on, the analysis also learns from them. To get regression test drafts for every NCR on its own, also add them to Story issue types." },
     { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "Read the project's NCRs (open and closed) during the analysis: the project summary learns the recurring problems, each story is shown the NCRs about it so regression tests are suggested, and the report gets an NCR overview." },
     { k: "ncr_verification_fields", type: "list", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification. Names as shown in Jira, or ids." },
@@ -2164,7 +2301,9 @@ function watchJob(key) {
     $("#analyze").disabled = false;
     if (p.state === "done") {
       msg(`Done in ${dur(p.elapsed_s)}.` + (p.reused ? ` ${p.reused} stor${p.reused === 1 ? "y" : "ies"} re-used from an earlier run.` : ""));
-      lastReport = null; await loadReport(); setTimeout(() => { if (jobProject === key) fill($("#job")); }, 4000);
+      lastReport = null; await loadReport();
+      // On the report tab the result is already in view; elsewhere the card stays with an "Open report" button.
+      if (!$("#report").hidden) setTimeout(() => { if (jobProject === key && !$("#report").hidden) fill($("#job")); }, 4000);
     } else if (p.state === "cancelled") msg("Analysis cancelled. Stories finished so far are kept: the next run continues from there.");
     else if (p.state === "failed") msg("");
     else if (p.state === "limit_reached") msg("Stopped at the token budget. Click Analyze project again to continue with the remaining stories.");
@@ -2206,7 +2345,10 @@ function renderJob(p) {
       running ? el("button", { onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Stopping…";
         try { await api(`/api/projects/${p.project}/analyze/cancel`, { method: "POST" }); } catch (err) { msg(err.message); }
-      } }, "Cancel") : el("button", { onclick: () => fill(box) }, "Close")),
+      } }, "Cancel") : el("span", { class: "job-btns" },
+        p.state !== "failed" && (p.project !== project() || $("#report").hidden)
+          ? el("button", { class: "primary", onclick: () => { if (project() !== p.project) setProject(p.project); showTab("report"); fill(box); } }, "Open report") : null,
+        el("button", { onclick: () => fill(box) }, "Close"))),
     running ? el("div", { class: "steps" }, stages.map(([k, label], i) =>
       el("span", { class: i === cur ? "now" : i < cur ? "past" : "" }, (i < cur ? "✓ " : "") + label))) : null,
     p.note ? el("div", { class: "muted", style: "margin-top:6px;font-size:13px" }, p.note) : null,
@@ -2235,7 +2377,7 @@ function renderReport(r) {
   fill($("#report"), 
     el("div", { class: "kpis" },
       kpi(t.requirements, "Stories & bugs"), kpi(t.tests, "Existing tests"),
-      kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score, "Avg. coverage score (0–100)"),
+      kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score == null ? "–" : Math.round(t.avg_coverage_score), "Avg. coverage score (0–100)"),
       kpi(t.new_drafts, "New test drafts"),
       r.models?.light ? kpi(t.light_model_stories ?? 0, `Stories on the light model (${r.models.light}) this run`) : null,
       t.tokens ? kpi(fmtTok(t.tokens.input_tokens + t.tokens.output_tokens), `AI tokens (${fmtTok(t.tokens.input_tokens)} in · ${fmtTok(t.tokens.output_tokens)} out${t.tokens.estimated_requests ? ", estimated" : ""})`) : null),
@@ -2270,21 +2412,24 @@ function renderReport(r) {
             q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
               jk(n.key, "ncr-tag" + (n.open ? " open" : "")), el("span", { class: "muted" }, n.status)))) : null),
         el("td", {}, badge(q.category)),
-        el("td", {}, q.linked_tests.length ? q.linked_tests.join(", ") : el("span", { class: "s-bad" }, "none"),
+        el("td", {}, q.linked_tests.length ? linkedTests(q) : el("span", { class: "s-bad" }, "none"),
           (q.tests_to_review || []).length ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + q.tests_to_review.join(", ")) : null,
           (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),
             q.possible_tests.map(t => el("div", { class: "maybe-row" },
               el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
               el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
         el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
-        el("td", {}, q.missing_scenarios.length ? el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m))) : el("span", { class: "muted" }, "–"),
+        el("td", {}, q.missing_scenarios.length ? el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
           (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
             `📝 ${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} → review`) : null))))) :
       el("div", { class: "empty" }, "No stories in this group."),
     (r.skipped_duplicates || []).length ? el("div", { class: "card", style: "margin-top:14px" },
       el("h3", {}, `Suggestions skipped as duplicates (${r.skipped_duplicates.length})`),
       el("div", { class: "muted" }, "The embedding model found these suggested tests too similar to an existing test or draft."),
-      el("ul", {}, r.skipped_duplicates.map(d => el("li", {}, `${d.title} — similar to ${d.similar_to} (${Math.round(d.similarity * 100)}%)`)))) : null);
+      el("ul", { class: "dups" }, r.skipped_duplicates.map(d => el("li", {},
+        el("span", {}, d.covers ? [jk(d.covers), " · "] : "", d.title),
+        el("div", { class: "muted", style: "font-size:13px" }, "≈ ", dupTarget(d.similar_to), ` (${Math.round(d.similarity * 100)}%)`),
+        d.test ? el("button", { class: "small", title: "Add it to the drafts anyway, for review", onclick: e => createAnyway(e.target, r.project, d) }, "Create anyway") : null)))) : null);
   if ((r.warnings || []).length) $("#report").prepend(el("div", { class: "banner" }, r.warnings.join(" · ")));
   // The trend chart loads after the report so it never slows the report down; filter clicks reuse it.
   if (renderReport.trend?.key === r.project + r.generated_at) { if (renderReport.trend.node) $("#trend-slot").replaceWith(renderReport.trend.node); }
@@ -2403,6 +2548,8 @@ async function loadDrafts() {
       .map(([v, l]) => el("option", { value: v, ...(st === v ? { selected: "" } : {}) }, `${l} (${nStatus(v)})`)));
   const approved = all.filter(d => d.status === "approved").length;
   approvedCount = () => approved;
+  // compact by default once the list gets long; the checkbox then decides
+  const compact = draftFilter.compact ?? ds.length > 10;
   const sel = el("select", { onchange: e => { draftFilter = { ...draftFilter, cat: e.target.value, story: "" }; loadDrafts(); } },
     el("option", { value: "" }, "All stories"),
     Object.keys(CATS).map(c => el("option", { value: c, ...(draftFilter.cat === c ? { selected: "" } : {}) }, CATS[c].label)));
@@ -2413,30 +2560,119 @@ async function loadDrafts() {
       el("label", {}, "Show drafts for ", sel), stSel,
       draftFilter.story ? el("span", {}, "Story ", el("b", {}, draftFilter.story), " ",
         el("button", { onclick: () => { draftFilter.story = ""; loadDrafts(); } }, "×")) : null,
-      searchBox("drafts-search", "Search drafts…", "#drafts > .card", "#drafts-hits"), el("span", { id: "drafts-hits", class: "s-mid" }),
+      searchBox("drafts-search", "Search drafts…", "#drafts .dcard", "#drafts-hits"), el("span", { id: "drafts-hits", class: "s-mid" }),
       el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`)),
     el("div", { class: "toolbar" },
       el("button", { title: "Approve the drafts shown (after the filters and search) that wait for review", onclick: () => bulk(searched(), "approve") }, "Approve shown pending"),
-      el("label", { title: "Hide the steps to see more drafts at once" }, el("input", { type: "checkbox", ...(draftFilter.compact ? { checked: "" } : {}), onchange: e => { draftFilter.compact = e.target.checked; loadDrafts(); } }), " Compact"),
+      el("button", { title: "Tick the drafts shown (after the filters and search) to change them together", onclick: () => {
+        const open = searched().filter(d => d.status !== "published");
+        const all = open.every(d => draftSel.has(d.id));
+        open.forEach(d => all ? draftSel.delete(d.id) : draftSel.add(d.id)); loadDrafts(); } }, "Select shown"),
+      draftSel.size ? el("button", { class: "primary", onclick: () => bulkEditPanel(all) }, `Edit ${draftSel.size} selected…`) : null,
+      draftSel.size ? el("button", { class: "small", onclick: () => { draftSel.clear(); loadDrafts(); } }, "Clear selection") : null,
+      el("label", { title: "Hide the steps to see more drafts at once" }, el("input", { type: "checkbox", ...(compact ? { checked: "" } : {}), onchange: e => { draftFilter.compact = e.target.checked; loadDrafts(); } }), " Compact"),
       el("span", { class: "export" }, "Export",
         ["xlsx", "csv"].map(f => el("a", { href: `/api/projects/${project()}/drafts/export?format=${f}&status=${st}`,
           title: f === "csv" ? "One row per step, grouped by TCID: the layout the Xray and Zephyr test case importers read" : "Excel: one sheet with a row per test, one with a row per step" }, f === "csv" ? "CSV" : "Excel"))),
       el("label", { style: "margin-left:auto", title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
       el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
-    ...(ds.length ? ds.map(d => draftCard(d, catOf[d.covers], draftFilter.compact)) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
+    el("div", { id: "bulk-panel" }),
+    ...(ds.length ? draftGroups(ds, catOf, compact) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
+}
+// Drafts grouped by the story they cover; a group can be folded and approved at once.
+const draftClosed = new Set();
+const draftSel = new Set();
+// Change priority, type, labels or components of the selected drafts together.
+function bulkEditPanel(all) {
+  const box = $("#bulk-panel"); if (!box) return;
+  const sel = all.filter(d => draftSel.has(d.id));
+  const opt = (v, l) => el("option", { value: v }, l);
+  const prio = el("select", {}, opt("", "Keep"), ["Highest", "High", "Medium", "Low", "Lowest"].map(p => opt(p, p)));
+  const type = el("select", {}, opt("", "Keep"), ["functional", "negative", "edge", "security", "performance", "regression"].map(t => opt(t, t)));
+  const addL = el("input", { placeholder: "e.g. smoke, sprint-42" });
+  const remL = el("input", { placeholder: "labels to take off" });
+  const compMode = el("select", { onchange: () => comps.disabled = compMode.value !== "set" }, opt("", "Keep"), opt("set", "Set to"), opt("clear", "Clear"));
+  const comps = el("input", { list: "bulk-comps", placeholder: "Checkout, Payments", disabled: "" });
+  const dl = el("datalist", { id: "bulk-comps" });
+  api(`/api/projects/${project()}/components`).then(cs => fill(dl, (cs || []).map(c => el("option", { value: c })))).catch(() => {});
+  const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
+  const err = el("span", { class: "s-bad" });
+  fill(box, el("div", { class: "card bulk-card" },
+    el("h3", {}, `Change ${plural(sel.length, "draft")}`),
+    el("div", { class: "bulk-grid" },
+      el("label", {}, "Priority"), prio, el("label", {}, "Type"), type,
+      el("label", {}, "Add labels"), addL, el("label", {}, "Remove labels"), remL,
+      el("label", {}, "Components"), el("div", { class: "bulk-comp" }, compMode, comps, dl)),
+    el("div", { class: "muted", style: "font-size:12px;margin:6px 0" }, "Labels and components are set on the test when it is added to Jira. Drafts already in Jira are not changed."),
+    el("div", { class: "actions" },
+      el("button", { onclick: () => fill(box) }, "Cancel"),
+      el("button", { class: "primary", onclick: async () => {
+        const body = { ids: [...draftSel], priority: prio.value || null, type: type.value || null, add_labels: list(addL.value), remove_labels: list(remL.value),
+          components: compMode.value === "set" ? list(comps.value) : compMode.value === "clear" ? [] : null };
+        try {
+          const r = await api(`/api/projects/${project()}/drafts/bulk`, { method: "POST", body: JSON.stringify(body) });
+          msg(`${plural(r.changed, "draft")} changed` + (r.skipped ? `, ${r.skipped} skipped (already in Jira)` : "") + ".");
+          draftSel.clear(); loadDrafts();
+        } catch (e) { err.textContent = e.message; }
+      } }, "Apply"), err)));
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function draftGroups(ds, catOf, compact) {
+  const groups = new Map();
+  for (const d of ds) { if (!groups.has(d.covers)) groups.set(d.covers, []); groups.get(d.covers).push(d); }
+  const title = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.summary]));
+  return [...groups].map(([key, list]) => {
+    const pending = list.filter(d => d.status === "draft");
+    const done = list.filter(d => d.status === "approved").length;
+    const det = el("details", { class: "dgroup", ...(draftClosed.has(key) ? {} : { open: "" }),
+      ontoggle: e => e.target.open ? draftClosed.delete(key) : draftClosed.add(key) },
+      el("summary", {},
+        el("span", { class: "dg-key", translate: "no" }, key),
+        el("span", { class: "dg-title" }, title[key] || ""),
+        catOf[key] ? badge(catOf[key]) : null,
+        el("span", { class: "muted dg-count" }, [plural(list.length, "draft"), done ? `${done} approved` : null].filter(Boolean).join(" · ")),
+        pending.length ? el("button", { class: "small", title: `Approve the ${pending.length} drafts of ${key} that wait for review`,
+          onclick: e => { e.preventDefault(); e.stopPropagation(); bulk(pending, "approve"); } }, `Approve all ${pending.length}`) : null),
+      list.map(d => draftCard(d, null, compact)));
+    return det;
+  });
 }
 
+// A linked test: key, title and (on click) the start of its description, so the score can be judged.
+function linkedTests(q) {
+  const info = Object.fromEntries((q.linked_test_info || []).map(t => [t.key, t]));
+  return el("div", { class: "ltests" }, q.linked_tests.map(k => {
+    const t = info[k];
+    if (!t) return el("div", {}, jk(k));
+    return t.description ? el("details", {}, el("summary", {}, jk(k), " ", el("span", {}, t.summary)), el("div", { class: "muted ltest-desc" }, t.description))
+                         : el("div", {}, jk(k), " ", el("span", {}, t.summary));
+  }));
+}
+// "SHOP-101: Login works" → a Jira link and the title; "draft: …" stays text.
+const dupTarget = s => { const m = /^([A-Z][A-Z0-9_]+-\d+): (.*)$/.exec(s || ""); return m ? [jk(m[1]), " ", m[2]] : s; };
+async function createAnyway(btn, key, d) {
+  btn.disabled = true;
+  try {
+    const r = await api(`/api/projects/${key}/drafts`, { method: "POST", body: JSON.stringify(d.test) });
+    btn.replaceWith(r.created ? el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(d.covers); } }, "Draft created → review")
+                              : el("span", { class: "muted" }, "Already in the drafts"));
+  } catch (e) { btn.disabled = false; msg("Error: " + e.message); }
+}
 const draftText = d => { const t = d.test; return [t.title, t.covers, t.scenario, t.type, t.preconditions, d.jira_key, ...t.steps.flatMap(s => [s.action, s.expected])].join(" ").toLowerCase(); };
 function draftCard(d, cat, compact) {
   const t = d.test;
   const locked = d.status === "published";
-  const card = el("div", { class: "card draft-" + d.status, "data-text": draftText(d) },
+  const card = el("div", { class: "card dcard draft-" + d.status, "data-text": draftText(d) },
     el("div", { class: "draft-head" },
       el("div", {},
-        el("h3", {}, t.title),
+        el("h3", {}, locked ? null : el("input", { type: "checkbox", class: "dsel", title: "Select for changing several drafts at once", ...(draftSel.has(d.id) ? { checked: "" } : {}),
+          onchange: e => { e.target.checked ? draftSel.add(d.id) : draftSel.delete(d.id); loadDrafts(); } }), t.title),
+        (t.labels || []).length || (t.components || []).length ? el("div", { class: "dmeta" },
+          (t.components || []).map(c => el("span", { class: "ftype", title: "Component" }, "◆ " + c)),
+          (t.labels || []).map(l => el("span", { class: "ftype", title: "Label" }, "# " + l))) : null,
         el("div", { class: "muted" }, `Covers ${t.covers} `, cat ? badge(cat) : "", ` · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
           d.jira_key ? [" → ", jk(d.jira_key)] : "",
-          versionsOf(d)?.length ? el("span", { class: "ftype", title: "Fix version the test gets in Jira" }, "🏷 " + versionsOf(d).join(", ")) : "", d.note ? ` · ${d.note}` : ""),
+          versionsOf(d)?.length ? el("span", { class: "ver-pill", title: "Fix version the test gets in Jira" }, "Fix version ", el("b", { translate: "no" }, versionsOf(d).join(", "))) : "", d.note ? ` · ${d.note}` : ""),
         t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),
@@ -2446,10 +2682,14 @@ function draftCard(d, cat, compact) {
         : [el("span", { class: "s-" + (d.status === "approved" ? "ok" : "bad"), style: "align-self:center; font-weight:600" }, d.status === "approved" ? "✓ Approved" : "✗ Rejected"),
           el("button", { title: "Back to review", onclick: () => review(d.id, "reopen") }, "Undo")])),
     compact ? null : t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
-    compact ? null : el("table", { class: "steps", style: "margin-top:8px" },
-      el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", {}, "Expected result"))),
-      el("tbody", {}, t.steps.map((s, i) => el("tr", {}, el("td", {}, i + 1), el("td", {}, s.action), el("td", {}, s.expected))))));
+    compact ? null : stepsTable(t.steps));
   return card;
+}
+function stepsTable(steps) {
+  const withData = steps.some(s => (s.data || "").trim());
+  return el("table", { class: "steps", style: "margin-top:8px" },
+    el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), withData ? el("th", {}, "Test data") : null, el("th", {}, "Expected result"))),
+    el("tbody", {}, steps.map((s, i) => el("tr", {}, el("td", {}, i + 1), el("td", {}, s.action), withData ? el("td", { class: "step-data" }, s.data || "") : null, el("td", {}, s.expected)))));
 }
 
 function edit(d, card) {
@@ -2459,22 +2699,23 @@ function edit(d, card) {
   const pre = el("textarea", { rows: 2 }, t.preconditions || "");
   const prio = el("select", {}, ["Highest", "High", "Medium", "Low", "Lowest"].concat(["Highest", "High", "Medium", "Low", "Lowest"].includes(t.priority) ? [] : [t.priority])
     .map(p => el("option", { value: p, ...(p === t.priority ? { selected: "" } : {}) }, p)));
-  const steps = t.steps.map(s => ({ ...s }));
+  const steps = t.steps.map(s => ({ data: "", ...s }));
   const box = el("div");
   const grow = e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; };
   const draw = (focus) => {
     fill(box, el("table", { class: "step-edit" },
-      el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", {}, "Expected result"), el("th", {}))),
+      el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", { class: "col-data" }, "Test data"), el("th", {}, "Expected result"), el("th", {}))),
       el("tbody", {}, steps.map((st, i) => el("tr", {},
         el("td", { class: "muted" }, i + 1),
         el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "action", placeholder: "What the tester does", oninput: e => { st.action = e.target.value; grow(e); } }, st.action)),
+        el("td", { class: "col-data" }, el("textarea", { rows: 1, "data-i": i, "data-f": "data", placeholder: "Input values (optional)", oninput: e => { st.data = e.target.value; grow(e); } }, st.data)),
         el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "expected", placeholder: "What should happen", oninput: e => { st.expected = e.target.value; grow(e); } }, st.expected)),
         el("td", { class: "step-tools" },
           el("button", { type: "button", class: "small", title: "Move up", disabled: i ? null : "", onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; draw([i - 1, "action"]); } }, "↑"),
           el("button", { type: "button", class: "small", title: "Move down", disabled: i < steps.length - 1 ? null : "", onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; draw([i + 1, "action"]); } }, "↓"),
-          el("button", { type: "button", class: "small", title: "Insert a step below", onclick: () => { steps.splice(i + 1, 0, { action: "", expected: "" }); draw([i + 1, "action"]); } }, "+"),
+          el("button", { type: "button", class: "small", title: "Insert a step below", onclick: () => { steps.splice(i + 1, 0, { action: "", data: "", expected: "" }); draw([i + 1, "action"]); } }, "+"),
           el("button", { type: "button", class: "small danger", title: "Delete this step", onclick: () => { steps.splice(i, 1); draw(); } }, "×")))))),
-      el("button", { type: "button", class: "small", style: "margin-top:6px", onclick: () => { steps.push({ action: "", expected: "" }); draw([steps.length - 1, "action"]); } }, "+ Add step"));
+      el("button", { type: "button", class: "small", style: "margin-top:6px", onclick: () => { steps.push({ action: "", data: "", expected: "" }); draw([steps.length - 1, "action"]); } }, "+ Add step"));
     box.querySelectorAll("textarea").forEach(ta => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; });
     if (focus) box.querySelector(`textarea[data-i="${focus[0]}"][data-f="${focus[1]}"]`)?.focus();
   };
@@ -2487,7 +2728,7 @@ function edit(d, card) {
     el("div", { class: "actions", style: "margin-top:10px" },
       el("button", { onclick: loadDrafts }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
-        const clean = steps.map(s => ({ action: s.action.trim(), expected: s.expected.trim() })).filter(s => s.action || s.expected);
+        const clean = steps.map(s => ({ action: s.action.trim(), data: (s.data || "").trim(), expected: s.expected.trim() })).filter(s => s.action || s.expected || s.data);
         if (!title.value.trim()) return err.textContent = "The test needs a title.";
         if (!clean.length) return err.textContent = "Add at least one step.";
         if (clean.some(s => !s.action)) return err.textContent = "Every step needs an action.";

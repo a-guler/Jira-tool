@@ -116,7 +116,8 @@ async fn regression_set_for_a_release() {
     // search is in no component of the release
     assert_eq!(tier("SHOP-104"), None);
     assert_eq!(set["counts"]["must"], 2);
-    assert_eq!(set["jql_must"], "key in (SHOP-102, SHOP-103)");
+    // SHOP-103 failed in its last run (the demo's SHOP-401): it comes first
+    assert_eq!(set["jql_must"], "key in (SHOP-103, SHOP-102)");
     assert_eq!(keys(&set["untested_stories"], "key"), ["SHOP-3", "SHOP-4"]);
     let csv = jira_test_assistant::release::to_csv(&set);
     assert!(csv.starts_with("Tier,Test,Summary"));

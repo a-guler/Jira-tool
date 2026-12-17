@@ -90,10 +90,18 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 
 - **Search** the report and the drafts by key or any words (title, scenario, steps). The report's
   *Missing scenarios* column links to the drafts written for each story.
-- **Filter** drafts by status (to review, approved, rejected, in Jira); **Compact** hides the steps.
-- **Edit** a draft: title, scenario, priority, preconditions, and the steps as a table. Insert,
-  delete and move steps up or down.
+- Drafts are **grouped by story**. Fold a story away, or **Approve all N** of its drafts at once.
+- **Filter** drafts by status (to review, approved, rejected, in Jira); **Compact** hides the steps
+  (it is on by default when more than 10 drafts are shown).
+- **Edit** a draft: title, scenario, priority, preconditions, and the steps as a table with
+  **Action**, **Test data** and **Expected result**. Insert, delete and move steps up or down. Test
+  data goes to Xray's *Data* column, the Excel / CSV export and the description table.
+- **Change several drafts at once**: tick drafts (or **Select shown**), then **Edit N selected…** to
+  set the priority or type, add or remove labels, or set the components. Labels and components are
+  set on the test when it is added to Jira.
 - **Approve shown pending** approves only what the filters and the search leave visible.
+- The report shows each linked test's title (click it for the start of its description), and
+  *Suggestions skipped as duplicates* have **Create anyway**.
 - **Export** the shown drafts as **Excel** (a sheet with a row per test, and one with a row per step)
   or **CSV** with one row per step grouped by *TCID*, the layout the Xray and Zephyr test case
   importers read.
@@ -105,7 +113,8 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 **Add N approved to Jira** creates the approved drafts as test issues, links each to its story and:
 
 - writes the steps as **real test steps** (they show in the test's Steps section and in test runs):
-  through **Xray** or **Zephyr Squad** on Jira Data Center / Server, found automatically. The
+  through **Xray** or **Zephyr Squad** on Jira Data Center / Server, found automatically, or
+  through **Xray Cloud** on Jira Cloud when its API key is set (see *Xray on Jira Cloud*). The
   description then keeps the covered story, type, scenario and preconditions. Without a step API
   (Jira Cloud, or *Test steps* set to *A table in the description*) the steps are a table in the
   description, as before. If writing the steps fails, they stay in the description.
@@ -113,7 +122,7 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
   (or none) next to the button, or change the default in *Settings → Jira → Fix version of new
   tests*. A version Jira refuses is left out and the test is still created.
 
-Each draft shows the version it will get (🏷 2.4); after publishing it shows the Jira key, the
+Each draft shows the version it will get (*Fix version 2.4*); after publishing it shows the Jira key, the
 fix version and where the steps went.
 
 ## Field suggestions: component, severity, priority, labels, test links
@@ -188,8 +197,11 @@ Each NCR gets one state, most serious first: 🔁 *problem came back*, ⚠ *weak
 its test passed after the fix (with a note such as "SHOP-201 passed in 2.4.1"), and can post the
 findings as a comment on the NCR in Jira. Unchanged NCRs are not sent to the AI again.
 
-Test runs from Xray or Zephyr are not read yet, so "the test passed after the fix" is confirmed by
-you with **Mark verified**.
+"The test passed after the fix" is confirmed by you with **Mark verified**. On an NCR whose problem
+came back, whose corrective action is weak or that has no test, the button is not highlighted and
+asks you to confirm first.
+
+In **Field suggestions**, *Apply* waits a few seconds before writing to Jira, with an **Undo**.
 
 ## Release regression set
 
@@ -200,9 +212,38 @@ Tab **Release regression**: pick a fix version and click **Build regression set*
   component has non-conformance reports, and regression tests linked to NCRs in those components.
 - **Could**: the other tests of stories in those components.
 
-Each test shows why it was picked, and whether it may need updating first. Copy the JQL
-(`key in (…)`) into Jira's search or a Test Plan / Test Execution, or download the list as CSV.
-Stories in the release without any test are listed separately.
+Each test shows why it was picked, whether it may need updating first, and its **last run**
+(passed / failed, and in which execution) from the project's test executions of the last 120 days.
+A test that **failed or was blocked in its last run is a must**, whatever it covers.
+
+**Create test execution**: tick the tiers (must, should, could), name it and click
+*Create test execution with N tests*. The app creates a Test Execution issue with the release as
+fix version and adds the tests: as Xray test runs (Xray on Data Center / Server, or Xray Cloud with
+its API key), otherwise as issue links. You can still copy the JQL (`key in (…)`) or download the
+list as CSV. Stories in the release without any test are listed separately.
+
+## Xray on Jira Cloud
+
+Xray Cloud keeps test steps, test set members and test runs outside Jira, behind its own API. To use
+them, a Jira admin creates an **API key** in Xray (Jira settings → Apps → Xray → *API Keys*) and you
+enter its **client id** and **client secret** in *Settings → Jira* (`XRAY_CLIENT_ID`,
+`XRAY_CLIENT_SECRET`; the secret is stored like the other tokens). For another Xray region set
+*Xray Cloud address*, e.g. `https://eu.xray.cloud.getxray.app` (`XRAY_CLOUD_URL`). Then on Jira
+Cloud the app:
+
+- writes new tests' steps as Xray test steps (with test data),
+- reads and changes test set members,
+- reads run results (pass / fail) for the tracking tab, the lead view and the regression set,
+- adds tests to test executions.
+
+On Jira Data Center / Server none of this is needed: Xray's REST API there uses the Jira token.
+
+## Changes in Jira (audit trail)
+
+The **🕘 Jira changes** tab lists everything the app changed in Jira, newest first: tests created
+(with their fix version), test steps, links, field changes, comments, test set changes and test
+executions with the tests added. Filter by project or kind of change, search, and download it as
+CSV. The list is kept when a project is reset.
 
 ## Execution & NCR tracking
 
@@ -213,7 +254,7 @@ period (7 days to 12 months) and, if you like, one release. No AI is used.
   runs, runs still to do, open and overdue test executions, a bar of all runs, the **failing tests**
   (and in which executions they failed) and every execution with its due date, assignee and results.
   Executions are the issue types in Settings → Test lead view (by default `Test Execution`); pass and
-  fail results come from Xray on Jira Data Center / Server.
+  fail results come from Xray on Jira Data Center / Server, or from Xray Cloud with its API key.
 - **NCRs**: open NCRs, NCRs opened and closed in the period, the average time to close, how many
   resolved NCRs are verified (all time and in the period), a weekly chart of opened vs. closed NCRs
   (hover for the numbers, or show it as a table), the state of the last NCR verification check,
@@ -254,8 +295,8 @@ suggestion and untick tests before you apply it; nothing changes in Jira until y
 
 Membership is read and changed through **Xray's REST API on Jira Data Center / Server**
 (`/rest/raven/1.0/api/testset/{key}/test`), or else through **issue links** between the set and
-its tests (link type from *Link type*). *Automatic* tries Xray first; on Jira Cloud links are used
-(Xray Cloud's GraphQL API is not supported). Settings: *Test set issue type* (default `Test Set`;
+its tests (link type from *Link type*). *Automatic* tries Xray first; on Jira Cloud Xray Cloud's API
+is used when its API key is set, otherwise links. Settings: *Test set issue type* (default `Test Set`;
 if missing, a type named like a test set is used) and *Test set members* (automatic / Xray / links).
 
 ## Test style (house style)
@@ -342,7 +383,7 @@ the same as ★ My projects (choose them under *Projects in this view* on the Po
   have no test, or it is a week away with untested stories or open bugs. **Regression set** opens the
   release regression of that version.
 - **Test plans & runs**: open test plans and executions, and those finished in the last 30 days: due date
-  (overdue first), assignee, release, number of tests and, with Xray on Data Center / Server, the run
+  (overdue first), assignee, release, number of tests and, with Xray (Data Center / Server, or Cloud with its API key), the run
   results (pass / fail / to do). *Who has what* shows each person's open, overdue and due-this-week
   items; click one to see only theirs.
 - **Status report**: everything above as one report: **Copy (Markdown)** for email, Confluence or
@@ -561,6 +602,11 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
 | GET | `/i18n/tr.js` | Turkish interface text (the page translates itself with it when the interface language is Türkçe) |
 | GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, weekly trend |
+| GET / POST | `/api/projects/{key}/drafts` | list drafts / add one by hand (a `SuggestedTest`, e.g. a skipped duplicate) |
+| POST | `/api/projects/{key}/drafts/bulk` | change several drafts: `{"ids":[1,2],"priority":"Low","type":"regression","add_labels":["smoke"],"remove_labels":[],"components":["Checkout"]}` |
+| GET | `/api/projects/{key}/components` | the project's components |
+| POST | `/api/projects/{key}/regression/execution` | create a test execution for a release: `{"version":"2.4","tests":["ABC-1"],"summary":"Regression 2.4"}` |
+| GET | `/api/jira-log?project=ABC&limit=500` | changes the app made in Jira, newest first (all projects without `project`) |
 | GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
 | GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |
 | GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv&status=all` | drafts as Excel or CSV (one row per step) |

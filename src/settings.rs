@@ -43,6 +43,10 @@ pub struct SettingsPatch {
     pub style_guide: Option<String>,
     pub test_set_type: Option<String>,
     pub test_set_mode: Option<String>,
+    pub xray_client_id: Option<String>,
+    /// Secret. Empty string = keep the current value (use `clear` to remove it).
+    pub xray_client_secret: Option<String>,
+    pub xray_cloud_url: Option<String>,
     pub test_steps_mode: Option<String>,
     pub test_plan_types: Option<Vec<String>>,
     pub test_execution_types: Option<Vec<String>>,
@@ -133,11 +137,15 @@ impl SettingsPatch {
         if self.emb_api_key.as_deref() == Some("") {
             self.emb_api_key = None;
         }
+        if self.xray_client_secret.as_deref() == Some("") {
+            self.xray_client_secret = None;
+        }
         for c in std::mem::take(&mut self.clear) {
             match c.as_str() {
                 "jira_api_token" => self.jira_api_token = Some(String::new()),
                 "ai_api_key" => self.ai_api_key = Some(String::new()),
                 "emb_api_key" => self.emb_api_key = Some(String::new()),
+                "xray_client_secret" => self.xray_client_secret = Some(String::new()),
                 _ => {}
             }
         }
@@ -150,6 +158,7 @@ impl SettingsPatch {
             "jira_api_token" => Some(&mut self.jira_api_token),
             "ai_api_key" => Some(&mut self.ai_api_key),
             "emb_api_key" => Some(&mut self.emb_api_key),
+            "xray_client_secret" => Some(&mut self.xray_client_secret),
             _ => None,
         }
     }
@@ -210,8 +219,23 @@ impl SettingsPatch {
             auto_publish,
             dry_run,
             auto_update,
-            emb_api_key
+            emb_api_key,
+            xray_client_secret
         );
+        if let Some(v) = &p.xray_client_id {
+            s.xray_client_id = v.trim().to_string();
+        }
+        if let Some(u) = &p.xray_cloud_url {
+            let u = u.trim();
+            if !url_ok(u) {
+                bail!("Xray Cloud address must start with http:// or https://");
+            }
+            s.xray_cloud_url = if u.is_empty() {
+                "https://xray.cloud.getxray.app".into()
+            } else {
+                u.trim_end_matches('/').to_string()
+            };
+        }
         if let Some(c) = &p.update_channel {
             let c = c.trim().to_lowercase();
             if !crate::updates::CHANNELS.contains(&c.as_str()) {
@@ -445,6 +469,9 @@ pub fn public_view(s: &Settings) -> Value {
     v["test_set_type"] = json!(s.test_set_type);
     v["test_set_mode"] = json!(s.test_set_mode);
     v["test_steps_mode"] = json!(s.test_steps_mode);
+    v["xray_client_id"] = json!(s.xray_client_id);
+    v["xray_client_secret_set"] = json!(!s.xray_client_secret.is_empty());
+    v["xray_cloud_url"] = json!(s.xray_cloud_url);
     v["test_fix_version"] = json!(s.test_fix_version);
     v["update_channel"] = json!(s.update_channel);
     v["test_plan_types"] = json!(s.test_plan_types);

@@ -102,6 +102,13 @@ pub struct Settings {
     pub test_set_type: String,
     /// How test set members are kept: auto | xray (Server/DC REST API) | links (issue links).
     pub test_set_mode: String,
+    /// Xray Cloud API key (client id and secret, from Xray's global settings → API Keys).
+    /// With them, Jira Cloud gets Xray's test steps, test set members, run results and adding
+    /// tests to a test execution.
+    pub xray_client_id: String,
+    pub xray_client_secret: String,
+    /// Xray Cloud address (another region e.g. https://eu.xray.cloud.getxray.app).
+    pub xray_cloud_url: String,
     /// Issue types of test plans (lead view); a type named like a test plan is also found.
     pub test_plan_types: Vec<String>,
     /// Issue types of test executions / runs / cycles (lead view).
@@ -216,6 +223,9 @@ impl Settings {
             style_guide: s("TEST_STYLE_GUIDE", ""),
             test_set_type: s("JIRA_TEST_SET_TYPE", "Test Set"),
             test_set_mode: s("JIRA_TEST_SET_MODE", "auto"),
+            xray_client_id: s("XRAY_CLIENT_ID", ""),
+            xray_client_secret: s("XRAY_CLIENT_SECRET", ""),
+            xray_cloud_url: s("XRAY_CLOUD_URL", "https://xray.cloud.getxray.app"),
             test_steps_mode: s("JIRA_TEST_STEPS", "auto").to_lowercase(),
             test_plan_types: list("JIRA_TEST_PLAN_TYPES", "Test Plan"),
             test_execution_types: list("JIRA_TEST_EXECUTION_TYPES", "Test Execution"),

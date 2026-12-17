@@ -176,10 +176,12 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
         TestStep {
             action: "Open the login page".into(),
             expected: "The form shows".into(),
+            data: String::new(),
         },
         TestStep {
             action: "Log in".into(),
             expected: "The dashboard opens".into(),
+            data: "user: demo / pass: demo".into(),
         },
     ];
     for xray in [true, false] {
@@ -207,7 +209,7 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
         assert_eq!(written[0].0, if xray { "xray P-7" } else { "zephyr 10001" });
         assert_eq!(
             written[1].1,
-            json!({"step": "Log in", "data": "", "result": "The dashboard opens"})
+            json!({"step": "Log in", "data": "user: demo / pass: demo", "result": "The dashboard opens"})
         );
     }
     // a version Jira refuses is left out, the test is still created

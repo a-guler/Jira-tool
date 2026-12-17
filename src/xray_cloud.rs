@@ -1,0 +1,204 @@
+//! Xray Cloud: test steps, test set members, run results and test executions on Jira Cloud.
+//!
+//! Xray Cloud keeps these outside Jira, behind its own GraphQL API, which takes an API key
+//! (client id and secret, created in Xray's global settings → API Keys). Issues are named by
+//! their Jira issue id, not their key.
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context, Result};
+use reqwest::Client;
+use serde_json::{json, Value};
+
+use crate::models::{TestRun, TestStep};
+
+pub struct XrayCloud {
+    http: Client,
+    base: String,
+    id: String,
+    secret: String,
+    /// The bearer token and when it was fetched (Xray's tokens last 24 hours).
+    token: tokio::sync::Mutex<Option<(String, Instant)>>,
+}
+
+const PAGE: usize = 100;
+
+impl XrayCloud {
+    pub fn new(http: Client, base: &str, id: &str, secret: &str) -> Self {
+        Self {
+            http,
+            base: base.trim_end_matches('/').to_string(),
+            id: id.to_string(),
+            secret: secret.to_string(),
+            token: Default::default(),
+        }
+    }
+
+    async fn token(&self) -> Result<String> {
+        let mut t = self.token.lock().await;
+        if let Some((tok, at)) = t.as_ref() {
+            if at.elapsed() < Duration::from_secs(20 * 3600) {
+                return Ok(tok.clone());
+            }
+        }
+        let r = self
+            .http
+            .post(format!("{}/api/v2/authenticate", self.base))
+            .json(&json!({"client_id": self.id, "client_secret": self.secret}))
+            .send()
+            .await
+            .context("could not reach Xray Cloud")?;
+        if !r.status().is_success() {
+            bail!(
+                "Xray Cloud refused the API key ({}): check the client id and secret in Settings → Jira",
+                r.status()
+            );
+        }
+        // the token comes back as a JSON string
+        let tok: Value = r.json().await.context("Xray Cloud's answer was not JSON")?;
+        let tok = tok.as_str().unwrap_or_default().to_string();
+        if tok.is_empty() {
+            bail!("Xray Cloud sent no token");
+        }
+        *t = Some((tok.clone(), Instant::now()));
+        Ok(tok)
+    }
+
+    /// Run a GraphQL query or mutation; errors in the answer become an error.
+    pub async fn gql(&self, query: &str, variables: Value) -> Result<Value> {
+        let tok = self.token().await?;
+        let r = self
+            .http
+            .post(format!("{}/api/v2/graphql", self.base))
+            .bearer_auth(tok)
+            .json(&json!({"query": query, "variables": variables}))
+            .send()
+            .await
+            .context("could not reach Xray Cloud")?;
+        let status = r.status();
+        let v: Value = r.json().await.unwrap_or_default();
+        if !status.is_success() {
+            bail!("Xray Cloud answered {status}: {}", first_error(&v));
+        }
+        if v["errors"].as_array().is_some_and(|e| !e.is_empty()) {
+            bail!("Xray Cloud: {}", first_error(&v));
+        }
+        Ok(v["data"].clone())
+    }
+
+    /// Each test's status in a test execution.
+    pub async fn execution_runs(&self, execution_id: &str) -> Result<Vec<TestRun>> {
+        let q = "query($id: String, $start: Int) { getTestExecution(issueId: $id) { \
+                 testRuns(limit: 100, start: $start) { total results { status { name } test { jira(fields: [\"key\"]) } } } } }";
+        let mut runs = vec![];
+        for page in 0..50 {
+            let d = self
+                .gql(q, json!({"id": execution_id, "start": page * PAGE}))
+                .await?;
+            let tr = &d["getTestExecution"]["testRuns"];
+            let got: Vec<TestRun> = tr["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| TestRun {
+                    test: r["test"]["jira"]["key"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    status: r["status"]["name"]
+                        .as_str()
+                        .unwrap_or("TODO")
+                        .to_uppercase(),
+                })
+                .filter(|r| !r.test.is_empty())
+                .collect();
+            let n = got.len();
+            runs.extend(got);
+            if n < PAGE || runs.len() as u64 >= tr["total"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
+        Ok(runs)
+    }
+
+    pub async fn add_tests_to_execution(
+        &self,
+        execution_id: &str,
+        test_ids: &[String],
+    ) -> Result<()> {
+        for chunk in test_ids.chunks(PAGE) {
+            self.gql(
+                "mutation($id: String!, $tests: [String]!) { addTestsToTestExecution(issueId: $id, testIssueIds: $tests) { addedTests warning } }",
+                json!({"id": execution_id, "tests": chunk}),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// The keys of the tests in a test set.
+    pub async fn test_set_tests(&self, set_id: &str) -> Result<Vec<String>> {
+        let q = "query($id: String, $start: Int) { getTestSet(issueId: $id) { \
+                 tests(limit: 100, start: $start) { total results { jira(fields: [\"key\"]) } } } }";
+        let mut keys = vec![];
+        for page in 0..50 {
+            let d = self
+                .gql(q, json!({"id": set_id, "start": page * PAGE}))
+                .await?;
+            let t = &d["getTestSet"]["tests"];
+            let got: Vec<String> = t["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r["jira"]["key"].as_str().map(String::from))
+                .collect();
+            let n = got.len();
+            keys.extend(got);
+            if n < PAGE || keys.len() as u64 >= t["total"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
+        Ok(keys)
+    }
+
+    pub async fn change_test_set(
+        &self,
+        set_id: &str,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<()> {
+        if !add.is_empty() {
+            self.gql(
+                "mutation($id: String!, $tests: [String]!) { addTestsToTestSet(issueId: $id, testIssueIds: $tests) { addedTests warning } }",
+                json!({"id": set_id, "tests": add}),
+            )
+            .await?;
+        }
+        if !remove.is_empty() {
+            self.gql(
+                "mutation($id: String!, $tests: [String]!) { removeTestsFromTestSet(issueId: $id, testIssueIds: $tests) }",
+                json!({"id": set_id, "tests": remove}),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn add_test_steps(&self, test_id: &str, steps: &[TestStep]) -> Result<()> {
+        for st in steps {
+            self.gql(
+                "mutation($id: String!, $step: CreateStepInput!) { addTestStep(issueId: $id, step: $step) { id } }",
+                json!({"id": test_id, "step": {"action": st.action, "data": st.data, "result": st.expected}}),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+fn first_error(v: &Value) -> String {
+    v["errors"][0]["message"]
+        .as_str()
+        .or(v["error"].as_str())
+        .unwrap_or("unknown error")
+        .to_string()
+}

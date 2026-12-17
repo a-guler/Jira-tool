@@ -53,14 +53,29 @@ pub fn description(t: &SuggestedTest, steps: bool) -> String {
         ]);
     }
     if steps {
-        l.extend(["h3. Steps".into(), "||#||Action||Expected result||".into()]);
+        let with_data = t.steps.iter().any(|s| !s.data.trim().is_empty());
+        l.push("h3. Steps".into());
+        l.push(if with_data {
+            "||#||Action||Test data||Expected result||".into()
+        } else {
+            "||#||Action||Expected result||".into()
+        });
         for (i, s) in t.steps.iter().enumerate() {
-            l.push(format!(
-                "|{}|{}|{}|",
-                i + 1,
-                cell(&s.action),
-                cell(&s.expected)
-            ));
+            l.push(if with_data {
+                format!(
+                    "|{}|{}|{}|{}|",
+                    i + 1,
+                    cell(&s.action),
+                    cell(if s.data.trim().is_empty() {
+                        " "
+                    } else {
+                        &s.data
+                    }),
+                    cell(&s.expected)
+                )
+            } else {
+                format!("|{}|{}|{}|", i + 1, cell(&s.action), cell(&s.expected))
+            });
         }
     }
     l.extend([
@@ -68,6 +83,18 @@ pub fn description(t: &SuggestedTest, steps: bool) -> String {
         "_Drafted by Jira Test Assistant (AI) and approved by a reviewer._".into(),
     ]);
     l.join("\n")
+}
+
+/// The labels a new test gets: the configured ones plus the reviewer's, without repeats.
+pub fn labels_for(configured: &[String], extra: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for l in configured.iter().chain(extra) {
+        let l = l.trim().replace(' ', "_");
+        if !l.is_empty() && !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    out
 }
 
 /// Publish approved drafts (only `ids` if given). With AUTO_PUBLISH, unreviewed drafts are included.
@@ -154,7 +181,7 @@ pub async fn publish_with(
                 &s.test_issue_type,
                 &t.title,
                 &render_description(t),
-                &s.test_labels,
+                &labels_for(&s.test_labels, &t.labels),
                 Some(&t.priority),
                 &versions,
             )
@@ -186,6 +213,13 @@ pub async fn publish_with(
                         "description".to_string()
                     }
                 };
+                if !t.components.is_empty() {
+                    let change = crate::jira::FieldChange::Components(t.components.clone());
+                    if let Err(e) = jira.set_field(&key, &change).await {
+                        tracing::warn!("{key}: setting components failed: {e:#}");
+                        warnings.push(format!("components not set: {e}"));
+                    }
+                }
                 if let Err(e) = jira.link(&key, &t.covers, &s.test_link_type).await {
                     tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
                     warnings.push(format!("link failed: {e}"));

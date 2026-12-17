@@ -37,8 +37,50 @@ struct Pick {
     stories: BTreeSet<String>,
 }
 
+/// A test's latest result in a recent test execution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LastRun {
+    pub status: String,
+    pub execution: String,
+}
+
+/// A status that is a result (not "to do" or "executing").
+fn is_result(status: &str) -> bool {
+    !matches!(
+        status,
+        "TODO" | "EXECUTING" | "" | "NOT_EXECUTED" | "UNEXECUTED"
+    )
+}
+
+fn failed(status: &str) -> bool {
+    matches!(status, "FAIL" | "FAILED" | "BLOCKED" | "ABORTED")
+}
+
+/// Latest result per test from `executions`, newest execution first: a test keeps the result of
+/// the newest execution that ran it.
+pub fn last_runs(
+    executions: &[(String, Vec<crate::models::TestRun>)],
+) -> BTreeMap<String, LastRun> {
+    let mut out: BTreeMap<String, LastRun> = BTreeMap::new();
+    for (exec, runs) in executions {
+        for r in runs {
+            if is_result(&r.status) && !out.contains_key(&r.test) {
+                out.insert(
+                    r.test.clone(),
+                    LastRun {
+                        status: r.status.clone(),
+                        execution: exec.clone(),
+                    },
+                );
+            }
+        }
+    }
+    out
+}
+
 /// Build the regression set. `in_release`: keys of the stories in the release; `reqs`: all
-/// requirements of the project (any status); `stale`: tests flagged as needing an update.
+/// requirements of the project (any status); `stale`: tests flagged as needing an update;
+/// `last`: each test's latest result (a test that failed last time must run).
 pub fn regression_set(
     version: &str,
     in_release: &BTreeSet<String>,
@@ -46,6 +88,7 @@ pub fn regression_set(
     tests: &[Issue],
     ncrs: &[Issue],
     stale: &BTreeSet<String>,
+    last: &BTreeMap<String, LastRun>,
 ) -> Value {
     let cov = coverage_map(reqs, tests);
     let release: Vec<&Issue> = reqs
@@ -142,6 +185,27 @@ pub fn regression_set(
         }
     }
 
+    // tests that failed in their last run must run again, whatever they cover
+    for t in tests {
+        if let Some(l) = last.get(&t.key).filter(|l| failed(&l.status)) {
+            add(
+                &t.key,
+                0,
+                150,
+                format!(
+                    "{} in its last run ({})",
+                    if l.status == "BLOCKED" {
+                        "Blocked"
+                    } else {
+                        "Failed"
+                    },
+                    l.execution
+                ),
+                None,
+            );
+        }
+    }
+
     let summary = |k: &str| {
         tests
             .iter()
@@ -158,6 +222,7 @@ pub fn regression_set(
                 "tier": tier,
                 "reasons": p.reasons, "stories": p.stories,
                 "needs_update": stale.contains(&k),
+                "last_run": last.get(&k).map(|l| json!({"status": l.status, "execution": l.execution})),
             });
             (p.tier, p.score, row)
         })
@@ -199,6 +264,8 @@ pub fn regression_set(
         "jql_must_should": jql(keys(&["must", "should"])),
         "jql_all": jql(keys(&["must", "should", "could"])),
         "untested_stories": untested,
+        "failed_last_time": rows.iter().filter(|r| r["last_run"]["status"].as_str().is_some_and(failed)).count(),
+        "runs_read": !last.is_empty(),
         "tests": rows,
     })
 }
@@ -206,7 +273,7 @@ pub fn regression_set(
 /// The regression set as CSV (Excel opens it).
 pub fn to_csv(set: &Value) -> String {
     let q = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
-    let mut out = vec!["Tier,Test,Summary,Stories,Why,Needs update".to_string()];
+    let mut out = vec!["Tier,Test,Summary,Stories,Why,Needs update,Last run".to_string()];
     for r in set["tests"].as_array().into_iter().flatten() {
         let list = |k: &str| {
             r[k].as_array()
@@ -224,6 +291,13 @@ pub fn to_csv(set: &Value) -> String {
                 q(&list("stories")),
                 q(&list("reasons")),
                 q(if r["needs_update"] == true { "yes" } else { "" }),
+                q(&match (
+                    r["last_run"]["status"].as_str(),
+                    r["last_run"]["execution"].as_str(),
+                ) {
+                    (Some(s), Some(e)) => format!("{s} ({e})"),
+                    _ => String::new(),
+                }),
             ]
             .join(","),
         );
@@ -278,6 +352,7 @@ impl Analyzer {
             .flatten()
             .filter_map(|s| s["test"].as_str().map(String::from))
             .collect();
+        let last = self.recent_runs(project).await;
         Ok(regression_set(
             version,
             &in_release,
@@ -285,6 +360,96 @@ impl Analyzer {
             &tests,
             &ncrs,
             &stale,
+            &last,
         ))
+    }
+
+    /// Each test's latest result in the project's recent test executions (the last 120 days,
+    /// at most 15 executions). Empty when the test tool gives no run results.
+    pub async fn recent_runs(&self, project: &str) -> BTreeMap<String, LastRun> {
+        let (_, execs) = self.plan_types_for(project).await;
+        if execs.is_empty() {
+            return BTreeMap::new();
+        }
+        let q = format!(
+            "project = \"{project}\" AND issuetype in ({}) AND updated >= -120d ORDER BY updated DESC",
+            crate::types::jql_list(&execs)
+        );
+        let list = match self.jira.search(&q, 15).await {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::warn!("reading test executions of {project} failed: {e:#}");
+                return BTreeMap::new();
+            }
+        };
+        let runs =
+            futures::future::join_all(list.iter().map(|e| self.jira.execution_runs(&e.key))).await;
+        let got: Vec<(String, Vec<crate::models::TestRun>)> = list
+            .iter()
+            .zip(runs)
+            .filter_map(|(e, r)| match r {
+                Ok(Some(r)) => Some((e.key.clone(), r)),
+                Ok(None) => None,
+                Err(err) => {
+                    tracing::warn!("run results of {} not read: {err:#}", e.key);
+                    None
+                }
+            })
+            .collect();
+        last_runs(&got)
+    }
+
+    /// Create a test execution for `version` with `tests` in Jira.
+    pub async fn create_execution(
+        &self,
+        project: &str,
+        version: &str,
+        summary: &str,
+        tests: &[String],
+    ) -> Result<Value> {
+        let (_, execs) = self.plan_types_for(project).await;
+        let Some(ty) = execs.first().cloned() else {
+            anyhow::bail!("this project has no test execution issue type; set it in Settings → Test lead view");
+        };
+        if self.s.dry_run {
+            tracing::info!(
+                "[dry-run] would create a {ty} for {version} with {} tests",
+                tests.len()
+            );
+            return Ok(json!({"dry_run": true, "tests": tests.len()}));
+        }
+        let description = format!(
+            "Regression tests for {version} ({} tests), chosen by Jira Test Assistant: tests of the stories in the release, \
+             tests of related stories in the same components, regression tests for NCRs and tests that failed last time.",
+            tests.len()
+        );
+        let (key, dropped) = self
+            .jira
+            .create_test(
+                project,
+                &ty,
+                summary,
+                &description,
+                &self.s.test_labels,
+                None,
+                &[version.to_string()],
+            )
+            .await?;
+        let how = match self
+            .jira
+            .add_tests_to_execution(&key, tests, &self.s.test_link_type)
+            .await
+        {
+            Ok(h) => h,
+            Err(e) => {
+                return Ok(
+                    json!({"key": key, "issue_type": ty, "error": format!("{e:#}"), "tests": 0}),
+                );
+            }
+        };
+        Ok(json!({
+            "key": key, "issue_type": ty, "how": how, "tests": tests.len(),
+            "fix_version": dropped.is_empty().then_some(version),
+        }))
     }
 }

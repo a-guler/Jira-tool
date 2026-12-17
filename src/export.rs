@@ -42,15 +42,15 @@ fn step_rows(drafts: &[&Draft]) -> Vec<Vec<String>> {
         let t = &d.test;
         let id = (n + 1).to_string();
         // a test without steps still gets one row
-        let steps: Vec<(String, String)> = if t.steps.is_empty() {
-            vec![(String::new(), String::new())]
+        let steps: Vec<(String, String, String)> = if t.steps.is_empty() {
+            vec![Default::default()]
         } else {
             t.steps
                 .iter()
-                .map(|s| (s.action.clone(), s.expected.clone()))
+                .map(|s| (s.action.clone(), s.data.clone(), s.expected.clone()))
                 .collect()
         };
-        for (i, (action, expected)) in steps.into_iter().enumerate() {
+        for (i, (action, data, expected)) in steps.into_iter().enumerate() {
             let first = i == 0;
             let f = |s: &str| if first { s.to_string() } else { String::new() };
             rows.push(vec![
@@ -65,7 +65,7 @@ fn step_rows(drafts: &[&Draft]) -> Vec<Vec<String>> {
                 f(d.jira_key.as_deref().unwrap_or_default()),
                 (i + 1).to_string(),
                 action,
-                String::new(),
+                data,
                 expected,
             ]);
         }
