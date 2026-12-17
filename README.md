@@ -67,8 +67,9 @@ it replaces both channels. `UPDATE_CHANNEL=dev` and `AUTO_UPDATE=false` set the 
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
 3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
    it as a **dev build** (a pre-release) for the dev channel. Pushes that don't change the version release nothing.
-4. When the dev build is good: **Actions → Promote to stable → Run workflow** (leave the version empty for
-   the newest dev build), or push a tag `promote-vX.Y.Z` (e.g. `git tag promote-v0.2.0 && git push origin promote-v0.2.0`).
+4. When the dev build is good, write its version in the file `STABLE_VERSION` and push it to `dev` (or edit
+   the file on GitHub). The **Promote to stable** workflow runs; pushing a tag `promote-vX.Y.Z` or
+   **Actions → Promote to stable → Run workflow** do the same.
    It becomes the stable release, without a rebuild, and apps on the stable channel offer it. (GitHub offers
    *Run workflow* only for workflows on the default branch; the tag works from any branch.)
 

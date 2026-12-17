@@ -1,11 +1,16 @@
 name: Promote to stable
 # Makes a dev build (a pre-release in a-guler/JIRA-Test-Assistant-Releases) the stable release:
 # apps on the stable channel then offer it. Nothing is rebuilt, so stable users get exactly the files
-# dev users tested. Run it from Actions → Promote to stable → Run workflow (leave the version empty
-# for the newest dev build), or push a tag promote-vX.Y.Z (e.g. promote-v0.16.1): that works from
-# any branch, while "Run workflow" is only offered once this file is on the default branch.
+# dev users tested. Three ways to start it:
+# - write the version in the file STABLE_VERSION (e.g. 0.16.1) and push it to dev (or edit the file
+#   on GitHub): the simplest, and a record of what is stable;
+# - push a tag promote-vX.Y.Z;
+# - Actions → Promote to stable → Run workflow (GitHub offers this only once this file is on the
+#   default branch); leave the version empty for the newest dev build.
 on:
   push:
+    branches: [dev]
+    paths: [STABLE_VERSION]
     tags: ["promote-v*"]
   workflow_dispatch:
     inputs:
@@ -28,6 +33,7 @@ jobs:
   promote:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Promote
         id: p
         shell: bash
@@ -35,7 +41,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then VERSION="${GITHUB_REF_NAME#promote-}"; fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then VERSION="${GITHUB_REF_NAME#promote-}"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then VERSION=$(tr -d ' \r\n' < STABLE_VERSION); fi
           if [ -z "$GH_TOKEN" ]; then echo "::error::The secret RELEASES_TOKEN is missing."; exit 1; fi
           if [ -n "$VERSION" ]; then
             tag="v${VERSION#v}"
@@ -45,6 +52,9 @@ jobs:
             if [ -z "$tag" ]; then echo "::error::There is no dev build to promote."; exit 1; fi
           fi
           gh release view "$tag" -R "$RELEASES_REPO" > /dev/null || { echo "::error::No release $tag in $RELEASES_REPO."; exit 1; }
+          if [ "$(gh release view "$tag" -R "$RELEASES_REPO" --json isPrerelease --jq .isPrerelease)" = "false" ]; then
+            echo "$tag is already a stable release."
+          fi
           gh release edit "$tag" -R "$RELEASES_REPO" --prerelease=false --latest \
             --title "Jira Test Assistant $tag" --notes "Stable release. See the commits since the previous release for what changed."
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
