@@ -116,7 +116,7 @@ jobs:
           owner: a-guler
           repo: JIRA-Test-Assistant-Releases
           # the tag is made in the releases repository, which has none of this repository's commits
-          commitish: main
+          releaseCommitish: main
           tagName: v__VERSION__
           releaseName: Jira Test Assistant v__VERSION__
           releaseBody: ${{ needs.version.outputs.channel == 'dev' && 'Dev build (pre-release) for the dev update channel.' || 'See the commits since the previous release for what changed.' }}
