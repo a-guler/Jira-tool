@@ -170,6 +170,10 @@ pub struct Settings {
 
     pub auto_publish: bool,
     pub dry_run: bool,
+    /// Desktop app updates: "stable" (released versions) or "dev" (also test builds).
+    pub update_channel: String,
+    /// Desktop app: download updates by itself and install them when the app closes.
+    pub auto_update: bool,
     pub max_publish_per_run: usize,
     pub db_path: String,
 }
@@ -264,6 +268,11 @@ impl Settings {
             coverage_weak_below: n("COVERAGE_WEAK_BELOW", 60u8).min(100),
             coverage_good_from: n("COVERAGE_GOOD_FROM", 85u8).min(100),
             auto_publish: b("AUTO_PUBLISH", false),
+            update_channel: match s("UPDATE_CHANNEL", "stable").to_lowercase().as_str() {
+                "dev" => "dev".to_string(),
+                _ => "stable".to_string(),
+            },
+            auto_update: b("AUTO_UPDATE", true),
             dry_run: b("DRY_RUN", false),
             max_publish_per_run: n("MAX_PUBLISH_PER_RUN", 25),
             db_path: s("DB_PATH", "data/assistant.db"),

@@ -1,5 +1,6 @@
 //! Desktop app: runs the Jira Test Assistant server on a random local port and shows it in a
-//! native window. Updates come from signed GitHub releases (Tauri updater).
+//! native window. Updates come from signed GitHub releases (Tauri updater), on the stable or the
+//! dev channel chosen in Settings.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod keychain;
@@ -10,14 +11,56 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use jira_test_assistant::config::Settings;
-use jira_test_assistant::updates::{check_and_record, Phase, StatusCell, UpdateInfo, Updater};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use jira_test_assistant::updates::{Phase, StatusCell, UpdateInfo, Updater};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_updater::{Update, UpdaterExt};
+
+/// Where each channel looks, in order (the next is tried only if one cannot be read).
+/// Stable: the newest release that is not a pre-release. Dev: the newest release of any kind,
+/// kept in the releases repository by the release workflow. The last stable address is the old
+/// repository, for when the releases repository cannot be reached.
+const STABLE: &[&str] = &[
+    "https://github.com/a-guler/JIRA-Test-Assistant-Releases/releases/latest/download/latest.json",
+    "https://github.com/a-guler/Jira-tool/releases/latest/download/latest.json",
+];
+const DEV: &[&str] = &[
+    "https://raw.githubusercontent.com/a-guler/JIRA-Test-Assistant-Releases/main/channels/dev.json",
+    "https://github.com/a-guler/JIRA-Test-Assistant-Releases/releases/latest/download/latest.json",
+];
 
 struct TauriUpdater {
     app: AppHandle,
     status: StatusCell,
-    pending: tokio::sync::Mutex<Option<Update>>,
+    pending: std::sync::Mutex<Option<Update>>,
+    /// Downloaded and verified by automatic updates; installed when the app closes.
+    downloaded: std::sync::Mutex<Option<(String, Vec<u8>)>>,
+}
+
+impl TauriUpdater {
+    fn pending(&self) -> Result<Update> {
+        self.pending
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow!("no update pending: check for updates first"))
+    }
+
+    /// On exit: install an update downloaded by automatic updates (the next start runs it).
+    fn install_downloaded(&self) {
+        let Some((version, bytes)) = self.downloaded.lock().unwrap().take() else {
+            return;
+        };
+        let Some(update) = self.pending.lock().unwrap().clone() else {
+            return;
+        };
+        if update.version != version {
+            return;
+        }
+        tracing::info!("installing update {version} on exit");
+        if let Err(e) = update.install(bytes) {
+            tracing::error!("could not install update {version}: {e:#}");
+        }
+    }
 }
 
 #[async_trait]
@@ -30,20 +73,20 @@ impl Updater for TauriUpdater {
         &self.status
     }
 
-    async fn check(&self) -> Result<Option<UpdateInfo>> {
-        // UPDATE_ENDPOINT points the app at another update server (e.g. an internal mirror).
-        // Release builds accept https only.
-        let updater = match std::env::var("UPDATE_ENDPOINT")
+    async fn check(&self, channel: &str) -> Result<Option<UpdateInfo>> {
+        // UPDATE_ENDPOINT points the app at another update server (e.g. an internal mirror) and
+        // replaces both channels. Release builds accept https only.
+        let endpoints = match std::env::var("UPDATE_ENDPOINT")
             .ok()
             .filter(|e| !e.is_empty())
         {
-            Some(e) => self
-                .app
-                .updater_builder()
-                .endpoints(vec![e.parse()?])?
-                .build()?,
-            None => self.app.updater()?,
+            Some(e) => vec![e.parse()?],
+            None => (if channel == "dev" { DEV } else { STABLE })
+                .iter()
+                .map(|u| u.parse())
+                .collect::<Result<Vec<_>, _>>()?,
         };
+        let updater = self.app.updater_builder().endpoints(endpoints)?.build()?;
         let update = match updater.check().await {
             Ok(u) => u,
             // Every endpoint failed: usually no release is published yet, or the update server
@@ -63,29 +106,58 @@ impl Updater for TauriUpdater {
             notes: u.body.clone(),
             date: u.date.map(|d| d.date().to_string()),
         });
-        *self.pending.lock().await = update;
+        // a download for another version (e.g. before the channel changed) is dropped
+        let mut downloaded = self.downloaded.lock().unwrap();
+        if downloaded.as_ref().map(|d| &d.0) != info.as_ref().map(|i| &i.version) {
+            *downloaded = None;
+        }
+        *self.pending.lock().unwrap() = update;
         Ok(info)
     }
 
-    async fn install(&self) -> Result<()> {
-        let update = self
-            .pending
-            .lock()
-            .await
-            .take()
-            .ok_or_else(|| anyhow!("no update pending: check for updates first"))?;
+    async fn download(&self) -> Result<()> {
+        let update = self.pending()?;
         let st = &self.status;
-        update
-            .download_and_install(
+        let bytes = update
+            .download(
                 |chunk, total| {
                     st.update(|s| {
                         s.downloaded += chunk as u64;
                         s.total = total;
                     })
                 },
-                || st.update(|s| s.phase = Phase::Installing),
+                || {},
             )
             .await?;
+        *self.downloaded.lock().unwrap() = Some((update.version.clone(), bytes));
+        Ok(())
+    }
+
+    async fn install(&self) -> Result<()> {
+        let update = self.pending()?;
+        let st = &self.status;
+        let ready = self
+            .downloaded
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|d| d.0 == update.version);
+        if let Some((_, bytes)) = ready {
+            st.update(|s| s.phase = Phase::Installing);
+            update.install(bytes)?;
+        } else {
+            update
+                .download_and_install(
+                    |chunk, total| {
+                        st.update(|s| {
+                            s.downloaded += chunk as u64;
+                            s.total = total;
+                        })
+                    },
+                    || st.update(|s| s.phase = Phase::Installing),
+                )
+                .await?;
+        }
         st.update(|s| s.phase = Phase::Restarting);
         // Let the window show "Restarting…" before the app goes away.
         tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -100,7 +172,7 @@ fn main() {
         )
         .init();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -125,9 +197,12 @@ fn main() {
             let updater = Arc::new(TauriUpdater {
                 app: handle.clone(),
                 status: StatusCell::default(),
-                pending: tokio::sync::Mutex::new(None),
+                pending: std::sync::Mutex::new(None),
+                downloaded: std::sync::Mutex::new(None),
             });
-            let for_server: Arc<dyn Updater> = updater.clone();
+            app.manage(updater.clone());
+            // the server checks for updates (channel and automatic updates are its settings)
+            let for_server: Arc<dyn Updater> = updater;
             // Tokens go to the OS credential manager when it works here.
             let secrets = keychain::Keychain::open()
                 .map(|k| Arc::new(k) as Arc<dyn jira_test_assistant::secrets::SecretStore>);
@@ -139,11 +214,6 @@ fn main() {
                 if let Err(e) = result {
                     tracing::error!("server stopped: {e:#}");
                 }
-            });
-            // Look for an update in the background; the UI shows a banner if one is found.
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(3)).await;
-                check_and_record(updater.as_ref()).await;
             });
 
             let url = format!("http://127.0.0.1:{port}/").parse()?;
@@ -165,6 +235,14 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Jira Test Assistant");
+        .build(tauri::generate_context!())
+        .expect("error while starting Jira Test Assistant");
+    app.run(|handle, event| {
+        // an update downloaded by automatic updates is installed when the app closes
+        if let RunEvent::Exit = event {
+            if let Some(u) = handle.try_state::<Arc<TauriUpdater>>() {
+                u.install_downloaded();
+            }
+        }
+    });
 }

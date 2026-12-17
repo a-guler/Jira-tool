@@ -41,11 +41,20 @@ same assistant inside its own window; data and settings live in your user profil
 
 ### Updates inside the app
 
-The app checks for a new version at startup, and you can check yourself under **⚙ Settings → App updates**.
-When a new version exists, a banner shows its version and release notes; **Update now** downloads it,
-checks its signature, installs it and restarts the app. Only files signed with the project's update key are accepted.
+The app checks for a new version at startup and every 4 hours, and you can check yourself under
+**⚙ Settings → About & updates**. There you also choose:
 
-`UPDATE_ENDPOINT=https://…/latest.json` points the app at another update server (e.g. an internal mirror of the releases).
+- **Update channel**: *Stable* gets released versions; *Dev* also gets test builds as soon as they are
+  published (newest features first, may have rough edges). Switching from dev back to stable keeps your
+  version until a newer stable one is released (the app never downgrades).
+- **Update automatically** (on by default): updates are downloaded in the background and installed when
+  you close the app; a banner offers **Restart now** to install at once. Off: a banner shows the new
+  version and its notes, and **Update now** downloads, installs and restarts.
+
+Only files signed with the project's update key are accepted.
+
+`UPDATE_ENDPOINT=https://…/latest.json` points the app at another update server (e.g. an internal mirror of the releases);
+it replaces both channels. `UPDATE_CHANNEL=dev` and `AUTO_UPDATE=false` set the defaults of the two settings.
 
 ### Publishing a new version
 
@@ -56,13 +65,18 @@ checks its signature, installs it and restarts the app. Only files signed with t
    [a-guler/JIRA-Test-Assistant-Releases](https://github.com/a-guler/JIRA-Test-Assistant-Releases),
    the public repository the releases are published to (so this repository can stay private).
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
-3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, and builds and publishes it
-   (it also creates the tag). Pushes that don't change the version release nothing. Pushing a tag `v*` also works.
+3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
+   it as a **dev build** (a pre-release) for the dev channel. Pushes that don't change the version release nothing.
+4. When the dev build is good: **Actions → Promote to stable → Run workflow** (leave the version empty for
+   the newest dev build). It becomes the stable release, without a rebuild, and apps on the stable channel offer it.
 
-The **Release** workflow builds all installers, signs the update files and publishes the release with
-`latest.json` in the releases repository. Installed apps then offer the update. While this repository is
-public the release is copied here too, because apps before 0.15.0 look for updates only here; from 0.15.0
-the app looks in the releases repository first.
+To publish straight to stable, run **Release** by hand with channel *stable*, or push a tag `v*`.
+
+The **Release** workflow builds all installers, signs the update files and publishes them with `latest.json`
+in the releases repository. The stable channel reads `releases/latest/download/latest.json` there (GitHub's
+"latest" skips pre-releases); the dev channel reads `channels/dev.json` in that repository's `main` branch,
+which the workflow points at the newest release of either kind. While this repository is public, stable
+releases are copied here too, because apps before 0.15.0 look for updates only here.
 
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.

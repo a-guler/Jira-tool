@@ -1,0 +1,66 @@
+name: Promote to stable
+# Makes a dev build (a pre-release in a-guler/JIRA-Test-Assistant-Releases) the stable release:
+# apps on the stable channel then offer it. Nothing is rebuilt, so stable users get exactly the files
+# dev users tested. Run it from Actions → Promote to stable → Run workflow; leave the version empty
+# for the newest dev build.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to make stable, e.g. 0.16.0 (empty = the newest dev build)
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  RELEASES_REPO: a-guler/JIRA-Test-Assistant-Releases
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Promote
+        id: p
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The secret RELEASES_TOKEN is missing."; exit 1; fi
+          if [ -n "$VERSION" ]; then
+            tag="v${VERSION#v}"
+          else
+            tag=$(gh release list -R "$RELEASES_REPO" --limit 50 --json tagName,isPrerelease \
+                  --jq 'map(select(.isPrerelease)) | .[0].tagName // empty')
+            if [ -z "$tag" ]; then echo "::error::There is no dev build to promote."; exit 1; fi
+          fi
+          gh release view "$tag" -R "$RELEASES_REPO" > /dev/null || { echo "::error::No release $tag in $RELEASES_REPO."; exit 1; }
+          gh release edit "$tag" -R "$RELEASES_REPO" --prerelease=false --latest \
+            --title "Jira Test Assistant $tag" --notes "Stable release. See the commits since the previous release for what changed."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "### $tag is now the stable release" >> "$GITHUB_STEP_SUMMARY"
+
+      # While this repository is public, copy it here for apps older than 0.15.0.
+      - name: Copy to this repository
+        if: ${{ !github.event.repository.private }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.p.outputs.tag }}
+        run: |
+          mkdir assets
+          gh release download "$TAG" -R "$RELEASES_REPO" -D assets
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --prerelease=false --latest
+          else
+            gh release create "$TAG" assets/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+              --title "Jira Test Assistant $TAG" \
+              --notes "Also published in https://github.com/$RELEASES_REPO/releases. Newer versions are published there only."
+          fi

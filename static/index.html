@@ -183,6 +183,9 @@
   button.small { font-size:12px; padding:1px 8px; }
   .upd { display:flex; gap:12px; align-items:center; background:var(--accent-soft); border:1px solid var(--accent-line); border-radius:8px; padding:10px 14px; margin-bottom:14px; }
   .upd .grow { flex:1; }
+  .upd-opts { display:flex; gap:20px; align-items:end; flex-wrap:wrap; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .upd-opts label { display:flex; flex-direction:column; gap:4px; font-size:13px; }
+  .upd-opts label.check { flex-direction:row; align-items:center; gap:8px; padding-bottom:6px; }
   .bar { height:8px; background:var(--track); border-radius:4px; overflow:hidden; max-width:420px; margin-top:6px; }
   .bar > div { height:100%; background:var(--accent); transition:width .3s; }
   .job { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin-bottom:14px; }
@@ -1104,7 +1107,7 @@ async function resumeJob() {
   try { const p = await api(`/api/projects/${key}/progress`); if (p.state === "running") watchJob(key); } catch {}
 }
 // ------------------------------------------------------------ updates
-let UPD = null, updPoll = null;
+let UPD = null, updPoll = null, updManual = false;
 async function refreshUpdate() {
   try { UPD = await api("/api/update"); } catch { return; }
   renderUpdateBanner();
@@ -1116,7 +1119,14 @@ async function refreshUpdate() {
 function renderUpdateBanner() {
   const st = UPD?.status, box = $("#update-banner");
   if (!UPD?.supported || !st) return fill(box);
-  if (st.phase === "available") fill(box, el("div", { class: "upd" },
+  // automatic updates download quietly; the banner shows once the update is ready
+  const quiet = UPD.auto_update && !updManual && st.phase === "downloading";
+  if (st.phase === "ready") fill(box, el("div", { class: "upd" },
+    el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is ready`), ` — it installs when you close the app (you have ${UPD.current_version}).`),
+    el("button", { onclick: () => { openSettings(); } }, "What's new"),
+    el("button", { class: "primary", onclick: installUpdate }, "Restart now")));
+  else if (quiet) fill(box);
+  else if (st.phase === "available") fill(box, el("div", { class: "upd" },
     el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is available`), ` (you have ${UPD.current_version}).`),
     el("button", { onclick: () => { openSettings(); } }, "What's new"),
     el("button", { class: "primary", onclick: installUpdate }, "Update now")));
@@ -1137,7 +1147,10 @@ async function checkUpdate() {
   refreshUpdate();
 }
 async function installUpdate() {
-  if (!confirm(`Download and install version ${UPD.status.available.version}? The app restarts when it's done. Your settings and drafts are kept.`)) return;
+  const ready = UPD.status.phase === "ready";
+  if (!confirm(ready ? `Install version ${UPD.status.available.version} now? The app restarts. Your settings and drafts are kept.`
+                     : `Download and install version ${UPD.status.available.version}? The app restarts when it's done. Your settings and drafts are kept.`)) return;
+  updManual = true;
   try {
     await api("/api/update/install", { method: "POST", body: "{}", headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
   } catch (e) { msg("Error: " + e.message); }
@@ -1149,10 +1162,12 @@ function renderUpdateCard() {
   if (!UPD.supported) return fill(box, el("h3", {}, "About"),
     el("div", {}, `Version ${UPD.current_version}.`), el("div", { class: "muted" }, "Running as a server: update by installing a newer release (in-app updates are available in the desktop app)."));
   const busy = ["downloading", "installing", "restarting"].includes(st.phase);
+  const chan = UPD.channel || "stable";
   const line = {
     checking: "Checking for updates…",
-    up_to_date: "You have the latest version.",
+    up_to_date: chan === "dev" ? "You have the latest version on the dev channel." : "You have the latest stable version.",
     available: `Version ${st.available?.version} is available${st.available?.date ? " (released " + st.available.date + ")" : ""}.`,
+    ready: `Version ${st.available?.version} is downloaded: it installs when you close the app, or restart now.`,
     failed: "Could not check or install updates: " + (st.error || "unknown error"),
     idle: "Not checked yet.",
   }[st.phase] || updateProgressText(st);
@@ -1165,8 +1180,29 @@ function renderUpdateCard() {
     st.phase === "available" && st.available?.notes ? el("div", { class: "notes" }, st.available.notes) : null,
     el("div", { style: "margin-top:10px; display:flex; gap:8px" },
       el("button", { onclick: checkUpdate, ...(busy || st.phase === "checking" ? { disabled: "" } : {}) }, "Check for updates"),
-      st.phase === "available" ? el("button", { class: "primary", onclick: installUpdate }, `Download and install ${st.available.version}`) : null),
-    el("div", { class: "help muted", style: "margin-top:8px; font-size:12px" }, "Updates are downloaded from the project's GitHub releases and their signature is verified before installing."));
+      st.phase === "available" ? el("button", { class: "primary", onclick: installUpdate }, `Download and install ${st.available.version}`) : null,
+      st.phase === "ready" ? el("button", { class: "primary", onclick: installUpdate }, `Restart now to install ${st.available.version}`) : null),
+    el("div", { class: "upd-opts" },
+      el("label", {}, el("span", {}, "Update channel"),
+        el("select", { id: "upd-channel", onchange: e => saveUpdatePrefs({ update_channel: e.target.value }) },
+          el("option", { value: "stable", ...(chan === "stable" ? { selected: "" } : {}) }, "Stable — released versions"),
+          el("option", { value: "dev", ...(chan === "dev" ? { selected: "" } : {}) }, "Dev — test builds, newest features first"))),
+      el("label", { class: "check" },
+        el("input", { type: "checkbox", id: "upd-auto", ...(UPD.auto_update ? { checked: "" } : {}), onchange: e => saveUpdatePrefs({ auto_update: e.target.checked }) }),
+        el("span", {}, "Update automatically"))),
+    el("div", { class: "help muted", style: "margin-top:6px; font-size:12px" },
+      UPD.auto_update ? `The app looks for updates at start and every 4 hours, downloads them in the background and installs them when you close it.`
+                      : "The app looks for updates at start and shows a banner; you choose when to install.",
+      " Dev builds may have rough edges. Switching back to stable keeps your version until a newer stable one is released.",
+      " Updates come from the project's GitHub releases and their signature is checked before installing."));
+}
+async function saveUpdatePrefs(patch) {
+  try {
+    const r = await api("/api/settings", { method: "PUT", body: JSON.stringify(patch), headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
+    msg(patch.update_channel ? `Update channel: ${r.update_channel}. Checking for updates…` : `Automatic updates ${r.auto_update ? "on" : "off"}.`);
+  } catch (e) { msg("Error: " + e.message); return refreshUpdate(); }
+  await refreshUpdate();
+  checkUpdate();
 }
 
 const openSettings = () => document.querySelector('.tab[data-tab="settings"]').click();
@@ -1793,6 +1829,8 @@ async function publishApproved() {
 init().catch(e => msg("Error: " + e.message));
 refreshUpdate();
 setTimeout(refreshUpdate, 5000);
+// automatic updates work in the background: look at their state now and then
+setInterval(() => { if (UPD?.supported && !updPoll) refreshUpdate(); }, 60000);
 </script>
 </body>
 </html>

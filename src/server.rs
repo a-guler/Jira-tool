@@ -1308,7 +1308,9 @@ async fn update_status(State(app): State<AppState>) -> Json<Value> {
     Json(match &app.updater {
         None => json!({"supported": false, "current_version": env!("CARGO_PKG_VERSION")}),
         Some(u) => {
-            json!({"supported": true, "current_version": u.current_version(), "status": u.status().get()})
+            let s = &app.get().s;
+            json!({"supported": true, "current_version": u.current_version(), "status": u.status().get(),
+                   "channel": s.update_channel, "auto_update": s.auto_update})
         }
     })
 }
@@ -1322,10 +1324,45 @@ fn updater(app: &App) -> ApiResult<Arc<dyn Updater>> {
     })
 }
 
+/// Check now on the chosen channel; with automatic updates on, an update found starts
+/// downloading in the background.
 async fn update_check(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let u = updater(&app)?;
-    crate::updates::check_and_record(u.as_ref()).await;
-    Ok(Json(json!({"status": u.status().get()})))
+    let (channel, auto) = {
+        let s = &app.get().s;
+        (s.update_channel.clone(), s.auto_update)
+    };
+    crate::updates::check_and_record(u.as_ref(), &channel).await;
+    let st = u.status().get();
+    if auto && st.phase == Phase::Available {
+        let u2 = u.clone();
+        tokio::spawn(async move { crate::updates::download_and_record(u2.as_ref()).await });
+    }
+    Ok(Json(json!({"status": st, "auto_update": auto})))
+}
+
+/// Desktop app: look for updates shortly after start and then every few hours, on the channel
+/// and with the automatic setting chosen in Settings (read each time).
+pub fn spawn_update_checks(app: AppState) {
+    let Some(u) = app.updater.clone() else { return };
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        loop {
+            let (channel, auto) = {
+                let s = &app.get().s;
+                (s.update_channel.clone(), s.auto_update)
+            };
+            if auto {
+                crate::updates::auto_update(u.as_ref(), &channel).await;
+            } else {
+                crate::updates::check_and_record(u.as_ref(), &channel).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(
+                crate::updates::AUTO_CHECK_HOURS * 3600,
+            ))
+            .await;
+        }
+    });
 }
 
 /// Starts the download and install in the background; the UI polls `GET /api/update`.
@@ -1350,9 +1387,14 @@ async fn update_install(
         return Ok(Json(json!({"status": st})));
     }
     u.status().update(|s| {
-        s.phase = Phase::Downloading;
-        s.downloaded = 0;
-        s.total = None;
+        if s.phase == Phase::Ready {
+            // already downloaded by automatic updates
+            s.phase = Phase::Installing;
+        } else {
+            s.phase = Phase::Downloading;
+            s.downloaded = 0;
+            s.total = None;
+        }
         s.error = None;
     });
     let u2 = u.clone();

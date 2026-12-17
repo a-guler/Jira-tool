@@ -51,6 +51,7 @@ pub async fn serve(
     }
     let app = Arc::new(app);
     server::spawn_scheduler(app.clone());
+    server::spawn_update_checks(app.clone());
     axum::serve(listener, server::router(app)).await?;
     Ok(())
 }

@@ -104,6 +104,9 @@ pub struct SettingsPatch {
 
     pub auto_publish: Option<bool>,
     pub dry_run: Option<bool>,
+    /// "stable" | "dev"
+    pub update_channel: Option<String>,
+    pub auto_update: Option<bool>,
     pub max_publish_per_run: Option<usize>,
 
     /// Secrets to remove: "jira_api_token" and/or "ai_api_key". Not stored.
@@ -201,8 +204,16 @@ impl SettingsPatch {
             redact_pii,
             auto_publish,
             dry_run,
+            auto_update,
             emb_api_key
         );
+        if let Some(c) = &p.update_channel {
+            let c = c.trim().to_lowercase();
+            if !crate::updates::CHANNELS.contains(&c.as_str()) {
+                bail!("Update channel must be 'stable' or 'dev'");
+            }
+            s.update_channel = c;
+        }
         if let Some(u) = &p.jira_base_url {
             if !url_ok(u.trim()) {
                 bail!("Jira address must start with http:// or https://");
@@ -424,6 +435,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["test_set_mode"] = json!(s.test_set_mode);
     v["test_steps_mode"] = json!(s.test_steps_mode);
     v["test_fix_version"] = json!(s.test_fix_version);
+    v["update_channel"] = json!(s.update_channel);
+    v["auto_update"] = json!(s.auto_update);
     v["style_example_tests"] = json!(s.style_example_tests);
     v["severity_field"] = json!(s.severity_field);
     v["severity_values"] = json!(s.severity_values);

@@ -1,21 +1,32 @@
 name: Release
 # Builds the desktop app for Windows, macOS and Linux, signs the update files and publishes the release
 # in the public repository a-guler/JIRA-Test-Assistant-Releases, so this repository can be private.
-# Installed apps find it through releases/latest/download/latest.json there and offer the update in-app.
 # The secret RELEASES_TOKEN is a fine-grained token with Contents: read and write on that repository.
 #
-# While this repository is public, each release is also copied here: apps older than 0.15.0 look for
-# updates only here, so this is how they reach 0.15.0 (which looks in the releases repository first).
-# Once this repository is private the copy step is skipped by itself.
+# Two update channels (chosen in the app: Settings → About & updates):
+# - dev: a push to dev that raises [workspace.package] version in Cargo.toml publishes a pre-release
+#   and points channels/dev.json in the releases repository at it. Apps on the dev channel get it.
+# - stable: apps on stable read releases/latest/download/latest.json, i.e. the newest release that
+#   is not a pre-release. Make a tested dev build stable with the "Promote to stable" workflow
+#   (no rebuild: the same files). Running this workflow by hand with channel "stable", or pushing a
+#   tag v*, builds and publishes a stable release directly.
 #
-# To release: raise [workspace.package] version in Cargo.toml and push to dev. Every push to dev runs
-# this workflow; it publishes only when no release exists yet for that version (tag vX.Y.Z), so
-# ordinary pushes build nothing. Pushing a tag v* also publishes.
+# Every push to dev runs this workflow; it publishes only when no release exists yet for that
+# version (tag vX.Y.Z), so ordinary pushes build nothing.
+#
+# While this repository is public, stable releases are also copied here: apps older than 0.15.0 look
+# for updates only here. Once this repository is private the copy step is skipped by itself.
 on:
   push:
     branches: [dev]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Publish to
+        type: choice
+        options: [dev, stable]
+        default: dev
 
 permissions:
   contents: write
@@ -34,15 +45,20 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       release: ${{ steps.v.outputs.release }}
+      channel: ${{ steps.v.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
       - id: v
         shell: bash
         env:
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          CHANNEL_INPUT: ${{ inputs.channel }}
         run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/p' Cargo.toml | grep -m1 '^version' | cut -d'"' -f2)
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then channel=stable; else channel=${CHANNEL_INPUT:-dev}; fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "Channel: $channel"
           if [ -z "$version" ]; then echo "::error::No version in [workspace.package]"; exit 1; fi
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
@@ -103,16 +119,52 @@ jobs:
           commitish: main
           tagName: v__VERSION__
           releaseName: Jira Test Assistant v__VERSION__
-          releaseBody: See the commits since the previous release for what changed.
+          releaseBody: ${{ needs.version.outputs.channel == 'dev' && 'Dev build (pre-release) for the dev update channel.' || 'See the commits since the previous release for what changed.' }}
           releaseDraft: false
-          prerelease: false
+          # dev builds are pre-releases, so releases/latest (the stable channel) skips them
+          prerelease: ${{ needs.version.outputs.channel == 'dev' }}
           includeUpdaterJson: true
           args: ${{ matrix.args }}
 
-  # Copy the release here while this repository is public (see the top of this file).
+  # The dev channel follows the newest release of any kind: point channels/dev.json at this one
+  # (unless dev.json already names a newer version).
+  dev-channel:
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          ref: main
+          token: ${{ secrets.RELEASES_TOKEN }}
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p channels
+          gh release download "v$VERSION" -R "$RELEASES_REPO" -p latest.json -O /tmp/latest.json --clobber
+          current=$(jq -r '.version // "0.0.0"' channels/dev.json 2>/dev/null || echo 0.0.0)
+          current=${current#v}
+          newest=$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -1)
+          if [ "$newest" != "$VERSION" ]; then
+            echo "channels/dev.json already names the newer v$current"; exit 0
+          fi
+          if cmp -s /tmp/latest.json channels/dev.json; then
+            echo "channels/dev.json is up to date"; exit 0
+          fi
+          cp /tmp/latest.json channels/dev.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add channels/dev.json
+          git commit -m "Dev channel: v$VERSION"
+          git push origin HEAD:main
+
+  # Copy stable releases here while this repository is public (see the top of this file).
   mirror:
     needs: [version, build]
-    if: needs.version.outputs.release == 'true' && !github.event.repository.private
+    if: needs.version.outputs.release == 'true' && needs.version.outputs.channel == 'stable' && !github.event.repository.private
     runs-on: ubuntu-latest
     steps:
       - shell: bash
