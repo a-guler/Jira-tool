@@ -102,6 +102,12 @@ pub struct Settings {
     pub test_set_type: String,
     /// How test set members are kept: auto | xray (Server/DC REST API) | links (issue links).
     pub test_set_mode: String,
+    /// Issue types of test plans (lead view); a type named like a test plan is also found.
+    pub test_plan_types: Vec<String>,
+    /// Issue types of test executions / runs / cycles (lead view).
+    pub test_execution_types: Vec<String>,
+    /// Lead view: releases due within this many days are shown.
+    pub lead_release_days: u32,
     /// Where the steps of new tests go: auto | xray | zephyr | description.
     pub test_steps_mode: String,
     /// Fix version of new tests: "story" (the story's fix versions), "" (none) or a version name.
@@ -211,6 +217,9 @@ impl Settings {
             test_set_type: s("JIRA_TEST_SET_TYPE", "Test Set"),
             test_set_mode: s("JIRA_TEST_SET_MODE", "auto"),
             test_steps_mode: s("JIRA_TEST_STEPS", "auto").to_lowercase(),
+            test_plan_types: list("JIRA_TEST_PLAN_TYPES", "Test Plan"),
+            test_execution_types: list("JIRA_TEST_EXECUTION_TYPES", "Test Execution"),
+            lead_release_days: s("LEAD_RELEASE_DAYS", "60").parse().unwrap_or(60),
             test_fix_version: s("TEST_FIX_VERSION", "story"),
             style_example_tests: list("TEST_STYLE_EXAMPLES", ""),
             severity_field: s("JIRA_SEVERITY_FIELD", ""),

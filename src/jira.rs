@@ -59,6 +59,11 @@ pub trait JiraApi: Send + Sync {
     }
     /// Link `test_key` to `requirement_key` so the test "tests" the requirement.
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()>;
+    /// The run status of each test in a test execution (e.g. PASS, FAIL, TODO), where the test
+    /// tool offers it (Xray Server / Data Center). None: not available.
+    async fn execution_runs(&self, _execution_key: &str) -> Result<Option<Vec<String>>> {
+        Ok(None)
+    }
 
     /// The project's components (empty if unknown).
     async fn components(&self, _project: &str) -> Result<Vec<String>> {
@@ -135,6 +140,8 @@ const BASE_FIELDS: &[&str] = &[
     "updated",
     "resolutiondate",
     "fixVersions",
+    "assignee",
+    "duedate",
 ];
 
 /// Flatten Atlassian Document Format (Cloud rich text) or plain strings to text.
@@ -271,6 +278,8 @@ pub fn parse_issue_full(
         updated: str_at(f, &["updated"]).to_string(),
         resolved: str_at(f, &["resolutiondate"]).to_string(),
         fix_versions: names(&f["fixVersions"]),
+        assignee: str_at(f, &["assignee", "displayName"]).to_string(),
+        due_date: str_at(f, &["duedate"]).to_string(),
     }
 }
 
@@ -283,6 +292,8 @@ pub struct JiraClient {
     xray_sets: tokio::sync::OnceCell<bool>,
     /// The test step API found in auto mode (None: none)
     steps_api: tokio::sync::OnceCell<Option<&'static str>>,
+    /// Set once Xray's test execution API answered "not found": not asked again.
+    no_xray_exec: std::sync::atomic::AtomicBool,
 }
 
 impl JiraClient {
@@ -296,6 +307,7 @@ impl JiraClient {
             all_fields: Default::default(),
             xray_sets: Default::default(),
             steps_api: Default::default(),
+            no_xray_exec: Default::default(),
         })
     }
 
@@ -871,6 +883,36 @@ impl JiraApi for JiraClient {
             })
             .filter(|x| !x.name.is_empty())
             .collect())
+    }
+
+    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<String>>> {
+        use std::sync::atomic::Ordering;
+        // Xray Server / Data Center; Xray Cloud has a separate API
+        if self.s.jira_deployment != JiraDeployment::Server
+            || self.no_xray_exec.load(Ordering::Relaxed)
+        {
+            return Ok(None);
+        }
+        let resp = self
+            .req(
+                reqwest::Method::GET,
+                &format!("/rest/raven/1.0/api/testexec/{execution_key}/test"),
+            )
+            .send()
+            .await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            self.no_xray_exec.store(true, Ordering::Relaxed);
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return Ok(None);
+        }
+        let v: Value = resp.json().await.unwrap_or_default();
+        Ok(v.as_array().map(|runs| {
+            runs.iter()
+                .map(|r| r["status"].as_str().unwrap_or("TODO").to_uppercase())
+                .collect()
+        }))
     }
 
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {

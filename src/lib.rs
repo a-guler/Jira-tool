@@ -8,6 +8,7 @@ pub mod demo;
 pub mod embed;
 pub mod export;
 pub mod jira;
+pub mod lead;
 pub mod limits;
 pub mod models;
 pub mod ncr;

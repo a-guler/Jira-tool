@@ -44,6 +44,9 @@ pub struct SettingsPatch {
     pub test_set_type: Option<String>,
     pub test_set_mode: Option<String>,
     pub test_steps_mode: Option<String>,
+    pub test_plan_types: Option<Vec<String>>,
+    pub test_execution_types: Option<Vec<String>>,
+    pub lead_release_days: Option<u32>,
     pub test_fix_version: Option<String>,
     pub style_example_tests: Option<Vec<String>>,
     pub severity_field: Option<String>,
@@ -191,6 +194,8 @@ impl SettingsPatch {
             style_guide,
             style_example_tests,
             test_set_type,
+            test_plan_types,
+            test_execution_types,
             severity_field,
             severity_values,
             output_language,
@@ -253,6 +258,12 @@ impl SettingsPatch {
                 bail!("Test steps must be 'auto', 'xray', 'zephyr' or 'description'");
             }
             s.test_steps_mode = m;
+        }
+        if let Some(d) = p.lead_release_days {
+            if !(7..=365).contains(&d) {
+                bail!("Releases ahead must be between 7 and 365 days");
+            }
+            s.lead_release_days = d;
         }
         if let Some(v) = &p.test_fix_version {
             s.test_fix_version = v.trim().to_string();
@@ -436,6 +447,9 @@ pub fn public_view(s: &Settings) -> Value {
     v["test_steps_mode"] = json!(s.test_steps_mode);
     v["test_fix_version"] = json!(s.test_fix_version);
     v["update_channel"] = json!(s.update_channel);
+    v["test_plan_types"] = json!(s.test_plan_types);
+    v["test_execution_types"] = json!(s.test_execution_types);
+    v["lead_release_days"] = json!(s.lead_release_days);
     v["auto_update"] = json!(s.auto_update);
     v["style_example_tests"] = json!(s.style_example_tests);
     v["severity_field"] = json!(s.severity_field);

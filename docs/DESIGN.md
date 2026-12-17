@@ -230,6 +230,23 @@ bucketed by the component of their stories, ≤80 per AI call, cached per chunk 
 regression set are added by rule. Saved as setting `testsets:{project}`; statuses
 (open/applied/dismissed) carry over to identical suggestions.
 
+### Test lead view (`lead.rs`)
+A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
+- **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
+  (`needs_work`), the last NCR verification and draft counts. `project_health` turns these into
+  risk / watch / good / unknown with the reasons, using fixed thresholds (`STALE_DAYS`, `COVERAGE_*`).
+- **Releases**: for each pinned project, its unreleased versions due within `lead_release_days` (or
+  overdue, or undated with work in them), one `fixVersion = …` search each. `release_status` splits the
+  issues into stories, tests, plans, executions and sets, and judges coverage from the latest report's
+  rows (falling back to test links when there is no report).
+- **Test plans & runs**: issue types from the settings, else found by name (`detect_plan_types`,
+  `detect_execution_types`); one search per project for open ones and those updated in 30 days. Run
+  results come from Xray Server / DC (`GET /rest/raven/1.0/api/testexec/{key}/test`, `JiraApi::execution_runs`),
+  6 at a time; a 404 switches the lookup off for that client.
+- Releases and plans are cached in memory for 5 minutes per set of projects and analysis timestamps
+  (a new analysis or saved settings read them again).
+- **Status report** (`status_markdown`, `status_xlsx`) combines the three.
+
 ### House style
 
 `style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap

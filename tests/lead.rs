@@ -1,0 +1,162 @@
+//! Test lead view: portfolio, releases, test plans and the status report over the demo projects.
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use jira_test_assistant::config::Settings;
+use jira_test_assistant::server::{router, App};
+use jira_test_assistant::store::Store;
+
+async fn serve() -> String {
+    let app = Arc::new(
+        App::new(
+            Settings::demo(),
+            Arc::new(Store::open(":memory:").unwrap()),
+            None,
+        )
+        .unwrap(),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+    base
+}
+
+async fn get(c: &reqwest::Client, url: String) -> Value {
+    c.get(url).send().await.unwrap().json().await.unwrap()
+}
+
+async fn analyse(c: &reqwest::Client, base: &str, key: &str) {
+    c.post(format!("{base}/api/projects/{key}/analyze"))
+        .send()
+        .await
+        .unwrap();
+    for _ in 0..200 {
+        let p = get(c, format!("{base}/api/projects/{key}/progress")).await;
+        if p["state"] != "running" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("analysis of {key} did not finish");
+}
+
+#[tokio::test]
+async fn lead_view() {
+    let base = serve().await;
+    let c = reqwest::Client::new();
+
+    // the mode is remembered; a wrong one is refused
+    let r = c
+        .put(format!("{base}/api/prefs"))
+        .json(&json!({"mode": "manager"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    let p: Value = c
+        .put(format!("{base}/api/prefs"))
+        .json(&json!({"mode": "lead"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p["mode"], "lead");
+
+    // nothing pinned: an empty portfolio
+    let v = get(&c, format!("{base}/api/lead/portfolio")).await;
+    assert_eq!(v["projects"].as_array().unwrap().len(), 0);
+
+    for (key, name) in [
+        ("SHOP", "Demo Web Shop"),
+        ("PORTAL", "Demo Customer Portal"),
+    ] {
+        c.put(format!("{base}/api/prefs"))
+            .json(&json!({"pin": {"key": key, "name": name, "pinned": true}}))
+            .send()
+            .await
+            .unwrap();
+    }
+    analyse(&c, &base, "SHOP").await;
+
+    let v = get(&c, format!("{base}/api/lead/portfolio")).await;
+    let projects = v["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2);
+    let shop = &projects[0];
+    assert_eq!(shop["key"], "SHOP");
+    // half of the shop's stories have no test: at risk
+    assert_eq!(shop["health"]["level"], "risk", "{shop}");
+    assert!(shop["drafts_pending"].as_i64().unwrap() > 0);
+    assert_eq!(shop["trend"].as_array().unwrap().len(), 1);
+    // the portal was never analysed
+    assert_eq!(projects[1]["health"]["level"], "unknown");
+
+    // releases due soon in both projects, nearest first
+    let v = get(&c, format!("{base}/api/lead/releases")).await;
+    let rels = v["releases"].as_array().unwrap();
+    assert_eq!(rels.len(), 2, "{v}");
+    assert_eq!(rels[0]["project"], "SHOP");
+    assert_eq!(rels[0]["version"], "2.4");
+    assert_eq!(rels[0]["days_left"], 3);
+    // stories SHOP-2..4; plans and executions are not counted as stories
+    assert_eq!(rels[0]["stories"], 3, "{}", rels[0]);
+    assert_eq!(rels[0]["with_tests"], 1);
+    assert_eq!(rels[0]["executions"].as_array().unwrap().len(), 2);
+    assert_eq!(rels[0]["plans"].as_array().unwrap().len(), 1);
+    assert_eq!(rels[0]["level"], "risk");
+    let portal = &rels[1];
+    assert_eq!(portal["version"], "1.0");
+    assert_eq!(portal["open_bugs"].as_array().unwrap().len(), 1);
+    assert!(portal["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r.as_str().unwrap().contains("not analysed")));
+
+    // test plans and executions with run counts and workload
+    let v = get(&c, format!("{base}/api/lead/plans")).await;
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4, "{v}");
+    let exec = items.iter().find(|i| i["key"] == "SHOP-401").unwrap();
+    assert_eq!(exec["kind"], "execution");
+    assert_eq!(exec["overdue"], true);
+    assert_eq!(exec["runs"]["pass"], 2);
+    assert_eq!(exec["runs"]["fail"], 1);
+    // overdue first
+    assert_eq!(items[0]["key"], "SHOP-401");
+    let wl = v["workload"].as_array().unwrap();
+    let ayse = wl.iter().find(|w| w["assignee"] == "Ayşe Demir").unwrap();
+    assert_eq!(ayse["open"], 2);
+    assert!(wl.iter().any(|w| w["assignee"] == ""));
+
+    // the status report, as Markdown and Excel
+    let md = c
+        .get(format!("{base}/api/lead/report"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(md.starts_with("# Test status"), "{md}");
+    assert!(md.contains("| SHOP Demo Web Shop | 🔴 At risk"));
+    assert!(md.contains("SHOP 2.4"));
+    assert!(md.contains("SHOP-401"));
+    assert!(md.contains("Ayşe Demir: 2 open"));
+    let x = c
+        .get(format!("{base}/api/lead/report?format=xlsx"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(x.status(), 200);
+    assert!(x.bytes().await.unwrap().starts_with(b"PK"));
+    let r = c
+        .get(format!("{base}/api/lead/report?format=pdf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+}

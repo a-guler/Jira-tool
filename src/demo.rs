@@ -168,11 +168,95 @@ impl Default for DemoJira {
             issue("SHOP-103", "Test", "Logout clears session",
                   "1. Login 2. Click logout -> login page; back button does not restore session", "", &[], "", &[]),
         ];
-        // releases, and dates for the history checks
+        // test plans and executions of release 2.4 (dates are set below, relative to today)
         let mut issues = issues;
+        let exec_links = |keys: &[&str]| -> Vec<Link> {
+            keys.iter()
+                .map(|k| Link {
+                    link_type: "Tests".into(),
+                    direction: "outward".into(),
+                    key: k.to_string(),
+                    issue_type: "Test".into(),
+                })
+                .collect()
+        };
+        issues.extend([
+            Issue {
+                status: "In Progress".into(),
+                assignee: "Ayşe Demir".into(),
+                links: exec_links(&["SHOP-101", "SHOP-102", "SHOP-103", "SHOP-104", "SHOP-105"]),
+                ..issue(
+                    "SHOP-400",
+                    "Test Plan",
+                    "Release 2.4 test plan",
+                    "Everything to test before 2.4 goes live.",
+                    "",
+                    &[],
+                    "High",
+                    &[],
+                )
+            },
+            Issue {
+                status: "In Progress".into(),
+                assignee: "Mehmet Kaya".into(),
+                links: exec_links(&["SHOP-101", "SHOP-102", "SHOP-103", "SHOP-104"]),
+                ..issue(
+                    "SHOP-401",
+                    "Test Execution",
+                    "2.4 regression run",
+                    "Regression tests of accounts and search.",
+                    "",
+                    &[],
+                    "High",
+                    &[],
+                )
+            },
+            Issue {
+                status: "To Do".into(),
+                links: exec_links(&["SHOP-102", "SHOP-104"]),
+                ..issue(
+                    "SHOP-402",
+                    "Test Execution",
+                    "2.4 smoke test on staging",
+                    "",
+                    "",
+                    &[],
+                    "Medium",
+                    &[],
+                )
+            },
+        ]);
+        // a second, smaller project: the customer portal, release 1.0
+        issues.extend([
+            issue("PORTAL-1", "Story", "Customer can see their invoices", "Logged-in customers list and download their invoices.",
+                  "- Invoices listed newest first\n- PDF download works\n- Other customers' invoices are never shown",
+                  &["Billing"], "High", &["PORTAL-101"]),
+            issue("PORTAL-2", "Story", "Customer can update their address", "Customers change the delivery and billing address.",
+                  "- Postcode is validated\n- Change is confirmed by email", &["Profile"], "Medium", &[]),
+            issue("PORTAL-3", "Story", "Two-factor login", "Customers can turn on two-factor authentication with an authenticator app.",
+                  "- QR code shown at setup\n- Wrong code is rejected\n- Recovery codes can be downloaded", &["Security"], "Highest", &[]),
+            Issue {
+                status: "In Progress".into(),
+                ..issue("PORTAL-4", "Bug", "Invoice list empty for customers with more than 100 invoices",
+                    "Paging stops after 100 invoices and the list shows nothing.", "", &["Billing"], "High", &[])
+            },
+            issue("PORTAL-101", "Test", "Invoices are listed newest first", "1. Log in 2. Open invoices -> newest first", "", &[], "", &[]),
+            Issue {
+                status: "To Do".into(),
+                assignee: "Ayşe Demir".into(),
+                links: exec_links(&["PORTAL-101"]),
+                ..issue("PORTAL-200", "Test Execution", "1.0 acceptance tests", "", "", &[], "High", &[])
+            },
+        ]);
+        // releases, and dates for the history checks
         for i in &mut issues {
             let (version, created, resolved) = match i.key.as_str() {
-                "SHOP-2" | "SHOP-3" | "SHOP-4" => ("2.4", "2026-11-02T09:00:00.000+0000", ""),
+                "SHOP-2" | "SHOP-3" | "SHOP-4" | "SHOP-400" | "SHOP-401" | "SHOP-402" => {
+                    ("2.4", "2026-11-02T09:00:00.000+0000", "")
+                }
+                "PORTAL-1" | "PORTAL-2" | "PORTAL-3" | "PORTAL-4" | "PORTAL-200" => {
+                    ("1.0", "2026-11-20T09:00:00.000+0000", "")
+                }
                 "SHOP-1" | "SHOP-5" | "SHOP-6" => ("2.3", "2026-08-03T09:00:00.000+0000", ""),
                 "SHOP-7" => ("", "2026-11-28T10:00:00.000+0000", ""),
                 "SHOP-8" => (
@@ -199,6 +283,17 @@ impl Default for DemoJira {
             i.created = created.into();
             i.updated = created.into();
             i.resolved = resolved.into();
+            // due dates around today, so the lead view always has something coming up
+            let due = match i.key.as_str() {
+                "SHOP-400" => Some(2),
+                "SHOP-401" => Some(-1),
+                "SHOP-402" => Some(3),
+                "PORTAL-200" => Some(9),
+                _ => None,
+            };
+            if let Some(d) = due {
+                i.due_date = demo_day(d);
+            }
         }
         Self {
             issues: Mutex::new(issues),
@@ -209,15 +304,21 @@ impl Default for DemoJira {
     }
 }
 
-#[async_trait]
-impl JiraApi for DemoJira {
-    async fn list_projects(&self) -> Result<Vec<Project>> {
-        Ok(vec![Project {
-            key: "SHOP".into(),
-            name: "Demo Web Shop".into(),
-        }])
-    }
-    async fn search(&self, jql: &str, _limit: usize) -> Result<Vec<Issue>> {
+/// Today plus `days`, as YYYY-MM-DD.
+fn demo_day(days: i64) -> String {
+    (chrono::Local::now().date_naive() + chrono::Duration::days(days))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+/// The project key of an issue key ("SHOP-12" -> "SHOP").
+fn project_of(key: &str) -> &str {
+    key.rsplit_once('-').map_or(key, |(p, _)| p)
+}
+
+impl DemoJira {
+    /// The search, without the project filter.
+    async fn search_all(&self, jql: &str, _limit: usize) -> Result<Vec<Issue>> {
         // `fixVersion = "X"`
         if let Some(c) = Regex::new(r#"fixVersion = "([^"]*)""#)
             .unwrap()
@@ -263,6 +364,48 @@ impl JiraApi for DemoJira {
             .filter(|i| types.is_empty() || types.contains(&i.issue_type))
             .cloned()
             .collect())
+    }
+}
+
+#[async_trait]
+impl JiraApi for DemoJira {
+    async fn list_projects(&self) -> Result<Vec<Project>> {
+        Ok(vec![
+            Project {
+                key: "SHOP".into(),
+                name: "Demo Web Shop".into(),
+            },
+            Project {
+                key: "PORTAL".into(),
+                name: "Demo Customer Portal".into(),
+            },
+        ])
+    }
+    async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        // `project = "X"`: only that project's issues
+        if let Some(c) = Regex::new(r#"^project = "([^"]*)""#).unwrap().captures(jql) {
+            let p = c[1].to_string();
+            let mut all = self.search_all(jql, limit).await?;
+            all.retain(|i| project_of(&i.key) == p);
+            return Ok(all);
+        }
+        self.search_all(jql, limit).await
+    }
+    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<String>>> {
+        Ok(match execution_key {
+            "SHOP-401" => Some(["PASS", "PASS", "FAIL", "TODO"].map(String::from).to_vec()),
+            "SHOP-402" | "PORTAL-200" => {
+                let n = self
+                    .issues
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|i| i.key == execution_key)
+                    .map_or(0, |i| i.links.len());
+                Some(vec!["TODO".to_string(); n])
+            }
+            _ => None,
+        })
     }
     async fn create_issue(
         &self,
@@ -358,10 +501,23 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
-    async fn issue_types(&self, _project: &str) -> Result<Vec<String>> {
-        Ok(["Story", "Bug", "NCR", "Test", "Test Set"]
-            .map(String::from)
-            .to_vec())
+    async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
+        Ok(if project == "PORTAL" {
+            vec!["Story", "Bug", "Test", "Test Execution"]
+        } else {
+            vec![
+                "Story",
+                "Bug",
+                "NCR",
+                "Test",
+                "Test Set",
+                "Test Plan",
+                "Test Execution",
+            ]
+        }
+        .into_iter()
+        .map(String::from)
+        .collect())
     }
     async fn change_test_set(
         &self,
@@ -387,19 +543,28 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
-    async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
-        Ok(vec![
-            Version {
-                name: "2.3".into(),
-                released: true,
-                release_date: "2026-09-30".into(),
-            },
-            Version {
-                name: "2.4".into(),
+    async fn versions(&self, project: &str) -> Result<Vec<Version>> {
+        // release dates around today, so the lead view always has releases coming up
+        Ok(if project == "PORTAL" {
+            vec![Version {
+                name: "1.0".into(),
                 released: false,
-                release_date: "2026-12-20".into(),
-            },
-        ])
+                release_date: demo_day(10),
+            }]
+        } else {
+            vec![
+                Version {
+                    name: "2.3".into(),
+                    released: true,
+                    release_date: "2026-09-30".into(),
+                },
+                Version {
+                    name: "2.4".into(),
+                    released: false,
+                    release_date: demo_day(3),
+                },
+            ]
+        })
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.comments

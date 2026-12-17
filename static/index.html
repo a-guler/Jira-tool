@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jira Test Assistant</title>
+<link rel="icon" href="data:,">
 <script>
   document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 </script>
@@ -29,6 +30,40 @@
   body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
   header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
   header h1 { font-size:17px; margin:0 12px 0 0; }
+  .modes { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .modes button { border:none; border-radius:0; padding:5px 12px; font-size:13px; color:var(--muted); }
+  .modes button + button { border-left:1px solid var(--line); }
+  .modes button.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  body.lead .eng-only { display:none !important; }
+  body:not(.lead) .lead-only { display:none !important; }
+  .lvl { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; padding:1px 8px; border-radius:10px; white-space:nowrap; }
+  .lvl::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .lvl.risk { color:var(--bad); background:var(--bad-soft); } .lvl.watch { color:var(--warn); background:var(--warn-soft); }
+  .lvl.good { color:var(--ok); background:var(--ok-soft); } .lvl.unknown { color:var(--muted); background:var(--neutral-soft); }
+  .reasons { margin:4px 0 0; padding-left:18px; font-size:12px; color:var(--muted); } .reasons li { margin:1px 0; }
+  table.pf td { font-size:13px; vertical-align:middle; } table.pf td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  table.pf .pname { font-weight:600; } table.pf .pname span { display:block; font-weight:400; color:var(--muted); font-size:12px; }
+  .meter { display:flex; align-items:center; gap:8px; } .meter .track { flex:1; min-width:70px; max-width:120px; height:6px; border-radius:3px; background:var(--track); overflow:hidden; }
+  .meter .track > div { height:100%; border-radius:3px; background:var(--accent); }
+  .spark { display:block; } .spark polyline { fill:none; stroke:var(--series-1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .spark circle { fill:var(--series-1); stroke:var(--card); stroke-width:2; }
+  .agenda { list-style:none; margin:0; padding:0; } .agenda li { display:grid; grid-template-columns:110px 1fr auto; gap:10px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .agenda li:last-child { border-bottom:none; } .agenda .when { font-weight:600; font-variant-numeric:tabular-nums; } .agenda .when.late { color:var(--bad); }
+  .rel { display:grid; grid-template-columns:minmax(220px,1.1fr) 2fr; gap:16px; }
+  .rel h3 { margin:0 0 4px; font-size:15px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .rel .figs { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px 18px; }
+  .rel .fig .l { font-size:12px; color:var(--muted); } .rel .fig .v { font-weight:600; font-variant-numeric:tabular-nums; }
+  .runs { display:flex; height:8px; border-radius:4px; overflow:hidden; background:var(--track); min-width:90px; max-width:160px; gap:2px; }
+  .runs > div:first-child { border-radius:4px 0 0 4px; } .runs > div:last-child { border-radius:0 4px 4px 0; }
+  .runs .pass { background:var(--ok); } .runs .fail { background:var(--bad); } .runs .executing { background:var(--accent); } .runs .todo, .runs .other { background:var(--track); }
+  .wl { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
+  .wl button { font-size:12px; border-radius:14px; padding:3px 10px; } .wl button.on { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+  .toolbar .grow { flex:1; }
+  .md h1 { font-size:20px; margin:0 0 8px; } .md h2 { font-size:16px; margin:18px 0 8px; } .md h3 { font-size:14px; margin:14px 0 6px; }
+  .md table { margin:6px 0 10px; } .md td, .md th { font-size:13px; }
+  .pick-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:4px 16px; max-height:260px; overflow:auto; margin-top:8px; }
+  .pick-list label { display:flex; gap:8px; align-items:center; font-size:13px; }
   .pill { font-size:12px; padding:2px 8px; border-radius:10px; background:var(--accent-soft); color:var(--accent); }
   .pill.demo { background:var(--warn-soft); color:var(--warn); }
   main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
@@ -203,14 +238,18 @@
 <body>
 <header>
   <h1>Jira Test Assistant</h1>
-  <div class="picker" id="picker">
+  <div class="modes" role="group" aria-label="View">
+    <button type="button" data-mode="engineer" title="One project at a time: coverage, drafts, fields, NCRs, releases, test sets">Test engineer</button>
+    <button type="button" data-mode="lead" title="All your team's projects: health, releases coming up, test plans and runs, status report">Test lead</button>
+  </div>
+  <div class="picker eng-only" id="picker">
     <button type="button" id="project-btn" aria-haspopup="listbox" title="Choose a project (search by key or name)"><span class="lbl" id="project-label">Choose a project</span><span>▾</span></button>
     <div id="picker-panel" hidden></div>
   </div>
   <input type="hidden" id="project">
-  <button type="button" id="pin-btn" hidden></button>
-  <button class="primary" id="analyze">Analyze project</button>
-  <label class="muted" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> all stories again</label>
+  <button type="button" id="pin-btn" class="eng-only" hidden></button>
+  <button class="primary eng-only" id="analyze">Analyze project</button>
+  <label class="muted eng-only" title="Normally stories that have not changed since the last run re-use that result. Tick to send every story to the AI again (e.g. after changing the model or prompts)."><input type="checkbox" id="fresh"> all stories again</label>
   <span id="mode"></span>
   <span id="msg"></span>
   <button type="button" id="theme-btn"></button>
@@ -219,13 +258,17 @@
   <div id="update-banner"></div>
   <div id="job"></div>
   <div class="tabs">
-    <button class="tab" data-tab="overview">★ My projects</button>
-    <button class="tab active" data-tab="report">Coverage report</button>
-    <button class="tab" data-tab="drafts">Test case drafts</button>
-    <button class="tab" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
-    <button class="tab" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
-    <button class="tab" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
-    <button class="tab" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
+    <button class="tab eng-only" data-tab="overview">★ My projects</button>
+    <button class="tab active eng-only" data-tab="report">Coverage report</button>
+    <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
+    <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
+    <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
+    <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
+    <button class="tab eng-only" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
+    <button class="tab lead-only" data-tab="lead-portfolio" title="Health of every project you follow">Portfolio</button>
+    <button class="tab lead-only" data-tab="lead-releases" title="Releases coming up in all projects, and how much of each is tested">Releases</button>
+    <button class="tab lead-only" data-tab="lead-plans" title="Test plans and executions: who has them, when they are due, how far the runs are">Test plans &amp; runs</button>
+    <button class="tab lead-only" data-tab="lead-report" title="A status report for your manager or the team, as Markdown or Excel">Status report</button>
     <button class="tab" data-tab="settings" style="margin-left:auto">⚙ Settings</button>
   </div>
   <section id="overview" hidden></section>
@@ -235,6 +278,10 @@
   <section id="ncr" hidden></section>
   <section id="release" hidden></section>
   <section id="sets" hidden></section>
+  <section id="lead-portfolio" hidden></section>
+  <section id="lead-releases" hidden></section>
+  <section id="lead-plans" hidden></section>
+  <section id="lead-report" hidden></section>
   <section id="settings" hidden></section>
 </main>
 <script>
@@ -286,23 +333,20 @@ const msg = t => { $("#msg").textContent = t; };
 const project = () => $("#project").value;
 const scoreClass = s => s < 40 ? "s-bad" : s < 75 ? "s-mid" : "s-ok";
 
+// What each tab loads when it is opened (the report tab is filled by the project picker).
+const TAB_LOAD = {
+  overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
+  release: () => loadRelease(), sets: () => loadSets(), settings: () => loadSettings(),
+  "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
+};
+let lastTab = { engineer: "report", lead: "lead-portfolio" };
+let MODE = "engineer";
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  const name = b.dataset.tab;
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
-  $("#overview").hidden = b.dataset.tab !== "overview";
-  if (b.dataset.tab === "overview") loadOverview();
-  $("#report").hidden = b.dataset.tab !== "report";
-  $("#drafts").hidden = b.dataset.tab !== "drafts";
-  $("#fields").hidden = b.dataset.tab !== "fields";
-  if (b.dataset.tab === "fields") loadFields();
-  $("#ncr").hidden = b.dataset.tab !== "ncr";
-  if (b.dataset.tab === "ncr") loadVerify();
-  $("#release").hidden = b.dataset.tab !== "release";
-  if (b.dataset.tab === "release") loadRelease();
-  $("#sets").hidden = b.dataset.tab !== "sets";
-  if (b.dataset.tab === "sets") loadSets();
-  $("#settings").hidden = b.dataset.tab !== "settings";
-  if (b.dataset.tab === "drafts") loadDrafts();
-  if (b.dataset.tab === "settings") loadSettings();
+  document.querySelectorAll("main > section").forEach(s => { s.hidden = s.id !== name; });
+  if (name !== "settings") lastTab[MODE] = name;
+  TAB_LOAD[name]?.();
 });
 
 let CFG = {};
@@ -326,8 +370,9 @@ async function init() {
     const known = k => k && PROJECTS.some(p => p.key === k);
     const start = known(PREFS.last) ? PREFS.last : PREFS.pinned.map(p => p.key).find(known) || PROJECTS[0]?.key || "";
     setProject(start, { save: false });
-    // People who pinned projects start on their overview.
-    if (PREFS.pinned.length) showTab("overview");
+    // People who pinned projects start on their overview; leads on their portfolio.
+    if (PREFS.mode === "lead") setMode("lead", { save: false });
+    else if (PREFS.pinned.length) showTab("overview");
   } catch (e) {
     fill($("#report"), el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
@@ -514,6 +559,248 @@ async function loadOverview() {
   };
   fill(box, head, el("div", { class: "ov-grid" }, o.projects.map(card)));
   if (o.projects.some(p => p.running)) { clearTimeout(loadOverview.t); loadOverview.t = setTimeout(() => { if (!$("#overview").hidden) loadOverview(); }, 3000); }
+}
+
+
+// ------------------------------------------------------------ test lead view
+// All pinned projects at once: health, releases coming up, test plans and runs, a status report.
+// The engineer view is unchanged; "Open" on a project goes back to it with that project.
+function setMode(m, { save = true } = {}) {
+  MODE = m === "lead" ? "lead" : "engineer";
+  document.body.classList.toggle("lead", MODE === "lead");
+  document.querySelectorAll(".modes button").forEach(b => { b.classList.toggle("on", b.dataset.mode === MODE); b.setAttribute("aria-pressed", b.dataset.mode === MODE); });
+  if (save) api("/api/prefs", { method: "PUT", body: JSON.stringify({ mode: MODE }) }).then(p => { PREFS = p; }).catch(() => {});
+  const settingsOpen = !$("#settings").hidden;
+  if (!settingsOpen) showTab(lastTab[MODE]);
+}
+document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+setMode("engineer", { save: false });
+
+const LEAD = { portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true }, report: null };
+const LVL = { risk: "At risk", watch: "Watch", good: "On track", unknown: "Not analysed" };
+const lvl = l => el("span", { class: "lvl " + (l || "unknown") }, LVL[l] || LVL.unknown);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+// Back to the engineer view on one project.
+function openProject(key, tab = "report") { setMode("engineer"); setProject(key); showTab(tab); }
+const fmtDay = d => d ? new Date(d + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "–";
+function dueText(days) {
+  if (days == null) return "no date";
+  if (days < 0) return `${plural(-days, "day")} overdue`;
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+}
+// A small line of the coverage history (share of stories with a test), newest on the right.
+function sparkline(values) {
+  const v = (values || []).map(Number).filter(x => !isNaN(x));
+  if (v.length < 2) return el("span", { class: "muted", style: "font-size:12px" }, v.length ? "1 run" : "");
+  const W = 90, H = 24, P = 3, lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
+  const pts = v.map((x, i) => [P + i * (W - 2 * P) / (v.length - 1), H - P - (x - lo) * (H - 2 * P) / span]);
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("class", "spark");
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Stories with a test over the last ${v.length} analyses: ${v.map(x => Math.round(x) + "%").join(", ")}`);
+  const line = document.createElementNS(ns, "polyline"); line.setAttribute("points", pts.map(p => p.join(",")).join(" ")); svg.append(line);
+  pts.forEach((p, i) => { const c = document.createElementNS(ns, "circle"); c.setAttribute("cx", p[0]); c.setAttribute("cy", p[1]); c.setAttribute("r", i === pts.length - 1 ? 3 : 0);
+    const t = document.createElementNS(ns, "title"); t.textContent = Math.round(v[i]) + "%"; c.append(t); svg.append(c); });
+  return svg;
+}
+const meter = (pct, label) => el("div", { class: "meter" }, el("div", { class: "track" }, el("div", { style: `width:${Math.max(0, Math.min(100, pct || 0))}%` })), el("span", {}, label));
+function runsBar(r) {
+  if (!r?.total) return el("span", { class: "muted" }, "–");
+  const parts = ["pass", "fail", "executing", "todo", "other"].filter(k => r[k]);
+  return el("div", { title: `${r.pass} passed, ${r.fail} failed, ${r.executing} running, ${r.todo} to do of ${r.total}` },
+    el("div", { class: "runs" }, parts.map(k => el("div", { class: k, style: `flex:${r[k]}` }))),
+    el("div", { class: "muted", style: "font-size:12px" }, `${r.pass} pass · ${r.fail} fail · ${r.todo + (r.executing || 0)} open`));
+}
+
+// Add or remove the projects the lead view follows (the pinned projects).
+function projectChooser(open) {
+  const list = el("div", { class: "pick-list" });
+  const draw = q => fill(list, PROJECTS.filter(p => !q || (p.key + " " + p.name).toLowerCase().includes(q.toLowerCase())).map(p =>
+    el("label", {}, el("input", { type: "checkbox", ...(isPinned(p.key) ? { checked: "" } : {}), onchange: async () => { LEAD.chooserOpen = true; await togglePin(p.key); loadPortfolio(); } }),
+      el("b", {}, p.key), el("span", { class: "muted" }, p.name))));
+  draw("");
+  // stays open while projects are ticked (the page redraws after each one)
+  const det = el("details", { class: "card", ...(open || LEAD.chooserOpen ? { open: "" } : {}) },
+    el("summary", { style: "cursor:pointer; font-weight:600" }, "Projects in this view ", el("span", { class: "muted", style: "font-weight:400" }, `(${PREFS.pinned.length} of ${PROJECTS.length}: the same as ★ My projects)`)),
+    el("input", { type: "search", class: "search", placeholder: "Find a project…", style: "margin-top:8px", oninput: e => draw(e.target.value) }), list);
+  det.addEventListener("toggle", () => { LEAD.chooserOpen = det.open; });
+  return det;
+}
+
+async function loadPortfolio() {
+  const box = $("#lead-portfolio");
+  let p;
+  try { p = LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
+  if (!p.projects.length) {
+    return fill(box, el("div", { class: "empty" }, "Choose the projects your team works on. They are the same as ★ My projects in the engineer view."), projectChooser(true));
+  }
+  const ps = p.projects, sum = f => ps.reduce((a, x) => a + (f(x) || 0), 0);
+  const reqs = sum(x => x.latest?.totals?.requirements), covered = sum(x => x.latest?.totals?.covered);
+  const count = l => ps.filter(x => x.health.level === l).length;
+  const kpi = (v, l, cls) => el("div", { class: "kpi" }, el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, l));
+  const row = x => {
+    const t = x.latest?.totals, pt = x.previous?.totals, a = x.attention || {};
+    const d = t && pt ? Math.round((t.coverage_pct - pt.coverage_pct) * 10) / 10 : null;
+    return el("tr", {},
+      el("td", {}, el("div", { class: "pname" }, x.key, el("span", {}, x.name))),
+      el("td", {}, lvl(x.health.level), x.health.reasons?.length ? el("ul", { class: "reasons" }, x.health.reasons.map(r => el("li", {}, r))) : null),
+      el("td", { class: "num" }, t ? [meter(t.coverage_pct, `${Math.round(t.coverage_pct)}% (${t.covered}/${t.requirements})`),
+        d ? el("div", { class: "muted", style: "font-size:12px" }, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pts since the run before`) : null] : el("span", { class: "muted" }, "–")),
+      el("td", {}, sparkline(x.trend)),
+      el("td", { class: "num" }, t ? Math.round(t.avg_coverage_score) : "–"),
+      el("td", { class: "num" }, a.open_ncrs ? el("span", { class: "s-mid" }, a.open_ncrs) : "0", x.ncrs_recurred ? el("div", { class: "s-bad", style: "font-size:12px" }, `${x.ncrs_recurred} came back`) : null),
+      el("td", { class: "num" }, x.drafts_pending ? el("a", { href: "#", onclick: e => { e.preventDefault(); openProject(x.key, "drafts"); } }, x.drafts_pending) : "0"),
+      el("td", { class: "num" }, a.tests_to_update || 0),
+      el("td", { class: "num" }, x.running ? `Analysing… ${x.running.done}/${x.running.total}` : x.last_analysed ? el("span", { class: x.age_days > p.thresholds.stale_days ? "s-mid" : "" }, ago(x.last_analysed)) : el("span", { class: "muted" }, "never")),
+      el("td", { style: "white-space:nowrap" },
+        el("button", { class: "small", onclick: () => openProject(x.key) }, "Open"), " ",
+        el("button", { class: "small", disabled: x.running ? "" : null, title: "Analyse this project now (only new or changed stories go to the AI)",
+          onclick: async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); } }, "Analyze")));
+  };
+  const agenda = el("div", { class: "card" }, el("h3", { style: "margin:0 0 6px; font-size:15px" }, "Coming up in the next 14 days"), el("div", { class: "muted" }, "Reading releases and test plans from Jira…"));
+  fill(box,
+    el("div", { class: "kpis" },
+      kpi(ps.length, `projects: ${count("good")} on track, ${count("watch")} to watch, ${count("risk")} at risk${count("unknown") ? `, ${count("unknown")} not analysed` : ""}`),
+      kpi(reqs ? Math.round(100 * covered / reqs) + "%" : "–", `stories with a test (${covered} of ${reqs})`),
+      kpi(sum(x => x.attention?.open_ncrs), "open NCRs"),
+      kpi(sum(x => x.drafts_pending), "test drafts waiting for review"),
+      kpi(sum(x => x.attention?.tests_to_update), "tests that may need updating")),
+    agenda,
+    el("table", { class: "pf" },
+      el("thead", {}, el("tr", {}, ["Project", "Status", "Stories with a test", "Trend", "Avg. score", "Open NCRs", "Drafts to review", "Tests to update", "Last analysed", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, ps.map(row))),
+    el("p", { class: "muted", style: "font-size:12px" },
+      `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR came back; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days. `,
+      p.auto_analyze_hours ? `Projects are re-analysed automatically every ${p.auto_analyze_hours} h.` : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " so this page stays current.")),
+    projectChooser(false));
+  if (ps.some(x => x.running)) { clearTimeout(loadPortfolio.t); loadPortfolio.t = setTimeout(() => { if (!$("#lead-portfolio").hidden) loadPortfolio(); }, 3000); }
+  // the agenda needs Jira: releases and plans, read in the background
+  try {
+    const [r, t] = await Promise.all([api("/api/lead/releases"), api("/api/lead/plans")]);
+    LEAD.releases = r; LEAD.plans = t;
+    const items = [
+      ...r.releases.filter(x => x.days_left != null && x.days_left <= 14).map(x => ({ days: x.days_left, date: x.release_date, what: el("span", {}, "🚀 Release ", el("b", {}, `${x.project} ${x.version}`), x.without_tests.length ? el("span", { class: "muted" }, ` · ${x.without_tests.length} stor${x.without_tests.length === 1 ? "y" : "ies"} without a test`) : null), tag: lvl(x.level), go: () => showTab("lead-releases") })),
+      ...t.items.filter(x => !x.done && x.days_to_due != null && x.days_to_due <= 14).map(x => ({ days: x.days_to_due, date: x.due_date, what: el("span", {}, x.kind === "plan" ? "🗂 " : "▶ ", jk(x.key), " ", x.summary, el("span", { class: "muted" }, ` · ${x.assignee || "unassigned"}`)), tag: x.runs?.total ? el("span", { class: "muted", style: "font-size:12px" }, `${x.runs.pass + x.runs.fail}/${x.runs.total} run`) : el("span", { class: "status" }, x.status), go: () => showTab("lead-plans") })),
+    ].sort((a, b) => a.days - b.days);
+    fill(agenda, el("h3", { style: "margin:0 0 6px; font-size:15px" }, "Coming up in the next 14 days"),
+      items.length ? el("ul", { class: "agenda" }, items.map(i => el("li", {},
+        el("span", { class: "when" + (i.days < 0 ? " late" : "") }, i.days < 0 ? dueText(i.days) : `${fmtDay(i.date)}`, el("div", { class: "muted", style: "font-weight:400; font-size:12px" }, i.days < 0 ? fmtDay(i.date) : dueText(i.days))),
+        el("span", {}, i.what), el("span", {}, i.tag))))
+        : el("div", { class: "muted" }, "No releases or test plans due in the next two weeks."),
+      [...r.errors, ...t.errors].length ? el("div", { class: "s-bad", style: "font-size:12px; margin-top:6px" }, "Could not read: " + [...r.errors, ...t.errors].map(e => `${e.project} (${e.error})`).join("; ")) : null);
+  } catch (e) { fill(agenda, el("div", { class: "s-bad" }, "Could not read Jira: " + e.message)); }
+}
+
+async function loadReleases(fresh) {
+  const box = $("#lead-releases");
+  if (!LEAD.releases || fresh) fill(box, el("div", { class: "empty" }, "Reading releases from Jira…"));
+  let r;
+  try { r = LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects chosen yet: pick them on the Portfolio tab."));
+  const fig = (l, v, extra) => el("div", { class: "fig" }, el("div", { class: "l" }, l), el("div", { class: "v" }, v), extra || null);
+  const keys = (list, cap = 8) => list.length ? el("div", { style: "font-size:12px; margin-top:2px" }, list.slice(0, cap).map((x, i) => [i ? ", " : "", jk(x.key)]), list.length > cap ? ` and ${list.length - cap} more` : "") : null;
+  const card = x => el("div", { class: "card" }, el("div", { class: "rel" },
+    el("div", {},
+      el("h3", {}, lvl(x.level), `${x.project} ${x.version}`),
+      el("div", { class: x.days_left < 0 ? "s-bad" : "muted" }, x.release_date ? `${fmtDay(x.release_date)} · ${dueText(x.days_left)}` : "No release date"),
+      x.reasons.length ? el("ul", { class: "reasons" }, x.reasons.map(t => el("li", {}, t))) : el("div", { class: "s-ok", style: "font-size:13px; margin-top:4px" }, "Every story has a test and no bugs are open."),
+      el("div", { style: "margin-top:10px; display:flex; gap:6px; flex-wrap:wrap" },
+        el("button", { class: "small", title: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } }, "Regression set"),
+        el("button", { class: "small", onclick: () => openProject(x.project) }, "Coverage report"))),
+    el("div", { class: "figs" },
+      fig("Stories done", `${x.done} of ${x.stories}`, meter(x.stories ? 100 * x.done / x.stories : 0, "")),
+      fig("Stories with a test", `${x.with_tests} of ${x.stories}`, [meter(x.stories ? 100 * x.with_tests / x.stories : 0, ""), keys(x.without_tests)]),
+      fig("Weakly covered", x.weak.length, keys(x.weak)),
+      fig("Open bugs", x.open_bugs.length, keys(x.open_bugs)),
+      fig("Test plans", x.plans.length, keys(x.plans)),
+      fig("Test executions", x.executions.length, x.executions.length ? el("div", { style: "font-size:12px" }, x.executions.map(e => el("div", {}, jk(e.key), " ", el("span", { class: "muted" }, e.status)))) : null))));
+  fill(box,
+    el("div", { class: "toolbar" },
+      el("span", { class: "grow muted" }, `Unreleased versions due within ${r.days} days, and overdue ones, in the ${PREFS.pinned.length} projects you follow. Read ${ago(r.read_at)}.`),
+      el("button", { onclick: () => loadReleases(true) }, "Read Jira again")),
+    r.errors.length ? el("div", { class: "banner" }, "Could not read: " + r.errors.map(e => `${e.project}: ${e.error}`).join("; ")) : null,
+    r.releases.length ? r.releases.map(card) : el("div", { class: "empty" }, `No unreleased versions with a release date in the next ${r.days} days. Releases come from the projects' versions in Jira (with release dates).`));
+}
+
+async function loadPlans(fresh) {
+  const box = $("#lead-plans");
+  if (!LEAD.plans || fresh) fill(box, el("div", { class: "empty" }, "Reading test plans and executions from Jira…"));
+  let r;
+  try { r = LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  renderPlans();
+}
+function renderPlans() {
+  const r = LEAD.plans, f = LEAD.planFilter, box = $("#lead-plans");
+  const projects = [...new Set(r.items.map(i => i.project))];
+  const shown = r.items.filter(i => (!f.project || i.project === f.project) && (!f.kind || i.kind === f.kind) && (f.who == null || (i.assignee || "") === f.who) && (!f.open || !i.done));
+  const sel = (val, opts, on) => el("select", { onchange: e => on(e.target.value) }, opts.map(([v, l]) => el("option", { value: v, ...(v === val ? { selected: "" } : {}) }, l)));
+  const anyRuns = r.items.some(i => i.runs);
+  fill(box,
+    el("div", { class: "toolbar" },
+      sel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderPlans(); }),
+      sel(f.kind, [["", "Plans and executions"], ["plan", "Test plans"], ["execution", "Test executions"]], v => { f.kind = v; renderPlans(); }),
+      el("label", {}, el("input", { type: "checkbox", ...(f.open ? { checked: "" } : {}), onchange: e => { f.open = e.target.checked; renderPlans(); } }), " open only"),
+      searchBox("plans-search", "Search plans and runs…", "#lead-plans tbody tr", "#plans-hits"),
+      el("span", { id: "plans-hits", class: "muted" }),
+      el("span", { class: "grow" }),
+      el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(r.read_at)}`),
+      el("button", { onclick: () => loadPlans(true) }, "Read Jira again")),
+    r.workload.length ? el("div", { class: "wl" }, el("span", { class: "muted", style: "font-size:13px; align-self:center" }, "Who has what:"),
+      r.workload.map(w => el("button", { class: f.who === (w.assignee || "") ? "on" : "", title: "Show only theirs (click again for everyone)",
+        onclick: () => { f.who = f.who === (w.assignee || "") ? null : (w.assignee || ""); renderPlans(); } },
+        `${w.assignee || "Unassigned"} · ${w.open} open`, w.overdue ? el("span", { class: "s-bad" }, ` · ${w.overdue} overdue`) : "", w.due_soon ? ` · ${w.due_soon} due this week` : ""))) : null,
+    r.errors.length ? el("div", { class: "banner" }, "Could not read: " + r.errors.map(e => `${e.project}: ${e.error}`).join("; ")) : null,
+    shown.length ? el("table", { class: "pf" },
+      el("thead", {}, el("tr", {}, ["Due", "Key", "Summary", "Status", "Assignee", "Release", "Tests", anyRuns ? "Runs" : null].filter(h => h !== null).map(h => el("th", {}, h)))),
+      el("tbody", {}, shown.map(i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, ...(i.fix_versions || [])].join(" ").toLowerCase() },
+        el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "no due date")),
+        el("td", {}, jk(i.key), el("div", { class: "muted", style: "font-size:12px" }, i.type)),
+        el("td", {}, i.summary),
+        el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
+        el("td", {}, i.assignee || el("span", { class: "s-mid" }, "unassigned")),
+        el("td", {}, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
+        el("td", { class: "num" }, i.tests),
+        anyRuns ? el("td", {}, runsBar(i.runs)) : null))))
+      : el("div", { class: "empty" }, r.items.length ? "Nothing matches the filters." : "No test plans or executions found. The lead view looks for the issue types in Settings → Test lead view (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
+    anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray on Jira Data Center / Server."));
+}
+
+// Minimal Markdown to HTML for the report preview: headings, tables, lists, paragraphs.
+function mdToHtml(md) {
+  const out = [], lines = md.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^#{1,3} /.test(l)) { const n = l.match(/^#+/)[0].length; out.push(el("h" + n, {}, l.slice(n + 1))); }
+    else if (l.startsWith("|")) {
+      const rows = []; while (i < lines.length && lines[i].startsWith("|")) rows.push(lines[i++]); i--;
+      const cells = r => r.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+      out.push(el("table", {}, el("thead", {}, el("tr", {}, cells(rows[0]).map(c => el("th", {}, c)))),
+        el("tbody", {}, rows.slice(2).map(r => el("tr", {}, cells(r).map(c => el("td", {}, c)))))));
+    } else if (l.startsWith("- ")) {
+      const items = []; while (i < lines.length && lines[i].startsWith("- ")) items.push(lines[i++].slice(2)); i--;
+      out.push(el("ul", {}, items.map(t => el("li", {}, t))));
+    } else if (l.trim()) out.push(el("p", {}, l));
+  }
+  return out;
+}
+async function loadLeadReport(fresh) {
+  const box = $("#lead-report");
+  fill(box, el("div", { class: "empty" }, "Putting the report together…"));
+  let md;
+  try {
+    const r = await fetch("/api/lead/report" + (fresh ? "?fresh=1" : ""));
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    md = LEAD.report = await r.text();
+  } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  const day = new Date().toISOString().slice(0, 10);
+  fill(box,
+    el("div", { class: "toolbar" },
+      el("span", { class: "grow muted" }, "For your manager or the team: paste it into an email, Confluence or Teams, or send the Excel file."),
+      el("button", { class: "primary", onclick: async () => { try { await navigator.clipboard.writeText(md); msg("Report copied as Markdown."); } catch { msg("Could not copy: select the text below instead."); } } }, "Copy (Markdown)"),
+      el("a", { href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `test-status-${day}.md` }, el("button", {}, "Download .md")),
+      el("a", { href: "/api/lead/report?format=xlsx" }, el("button", {}, "Download Excel")),
+      el("button", { onclick: () => loadLeadReport(true) }, "Read Jira again")),
+    el("div", { class: "card md" }, mdToHtml(md)));
 }
 
 // ------------------------------------------------------------ report: changes and trend
@@ -1239,6 +1526,10 @@ const SETTINGS_FORM = [
     { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },
     { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
     { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first. Empty = the values already used in the project." } ] },
+  { title: "Test lead view", fields: [
+    { k: "test_plan_types", type: "list", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans, comma-separated. If none exists in a project, a type named like a test plan is used." },
+    { k: "test_execution_types", type: "list", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
+    { k: "lead_release_days", type: "number", label: "Releases ahead (days)", help: "The Releases tab shows unreleased versions due within this many days, and overdue ones (7–365)." } ] },
   { title: "AI server", test: "ai", fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },

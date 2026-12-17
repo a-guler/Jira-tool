@@ -41,6 +41,12 @@ pub struct Issue {
     pub resolved: String,
     #[serde(default)]
     pub fix_versions: Vec<String>,
+    /// Display name of the assignee; empty = unassigned.
+    #[serde(default)]
+    pub assignee: String,
+    /// Due date (YYYY-MM-DD); empty = none.
+    #[serde(default)]
+    pub due_date: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]

@@ -44,6 +44,8 @@ pub struct App {
     secrets: Option<Arc<dyn SecretStore>>,
     /// Latest analysis per project (running or finished), for progress and cancel.
     jobs: std::sync::Mutex<std::collections::HashMap<String, Arc<Tracker>>>,
+    /// Lead view: releases and test plans read from Jira, with when (kept a few minutes).
+    lead_cache: std::sync::Mutex<std::collections::HashMap<String, (Instant, Value)>>,
 }
 
 impl App {
@@ -81,6 +83,7 @@ impl App {
             loopback_only: true,
             secrets: None,
             jobs: Default::default(),
+            lead_cache: Default::default(),
         })
     }
 
@@ -231,6 +234,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects", get(projects))
         .route("/api/prefs", get(get_prefs).put(put_prefs))
         .route("/api/overview", get(overview))
+        .route("/api/lead/portfolio", get(lead_portfolio))
+        .route("/api/lead/releases", get(lead_releases))
+        .route("/api/lead/plans", get(lead_plans))
+        .route("/api/lead/report", get(lead_report))
         .route("/api/projects/{key}/history", get(history))
         .route("/api/projects/{key}/analyze", post(analyze))
         .route("/api/projects/{key}/analyze/cancel", post(cancel_analysis))
@@ -490,6 +497,9 @@ pub struct Prefs {
     /// "system" (follow the OS), "light" or "dark".
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// "engineer" (one project at a time) or "lead" (all pinned projects).
+    #[serde(default = "default_mode")]
+    pub mode: String,
 }
 
 impl Default for Prefs {
@@ -498,12 +508,17 @@ impl Default for Prefs {
             pinned: vec![],
             last: None,
             theme: default_theme(),
+            mode: default_mode(),
         }
     }
 }
 
 fn default_theme() -> String {
     "system".into()
+}
+
+fn default_mode() -> String {
+    "engineer".into()
 }
 
 #[derive(Clone, Debug, serde::Serialize, Deserialize)]
@@ -527,6 +542,8 @@ struct PrefsPatch {
     order: Option<Vec<String>>,
     /// "system", "light" or "dark".
     theme: Option<String>,
+    /// "engineer" or "lead".
+    mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -567,6 +584,15 @@ async fn put_prefs(
             ));
         }
         prefs.theme = theme;
+    }
+    if let Some(mode) = p.mode {
+        if !["engineer", "lead"].contains(&mode.as_str()) {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "mode must be engineer or lead".into(),
+            ));
+        }
+        prefs.mode = mode;
     }
     app.save_prefs(&prefs)?;
     Ok(Json(prefs))
@@ -610,6 +636,212 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
         "auto_analyze_to": app.get().s.auto_analyze_to,
         "next_window": next_window,
     })))
+}
+
+// ---------------------------------------------------------------- lead view
+
+/// Every pinned project with its health, from the stored analyses (nothing is fetched).
+fn portfolio(app: &App) -> anyhow::Result<Value> {
+    let prefs = app.prefs();
+    let a = app.get();
+    let now = chrono::Utc::now();
+    let mut out = Vec::new();
+    for p in &prefs.pinned {
+        let hist = app.store.history(&p.key, 12)?;
+        let latest = hist.last().cloned();
+        let previous = (hist.len() >= 2).then(|| hist[hist.len() - 2].clone());
+        let attention = needs_work(app, &p.key)?;
+        let recurred = a
+            .last_verification(&p.key)?
+            .and_then(|r| r["counts"]["recurred"].as_u64())
+            .unwrap_or(0);
+        let last = latest
+            .as_ref()
+            .and_then(|l| l["created_at"].as_str().map(String::from));
+        let age = last
+            .as_deref()
+            .and_then(|l| chrono::DateTime::parse_from_rfc3339(l).ok())
+            .map(|d| (now - d.with_timezone(&chrono::Utc)).num_days());
+        let drafts = app.store.draft_counts(&p.key)?;
+        let running = app
+            .jobs
+            .lock()
+            .unwrap()
+            .get(&p.key)
+            .filter(|t| t.running())
+            .map(|t| json!(t.snapshot()));
+        out.push(json!({
+            "key": p.key,
+            "name": p.name,
+            "latest": latest,
+            "previous": previous,
+            "trend": hist.iter().map(|h| h["totals"]["coverage_pct"].clone()).collect::<Vec<_>>(),
+            "last_analysed": last,
+            "age_days": age,
+            "attention": attention,
+            "ncrs_recurred": recurred,
+            "drafts_pending": drafts.get("draft").copied().unwrap_or(0),
+            "drafts_approved": drafts.get("approved").copied().unwrap_or(0),
+            "health": crate::lead::project_health(latest.as_ref(), previous.as_ref(), &attention, recurred, age),
+            "running": running,
+        }));
+    }
+    Ok(json!({
+        "projects": out,
+        "thresholds": {
+            "stale_days": crate::lead::STALE_DAYS, "coverage_risk": crate::lead::COVERAGE_RISK,
+            "coverage_watch": crate::lead::COVERAGE_WATCH, "release_risk_days": crate::lead::RELEASE_RISK_DAYS,
+        },
+        "auto_analyze_hours": a.s.auto_analyze_hours,
+    }))
+}
+
+async fn lead_portfolio(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    Ok(Json(portfolio(&app)?))
+}
+
+#[derive(Deserialize)]
+struct LeadQuery {
+    /// 1 = read Jira again instead of the copy from the last few minutes
+    fresh: Option<u8>,
+    format: Option<String>,
+}
+
+/// How long releases and test plans read from Jira are re-used.
+const LEAD_CACHE_SECS: u64 = 300;
+
+/// `what` ("releases" or "plans") for every pinned project, from the cache when fresh enough.
+/// Projects Jira could not be read for are listed under `errors`.
+async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
+    let keys: Vec<String> = app.prefs().pinned.into_iter().map(|p| p.key).collect();
+    // a new analysis changes the coverage of releases: read again after one
+    let analysed = app.store.last_analysed().unwrap_or_default();
+    let stamps: Vec<&str> = keys
+        .iter()
+        .map(|k| analysed.get(k).map_or("", String::as_str))
+        .collect();
+    let cache_key = format!("{what}:{}:{}", keys.join(","), stamps.join(","));
+    if !fresh {
+        if let Some((at, v)) = app.lead_cache.lock().unwrap().get(&cache_key) {
+            if at.elapsed().as_secs() < LEAD_CACHE_SECS {
+                return v.clone();
+            }
+        }
+    }
+    let a = app.get();
+    let today = chrono::Local::now().date_naive();
+    let days = a.s.lead_release_days as i64;
+    use futures::StreamExt;
+    let results: Vec<(String, anyhow::Result<Vec<Value>>)> = futures::stream::iter(keys)
+        .map(|k| {
+            let a = a.clone();
+            let what = what.to_string();
+            async move {
+                let r = if what == "releases" {
+                    a.upcoming_releases(&k, days, today).await
+                } else {
+                    a.test_plans(&k, today).await
+                };
+                (k, r)
+            }
+        })
+        .buffered(4)
+        .collect()
+        .await;
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    for (k, r) in results {
+        match r {
+            Ok(v) => items.extend(v),
+            Err(e) => errors.push(json!({"project": k, "error": format!("{e:#}")})),
+        }
+    }
+    let read_at = chrono::Utc::now().to_rfc3339();
+    let v = if what == "releases" {
+        // overdue first, then by date; undated last
+        items.sort_by_key(|r| r["days_left"].as_i64().unwrap_or(i64::MAX));
+        json!({"releases": items, "errors": errors, "days": days, "read_at": read_at})
+    } else {
+        items.sort_by_key(|i| {
+            (
+                i["done"] == true,
+                i["days_to_due"].as_i64().unwrap_or(i64::MAX),
+            )
+        });
+        let workload = crate::lead::workload(&items);
+        json!({"items": items, "workload": workload, "errors": errors, "read_at": read_at})
+    };
+    app.lead_cache
+        .lock()
+        .unwrap()
+        .insert(cache_key, (Instant::now(), v.clone()));
+    v
+}
+
+async fn lead_releases(State(app): State<AppState>, Query(q): Query<LeadQuery>) -> Json<Value> {
+    Json(lead_data(&app, "releases", q.fresh == Some(1)).await)
+}
+
+async fn lead_plans(State(app): State<AppState>, Query(q): Query<LeadQuery>) -> Json<Value> {
+    Json(lead_data(&app, "plans", q.fresh == Some(1)).await)
+}
+
+/// The status report of all pinned projects: Markdown (default) or Excel (`format=xlsx`).
+async fn lead_report(
+    State(app): State<AppState>,
+    Query(q): Query<LeadQuery>,
+) -> ApiResult<Response> {
+    let fresh = q.fresh == Some(1);
+    let p = portfolio(&app)?;
+    let (r, t) = tokio::join!(
+        lead_data(&app, "releases", fresh),
+        lead_data(&app, "plans", fresh)
+    );
+    let today = chrono::Local::now().date_naive();
+    let stamp = today.format("%Y-%m-%d");
+    Ok(match q.format.as_deref().unwrap_or("md") {
+        "md" => (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    "text/markdown; charset=utf-8".to_string(),
+                ),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"test-status-{stamp}.md\""),
+                ),
+            ],
+            crate::lead::status_markdown(&p, &r, &t, today),
+        )
+            .into_response(),
+        "xlsx" => {
+            let a = app.get();
+            let browse = (!a.s.demo_mode && !a.s.jira_base_url.is_empty())
+                .then(|| a.s.jira_base_url.trim_end_matches('/').to_string());
+            let bytes = crate::lead::status_xlsx(&p, &r, &t, browse.as_deref())?;
+            (
+                [
+                    (
+                        header::CONTENT_TYPE,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            .to_string(),
+                    ),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"test-status-{stamp}.xlsx\""),
+                    ),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        _ => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "format must be md or xlsx".into(),
+            ))
+        }
+    })
 }
 
 /// What waits for the user in a project, from the last runs (nothing is fetched from Jira).
@@ -939,6 +1171,7 @@ async fn save_settings(
         store: app.store.clone(),
         embedder,
     });
+    app.lead_cache.lock().unwrap().clear();
     tracing::info!("settings saved from the web UI");
     Ok(Json(view))
 }

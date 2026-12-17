@@ -80,7 +80,7 @@ async fn auto_publish_respects_dry_run_and_cap() {
     assert_eq!(r.created.len(), 2);
     assert!(r.dry_run);
     assert_eq!(
-        jira.search("issuetype = \"Test\"", 100)
+        jira.search("project = \"SHOP\" AND issuetype = \"Test\"", 100)
             .await
             .unwrap()
             .len(),

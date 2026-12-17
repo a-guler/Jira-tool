@@ -249,18 +249,27 @@ impl Analyzer {
             self.jira.search(&q_tests, 5000),
             self.fetch_ncrs(project),
         )?;
+        // test plans, executions and sets in the release are not work to cover
+        let (plans, execs) = self.plan_types_for(project).await;
+        let (set_type, _) = self.test_set_type_for(project).await;
+        let not_work: BTreeSet<String> = plans
+            .into_iter()
+            .chain(execs)
+            .chain(set_type)
+            .chain([self.s.test_issue_type.clone()])
+            .collect();
+        let in_release: Vec<_> = in_release
+            .into_iter()
+            .filter(|r| !not_work.contains(&r.issue_type))
+            .collect();
         let mut reqs = reqs;
         // stories of other types in the release (e.g. tasks) still count
         for r in &in_release {
-            if r.issue_type != self.s.test_issue_type && !reqs.iter().any(|x| x.key == r.key) {
+            if !reqs.iter().any(|x| x.key == r.key) {
                 reqs.push(r.clone());
             }
         }
-        let in_release: BTreeSet<String> = in_release
-            .into_iter()
-            .filter(|r| r.issue_type != self.s.test_issue_type)
-            .map(|r| r.key)
-            .collect();
+        let in_release: BTreeSet<String> = in_release.into_iter().map(|r| r.key).collect();
         let stale: BTreeSet<String> = self
             .store
             .latest_report(project)?
