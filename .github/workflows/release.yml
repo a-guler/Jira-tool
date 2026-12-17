@@ -81,10 +81,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # one universal app (Apple silicon + Intel): a single macOS runner per release
           - platform: macos-latest
-            args: --target aarch64-apple-darwin
-          - platform: macos-latest
-            args: --target x86_64-apple-darwin
+            args: --target universal-apple-darwin
           - platform: ubuntu-22.04
             args: ""
           - platform: windows-latest
@@ -128,9 +127,10 @@ jobs:
 
   # The dev channel follows the newest release of any kind: point channels/dev.json at this one
   # (unless dev.json already names a newer version).
+  # Runs even if one platform failed, so the others still reach the dev channel.
   dev-channel:
     needs: [version, build]
-    if: needs.version.outputs.release == 'true'
+    if: always() && needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
