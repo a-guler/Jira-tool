@@ -300,6 +300,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/versions", get(versions))
         .route("/api/projects/{key}/regression", get(regression))
         .route("/api/projects/{key}/tracking", get(tracking))
+        .route("/api/projects/{key}/reset", get(stored_data).post(reset_project))
+        .route("/api/storage/embeddings", get(embedding_storage).delete(clear_embeddings))
         .route("/api/projects/{key}/traceability.xlsx", get(traceability))
         .route("/api/projects/{key}/drafts/export", get(export_drafts))
         .route("/api/projects/{key}/stale/reviewed", post(stale_reviewed))
@@ -1987,6 +1989,90 @@ async fn change_set_tests(
 
 async fn versions(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
     Ok(Json(json!(app.get().jira.versions(&key).await?)))
+}
+
+// ---------------------------------------------------------------- stored data and reset
+
+/// How many embedding vectors are stored, their size and models.
+async fn embedding_storage(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let (count, bytes, models) = app.store.embedding_stats()?;
+    Ok(Json(json!({"count": count, "bytes": bytes, "models": models})))
+}
+
+/// Delete the stored embedding vectors; they are computed again at the next analysis.
+async fn clear_embeddings(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let removed = app.store.clear_embeddings()?;
+    tracing::info!("cleared {removed} stored embeddings");
+    Ok(Json(json!({"removed": removed})))
+}
+
+/// What the app keeps about a project (what a reset would delete).
+async fn stored_data(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(app.store.project_counts(&key)?)))
+}
+
+#[derive(Deserialize, Default)]
+struct ResetBody {
+    /// Keep the coverage history (the trend over time).
+    #[serde(default)]
+    keep_history: bool,
+    /// Keep NCRs marked verified by hand.
+    #[serde(default)]
+    keep_ncr_marks: bool,
+    /// Keep tests checked against a changed story.
+    #[serde(default)]
+    keep_test_reviews: bool,
+    /// Start a full analysis right after.
+    #[serde(default)]
+    analyze: bool,
+}
+
+/// Forget what the app stored about a project and, if asked, analyse it again from nothing.
+/// 409 while an analysis, field check, NCR check or grouping of the project runs.
+async fn reset_project(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+    Json(b): Json<ResetBody>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let busy = {
+        let jobs = app.jobs.lock().unwrap();
+        [key.clone(), review_job(&key), verify_job(&key), group_job(&key)]
+            .iter()
+            .any(|j| jobs.get(j).is_some_and(|t| t.running()))
+    };
+    if busy {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Something is running for this project. Wait for it to finish or cancel it, then reset."
+                .into(),
+        ));
+    }
+    let keep: Vec<&str> = [
+        (b.keep_history, "history"),
+        (b.keep_ncr_marks, "ncr_marks"),
+        (b.keep_test_reviews, "test_reviews"),
+    ]
+    .into_iter()
+    .filter_map(|(k, name)| k.then_some(name))
+    .collect();
+    let removed = app.store.reset_project(&key, &keep)?;
+    app.lead_cache.lock().unwrap().clear();
+    tracing::info!("reset {key}: {removed:?}");
+    let progress = if b.analyze {
+        match app.start_job(&key, true) {
+            Ok(t) => Some(t.snapshot()),
+            Err(t) => Some(t.snapshot()),
+        }
+    } else {
+        None
+    };
+    Ok(Json(json!({"removed": removed, "progress": progress})))
 }
 
 #[derive(Deserialize)]

@@ -377,6 +377,19 @@ They are saved under `io.github.a-guler.jira-test-assistant`; tokens saved earli
 If no credential manager is available (e.g. a Linux machine without a keyring), the app falls back to the database;
 the Settings page shows where tokens are kept. The web server version always uses the database.
 
+### Stored data: clearing embeddings and resetting a project
+
+**Settings → Stored data** shows how many embedding vectors are kept (and their size and model).
+
+- **Clear stored embeddings** deletes them for all projects. Do this after changing the embedding model or to free
+  space; they are computed again at the next analysis.
+- **Reset a project** starts one project over. The app forgets its coverage report, saved AI answers, unpublished drafts,
+  field suggestions, story snapshots and saved check results (field check, NCR verification, test-set grouping), so the
+  next analysis reads everything from Jira fresh. You can keep the coverage history (trend chart), NCRs marked verified
+  and tests checked after story changes. **Reset and analyse again** starts a full analysis right away; **Reset only**
+  leaves it for later. Nothing in Jira changes, and drafts already published stay recorded. A reset is refused while an
+  analysis or check of that project runs.
+
 If others can reach the app (e.g. `BIND=0.0.0.0` in Docker), set `ADMIN_TOKEN`: saving settings then requires it.
 On the default local address the app also refuses requests from other websites (cross-site and DNS-rebinding protection).
 
@@ -548,6 +561,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
 | GET | `/i18n/tr.js` | Turkish interface text (the page translates itself with it when the interface language is Türkçe) |
 | GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, weekly trend |
+| GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
+| GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |
 | GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv&status=all` | drafts as Excel or CSV (one row per step) |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |
 | POST | `/api/projects/{key}/stale/reviewed` | a test was checked against its changed story (`{"test","story","hash"}`) |

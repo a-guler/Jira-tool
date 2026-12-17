@@ -265,6 +265,14 @@ parts ("a · b", "label (3)", "3 things"). The English text is kept per node, so
 no reload. Jira data and AI output pass through unchanged, and `translate="no"` marks what must stay.
 The lead status report's Markdown is translated line by line (`trMd`) before it is shown or copied.
 
+### Stored data and project reset (`store.rs`)
+`Store::project_counts` / `reset_project` list and delete, in one transaction, what is kept per project: reports,
+history, cached AI answers (`analysis_cache`), unpublished drafts, field suggestions, story snapshots, test reviews,
+NCR marks and the saved check results (`verify:` / `testsets:` settings keys). History, NCR marks and test reviews can
+be kept. Published drafts stay so publishing never creates a test twice. The route refuses (409) while a job of the
+project runs, clears the lead-view cache and can start a fresh analysis. `clear_embeddings` empties the vector table
+for all projects; vectors are recomputed on the next run.
+
 ### House style
 
 `style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap
@@ -323,6 +331,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `POST /api/drafts/{id}/approve` / `reject` / `reopen` | Review |
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
+| `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

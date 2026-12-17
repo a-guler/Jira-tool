@@ -1,6 +1,14 @@
 // Turkish interface text. `text`: the English text of a whole text node or attribute (trimmed, single
 // spaces) → Turkish. `patterns`: for text with numbers or names in it, tried in order on the whole text.
 // Jira values (issue types, priorities, statuses, keys) are not translated.
+const storedTr = x => x.replace(/^(\d+) (.+)$/, (m, n, k) => n + " " + ({
+  "coverage report": "kapsam raporu", "coverage history point": "kapsam geçmişi noktası", "coverage history points": "kapsam geçmişi noktası",
+  "saved AI answer": "kayıtlı yapay zekâ yanıtı", "saved AI answers": "kayıtlı yapay zekâ yanıtı", "unpublished draft": "yayınlanmamış taslak",
+  "unpublished drafts": "yayınlanmamış taslak", "field suggestion": "alan önerisi", "field suggestions": "alan önerisi",
+  "story snapshot": "story anlık görüntüsü", "story snapshots": "story anlık görüntüsü",
+  "test checked after story changes": "story değişikliği sonrası kontrol edilen test", "tests checked after story changes": "story değişikliği sonrası kontrol edilen test",
+  "NCR marked verified": "doğrulandı işaretli NCR", "NCRs marked verified": "doğrulandı işaretli NCR",
+  "saved check result": "kayıtlı kontrol sonucu", "saved check results": "kayıtlı kontrol sonucu" }[k] || k));
 window.I18N_TR = {
   text: {
     // ---- header, modes, tabs
@@ -385,11 +393,35 @@ window.I18N_TR = {
     "Checking drafts for duplicates and saving them": "Taslaklar kopyalara karşı kontrol edilip kaydediliyor",
     "Checking components, priority, severity, labels and test links": "Bileşen, öncelik, önem derecesi, etiket ve test bağlantıları kontrol ediliyor",
     "Checking resolved non-conformance reports": "Çözülen uygunsuzluk raporları kontrol ediliyor", "Grouping tests into sets": "Testler setlere gruplanıyor",
+    "Stored data": "Kayıtlı veriler", "Embeddings": "Gömmeler", "Loading…": "Yükleniyor…",
+    "No embeddings stored.": "Kayıtlı gömme yok.", "Clear stored embeddings": "Kayıtlı gömmeleri sil",
+    "Vectors of stories and tests used to find related items. Clear them after changing the embedding model, or to free space; they are computed again at the next analysis.":
+      "İlgili kayıtları bulmak için kullanılan story ve test vektörleri. Gömme modelini değiştirdikten sonra ya da yer açmak için silin; bir sonraki analizde yeniden hesaplanırlar.",
+    "Reset a project": "Projeyi sıfırla",
+    "Starts the project over: forgets its report, saved AI answers, unpublished drafts and check results, so the next analysis reads everything fresh. Drafts already published, and everything in Jira, stay as they are.":
+      "Projeyi baştan başlatır: raporunu, kayıtlı yapay zekâ yanıtlarını, yayınlanmamış taslakları ve kontrol sonuçlarını unutur; böylece sonraki analiz her şeyi yeniden okur. Yayınlanmış taslaklar ve Jira'daki her şey olduğu gibi kalır.",
+    "Choose a project…": "Bir proje seçin…", "Project to reset": "Sıfırlanacak proje",
+    "Nothing stored for this project yet.": "Bu proje için henüz kayıtlı bir şey yok.",
+    "Keep coverage history (the trend chart)": "Kapsam geçmişini koru (eğilim grafiği)", "Keep NCRs marked verified": "Doğrulandı olarak işaretlenen NCR'leri koru",
+    "Keep tests checked after story changes": "Story değişikliklerinden sonra kontrol edilen testleri koru",
+    "Reset and analyse again": "Sıfırla ve yeniden analiz et", "Reset only": "Yalnızca sıfırla",
+    "Delete all stored embeddings? They are computed again, for every project, at the next analysis. This can take a while on large projects.":
+      "Tüm kayıtlı gömmeler silinsin mi? Her proje için bir sonraki analizde yeniden hesaplanırlar. Büyük projelerde bu biraz sürebilir.",
+    "Something is running for this project. Wait for it to finish or cancel it, then reset.":
+      "Bu proje için çalışan bir işlem var. Bitmesini bekleyin ya da iptal edin, sonra sıfırlayın.",
     "Finished": "Bitti",
   },
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+
+    // stored data
+    [/^(\d+) stored vectors?$/, "$1 kayıtlı vektör"], [/^Deleted (\d+) stored embeddings?\.$/, "$1 kayıtlı gömme silindi."],
+    [/^Stored now: (.+)$/, (m, x) => "Şu an kayıtlı: " + x.split(" · ").map(storedTr).join(" · ")],
+    [/^Reset ([A-Z][A-Z0-9_]+)\? The app forgets its coverage report, saved AI answers, unpublished drafts and check results for this project\. Nothing in Jira changes\.$/,
+      "$1 sıfırlansın mı? Uygulama bu projenin kapsam raporunu, kayıtlı yapay zekâ yanıtlarını, yayınlanmamış taslaklarını ve kontrol sonuçlarını unutur. Jira'da hiçbir şey değişmez."],
+    [/^([A-Z][A-Z0-9_]+) reset \((\d+) items? removed\)\. Analysing again…$/, "$1 sıfırlandı ($2 öğe silindi). Yeniden analiz ediliyor…"],
+    [/^([A-Z][A-Z0-9_]+) reset: (\d+) items? removed\.$/, "$1 sıfırlandı: $2 öğe silindi."],
 
     // found by walking the app; server messages
     [/^NCRs opened and resolved per week: (.*)$/, (m, x) => "Haftalık açılan ve kapanan NCR'ler: " + x.replace(/(\d+) opened, (\d+) resolved/g, "$1 açılan, $2 kapanan")],

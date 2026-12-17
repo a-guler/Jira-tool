@@ -104,6 +104,19 @@ CREATE TABLE IF NOT EXISTS ncr_marks (
 );
 "#;
 
+/// A project's data in the store, by kind: `FROM …` clauses that take the project as `?1`.
+/// Drafts already added to Jira are kept (they remember which Jira test each became).
+const PROJECT_DATA: &[(&str, &str)] = &[
+    ("reports", "reports WHERE project = ?1"),
+    ("history", "report_history WHERE project = ?1"),
+    ("ai_results", "analysis_cache WHERE project = ?1"),
+    ("drafts", "drafts WHERE project = ?1 AND status != 'published'"),
+    ("field_suggestions", "field_suggestions WHERE project = ?1"),
+    ("story_texts", "story_text WHERE project = ?1"),
+    ("test_reviews", "test_reviews WHERE project = ?1"),
+    ("ncr_marks", "ncr_marks WHERE project = ?1"),
+];
+
 /// A story whose text changed after it was first analysed.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct StoryChange {
@@ -397,6 +410,76 @@ impl Store {
             )?,
         };
         Ok(())
+    }
+
+    /// Stored embedding vectors: how many, their size in bytes, and the models they belong to.
+    pub fn embedding_stats(&self) -> Result<(u64, u64, Vec<String>)> {
+        let db = self.db.lock().unwrap();
+        let (n, bytes) = db.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(vector)), 0) FROM embeddings",
+            [],
+            |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+        )?;
+        let mut st = db.prepare("SELECT DISTINCT model FROM embeddings ORDER BY model")?;
+        let models = st
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok((n, bytes, models))
+    }
+
+    /// Delete every stored embedding vector (they are computed again when needed). Returns how
+    /// many were deleted.
+    pub fn clear_embeddings(&self) -> Result<usize> {
+        Ok(self
+            .db
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM embeddings", [])?)
+    }
+
+    /// What is stored for a project, per kind (see [`Store::reset_project`]).
+    pub fn project_counts(&self, project: &str) -> Result<std::collections::BTreeMap<&'static str, u64>> {
+        let db = self.db.lock().unwrap();
+        let mut out = std::collections::BTreeMap::new();
+        for (name, sql) in PROJECT_DATA {
+            let n: i64 = db.query_row(&format!("SELECT COUNT(*) FROM {sql}"), [project], |r| r.get(0))?;
+            out.insert(*name, n as u64);
+        }
+        let results: i64 = db.query_row(
+            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1)",
+            [project],
+            |r| r.get(0),
+        )?;
+        out.insert("check_results", results as u64);
+        Ok(out)
+    }
+
+    /// Forget what the app stored about a project, so the next analysis starts from nothing:
+    /// reports, the AI's earlier results, drafts not yet in Jira, field suggestions, story texts,
+    /// and the last NCR verification and test set suggestions. `keep` names kinds to keep (from
+    /// `history`, `ncr_marks`, `test_reviews`). Nothing in Jira changes. Returns what was deleted.
+    pub fn reset_project(
+        &self,
+        project: &str,
+        keep: &[&str],
+    ) -> Result<std::collections::BTreeMap<&'static str, u64>> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let mut out = std::collections::BTreeMap::new();
+        for (name, sql) in PROJECT_DATA {
+            if keep.contains(name) {
+                continue;
+            }
+            let n = tx.execute(&format!("DELETE FROM {sql}"), [project])?;
+            out.insert(*name, n as u64);
+        }
+        let n = tx.execute(
+            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1)",
+            [project],
+        )?;
+        out.insert("check_results", n as u64);
+        tx.commit()?;
+        Ok(out)
     }
 
     /// Forget earlier AI results for a project, so the next run analyses everything again.

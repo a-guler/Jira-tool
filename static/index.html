@@ -16,6 +16,7 @@
           --ok-soft:#dcfff1; --ok-ink:#164b35; --bad-soft:#ffeceb; --bad-ink:#5d1f1a; --neutral-soft:#f1f2f4; --subtle:#f7f8f9;
           --track:#dfe1e6; --star:#8590a2; --star-on:#cf9f02; --shadow:rgba(9,30,66,.18);
           --grid:#e4e6ea; --cross:#8590a2; --series-1:#257de0; --series-2:#f47230;
+          --field-bg:#fff; --field-line:#b3bac5; --field-hover:#8590a2; --focus-ring:rgba(12,102,228,.25);
           --c-no_tests:#c9372c; --c-unlinked:#6e5dc6; --c-weak:#b65c02; --c-improvable:#0c66e4; --c-good:#1f845a; --c-not_analysed:#626f86; }
   /* Dark theme: its own steps for the dark surface (chart series validated against --card). */
   :root[data-theme=dark] { color-scheme:dark;
@@ -25,6 +26,7 @@
           --ok-soft:#1c3329; --ok-ink:#baf3db; --bad-soft:#42221f; --bad-ink:#ffd5d2; --neutral-soft:#2c333a; --subtle:#1d2125;
           --track:#38414a; --star:#738496; --star-on:#e2b203; --shadow:rgba(0,0,0,.5);
           --grid:#2f363c; --cross:#8c9bab; --series-1:#338ced; --series-2:#e76624;
+          --field-bg:#1d2125; --field-line:#4b5662; --field-hover:#738496; --focus-ring:rgba(87,157,255,.32);
           --c-no_tests:#f87168; --c-unlinked:#9f8fef; --c-weak:#fea362; --c-improvable:#579dff; --c-good:#4bce97; --c-not_analysed:#8c9bab; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
@@ -78,9 +80,25 @@
   .pill.demo { background:var(--warn-soft); color:var(--warn); }
   main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
   select, button, input, textarea { font:inherit; color:inherit; }
-  input, select, textarea { background:var(--card); }
   a { color:var(--accent); }
-  select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; }
+  /* Form fields: one look everywhere (text, search, number, password, time, select, textarea). */
+  :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]), select, textarea) {
+    color:var(--ink); background-color:var(--field-bg); border:1px solid var(--field-line); border-radius:6px;
+    padding:6px 10px; min-height:34px; line-height:1.4; transition:border-color .12s, box-shadow .12s; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):hover:not(:disabled):not(:focus), select:hover:not(:disabled):not(:focus), textarea:hover:not(:disabled):not(:focus) { border-color:var(--field-hover); }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--focus-ring); }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]):disabled, select:disabled, textarea:disabled { background-color:var(--subtle); color:var(--muted); cursor:not-allowed; }
+  ::placeholder { color:var(--muted); opacity:.8; }
+  textarea { resize:vertical; line-height:1.45; }
+  select { appearance:none; -webkit-appearance:none; padding-right:30px; cursor:pointer;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238590a2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 10px center; background-size:12px; }
+  input[type=search] { -webkit-appearance:none; appearance:none; padding-left:32px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.8' fill='none' stroke='%238590a2' stroke-width='1.6'/%3E%3Cpath d='m10.6 10.6 3.4 3.4' stroke='%238590a2' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:10px center; background-size:14px; }
+  input[list] { padding-right:30px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238590a2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 10px center; background-size:12px; }
+  input[list]::-webkit-calendar-picker-indicator { opacity:0; cursor:pointer; }
+  input[type=search]::-webkit-search-cancel-button { cursor:pointer; }
+  input[type=checkbox], input[type=radio] { accent-color:var(--accent); width:16px; height:16px; vertical-align:-3px; margin:0 6px 0 0; cursor:pointer; }
+  button:focus-visible, a:focus-visible, summary:focus-visible { outline:none; box-shadow:0 0 0 3px var(--focus-ring); border-radius:6px; }
   button { padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
   button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
@@ -88,7 +106,7 @@
   #project-btn { min-width:260px; max-width:420px; text-align:left; display:flex; gap:8px; align-items:center; }
   #project-btn .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #picker-panel { position:absolute; z-index:20; top:calc(100% + 4px); left:0; width:min(520px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:8px; }
-  #picker-panel input { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; margin-bottom:6px; box-sizing:border-box; }
+  #picker-panel input { width:100%; margin-bottom:6px; }
   #picker-panel .list { max-height:min(60vh, 460px); overflow:auto; }
   #picker-panel .grp { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:8px 8px 4px; }
   #picker-panel .opt { display:flex; gap:8px; align-items:center; padding:6px 8px; border-radius:6px; cursor:pointer; }
@@ -166,7 +184,7 @@
   .actions { display:flex; gap:6px; flex-shrink:0; }
   .card.draft-rejected { opacity:.6; } .card.draft-approved { border-left:3px solid var(--ok); }
   .steps td { font-size:13px; }
-  .editor input, .editor textarea { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; margin:2px 0 8px; }
+  .editor input, .editor textarea { width:100%; margin:2px 0 8px; }
   .editor textarea { min-height:52px; font:inherit; font-size:14px; }
   .editor .step-edit textarea { min-height:34px; margin:0; font-size:13px; } .editor select { margin:2px 0 8px; }
   .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
@@ -184,9 +202,21 @@
   .form label.k { padding-top:6px; font-weight:500; }
   .form .help { font-size:12px; color:var(--muted); margin-top:2px; }
   .form input[type=text], .form input[type=search], .form input[type=password], .form input[type=number], .form select, .form textarea {
-    width:100%; max-width:560px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
-  .form input[type=time] { width:140px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
-  .form textarea { min-height:56px; font-family:ui-monospace, monospace; font-size:12px; }
+    width:100%; max-width:560px; }
+  .form input[type=time] { width:140px; }
+  .form textarea { min-height:64px; }
+  .form textarea.code { font-family:ui-monospace, monospace; font-size:12px; }
+  .form label.k { padding-top:7px; }
+  #data-card .data-row { display:flex; gap:16px; align-items:flex-start; justify-content:space-between; padding:12px 0; border-top:1px solid var(--line); }
+  #data-card .data-row:first-of-type { border-top:0; padding-top:4px; }
+  #data-card .data-row.col { flex-direction:column; align-items:stretch; gap:8px; }
+  #data-card .data-row.col select { max-width:420px; }
+  #data-card .data-row > button { flex:none; }
+  #data-card .data-h { font-weight:600; margin-bottom:2px; }
+  #data-card .help { font-size:12px; margin-top:4px; max-width:640px; }
+  #data-card .keeps { display:flex; flex-direction:column; gap:6px; }
+  #data-card .keeps label { display:flex; align-items:center; gap:2px; }
+  #data-card .data-btns { display:flex; gap:8px; flex-wrap:wrap; }
   .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
   .secret-row input { flex:1; }
   .set { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--ok-soft); color:var(--ok); white-space:nowrap; }
@@ -1771,6 +1801,89 @@ function renderUpdateCard() {
       " Dev builds may have rough edges. Switching back to stable keeps your version until a newer stable one is released.",
       " Updates come from the project's GitHub releases and their signature is checked before installing."));
 }
+// ------------------------------------------------------------ stored data: embeddings and project reset
+const STORED_LABELS = {
+  reports: ["coverage report"], history: ["coverage history point"], ai_results: ["saved AI answer"],
+  drafts: ["unpublished draft"], field_suggestions: ["field suggestion"], story_texts: ["story snapshot"],
+  test_reviews: ["test checked after story changes", "tests checked after story changes"],
+  ncr_marks: ["NCR marked verified", "NCRs marked verified"], check_results: ["saved check result"],
+};
+const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
+async function renderDataCard(headers) {
+  const box = $("#data-card"); if (!box) return;
+  const emb = el("div", { class: "muted" }, "Loading…");
+  const counts = el("div", { class: "stored-counts muted" });
+  const keeps = [["keep_history", "Keep coverage history (the trend chart)"],
+                 ["keep_ncr_marks", "Keep NCRs marked verified"],
+                 ["keep_test_reviews", "Keep tests checked after story changes"]]
+    .map(([k, label]) => ({ k, input: el("input", { type: "checkbox", checked: "" }), label }));
+  const sel = el("select", { "aria-label": "Project to reset", onchange: () => loadCounts() },
+    el("option", { value: "" }, "Choose a project…"),
+    PROJECTS.map(p => el("option", { value: p.key, ...(p.key === project() ? { selected: "" } : {}) }, `${p.key} — ${p.name}`)));
+  const btnAgain = el("button", { class: "primary", onclick: () => reset(true) }, "Reset and analyse again");
+  const btnOnly = el("button", { onclick: () => reset(false) }, "Reset only");
+  const setBusy = b => [btnAgain, btnOnly].forEach(x => b || !sel.value ? x.setAttribute("disabled", "") : x.removeAttribute("disabled"));
+  async function loadEmb() {
+    try {
+      const r = await api("/api/storage/embeddings");
+      fill(emb, r.count
+        ? [el("b", {}, plural(r.count, "stored vector")), ` (${fmtBytes(r.bytes)})`, r.models.length ? " · " + r.models.join(", ") : ""]
+        : "No embeddings stored.");
+    } catch (e) { fill(emb, "Error: " + e.message); }
+  }
+  async function loadCounts() {
+    setBusy(false);
+    if (!sel.value) return fill(counts, "");
+    try {
+      const c = await api(`/api/projects/${encodeURIComponent(sel.value)}/reset`);
+      const parts = Object.entries(c).filter(([, n]) => n > 0).map(([k, n]) => plural(n, ...(STORED_LABELS[k] || [k])));
+      fill(counts, parts.length ? "Stored now: " + parts.join(" · ") : "Nothing stored for this project yet.");
+    } catch (e) { fill(counts, "Error: " + e.message); }
+  }
+  async function clearEmb() {
+    if (!confirm("Delete all stored embeddings? They are computed again, for every project, at the next analysis. This can take a while on large projects.")) return;
+    try {
+      const r = await api("/api/storage/embeddings", { method: "DELETE", headers: headers() });
+      msg(`Deleted ${plural(r.removed, "stored embedding")}.`);
+    } catch (e) { msg("Error: " + e.message); }
+    loadEmb();
+  }
+  async function reset(analyze) {
+    const key = sel.value; if (!key) return;
+    if (!confirm(`Reset ${key}? The app forgets its coverage report, saved AI answers, unpublished drafts and check results for this project. Nothing in Jira changes.`)) return;
+    const body = { analyze };
+    keeps.forEach(k => body[k.k] = k.input.checked);
+    setBusy(true);
+    try {
+      const r = await api(`/api/projects/${encodeURIComponent(key)}/reset`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+      const n = Object.values(r.removed || {}).reduce((a, b) => a + b, 0);
+      lastReport = null;
+      if (analyze) {
+        msg(`${key} reset (${plural(n, "item")} removed). Analysing again…`);
+        if (project() !== key) setProject(key);
+        showTab("report");
+        watchJob(key);
+        return;
+      }
+      msg(`${key} reset: ${plural(n, "item")} removed.`);
+    } catch (e) { msg("Error: " + e.message); }
+    loadCounts();
+  }
+  fill(box,
+    el("h3", {}, "Stored data"),
+    el("div", { class: "data-row" },
+      el("div", {}, el("div", { class: "data-h" }, "Embeddings"),
+        emb,
+        el("div", { class: "help muted" }, "Vectors of stories and tests used to find related items. Clear them after changing the embedding model, or to free space; they are computed again at the next analysis.")),
+      el("button", { onclick: clearEmb }, "Clear stored embeddings")),
+    el("div", { class: "data-row col" },
+      el("div", { class: "data-h" }, "Reset a project"),
+      el("div", { class: "help muted" }, "Starts the project over: forgets its report, saved AI answers, unpublished drafts and check results, so the next analysis reads everything fresh. Drafts already published, and everything in Jira, stay as they are."),
+      sel, counts,
+      el("div", { class: "keeps" }, keeps.map(k => el("label", { class: "check" }, k.input, el("span", {}, k.label)))),
+      el("div", { class: "data-btns" }, btnAgain, btnOnly)));
+  loadEmb(); loadCounts();
+}
 async function saveUpdatePrefs(patch) {
   try {
     const r = await api("/api/settings", { method: "PUT", body: JSON.stringify(patch), headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
@@ -1897,7 +2010,7 @@ async function loadSettings() {
     if (f.type === "uilang") input = el("select", { translate: "no", onchange: e => setLang(e.target.value) }, Object.entries(UI_LANGS).map(([val, lab]) => el("option", { value: val, ...(LANG === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "bool") input = el("input", { type: "checkbox", ...(v ? { checked: "" } : {}) });
     else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
-    else if (f.type === "json") input = el("textarea", { placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
+    else if (f.type === "json") input = el("textarea", { class: "code", placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
     else if (f.type === "text") input = el("textarea", { placeholder: f.ph || "", rows: 3 }, v ?? "");
     else if (f.type === "suggest") {
       const id = "dl-" + f.k;
@@ -1989,10 +2102,12 @@ async function loadSettings() {
   const nav = el("nav", { class: "set-nav" },
     el("input", { type: "search", class: "search", placeholder: "Search settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); } }),
     el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
+    el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)));
   const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   fill($("#settings"), el("div", { class: "set-layout" }, nav, el("div", { class: "set-main" },
     el("div", { class: "card", id: "update-card" }),
+    el("div", { class: "card", id: "data-card" }),
     el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
       "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
     el("div", { id: "settings-none", class: "empty", style: "display:none" }, "No setting matches."),
@@ -2010,6 +2125,7 @@ async function loadSettings() {
   filterSettings();
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
+  renderDataCard(headers);
   // Fill the model lists quietly when a server is already set up.
   if (cur.ai_base_url || cur.emb_base_url || cur.demo_mode) modelLoaders.forEach(l => l(true));
 }
