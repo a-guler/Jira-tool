@@ -17,8 +17,8 @@ A small Rust service that works through a Jira project for your QA team:
 3. **Finds missing tests**: untested acceptance criteria, negative paths, edge cases, regressions for bugs.
 4. **Drafts new test cases**: title, preconditions, steps and expected results, type and priority.
 5. **Adds them to Jira**: approved drafts become `Test` issues linked to their story (or all drafts, with auto mode).
-6. **Test lead view**: all your team's projects at once: health, releases coming up, test plans and runs,
-   and a status report (see [Test lead view](#test-lead-view)).
+6. **Portfolio mode**: all your team's projects at once: health, releases coming up, test plans and runs,
+   and a status report (see [Portfolio mode](#portfolio-mode)).
 
 AI calls go to **any OpenAI-compatible server**: a local model (Ollama, LM Studio, vLLM, llama.cpp, LocalAI),
 your company's AI gateway, or OpenRouter. The Anthropic Messages format is supported too.
@@ -233,7 +233,7 @@ Cloud the app:
 
 - writes new tests' steps as Xray test steps (with test data),
 - reads and changes test set members,
-- reads run results (pass / fail) for the tracking tab, the lead view and the regression set,
+- reads run results (pass / fail) for the tracking tab, the Portfolio and the regression set,
 - adds tests to test executions.
 
 On Jira Data Center / Server none of this is needed: Xray's REST API there uses the Jira token.
@@ -247,13 +247,13 @@ CSV. The list is kept when a project is reset.
 
 ## Execution & NCR tracking
 
-Tab **Execution & NCRs** (Test engineer view) shows how testing is going in the chosen project. Pick a
+Tab **Execution & NCRs** (Project mode) shows how testing is going in the chosen project. Pick a
 period (7 days to 12 months) and, if you like, one release. No AI is used.
 
 - **Test execution**: pass rate (passed of the tests that ran), how much has been executed, failed
   runs, runs still to do, open and overdue test executions, a bar of all runs, the **failing tests**
   (and in which executions they failed) and every execution with its due date, assignee and results.
-  Executions are the issue types in Settings → Test lead view (by default `Test Execution`); pass and
+  Executions are the issue types in Settings → Test plans & executions (by default `Test Execution`); pass and
   fail results come from Xray on Jira Data Center / Server, or from Xray Cloud with its API key.
 - **NCRs**: open NCRs, NCRs opened and closed in the period, the average time to close, how many
   resolved NCRs are verified (all time and in the period), a weekly chart of opened vs. closed NCRs
@@ -312,7 +312,7 @@ the header, or Settings → **Language** → *Interface language*. The choice is
 preferences; until you choose, the app follows the system language. Dates are shown the Turkish way too.
 
 What stays as it is: Jira data (issue keys, summaries, statuses, priorities, components, field names)
-and what the AI writes (that follows *Write tests in*, below). The status report of the Test lead view
+and what the AI writes (that follows *Write tests in*, below). The status report of the Portfolio
 is copied and downloaded as Markdown in the interface language; its Excel file stays in English.
 
 ## Output language
@@ -361,15 +361,15 @@ Projects live for years, so the app remembers the ones you work on:
 - **History stays small.** The app keeps a short summary of every analysis for good. It keeps the
   full reports only for the latest 20 runs of each project.
 
-## Test lead view
+## Portfolio mode
 
-Switch between **Test engineer** and **Test lead** at the top left; the choice is remembered. The engineer
-view works on one project at a time, as before. The lead view covers the projects you follow, which are
-the same as ★ My projects (choose them under *Projects in this view* on the Portfolio tab).
+Switch between **Project** and **Portfolio** at the top left; the choice is remembered. **Project** mode
+works on one project in depth. **Portfolio** mode covers all the projects you follow, which are
+the same as ★ My projects (choose them under *Projects in this view* on the Project health tab).
 
-- **Portfolio**: one row per project with its status, the share of stories with a test (and the trend
+- **Project health**: one row per project with its status, the share of stories with a test (and the trend
   over the last analyses), the average coverage score, open NCRs, drafts waiting for review, tests that may
-  need updating and when it was last analysed. **Open** goes to the engineer view of that project;
+  need updating and when it was last analysed. **Open** goes to Project mode for that project;
   **Analyze** analyses it now. Above the table, **Coming up in the next 14 days** lists releases and test
   plans / executions by date, overdue ones first.
   Status, from the stored analyses:
@@ -393,7 +393,7 @@ Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jir
 once); the portfolio comes from the stored analyses and costs no Jira or AI calls. Keep it current with
 automatic analysis (Settings → Keeping my projects up to date).
 
-Settings → **Test lead view**: the issue types of test plans (`JIRA_TEST_PLAN_TYPES`, default
+Settings → **Test plans & executions**: the issue types of test plans (`JIRA_TEST_PLAN_TYPES`, default
 `Test Plan`) and test executions (`JIRA_TEST_EXECUTION_TYPES`, default `Test Execution`; types named
 like *Test Run*, *Test Cycle* or *Test Koşumu* are found too), and how many days ahead releases are shown.
 
@@ -576,10 +576,10 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
 | GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"mode":"lead"}` (`engineer`, `lead`), `{"order":["ABC","XYZ"]}`) |
-| GET | `/api/lead/portfolio` | lead view: every pinned project with its health (`level`, `reasons`), trend and what waits |
-| GET | `/api/lead/releases?fresh=1` | lead view: releases due soon in the pinned projects, with readiness |
-| GET | `/api/lead/plans?fresh=1` | lead view: test plans and executions (with run counts where Xray offers them) and workload per assignee |
-| GET | `/api/lead/report?format=md\|xlsx` | lead view: the status report as Markdown or Excel |
+| GET | `/api/lead/portfolio` | Portfolio: every pinned project with its health (`level`, `reasons`), trend and what waits |
+| GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
+| GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |
+| GET | `/api/lead/report?format=md\|xlsx` | Portfolio: the status report as Markdown or Excel |
 | GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status, what waits (`attention`) and any running analysis |
 | GET | `/api/projects/{key}/history?limit=100` | summary of every analysis, oldest first |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |

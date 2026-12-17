@@ -12,8 +12,8 @@ const storedTr = x => x.replace(/^(\d+) (.+)$/, (m, n, k) => n + " " + ({
 window.I18N_TR = {
   text: {
     // ---- header, modes, tabs
-    "Test engineer": "Test mühendisi",
-    "Test lead": "Test lideri",
+    "Test engineer": "Test mühendisi", "Project": "Proje",
+    "Test lead": "Test lideri", "Project health": "Proje sağlığı",
     "One project at a time: coverage, drafts, fields, NCRs, releases, test sets": "Tek proje: kapsam, taslaklar, alanlar, NCR'ler, sürümler, test setleri",
     "All your team's projects: health, releases coming up, test plans and runs, status report": "Ekibinizin tüm projeleri: durum, yaklaşan sürümler, test planları ve koşumları, durum raporu",
     "Choose a project": "Proje seçin",
@@ -229,10 +229,10 @@ window.I18N_TR = {
     "Open NCRs by severity": "Önem derecesine göre açık NCR'ler", "Open the longest": "En uzun süredir açık olanlar", "Open for": "Açık kaldığı süre",
     "Reading test executions and NCRs from Jira…": "Test koşumları ve NCR'ler Jira'dan okunuyor…",
     "No NCRs found in this project. NCRs are the issue types in Settings → NCRs (by default \"NCR\").": "Bu projede NCR bulunamadı. NCR'ler Ayarlar → NCR'ler'deki kayıt türleridir (varsayılan \"NCR\").",
-    "No open test executions, and none updated in this period. The tab looks for the issue types in Settings → Test lead view (by default \"Test Execution\"; types named like it are found too).": "Açık test koşumu yok ve bu dönemde güncellenen de yok. Sekme Ayarlar → Test lideri görünümü'ndeki kayıt türlerini arar (varsayılan \"Test Execution\"; benzer adlı türler de bulunur).",
+    "No open test executions, and none updated in this period. The tab looks for the issue types in Settings → Test plans & executions (by default \"Test Execution\"; types named like it are found too).": "Açık test koşumu yok ve bu dönemde güncellenen de yok. Sekme Ayarlar → Test planları ve koşumlar bölümündeki kayıt türlerini arar (varsayılan \"Test Execution\"; benzer adlı türler de bulunur).",
 
     // ---- lead view
-    "Choose the projects your team works on. They are the same as ★ My projects in the engineer view.": "Ekibinizin çalıştığı projeleri seçin. Bunlar mühendis görünümündeki ★ Projelerim ile aynıdır.",
+    "Choose the projects your team works on. They are the same as ★ My projects in Project mode.": "Ekibinizin çalıştığı projeleri seçin. Bunlar Proje modundaki ★ Projelerim ile aynıdır.",
     "Projects in this view": "Bu görünümdeki projeler", "Find a project…": "Proje bul…", "All projects": "Tüm projeler",
     "Coming up in the next 14 days": "Önümüzdeki 14 günde", "No releases or test plans due in the next two weeks.": "Önümüzdeki iki hafta içinde sürüm veya test planı yok.",
     "Read Jira again": "Jira'yı yeniden oku", "Reading releases from Jira…": "Sürümler Jira'dan okunuyor…",
@@ -241,7 +241,7 @@ window.I18N_TR = {
     "Who has what:": "Kimde ne var:", "Show only theirs (click again for everyone)": "Yalnızca onunkileri göster (herkes için tekrar tıklayın)",
     "Search plans and runs…": "Plan ve koşum ara…",
     "Run results (pass / fail per execution) are read from Xray on Jira Data Center / Server.": "Koşum sonuçları (koşum başına başarılı / başarısız) Jira Data Center / Server üzerindeki Xray'den okunur.",
-    "No test plans or executions found. The lead view looks for the issue types in Settings → Test lead view (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too).": "Test planı veya koşumu bulunamadı. Lider görünümü Ayarlar → Test lideri görünümü'ndeki kayıt türlerini arar (varsayılan \"Test Plan\" ve \"Test Execution\"; benzer adlı türler de bulunur).",
+    "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too).": "Test planı veya koşumu bulunamadı. Portföy, Ayarlar → Test planları ve koşumlar bölümündeki kayıt türlerini arar (varsayılan \"Test Plan\" ve \"Test Execution\"; benzer adlı türler de bulunur).",
     "No projects chosen yet: pick them on the Portfolio tab.": "Henüz proje seçilmedi: Portföy sekmesinden seçin.",
     "Putting the report together…": "Rapor hazırlanıyor…", "Copy (Markdown)": "Kopyala (Markdown)", "Download .md": ".md indir",
     "Download Excel": "Excel indir", "Report copied as Markdown.": "Rapor Markdown olarak kopyalandı.",
@@ -275,7 +275,7 @@ window.I18N_TR = {
     "Could not load Jira projects:": "Jira projeleri yüklenemedi:", "Could not read Jira:": "Jira okunamadı:", "Could not read:": "Okunamadı:",
     // sections
     "AI server": "Yapay zekâ sunucusu", "Language": "Dil", "Limits": "Sınırlar", "Embeddings": "Gömmeler", "Test style": "Test stili",
-    "Test lead view": "Test lideri görünümü", "Test set members": "Test seti üyeleri",
+    "Test lead view": "Test lideri görünümü", "Test plans & executions": "Test planları ve koşumlar", "Used by the Execution & NCRs tab, the release regression set and the Portfolio.": "Koşum ve NCR'ler sekmesi, sürüm regresyon seti ve Portföy tarafından kullanılır.", "Test set members": "Test seti üyeleri",
     // jira
     "Jira type": "Jira türü", "Jira Cloud (atlassian.net)": "Jira Cloud (atlassian.net)", "Jira Data Center / Server (self-hosted)": "Jira Data Center / Server (kendi sunucunuz)",
     "Jira address": "Jira adresi", "Account email": "Hesap e-postası", "Jira Cloud only: the email of the account the token belongs to.": "Yalnızca Jira Cloud: token'ın ait olduğu hesabın e-postası.",

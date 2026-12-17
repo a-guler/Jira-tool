@@ -309,8 +309,8 @@
 <header>
   <h1>Jira Test Assistant</h1>
   <div class="modes" role="group" aria-label="View">
-    <button type="button" data-mode="engineer" title="One project at a time: coverage, drafts, fields, NCRs, releases, test sets">Test engineer</button>
-    <button type="button" data-mode="lead" title="All your team's projects: health, releases coming up, test plans and runs, status report">Test lead</button>
+    <button type="button" data-mode="engineer" title="One project in depth: coverage, drafts, fields, NCRs, releases, test sets">Project</button>
+    <button type="button" data-mode="lead" title="All your team's projects at once: health, releases coming up, test plans and runs, status report">Portfolio</button>
   </div>
   <div class="picker eng-only" id="picker">
     <button type="button" id="project-btn" aria-haspopup="listbox" title="Choose a project (search by key or name)"><span class="lbl" id="project-label">Choose a project</span><span>▾</span></button>
@@ -337,7 +337,7 @@
     <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
     <button class="tab eng-only" data-tab="tracking" title="How test executions are going (pass / fail) and NCRs opened, closed and verified">Execution &amp; NCRs</button>
     <button class="tab eng-only" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
-    <button class="tab lead-only" data-tab="lead-portfolio" title="Health of every project you follow">Portfolio</button>
+    <button class="tab lead-only" data-tab="lead-portfolio" title="Health of every project you follow">Project health</button>
     <button class="tab lead-only" data-tab="lead-releases" title="Releases coming up in all projects, and how much of each is tested">Releases</button>
     <button class="tab lead-only" data-tab="lead-plans" title="Test plans and executions: who has them, when they are due, how far the runs are">Test plans &amp; runs</button>
     <button class="tab lead-only" data-tab="lead-report" title="A status report for your manager or the team, as Markdown or Excel">Status report</button>
@@ -856,7 +856,7 @@ async function loadPortfolio() {
   try { p = LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
   if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
   if (!p.projects.length) {
-    return fill(box, el("div", { class: "empty" }, "Choose the projects your team works on. They are the same as ★ My projects in the engineer view."), projectChooser(true));
+    return fill(box, el("div", { class: "empty" }, "Choose the projects your team works on. They are the same as ★ My projects in Project mode."), projectChooser(true));
   }
   const ps = p.projects, sum = f => ps.reduce((a, x) => a + (f(x) || 0), 0);
   const reqs = sum(x => x.latest?.totals?.requirements), covered = sum(x => x.latest?.totals?.covered);
@@ -985,7 +985,7 @@ function renderPlans() {
         el("td", {}, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
         el("td", { class: "num" }, i.tests),
         anyRuns ? el("td", {}, runsBar(i.runs)) : null))))
-      : el("div", { class: "empty" }, r.items.length ? "Nothing matches the filters." : "No test plans or executions found. The lead view looks for the issue types in Settings → Test lead view (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
+      : el("div", { class: "empty" }, r.items.length ? "Nothing matches the filters." : "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
     anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray on Jira Data Center / Server."));
 }
 
@@ -1620,7 +1620,7 @@ function renderTracking() {
           el("td", {}, runsBar(i.runs)))))) : null,
       plans.length ? el("p", { class: "muted", style: "font-size:13px" }, `Test plans: `, plans.map((p, i) => [i ? ", " : "", jk(p.key), ` ${p.summary} (${p.status})`])) : null,
       x.with_runs ? null : el("p", { class: "muted", style: "font-size:12px" }, "Pass / fail results are read from Xray on Jira Data Center / Server; without them only the executions are listed."))
-    : el("div", { class: "empty" }, d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The tab looks for the issue types in Settings → Test lead view (by default \"Test Execution\"; types named like it are found too)."),
+    : el("div", { class: "empty" }, d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The tab looks for the issue types in Settings → Test plans & executions (by default \"Test Execution\"; types named like it are found too)."),
 
     el("h2", { class: "trk-h" }, "NCRs"),
     d.ncr_note ? el("div", { class: "banner" }, d.ncr_note) : null,
@@ -2066,7 +2066,7 @@ const SETTINGS_FORM = [
     { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },
     { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
     { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first. Empty = the values already used in the project." } ] },
-  { title: "Test lead view", fields: [
+  { title: "Test plans & executions", note: "Used by the Execution & NCRs tab, the release regression set and the Portfolio.", fields: [
     { k: "test_plan_types", type: "list", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans, comma-separated. If none exists in a project, a type named like a test plan is used." },
     { k: "test_execution_types", type: "list", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
     { k: "lead_release_days", type: "number", label: "Releases ahead (days)", help: "The Releases tab shows unreleased versions due within this many days, and overdue ones (7–365)." } ] },

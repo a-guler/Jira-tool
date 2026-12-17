@@ -230,7 +230,7 @@ bucketed by the component of their stories, ≤80 per AI call, cached per chunk 
 regression set are added by rule. Saved as setting `testsets:{project}`; statuses
 (open/applied/dismissed) carry over to identical suggestions.
 
-### Test lead view (`lead.rs`)
+### Portfolio mode (`lead.rs`)
 A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
 - **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
   (`needs_work`), the last NCR verification and draft counts. `project_health` turns these into
@@ -283,7 +283,7 @@ are all covered without each caller logging. Kept when a project is reset.
 `recent_runs` reads the results of up to 15 test executions updated in the last 120 days;
 `last_runs` keeps each test's newest result (to-do runs do not hide an older one). A test that
 failed or was blocked last time is a must. `create_execution` creates the execution (type from the
-lead view settings, fix version = the release) and calls `add_tests_to_execution`: Xray on Data
+test plan & execution settings, fix version = the release) and calls `add_tests_to_execution`: Xray on Data
 Center (`/rest/raven/1.0/api/testexec/{key}/test`), Xray Cloud, or issue links.
 
 ### Drafts: test data, labels, components
