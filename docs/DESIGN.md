@@ -247,6 +247,15 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
   (a new analysis or saved settings read them again).
 - **Status report** (`status_markdown`, `status_xlsx`) combines the three.
 
+### Execution & NCR tracking (`tracking.rs`)
+An engineer-view tab for one project over a period (`days`, 1–365). `execution_stats` sums the run
+counts of the test executions `test_plans_since` returns (open ones and those updated in the period,
+optionally one fix version), with the pass rate (pass / (pass + fail)), the executed share and the
+failing tests: `JiraApi::execution_runs` returns each run's test key with its status. `ncr_stats`
+works from all the project's NCRs (created / resolved dates): opened, closed, average time to close,
+a weekly opened-vs-closed trend (4–13 weeks), open NCRs by severity and age, and verification: the
+manual marks (`ncr_marks`) count at once, the other states come from the last verification check.
+
 ### House style
 
 `style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap

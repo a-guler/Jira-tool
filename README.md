@@ -204,6 +204,23 @@ Each test shows why it was picked, and whether it may need updating first. Copy 
 (`key in (…)`) into Jira's search or a Test Plan / Test Execution, or download the list as CSV.
 Stories in the release without any test are listed separately.
 
+## Execution & NCR tracking
+
+Tab **Execution & NCRs** (Test engineer view) shows how testing is going in the chosen project. Pick a
+period (7 days to 12 months) and, if you like, one release. No AI is used.
+
+- **Test execution**: pass rate (passed of the tests that ran), how much has been executed, failed
+  runs, runs still to do, open and overdue test executions, a bar of all runs, the **failing tests**
+  (and in which executions they failed) and every execution with its due date, assignee and results.
+  Executions are the issue types in Settings → Test lead view (by default `Test Execution`); pass and
+  fail results come from Xray on Jira Data Center / Server.
+- **NCRs**: open NCRs, NCRs opened and closed in the period, the average time to close, how many
+  resolved NCRs are verified (all time and in the period), a weekly chart of opened vs. closed NCRs
+  (hover for the numbers, or show it as a table), the state of the last NCR verification check,
+  open NCRs by severity and the ones open the longest.
+
+The release filter applies to test plans and executions only; NCR figures are for the whole project.
+
 ## Tests that may need updating
 
 Each analysis remembers the text of every story (summary, description, acceptance criteria). When a
@@ -519,6 +536,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/testsets/suggest` | grouping suggestions in the background (202); `GET …/testsets/suggestions`, `…/progress`, `POST …/cancel`, `POST …/suggestions/{id}/dismiss` · `reopen` |
 | GET | `/api/projects/{key}/versions` | the project's fix versions |
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
+| GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, weekly trend |
 | GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv&status=all` | drafts as Excel or CSV (one row per step) |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |
 | POST | `/api/projects/{key}/stale/reviewed` | a test was checked against its changed story (`{"test","story","hash"}`) |

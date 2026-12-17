@@ -288,6 +288,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/versions", get(versions))
         .route("/api/projects/{key}/regression", get(regression))
+        .route("/api/projects/{key}/tracking", get(tracking))
         .route("/api/projects/{key}/traceability.xlsx", get(traceability))
         .route("/api/projects/{key}/drafts/export", get(export_drafts))
         .route("/api/projects/{key}/stale/reviewed", post(stale_reviewed))
@@ -1960,6 +1961,36 @@ async fn change_set_tests(
 
 async fn versions(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
     Ok(Json(json!(app.get().jira.versions(&key).await?)))
+}
+
+#[derive(Deserialize)]
+struct TrackingQuery {
+    /// The period in days (default 30)
+    days: Option<i64>,
+    /// Only the test plans and executions of this fix version
+    version: Option<String>,
+}
+
+/// Execution and NCR tracking of one project.
+async fn tracking(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<TrackingQuery>,
+) -> ApiResult<Json<Value>> {
+    let days = q.days.unwrap_or(30);
+    if !(1..=crate::tracking::MAX_DAYS).contains(&days) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("days must be 1 to {}", crate::tracking::MAX_DAYS),
+        ));
+    }
+    let version = q
+        .version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let today = chrono::Local::now().date_naive();
+    Ok(Json(app.get().tracking(&key, days, version, today).await?))
 }
 
 #[derive(Deserialize)]

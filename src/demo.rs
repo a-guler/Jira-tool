@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, Link, Project, TestStep, Version};
+use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
 use crate::review::REVIEW_SYSTEM;
 use crate::testsets::GROUP_SYSTEM;
 use crate::verify::VERIFY_SYSTEM;
@@ -294,6 +294,20 @@ impl Default for DemoJira {
             if let Some(d) = due {
                 i.due_date = demo_day(d);
             }
+            // NCRs opened and closed around today, for the execution tracking tab (days ago)
+            let ncr_days = match i.key.as_str() {
+                "SHOP-7" => Some((19, None)),
+                "SHOP-8" => Some((98, Some(77))),
+                "SHOP-9" => Some((32, None)),
+                "SHOP-10" => Some((40, Some(12))),
+                "SHOP-11" => Some((169, Some(150))),
+                _ => None,
+            };
+            if let Some((created, resolved)) = ncr_days {
+                i.created = demo_stamp(-created);
+                i.updated = i.created.clone();
+                i.resolved = resolved.map(|d| demo_stamp(-d)).unwrap_or_default();
+            }
         }
         Self {
             issues: Mutex::new(issues),
@@ -302,6 +316,11 @@ impl Default for DemoJira {
             next: Mutex::new(200),
         }
     }
+}
+
+/// Today plus `days` at 10:00, as Jira gives times.
+fn demo_stamp(days: i64) -> String {
+    format!("{}T10:00:00.000+0000", demo_day(days))
 }
 
 /// Today plus `days`, as YYYY-MM-DD.
@@ -391,21 +410,33 @@ impl JiraApi for DemoJira {
         }
         self.search_all(jql, limit).await
     }
-    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<String>>> {
-        Ok(match execution_key {
-            "SHOP-401" => Some(["PASS", "PASS", "FAIL", "TODO"].map(String::from).to_vec()),
-            "SHOP-402" | "PORTAL-200" => {
-                let n = self
-                    .issues
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .find(|i| i.key == execution_key)
-                    .map_or(0, |i| i.links.len());
-                Some(vec!["TODO".to_string(); n])
-            }
-            _ => None,
-        })
+    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
+        // the tests linked to the execution, with demo results for the 2.4 regression run
+        let Some(tests) = self
+            .issues
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|i| i.key == execution_key)
+            .map(|i| i.links.iter().map(|l| l.key.clone()).collect::<Vec<_>>())
+        else {
+            return Ok(None);
+        };
+        let results: &[&str] = match execution_key {
+            "SHOP-401" => &["PASS", "PASS", "FAIL", "TODO"],
+            "SHOP-402" | "PORTAL-200" => &[],
+            _ => return Ok(None),
+        };
+        Ok(Some(
+            tests
+                .into_iter()
+                .enumerate()
+                .map(|(n, test)| TestRun {
+                    test,
+                    status: results.get(n).unwrap_or(&"TODO").to_string(),
+                })
+                .collect(),
+        ))
     }
     async fn create_issue(
         &self,

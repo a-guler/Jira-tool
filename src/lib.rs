@@ -24,6 +24,7 @@ pub mod stale;
 pub mod store;
 pub mod testsets;
 pub mod traceability;
+pub mod tracking;
 pub mod types;
 pub mod updates;
 pub mod verify;

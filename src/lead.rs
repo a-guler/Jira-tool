@@ -13,7 +13,7 @@ use futures::{stream, StreamExt};
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
-use crate::models::Issue;
+use crate::models::{Issue, TestRun};
 use crate::types::{jql_list, match_types};
 
 /// A project analysed longer ago than this is "stale".
@@ -279,8 +279,19 @@ pub fn release_status(
     })
 }
 
-/// Counts of run statuses: pass, fail, todo, executing, other, total.
-pub fn run_counts(runs: &[String]) -> Value {
+/// The kind of a run status: pass, fail, todo, executing or other.
+pub fn run_kind(status: &str) -> &'static str {
+    match status {
+        "PASS" | "PASSED" => "pass",
+        "FAIL" | "FAILED" => "fail",
+        "TODO" | "NOT_EXECUTED" | "UNEXECUTED" => "todo",
+        "EXECUTING" | "IN_PROGRESS" => "executing",
+        _ => "other",
+    }
+}
+
+/// Counts of run statuses (pass, fail, todo, executing, other, total) and the failed tests.
+pub fn run_counts(runs: &[TestRun]) -> Value {
     let mut c = BTreeMap::from([
         ("pass", 0u64),
         ("fail", 0),
@@ -289,17 +300,15 @@ pub fn run_counts(runs: &[String]) -> Value {
         ("other", 0),
     ]);
     for r in runs {
-        let k = match r.as_str() {
-            "PASS" | "PASSED" => "pass",
-            "FAIL" | "FAILED" => "fail",
-            "TODO" | "NOT_EXECUTED" | "UNEXECUTED" => "todo",
-            "EXECUTING" | "IN_PROGRESS" => "executing",
-            _ => "other",
-        };
-        *c.get_mut(k).unwrap() += 1;
+        *c.get_mut(run_kind(&r.status)).unwrap() += 1;
     }
     let mut v = json!(c);
     v["total"] = json!(runs.len());
+    v["failed_tests"] = json!(runs
+        .iter()
+        .filter(|r| run_kind(&r.status) == "fail" && !r.test.is_empty())
+        .map(|r| &r.test)
+        .collect::<Vec<_>>());
     v
 }
 
@@ -382,16 +391,26 @@ impl Analyzer {
         Ok(out)
     }
 
-    /// Open test plans and executions of the project, and those finished in the last 30 days.
+    /// Open test plans and executions of the project, and those updated in the last 30 days.
     /// Executions get run counts where the test tool offers them.
     pub async fn test_plans(&self, project: &str, today: NaiveDate) -> Result<Vec<Value>> {
+        self.test_plans_since(project, today, 30).await
+    }
+
+    /// Open test plans and executions, and those updated in the last `days`.
+    pub async fn test_plans_since(
+        &self,
+        project: &str,
+        today: NaiveDate,
+        days: i64,
+    ) -> Result<Vec<Value>> {
         let (plan_types, exec_types) = self.plan_types_for(project).await;
         let all: Vec<String> = plan_types.iter().chain(&exec_types).cloned().collect();
         if all.is_empty() {
             return Ok(vec![]);
         }
         let q = format!(
-            "project = \"{project}\" AND issuetype in ({}) AND (statusCategory != Done OR updated >= -30d) ORDER BY duedate ASC, key",
+            "project = \"{project}\" AND issuetype in ({}) AND (statusCategory != Done OR updated >= -{days}d) ORDER BY duedate ASC, key",
             jql_list(&all)
         );
         let issues = self.jira.search(&q, 500).await?;
@@ -987,8 +1006,18 @@ mod tests {
 
     #[test]
     fn runs_and_workload() {
-        let r = run_counts(&["PASS".into(), "FAIL".into(), "TODO".into(), "PASS".into()]);
+        let run = |test: &str, status: &str| TestRun {
+            test: test.into(),
+            status: status.into(),
+        };
+        let r = run_counts(&[
+            run("T-1", "PASS"),
+            run("T-2", "FAIL"),
+            run("T-3", "TODO"),
+            run("T-4", "PASSED"),
+        ]);
         assert_eq!(r["pass"], 2);
+        assert_eq!(r["failed_tests"], json!(["T-2"]));
         assert_eq!(r["total"], 4);
         let items = vec![
             json!({"assignee": "Ayşe", "done": false, "overdue": true, "days_to_due": -1}),

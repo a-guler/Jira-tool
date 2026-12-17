@@ -5,7 +5,7 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
-use crate::models::{Issue, Link, Project, TestStep, Version};
+use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 // create_test takes the issue's fields one by one, like create_issue
@@ -59,9 +59,9 @@ pub trait JiraApi: Send + Sync {
     }
     /// Link `test_key` to `requirement_key` so the test "tests" the requirement.
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()>;
-    /// The run status of each test in a test execution (e.g. PASS, FAIL, TODO), where the test
-    /// tool offers it (Xray Server / Data Center). None: not available.
-    async fn execution_runs(&self, _execution_key: &str) -> Result<Option<Vec<String>>> {
+    /// Each test's run in a test execution (status e.g. PASS, FAIL, TODO), where the test tool
+    /// offers it (Xray Server / Data Center). None: not available.
+    async fn execution_runs(&self, _execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         Ok(None)
     }
 
@@ -885,7 +885,7 @@ impl JiraApi for JiraClient {
             .collect())
     }
 
-    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<String>>> {
+    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         use std::sync::atomic::Ordering;
         // Xray Server / Data Center; Xray Cloud has a separate API
         if self.s.jira_deployment != JiraDeployment::Server
@@ -910,7 +910,10 @@ impl JiraApi for JiraClient {
         let v: Value = resp.json().await.unwrap_or_default();
         Ok(v.as_array().map(|runs| {
             runs.iter()
-                .map(|r| r["status"].as_str().unwrap_or("TODO").to_uppercase())
+                .map(|r| TestRun {
+                    test: r["key"].as_str().unwrap_or_default().to_string(),
+                    status: r["status"].as_str().unwrap_or("TODO").to_uppercase(),
+                })
                 .collect()
         }))
     }

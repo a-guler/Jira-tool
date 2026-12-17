@@ -49,6 +49,13 @@ pub struct Issue {
     pub due_date: String,
 }
 
+/// One test's run in a test execution: the test's key and its status (PASS, FAIL, TODO, ...).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct TestRun {
+    pub test: String,
+    pub status: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct TestStep {
     pub action: String,
