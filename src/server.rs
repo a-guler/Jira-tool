@@ -26,6 +26,8 @@ use crate::store::{Draft, Store};
 use crate::updates::{Phase, Updater};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
+/// Turkish interface text (see the language switch in the page).
+const I18N_TR_JS: &str = include_str!("../static/i18n/tr.js");
 
 /// Shared state. The analyzer (settings + Jira/AI clients) is swapped when settings are saved.
 pub struct App {
@@ -224,6 +226,15 @@ type ApiResult<T> = Result<T, ApiError>;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Html(INDEX_HTML) }))
+        .route(
+            "/i18n/tr.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    I18N_TR_JS,
+                )
+            }),
+        )
         .route("/api/config", get(config))
         .route("/api/settings", get(get_settings).put(save_settings))
         .route("/api/settings/test-jira", post(test_jira))
@@ -501,6 +512,9 @@ pub struct Prefs {
     /// "engineer" (one project at a time) or "lead" (all pinned projects).
     #[serde(default = "default_mode")]
     pub mode: String,
+    /// Interface language: "en" or "tr"; empty = not chosen yet (the browser's language).
+    #[serde(default)]
+    pub lang: String,
 }
 
 impl Default for Prefs {
@@ -510,6 +524,7 @@ impl Default for Prefs {
             last: None,
             theme: default_theme(),
             mode: default_mode(),
+            lang: String::new(),
         }
     }
 }
@@ -545,6 +560,8 @@ struct PrefsPatch {
     theme: Option<String>,
     /// "engineer" or "lead".
     mode: Option<String>,
+    /// "en" or "tr".
+    lang: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -594,6 +611,15 @@ async fn put_prefs(
             ));
         }
         prefs.mode = mode;
+    }
+    if let Some(lang) = p.lang {
+        if !["en", "tr"].contains(&lang.as_str()) {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "lang must be en or tr".into(),
+            ));
+        }
+        prefs.lang = lang;
     }
     app.save_prefs(&prefs)?;
     Ok(Json(prefs))

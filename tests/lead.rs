@@ -160,3 +160,44 @@ async fn lead_view() {
         .unwrap();
     assert_eq!(r.status(), 400);
 }
+
+#[tokio::test]
+async fn interface_language() {
+    let base = serve().await;
+    let c = reqwest::Client::new();
+    // not chosen yet: the page follows the browser
+    let p = get(&c, format!("{base}/api/prefs")).await;
+    assert_eq!(p["lang"], "");
+    let r = c
+        .put(format!("{base}/api/prefs"))
+        .json(&json!({"lang": "de"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    let p: Value = c
+        .put(format!("{base}/api/prefs"))
+        .json(&json!({"lang": "tr"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p["lang"], "tr");
+    // other preferences are kept
+    assert_eq!(p["theme"], "system");
+
+    // the page loads the Turkish dictionary
+    let page = c.get(&base).send().await.unwrap().text().await.unwrap();
+    assert!(page.contains(r#"<script src="/i18n/tr.js"></script>"#));
+    let r = c.get(format!("{base}/i18n/tr.js")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/javascript"));
+    let js = r.text().await.unwrap();
+    assert!(js.contains("window.I18N_TR"));
+    assert!(js.contains(r#""Analyze project": "Projeyi analiz et""#));
+}

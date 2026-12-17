@@ -256,6 +256,15 @@ works from all the project's NCRs (created / resolved dates): opened, closed, av
 a weekly opened-vs-closed trend (4–13 weeks), open NCRs by severity and age, and verification: the
 manual marks (`ncr_marks`) count at once, the other states come from the last verification check.
 
+### Interface language (`static/i18n/tr.js`)
+The page is written in English. `prefs.lang` (en | tr) picks the interface language; a small
+translator in the page swaps every text node and the title / placeholder / aria-label attributes as
+they are added (a `MutationObserver`), using the dictionary: exact texts first, then patterns for
+text with numbers or names, then known prefixes ("Could not read Jira: …") and text made of known
+parts ("a · b", "label (3)", "3 things"). The English text is kept per node, so switching back needs
+no reload. Jira data and AI output pass through unchanged, and `translate="no"` marks what must stay.
+The lead status report's Markdown is translated line by line (`trMd`) before it is shown or copied.
+
 ### House style
 
 `style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap

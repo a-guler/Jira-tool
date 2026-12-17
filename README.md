@@ -264,6 +264,16 @@ Settings → **Test style**: write your team's rules (e.g. *Titles start with "V
 per step.*) and/or name up to 3 good existing tests. The AI copies their wording, level of detail
 and step format in every draft. Changing the style re-writes the drafts on the next analysis.
 
+## Interface language: English or Türkçe
+
+The app's menus, buttons and messages can be in **English** or **Türkçe**: click **TR** / **EN** in
+the header, or Settings → **Language** → *Interface language*. The choice is saved with your other
+preferences; until you choose, the app follows the system language. Dates are shown the Turkish way too.
+
+What stays as it is: Jira data (issue keys, summaries, statuses, priorities, components, field names)
+and what the AI writes (that follows *Write tests in*, below). The status report of the Test lead view
+is copied and downloaded as Markdown in the interface language; its Excel file stays in English.
+
 ## Output language
 
 Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): pick or type a language, e.g. **Türkçe**,
@@ -536,6 +546,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/testsets/suggest` | grouping suggestions in the background (202); `GET …/testsets/suggestions`, `…/progress`, `POST …/cancel`, `POST …/suggestions/{id}/dismiss` · `reopen` |
 | GET | `/api/projects/{key}/versions` | the project's fix versions |
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
+| GET | `/i18n/tr.js` | Turkish interface text (the page translates itself with it when the interface language is Türkçe) |
 | GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, weekly trend |
 | GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv&status=all` | drafts as Excel or CSV (one row per step) |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |
