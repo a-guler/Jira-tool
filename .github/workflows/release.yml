@@ -1,5 +1,5 @@
 name: Release
-# Builds the desktop app for Windows, macOS and Linux, signs the update files and publishes the release
+# Builds the desktop app for Windows and Linux, signs the update files and publishes the release
 # in the public repository a-guler/JIRA-Test-Assistant-Releases, so this repository can be private.
 # The secret RELEASES_TOKEN is a fine-grained token with Contents: read and write on that repository.
 #
@@ -81,9 +81,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # one universal app (Apple silicon + Intel): a single macOS runner per release
-          - platform: macos-latest
-            args: --target universal-apple-darwin
           - platform: ubuntu-22.04
             args: ""
           - platform: windows-latest
@@ -100,8 +97,6 @@ jobs:
         with:
           node-version: lts/*
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
       - uses: tauri-apps/tauri-action@v0

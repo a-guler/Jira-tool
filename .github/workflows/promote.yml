@@ -1,9 +1,12 @@
 name: Promote to stable
 # Makes a dev build (a pre-release in a-guler/JIRA-Test-Assistant-Releases) the stable release:
 # apps on the stable channel then offer it. Nothing is rebuilt, so stable users get exactly the files
-# dev users tested. Run it from Actions → Promote to stable → Run workflow; leave the version empty
-# for the newest dev build.
+# dev users tested. Run it from Actions → Promote to stable → Run workflow (leave the version empty
+# for the newest dev build), or push a tag promote-vX.Y.Z (e.g. promote-v0.16.1): that works from
+# any branch, while "Run workflow" is only offered once this file is on the default branch.
 on:
+  push:
+    tags: ["promote-v*"]
   workflow_dispatch:
     inputs:
       version:
@@ -32,6 +35,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then VERSION="${GITHUB_REF_NAME#promote-}"; fi
           if [ -z "$GH_TOKEN" ]; then echo "::error::The secret RELEASES_TOKEN is missing."; exit 1; fi
           if [ -n "$VERSION" ]; then
             tag="v${VERSION#v}"

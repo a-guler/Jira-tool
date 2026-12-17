@@ -31,11 +31,11 @@ DEMO_MODE=true cargo run
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
 
-## Desktop app (Windows, macOS, Linux)
+## Desktop app (Windows, Linux)
 
 Download the installer for your system from the
 [latest release](https://github.com/a-guler/JIRA-Test-Assistant-Releases/releases/latest)
-(`.msi`/`.exe` for Windows, `.dmg` for macOS, `.AppImage`/`.deb`/`.rpm` for Linux) and install it. The app runs the
+(`.msi`/`.exe` for Windows, `.AppImage`/`.deb`/`.rpm` for Linux; to run it on a Mac, build it there with `npm run tauri build`) and install it. The app runs the
 same assistant inside its own window; data and settings live in your user profile
 (e.g. `%APPDATA%\io.github.a-guler.jira-test-assistant` on Windows), and nothing listens on the network outside your machine.
 
@@ -68,7 +68,9 @@ it replaces both channels. `UPDATE_CHANNEL=dev` and `AUTO_UPDATE=false` set the 
 3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
    it as a **dev build** (a pre-release) for the dev channel. Pushes that don't change the version release nothing.
 4. When the dev build is good: **Actions → Promote to stable → Run workflow** (leave the version empty for
-   the newest dev build). It becomes the stable release, without a rebuild, and apps on the stable channel offer it.
+   the newest dev build), or push a tag `promote-vX.Y.Z` (e.g. `git tag promote-v0.2.0 && git push origin promote-v0.2.0`).
+   It becomes the stable release, without a rebuild, and apps on the stable channel offer it. (GitHub offers
+   *Run workflow* only for workflows on the default branch; the tag works from any branch.)
 
 To publish straight to stable, run **Release** by hand with channel *stable*, or push a tag `v*`.
 
