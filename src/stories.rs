@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::{complete_json, Tier};
-use crate::analyzer::{clip, coverage_map, fingerprint, language_rule, wait_cancelled, Analyzer};
+use crate::analyzer::{
+    clip, coverage_map, fingerprint, language_rule, shorten, wait_cancelled, Analyzer,
+};
 use crate::embed::{cosine, embed_cached, issue_text};
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
@@ -49,7 +51,8 @@ word for word). List nothing that is not in the description. An epic may have no
 
 pub const STORY_SYSTEM: &str = "You are a requirements engineer documenting behaviour that already \
 exists in a system but was never written down as a user story. You get the evidence (test cases, \
-non-conformance reports, bugs and/or an epic's description) and examples of the project's stories.
+non-conformance reports, bugs, an epic's description and/or requirements from a specification \
+document) and examples of the project's stories.
 Write ONE user story that describes this existing behaviour.
 - Describe only what the evidence shows. Do not invent features, limits, numbers, roles, messages or \
   time-outs that are not in the evidence. When something a story needs is unclear, add an open question.
@@ -62,8 +65,55 @@ Write ONE user story that describes this existing behaviour.
 - open_questions: what the product owner must confirm (may be empty).
 - split: when the behaviour is really several stories, their short titles; otherwise empty.";
 
+pub const CATEGORY_SYSTEM: &str = "You are a test engineer and systems engineer checking whether \
+the stories of each component cover the usual quality concerns, not only the functions. You get \
+components, each with its stories and with the tests, non-conformance reports (NCRs) and bugs about it.
+The categories are: error handling, permissions, security, performance and limits, data validation, \
+audit and logging, interfaces, data retention and migration, accessibility, notifications.
+For each component list the categories that clearly matter for it but that none of its stories covers. \
+A category matters only when the evidence shows it: a test or NCR checks such behaviour (an error \
+message, a lock-out, a time-out, a role check), or the stories' functions plainly need it (a payment \
+needs error handling; a login needs security). For each: component (as given), category (exactly as \
+listed), title (a short story name, max 80 characters), behaviour (one sentence: what a story should \
+state), evidence (keys of the listed tests, NCRs or bugs that show it; may be empty), why (one \
+sentence). At most 3 per component; list nothing for a component whose stories cover it.";
+
+pub const CATEGORIES: &[&str] = &[
+    "error handling",
+    "permissions",
+    "security",
+    "performance and limits",
+    "data validation",
+    "audit and logging",
+    "interfaces",
+    "data retention and migration",
+    "accessibility",
+    "notifications",
+];
+
+/// Components checked against the checklist (those with the most stories), per AI request.
+const CHECK_COMPONENTS: usize = 12;
+const COMPONENTS_PER_CALL: usize = 4;
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct CategoryGaps {
+    pub gaps: Vec<CategoryGap>,
+}
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct CategoryGap {
+    pub component: String,
+    pub category: String,
+    pub title: String,
+    #[serde(default)]
+    pub behaviour: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+    #[serde(default)]
+    pub why: String,
+}
+
 /// Bump when the prompts or the result formats change, so cached answers are not re-used.
-const STORIES_VERSION: &str = "stories-1";
+const STORIES_VERSION: &str = "stories-2";
 /// Most groups and epics per AI request.
 const GROUPS_PER_CALL: usize = 15;
 const EPICS_PER_CALL: usize = 8;
@@ -153,12 +203,12 @@ pub struct Criterion {
 }
 
 /// Similarity between texts: the embedding model's, else the share of words they have in common.
-enum Vectors {
+pub(crate) enum Vectors {
     Embedded(Vec<Vec<f32>>),
     Words(Vec<BTreeSet<String>>),
 }
 impl Vectors {
-    fn sim(&self, a: usize, b: usize) -> f32 {
+    pub(crate) fn sim(&self, a: usize, b: usize) -> f32 {
         match self {
             Vectors::Embedded(v) => cosine(&v[a], &v[b]),
             Vectors::Words(w) => {
@@ -170,7 +220,7 @@ impl Vectors {
             }
         }
     }
-    fn embedded(&self) -> bool {
+    pub(crate) fn embedded(&self) -> bool {
         matches!(self, Vectors::Embedded(_))
     }
 }
@@ -237,7 +287,7 @@ fn evidence_text(i: &Issue) -> String {
 }
 
 impl Analyzer {
-    async fn vectors(&self, texts: &[String]) -> Vectors {
+    pub(crate) async fn vectors(&self, texts: &[String]) -> Vectors {
         if let Some(e) = &self.embedder {
             match embed_cached(e.as_ref(), &self.store, texts).await {
                 Ok(v) => return Vectors::Embedded(v),
@@ -376,7 +426,8 @@ impl Analyzer {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let mut calls: Vec<(String, String, bool)> = Vec::new(); // system, user, is_epic
+        // system, user, kind (0 groups, 1 epics, 2 checklist)
+        let mut calls: Vec<(String, String, u8)> = Vec::new();
         for (c, chunk) in groups.chunks(GROUPS_PER_CALL).enumerate() {
             let mut user = format!("Project {project}.\nEPICS\n{epics_text}\n\nGROUPS\n");
             for (g, members) in chunk.iter().enumerate() {
@@ -399,7 +450,7 @@ impl Analyzer {
                     user.push_str("(none)\n");
                 }
             }
-            calls.push((name_system.clone(), user, false));
+            calls.push((name_system.clone(), user, 0));
         }
         let children = |e: &Issue| -> Vec<&Issue> {
             stories
@@ -431,11 +482,63 @@ impl Analyzer {
                     user.push_str(&format!("- {} {}\n", k.key, clip(&k.summary, 120)));
                 }
             }
-            calls.push((epic_system.clone(), user, true));
+            calls.push((epic_system.clone(), user, 1));
+        }
+        // the checklist: per component, the stories and the tests, NCRs and bugs about it
+        let mut comps: BTreeMap<String, Vec<&Issue>> = BTreeMap::new();
+        for s in &stories {
+            for c in &s.components {
+                comps.entry(c.clone()).or_default().push(s);
+            }
+        }
+        if comps.is_empty() && stories.len() >= 3 {
+            comps.insert(String::new(), stories.clone());
+        }
+        let mut comps: Vec<(String, Vec<&Issue>)> =
+            comps.into_iter().filter(|(_, v)| v.len() >= 2).collect();
+        comps.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+        comps.truncate(CHECK_COMPONENTS);
+        let about = |c: &str| -> Vec<&Issue> {
+            let mut v: Vec<&Issue> = ncrs
+                .iter()
+                .chain(reqs.iter().filter(|r| is_bug(r)))
+                .chain(tests.iter())
+                .filter(|i| c.is_empty() || i.components.iter().any(|x| x == c))
+                .collect();
+            v.truncate(40);
+            v
+        };
+        let category_system = format!("{CATEGORY_SYSTEM}{lang}");
+        for chunk in comps.chunks(COMPONENTS_PER_CALL) {
+            let mut user = format!("Project {project}.\n");
+            for (c, st) in chunk {
+                user.push_str(&format!(
+                    "=== COMPONENT {}\nStories ({}):\n",
+                    if c.is_empty() { "(whole project)" } else { c },
+                    st.len()
+                ));
+                for s in st.iter().take(60) {
+                    user.push_str(&format!("- {} {}\n", s.key, clip(&s.summary, 120)));
+                }
+                user.push_str("Tests, NCRs and bugs about it:\n");
+                let items = about(c);
+                if items.is_empty() {
+                    user.push_str("(none)\n");
+                }
+                for i in items {
+                    user.push_str(&format!(
+                        "- {} [{}] {}\n",
+                        i.key,
+                        kind_of(i, &ncr_keys),
+                        clip(&i.summary, 120)
+                    ));
+                }
+            }
+            calls.push((category_system.clone(), user, 2));
         }
         tracker.set_total(calls.len());
         tracker.stage(Stage::Stories);
-        let answers: Vec<(bool, Option<Value>)> = stream::iter(calls)
+        let answers: Vec<(u8, Option<Value>)> = stream::iter(calls)
             .map(|(system, user, is_epic)| async move {
                 if tracker.cancelled() || tracker.over_budget() {
                     return (is_epic, None);
@@ -447,7 +550,16 @@ impl Analyzer {
                     return (is_epic, Some(v));
                 }
                 let call = async {
-                    if is_epic {
+                    if is_epic == 2 {
+                        complete_json::<CategoryGaps>(
+                            self.ai.as_ref(),
+                            &system,
+                            &user,
+                            self.s.redact_pii,
+                        )
+                        .await
+                        .map(|g| json!(g))
+                    } else if is_epic == 1 {
                         complete_json::<EpicGaps>(
                             self.ai.as_ref(),
                             &system,
@@ -487,15 +599,21 @@ impl Analyzer {
         }
         let mut named: BTreeMap<usize, NamedGap> = BTreeMap::new();
         let mut epic_gaps: Vec<EpicGap> = Vec::new();
+        let mut category_gaps: Vec<CategoryGap> = Vec::new();
         let mut failed = 0;
         for (is_epic, v) in answers {
             match (is_epic, v) {
-                (false, Some(v)) => {
+                (2, Some(v)) => category_gaps.extend(
+                    serde_json::from_value::<CategoryGaps>(v)
+                        .unwrap_or_default()
+                        .gaps,
+                ),
+                (0, Some(v)) => {
                     for g in serde_json::from_value::<Naming>(v).unwrap_or_default().gaps {
                         named.insert(g.group as usize, g);
                     }
                 }
-                (true, Some(v)) => epic_gaps.extend(
+                (_, Some(v)) => epic_gaps.extend(
                     serde_json::from_value::<EpicGaps>(v)
                         .unwrap_or_default()
                         .gaps,
@@ -524,9 +642,9 @@ impl Analyzer {
             let keys: Vec<String> = items.iter().map(|i| i.key.clone()).collect();
             let kinds: BTreeSet<&str> = items.iter().map(|i| kind_of(i, &ncr_keys)).collect();
             let title = if ng.title.trim().is_empty() {
-                clip(&items[0].summary, 80)
+                shorten(&items[0].summary, 80)
             } else {
-                clip(ng.title.trim(), 100)
+                shorten(&ng.title, 100)
             };
             let epic = ng.epic.trim().to_uppercase();
             let mut near: Vec<Value> = Vec::new();
@@ -600,7 +718,7 @@ impl Analyzer {
                 gaps.push(json!({
                     "id": gap_id(std::slice::from_ref(&e.key), &squash(&g.quote)),
                     "source": "epic",
-                    "title": clip(g.title.trim(), 100),
+                    "title": shorten(&g.title, 100),
                     "behaviour": clip(&g.behaviour, 400),
                     "why": format!("The epic mentions it; none of its {} stories covers it.", children(e).len()),
                     "quote": clip(&g.quote, 400),
@@ -609,6 +727,77 @@ impl Analyzer {
                     "evidence": [{"key": e.key, "type": e.issue_type, "kind": "epic", "summary": e.summary, "status": e.status, "done": e.done}],
                     "components": e.components,
                     "near": [],
+                    "status": "open",
+                    "found_at": today,
+                }));
+            }
+        }
+
+        // checklist gaps: a known category of a checked component, evidence only from its items,
+        // and not when a story already says nearly the same
+        let category_gaps: Vec<(CategoryGap, String, Vec<&Issue>)> = category_gaps
+            .into_iter()
+            .filter_map(|mut g| {
+                let cat = g.category.trim().to_lowercase();
+                let cat = CATEGORIES.iter().find(|c| **c == cat)?.to_string();
+                let comp = g.component.trim();
+                let comp = if comp == "(whole project)" { "" } else { comp };
+                let (c, _) = comps.iter().find(|(c, _)| c.eq_ignore_ascii_case(comp))?;
+                if g.title.trim().is_empty() {
+                    return None;
+                }
+                let items = about(c);
+                let ev: Vec<&Issue> = items
+                    .into_iter()
+                    .filter(|i| {
+                        g.evidence
+                            .iter()
+                            .any(|k| k.trim().eq_ignore_ascii_case(&i.key))
+                    })
+                    .collect();
+                g.component = c.clone();
+                Some((g, cat, ev))
+            })
+            .collect();
+        let mut seen_cat: HashSet<(String, String)> = HashSet::new();
+        if !category_gaps.is_empty() {
+            let mut t: Vec<String> = category_gaps
+                .iter()
+                .map(|(g, _, _)| format!("{}\n{}", g.title, g.behaviour))
+                .collect();
+            t.extend(stories.iter().map(|s| issue_text(s)));
+            let v = self.vectors(&t).await;
+            let (_, _, dup) = limits(self, v.embedded());
+            let k = category_gaps.len();
+            for (n, (g, cat, ev)) in category_gaps.iter().enumerate() {
+                if !seen_cat.insert((g.component.clone(), cat.clone())) {
+                    continue;
+                }
+                if (0..stories.len()).any(|s| v.sim(n, k + s) >= dup) {
+                    covered_by_ai += 1;
+                    continue;
+                }
+                let st = comps
+                    .iter()
+                    .find(|(c, _)| *c == g.component)
+                    .map(|(_, s)| s.clone())
+                    .unwrap_or_default();
+                gaps.push(json!({
+                    "id": gap_id(&[format!("{}|{project}", g.component)], cat),
+                    "source": "category",
+                    "category": cat,
+                    "component": g.component,
+                    "title": shorten(&g.title, 100),
+                    "behaviour": clip(&g.behaviour, 400),
+                    "why": clip(&g.why, 300),
+                    "confidence": match ev.len() { 0 => "low", 1 => "medium", _ => "high" },
+                    "epic": null,
+                    "evidence": ev.iter().map(|i| json!({
+                        "key": i.key, "type": i.issue_type, "kind": kind_of(i, &ncr_keys),
+                        "summary": i.summary, "status": i.status, "done": i.done,
+                    })).collect::<Vec<_>>(),
+                    "components": if g.component.is_empty() { json!([]) } else { json!([g.component]) },
+                    "near": st.iter().take(8).map(|s| json!({"key": s.key, "summary": s.summary})).collect::<Vec<_>>(),
                     "status": "open",
                     "found_at": today,
                 }));
@@ -635,8 +824,10 @@ impl Analyzer {
             }
             ids.insert(id);
         }
+        // gaps from specification documents are not found here: they always stay
         out.extend(old.into_iter().filter(|o| {
-            o["status"] != "open" && !ids.contains(o["id"].as_str().unwrap_or_default())
+            (o["status"] != "open" || o["source"] == "spec")
+                && !ids.contains(o["id"].as_str().unwrap_or_default())
         }));
         let rank = |g: &Value| {
             let st = match g["status"].as_str().unwrap_or("") {
@@ -662,6 +853,7 @@ impl Analyzer {
                 "stories": stories.len(), "tests": tests.len(), "orphan_tests": orphan_tests,
                 "reports": reqs.iter().filter(|r| is_bug(r)).count() + ncrs.len(),
                 "orphan_reports": orphan_reports, "epics": epics.len(),
+                "components": comps.len(),
                 "covered": covered + covered_by_ai,
                 "open": out.iter().filter(|g| g["status"] == "open").count(),
             },
@@ -804,37 +996,180 @@ impl Analyzer {
         reqs.into_iter().filter(|r| !is_bug(r)).collect()
     }
 
+    /// A gap made of requirements from a specification document (see `specs.rs`). Returns the
+    /// existing gap when the same requirements were sent before.
+    pub(crate) fn add_spec_gap(
+        &self,
+        project: &str,
+        doc_id: &str,
+        doc_name: &str,
+        reqs: &[Value],
+    ) -> Result<Value> {
+        let ids: Vec<String> = reqs
+            .iter()
+            .map(|r| format!("{doc_id}:{}", r["id"].as_str().unwrap_or("")))
+            .collect();
+        let id = gap_id(&ids, "spec");
+        let key = setting_key(project);
+        let mut v = self.store.get_setting(&key)?.unwrap_or_else(
+            || json!({"project": project, "found_at": null, "counts": {}, "notes": [], "gaps": []}),
+        );
+        if !v["gaps"].is_array() {
+            v["gaps"] = json!([]);
+        }
+        if let Some(g) = v["gaps"]
+            .as_array()
+            .and_then(|a| a.iter().find(|g| g["id"] == id.as_str()))
+        {
+            return Ok(g.clone());
+        }
+        let text = |r: &Value| r["text"].as_str().unwrap_or("").to_string();
+        let mut partly: Vec<Value> = Vec::new();
+        for r in reqs {
+            for s in r["stories"].as_array().into_iter().flatten() {
+                if !partly.iter().any(|p| p["key"] == s["key"]) {
+                    partly.push(json!({"key": s["key"], "summary": s["summary"]}));
+                }
+            }
+        }
+        let mut missing: Vec<String> = Vec::new();
+        // what the stories leave out of a partly covered requirement (a requirement no story
+        // describes is all missing: its text says it)
+        for m in reqs
+            .iter()
+            .filter(|r| r["status"] == "partial")
+            .filter_map(|r| r["missing"].as_str())
+        {
+            let m = m.trim().to_string();
+            if !m.is_empty() && !missing.contains(&m) {
+                missing.push(m);
+            }
+        }
+        let section = reqs[0]["section"].as_str().unwrap_or("").trim().to_string();
+        let section = section
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
+            .trim()
+            .to_string();
+        let title = if reqs.len() > 1 && !section.is_empty() {
+            shorten(&section, 100)
+        } else {
+            shorten(&text(&reqs[0]), 100)
+        };
+        let gap = json!({
+            "id": id,
+            "source": "spec",
+            "title": title,
+            "behaviour": clip(&missing.join(" "), 600),
+            "why": "",
+            "confidence": "high",
+            "epic": null,
+            "evidence": reqs.iter().map(|r| json!({
+                "key": r["id"], "type": "Requirement", "kind": "spec", "summary": text(r),
+                "status": "", "done": false, "doc": doc_name, "section": r["section"],
+            })).collect::<Vec<_>>(),
+            "components": [],
+            "near": partly,
+            "status": "open",
+            "found_at": chrono::Local::now().format("%Y-%m-%d").to_string(),
+            "spec_doc": doc_id,
+            "spec_name": doc_name,
+        });
+        let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
+        gaps.insert(0, gap.clone());
+        let open = gaps.iter().filter(|g| g["status"] == "open").count();
+        v["counts"]["open"] = json!(open);
+        self.store.put_setting(&key, &v)?;
+        Ok(gap)
+    }
+
     /// Draft the story for a gap with the AI, from its evidence. Returns the gap.
     pub async fn draft_missing_story(&self, project: &str, id: &str) -> Result<Value> {
         let gap = self.gap(project, id)?;
         if gap["status"] == "published" {
             bail!("this story is already in Jira");
         }
-        let keys: Vec<String> = gap["evidence"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
+        let keys: Vec<String> = ev
+            .iter()
             .filter_map(|e| e["key"].as_str().map(String::from))
             .collect();
-        if keys.is_empty() {
+        let jira_keys: Vec<&str> = ev
+            .iter()
+            .filter(|e| e["kind"] != "spec")
+            .filter_map(|e| e["key"].as_str())
+            .collect();
+        let spec: Vec<&Value> = ev.iter().filter(|e| e["kind"] == "spec").collect();
+        let checklist = gap["source"] == "category";
+        if keys.is_empty() && !checklist {
             bail!("this gap has no evidence");
         }
-        let items = self
-            .jira
-            .search(&format!("key in ({}) ORDER BY key", keys.join(", ")), 100)
-            .await?;
+        let items = if jira_keys.is_empty() {
+            vec![]
+        } else {
+            self.jira
+                .search(
+                    &format!("key in ({}) ORDER BY key", jira_keys.join(", ")),
+                    100,
+                )
+                .await?
+        };
         let (reqs, _) = self.fetch(project).await?;
         let stories = Self::project_stories(reqs);
         let epic_key = gap["epic"].as_str().unwrap_or("").to_string();
         let mut user = format!(
-            "Project {project}.\nMISSING STORY: {}\nWhat the evidence shows: {}\n",
-            gap["title"].as_str().unwrap_or(""),
-            gap["behaviour"].as_str().unwrap_or("")
+            "Project {project}.\nMISSING STORY: {}\n",
+            gap["title"].as_str().unwrap_or("")
         );
-        if let Some(q) = gap["quote"].as_str() {
+        let behaviour = gap["behaviour"].as_str().unwrap_or("");
+        if !behaviour.is_empty() {
+            user.push_str(&format!(
+                "{}: {behaviour}\n",
+                if spec.is_empty() {
+                    "What the evidence shows"
+                } else {
+                    "Not described by any story yet"
+                }
+            ));
+        }
+        if let Some(q) = gap["quote"].as_str().filter(|_| gap["source"] == "epic") {
             user.push_str(&format!("The epic says: \"{q}\"\n"));
         }
+        if checklist {
+            user.push_str(&format!(
+                "CHECKLIST: the stories of component \"{}\" say nothing about {}. Write the story \
+                 only from the evidence below; what the evidence does not show goes into open questions.\n",
+                gap["component"].as_str().unwrap_or(""),
+                gap["category"].as_str().unwrap_or("")
+            ));
+        }
+        let near: Vec<&Value> = gap["near"].as_array().into_iter().flatten().collect();
+        if !near.is_empty() && (checklist || !spec.is_empty()) {
+            user.push_str(if checklist {
+                "\nTHE COMPONENT'S STORIES (do not repeat them)\n"
+            } else {
+                "\nSTORIES THAT ALREADY DESCRIBE PART OF IT (write only what they leave out)\n"
+            });
+            for s in &near {
+                user.push_str(&format!(
+                    "- {} {}\n",
+                    s["key"].as_str().unwrap_or(""),
+                    s["summary"].as_str().unwrap_or("")
+                ));
+            }
+        }
         user.push_str("\nEVIDENCE\n");
+        for s in &spec {
+            user.push_str(&format!(
+                "=== {} [Requirement in the specification \"{}\"{}]\n{}\n",
+                s["key"].as_str().unwrap_or(""),
+                s["doc"].as_str().unwrap_or(""),
+                match s["section"].as_str() {
+                    Some(x) if !x.is_empty() => format!(", section {x}"),
+                    _ => String::new(),
+                },
+                s["summary"].as_str().unwrap_or("")
+            ));
+        }
         for i in &items {
             user.push_str(&format!(
                 "=== {} [{}] {}\n{}\n",
@@ -998,15 +1333,30 @@ impl Analyzer {
         if d.summary.trim().is_empty() {
             bail!("the story needs a summary");
         }
-        let evidence: Vec<(String, String)> = gap["evidence"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let all_ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
+        let evidence: Vec<(String, String)> = all_ev
+            .iter()
+            .filter(|e| e["kind"] != "spec")
             .filter_map(|e| {
                 Some((
                     e["key"].as_str()?.to_string(),
                     e["kind"].as_str().unwrap_or("test").to_string(),
                 ))
+            })
+            .collect();
+        let spec_lines: Vec<String> = all_ev
+            .iter()
+            .filter(|e| e["kind"] == "spec")
+            .map(|e| {
+                format!(
+                    "* {}{}: {}",
+                    e["key"].as_str().unwrap_or(""),
+                    match e["section"].as_str() {
+                        Some(s) if !s.is_empty() => format!(" ({s})"),
+                        _ => String::new(),
+                    },
+                    clip(e["summary"].as_str().unwrap_or(""), 400)
+                )
             })
             .collect();
         let epic = gap["epic"].as_str().unwrap_or("").to_string();
@@ -1043,9 +1393,34 @@ impl Analyzer {
                     .join("\n")
             ));
         }
+        let mut ev_text: Vec<String> = Vec::new();
+        if !spec_lines.is_empty() {
+            ev_text.push(format!(
+                "This story comes from the specification \"{}\":\n{}",
+                gap["spec_name"].as_str().unwrap_or(""),
+                spec_lines.join("\n")
+            ));
+        }
+        if !evidence.is_empty() {
+            ev_text.push(format!(
+                "This story documents behaviour shown by: {}.",
+                evidence
+                    .iter()
+                    .map(|(k, _)| k.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if gap["source"] == "category" {
+            ev_text.push(format!(
+                "Found by the checklist: no story of component {} covered {}.",
+                gap["component"].as_str().unwrap_or(""),
+                gap["category"].as_str().unwrap_or("")
+            ));
+        }
         tail.push(format!(
-            "h3. Evidence\nThis story documents behaviour shown by: {}.\n_Drafted with Jira Test Assistant from this evidence and reviewed before it was created._",
-            evidence.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ")
+            "h3. Evidence\n{}\n_Drafted with Jira Test Assistant from this evidence and reviewed before it was created._",
+            ev_text.join("\n")
         ));
         let full = [with_ac(desc.clone()), tail.clone()].concat().join("\n\n");
         let without_ac = [desc, tail].concat().join("\n\n");
@@ -1054,7 +1429,7 @@ impl Analyzer {
             tracing::info!("[dry-run] would create {ty} \"{}\" in {project}", d.summary);
             return Ok(
                 json!({"dry_run": true, "type": ty, "summary": d.summary, "epic": epic,
-                             "links": evidence.iter().map(|(k, _)| k).collect::<Vec<_>>()}),
+                             "links": evidence.iter().filter(|(_, k)| k != "epic").map(|(k, _)| k).collect::<Vec<_>>()}),
             );
         }
         let labels = vec!["documented-behaviour".to_string()];
@@ -1104,6 +1479,7 @@ impl Analyzer {
                 Err(e) => warnings.push(format!("{k} not linked: {e:#}")),
             }
         }
+        self.spec_story_created(project, &gap, &key, &d.summary);
         self.update_gap(project, id, |g| {
             g["status"] = json!("published");
             g["jira_key"] = json!(key);

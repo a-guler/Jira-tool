@@ -89,6 +89,7 @@ async fn finds_drafts_and_publishes_missing_stories() {
         .as_array()
         .unwrap()
         .iter()
+        .filter(|g| g["source"] != "category")
         .flat_map(keys)
         .collect();
     for k in ["SHOP-9", "SHOP-10", "SHOP-106", "SHOP-101", "SHOP-5"] {
@@ -99,7 +100,25 @@ async fn finds_drafts_and_publishes_missing_stories() {
         "{}",
         v["counts"]
     );
-    assert_eq!(v["counts"]["open"], 5);
+    assert_eq!(v["counts"]["open"], 7);
+    // the checklist: quality concerns no story of a component covers, with the evidence it shows
+    let lock = gap(&v, "Lock-out on every login channel");
+    assert_eq!(
+        (
+            lock["source"].as_str(),
+            lock["category"].as_str(),
+            lock["component"].as_str()
+        ),
+        (Some("category"), Some("security"), Some("Accounts"))
+    );
+    assert_eq!(keys(lock), ["SHOP-9", "SHOP-11"]);
+    assert_eq!(lock["confidence"], "high");
+    let audit = gap(&v, "Audit trail");
+    assert_eq!(
+        audit["confidence"], "low",
+        "no evidence: a question, not a finding"
+    );
+    assert!(keys(audit).is_empty());
 
     // draft: criteria tied to the evidence
     let id = wish["id"].as_str().unwrap().to_string();

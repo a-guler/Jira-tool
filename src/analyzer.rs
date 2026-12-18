@@ -124,6 +124,20 @@ pub fn fingerprint(parts: &[&str]) -> String {
     format!("{a:016x}{b:016x}")
 }
 
+/// At most `max` characters, cut at a word and ended with "…": for titles people read.
+pub(crate) fn shorten(s: &str, max: usize) -> String {
+    let s = s.trim();
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(max.saturating_sub(1)).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > max / 2 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end_matches([',', ';', ':', ' ']))
+}
+
 pub(crate) fn clip(text: &str, n: usize) -> String {
     let t = text.trim();
     if t.chars().count() <= n {

@@ -1004,13 +1004,16 @@ fn demo_story(user: &str) -> String {
         .find_map(|l| l.strip_prefix("MISSING STORY: "))
         .unwrap_or("Documented behaviour")
         .to_string();
-    let re = Regex::new(r"(?m)^=== (\S+) \[([^\]]*)\] (.+)$").unwrap();
-    let criteria: Vec<_> = re
+    let re = Regex::new(r"(?m)^=== (\S+) \[([^\]]*)\] ?(.*)\n([^\n]*)").unwrap();
+    let mut criteria: Vec<_> = re
         .captures_iter(user)
         .take(6)
         .map(|c| {
-            let (key, ty, what) = (&c[1], &c[2], c[3].to_string());
-            let text = if ty == "Epic" {
+            let (key, ty) = (&c[1], &c[2]);
+            let what = if c[3].trim().is_empty() { c[4].trim().trim_end_matches('.').to_string() } else { c[3].to_string() };
+            let text = if ty.starts_with("Requirement") {
+                format!("Given a shopper on the site, when the situation in {key} occurs, then {}", what.to_lowercase())
+            } else if ty == "Epic" {
                 format!("Given a customer with an account, when they ask for it, then: {}", title.to_lowercase())
             } else if ty == "Test" {
                 format!("Given the situation in {key}, when the shopper does it, then {}", what.to_lowercase())
@@ -1020,6 +1023,9 @@ fn demo_story(user: &str) -> String {
             json!({"text": text, "evidence": [key]})
         })
         .collect();
+    if criteria.is_empty() {
+        criteria.push(json!({"text": format!("Given a customer account, when the profile changes, then {}", title.to_lowercase()), "evidence": []}));
+    }
     json!({
         "summary": title,
         "user_story": format!("As a shopper, I want {}, so that I can rely on it.", title.to_lowercase()),
@@ -1029,6 +1035,100 @@ fn demo_story(user: &str) -> String {
         "split": [],
     })
     .to_string()
+}
+
+/// A small specification for the demo: some requirements the stories describe, some partly, some not.
+pub const SAMPLE_SPEC: &str = "Web Shop - System Requirements Specification v1.2
+
+1 Introduction
+This document describes the requirements of the web shop.
+The terms in this specification should be read as defined in ISO 9000.
+
+3.1 Customer accounts
+3.1.1 Users shall be able to register with an email address and a password.
+3.1.2 The system shall let registered users log in and log out.
+3.1.3 The account shall be locked for 15 minutes after 5 failed login attempts, on the web and in the mobile app.
+3.1.4 Users shall be able to reset their password with a link sent by email. The link shall expire after 24 hours.
+
+3.2 Catalogue and cart
+3.2.1 Shoppers shall be able to search products by name.
+3.2.2 Shoppers shall be able to add products to the cart from the product page.
+3.2.3 A discount code shall be rejected after its expiry date, and the cart total shall show the discount.
+
+3.3 Checkout
+3.3.1 The checkout shall accept:
+- credit cards
+- PayPal
+REQ-040: Orders over 500 EUR need a manager's approval before they are shipped.
+3.3.2 The shop must send an order confirmation email that lists every item and the order total.
+";
+
+/// Demo check of specification requirements against their candidate stories, by keywords.
+fn demo_spec(user: &str) -> String {
+    let mut items = vec![];
+    for block in user.split("=== Requirement ").skip(1) {
+        let n: u32 = block
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let (text, cands) = block
+            .split_once("Candidate stories:")
+            .unwrap_or((block, ""));
+        let text = text.lines().nth(1).unwrap_or("").to_lowercase();
+        let has = |k: &str| cands.contains(&format!("- {k} "));
+        let rules: [(&str, &str, &str, &str); 7] = [
+            ("terms", "", "not_requirement", ""),
+            (
+                "locked",
+                "SHOP-2",
+                "partial",
+                "Locking applies in the mobile app too.",
+            ),
+            (
+                "expiry date",
+                "SHOP-4",
+                "partial",
+                "The cart total showing the discount.",
+            ),
+            ("register", "SHOP-1", "covered", ""),
+            ("log in and log out", "SHOP-2", "covered", ""),
+            ("search products", "SHOP-6", "covered", ""),
+            ("add products to the cart", "SHOP-3", "covered", ""),
+        ];
+        let hit = rules
+            .iter()
+            .find(|(w, k, _, _)| text.contains(w) && (k.is_empty() || has(k)));
+        items.push(match hit {
+            Some((_, k, v, m)) => json!({"n": n, "verdict": v, "stories": if k.is_empty() { vec![] } else { vec![*k] }, "missing": m}),
+            None => json!({"n": n, "verdict": "missing", "stories": [], "missing": "No story describes this requirement."}),
+        });
+    }
+    json!({ "items": items }).to_string()
+}
+
+/// Demo checklist: the account stories say nothing about lock-out on every channel or about logging.
+fn demo_categories(user: &str) -> String {
+    let mut gaps = vec![];
+    for block in user.split("=== COMPONENT ").skip(1) {
+        let comp = block.lines().next().unwrap_or("").trim();
+        if comp != "Accounts" {
+            continue;
+        }
+        let ev: Vec<&str> = ["SHOP-9", "SHOP-11"]
+            .into_iter()
+            .filter(|k| block.contains(&format!("- {k} ")))
+            .collect();
+        gaps.push(json!({"component": comp, "category": "security",
+            "title": "Lock-out on every login channel",
+            "behaviour": "Failed login attempts are counted on the web, in the mobile app and after a password reset.",
+            "evidence": ev, "why": "Two NCRs show the lock-out was bypassed; the login story names only the web."}));
+        gaps.push(json!({"component": comp, "category": "audit and logging",
+            "title": "Audit trail of profile changes",
+            "behaviour": "Changes to a customer's profile are recorded with who made them and when.",
+            "evidence": [], "why": "No story says what is recorded when personal data changes."}));
+    }
+    json!({ "gaps": gaps }).to_string()
 }
 
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
@@ -1059,6 +1159,12 @@ impl Ai for DemoAi {
         }
         if system.starts_with(STORY_SYSTEM) {
             return Ok(demo_story(user));
+        }
+        if system.starts_with(crate::specs::SPEC_SYSTEM) {
+            return Ok(demo_spec(user));
+        }
+        if system.starts_with(crate::stories::CATEGORY_SYSTEM) {
+            return Ok(demo_categories(user));
         }
         if system.starts_with(BRIEF_SYSTEM) {
             let known: Vec<&str> = if user.contains("Non-conformance reports") {

@@ -5,7 +5,7 @@ default-members = ["."]
 
 [workspace.package]
 # The single place to set the version (used by the server, the desktop app and the updater).
-version = "0.27.0"
+version = "0.28.0"
 
 [package]
 name = "jira-test-assistant"
@@ -18,9 +18,11 @@ license = "MIT"
 anyhow = "1"
 async-trait = "0.1"
 axum = "0.8"
+calamine = "0.40"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dotenvy = "0.15"
 futures = "0.3"
+pdf-extract = "0.12"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -31,6 +33,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }

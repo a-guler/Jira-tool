@@ -496,7 +496,7 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let results: i64 = db.query_row(
-            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1)",
+            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1)",
             [project],
             |r| r.get(0),
         )?;
@@ -524,7 +524,7 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let n = tx.execute(
-            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1)",
+            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1)",
             [project],
         )?;
         out.insert("check_results", n as u64);

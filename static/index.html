@@ -287,6 +287,10 @@
   .assign-sel { font-size:13px; padding:3px 6px; width:100%; max-width:170px; min-width:0; box-sizing:border-box; } .icon-btn { border:none; background:none; color:var(--muted); cursor:pointer; padding:0 4px; } .icon-btn:hover { color:var(--accent); }
   .dash-h .grow { flex:1; }
   .gap { padding:14px 16px; } .gap-head { display:flex; gap:6px; align-items:center; flex-wrap:wrap; } .gap-title { margin:8px 0 2px; font-size:16px; }
+  .sp-table td { vertical-align:top; } .sp-table .sp-text { max-width:520px; min-width:260px; } .sp-sec { font-size:12px; color:var(--muted); }
+  .sp-table .bchip, .sp-table a { white-space:nowrap; }
+  .sp-docs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
+  .pc-gaps { display:flex; flex-direction:column; align-items:flex-start; gap:0; margin-top:4px; } .pc-gaps .linkish { text-align:left; padding:2px 0; }
   .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
   .gap-ev summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:4px; } .gap-ev ul { margin:6px 0 0; padding-left:18px; font-size:13px; } .gap-ev li { margin:2px 0; }
   .gap-dismissed { opacity:.75; } .gap-done { margin-top:8px; font-size:14px; }
@@ -419,6 +423,7 @@
     <button class="tab active eng-only" data-tab="report">Coverage report</button>
     <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
     <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
+    <button class="tab eng-only" data-tab="specs" title="Specifications: which requirements of a specification document the stories describe, and which tests check them">Specifications</button>
     <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
     <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
     <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
@@ -436,6 +441,7 @@
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
   <section id="stories" hidden></section>
+  <section id="specs" hidden></section>
   <section id="fields" hidden></section>
   <section id="ncr" hidden></section>
   <section id="release" hidden></section>
@@ -636,7 +642,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -689,7 +695,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#jlog").hidden) loadJiraLog(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); if (!$("#jlog").hidden) loadJiraLog(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -1083,6 +1089,10 @@ function needsAttention(p, r, t) {
   for (const x of p.projects.filter(x => !x.running && (!x.last_analysed || x.age_days > p.thresholds.stale_days)))
     add(1, "🕘", "Not analysed recently", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, x.last_analysed ? `last analysed ${ago(x.last_analysed)}` : "never analysed")],
       ["Analyze", async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); }]);
+  for (const x of p.projects.filter(x => x.story_gaps?.spec?.missing))
+    add(1, "📄", "Specification gaps", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.story_gaps.spec.missing, "requirement") + " no story describes")], ["See", () => openProject(x.key, "specs")]);
+  for (const x of p.projects.filter(x => x.story_gaps && x.story_gaps.open + x.story_gaps.drafted))
+    add(1, "📖", "Missing stories", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.story_gaps.open + x.story_gaps.drafted, "possible missing story", "possible missing stories") + " to look at")], ["Review", () => openProject(x.key, "stories")]);
   for (const x of p.projects.filter(x => x.drafts_pending))
     add(1, "📝", "Drafts to review", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.drafts_pending, "test draft") + " waiting")], ["Review", () => openProject(x.key, "drafts")]);
   return out.sort((a, b) => b.sev - a.sev);
@@ -1110,6 +1120,16 @@ function renderDashboard() {
       go: () => i.kind === "execution" ? openExec(i.project, i.key) : showTab("lead-plans") })),
   ].sort((a, b) => a.days - b.days);
   const stat = (n, label, cls) => el("span", { class: "pc-stat" + (n ? " " + (cls || "") : " zero") }, el("b", {}, n || 0), " ", el("span", {}, label));
+  // missing stories and specification coverage, when the project was looked at for them
+  const gapLine = x => {
+    const g = x.story_gaps; if (!g) return null;
+    const todo = g.open + g.drafted, s = g.spec || {}, judged = (s.covered || 0) + (s.partial || 0) + (s.missing || 0);
+    return el("div", { class: "pc-gaps" },
+      g.found_at || todo || g.published ? el("button", { class: "linkish", onclick: () => openProject(x.key, "stories") }, "📖 ",
+        el("span", {}, todo ? `${plural(todo, "missing story", "missing stories")} to do` : "No missing stories to do"), g.published ? [" · ", el("span", { class: "muted" }, `${g.published} created`)] : null) : null,
+      judged ? el("button", { class: "linkish", onclick: () => openProject(x.key, "specs") }, "📄 ",
+        el("span", {}, `Specification: ${s.covered} of ${judged} requirements described`), s.missing ? [" · ", el("span", { class: "s-mid" }, `${s.missing} not`)] : null) : null);
+  };
   const pcard = x => {
     const tt = x.latest?.totals, pt = x.previous?.totals, a = x.attention || {};
     const d = tt && pt ? Math.round((tt.coverage_pct - pt.coverage_pct) * 10) / 10 : null;
@@ -1121,6 +1141,7 @@ function renderDashboard() {
           el("span", { class: "grow" }), sparkline(x.trend))
         : el("div", { class: "pc-cov muted" }, "Not analysed yet"),
       el("div", { class: "pc-stats" }, stat(a.open_ncrs, "open NCRs", "s-mid"), stat(x.drafts_pending, "drafts", "s-mid"), stat(a.tests_to_update, "tests to update", "s-mid")),
+      gapLine(x),
       tt && x.health.reasons?.length ? el("ul", { class: "reasons" }, x.health.reasons.slice(0, 2).map(t => el("li", {}, t))) : null,
       el("div", { class: "pc-foot" },
         el("span", { class: "muted", style: "font-size:12px" }, x.running ? `Analysing… ${x.running.done}/${x.running.total}` : x.last_analysed ? `Analysed ${ago(x.last_analysed)}` : "Never analysed"),
@@ -2311,7 +2332,22 @@ async function saveDraft(box, g, quiet) {
   } catch (e) { msg("Error: " + e.message); return null; }
 }
 
-const srcLabel = { test: "🧪 Tests", ncr: "⚠ NCR", bug: "🐞 Bug", epic: "📘 Epic", mixed: "🧩 Tests and reports" };
+const srcLabel = { test: "🧪 Tests", ncr: "⚠ NCR", bug: "🐞 Bug", epic: "📘 Epic", mixed: "🧩 Tests and reports", spec: "📄 Specification", category: "☑ Checklist" };
+const CAT_LABEL = { "error handling": "Error handling", permissions: "Permissions", security: "Security", "performance and limits": "Performance and limits",
+  "data validation": "Data validation", "audit and logging": "Audit and logging", interfaces: "Interfaces", "data retention and migration": "Data retention and migration",
+  accessibility: "Accessibility", notifications: "Notifications" };
+const SRC_FILTER = [["", "All sources"], ["found", "Tests, NCRs and bugs"], ["epic", "Epics"], ["category", "Checklist"], ["spec", "Specifications"]];
+const srcMatch = (g, f) => !f || (f === "found" ? ["test", "ncr", "bug", "mixed"].includes(g.source) : g.source === f);
+function gapWhy(g) {
+  const p = t => el("p", { class: "muted", style: "margin:4px 0; font-size:13px" }, t);
+  if (g.source === "epic") return p("The epic mentions it; none of its stories covers it.");
+  if (g.source === "spec") return p(g.near?.length ? "The specification asks for it; the stories describe only part of it." : "The specification asks for it; no story describes it.");
+  return g.why ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px", translate: "no" }, g.why) : null;
+}
+function evItem(e) {
+  if (e.kind === "spec") return el("li", {}, el("b", { translate: "no" }, e.key), " ", el("span", { class: "muted", translate: "no" }, [e.doc, e.section].filter(Boolean).join(" · ")), " ", el("span", { translate: "no" }, e.summary));
+  return el("li", {}, jk(e.key), " ", el("span", { class: "muted", translate: "no" }, `${e.type}${e.status ? " · " + e.status : ""}`), " ", el("span", { translate: "no" }, e.summary));
+}
 const confLabel = { high: ["High confidence", "ok"], medium: ["Medium confidence", "mid"], low: ["Low confidence", "bad"] };
 
 function critRow(c) {
@@ -2340,7 +2376,7 @@ function draftEditor(g) {
     el("div", { class: "fbar" },
       el("button", { class: "primary", onclick: async () => {
         const r = await saveDraft(box, g, true); if (!r) return;
-        const ev = keys.filter(k => !g.evidence.find(e => e.key === k && e.kind === "epic"));
+        const ev = keys.filter(k => !g.evidence.find(e => e.key === k && (e.kind === "epic" || e.kind === "spec")));
         if (!confirm(`Create the story "${r.draft.summary}" in Jira${g.epic ? ` under ${g.epic}` : ""}${ev.length ? `, linked to ${ev.join(", ")}` : ""}?`)) return renderStories();
         gapAction(r, "publish");
       } }, "Create in Jira"),
@@ -2353,23 +2389,24 @@ function draftEditor(g) {
 
 function gapCard(g) {
   const busy = stState.busy[g.id], [cl, cc] = confLabel[g.confidence] || confLabel.low;
-  return el("div", { class: "card gap gap-" + g.status },
+  return el("div", { class: "card gap gap-" + g.status, id: "gap-" + g.id },
     el("div", { class: "gap-head" },
       el("span", { class: "bchip" }, srcLabel[g.source] || g.source),
+      g.category ? el("span", { class: "bchip" }, CAT_LABEL[g.category] || g.category) : null,
       g.status === "open" || g.status === "drafted" ? el("span", { class: "bchip " + cc }, cl) : null,
       g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
       (g.components || []).map(c => el("span", { class: "ver-pill", translate: "no" }, c)),
       el("span", { class: "grow" }),
       el("span", { class: "muted", style: "font-size:12px" }, { open: "", drafted: "Draft to review", published: "Created in Jira", dismissed: "Dismissed" }[g.status] || "")),
     el("h3", { class: "gap-title", translate: "no" }, g.title),
-    g.behaviour ? el("p", { style: "margin:4px 0", translate: "no" }, g.behaviour) : null,
-    g.quote ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
-    g.source === "epic" ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px" }, `The epic mentions it; none of its stories covers it.`)
-      : g.why ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px", translate: "no" }, g.why) : null,
+    g.behaviour ? el("p", { style: "margin:4px 0" }, g.source === "spec" ? el("span", { class: "muted" }, "Not described yet: ") : null, el("span", { translate: "no" }, g.behaviour)) : null,
+    g.quote && g.source === "epic" ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
+    gapWhy(g),
     el("details", { class: "gap-ev", ...(g.status === "open" ? { open: "" } : {}) },
-      el("summary", {}, plural(g.evidence.length, "piece of evidence", "pieces of evidence")),
-      el("ul", {}, g.evidence.map(e => el("li", {}, jk(e.key), " ", el("span", { class: "muted", translate: "no" }, `${e.type}${e.status ? " · " + e.status : ""}`), " ", el("span", { translate: "no" }, e.summary)))),
-      g.near?.length ? el("p", { class: "muted", style: "font-size:12px; margin:4px 0 0" }, "Nearest stories (checked, they do not describe it): ", g.near.map((n, i) => [i ? ", " : "", jk(n.key)])) : null),
+      el("summary", {}, g.evidence.length ? (g.source === "spec" ? plural(g.evidence.length, "requirement") : plural(g.evidence.length, "piece of evidence", "pieces of evidence")) : "No evidence: a checklist question"),
+      g.evidence.length ? el("ul", {}, g.evidence.map(evItem)) : el("p", { class: "muted", style: "font-size:13px; margin:4px 0" }, "No test, NCR or bug shows it. Ask the product owner before you write it; the draft lists open questions."),
+      g.near?.length ? el("p", { class: "muted", style: "font-size:12px; margin:4px 0 0" },
+        { spec: "Stories that describe part of it: ", category: "The component's stories: " }[g.source] || "Nearest stories (checked, they do not describe it): ", g.near.map((n, i) => [i ? ", " : "", jk(n.key)])) : null),
     g.status === "open" ? el("div", { class: "fbar" },
       el("button", { class: "primary", ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "draft") }, busy === "draft" ? "Drafting…" : "Draft story with AI"),
       el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "dismiss") }, "Not a missing story")) : null,
@@ -2382,14 +2419,15 @@ function gapCard(g) {
 function renderStories() {
   const d = stState.data, box = $("#stories");
   const intro = el("p", { class: "muted", style: "max-width:820px" },
-    "Looks for behaviour your system has but no story describes: tests and NCRs or bugs linked to no story, and epics whose description mentions more than their stories cover. ",
+    "Looks for behaviour your system has but no story describes: tests and NCRs or bugs linked to no story, epics whose description mentions more than their stories cover, and quality concerns (errors, security, limits…) no story of a component covers. ",
     "What a story already describes is left out. The AI writes a story only for the gaps you pick, from their evidence; nothing is created in Jira until you click Create in Jira.");
   if (!d) return fill(box, el("div", { class: "card" }, el("h3", {}, "Missing stories"), intro,
       el("button", { class: "primary find-btn", onclick: startStories }, "Find missing stories")), el("div", { id: "stories-job" }));
   const gaps = d.gaps || [], c = d.counts || {};
   const by = s => gaps.filter(g => g.status === s);
   const views = [["todo", "To do", by("open").length + by("drafted").length], ["published", "Created", by("published").length], ["dismissed", "Dismissed", by("dismissed").length]];
-  const shown = stState.view === "todo" ? [...by("drafted"), ...by("open")] : by(stState.view);
+  const shown = (stState.view === "todo" ? [...by("drafted"), ...by("open")] : by(stState.view)).filter(g => srcMatch(g, stState.src));
+  const sources = SRC_FILTER.filter(([v]) => !v || gaps.some(g => srcMatch(g, v)));
   fill(box,
     el("div", { class: "kpis" },
       el("div", { class: "kpi" }, el("div", { class: `v ${c.open ? "s-mid" : ""}` }, c.open || 0), el("div", { class: "l" }, "Possible missing stories")),
@@ -2397,6 +2435,7 @@ function renderStories() {
       el("div", { class: "kpi" }, el("div", { class: "v s-ok" }, by("published").length), el("div", { class: "l" }, "Created in Jira")),
       el("div", { class: "kpi", title: "Linked to no story, but a story already describes them: they only need a link (see the Coverage report and Field suggestions)" },
         el("div", { class: "v" }, c.covered || 0), el("div", { class: "l" }, "Already described, not linked"))),
+    !d.found_at ? el("p", { class: "muted", style: "font-size:13px; margin:0 0 10px" }, "Only requirements sent from Specifications so far: Find missing stories looks at the tests, NCRs, bugs and epics too.") :
     el("p", { class: "muted", style: "font-size:13px; margin:0 0 10px" },
       el("span", {}, `Checked ${ago(d.found_at)}.`), " ",
       el("span", {}, `Linked to no story: ${plural(c.orphan_tests || 0, "test")}, ${plural(c.orphan_reports || 0, "NCR or bug", "NCRs or bugs")}.`), " ",
@@ -2406,12 +2445,210 @@ function renderStories() {
     el("div", { class: "fbar" },
       el("div", { class: "modes", role: "group", "aria-label": "Show" }, views.map(([v, l, n]) =>
         el("button", { type: "button", class: stState.view === v ? "on" : "", "aria-pressed": stState.view === v, onclick: () => { stState.view = v; renderStories(); } }, l, " ", el("span", { class: "seg-n" }, n)))),
+      sources.length > 2 ? el("select", { "aria-label": "Source", onchange: e => { stState.src = e.target.value; renderStories(); } },
+        sources.map(([v, l]) => el("option", { value: v, ...(v === (stState.src || "") ? { selected: "" } : {}) }, l))) : null,
       el("span", { class: "grow" }),
-      el("button", { class: "find-btn", onclick: startStories, title: "Look again: what you drafted, created or dismissed is kept" }, "Find again")),
+      el("button", { class: "find-btn", onclick: startStories, title: "Look again: what you drafted, created or dismissed is kept" }, d.found_at ? "Find again" : "Find missing stories")),
     el("div", { id: "stories-job" }),
     shown.length ? shown.map(gapCard) : el("div", { class: "empty" },
       stState.view === "todo" ? (gaps.length ? "Nothing left to do: every gap is created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
       stState.view === "published" ? "No stories created yet." : "Nothing dismissed."));
+  if (stState.focus) { const f = document.getElementById("gap-" + stState.focus); stState.focus = null; f?.scrollIntoView({ block: "center" }); }
+}
+
+// ------------------------------------------------------------ specifications
+// A specification document (PDF, Word, Excel, text) → its requirements → the stories that describe
+// them → their tests. A requirement no story describes goes to Missing stories to be drafted.
+const spState = { data: null, project: null, timer: null, shown: {}, closed: null, doc: null, filter: null, q: "", sel: new Set(), busy: null };
+const SPEC_STATUS = { covered: ["Covered", "ok"], partial: ["Partly covered", "mid"], missing: ["Not covered", "bad"], not_requirement: ["Not a requirement", ""], unchecked: ["Not checked", ""], ignored: ["Ignored", ""] };
+const SPEC_KIND = { pdf: "PDF", word: "Word", excel: "Excel", text: "Text" };
+const reqStatus = r => r.ignored ? "ignored" : (r.status || "unchecked");
+const specDoc = () => (spState.data?.docs || []).find(x => x.id === spState.doc) || spState.data?.docs?.[0];
+
+async function loadSpecs() {
+  const key = project();
+  if (!key) return fill($("#specs"), el("div", { class: "empty" }, "Pick a project first."));
+  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, sel: new Set(), q: "", filter: null });
+  if (!spState.data) {
+    try { spState.data = await api(`/api/projects/${key}/specs`); } catch (e) { msg(e.message); }
+    if (key !== project()) return;
+  }
+  renderSpecs(); watchSpecs();
+}
+
+function putDoc(d) {
+  const docs = spState.data?.docs || (spState.data = { docs: [] }).docs, i = docs.findIndex(x => x.id === d.id);
+  if (i >= 0) docs.splice(i, 1);
+  docs.unshift(d);
+}
+
+async function uploadSpecs(files) {
+  const key = project();
+  for (const f of files) {
+    spState.busy = `Reading ${f.name}…`; renderSpecs();
+    try {
+      const d = await api(`/api/projects/${key}/specs?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+      putDoc(d); Object.assign(spState, { doc: d.id, filter: null, sel: new Set() });
+      msg(`${plural(d.counts.requirements, "requirement")} found in ${f.name}.`);
+    } catch (e) { msg(`Error: ${e.message}`); }
+  }
+  spState.busy = null; renderSpecs();
+}
+
+async function sampleSpec() {
+  try { const d = await api(`/api/projects/${project()}/specs/sample`, { method: "POST" }); putDoc(d); Object.assign(spState, { doc: d.id, filter: null }); } catch (e) { msg("Error: " + e.message); }
+  renderSpecs();
+}
+
+async function checkSpec(doc) {
+  spState.closed = null;
+  try { await api(`/api/projects/${project()}/specs/${doc.id}/check`, { method: "POST" }); } catch (e) { msg(e.message); }
+  watchSpecs();
+}
+
+async function watchSpecs() {
+  clearTimeout(spState.timer);
+  const key = project();
+  let p; try { p = await api(`/api/projects/${key}/specs/progress`); } catch { return; }
+  if (key !== project()) return;
+  const box = $("#specs-job");
+  if (!box) return;
+  if (p.state === "idle" || spState.closed === key + p.started_at) { fill(box); return; }
+  const running = p.state === "running";
+  const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+  fill(box, el("div", { class: "job" }, el("div", { class: "row" },
+    el("div", { class: "grow" },
+      el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Check finished", cancelled: "Check cancelled", failed: "✗ Check failed", limit_reached: "Token budget reached" }[p.state]),
+      el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
+      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
+    running ? el("button", { onclick: () => api(`/api/projects/${key}/specs/cancel`, { method: "POST" }) }, "Cancel")
+            : el("button", { onclick: () => { spState.closed = key + p.started_at; fill(box); } }, "Close"))));
+  document.querySelectorAll("#specs .find-btn").forEach(b => b.disabled = running);
+  if (running) spState.timer = setTimeout(watchSpecs, 1200);
+  else if (p.state === "done" && !spState.shown[key + p.started_at]) {
+    spState.shown[key + p.started_at] = true;
+    try { spState.data = await api(`/api/projects/${key}/specs`); } catch {}
+    spState.filter = null; renderSpecs(); watchSpecs();
+  }
+}
+
+async function ignoreReq(doc, r, ignored) {
+  try { putDoc(await api(`/api/projects/${project()}/specs/${doc.id}/requirements/${encodeURIComponent(r.id)}`, { method: "PUT", body: JSON.stringify({ ignored }) })); }
+  catch (e) { msg("Error: " + e.message); }
+  spState.sel.delete(r.id); renderSpecs();
+}
+
+// requirements → one gap in Missing stories, drafted there by the AI
+async function specGap(doc, ids) {
+  const key = project();
+  spState.busy = "Sending to Missing stories…"; renderSpecs();
+  try {
+    const g = await api(`/api/projects/${key}/specs/${doc.id}/gap`, { method: "POST", body: JSON.stringify({ ids }) });
+    for (const r of doc.requirements) if (ids.includes(r.id)) r.gap = g.id;
+    spState.sel = new Set();
+    stState.data = await api(`/api/projects/${key}/stories`);
+    Object.assign(stState, { project: key, view: g.status === "published" ? "published" : g.status === "dismissed" ? "dismissed" : "todo", src: "", focus: g.id });
+    spState.busy = null;
+    showTab("stories");
+    if (g.status === "open") gapAction((stState.data.gaps || []).find(x => x.id === g.id) || g, "draft");
+  } catch (e) { spState.busy = null; msg("Error: " + e.message); renderSpecs(); }
+}
+
+function openGap(id) {
+  Object.assign(stState, { data: null, view: "todo", src: "", focus: id });
+  showTab("stories");
+}
+
+function reqRow(doc, r) {
+  const st = reqStatus(r), [label, cls] = SPEC_STATUS[st], todo = (st === "missing" || st === "partial") && !r.gap;
+  return el("tr", {},
+    el("td", {}, todo ? el("input", { type: "checkbox", "aria-label": "Select", ...(spState.sel.has(r.id) ? { checked: "" } : {}),
+      onchange: e => { e.target.checked ? spState.sel.add(r.id) : spState.sel.delete(r.id); renderSpecs(); } }) : null),
+    el("td", { translate: "no", style: "white-space:nowrap" }, r.id),
+    el("td", { class: "sp-text" }, r.section ? el("div", { class: "sp-sec", translate: "no" }, r.section) : null, el("div", { translate: "no" }, r.text)),
+    el("td", {}, el("span", { class: "bchip " + cls }, label),
+      r.how === "similarity" ? el("div", { class: "muted", style: "font-size:11px", title: "The AI did not answer for it: judged by how similar the stories are" }, "by similarity") : null,
+      r.how === "created" ? el("div", { class: "muted", style: "font-size:11px" }, "story created") : null),
+    el("td", {}, (r.stories || []).map((s, i) => [i ? ", " : "", jk(s.key)])),
+    el("td", {}, (r.tests || []).length ? r.tests.map((t, i) => [i ? ", " : "", jk(t)]) : st === "covered" ? el("span", { class: "s-mid", style: "font-size:12px" }, "no test") : null),
+    el("td", { style: "font-size:13px", translate: "no" }, r.missing || ""),
+    el("td", { style: "white-space:nowrap" },
+      r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "In Missing stories ›")
+        : todo ? el("button", { class: "small", ...(spState.busy ? { disabled: "" } : {}), onclick: () => specGap(doc, [r.id]) }, "Draft story") : null,
+      " ",
+      el("button", { class: "linkish", title: r.ignored ? "Count it again" : "Not a requirement of this project: leave it out of the counts",
+        onclick: () => ignoreReq(doc, r, !r.ignored) }, r.ignored ? "Restore" : "Ignore")));
+}
+
+function renderSpecs() {
+  const box = $("#specs"), docs = spState.data?.docs || [], key = project(), doc = specDoc();
+  const input = el("input", { type: "file", multiple: "", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.txt,.md", hidden: "", onchange: e => uploadSpecs([...e.target.files]) });
+  const upload = el("div", { class: "card",
+      ondragover: e => { e.preventDefault(); e.currentTarget.classList.add("sp-drop"); },
+      ondragleave: e => e.currentTarget.classList.remove("sp-drop"),
+      ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("sp-drop"); uploadSpecs([...e.dataTransfer.files]); } },
+    el("h3", {}, "Specifications"),
+    el("p", { class: "muted", style: "max-width:820px" },
+      "Upload a specification and see which of its requirements the stories describe, which tests check them, and which no story describes yet. ",
+      "Requirements are sentences with shall, must or should (-malıdır, -melidir), numbered or ID'd items such as REQ-012, or the rows of a requirements table. Only the requirements are kept, not the file."),
+    el("div", { class: "fbar" }, input,
+      el("button", { class: "primary", ...(spState.busy ? { disabled: "" } : {}), onclick: () => input.click() }, "Upload a specification"),
+      el("span", { class: "muted", style: "font-size:12px" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or text — or drop the file here"),
+      CFG.demo_mode ? el("button", { onclick: sampleSpec }, "Try a sample specification") : null,
+      spState.busy ? el("span", { class: "muted" }, spState.busy) : null,
+      el("span", { class: "grow" }),
+      docs.some(x => x.checked_at) ? el("a", { href: `/api/projects/${key}/specs.xlsx`, title: "Requirement → stories → tests, for every document, for reviews and audits" }, "Coverage matrix (Excel)") : null));
+  if (!doc) return fill(box, upload, el("div", { id: "specs-job" }));
+  const c = doc.counts, reqs = doc.requirements || [];
+  if (!spState.filter) spState.filter = doc.checked_at ? (c.missing + c.partial ? "todo" : "all") : "all";
+  const views = [["todo", "To do", r => ["missing", "partial"].includes(reqStatus(r))], ["all", "All", r => reqStatus(r) !== "ignored"],
+    ["covered", "Covered", r => reqStatus(r) === "covered"], ["untested", "Covered, no test", r => reqStatus(r) === "covered" && !(r.tests || []).length],
+    ["not_requirement", "Not a requirement", r => reqStatus(r) === "not_requirement"], ["ignored", "Ignored", r => r.ignored]].filter(([v]) => doc.checked_at || ["all", "ignored"].includes(v));
+  const pick = views.find(([v]) => v === spState.filter) || views[0];
+  const q = spState.q.trim().toLowerCase();
+  const shown = reqs.filter(pick[2]).filter(r => !q || `${r.id} ${r.section} ${r.text} ${(r.stories || []).map(s => s.key).join(" ")}`.toLowerCase().includes(q));
+  const sel = [...spState.sel].filter(id => reqs.find(r => r.id === id && !r.gap));
+  const judged = c.covered + c.partial + c.missing;
+  const kpi = (v, l, cls, title) => el("div", { class: "kpi", title: title || null }, el("div", { class: "v " + (v ? cls || "" : "") }, v), el("div", { class: "l" }, l));
+  fill(box, upload,
+    docs.length > 1 ? el("div", { class: "sp-docs", role: "group", "aria-label": "Document" }, docs.map(x =>
+      el("button", { type: "button", class: "small" + (x.id === doc.id ? " primary" : ""), onclick: () => Object.assign(spState, { doc: x.id, filter: null, sel: new Set(), q: "" }) && renderSpecs() },
+        el("span", { translate: "no" }, x.name), x.checked_at ? ` · ${Math.round(100 * x.counts.covered / Math.max(1, x.counts.covered + x.counts.partial + x.counts.missing))}%` : ""))) : null,
+    el("div", { class: "card" },
+      el("div", { class: "gap-head" },
+        el("b", { translate: "no" }, doc.name), el("span", { class: "bchip" }, SPEC_KIND[doc.kind] || doc.kind),
+        el("span", { class: "muted", style: "font-size:12px" }, el("span", {}, `${plural(c.requirements, "requirement")} in ${plural(doc.sections, "section")}`), " · ",
+          el("span", {}, `uploaded ${ago(doc.uploaded_at)}`), doc.checked_at ? [" · ", el("span", {}, `checked ${ago(doc.checked_at)} against ${plural(doc.stories || 0, "story", "stories")}`)] : null),
+        el("span", { class: "grow" }),
+        el("button", { class: "find-btn" + (doc.checked_at ? "" : " primary"), onclick: () => checkSpec(doc), title: "The AI compares each requirement with the most similar stories" }, doc.checked_at ? "Check again" : "Check against stories"),
+        el("button", { class: "linkish", onclick: async () => {
+          if (!confirm(`Remove "${doc.name}" and its requirements from the app?`)) return;
+          try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, filter: null }); } catch (e) { msg("Error: " + e.message); }
+          renderSpecs(); } }, "Remove")),
+      doc.checked_at ? el("div", { class: "kpis", style: "margin-top:10px" },
+        kpi(judged ? Math.round(100 * c.covered / judged) + "%" : "–", "described by stories", judged ? scoreClass(100 * c.covered / judged) : ""),
+        kpi(c.covered, "Covered", "s-ok"), kpi(c.partial, "Partly covered", "s-mid"), kpi(c.missing, "Not covered", "s-bad"),
+        kpi(c.untested, "Covered, no test", "s-mid", "A story describes it, but no test of that story checks it"))
+        : el("p", { class: "muted", style: "font-size:13px; margin:8px 0 0" }, "Look through the list: Ignore what is not a requirement of this project, then click Check against stories."),
+      [...(doc.notes || []), ...(doc.check_notes || [])].map(n => el("div", { class: "banner" }, n)),
+      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
+    el("div", { id: "specs-job" }),
+    el("div", { class: "fbar" },
+      el("div", { class: "modes", role: "group", "aria-label": "Show" }, views.map(([v, l, f]) =>
+        el("button", { type: "button", class: pick[0] === v ? "on" : "", "aria-pressed": pick[0] === v, onclick: () => { spState.filter = v; renderSpecs(); } }, l, " ", el("span", { class: "seg-n" }, reqs.filter(f).length)))),
+      el("span", { class: "grow" }),
+      el("input", { type: "search", placeholder: "Search requirements", "aria-label": "Search requirements", value: spState.q, style: "max-width:220px",
+        oninput: e => { spState.q = e.target.value; clearTimeout(renderSpecs.t); renderSpecs.t = setTimeout(() => { renderSpecs(); const i = $("#specs input[type=search]"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 250); } })),
+    sel.length ? el("div", { class: "banner" }, el("b", {}, plural(sel.length, "requirement") + " selected"), " ",
+      el("button", { class: "small primary", ...(spState.busy ? { disabled: "" } : {}), onclick: () => specGap(doc, sel) }, sel.length > 1 ? "Draft one story from them" : "Draft story"), " ",
+      el("button", { class: "linkish", onclick: () => { spState.sel = new Set(); renderSpecs(); } }, "Clear")) : null,
+    shown.length ? el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table" },
+      el("thead", {}, el("tr", {}, ["", "ID", "Requirement", "Status", "Stories", "Tests", "Not described by a story", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, shown.slice(0, 500).map(r => reqRow(doc, r)))))
+      : el("div", { class: "empty" }, pick[0] === "todo" ? "Every requirement is described by a story." : "Nothing here."),
+    shown.length > 500 ? el("p", { class: "muted" }, `The first 500 of ${shown.length} are shown: search to find the others.`) : null);
+  watchSpecs();
 }
 
 // ------------------------------------------------------------ test sets

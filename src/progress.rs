@@ -36,6 +36,7 @@ pub enum Stage {
     Group,
     /// Missing stories: naming groups of evidence and checking epics.
     Stories,
+    Specs,
     Finished,
 }
 
@@ -51,6 +52,7 @@ impl Stage {
             Stage::Verify => "Checking resolved non-conformance reports",
             Stage::Group => "Grouping tests into sets",
             Stage::Stories => "Looking for behaviour without a story",
+            Stage::Specs => "Checking the requirements against the stories",
             Stage::Finished => "Finished",
         }
     }

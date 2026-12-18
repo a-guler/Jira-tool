@@ -308,6 +308,31 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/testsets",
             get(test_sets).post(create_test_set),
         )
+        .route(
+            "/api/projects/{key}/specs",
+            get(specs_saved)
+                .post(upload_spec)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    crate::specs::MAX_UPLOAD + 4096,
+                )),
+        )
+        .route("/api/projects/{key}/specs.xlsx", get(specs_xlsx))
+        .route("/api/projects/{key}/specs/sample", post(sample_spec))
+        .route("/api/projects/{key}/specs/progress", get(specs_progress))
+        .route("/api/projects/{key}/specs/cancel", post(cancel_specs))
+        .route(
+            "/api/projects/{key}/specs/{doc}",
+            axum::routing::delete(remove_spec),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/check",
+            post(start_spec_check),
+        )
+        .route("/api/projects/{key}/specs/{doc}/gap", post(spec_gap))
+        .route(
+            "/api/projects/{key}/specs/{doc}/requirements/{req}",
+            put(ignore_spec_req),
+        )
         .route("/api/projects/{key}/stories", get(stories_saved))
         .route("/api/projects/{key}/stories/find", post(start_stories))
         .route(
@@ -951,6 +976,7 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
             "ncrs_recurred": recurred,
             "drafts_pending": drafts.get("draft").copied().unwrap_or(0),
             "drafts_approved": drafts.get("approved").copied().unwrap_or(0),
+            "story_gaps": a.story_gap_summary(&p.key)?,
             "health": crate::lead::project_health(latest.as_ref(), previous.as_ref(), &attention, recurred, age),
             "running": running,
         }));
@@ -2266,6 +2292,201 @@ async fn edit_story(
             .await
             .map_err(story_error)?,
     ))
+}
+
+// ---------------------------------------------------------------- specification documents
+
+fn specs_job(key: &str) -> String {
+    format!("specs:{key}")
+}
+
+/// 404 for an unknown document or requirement, 400 for what the user can fix.
+fn spec_error(e: anyhow::Error) -> ApiError {
+    let m = format!("{e:#}");
+    if m.starts_with("no document ") || m.starts_with("no requirement ") {
+        return ApiError(StatusCode::NOT_FOUND, m);
+    }
+    let user = [
+        "use a PDF",
+        "is empty",
+        "too large",
+        "no requirements found",
+        "could not read",
+        "not a Word",
+        "has no text",
+        "at most",
+        "pick 1-20",
+        "upload a specification",
+    ];
+    if user.iter().any(|u| m.contains(u)) {
+        ApiError(StatusCode::BAD_REQUEST, m)
+    } else {
+        tracing::warn!("specifications: {m}");
+        ApiError(StatusCode::BAD_GATEWAY, jira_error_text(&e))
+    }
+}
+
+async fn specs_saved(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().specs(&key)?))
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    name: String,
+}
+
+/// The file is the request body; its name is in `?name=`. Reading a PDF can take a while, so it
+/// runs off the async threads.
+async fn upload_spec(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<UploadQuery>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let r = tokio::task::spawn_blocking(move || a.add_spec(&key, &q.name, &body))
+        .await
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "could not read this file".into()))?;
+    Ok(Json(r.map_err(spec_error)?))
+}
+
+/// Demo only: a small specification to try the feature with.
+async fn sample_spec(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !a.s.demo_mode {
+        return Err(ApiError(StatusCode::NOT_FOUND, "only in the demo".into()));
+    }
+    Ok(Json(
+        a.add_spec(
+            &key,
+            "Shop requirements v1.2.txt",
+            crate::demo::SAMPLE_SPEC.as_bytes(),
+        )
+        .map_err(spec_error)?,
+    ))
+}
+
+async fn remove_spec(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    app.get().remove_spec(&key, &doc).map_err(spec_error)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+struct IgnoreBody {
+    ignored: bool,
+}
+
+async fn ignore_spec_req(
+    State(app): State<AppState>,
+    Path((key, doc, req)): Path<(String, String, String)>,
+    Json(b): Json<IgnoreBody>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .ignore_spec_req(&key, &doc, &req, b.ignored)
+            .map_err(spec_error)?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct GapBody {
+    ids: Vec<String>,
+}
+
+async fn spec_gap(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<GapBody>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .spec_to_gap(&key, &doc, &b.ids)
+            .map_err(spec_error)?,
+    ))
+}
+
+async fn specs_xlsx(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
+    let bytes = app.get().specs_xlsx(&key).map_err(spec_error)?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{key}-specification-coverage.xlsx\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Check a document in the background (202), or 409 if a check of the project is running.
+async fn start_spec_check(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    if !a.specs(&key)?["docs"]
+        .as_array()
+        .is_some_and(|d| d.iter().any(|d| d["id"] == doc.as_str()))
+    {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("no document {doc}"),
+        ));
+    }
+    let t = match app.new_job(&specs_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let job = t.clone();
+    tokio::spawn(async move {
+        match a.check_spec(&key, &doc, &job).await {
+            Ok(d) => {
+                let c = &d["counts"];
+                job.set_note(&format!(
+                    "{} covered, {} partly, {} not covered.",
+                    c["covered"], c["partial"], c["missing"]
+                ));
+                job.finish(JobState::Done, None)
+            }
+            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
+            Err(e) => {
+                tracing::warn!("specification check for {key}: {e:#}");
+                job.finish(JobState::Failed, Some(format!("{e:#}")))
+            }
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+async fn specs_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.lock().unwrap();
+    Json(match jobs.get(&specs_job(&key)) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+async fn cancel_specs(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    if let Some(t) = app.jobs.lock().unwrap().get(&specs_job(&key)) {
+        t.cancel();
+    }
+    Json(json!({"ok": true}))
 }
 
 // ---------------------------------------------------------------- test sets

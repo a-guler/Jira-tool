@@ -327,7 +327,12 @@ Project → **Missing stories** looks for behaviour that exists or is tested but
 
 - **tests linked to no story** (not *tests* a story and not linked to one);
 - **NCRs and bugs linked to no story** – they describe how the product must behave;
-- **epics** whose description promises something (a quoted sentence) that none of their stories covers.
+- **epics** whose description promises something (a quoted sentence) that none of their stories covers;
+- **the checklist** – for each component, quality concerns no story of it covers: error handling,
+  permissions, security, performance and limits, data validation, audit and logging, interfaces,
+  data retention, accessibility, notifications. Only where the component's tests, NCRs or bugs show
+  it matters (*high / medium confidence*, with the keys) or its functions plainly need it (*low
+  confidence, no evidence*: a question for the product owner, not a finding).
 
 Items that already match a story closely are counted as *Already described, not linked* – link
 them instead of writing a new story. The rest are grouped by meaning and the AI names each gap
@@ -340,6 +345,32 @@ words (*quickly, user-friendly…*), criteria that no evidence backs and stories
 Edit it, then **Create in Jira**: the story gets the `documented-behaviour` label, its epic, a
 link to each test (*Link type*) and NCR or bug (*Relates*), and an *Evidence* section. Nothing is
 written in Jira before that click, and dry run writes nothing at all. *Dismiss* hides a gap for good.
+
+## Specifications: requirements → stories → tests
+
+Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /
+.xls / .ods`, or `.txt / .md`; drop it on the page or click *Upload a specification*). The app
+reads its requirements by rule, not by AI:
+
+- numbered items with *shall / must / should* (`3.2.1 The system shall …`), Turkish *-malıdır /
+  -melidir / gerekir* too, and bullet lists that belong to them;
+- ID'd items (`REQ-012`, `SRS-4`, `[UR-3]`), also in Word tables;
+- in Excel, every row: the ID, section and text columns are found from their headers.
+
+Only the requirements are kept (with their section), not the file. Look through the list and
+**Ignore** what is not a requirement, then **Check against stories**: each requirement is compared
+with the most similar stories and the AI judges them *covered*, *partly covered* (and says what is
+left out), *not covered* or *not a requirement*. Covered requirements show the tests of their
+stories, so *Covered, no test* finds what is written down but never tested.
+
+**Draft story** (one requirement) or **Draft one story from them** (several ticked) sends them to
+*Missing stories*, where the AI drafts the story from the requirement text and the part the
+existing stories leave out. Once you create it in Jira the requirements show it as covered.
+**Coverage matrix (Excel)** exports every document: requirement → status → stories → tests.
+Up to 10 documents per project, 30 MB each.
+
+The portfolio dashboard shows, per project, the missing stories to do and how many requirements
+of its specifications the stories describe.
 
 ## Test style (house style)
 

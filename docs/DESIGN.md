@@ -246,6 +246,33 @@ near-duplicate stories. Publishing creates the story type (first non-bug require
 label `documented-behaviour`, `set_epic` (Cloud: `parent`; Server: *Epic Link*), the AC field via
 `set_text` when configured, and links to every evidence issue; dry run writes nothing.
 
+The checklist (`CATEGORY_SYSTEM`) runs in the same job: up to `CHECK_COMPONENTS` components with
+≥2 stories (or the whole project when nothing has components), `COMPONENTS_PER_CALL` per request,
+each with its stories and up to 40 NCRs, bugs and tests. A gap needs a category from `CATEGORIES`,
+a known component, and only keys from that component's items; confidence comes from the number of
+keys (none = low), and a near-copy of a story drops it. Gaps sent from specifications (`spec`) are
+kept by "Find again" whatever their status.
+
+### Specifications (`specs.rs`)
+
+`extract` turns a file into blocks: PDF text (`pdf-extract`, in `spawn_blocking`, panics caught),
+`.docx` paragraphs and table rows (zip + `word/document.xml`, heading styles), spreadsheets
+(`calamine`: every row, ID / section / text columns from the headers, else the longest column),
+plain text (paragraphs split at blank lines, numbering, bullets and finished sentences). `requirements`
+picks them by rule: ID'd items (`REQ-012`), dotted numbers with a modal verb (else a section heading),
+sentences with a modal verb (English and Turkish), bullets appended to a requirement ending in ":".
+Generated IDs are `R-001…`; duplicates get `-2`. Saved per project as setting `specs:{project}`
+(at most `MAX_DOCS`, `MAX_REQS` each; the file is not kept; re-uploading a name keeps the ignored
+flags and gaps by text). `check_spec` embeds requirements and stories (or Dice words), sends each
+non-ignored requirement with its `CANDIDATES` nearest stories to the AI in chunks of `REQS_PER_CALL`
+(`SPEC_SYSTEM`, cached by fingerprint), keeps only candidate keys, turns a "covered" without keys
+into "missing", and falls back to the similarity thresholds where the AI did not answer
+(`how: similarity`). Tests come from `coverage_map` of the covering stories. `spec_to_gap` makes
+one Missing-stories gap (`source: spec`, evidence `kind: spec`, partly covering stories in `near`);
+publishing it skips linking those IDs, lists them in the Evidence section and marks the
+requirements covered by the new story (`how: created`). `specs_xlsx` writes Summary and
+Requirements sheets. `story_gap_summary` feeds the portfolio.
+
 Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
 swallow the next line of a prompt.
 
@@ -414,6 +441,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
+| `GET/POST …/specs` (raw file body, `?name=`), `POST …/specs/{doc}/check`, `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
