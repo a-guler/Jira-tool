@@ -298,3 +298,51 @@ async fn rejected_drafts_teach_rules() {
         .unwrap();
     assert_eq!(file["test_rules"][0]["text"], rule.as_str());
 }
+
+#[tokio::test]
+async fn corrected_drafts_teach_rules_too() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let k = format!("{base}/api/projects/SHOP/knowledge");
+    analyse(&c, &base).await;
+    let (_, drafts) = send(c.get(format!("{base}/api/projects/SHOP/drafts"))).await;
+    let drafts = drafts.as_array().unwrap().clone();
+    let put = |d: &Value| {
+        c.put(format!("{base}/api/drafts/{}", d["id"]))
+            .json(&d["test"])
+    };
+
+    // only labels changed: nothing to learn
+    let mut d0 = drafts[0].clone();
+    d0["test"]["labels"] = json!(["smoke"]);
+    let (st, _) = send(put(&d0)).await;
+    assert_eq!(st, 200);
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["rejections"]["edits"], 0);
+
+    // steps rewritten in three drafts; edited twice counts once, with the AI's first version
+    for d in drafts.iter().take(3) {
+        let mut d = d.clone();
+        d["test"]["steps"] = json!([{"action": "Open the page", "expected": "The page opens"}]);
+        let (st, _) = send(put(&d)).await;
+        assert_eq!(st, 200);
+    }
+    let mut d1 = drafts[1].clone();
+    d1["test"]["steps"] = json!([{"action": "Open the cart", "expected": "The cart opens"}]);
+    send(put(&d1)).await;
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["rejections"]["edits"], 3);
+
+    // edited back to the AI's version: forgotten
+    send(put(&drafts[2])).await;
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["rejections"]["edits"], 2);
+
+    let (st, v) = send(c.post(format!("{k}/lessons/learn"))).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["learned"], 1);
+    assert!(v["lessons"][0]["rule"]
+        .as_str()
+        .unwrap()
+        .contains("one action per step"));
+}

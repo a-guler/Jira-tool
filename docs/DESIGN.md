@@ -302,6 +302,10 @@ a project reset.
   learned after an analysis when 3 new non-duplicate reasons came in, or via
   `POST …/knowledge/lessons/learn`. Accepted rules go to the list `test_rules`, part of the system
   text.
+- Corrections: `PUT /api/drafts/{id}` calls `note_edit`, which keeps `{draft, covers, before, after}`
+  in `edits` (at most 300): `before` is the AI's first version, as one line (`test_line`); an edit
+  back to it removes the entry; labels, components and test data do not count. The lesson prompt
+  gets them as "AI → team" pairs, and they count towards the 3 new signals.
 - Export/import: `{format: "jira-test-assistant-knowledge", version: 1, …}`; import adds entries not
   there yet (terms by name, list entries by text, answers by id) or replaces.
 
@@ -440,6 +444,16 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - **`anthropic` style** – `POST {base}/v1/messages` (Anthropic Messages API, `anthropic-version: 2026-10-21`), Claude Opus 5.5 by default, with server-side refusal fallbacks (`AI_ANTHROPIC_FALLBACKS=false` turns them off if the gateway strips beta headers). There is no official Anthropic Rust SDK, so this adapter uses plain HTTP.
 - Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); an invalid answer is retried once with the validation error included.
 - **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.
+
+### Prompt cache (`ai.rs`)
+
+`cache_key(model, system)` = `jta-` + hash: requests with the same instructions share it. OpenAI
+format: `prompt_cache_key` in the body (dropped for the rest of the run after a 400/422 naming it);
+Anthropic format: the system prompt as a text block with `cache_control: ephemeral`. Optional
+`ai_session_header` carries the key as a header for sticky routing. Prompts keep the shared part
+first: system (instructions, house style, team knowledge, schema), then the brief, then the
+stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens` go to
+`Totals.cached_input_tokens`.
 
 ## 5. Safety & governance
 

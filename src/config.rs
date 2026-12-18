@@ -143,6 +143,12 @@ pub struct Settings {
     /// Extra fields merged into every OpenAI-style request body, e.g. {"temperature":0.2}.
     pub ai_extra_body: serde_json::Map<String, serde_json::Value>,
     pub ai_anthropic_fallbacks: bool,
+    /// Ask the server to cache the shared start of prompts: `prompt_cache_key` (OpenAI style),
+    /// `cache_control` (Anthropic style).
+    pub ai_prompt_cache: bool,
+    /// Optional header carrying the same key, so a gateway sends requests with the same prompt
+    /// start to the same server (sticky sessions), e.g. `x-session-id`. Empty = none.
+    pub ai_session_header: String,
     pub ai_timeout_s: u64,
     pub ai_batch_size: usize,
     /// AI requests sent at the same time during analysis.
@@ -263,6 +269,8 @@ impl Settings {
                     .map_err(|e| anyhow::anyhow!("AI_EXTRA_BODY must be a JSON object: {e}"))?
             },
             ai_anthropic_fallbacks: b("AI_ANTHROPIC_FALLBACKS", true),
+            ai_prompt_cache: b("AI_PROMPT_CACHE", true),
+            ai_session_header: s("AI_SESSION_HEADER", ""),
             ai_timeout_s: n("AI_TIMEOUT_S", 600),
             ai_batch_size: n("AI_BATCH_SIZE", 8usize).max(1),
             ai_concurrency: n("AI_CONCURRENCY", 3usize).clamp(1, 16),

@@ -390,12 +390,14 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 - **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
   and your answer are also added as a comment on the stories it concerns (not in dry run).
 
-- **Learning from rejected test drafts**: *Reject* on a test draft asks why in one click (duplicate,
+- **Learning from rejected and corrected test drafts**: *Reject* on a test draft asks why in one click (duplicate,
   out of scope, misunderstands the story, not worth a test, not testable like this, other) with an
   optional note; *Skip* rejects without a reason. The next analysis of that story is told which tests
   were rejected and why. After an analysis with 3 new reasons (or with *Learn now*) the AI proposes
   general rules that would have avoided them; *Add to the rules* puts a rule in **How to write tests
-  here**, which every story follows. *Undo* on a rejected draft also forgets its reason.
+  here**, which every story follows. *Undo* on a rejected draft also forgets its reason. A draft you
+  correct (title, type, priority, preconditions or steps) is kept next to the AI's version and counts
+  the same way.
 
 What is re-analysed: how to write tests, rules, out of scope, the environment and answers about the whole project change
 the analysis of every story; glossary terms and answers about a story only of the stories they
@@ -656,6 +658,20 @@ e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
 - Fixing a malformed answer stays on the main model, because it redoes the whole task.
 - Token counts and per-minute limits cover both models. *Test AI connection* checks both.
 - A story's saved result belongs to the model that made it: moving the limit makes those stories run again on the other model.
+
+### Prompt cache
+
+Requests that share their start (the instructions, the house style, the team's knowledge and the
+project brief) let the server re-use that start instead of reading it again: cheaper and faster.
+*Settings → AI model → Prompt cache* (on by default):
+
+- OpenAI format: every request carries `prompt_cache_key`, the same for requests with the same
+  instructions and model. A server that refuses the field gets requests without it from then on.
+- Anthropic format: the instructions are sent with `cache_control`.
+- *Session header* (optional, e.g. `x-session-id`): the same key as a header, for gateways that send
+  requests with the same session to the same server.
+
+Cached input tokens the server reports are shown next to the token counts of a run.
 
 ### Token limits
 

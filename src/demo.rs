@@ -1185,6 +1185,15 @@ fn demo_lessons(user: &str) -> String {
                 "examples": hits.into_iter().take(3).collect::<Vec<_>>()}));
         }
     }
+    let corrected = user
+        .split("CORRECTED TEST CASES")
+        .nth(1)
+        .map_or(0, |c| c.matches("\n  team: ").count());
+    let rule = "Write one action per step, with an expected result a tester can check.";
+    if corrected >= 2 && !user.contains(rule) {
+        lessons.push(json!({"rule": rule,
+            "why": format!("The team rewrote the steps of {corrected} drafts this way."), "examples": []}));
+    }
     json!({ "lessons": lessons }).to_string()
 }
 

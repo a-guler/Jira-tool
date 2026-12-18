@@ -1023,7 +1023,8 @@ function sparkline(values) {
   return svg;
 }
 // ---- severity: most severe first, shown as a shade of red (strongest = most severe)
-// Order: the Severity values setting; else numbers highest first; else common words; else A–Z.
+// Order: the Severity values setting; else numbers lowest first (1 = most severe); else common
+// words; else A–Z.
 const SEV_WORDS = ["blocker", "showstopper", "critical", "kritik", "major", "high", "yüksek", "medium", "normal", "orta", "moderate", "minor", "low", "düşük", "trivial", "cosmetic"];
 const isUnset = s => !s || s === "unset" || s === "(not set)" || s === "-";
 function sevOrder(values) {
@@ -1031,7 +1032,7 @@ function sevOrder(values) {
   const set = (CFG.severity_values || []).map(v => v.toLowerCase());
   const pos = v => { const i = set.indexOf(String(v).toLowerCase()); return i < 0 ? 1e6 : i; };
   if (set.length && vals.some(v => pos(v) < 1e6)) return vals.sort((a, b) => pos(a) - pos(b) || String(a).localeCompare(b));
-  if (vals.length && vals.every(v => /^\s*\d+(\.\d+)?\s*$/.test(v))) return vals.sort((a, b) => b - a);
+  if (vals.length && vals.every(v => /^\s*\d+(\.\d+)?\s*$/.test(v))) return vals.sort((a, b) => a - b);
   const w = v => { const l = String(v).toLowerCase(); const i = SEV_WORDS.findIndex(x => l.includes(x)); return i < 0 ? 1e6 : i; };
   return vals.sort((a, b) => w(a) - w(b) || String(a).localeCompare(b));
 }
@@ -3135,7 +3136,7 @@ const SETTINGS_FORM = [
     { k: "ncr_verification_fields", type: "list", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification. Names as shown in Jira, or ids." },
     { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },
     { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
-    { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first. Empty = the values already used in the project." } ] },
+    { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values already used in the project, numbers with 1 as the most severe." } ] },
   { title: "Test plans & executions", note: "Used by the Execution & NCRs tab, the release regression set and the Portfolio.", fields: [
     { k: "test_plan_types", type: "list", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans, comma-separated. If none exists in a project, a type named like a test plan is used." },
     { k: "test_execution_types", type: "list", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
@@ -3154,6 +3155,8 @@ const SETTINGS_FORM = [
     { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "How many requests run at the same time. A gateway or vLLM handles 4–8; a single local GPU (Ollama, LM Studio) 1–2." },
     { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
     { k: "redact_pii", type: "bool", label: "Mask personal data", help: "Mask emails, tokens, IPs before sending text to the AI. Can be off for a local model." },
+    { k: "ai_prompt_cache", type: "bool", label: "Prompt cache", help: "Lets the server re-use the shared start of requests (instructions and project brief) instead of reading it again: cheaper and faster. Sends prompt_cache_key (OpenAI format; dropped by itself if the server refuses it) or cache_control (Anthropic format)." },
+    { k: "ai_session_header", label: "Session header (optional)", ph: "x-session-id", help: "A header with the same value for requests that share their start, so a gateway with several servers sends them to the same one and its cache is used. Only if your gateway asks for one." },
     { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
     { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
     { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}' } ] },
@@ -3460,14 +3463,15 @@ function knLessons() {
   const d = knState.data, r = d.rejections || { total: 0, by_reason: {}, latest: [] }, ls = d.lessons || [];
   const label = c => (REJ.find(x => x[0] === c) || [c, c])[1];
   return el("div", { class: "card" },
-    el("div", { class: "row", style: "display:flex; gap:8px; align-items:center" }, el("h3", { style: "margin:0" }, "Learning from rejected test drafts"), el("span", { class: "grow" }),
-      el("button", { ...(knState.busy === "learn" || r.total < 2 ? { disabled: "" } : {}), title: r.total < 2 ? "Reject at least 2 test drafts with a reason first" : "Ask the AI now which rules would have avoided the rejected drafts",
+    el("div", { class: "row", style: "display:flex; gap:8px; align-items:center" }, el("h3", { style: "margin:0" }, "Learning from rejected and corrected drafts"), el("span", { class: "grow" }),
+      el("button", { ...(knState.busy === "learn" || r.total + (r.edits || 0) < 2 ? { disabled: "" } : {}), title: r.total + (r.edits || 0) < 2 ? "Reject at least 2 test drafts with a reason, or correct them, first" : "Ask the AI now which rules would have avoided the rejections and corrections",
         onclick: () => { knState.busy = "learn"; renderKnowledge(); knCall("/lessons/learn", {}, x => x.learned ? plural(x.learned, "rule") + " to look at." : "No new rules."); } },
         knState.busy === "learn" ? "Learning…" : "Learn now")),
-    el("p", { class: "muted", style: "font-size:13px" }, "When you reject a test draft, say why. The next analysis of that story is told which tests were rejected, and after an analysis with 3 new reasons the AI proposes rules for writing tests here. A rule you add is used for every story."),
+    el("p", { class: "muted", style: "font-size:13px" }, "When you reject a test draft, say why; when you correct one, your version is kept next to the AI's. The next analysis of a story is told which of its tests were rejected. After an analysis with 3 new rejections or corrections, the AI proposes rules for writing tests here. A rule you add is used for every story."),
     r.total ? el("div", { class: "fbar" }, el("span", { class: "muted" }, plural(r.total, "rejected draft") + ":"),
       Object.entries(r.by_reason).sort((a, b) => b[1] - a[1]).map(([c, n]) => el("span", { class: "chip", style: "padding-right:8px" }, label(c), " ", el("b", {}, n)))) :
       el("div", { class: "muted" }, "No rejections with a reason yet."),
+    r.edits ? el("div", { class: "muted" }, plural(r.edits, "corrected draft")) : null,
     ls.map(l => el("div", { class: "kn-q" },
       el("div", { class: "kn-qt", translate: "no" }, l.rule),
       l.why ? el("div", { class: "muted", style: "font-size:13px", translate: "no" }, l.why) : null,
@@ -3605,6 +3609,7 @@ function renderJob(p) {
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
   const tokens = [
     used || tk.requests ? `${fmtTok(used)} tokens used (${fmtTok(tk.input_tokens)} in · ${fmtTok(tk.output_tokens)} out${tk.estimated_requests ? ", estimated" : ""})` : null,
+    tk.cached_input_tokens ? `${fmtTok(tk.cached_input_tokens)} read from the prompt cache` : null,
     p.token_budget ? `budget ${fmtTok(p.token_budget)} (${Math.min(100, Math.round(100 * used / p.token_budget))}%)` : null,
     running && p.tokens_estimate ? `~${fmtTok(p.tokens_estimate)} estimated for this run` : null].filter(Boolean).join(" · ");
   fill(box, el("div", { class: "job" },
@@ -3655,7 +3660,7 @@ function renderReport(r) {
       kpi(t.coverage_pct + "%", "With at least one test"), kpi(t.avg_coverage_score == null ? "–" : Math.round(t.avg_coverage_score), "Avg. coverage score (0–100)"),
       kpi(t.new_drafts, "New test drafts"),
       r.models?.light ? kpi(t.light_model_stories ?? 0, `Stories on the light model (${r.models.light}) this run`) : null,
-      t.tokens ? kpi(fmtTok(t.tokens.input_tokens + t.tokens.output_tokens), `AI tokens (${fmtTok(t.tokens.input_tokens)} in · ${fmtTok(t.tokens.output_tokens)} out${t.tokens.estimated_requests ? ", estimated" : ""})`) : null),
+      t.tokens ? kpi(fmtTok(t.tokens.input_tokens + t.tokens.output_tokens), `AI tokens (${fmtTok(t.tokens.input_tokens)} in · ${fmtTok(t.tokens.output_tokens)} out${t.tokens.estimated_requests ? ", estimated" : ""}${t.tokens.cached_input_tokens ? ` · ${fmtTok(t.tokens.cached_input_tokens)} from cache` : ""})`) : null),
     el("div", { class: "cats" }, cats.map(c => el("button", {
         class: `cat c-${c}${catFilter === c ? " active" : ""}`,
         title: "Click to filter the table",

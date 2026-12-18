@@ -290,6 +290,16 @@ impl Analyzer {
         if severities.is_empty() {
             severities = seen(&|i| vec![i.severity.clone()]);
         }
+        // numbers without a setting: 1 is the most severe
+        if self.s.severity_values.is_empty()
+            && !severities.is_empty()
+            && severities.iter().all(|v| v.trim().parse::<f64>().is_ok())
+        {
+            severities.sort_by(|a, b| {
+                let n = |x: &String| x.trim().parse::<f64>().unwrap_or(0.0);
+                n(a).total_cmp(&n(b))
+            });
+        }
         let severity_on = !self.s.severity_field.is_empty()
             || !self.jira.severities().await.unwrap_or_default().is_empty();
         let mut labels = seen(&|i| i.labels.clone());
@@ -301,7 +311,7 @@ impl Analyzer {
             labels,
         };
         let context = format!(
-            "Project {project}.\nAllowed components: {}\nPriorities (highest first): {}\nSeverities: {}\nLabels in use (most used first): {}\nNCR issue types: {}\nTest case issue type: {}",
+            "Project {project}.\nAllowed components: {}\nPriorities (highest first): {}\nSeverities (most severe first): {}\nLabels in use (most used first): {}\nNCR issue types: {}\nTest case issue type: {}",
             list(&voc.components),
             list(&voc.priorities),
             if severity_on { list(&voc.severities) } else { "(not used: never suggest severity)".into() },

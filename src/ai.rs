@@ -103,7 +103,31 @@ fn usage_of(v: &Value) -> Option<TokenUsage> {
     Some(TokenUsage {
         input: n("prompt_tokens", "input_tokens")?,
         output: n("completion_tokens", "output_tokens").unwrap_or(0),
+        // OpenAI: prompt_tokens_details.cached_tokens (part of prompt_tokens); Anthropic:
+        // cache_read_input_tokens (not part of input_tokens, so added to it)
+        cached: u["prompt_tokens_details"]["cached_tokens"]
+            .as_u64()
+            .or_else(|| u["cache_read_input_tokens"].as_u64())
+            .unwrap_or(0),
     })
+    .map(|mut t| {
+        if u.get("cache_read_input_tokens").is_some()
+            || u.get("cache_creation_input_tokens").is_some()
+        {
+            t.input += u["cache_read_input_tokens"].as_u64().unwrap_or(0)
+                + u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+        }
+        t
+    })
+}
+
+/// Requests whose instructions (system prompt) are the same share a cache key: the server can
+/// re-use the work on that shared start (instructions, project brief) instead of reading it again.
+pub fn cache_key(model: &str, system: &str) -> String {
+    format!(
+        "jta-{}",
+        &crate::analyzer::fingerprint(&[model, system])[..24]
+    )
 }
 
 fn redactions() -> &'static [(Regex, &'static str)] {
@@ -197,6 +221,8 @@ pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
 pub struct Gateway {
     http: Client,
     s: Settings,
+    /// The server refused `prompt_cache_key`: not sent again.
+    no_cache_key: std::sync::atomic::AtomicBool,
 }
 
 impl Gateway {
@@ -218,7 +244,11 @@ impl Gateway {
             .default_headers(h)
             .timeout(Duration::from_secs(s.ai_timeout_s))
             .build()?;
-        Ok(Self { http, s: s.clone() })
+        Ok(Self {
+            http,
+            s: s.clone(),
+            no_cache_key: Default::default(),
+        })
     }
 
     /// POST with a few quick retries on 500 / 502 / 504. A busy gateway (429, 503, 529) is
@@ -283,9 +313,19 @@ impl Gateway {
         if let Some(m) = self.s.ai_max_tokens {
             base["max_tokens"] = json!(m);
         }
+        let key = cache_key(model, system);
+        if self.s.ai_prompt_cache && !self.no_cache_key.load(std::sync::atomic::Ordering::Relaxed) {
+            base["prompt_cache_key"] = json!(key);
+        }
         for (k, v) in &self.s.ai_extra_body {
             base[k] = v.clone();
         }
+        let session = self.s.ai_session_header.trim();
+        let extra: Vec<(&str, &str)> = if session.is_empty() {
+            vec![]
+        } else {
+            vec![(session, key.as_str())]
+        };
         let mut mode = Some(self.s.ai_json_mode);
         loop {
             let mut body = base.clone();
@@ -301,7 +341,18 @@ impl Gateway {
                 }
                 _ => {}
             }
-            let (status, v) = self.post(&url, &body, &[]).await?;
+            let (status, v) = self.post(&url, &body, &extra).await?;
+            // Server doesn't know prompt_cache_key: send without it from now on.
+            if (status == 400 || status == 422)
+                && body.get("prompt_cache_key").is_some()
+                && v.to_string().contains("prompt_cache_key")
+            {
+                tracing::warn!("server refused prompt_cache_key; not sending it again");
+                self.no_cache_key
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                base.as_object_mut().map(|o| o.remove("prompt_cache_key"));
+                continue;
+            }
             // Server doesn't support this response_format: fall back to a weaker one.
             let rejected = (status == 400 || status == 422)
                 && body.get("response_format").is_some()
@@ -348,7 +399,17 @@ impl Gateway {
             "messages": [{"role": "user", "content": user}],
             "output_config": {"effort": "high"},
         });
+        if self.s.ai_prompt_cache {
+            // cache the instructions; the user message starts with what batches share (the brief)
+            body["system"] =
+                json!([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]);
+        }
+        let key = cache_key(model, system);
+        let session = self.s.ai_session_header.trim();
         let mut extra = vec![("anthropic-version", "2026-10-21")];
+        if !session.is_empty() {
+            extra.push((session, key.as_str()));
+        }
         if self.s.ai_anthropic_fallbacks {
             // On a policy decline, the API re-runs the request on a fallback model in the same call.
             body["fallbacks"] = json!("default");
@@ -559,6 +620,27 @@ mod busy_tests {
         let mut h = HeaderMap::new();
         h.insert(k, HeaderValue::from_str(v).unwrap());
         h
+    }
+
+    #[test]
+    fn reads_cached_tokens() {
+        let o = usage_of(
+            &serde_json::json!({"usage": {"prompt_tokens": 100, "completion_tokens": 5,
+            "prompt_tokens_details": {"cached_tokens": 64}}}),
+        )
+        .unwrap();
+        assert_eq!((o.input, o.output, o.cached), (100, 5, 64));
+        // Anthropic: cache reads and writes are not part of input_tokens
+        let a = usage_of(
+            &serde_json::json!({"usage": {"input_tokens": 10, "output_tokens": 5,
+            "cache_read_input_tokens": 80, "cache_creation_input_tokens": 20}}),
+        )
+        .unwrap();
+        assert_eq!((a.input, a.output, a.cached), (110, 5, 80));
+        let none = usage_of(&serde_json::json!({"usage": {"prompt_tokens": 7}})).unwrap();
+        assert_eq!(none.cached, 0);
+        assert_ne!(cache_key("m", "a"), cache_key("m", "b"));
+        assert_ne!(cache_key("m", "a"), cache_key("n", "a"));
     }
 
     #[test]

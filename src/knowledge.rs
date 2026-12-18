@@ -57,16 +57,19 @@ pub const BRIEF_FIELDS: &[&str] = &[
 pub const LISTS: &[&str] = &["test_rules", "rules", "out_of_scope", "environment"];
 
 pub const LESSON_SYSTEM: &str = "You are a senior QA lead. The test team rejected some test cases \
-an AI suggested for their Jira project, each with a reason. Find what the rejections have in common \
-and write general rules for suggesting test cases in this project that would have avoided them.
+an AI suggested for their Jira project, each with a reason, and corrected others before accepting \
+them (the AI's version and the team's version). Find what the rejections and corrections have in \
+common and write general rules for suggesting test cases in this project that would have avoided them.
 For each: rule (one short instruction to the AI that writes the tests, e.g. \"Do not suggest separate \
 tests for message texts; check them in the functional test\"), why (one sentence: which rejections \
-show it), examples (titles of 2-4 rejected tests it covers).
-Only patterns seen in at least two rejections. Do not repeat a rule the team already has. At most 5, \
+or corrections show it), examples (titles of 2-4 tests it covers).
+Only patterns seen in at least two rejections or corrections. Do not repeat a rule the team already has. At most 5, \
 the most useful first. None when there is no pattern.";
 
 /// Bump when the lesson prompt or answer format changes.
-const LESSONS_VERSION: &str = "lessons-1";
+const LESSONS_VERSION: &str = "lessons-2";
+/// Corrected drafts kept per project.
+const MAX_EDITS: usize = 300;
 /// Rejections kept per project, and new ones with a reason that start learning after an analysis.
 const MAX_REJECTIONS: usize = 500;
 const LEARN_AFTER: usize = 3;
@@ -95,6 +98,31 @@ pub struct Lesson {
     pub why: String,
     #[serde(default)]
     pub examples: Vec<String>,
+}
+
+/// A test case as one line for the lesson prompt: what a correction changed is visible in it.
+fn test_line(t: &crate::models::SuggestedTest) -> String {
+    let steps: Vec<String> = t
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("{}. {} → {}", i + 1, s.action.trim(), s.expected.trim()))
+        .collect();
+    clip(
+        &format!(
+            "{} | {} | {}{} | steps: {}",
+            t.title.trim(),
+            t.test_type,
+            t.priority,
+            if t.preconditions.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" | before: {}", t.preconditions.trim())
+            },
+            steps.join("; ")
+        ),
+        900,
+    )
 }
 
 fn reason_text(code: &str) -> &'static str {
@@ -960,6 +988,8 @@ impl Analyzer {
             "total": all.len(),
             "by_reason": by,
             "new": all.iter().filter(|r| r["at"].as_str().unwrap_or("") > since).count(),
+            "edits": v["edits"].as_array().map_or(0, Vec::len),
+            "new_edits": v["edits"].as_array().map_or(0, |a| a.iter().filter(|e| e["at"].as_str().unwrap_or("") > since).count()),
             "latest": all.iter().rev().take(20).collect::<Vec<_>>(),
         })
     }
@@ -995,6 +1025,42 @@ impl Analyzer {
         self.put_knowledge(project, v)
     }
 
+    /// Remember how the team corrected a test draft: the first version is the AI's. Only the
+    /// content counts (title, type, priority, preconditions, steps), not labels or test data.
+    pub fn note_edit(
+        &self,
+        project: &str,
+        draft: i64,
+        covers: &str,
+        before: &crate::models::SuggestedTest,
+        after: &crate::models::SuggestedTest,
+    ) -> Result<()> {
+        let (b, a) = (test_line(before), test_line(after));
+        if a == b {
+            return Ok(());
+        }
+        let mut v = self.knowledge_raw(project)?;
+        let mut all = v["edits"].as_array().cloned().unwrap_or_default();
+        let ai = all
+            .iter()
+            .find(|e| e["draft"] == draft)
+            .and_then(|e| e["before"].as_str().map(String::from))
+            .unwrap_or(b);
+        all.retain(|e| e["draft"] != draft);
+        // edited back to the AI's version: nothing to learn
+        if ai != a {
+            all.push(
+                json!({"draft": draft, "covers": covers, "title": after.title.trim(),
+                "before": ai, "after": a, "at": now()}),
+            );
+        }
+        if all.len() > MAX_EDITS {
+            all.drain(..all.len() - MAX_EDITS);
+        }
+        v["edits"] = json!(all);
+        self.put_knowledge(project, v)
+    }
+
     /// A rejection was undone.
     pub fn forget_rejection(&self, project: &str, draft: i64) -> Result<()> {
         let mut v = self.knowledge_raw(project)?;
@@ -1018,8 +1084,9 @@ impl Analyzer {
             .iter()
             .filter(|r| r["reason"] != "duplicate" || !r["note"].as_str().unwrap_or("").is_empty())
             .collect();
-        if usable.len() < 2 {
-            bail!("reject at least 2 test drafts with a reason first");
+        let edits = v["edits"].as_array().cloned().unwrap_or_default();
+        if usable.len() + edits.len() < 2 {
+            bail!("reject at least 2 test drafts with a reason, or correct them, first");
         }
         let k = self.knowledge(project);
         let old: Vec<Value> = v["lessons"].as_array().cloned().unwrap_or_default();
@@ -1054,6 +1121,17 @@ impl Analyzer {
                     format!(" | note: {}", clip(note, 300))
                 }
             ));
+        }
+        if !edits.is_empty() {
+            user.push_str("CORRECTED TEST CASES (the AI's version → the team's version)\n");
+            for e in edits.iter().rev().take(60) {
+                user.push_str(&format!(
+                    "- [{}]\n  AI:   {}\n  team: {}\n",
+                    e["covers"].as_str().unwrap_or(""),
+                    e["before"].as_str().unwrap_or(""),
+                    e["after"].as_str().unwrap_or("")
+                ));
+            }
         }
         let system = format!("{LESSON_SYSTEM}{}", language_rule(&self.s.output_language));
         let fp = self.fingerprint(Tier::Main, &format!("{LESSONS_VERSION}{system}"), &user);
@@ -1108,6 +1186,10 @@ impl Analyzer {
                 .filter(|r| {
                     r["at"].as_str().unwrap_or("") > since.as_str() && r["reason"] != "duplicate"
                 })
+                .count()
+        }) + v["edits"].as_array().map_or(0, |a| {
+            a.iter()
+                .filter(|e| e["at"].as_str().unwrap_or("") > since.as_str())
                 .count()
         });
         if new >= LEARN_AFTER {

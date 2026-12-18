@@ -19,6 +19,8 @@ use crate::ai::{Ai, Busy, Tier};
 pub struct TokenUsage {
     pub input: u64,
     pub output: u64,
+    /// Of `input`, tokens the server read from its prompt cache.
+    pub cached: u64,
 }
 
 /// Rough token count: about 4 characters per token for English and code. Used for planning
@@ -38,6 +40,9 @@ pub struct Totals {
     /// Times the gateway said it was busy (429 / overloaded) and the request was retried.
     #[serde(default)]
     pub busy_retries: u64,
+    /// Input tokens the server read from its prompt cache (cheaper and faster).
+    #[serde(default)]
+    pub cached_input_tokens: u64,
 }
 
 impl Totals {
@@ -53,6 +58,9 @@ impl Totals {
                 .estimated_requests
                 .saturating_sub(base.estimated_requests),
             busy_retries: self.busy_retries.saturating_sub(base.busy_retries),
+            cached_input_tokens: self
+                .cached_input_tokens
+                .saturating_sub(base.cached_input_tokens),
         }
     }
 }
@@ -61,6 +69,7 @@ impl Totals {
 pub struct Meter {
     input: AtomicU64,
     output: AtomicU64,
+    cached: AtomicU64,
     requests: AtomicU64,
     estimated: AtomicU64,
     busy: AtomicU64,
@@ -74,6 +83,7 @@ impl Meter {
     pub fn add(&self, u: TokenUsage, estimated: bool) {
         self.input.fetch_add(u.input, Ordering::Relaxed);
         self.output.fetch_add(u.output, Ordering::Relaxed);
+        self.cached.fetch_add(u.cached, Ordering::Relaxed);
         self.requests.fetch_add(1, Ordering::Relaxed);
         if estimated {
             self.estimated.fetch_add(1, Ordering::Relaxed);
@@ -86,6 +96,7 @@ impl Meter {
             requests: self.requests.load(Ordering::Relaxed),
             estimated_requests: self.estimated.load(Ordering::Relaxed),
             busy_retries: self.busy.load(Ordering::Relaxed),
+            cached_input_tokens: self.cached.load(Ordering::Relaxed),
         }
     }
 
@@ -386,6 +397,7 @@ impl Ai for Metered {
                 TokenUsage {
                     input: input_estimate,
                     output: estimate_tokens(&text),
+                    cached: 0,
                 },
                 true,
             ),
@@ -474,6 +486,7 @@ mod tests {
             requests: 2,
             estimated_requests: 0,
             busy_retries: 0,
+            cached_input_tokens: 0,
         };
         let b = Totals {
             input_tokens: 4,
@@ -481,6 +494,7 @@ mod tests {
             requests: 1,
             estimated_requests: 0,
             busy_retries: 0,
+            cached_input_tokens: 0,
         };
         assert_eq!(a.since(&b).total(), 10);
     }

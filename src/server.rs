@@ -1508,8 +1508,12 @@ async fn edit_draft(
     Json(t): Json<SuggestedTest>,
 ) -> ApiResult<Json<Option<Draft>>> {
     let a = app.get();
-    editable(&a, id)?;
+    let d = editable(&a, id)?;
     a.store.update_test(id, &t)?;
+    // how the team corrects drafts is something the AI can learn from
+    if let Err(e) = a.note_edit(&d.project, id, &d.covers, &d.test, &t) {
+        tracing::warn!("draft correction not noted: {e:#}");
+    }
     Ok(Json(a.store.get_draft(id)?))
 }
 
