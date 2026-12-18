@@ -28,6 +28,8 @@ use crate::updates::{Phase, Updater};
 const INDEX_HTML: &str = include_str!("../static/index.html");
 /// Turkish interface text (see the language switch in the page).
 const I18N_TR_JS: &str = include_str!("../static/i18n/tr.js");
+/// The app logo (also the browser tab icon).
+const LOGO_SVG: &str = include_str!("../static/logo.svg");
 
 /// Shared state. The analyzer (settings + Jira/AI clients) is swapped when settings are saved.
 pub struct App {
@@ -234,6 +236,18 @@ pub fn router(state: AppState) -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     I18N_TR_JS,
+                )
+            }),
+        )
+        .route(
+            "/logo.svg",
+            get(|| async {
+                (
+                    [
+                        (header::CONTENT_TYPE, "image/svg+xml"),
+                        (header::CACHE_CONTROL, "max-age=86400"),
+                    ],
+                    LOGO_SVG,
                 )
             }),
         )

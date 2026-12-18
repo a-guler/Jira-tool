@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jira Test Assistant</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 <script>
   document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 </script>
@@ -31,7 +31,7 @@
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
   header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0 12px 0 0; }
+  header h1 { font-size:17px; margin:0 12px 0 0; display:flex; align-items:center; gap:9px; } header h1 .logo { flex:none; display:block; }
   .modes { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .modes button { border:none; border-radius:0; padding:5px 12px; font-size:13px; color:var(--muted); }
   .modes button + button { border-left:1px solid var(--line); }
@@ -381,7 +381,7 @@
 </head>
 <body>
 <header>
-  <h1>Jira Test Assistant</h1>
+  <h1><img src="/logo.svg" alt="" width="26" height="26" class="logo">Jira Test Assistant</h1>
   <div class="modes" role="group" aria-label="View">
     <button type="button" data-mode="engineer" title="One project in depth: coverage, drafts, fields, NCRs, releases, test sets">Project</button>
     <button type="button" data-mode="lead" title="All your team's projects at once: health, releases coming up, test plans and runs, status report">Portfolio</button>

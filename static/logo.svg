@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Test Assistant">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2D7FF9"/>
+      <stop offset="1" stop-color="#0A4FC2"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#bg)"/>
+  <!-- the release line, with the tested points on it -->
+  <path d="M232 744 H792" stroke="#fff" stroke-opacity=".38" stroke-width="44" stroke-linecap="round"/>
+  <circle cx="232" cy="744" r="40" fill="#fff" fill-opacity=".6"/>
+  <circle cx="412" cy="744" r="40" fill="#fff" fill-opacity=".6"/>
+  <!-- the check: proof that it holds -->
+  <path d="M262 470 L420 628 L776 272" fill="none" stroke="#fff" stroke-width="104" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="792" cy="744" r="62" fill="#22C55E" stroke="#fff" stroke-width="22"/>
+</svg>

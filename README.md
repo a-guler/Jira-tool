@@ -1,3 +1,5 @@
+<img src="static/logo.svg" alt="" width="72" height="72">
+
 # Jira Test Assistant
 
 A small Rust service that works through a Jira project for your QA team:
