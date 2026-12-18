@@ -140,6 +140,14 @@ pub trait JiraApi: Send + Sync {
     async fn assign(&self, _key: &str, _user_id: &str, _name: &str) -> Result<()> {
         anyhow::bail!("assigning issues is not supported by this Jira connection")
     }
+    /// Put an issue under an epic (Cloud: its parent; Server / DC: the "Epic Link" field).
+    async fn set_epic(&self, _key: &str, _epic: &str) -> Result<()> {
+        anyhow::bail!("setting the epic is not supported by this Jira connection")
+    }
+    /// Write a text field given by name or id (e.g. the acceptance criteria field).
+    async fn set_text(&self, _key: &str, _field: &str, _text: &str) -> Result<()> {
+        anyhow::bail!("writing this field is not supported by this Jira connection")
+    }
 }
 
 /// A change to an issue field, from an accepted suggestion.
@@ -698,6 +706,14 @@ impl JiraApi for JiraClient {
         fields.extend(details.iter().map(|(_, id)| id.as_str()));
         let ends = self.end_date_fields().await;
         fields.extend(ends.iter().map(String::as_str));
+        // Server / DC keep the epic in the "Epic Link" field (Cloud: parent)
+        let epic_link = match self.s.jira_deployment {
+            JiraDeployment::Server => self.field_id("Epic Link").await,
+            JiraDeployment::Cloud => String::new(),
+        };
+        if !epic_link.is_empty() {
+            fields.push(&epic_link);
+        }
         let fields = fields.join(",");
         let mut raw: Vec<Value> = Vec::new();
         match self.s.jira_deployment {
@@ -760,6 +776,9 @@ impl JiraApi for JiraClient {
                 let mut i =
                     parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details);
                 i.end_date = end_date_of(&r["fields"], &ends);
+                if i.parent.is_empty() && !epic_link.is_empty() {
+                    i.parent = str_at(&r["fields"], &[epic_link.as_str()]).to_string();
+                }
                 i
             })
             .collect())
@@ -1208,6 +1227,40 @@ impl JiraApi for JiraClient {
                 })
             })
             .collect())
+    }
+
+    async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
+        let fields = match self.s.jira_deployment {
+            JiraDeployment::Cloud => json!({ "parent": { "key": epic } }),
+            JiraDeployment::Server => {
+                let id = self.field_id("Epic Link").await;
+                if id.is_empty() {
+                    anyhow::bail!("this Jira has no \"Epic Link\" field");
+                }
+                json!({ id: epic })
+            }
+        };
+        self.send(
+            self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{key}"))
+                .json(&json!({ "fields": fields })),
+        )
+        .await
+        .with_context(|| format!("putting {key} under epic {epic} failed"))?;
+        Ok(())
+    }
+
+    async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
+        let id = self.field_id(field).await;
+        if id.is_empty() {
+            anyhow::bail!("no field named \"{field}\"");
+        }
+        self.send(
+            self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{key}"))
+                .json(&json!({ "fields": { id: text } })),
+        )
+        .await
+        .with_context(|| format!("writing {field} of {key} failed"))?;
+        Ok(())
     }
 
     async fn assign(&self, key: &str, user_id: &str, _name: &str) -> Result<()> {

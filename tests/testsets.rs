@@ -46,7 +46,7 @@ async fn sets_and_members_are_read() {
         .collect();
     assert_eq!(members, ["SHOP-101", "SHOP-102", "SHOP-104"]);
     assert_eq!(v["tests"][0]["key"], "SHOP-101", "sorted by key");
-    assert_eq!(v["tests_in_no_set"], 3);
+    assert_eq!(v["tests_in_no_set"], 6);
 }
 
 #[tokio::test]
@@ -88,7 +88,7 @@ async fn grouping_suggestions() {
     );
     assert_eq!(
         t.snapshot().reused,
-        3,
+        5,
         "every component's grouping came from the cache"
     );
     assert_eq!(
@@ -129,7 +129,7 @@ async fn sets_are_created_and_changed() {
     };
     assert_eq!(keys(&key), ["SHOP-104", "SHOP-105"]);
     assert_eq!(keys("SHOP-300"), ["SHOP-101", "SHOP-102", "SHOP-103"]);
-    assert_eq!(v["tests_in_no_set"], 1);
+    assert_eq!(v["tests_in_no_set"], 4);
 }
 
 #[tokio::test]
@@ -220,7 +220,10 @@ async fn endpoints() {
         .await
         .unwrap();
     assert_eq!(v["sets"].as_array().unwrap().len(), 2);
-    assert_eq!(v["tests_in_no_set"], 2, "SHOP-103 and SHOP-106");
+    assert_eq!(
+        v["tests_in_no_set"], 5,
+        "SHOP-103, SHOP-106 and the wishlist and order email tests"
+    );
 
     // dismiss / reopen; bad input
     let id = find(&g, "add", "SHOP-300").unwrap()["id"]

@@ -1,0 +1,1130 @@
+//! Missing stories: behaviour the system has (it is tested, or reported in NCRs and bugs) or that an
+//! epic promises, but that no story describes.
+//!
+//! 1. Find: tests linked to no story, and NCRs / bugs linked to no story, are compared with the
+//!    stories (embedding model, else shared words); what no story covers is grouped by similarity and
+//!    the AI names each group and says whether a story already covers it. Epics' descriptions are
+//!    compared with their stories; a behaviour only counts when the AI quotes it from the epic.
+//! 2. Draft: for a gap the user picks, the AI writes one story from the evidence only (user story,
+//!    Given/When/Then criteria each tied to evidence keys, open questions), checked by rules.
+//! 3. Publish: after review the story is created in Jira, put under its epic and linked to its
+//!    evidence. Nothing is written to Jira before that, and dry run is respected.
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use anyhow::{anyhow, bail, Result};
+use futures::stream::{self, StreamExt};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::ai::{complete_json, Tier};
+use crate::analyzer::{clip, coverage_map, fingerprint, language_rule, wait_cancelled, Analyzer};
+use crate::embed::{cosine, embed_cached, issue_text};
+use crate::models::Issue;
+use crate::progress::{Stage, Tracker};
+use crate::types::match_types;
+
+pub const NAME_SYSTEM: &str = "You are a requirements engineer looking for behaviour of a system \
+that is tested or reported but never written down as a user story. You get groups of evidence: test \
+cases, non-conformance reports (NCRs) and bugs that are linked to no story, each group with the \
+existing stories nearest to it, and the project's epics.
+For each group answer:
+- covered_by: the key of an existing story that already describes this behaviour (then it is not \
+  missing; the evidence only needs a link), or empty.
+- title: a short name of the missing story (max 80 characters), e.g. \"Wishlist keeps saved products\".
+- behaviour: one sentence: what the system does, as the evidence shows it. Do not add anything the \
+  evidence does not show.
+- why: one sentence: why this looks like a missing story (e.g. \"3 tests check it, no story describes it\").
+- confidence: high (several items or one clear test of a distinct function), medium, or low (vague \
+  or the items may not belong together).
+- epic: the key of the epic it clearly belongs to, or empty.
+Answer for every group, using its number.";
+
+pub const EPIC_SYSTEM: &str = "You are a requirements engineer checking whether each epic is fully \
+broken down into stories. You get epics with their description and the stories under them.
+For each epic list the functions or behaviours that the epic's description explicitly mentions but \
+that none of its stories covers. For each: epic (key), title (a short story name, max 80 characters), \
+behaviour (one sentence), quote (the exact words from the epic's description that mention it, copied \
+word for word). List nothing that is not in the description. An epic may have no gaps.";
+
+pub const STORY_SYSTEM: &str = "You are a requirements engineer documenting behaviour that already \
+exists in a system but was never written down as a user story. You get the evidence (test cases, \
+non-conformance reports, bugs and/or an epic's description) and examples of the project's stories.
+Write ONE user story that describes this existing behaviour.
+- Describe only what the evidence shows. Do not invent features, limits, numbers, roles, messages or \
+  time-outs that are not in the evidence. When something a story needs is unclear, add an open question.
+- summary: short, in the style of the project's stories (max 100 characters).
+- user_story: \"As a <role>, I want <goal>, so that <benefit>.\"
+- description: 1-4 sentences of context: what the behaviour is and where it appears. No implementation.
+- acceptance_criteria: 2-8 criteria in Given/When/Then form, each testable, unambiguous and with an \
+  observable result. evidence: the keys of the items each criterion comes from. Include the error or \
+  limit case when the evidence shows one; for an NCR or bug include the criterion that prevents it.
+- open_questions: what the product owner must confirm (may be empty).
+- split: when the behaviour is really several stories, their short titles; otherwise empty.";
+
+/// Bump when the prompts or the result formats change, so cached answers are not re-used.
+const STORIES_VERSION: &str = "stories-1";
+/// Most groups and epics per AI request.
+const GROUPS_PER_CALL: usize = 15;
+const EPICS_PER_CALL: usize = 8;
+/// Most groups looked at in one run (the largest first) and items per group.
+const MAX_GROUPS: usize = 60;
+const GROUP_SIZE: usize = 12;
+/// Words that make a criterion hard to test.
+const VAGUE: &[&str] = &[
+    "fast",
+    "quickly",
+    "user-friendly",
+    "user friendly",
+    "easy",
+    "easily",
+    "appropriate",
+    "properly",
+    "correctly",
+    "etc",
+    "as needed",
+    "if possible",
+    "sufficient",
+    "reasonable",
+    "intuitive",
+    "hızlı",
+    "kolay",
+    "uygun",
+    "düzgün",
+    "vb.",
+    "gerekirse",
+    "makul",
+];
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Naming {
+    pub gaps: Vec<NamedGap>,
+}
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct NamedGap {
+    pub group: u32,
+    #[serde(default)]
+    pub covered_by: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub behaviour: String,
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub confidence: String,
+    #[serde(default)]
+    pub epic: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct EpicGaps {
+    pub gaps: Vec<EpicGap>,
+}
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct EpicGap {
+    pub epic: String,
+    pub title: String,
+    #[serde(default)]
+    pub behaviour: String,
+    #[serde(default)]
+    pub quote: String,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct StoryDraft {
+    pub summary: String,
+    #[serde(default)]
+    pub user_story: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub acceptance_criteria: Vec<Criterion>,
+    #[serde(default)]
+    pub open_questions: Vec<String>,
+    #[serde(default)]
+    pub split: Vec<String>,
+}
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Criterion {
+    pub text: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+}
+
+/// Similarity between texts: the embedding model's, else the share of words they have in common.
+enum Vectors {
+    Embedded(Vec<Vec<f32>>),
+    Words(Vec<BTreeSet<String>>),
+}
+impl Vectors {
+    fn sim(&self, a: usize, b: usize) -> f32 {
+        match self {
+            Vectors::Embedded(v) => cosine(&v[a], &v[b]),
+            Vectors::Words(w) => {
+                let (x, y) = (&w[a], &w[b]);
+                if x.is_empty() || y.is_empty() {
+                    return 0.0;
+                }
+                2.0 * x.intersection(y).count() as f32 / (x.len() + y.len()) as f32
+            }
+        }
+    }
+    fn embedded(&self) -> bool {
+        matches!(self, Vectors::Embedded(_))
+    }
+}
+
+/// Lower-case words of 3+ letters, without the most common filler words.
+pub fn words(text: &str) -> BTreeSet<String> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "are", "can", "into", "when", "then",
+        "given", "should", "shows", "show", "user", "users", "test", "verify", "check", "after",
+        "before", "page", "click", "open", "ile", "için", "bir", "olarak", "veya",
+    ];
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3 && !STOP.contains(w))
+        .map(String::from)
+        .collect()
+}
+
+/// Thresholds (covered by a story, same group, duplicate draft) for the kind of similarity.
+fn limits(a: &Analyzer, embedded: bool) -> (f32, f32, f32) {
+    let (matched, dup) = a.sim_thresholds();
+    if embedded {
+        (matched, matched, dup)
+    } else {
+        (0.5, 0.34, 0.6)
+    }
+}
+
+fn is_bug(i: &Issue) -> bool {
+    let t = i.issue_type.to_lowercase();
+    t == "bug" || t == "defect"
+}
+
+fn kind_of(i: &Issue, ncr_keys: &HashSet<String>) -> &'static str {
+    if ncr_keys.contains(&i.key) {
+        "ncr"
+    } else if is_bug(i) {
+        "bug"
+    } else {
+        "test"
+    }
+}
+
+fn setting_key(project: &str) -> String {
+    format!("stories:{project}")
+}
+
+/// A gap's id: stable across runs and app updates for the same evidence.
+fn gap_id(keys: &[String], extra: &str) -> String {
+    let mut k = keys.to_vec();
+    k.sort();
+    let joined = k.join(",");
+    format!("g{}", &fingerprint(&[&joined, extra])[..12])
+}
+
+fn evidence_text(i: &Issue) -> String {
+    let mut t = format!("{} [{}] {}", i.key, i.issue_type, clip(&i.summary, 160));
+    let body = clip(&i.description.replace('\n', " "), 300);
+    if !body.is_empty() {
+        t.push_str(" | ");
+        t.push_str(&body);
+    }
+    t
+}
+
+impl Analyzer {
+    async fn vectors(&self, texts: &[String]) -> Vectors {
+        if let Some(e) = &self.embedder {
+            match embed_cached(e.as_ref(), &self.store, texts).await {
+                Ok(v) => return Vectors::Embedded(v),
+                Err(err) => tracing::warn!("embedding failed, comparing words instead: {err:#}"),
+            }
+        }
+        Vectors::Words(texts.iter().map(|t| words(t)).collect())
+    }
+
+    async fn epics_of(&self, project: &str) -> Vec<Issue> {
+        let types = self.jira.issue_types(project).await.unwrap_or_default();
+        let epic = match_types(&["Epic".to_string()], &types);
+        let Some(t) = epic.first() else {
+            return vec![];
+        };
+        self.jira
+            .search(
+                &format!("project = \"{project}\" AND issuetype = \"{t}\" ORDER BY key"),
+                300,
+            )
+            .await
+            .unwrap_or_default()
+    }
+
+    /// The saved result of the last search, with drafts.
+    pub fn missing_stories(&self, project: &str) -> Result<Option<Value>> {
+        self.store.get_setting(&setting_key(project))
+    }
+
+    /// Look for behaviour without a story. Keeps the gaps already drafted, published or dismissed.
+    pub async fn find_missing_stories(&self, project: &str, tracker: &Tracker) -> Result<Value> {
+        tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
+        tracker.stage(Stage::Fetch);
+        let (reqs, tests) = self.fetch(project).await?;
+        let mut notes: Vec<String> = Vec::new();
+        let ncrs = match self.fetch_ncrs_with_note(project).await {
+            Ok((n, note)) => {
+                notes.extend(note);
+                n
+            }
+            Err(e) => {
+                notes.push(format!("NCRs not read: {e:#}"));
+                vec![]
+            }
+        };
+        let epics = self.epics_of(project).await;
+        let epic_keys: HashSet<&str> = epics.iter().map(|e| e.key.as_str()).collect();
+        let ncr_keys: HashSet<String> = ncrs.iter().map(|n| n.key.clone()).collect();
+        let stories: Vec<&Issue> = reqs
+            .iter()
+            .filter(|r| {
+                !is_bug(r) && !ncr_keys.contains(&r.key) && !epic_keys.contains(r.key.as_str())
+            })
+            .collect();
+        let story_keys: HashSet<&str> = stories.iter().map(|s| s.key.as_str()).collect();
+        // linked to a story in either direction
+        let linked_to_story = |i: &Issue| {
+            i.links.iter().any(|l| story_keys.contains(l.key.as_str()))
+                || stories
+                    .iter()
+                    .any(|s| s.links.iter().any(|l| l.key == i.key))
+        };
+        let cov = coverage_map(&reqs, &tests);
+        let tested: HashSet<&str> = cov
+            .iter()
+            .filter(|(k, _)| story_keys.contains(k.as_str()))
+            .flat_map(|(_, v)| v.iter().map(|t| t.key.as_str()))
+            .collect();
+        let mut evidence: Vec<&Issue> = tests
+            .iter()
+            .filter(|t| !tested.contains(t.key.as_str()) && !linked_to_story(t))
+            .collect();
+        let orphan_tests = evidence.len();
+        let reports: Vec<&Issue> = reqs
+            .iter()
+            .filter(|r| is_bug(r))
+            .chain(ncrs.iter())
+            .filter(|r| !linked_to_story(r))
+            .collect();
+        let orphan_reports = reports.len();
+        evidence.extend(reports);
+
+        // compare with the stories
+        tracker.stage(Stage::Embed);
+        let mut texts: Vec<String> = evidence.iter().map(|i| issue_text(i)).collect();
+        texts.extend(stories.iter().map(|s| issue_text(s)));
+        let vecs = self.vectors(&texts).await;
+        let (covered_at, group_at, _) = limits(self, vecs.embedded());
+        let n = evidence.len();
+        let mut nearest: Vec<Vec<(usize, f32)>> = Vec::with_capacity(n);
+        let mut left: Vec<usize> = Vec::new();
+        let mut covered = 0usize;
+        for e in 0..n {
+            let mut near: Vec<(usize, f32)> = (0..stories.len())
+                .map(|s| (s, vecs.sim(e, n + s)))
+                .collect();
+            near.sort_by(|a, b| b.1.total_cmp(&a.1));
+            near.truncate(3);
+            if near.first().is_some_and(|(_, sim)| *sim >= covered_at) {
+                covered += 1;
+            } else {
+                left.push(e);
+            }
+            nearest.push(near);
+        }
+        // group what is left: each item joins the first group it is close enough to
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for e in left {
+            match groups
+                .iter_mut()
+                .find(|g| g.len() < GROUP_SIZE && g.iter().any(|m| vecs.sim(e, *m) >= group_at))
+            {
+                Some(g) => g.push(e),
+                None => groups.push(vec![e]),
+            }
+        }
+        groups.sort_by_key(|g| std::cmp::Reverse(g.len()));
+        if groups.len() > MAX_GROUPS {
+            notes.push(format!(
+                "{} groups found; the {MAX_GROUPS} largest are shown.",
+                groups.len()
+            ));
+            groups.truncate(MAX_GROUPS);
+        }
+
+        // the AI names the groups and checks them against the nearest stories; epics are checked
+        let lang = language_rule(&self.s.output_language);
+        let name_system = format!("{NAME_SYSTEM}{lang}");
+        let epic_system = format!("{EPIC_SYSTEM}{lang}");
+        let epics_text = if epics.is_empty() {
+            "(none)".to_string()
+        } else {
+            epics
+                .iter()
+                .map(|e| format!("- {} {}", e.key, clip(&e.summary, 100)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut calls: Vec<(String, String, bool)> = Vec::new(); // system, user, is_epic
+        for (c, chunk) in groups.chunks(GROUPS_PER_CALL).enumerate() {
+            let mut user = format!("Project {project}.\nEPICS\n{epics_text}\n\nGROUPS\n");
+            for (g, members) in chunk.iter().enumerate() {
+                let no = c * GROUPS_PER_CALL + g + 1;
+                user.push_str(&format!("=== Group {no}\nEvidence:\n"));
+                for m in members {
+                    user.push_str(&format!("- {}\n", evidence_text(evidence[*m])));
+                }
+                user.push_str("Nearest existing stories:\n");
+                let mut seen = BTreeSet::new();
+                for m in members {
+                    for (s, _) in &nearest[*m] {
+                        if seen.insert(*s) {
+                            let st = stories[*s];
+                            user.push_str(&format!("- {} {}\n", st.key, clip(&st.summary, 120)));
+                        }
+                    }
+                }
+                if seen.is_empty() {
+                    user.push_str("(none)\n");
+                }
+            }
+            calls.push((name_system.clone(), user, false));
+        }
+        let children = |e: &Issue| -> Vec<&Issue> {
+            stories
+                .iter()
+                .copied()
+                .filter(|s| {
+                    s.parent == e.key
+                        || s.links.iter().any(|l| l.key == e.key)
+                        || e.links.iter().any(|l| l.key == s.key)
+                })
+                .collect()
+        };
+        let described: Vec<&Issue> = epics
+            .iter()
+            .filter(|e| e.description.trim().chars().count() >= 40)
+            .collect();
+        for chunk in described.chunks(EPICS_PER_CALL) {
+            let mut user = format!("Project {project}.\n");
+            for e in chunk {
+                let kids = children(e);
+                user.push_str(&format!(
+                    "=== EPIC {} {}\nDescription:\n{}\nStories under it ({}):\n",
+                    e.key,
+                    e.summary,
+                    clip(&e.description, 2000),
+                    kids.len()
+                ));
+                for k in kids.iter().take(60) {
+                    user.push_str(&format!("- {} {}\n", k.key, clip(&k.summary, 120)));
+                }
+            }
+            calls.push((epic_system.clone(), user, true));
+        }
+        tracker.set_total(calls.len());
+        tracker.stage(Stage::Stories);
+        let answers: Vec<(bool, Option<Value>)> = stream::iter(calls)
+            .map(|(system, user, is_epic)| async move {
+                if tracker.cancelled() || tracker.over_budget() {
+                    return (is_epic, None);
+                }
+                let fp = self.fingerprint(Tier::Main, &format!("{STORIES_VERSION}{system}"), &user);
+                let item = format!("stories:{}", &fp[..16]);
+                if let Ok(Some(v)) = self.store.cached_result(project, &item, &fp) {
+                    tracker.batch_done(1, 0);
+                    return (is_epic, Some(v));
+                }
+                let call = async {
+                    if is_epic {
+                        complete_json::<EpicGaps>(
+                            self.ai.as_ref(),
+                            &system,
+                            &user,
+                            self.s.redact_pii,
+                        )
+                        .await
+                        .map(|g| json!(g))
+                    } else {
+                        complete_json::<Naming>(self.ai.as_ref(), &system, &user, self.s.redact_pii)
+                            .await
+                            .map(|g| json!(g))
+                    }
+                };
+                let r = tokio::select! {
+                    r = call => r,
+                    _ = wait_cancelled(tracker) => return (is_epic, None),
+                };
+                match r {
+                    Ok(v) => {
+                        let _ = self.store.put_cached_result(project, &item, &fp, &v);
+                        tracker.batch_done(1, 0);
+                        (is_epic, Some(v))
+                    }
+                    Err(e) => {
+                        tracing::warn!("missing stories: AI request failed: {e:#}");
+                        tracker.batch_done(0, 1);
+                        (is_epic, None)
+                    }
+                }
+            })
+            .buffer_unordered(3)
+            .collect()
+            .await;
+        if tracker.cancelled() {
+            return Err(crate::analyzer::Cancelled.into());
+        }
+        let mut named: BTreeMap<usize, NamedGap> = BTreeMap::new();
+        let mut epic_gaps: Vec<EpicGap> = Vec::new();
+        let mut failed = 0;
+        for (is_epic, v) in answers {
+            match (is_epic, v) {
+                (false, Some(v)) => {
+                    for g in serde_json::from_value::<Naming>(v).unwrap_or_default().gaps {
+                        named.insert(g.group as usize, g);
+                    }
+                }
+                (true, Some(v)) => epic_gaps.extend(
+                    serde_json::from_value::<EpicGaps>(v)
+                        .unwrap_or_default()
+                        .gaps,
+                ),
+                (_, None) => failed += 1,
+            }
+        }
+        if failed > 0 {
+            notes.push(format!(
+                "{failed} AI request{} failed; those groups are named after their first item.",
+                if failed == 1 { "" } else { "s" }
+            ));
+        }
+
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let mut gaps: Vec<Value> = Vec::new();
+        let mut covered_by_ai = 0;
+        for (g, members) in groups.iter().enumerate() {
+            let ng = named.remove(&(g + 1)).unwrap_or_default();
+            let covered_key = ng.covered_by.trim().to_uppercase();
+            if !covered_key.is_empty() && story_keys.contains(covered_key.as_str()) {
+                covered_by_ai += 1;
+                continue;
+            }
+            let items: Vec<&Issue> = members.iter().map(|m| evidence[*m]).collect();
+            let keys: Vec<String> = items.iter().map(|i| i.key.clone()).collect();
+            let kinds: BTreeSet<&str> = items.iter().map(|i| kind_of(i, &ncr_keys)).collect();
+            let title = if ng.title.trim().is_empty() {
+                clip(&items[0].summary, 80)
+            } else {
+                clip(ng.title.trim(), 100)
+            };
+            let epic = ng.epic.trim().to_uppercase();
+            let mut near: Vec<Value> = Vec::new();
+            let mut seen = BTreeSet::new();
+            for m in members {
+                for (s, sim) in &nearest[*m] {
+                    if *sim > 0.0 && seen.insert(*s) {
+                        near.push(json!({"key": stories[*s].key, "summary": stories[*s].summary}));
+                    }
+                }
+            }
+            near.truncate(3);
+            let confidence = match ng.confidence.trim().to_lowercase().as_str() {
+                c @ ("high" | "medium" | "low") => c.to_string(),
+                _ if items.len() >= 2 => "medium".into(),
+                _ => "low".into(),
+            };
+            gaps.push(json!({
+                "id": gap_id(&keys, ""),
+                "source": if kinds.len() > 1 { "mixed" } else { kinds.iter().next().copied().unwrap_or("test") },
+                "title": title,
+                "behaviour": clip(&ng.behaviour, 400),
+                "why": clip(&ng.why, 300),
+                "confidence": confidence,
+                "epic": if epic_keys.contains(epic.as_str()) { json!(epic) } else { Value::Null },
+                "evidence": items.iter().map(|i| json!({
+                    "key": i.key, "type": i.issue_type, "kind": kind_of(i, &ncr_keys),
+                    "summary": i.summary, "status": i.status, "done": i.done,
+                })).collect::<Vec<_>>(),
+                "components": items.iter().flat_map(|i| i.components.clone()).collect::<BTreeSet<_>>(),
+                "near": near,
+                "status": "open",
+                "found_at": today,
+            }));
+        }
+        // epic gaps: only with a quote that is really in the epic, and not already a story
+        let squash = |t: &str| {
+            t.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        };
+        let epic_gaps: Vec<(EpicGap, &Issue)> = epic_gaps
+            .into_iter()
+            .filter_map(|g| {
+                let e = described
+                    .iter()
+                    .find(|e| e.key.eq_ignore_ascii_case(g.epic.trim()))?;
+                let quote = squash(&g.quote);
+                (!quote.is_empty()
+                    && !g.title.trim().is_empty()
+                    && squash(&e.description).contains(&quote))
+                .then_some((g, *e))
+            })
+            .collect();
+        if !epic_gaps.is_empty() {
+            let mut t: Vec<String> = epic_gaps
+                .iter()
+                .map(|(g, _)| format!("{}\n{}", g.title, g.behaviour))
+                .collect();
+            t.extend(stories.iter().map(|s| issue_text(s)));
+            let v = self.vectors(&t).await;
+            // the AI already compared it with the epic's stories: only a near copy elsewhere counts
+            let (_, _, dup) = limits(self, v.embedded());
+            let k = epic_gaps.len();
+            for (n, (g, e)) in epic_gaps.iter().enumerate() {
+                if (0..stories.len()).any(|s| v.sim(n, k + s) >= dup) {
+                    covered_by_ai += 1;
+                    continue;
+                }
+                gaps.push(json!({
+                    "id": gap_id(std::slice::from_ref(&e.key), &squash(&g.quote)),
+                    "source": "epic",
+                    "title": clip(g.title.trim(), 100),
+                    "behaviour": clip(&g.behaviour, 400),
+                    "why": format!("The epic mentions it; none of its {} stories covers it.", children(e).len()),
+                    "quote": clip(&g.quote, 400),
+                    "confidence": "medium",
+                    "epic": e.key,
+                    "evidence": [{"key": e.key, "type": e.issue_type, "kind": "epic", "summary": e.summary, "status": e.status, "done": e.done}],
+                    "components": e.components,
+                    "near": [],
+                    "status": "open",
+                    "found_at": today,
+                }));
+            }
+        }
+
+        // keep what the user did with earlier gaps
+        let key = setting_key(project);
+        let old: Vec<Value> = self
+            .store
+            .get_setting(&key)?
+            .and_then(|v| v["gaps"].as_array().cloned())
+            .unwrap_or_default();
+        let mut ids: HashSet<String> = HashSet::new();
+        let mut out: Vec<Value> = Vec::new();
+        for g in gaps {
+            let id = g["id"].as_str().unwrap_or_default().to_string();
+            match old
+                .iter()
+                .find(|o| o["id"] == id.as_str() && o["status"] != "open")
+            {
+                Some(o) => out.push(o.clone()),
+                None => out.push(g),
+            }
+            ids.insert(id);
+        }
+        out.extend(old.into_iter().filter(|o| {
+            o["status"] != "open" && !ids.contains(o["id"].as_str().unwrap_or_default())
+        }));
+        let rank = |g: &Value| {
+            let st = match g["status"].as_str().unwrap_or("") {
+                "drafted" => 0,
+                "open" => 1,
+                "published" => 2,
+                _ => 3,
+            };
+            let conf = match g["confidence"].as_str().unwrap_or("") {
+                "high" => 0,
+                "medium" => 1,
+                _ => 2,
+            };
+            let n = g["evidence"].as_array().map_or(0, Vec::len);
+            (st, conf, std::cmp::Reverse(n))
+        };
+        out.sort_by_key(rank);
+        let result = json!({
+            "project": project,
+            "found_at": chrono::Utc::now().to_rfc3339(),
+            "with_embeddings": vecs.embedded(),
+            "counts": {
+                "stories": stories.len(), "tests": tests.len(), "orphan_tests": orphan_tests,
+                "reports": reqs.iter().filter(|r| is_bug(r)).count() + ncrs.len(),
+                "orphan_reports": orphan_reports, "epics": epics.len(),
+                "covered": covered + covered_by_ai,
+                "open": out.iter().filter(|g| g["status"] == "open").count(),
+            },
+            "notes": notes,
+            "gaps": out,
+        });
+        self.store.put_setting(&key, &result)?;
+        Ok(result)
+    }
+
+    /// Change one saved gap (read, change, write without waiting in between).
+    fn update_gap(&self, project: &str, id: &str, f: impl FnOnce(&mut Value)) -> Result<Value> {
+        let key = setting_key(project);
+        let mut v = self
+            .store
+            .get_setting(&key)?
+            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+        let g = v["gaps"]
+            .as_array_mut()
+            .and_then(|a| a.iter_mut().find(|g| g["id"] == id))
+            .ok_or_else(|| anyhow!("no gap {id}"))?;
+        f(g);
+        let out = g.clone();
+        let open = v["gaps"]
+            .as_array()
+            .map_or(0, |a| a.iter().filter(|g| g["status"] == "open").count());
+        v["counts"]["open"] = json!(open);
+        self.store.put_setting(&key, &v)?;
+        Ok(out)
+    }
+
+    fn gap(&self, project: &str, id: &str) -> Result<Value> {
+        self.missing_stories(project)?
+            .and_then(|v| {
+                v["gaps"]
+                    .as_array()?
+                    .iter()
+                    .find(|g| g["id"] == id)
+                    .cloned()
+            })
+            .ok_or_else(|| anyhow!("no gap {id}"))
+    }
+
+    /// Dismiss a gap, or open it again (drafted again when it has a draft).
+    pub fn set_gap_status(&self, project: &str, id: &str, dismiss: bool) -> Result<Value> {
+        self.update_gap(project, id, |g| {
+            if g["status"] == "published" {
+                return;
+            }
+            g["status"] = json!(if dismiss {
+                "dismissed"
+            } else if g["draft"].is_object() {
+                "drafted"
+            } else {
+                "open"
+            });
+        })
+    }
+
+    /// Rule checks of a draft, plus the most similar existing story when it is very close.
+    async fn check_draft(
+        &self,
+        d: &StoryDraft,
+        evidence: &[String],
+        stories: &[Issue],
+    ) -> Vec<String> {
+        let mut out = Vec::new();
+        if d.summary.trim().is_empty() {
+            out.push("The summary is empty.".to_string());
+        }
+        if d.acceptance_criteria.is_empty() {
+            out.push("No acceptance criteria.".to_string());
+        }
+        if d.acceptance_criteria.len() > 8 {
+            out.push(format!(
+                "{} acceptance criteria: consider splitting the story.",
+                d.acceptance_criteria.len()
+            ));
+        }
+        let english = language_rule(&self.s.output_language).is_empty();
+        for (n, c) in d.acceptance_criteria.iter().enumerate() {
+            let t = c.text.to_lowercase();
+            if english && !t.contains("then") {
+                out.push(format!(
+                    "Criterion {} has no observable result (Then …).",
+                    n + 1
+                ));
+            }
+            let padded = format!(
+                " {} ",
+                t.replace(
+                    |ch: char| !ch.is_alphanumeric() && ch != '-' && ch != '.',
+                    " "
+                )
+            );
+            if let Some(w) = VAGUE.iter().find(|w| padded.contains(&format!(" {w} "))) {
+                out.push(format!("Criterion {} is vague: \"{w}\".", n + 1));
+            }
+            if !c
+                .evidence
+                .iter()
+                .any(|k| evidence.iter().any(|e| e.eq_ignore_ascii_case(k.trim())))
+            {
+                out.push(format!(
+                    "Criterion {} is not backed by the evidence.",
+                    n + 1
+                ));
+            }
+        }
+        if !stories.is_empty() {
+            let mut texts = vec![format!(
+                "{}\n{}\n{}",
+                d.summary,
+                d.description,
+                d.acceptance_criteria
+                    .iter()
+                    .map(|c| c.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )];
+            texts.extend(stories.iter().map(issue_text));
+            let v = self.vectors(&texts).await;
+            let (_, _, dup) = limits(self, v.embedded());
+            if let Some((s, _)) = (0..stories.len())
+                .map(|s| (s, v.sim(0, s + 1)))
+                .filter(|(_, sim)| *sim >= dup)
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+            {
+                out.push(format!(
+                    "Very similar to {} \"{}\": check that it is not already written.",
+                    stories[s].key,
+                    clip(&stories[s].summary, 80)
+                ));
+            }
+        }
+        out
+    }
+
+    fn project_stories(reqs: Vec<Issue>) -> Vec<Issue> {
+        reqs.into_iter().filter(|r| !is_bug(r)).collect()
+    }
+
+    /// Draft the story for a gap with the AI, from its evidence. Returns the gap.
+    pub async fn draft_missing_story(&self, project: &str, id: &str) -> Result<Value> {
+        let gap = self.gap(project, id)?;
+        if gap["status"] == "published" {
+            bail!("this story is already in Jira");
+        }
+        let keys: Vec<String> = gap["evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["key"].as_str().map(String::from))
+            .collect();
+        if keys.is_empty() {
+            bail!("this gap has no evidence");
+        }
+        let items = self
+            .jira
+            .search(&format!("key in ({}) ORDER BY key", keys.join(", ")), 100)
+            .await?;
+        let (reqs, _) = self.fetch(project).await?;
+        let stories = Self::project_stories(reqs);
+        let epic_key = gap["epic"].as_str().unwrap_or("").to_string();
+        let mut user = format!(
+            "Project {project}.\nMISSING STORY: {}\nWhat the evidence shows: {}\n",
+            gap["title"].as_str().unwrap_or(""),
+            gap["behaviour"].as_str().unwrap_or("")
+        );
+        if let Some(q) = gap["quote"].as_str() {
+            user.push_str(&format!("The epic says: \"{q}\"\n"));
+        }
+        user.push_str("\nEVIDENCE\n");
+        for i in &items {
+            user.push_str(&format!(
+                "=== {} [{}] {}\n{}\n",
+                i.key,
+                i.issue_type,
+                i.summary,
+                clip(&i.description, 1500)
+            ));
+            if !i.acceptance_criteria.trim().is_empty() {
+                user.push_str(&format!(
+                    "Acceptance criteria: {}\n",
+                    clip(&i.acceptance_criteria, 600)
+                ));
+            }
+            for (label, text) in &i.details {
+                user.push_str(&format!("{label}: {}\n", clip(text, 400)));
+            }
+        }
+        if !epic_key.is_empty() {
+            if let Some(e) = self
+                .jira
+                .search(&format!("key in ({epic_key})"), 1)
+                .await
+                .ok()
+                .and_then(|v| v.into_iter().next())
+            {
+                user.push_str(&format!(
+                    "\nEPIC {} {}\n{}\nStories already under it:\n",
+                    e.key,
+                    e.summary,
+                    clip(&e.description, 1500)
+                ));
+                for s in stories.iter().filter(|s| s.parent == e.key).take(30) {
+                    user.push_str(&format!("- {} {}\n", s.key, clip(&s.summary, 120)));
+                }
+            }
+        }
+        // the project's house style: the stories with the most acceptance criteria
+        let mut examples: Vec<&Issue> = stories
+            .iter()
+            .filter(|s| !s.acceptance_criteria.trim().is_empty())
+            .collect();
+        examples.sort_by_key(|s| std::cmp::Reverse(s.acceptance_criteria.len().min(1500)));
+        if !examples.is_empty() {
+            user.push_str("\nHOW STORIES ARE WRITTEN IN THIS PROJECT\n");
+            for s in examples.iter().take(2) {
+                user.push_str(&format!(
+                    "--- {}\n{}\nAcceptance criteria:\n{}\n",
+                    s.summary,
+                    clip(&s.description, 500),
+                    clip(&s.acceptance_criteria, 600)
+                ));
+            }
+        }
+        let system = format!("{STORY_SYSTEM}{}", language_rule(&self.s.output_language));
+        let mut d: StoryDraft =
+            complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        d.summary = clip(d.summary.trim(), 255);
+        d.acceptance_criteria.retain(|c| !c.text.trim().is_empty());
+        let checks = self.check_draft(&d, &keys, &stories).await;
+        self.update_gap(project, id, |g| {
+            g["draft"] = json!({
+                "summary": d.summary, "user_story": d.user_story, "description": d.description,
+                "criteria": d.acceptance_criteria, "questions": d.open_questions, "split": d.split,
+                "checks": checks, "drafted_at": chrono::Utc::now().to_rfc3339(),
+            });
+            g["status"] = json!("drafted");
+        })
+    }
+
+    /// Save the user's edits to a draft and check it again.
+    pub async fn edit_missing_story(
+        &self,
+        project: &str,
+        id: &str,
+        d: StoryDraft,
+    ) -> Result<Value> {
+        let gap = self.gap(project, id)?;
+        if gap["status"] == "published" {
+            bail!("this story is already in Jira");
+        }
+        if d.summary.trim().is_empty() || d.summary.chars().count() > 255 {
+            bail!("the summary must have 1-255 characters");
+        }
+        if d.acceptance_criteria.len() > 30
+            || d.acceptance_criteria
+                .iter()
+                .any(|c| c.text.chars().count() > 2000)
+            || d.description.chars().count() > 10000
+            || d.user_story.chars().count() > 2000
+            || d.open_questions.len() > 30
+        {
+            bail!("the draft is too long");
+        }
+        let keys: Vec<String> = gap["evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["key"].as_str().map(String::from))
+            .collect();
+        let stories = match self.fetch(project).await {
+            Ok((reqs, _)) => Self::project_stories(reqs),
+            Err(_) => vec![],
+        };
+        let mut d = d;
+        d.acceptance_criteria.retain(|c| !c.text.trim().is_empty());
+        d.open_questions.retain(|q| !q.trim().is_empty());
+        let checks = self.check_draft(&d, &keys, &stories).await;
+        self.update_gap(project, id, |g| {
+            let at = g["draft"]["drafted_at"].clone();
+            g["draft"] = json!({
+                "summary": d.summary.trim(), "user_story": d.user_story, "description": d.description,
+                "criteria": d.acceptance_criteria, "questions": d.open_questions, "split": d.split,
+                "checks": checks, "drafted_at": at, "edited_at": chrono::Utc::now().to_rfc3339(),
+            });
+            g["status"] = json!("drafted");
+        })
+    }
+
+    /// The issue type new stories get: the first requirement type that is not a bug.
+    async fn story_type(&self, project: &str) -> String {
+        let known = self.jira.issue_types(project).await.unwrap_or_default();
+        let wanted: Vec<String> = self
+            .s
+            .requirement_types
+            .iter()
+            .filter(|t| !matches!(t.to_lowercase().as_str(), "bug" | "defect"))
+            .cloned()
+            .collect();
+        match_types(&wanted, &known)
+            .into_iter()
+            .next()
+            .or_else(|| wanted.first().cloned())
+            .unwrap_or_else(|| "Story".into())
+    }
+
+    /// Create the reviewed story in Jira, under its epic, linked to its evidence.
+    pub async fn publish_missing_story(&self, project: &str, id: &str) -> Result<Value> {
+        let gap = self.gap(project, id)?;
+        if gap["status"] == "published" {
+            bail!(
+                "this story is already in Jira ({})",
+                gap["jira_key"].as_str().unwrap_or("")
+            );
+        }
+        let d: StoryDraft = {
+            let x = &gap["draft"];
+            if !x.is_object() {
+                bail!("draft the story first");
+            }
+            StoryDraft {
+                summary: x["summary"].as_str().unwrap_or("").to_string(),
+                user_story: x["user_story"].as_str().unwrap_or("").to_string(),
+                description: x["description"].as_str().unwrap_or("").to_string(),
+                acceptance_criteria: serde_json::from_value(x["criteria"].clone())
+                    .unwrap_or_default(),
+                open_questions: serde_json::from_value(x["questions"].clone()).unwrap_or_default(),
+                split: vec![],
+            }
+        };
+        if d.summary.trim().is_empty() {
+            bail!("the story needs a summary");
+        }
+        let evidence: Vec<(String, String)> = gap["evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                Some((
+                    e["key"].as_str()?.to_string(),
+                    e["kind"].as_str().unwrap_or("test").to_string(),
+                ))
+            })
+            .collect();
+        let epic = gap["epic"].as_str().unwrap_or("").to_string();
+        let ac_field = self.s.acceptance_criteria_field.trim().to_string();
+        let criteria: Vec<String> = d
+            .acceptance_criteria
+            .iter()
+            .map(|c| c.text.trim().to_string())
+            .collect();
+        let ac_text = criteria
+            .iter()
+            .map(|c| format!("# {c}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut desc: Vec<String> = Vec::new();
+        if !d.user_story.trim().is_empty() {
+            desc.push(d.user_story.trim().to_string());
+        }
+        if !d.description.trim().is_empty() {
+            desc.push(d.description.trim().to_string());
+        }
+        let with_ac = |mut v: Vec<String>| {
+            v.push(format!("h3. Acceptance criteria\n{ac_text}"));
+            v
+        };
+        let mut tail: Vec<String> = Vec::new();
+        if !d.open_questions.is_empty() {
+            tail.push(format!(
+                "h3. Open questions\n{}",
+                d.open_questions
+                    .iter()
+                    .map(|q| format!("* {}", q.trim()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
+        }
+        tail.push(format!(
+            "h3. Evidence\nThis story documents behaviour shown by: {}.\n_Drafted with Jira Test Assistant from this evidence and reviewed before it was created._",
+            evidence.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ")
+        ));
+        let full = [with_ac(desc.clone()), tail.clone()].concat().join("\n\n");
+        let without_ac = [desc, tail].concat().join("\n\n");
+        let ty = self.story_type(project).await;
+        if self.s.dry_run {
+            tracing::info!("[dry-run] would create {ty} \"{}\" in {project}", d.summary);
+            return Ok(
+                json!({"dry_run": true, "type": ty, "summary": d.summary, "epic": epic,
+                             "links": evidence.iter().map(|(k, _)| k).collect::<Vec<_>>()}),
+            );
+        }
+        let labels = vec!["documented-behaviour".to_string()];
+        let key = self
+            .jira
+            .create_issue(
+                project,
+                &ty,
+                &d.summary,
+                if ac_field.is_empty() {
+                    &full
+                } else {
+                    &without_ac
+                },
+                &labels,
+                None,
+            )
+            .await?;
+        let mut warnings: Vec<String> = Vec::new();
+        if !ac_field.is_empty() {
+            if let Err(e) = self.jira.set_text(&key, &ac_field, &ac_text).await {
+                warnings.push(format!(
+                    "Acceptance criteria field not written ({e:#}); they are in the description."
+                ));
+                if let Err(e) = self.jira.set_description(&key, &full).await {
+                    warnings.push(format!("Description not updated: {e:#}"));
+                }
+            }
+        }
+        if !epic.is_empty() {
+            if let Err(e) = self.jira.set_epic(&key, &epic).await {
+                warnings.push(format!("Not put under epic {epic}: {e:#}"));
+            }
+        }
+        let mut linked: Vec<String> = Vec::new();
+        for (k, kind) in &evidence {
+            if kind == "epic" {
+                continue;
+            }
+            let ty = if kind == "test" {
+                self.s.test_link_type.as_str()
+            } else {
+                "Relates"
+            };
+            match self.jira.link(k, &key, ty).await {
+                Ok(()) => linked.push(k.clone()),
+                Err(e) => warnings.push(format!("{k} not linked: {e:#}")),
+            }
+        }
+        self.update_gap(project, id, |g| {
+            g["status"] = json!("published");
+            g["jira_key"] = json!(key);
+            g["published_at"] = json!(chrono::Utc::now().to_rfc3339());
+            g["warnings"] = json!(warnings);
+            g["linked"] = json!(linked);
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_and_ids() {
+        let w = words("The wishlist keeps saved products after logout!");
+        assert!(w.contains("wishlist") && w.contains("logout") && !w.contains("the"));
+        let a = gap_id(&["B-2".into(), "A-1".into()], "");
+        assert_eq!(a, gap_id(&["A-1".into(), "B-2".into()], ""));
+        assert_ne!(a, gap_id(&["A-1".into()], ""));
+        assert!(a.starts_with('g') && a.len() == 13);
+    }
+}

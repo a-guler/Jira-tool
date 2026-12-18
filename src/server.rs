@@ -308,6 +308,18 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/testsets",
             get(test_sets).post(create_test_set),
         )
+        .route("/api/projects/{key}/stories", get(stories_saved))
+        .route("/api/projects/{key}/stories/find", post(start_stories))
+        .route(
+            "/api/projects/{key}/stories/progress",
+            get(stories_progress),
+        )
+        .route("/api/projects/{key}/stories/cancel", post(cancel_stories))
+        .route("/api/projects/{key}/stories/{id}", put(edit_story))
+        .route(
+            "/api/projects/{key}/stories/{id}/{action}",
+            post(story_action),
+        )
         .route("/api/projects/{key}/testsets/suggest", post(start_group))
         .route("/api/projects/{key}/testsets/progress", get(group_progress))
         .route("/api/projects/{key}/testsets/cancel", post(cancel_group))
@@ -2135,6 +2147,125 @@ async fn comment_ncr(
     }
     a.jira.add_comment(&ncr, b.text.trim()).await?;
     Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+// ---------------------------------------------------------------- missing stories
+
+fn stories_job(key: &str) -> String {
+    format!("stories:{key}")
+}
+
+/// A short reason for the user: 404 for an unknown gap, 400 for what the user can fix.
+fn story_error(e: anyhow::Error) -> ApiError {
+    let m = format!("{e:#}");
+    let user = [
+        "no gap",
+        "draft the story first",
+        "already in Jira",
+        "the summary",
+        "too long",
+        "needs a summary",
+        "look for missing stories first",
+        "has no evidence",
+    ];
+    if m.starts_with("no gap") {
+        ApiError(StatusCode::NOT_FOUND, m)
+    } else if user.iter().any(|u| m.contains(u)) {
+        ApiError(StatusCode::BAD_REQUEST, m)
+    } else {
+        tracing::warn!("missing stories: {m}");
+        ApiError(StatusCode::BAD_GATEWAY, jira_error_text(&e))
+    }
+}
+
+async fn stories_saved(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get().missing_stories(&key)?.unwrap_or(Value::Null),
+    ))
+}
+
+/// Look for missing stories in the background (202), or 409 if it is running.
+async fn start_stories(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Response> {
+    let t = match app.new_job(&stories_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let (a, job) = (app.get(), t.clone());
+    tokio::spawn(async move {
+        match a.find_missing_stories(&key, &job).await {
+            Ok(r) => {
+                let n = r["counts"]["open"].as_u64().unwrap_or(0);
+                job.set_note(&format!(
+                    "{n} possible missing stor{}.",
+                    if n == 1 { "y" } else { "ies" }
+                ));
+                job.finish(JobState::Done, None)
+            }
+            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
+            Err(e) => {
+                tracing::warn!("missing stories for {key}: {e:#}");
+                job.finish(JobState::Failed, Some(format!("{e:#}")))
+            }
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+async fn stories_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.lock().unwrap();
+    Json(match jobs.get(&stories_job(&key)) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+async fn cancel_stories(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    if let Some(t) = app.jobs.lock().unwrap().get(&stories_job(&key)) {
+        t.cancel();
+    }
+    Json(json!({"ok": true}))
+}
+
+/// draft (AI), publish (to Jira), dismiss, reopen.
+async fn story_action(
+    State(app): State<AppState>,
+    Path((key, id, action)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let r = match action.as_str() {
+        "draft" => a.draft_missing_story(&key, &id).await,
+        "publish" => a.publish_missing_story(&key, &id).await,
+        "dismiss" => a.set_gap_status(&key, &id, true),
+        "reopen" => a.set_gap_status(&key, &id, false),
+        _ => {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "use draft, publish, dismiss or reopen".into(),
+            ))
+        }
+    };
+    Ok(Json(r.map_err(story_error)?))
+}
+
+async fn edit_story(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+    Json(d): Json<crate::stories::StoryDraft>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .edit_missing_story(&key, &id, d)
+            .await
+            .map_err(story_error)?,
+    ))
 }
 
 // ---------------------------------------------------------------- test sets

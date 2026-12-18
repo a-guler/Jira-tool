@@ -205,6 +205,20 @@ impl JiraApi for Audited {
     async fn find_users(&self, query: &str) -> Result<Vec<crate::models::JiraUser>> {
         self.inner.find_users(query).await
     }
+    async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
+        self.inner.set_epic(key, epic).await?;
+        self.log("epic set", key, format!("under {epic}"));
+        Ok(())
+    }
+    async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
+        self.inner.set_text(key, field, text).await?;
+        self.log(
+            "field changed",
+            key,
+            format!("{field}: {}", short(text, 120)),
+        );
+        Ok(())
+    }
     async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
         self.inner.assign(key, user_id, name).await?;
         let who = if user_id.is_empty() {

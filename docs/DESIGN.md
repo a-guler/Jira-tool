@@ -230,6 +230,25 @@ bucketed by the component of their stories, ≤80 per AI call, cached per chunk 
 regression set are added by rule. Saved as setting `testsets:{project}`; statuses
 (open/applied/dismissed) carry over to identical suggestions.
 
+### Missing stories (`stories.rs`)
+
+Evidence: tests that neither test nor link to a non-bug requirement, and bugs/NCRs linked to no
+story. Each is compared with the stories (embeddings when configured, else Dice word overlap,
+`limits()`); a close match counts as *covered*. The rest are grouped greedily (`GROUP_SIZE`,
+`MAX_GROUPS`) and named by the AI in chunks of `GROUPS_PER_CALL` (`NAME_SYSTEM`); a group the AI
+says an existing story covers is dropped. Epics are read in chunks of `EPICS_PER_CALL`
+(`EPIC_SYSTEM`): a gap is kept only if its quote really appears in the epic description and no
+story is within the duplicate threshold. Gap ids are fingerprints, so statuses
+(open/drafted/published/dismissed) survive a re-run. Saved as setting `stories:{project}`.
+Drafting (`STORY_SYSTEM`) gets the evidence, the epic and its sibling stories and house-style
+examples; `check_draft` flags criteria without a *Then*, vague words, criteria without evidence and
+near-duplicate stories. Publishing creates the story type (first non-bug requirement type) with
+label `documented-behaviour`, `set_epic` (Cloud: `parent`; Server: *Epic Link*), the AC field via
+`set_text` when configured, and links to every evidence issue; dry run writes nothing.
+
+Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
+swallow the next line of a prompt.
+
 ### Portfolio mode (`lead.rs`)
 A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
 - **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
@@ -395,6 +414,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
+| `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 

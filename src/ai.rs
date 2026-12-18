@@ -110,7 +110,8 @@ fn redactions() -> &'static [(Regex, &'static str)] {
     static R: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     R.get_or_init(|| {
         vec![
-            (Regex::new(r"(?i)\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+").unwrap(), "$1=<redacted>"),
+            // on the same line only: "password\n=== Group 2" is a word at a line end, not a secret
+            (Regex::new(r"(?i)\b(password|passwd|secret|token|api[_-]?key)[ \t]*[:=][ \t]*[^\s=]\S*").unwrap(), "$1=<redacted>"),
             (Regex::new(r"\b(?:eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b").unwrap(), "<secret>"),
             (Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap(), "<email>"),
             (Regex::new(r"\b\d{1,3}(?:\.\d{1,3}){3}\b").unwrap(), "<ip>"),

@@ -496,7 +496,7 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let results: i64 = db.query_row(
-            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1)",
+            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1)",
             [project],
             |r| r.get(0),
         )?;
@@ -506,7 +506,7 @@ impl Store {
 
     /// Forget what the app stored about a project, so the next analysis starts from nothing:
     /// reports, the AI's earlier results, drafts not yet in Jira, field suggestions, story texts,
-    /// and the last NCR verification and test set suggestions. `keep` names kinds to keep (from
+    /// and the last NCR verification, test set suggestions and missing stories. `keep` names kinds to keep (from
     /// `history`, `ncr_marks`, `test_reviews`). Nothing in Jira changes. Returns what was deleted.
     pub fn reset_project(
         &self,
@@ -524,7 +524,7 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let n = tx.execute(
-            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1)",
+            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1)",
             [project],
         )?;
         out.insert("check_results", n as u64);

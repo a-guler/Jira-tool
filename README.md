@@ -321,6 +321,26 @@ its tests (link type from *Link type*). *Automatic* tries Xray first; on Jira Cl
 is used when its API key is set, otherwise links. Settings: *Test set issue type* (default `Test Set`;
 if missing, a type named like a test set is used) and *Test set members* (automatic / Xray / links).
 
+## Missing stories: behaviour that was never written down
+
+Project → **Missing stories** looks for behaviour that exists or is tested but has no story:
+
+- **tests linked to no story** (not *tests* a story and not linked to one);
+- **NCRs and bugs linked to no story** – they describe how the product must behave;
+- **epics** whose description promises something (a quoted sentence) that none of their stories covers.
+
+Items that already match a story closely are counted as *Already described, not linked* – link
+them instead of writing a new story. The rest are grouped by meaning and the AI names each gap
+(*Wishlist: save products for later*) with the reason and the evidence keys.
+
+**Draft with AI** writes a user story, a description and acceptance criteria. Every criterion
+names the test, NCR or epic sentence it comes from; open questions are listed instead of guessed.
+The draft is checked before you create it: criteria without an observable result (*Then …*), vague
+words (*quickly, user-friendly…*), criteria that no evidence backs and stories that already exist.
+Edit it, then **Create in Jira**: the story gets the `documented-behaviour` label, its epic, a
+link to each test (*Link type*) and NCR or bug (*Relates*), and an *Evidence* section. Nothing is
+written in Jira before that click, and dry run writes nothing at all. *Dismiss* hides a gap for good.
+
 ## Test style (house style)
 
 Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check

@@ -286,6 +286,15 @@
   .team-table input { width:100%; max-width:260px; } .pp-role { font-size:12px; margin-top:-4px; } .person.outside { opacity:.85; border-style:dashed; }
   .assign-sel { font-size:13px; padding:3px 6px; width:100%; max-width:170px; min-width:0; box-sizing:border-box; } .icon-btn { border:none; background:none; color:var(--muted); cursor:pointer; padding:0 4px; } .icon-btn:hover { color:var(--accent); }
   .dash-h .grow { flex:1; }
+  .gap { padding:14px 16px; } .gap-head { display:flex; gap:6px; align-items:center; flex-wrap:wrap; } .gap-title { margin:8px 0 2px; font-size:16px; }
+  .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
+  .gap-ev summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:4px; } .gap-ev ul { margin:6px 0 0; padding-left:18px; font-size:13px; } .gap-ev li { margin:2px 0; }
+  .gap-dismissed { opacity:.75; } .gap-done { margin-top:8px; font-size:14px; }
+  .sd-editor { display:flex; flex-direction:column; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+  .sd-editor label { display:flex; flex-direction:column; gap:4px; font-size:13px; } .sd-editor label > span, .sd-h > span:first-child { font-weight:600; }
+  .sd-editor > button.small { align-self:flex-start; } .sd-h { display:flex; gap:10px; align-items:baseline; font-size:13px; } .sd-crits { display:flex; flex-direction:column; gap:6px; }
+  .sd-crit { display:grid; grid-template-columns:1fr 160px auto; gap:6px; align-items:start; } .sd-crit textarea { min-height:40px; }
+  .sd-checks { font-size:13px; background:var(--warn-soft); color:var(--warn-ink); border-radius:8px; padding:8px 12px; } .sd-checks ul { margin:4px 0 0; padding-left:18px; }
   .date-hint { font-size:13px; padding:10px 14px; } .date-edit { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; white-space:normal; max-width:100%; } .date-edit input[type=date] { font-size:13px; padding:3px 4px; width:100%; max-width:150px; min-width:0; box-sizing:border-box; }
   table.pg th:nth-child(1) { width:136px; } table.pg td.num .date-edit input[type=date] { flex:1 1 100%; }
   .date-block .icon-btn { font-size:12px; } td.num .date-block { white-space:nowrap; }
@@ -409,6 +418,7 @@
     <button class="tab eng-only" data-tab="overview">★ My projects</button>
     <button class="tab active eng-only" data-tab="report">Coverage report</button>
     <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
+    <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
     <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
     <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
     <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
@@ -425,6 +435,7 @@
   <section id="overview" hidden></section>
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
+  <section id="stories" hidden></section>
   <section id="fields" hidden></section>
   <section id="ncr" hidden></section>
   <section id="release" hidden></section>
@@ -625,7 +636,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -678,7 +689,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#jlog").hidden) loadJiraLog(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#jlog").hidden) loadJiraLog(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -1849,7 +1860,7 @@ function execCard(key, s) {
 
 // ------------------------------------------------------------ changes in Jira (audit trail)
 const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", "field changed": "Field changed",
-  commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution" };
+  commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution", assigned: "Assigned", "epic set": "Put under epic" };
 const jlogState = { scope: "project", action: "" };
 async function loadJiraLog() {
   const box = $("#jlog");
@@ -2208,6 +2219,199 @@ function ncrView(d) {
         Object.keys(n.open_by_severity).length ? el("div", {}, el("h3", {}, "Open NCRs by severity"), (() => { const m = Math.max(1, ...Object.values(n.open_by_severity));
           return Object.entries(n.open_by_severity).sort((a, b) => b[1] - a[1]).map(([s, c]) => el("div", { class: "sevrow" }, el("span", {}, s), meter(c * 100 / m, String(c)))); })(),
           el("p", { class: "muted", style: "font-size:12px" }, n.avg_days_to_close != null ? `NCRs resolved in the ${period} took ${plural(n.avg_days_to_close, "day")} on average.` : "")) : null))];
+}
+
+// ------------------------------------------------------------ missing stories
+// Behaviour that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
+// promised by an epic, but written down in no story. The AI drafts a story from the evidence only;
+// nothing goes to Jira before "Create in Jira".
+const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {} };
+
+async function loadStories() {
+  const key = project();
+  if (!key) return fill($("#stories"), el("div", { class: "empty" }, "Pick a project first."));
+  if (stState.project !== key) Object.assign(stState, { project: key, data: null, busy: {} });
+  if (!stState.data) {
+    try { stState.data = await api(`/api/projects/${key}/stories`); } catch (e) { msg(e.message); }
+    if (key !== project()) return;
+  }
+  renderStories();
+  watchStories();
+}
+
+async function startStories() {
+  try { await api(`/api/projects/${project()}/stories/find`, { method: "POST" }); } catch (e) { msg(e.message); }
+  watchStories();
+}
+
+async function watchStories() {
+  clearTimeout(stState.timer);
+  const key = project();
+  let p; try { p = await api(`/api/projects/${key}/stories/progress`); } catch { return; }
+  if (key !== project()) return;
+  const box = $("#stories-job");
+  if (!box) return;
+  if (p.state === "idle" || stState.closed === key + p.started_at) { fill(box); return; }
+  const running = p.state === "running";
+  const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+  fill(box, el("div", { class: "job" }, el("div", { class: "row" },
+    el("div", { class: "grow" },
+      el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Search finished", cancelled: "Search cancelled", failed: "✗ Search failed", limit_reached: "Token budget reached" }[p.state]),
+      el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
+      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
+    running ? el("button", { onclick: () => api(`/api/projects/${key}/stories/cancel`, { method: "POST" }) }, "Cancel")
+            : el("button", { onclick: () => { stState.closed = key + p.started_at; fill(box); } }, "Close"))));
+  document.querySelectorAll("#stories .find-btn").forEach(b => b.disabled = running);
+  if (running) stState.timer = setTimeout(watchStories, 1200);
+  else if (p.state === "done" && !stState.shown[key + p.started_at]) {
+    stState.shown[key + p.started_at] = true;
+    try { stState.data = await api(`/api/projects/${key}/stories`); } catch {}
+    renderStories(); watchStories();
+  }
+}
+
+function putGap(g) {
+  const list = stState.data?.gaps || [], i = list.findIndex(x => x.id === g.id);
+  if (i >= 0) list[i] = g;
+  if (stState.data) stState.data.counts.open = list.filter(x => x.status === "open").length;
+}
+
+async function gapAction(g, action) {
+  const key = project();
+  stState.busy[g.id] = action; renderStories();
+  try {
+    const r = await api(`/api/projects/${key}/stories/${g.id}/${action}`, { method: "POST" });
+    if (action === "publish" && r.dry_run) msg(`Dry run: would create the ${r.type} "${r.summary}"${r.epic ? ` under ${r.epic}` : ""}, linked to ${r.links.join(", ")}. Nothing was changed in Jira.`);
+    else {
+      putGap(r);
+      if (action === "publish") msg(`${r.jira_key} created${r.linked?.length ? `, linked to ${r.linked.join(", ")}` : ""}.`);
+    }
+  } catch (e) { msg("Error: " + e.message); }
+  delete stState.busy[g.id]; renderStories();
+}
+
+// what the editor shows now, as the API wants it
+function readDraft(box, g) {
+  const v = s => box.querySelector(s)?.value || "";
+  return {
+    summary: v(".sd-summary").trim(), user_story: v(".sd-story"), description: v(".sd-desc"),
+    acceptance_criteria: [...box.querySelectorAll(".sd-crit")].map(r => ({ text: r.querySelector("textarea").value.trim(),
+      evidence: r.querySelector("input").value.split(/[\s,;]+/).map(k => k.trim().toUpperCase()).filter(Boolean) })).filter(c => c.text),
+    open_questions: v(".sd-q").split("\n").map(q => q.trim()).filter(Boolean),
+    split: g.draft?.split || [],
+  };
+}
+
+async function saveDraft(box, g, quiet) {
+  try {
+    const r = await api(`/api/projects/${project()}/stories/${g.id}`, { method: "PUT", body: JSON.stringify(readDraft(box, g)) });
+    putGap(r); if (!quiet) { msg("Draft saved."); renderStories(); }
+    return r;
+  } catch (e) { msg("Error: " + e.message); return null; }
+}
+
+const srcLabel = { test: "🧪 Tests", ncr: "⚠ NCR", bug: "🐞 Bug", epic: "📘 Epic", mixed: "🧩 Tests and reports" };
+const confLabel = { high: ["High confidence", "ok"], medium: ["Medium confidence", "mid"], low: ["Low confidence", "bad"] };
+
+function critRow(c) {
+  const row = el("div", { class: "sd-crit" },
+    el("textarea", { rows: 2, "aria-label": "Acceptance criterion" }, c.text || ""),
+    el("input", { value: (c.evidence || []).join(", "), placeholder: "Evidence keys", "aria-label": "Evidence keys", title: "The evidence this criterion comes from" }),
+    el("button", { class: "icon-btn", type: "button", title: "Remove criterion", "aria-label": "Remove criterion", onclick: () => row.remove() }, "×"));
+  return row;
+}
+
+function draftEditor(g) {
+  const d = g.draft, box = el("div", { class: "sd-editor" });
+  const crits = el("div", { class: "sd-crits" }, (d.criteria || []).map(critRow));
+  const keys = g.evidence.map(e => e.key);
+  fill(box,
+    el("label", {}, el("span", {}, "Summary"), el("input", { class: "sd-summary", value: d.summary || "", maxlength: 255 })),
+    el("label", {}, el("span", {}, "User story"), el("textarea", { class: "sd-story", rows: 2 }, d.user_story || "")),
+    el("label", {}, el("span", {}, "Description"), el("textarea", { class: "sd-desc", rows: 3 }, d.description || "")),
+    el("div", { class: "sd-h" }, el("span", {}, "Acceptance criteria"), el("span", { class: "muted" }, "Given / When / Then, with the evidence each comes from")),
+    crits,
+    el("button", { class: "small", type: "button", onclick: () => crits.append(critRow({ text: "", evidence: [] })) }, "＋ Add criterion"),
+    el("label", {}, el("span", {}, "Open questions (one per line)"), el("textarea", { class: "sd-q", rows: 2 }, (d.questions || []).join("\n"))),
+    d.split?.length ? el("div", { class: "banner" }, el("b", {}, "The AI suggests splitting it: "), d.split.join(" · ")) : null,
+    d.checks?.length ? el("div", { class: "sd-checks" }, el("b", {}, "Check before creating:"), el("ul", {}, d.checks.map(c => el("li", {}, c))))
+      : el("div", { class: "s-ok", style: "font-size:13px" }, "✓ The checks found nothing to fix."),
+    el("div", { class: "fbar" },
+      el("button", { class: "primary", onclick: async () => {
+        const r = await saveDraft(box, g, true); if (!r) return;
+        const ev = keys.filter(k => !g.evidence.find(e => e.key === k && e.kind === "epic"));
+        if (!confirm(`Create the story "${r.draft.summary}" in Jira${g.epic ? ` under ${g.epic}` : ""}${ev.length ? `, linked to ${ev.join(", ")}` : ""}?`)) return renderStories();
+        gapAction(r, "publish");
+      } }, "Create in Jira"),
+      el("button", { onclick: () => saveDraft(box, g) }, "Save draft"),
+      el("button", { onclick: () => confirm("Write the draft again with AI? Your changes to it are lost.") && gapAction(g, "draft") }, "Draft again"),
+      el("span", { class: "grow" }),
+      el("button", { class: "linkish", onclick: () => gapAction(g, "dismiss") }, "Not a missing story")));
+  return box;
+}
+
+function gapCard(g) {
+  const busy = stState.busy[g.id], [cl, cc] = confLabel[g.confidence] || confLabel.low;
+  return el("div", { class: "card gap gap-" + g.status },
+    el("div", { class: "gap-head" },
+      el("span", { class: "bchip" }, srcLabel[g.source] || g.source),
+      g.status === "open" || g.status === "drafted" ? el("span", { class: "bchip " + cc }, cl) : null,
+      g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
+      (g.components || []).map(c => el("span", { class: "ver-pill", translate: "no" }, c)),
+      el("span", { class: "grow" }),
+      el("span", { class: "muted", style: "font-size:12px" }, { open: "", drafted: "Draft to review", published: "Created in Jira", dismissed: "Dismissed" }[g.status] || "")),
+    el("h3", { class: "gap-title", translate: "no" }, g.title),
+    g.behaviour ? el("p", { style: "margin:4px 0", translate: "no" }, g.behaviour) : null,
+    g.quote ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
+    g.source === "epic" ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px" }, `The epic mentions it; none of its stories covers it.`)
+      : g.why ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px", translate: "no" }, g.why) : null,
+    el("details", { class: "gap-ev", ...(g.status === "open" ? { open: "" } : {}) },
+      el("summary", {}, plural(g.evidence.length, "piece of evidence", "pieces of evidence")),
+      el("ul", {}, g.evidence.map(e => el("li", {}, jk(e.key), " ", el("span", { class: "muted", translate: "no" }, `${e.type}${e.status ? " · " + e.status : ""}`), " ", el("span", { translate: "no" }, e.summary)))),
+      g.near?.length ? el("p", { class: "muted", style: "font-size:12px; margin:4px 0 0" }, "Nearest stories (checked, they do not describe it): ", g.near.map((n, i) => [i ? ", " : "", jk(n.key)])) : null),
+    g.status === "open" ? el("div", { class: "fbar" },
+      el("button", { class: "primary", ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "draft") }, busy === "draft" ? "Drafting…" : "Draft story with AI"),
+      el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "dismiss") }, "Not a missing story")) : null,
+    g.status === "drafted" ? (busy ? el("p", { class: "muted" }, busy === "publish" ? "Creating in Jira…" : "Drafting…") : draftEditor(g)) : null,
+    g.status === "published" ? el("div", { class: "gap-done" }, "✓ Created ", jk(g.jira_key), g.linked?.length ? [" · linked to ", g.linked.map((k, i) => [i ? ", " : "", jk(k)])] : null,
+      g.warnings?.length ? el("ul", { class: "s-mid", translate: "no" }, g.warnings.map(w => el("li", {}, w))) : null) : null,
+    g.status === "dismissed" ? el("div", { class: "fbar" }, el("button", { onclick: () => gapAction(g, "reopen") }, "Reopen")) : null);
+}
+
+function renderStories() {
+  const d = stState.data, box = $("#stories");
+  const intro = el("p", { class: "muted", style: "max-width:820px" },
+    "Looks for behaviour your system has but no story describes: tests and NCRs or bugs linked to no story, and epics whose description mentions more than their stories cover. ",
+    "What a story already describes is left out. The AI writes a story only for the gaps you pick, from their evidence; nothing is created in Jira until you click Create in Jira.");
+  if (!d) return fill(box, el("div", { class: "card" }, el("h3", {}, "Missing stories"), intro,
+      el("button", { class: "primary find-btn", onclick: startStories }, "Find missing stories")), el("div", { id: "stories-job" }));
+  const gaps = d.gaps || [], c = d.counts || {};
+  const by = s => gaps.filter(g => g.status === s);
+  const views = [["todo", "To do", by("open").length + by("drafted").length], ["published", "Created", by("published").length], ["dismissed", "Dismissed", by("dismissed").length]];
+  const shown = stState.view === "todo" ? [...by("drafted"), ...by("open")] : by(stState.view);
+  fill(box,
+    el("div", { class: "kpis" },
+      el("div", { class: "kpi" }, el("div", { class: `v ${c.open ? "s-mid" : ""}` }, c.open || 0), el("div", { class: "l" }, "Possible missing stories")),
+      el("div", { class: "kpi" }, el("div", { class: "v" }, by("drafted").length), el("div", { class: "l" }, "Drafts to review")),
+      el("div", { class: "kpi" }, el("div", { class: "v s-ok" }, by("published").length), el("div", { class: "l" }, "Created in Jira")),
+      el("div", { class: "kpi", title: "Linked to no story, but a story already describes them: they only need a link (see the Coverage report and Field suggestions)" },
+        el("div", { class: "v" }, c.covered || 0), el("div", { class: "l" }, "Already described, not linked"))),
+    el("p", { class: "muted", style: "font-size:13px; margin:0 0 10px" },
+      el("span", {}, `Checked ${ago(d.found_at)}.`), " ",
+      el("span", {}, `Linked to no story: ${plural(c.orphan_tests || 0, "test")}, ${plural(c.orphan_reports || 0, "NCR or bug", "NCRs or bugs")}.`), " ",
+      el("span", {}, `Compared with ${plural(c.stories || 0, "story", "stories")} and ${plural(c.epics || 0, "epic")}.`),
+      d.with_embeddings ? null : [" ", el("span", {}, "Compared by shared words: an embedding model in Settings → AI compares more accurately.")]),
+    (d.notes || []).map(n => el("div", { class: "banner" }, n)),
+    el("div", { class: "fbar" },
+      el("div", { class: "modes", role: "group", "aria-label": "Show" }, views.map(([v, l, n]) =>
+        el("button", { type: "button", class: stState.view === v ? "on" : "", "aria-pressed": stState.view === v, onclick: () => { stState.view = v; renderStories(); } }, l, " ", el("span", { class: "seg-n" }, n)))),
+      el("span", { class: "grow" }),
+      el("button", { class: "find-btn", onclick: startStories, title: "Look again: what you drafted, created or dismissed is kept" }, "Find again")),
+    el("div", { id: "stories-job" }),
+    shown.length ? shown.map(gapCard) : el("div", { class: "empty" },
+      stState.view === "todo" ? (gaps.length ? "Nothing left to do: every gap is created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
+      stState.view === "published" ? "No stories created yet." : "Nothing dismissed."));
 }
 
 // ------------------------------------------------------------ test sets

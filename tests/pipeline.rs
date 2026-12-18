@@ -34,7 +34,7 @@ async fn full_flow_review_then_publish() {
     let rep = a.run("SHOP").await.unwrap();
     let t = &rep["totals"];
     assert_eq!(t["requirements"], 6);
-    assert_eq!(t["tests"], 6);
+    assert_eq!(t["tests"], 9);
     assert_eq!(t["uncovered"], 3);
     assert!(t["new_drafts"].as_u64().unwrap() > 0);
     assert!(report_to_markdown(&rep).contains("SHOP-4"));
@@ -84,7 +84,7 @@ async fn auto_publish_respects_dry_run_and_cap() {
             .await
             .unwrap()
             .len(),
-        6
+        9
     ); // nothing created
 }
 
@@ -116,6 +116,12 @@ fn redaction_and_json_extraction() {
         !out.contains("bob@corp.com") && !out.contains("abc123") && !out.contains("10.0.0.1"),
         "{out}"
     );
+    // a word at the end of a line is not a secret, and the next line stays
+    let out = redact(
+        "- SHOP-1 Register with email and password\n=== Group 2\npassword: hunter2 and token = x9",
+    );
+    assert!(out.contains("=== Group 2"), "{out}");
+    assert!(!out.contains("hunter2") && !out.contains("x9"), "{out}");
     assert_eq!(
         extract_json("Sure:\n```json\n{\"a\": 1}\n```").unwrap(),
         json!({"a": 1})

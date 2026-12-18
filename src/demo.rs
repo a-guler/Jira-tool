@@ -11,6 +11,7 @@ use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
 use crate::review::REVIEW_SYSTEM;
+use crate::stories::{EPIC_SYSTEM, NAME_SYSTEM, STORY_SYSTEM};
 
 /// People in the demo Jira: (id, name).
 const DEMO_PEOPLE: &[(&str, &str)] = &[
@@ -68,13 +69,23 @@ pub struct DemoJira {
 impl Default for DemoJira {
     fn default() -> Self {
         let issues = vec![
-            issue("SHOP-1", "Story", "User can register with email and password", "New visitors can create an account.",
+            Issue {
+                parent: "SHOP-20".into(),
+                ..issue("SHOP-1", "Story", "User can register with email and password", "New visitors can create an account.",
                   "- Password min 8 chars, 1 digit\n- Duplicate email shows error\n- Confirmation email is sent",
-                  &["Accounts"], "High", &["SHOP-101"]),
-            issue("SHOP-2", "Story", "User can log in and log out",
+                  &["Accounts"], "High", &["SHOP-101"])
+            },
+            Issue {
+                parent: "SHOP-20".into(),
+                ..issue("SHOP-2", "Story", "User can log in and log out",
                   "Registered users sign in with email/password. Lock account after 5 failed attempts.",
                   "- Successful login redirects to dashboard\n- 5 failed attempts lock the account for 15 min",
-                  &["Accounts"], "High", &["SHOP-102", "SHOP-103"]),
+                  &["Accounts"], "High", &["SHOP-102", "SHOP-103"])
+            },
+            // an epic only partly broken down into stories (password reset, account deletion)
+            issue("SHOP-20", "Epic", "Customer accounts",
+                  "Everything a customer does with their own account: register, log in and log out, reset their password by email, and delete their account and personal data on request (GDPR).",
+                  "", &["Accounts"], "High", &[]),
             issue("SHOP-3", "Story", "Add product to cart", "Shoppers add products to the cart from the product page.",
                   "- Quantity 1-99\n- Out-of-stock products cannot be added\n- Cart badge updates", &["Cart"], "High", &[]),
             issue("SHOP-4", "Story", "Apply discount code at checkout",
@@ -176,6 +187,16 @@ impl Default for DemoJira {
             },
             issue("SHOP-103", "Test", "Logout clears session",
                   "1. Login 2. Click logout -> login page; back button does not restore session", "", &[], "", &[]),
+            // behaviour that is tested but written down in no story: a wishlist, the order email
+            issue("SHOP-107", "Test", "Wishlist keeps saved products for the next visit",
+                  "1. Add a product to the wishlist 2. Close the browser and come back the next day -> the product is still in the wishlist",
+                  "", &["Wishlist"], "", &[]),
+            issue("SHOP-108", "Test", "Remove a product from the wishlist",
+                  "1. Open the wishlist 2. Click remove next to a product -> the product disappears and the wishlist counter goes down by one",
+                  "", &["Wishlist"], "", &[]),
+            issue("SHOP-109", "Test", "Order confirmation email lists items and total",
+                  "1. Place an order -> a confirmation email arrives with every item, its quantity, and the order total",
+                  "", &["Checkout"], "", &[]),
         ];
         // test plans and executions of release 2.4 (dates are set below, relative to today)
         let mut issues = issues;
@@ -547,18 +568,18 @@ impl JiraApi for DemoJira {
         Ok(())
     }
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
-        if let Some(r) = self
-            .issues
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|i| i.key == requirement_key)
-        {
+        let mut issues = self.issues.lock().unwrap();
+        let ty = issues
+            .iter()
+            .find(|i| i.key == test_key)
+            .map(|i| i.issue_type.clone())
+            .unwrap_or_else(|| "Test".into());
+        if let Some(r) = issues.iter_mut().find(|i| i.key == requirement_key) {
             r.links.push(Link {
                 link_type: link_type.into(),
                 direction: "inward".into(),
                 key: test_key.into(),
-                issue_type: "Test".into(),
+                issue_type: ty,
             });
         }
         Ok(())
@@ -568,6 +589,7 @@ impl JiraApi for DemoJira {
             vec!["Story", "Bug", "Test", "Test Execution"]
         } else {
             vec![
+                "Epic",
                 "Story",
                 "Bug",
                 "NCR",
@@ -675,6 +697,24 @@ impl JiraApi for DemoJira {
                 email: format!("{id}@example.com"),
             })
             .collect())
+    }
+    async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
+        let mut issues = self.issues.lock().unwrap();
+        let i = issues
+            .iter_mut()
+            .find(|i| i.key == key)
+            .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
+        i.parent = epic.to_string();
+        Ok(())
+    }
+    async fn set_text(&self, key: &str, _field: &str, text: &str) -> Result<()> {
+        let mut issues = self.issues.lock().unwrap();
+        let i = issues
+            .iter_mut()
+            .find(|i| i.key == key)
+            .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
+        i.acceptance_criteria = text.to_string();
+        Ok(())
     }
     async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
         let mut issues = self.issues.lock().unwrap();
@@ -863,6 +903,134 @@ fn demo_group(user: &str) -> String {
     json!({"groups": groups, "misplaced": misplaced}).to_string()
 }
 
+/// Demo naming of evidence groups: by the words in the evidence.
+fn demo_name_gaps(user: &str) -> String {
+    let mut gaps = vec![];
+    for block in user.split("=== Group ").skip(1) {
+        let no: u32 = block
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let evidence = block
+            .split("Nearest existing stories:")
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        let items = evidence.lines().filter(|l| l.starts_with("- ")).count();
+        let (title, behaviour, epic) = if evidence.contains("wishlist") {
+            (
+                "Wishlist: save products for later",
+                "Shoppers keep products in a wishlist until their next visit, and can remove them.",
+                "",
+            )
+        } else if evidence.contains("confirmation email") {
+            ("Order confirmation email", "After an order is placed the customer gets an email listing every item, its quantity and the order total.", "")
+        } else if evidence.contains("invoice") {
+            ("Invoice PDF for orders", "Customers receive an invoice PDF for their order, with VAT calculated after discounts.", "")
+        } else {
+            ("", "", "")
+        };
+        let first = evidence
+            .lines()
+            .find(|l| l.starts_with("- "))
+            .unwrap_or("")
+            .to_string();
+        // what an existing story already describes: the lockout, discount codes, the cart
+        let near = block
+            .split("Nearest existing stories:")
+            .nth(1)
+            .unwrap_or("");
+        let covered_by = if !title.is_empty() {
+            ""
+        } else if evidence.contains("lock") && near.contains("SHOP-2 ") {
+            "SHOP-2"
+        } else if evidence.contains("discount") && near.contains("SHOP-4 ") {
+            "SHOP-4"
+        } else if (evidence.contains("cart") || evidence.contains("quantity"))
+            && near.contains("SHOP-3 ")
+        {
+            "SHOP-3"
+        } else {
+            ""
+        };
+        gaps.push(json!({
+            "group": no, "covered_by": covered_by,
+            "title": if title.is_empty() { first.split(']').nth(1).unwrap_or("").split('|').next().unwrap_or("").trim().to_string() } else { title.to_string() },
+            "behaviour": behaviour,
+            "why": format!("{items} item{} show{} it, but no story describes it.", if items == 1 { "" } else { "s" }, if items == 1 { "s" } else { "" }),
+            "confidence": if items >= 2 { "high" } else { "medium" },
+            "epic": epic,
+        }));
+    }
+    json!({ "gaps": gaps }).to_string()
+}
+
+/// Demo epic check: functions in the epic's description that no story under it mentions.
+fn demo_epic_gaps(user: &str) -> String {
+    let mut gaps = vec![];
+    for block in user.split("=== EPIC ").skip(1) {
+        let key = block.split_whitespace().next().unwrap_or("");
+        let (desc, kids) = block.split_once("Stories under it").unwrap_or((block, ""));
+        let kids = kids.to_lowercase();
+        for (word, quote, title, behaviour) in [
+            (
+                "reset",
+                "reset their password by email",
+                "Password reset by email",
+                "Customers who forgot their password reset it with a link sent by email.",
+            ),
+            (
+                "delete",
+                "delete their account and personal data on request (GDPR)",
+                "Delete account and personal data",
+                "Customers can have their account and personal data deleted on request.",
+            ),
+        ] {
+            if desc.contains(quote) && !kids.contains(word) {
+                gaps.push(
+                    json!({"epic": key, "title": title, "behaviour": behaviour, "quote": quote}),
+                );
+            }
+        }
+    }
+    json!({ "gaps": gaps }).to_string()
+}
+
+/// Demo story: one criterion for each piece of evidence.
+fn demo_story(user: &str) -> String {
+    let title = user
+        .lines()
+        .find_map(|l| l.strip_prefix("MISSING STORY: "))
+        .unwrap_or("Documented behaviour")
+        .to_string();
+    let re = Regex::new(r"(?m)^=== (\S+) \[([^\]]*)\] (.+)$").unwrap();
+    let criteria: Vec<_> = re
+        .captures_iter(user)
+        .take(6)
+        .map(|c| {
+            let (key, ty, what) = (&c[1], &c[2], c[3].to_string());
+            let text = if ty == "Epic" {
+                format!("Given a customer with an account, when they ask for it, then: {}", title.to_lowercase())
+            } else if ty == "Test" {
+                format!("Given the situation in {key}, when the shopper does it, then {}", what.to_lowercase())
+            } else {
+                format!("Given the situation reported in {key}, when it happens again, then the problem \"{}\" does not occur", what.to_lowercase())
+            };
+            json!({"text": text, "evidence": [key]})
+        })
+        .collect();
+    json!({
+        "summary": title,
+        "user_story": format!("As a shopper, I want {}, so that I can rely on it.", title.to_lowercase()),
+        "description": "This behaviour exists and is tested, but no story described it yet.",
+        "acceptance_criteria": criteria,
+        "open_questions": ["Is there a limit on how many items this applies to?"],
+        "split": [],
+    })
+    .to_string()
+}
+
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
 pub struct DemoAi;
 
@@ -882,6 +1050,15 @@ impl Ai for DemoAi {
         }
         if system.starts_with(GROUP_SYSTEM) {
             return Ok(demo_group(user));
+        }
+        if system.starts_with(NAME_SYSTEM) {
+            return Ok(demo_name_gaps(user));
+        }
+        if system.starts_with(EPIC_SYSTEM) {
+            return Ok(demo_epic_gaps(user));
+        }
+        if system.starts_with(STORY_SYSTEM) {
+            return Ok(demo_story(user));
         }
         if system.starts_with(BRIEF_SYSTEM) {
             let known: Vec<&str> = if user.contains("Non-conformance reports") {

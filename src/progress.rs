@@ -34,6 +34,8 @@ pub enum Stage {
     Verify,
     /// Test sets: grouping tests into suggested sets.
     Group,
+    /// Missing stories: naming groups of evidence and checking epics.
+    Stories,
     Finished,
 }
 
@@ -48,6 +50,7 @@ impl Stage {
             Stage::Review => "Checking components, priority, severity, labels and test links",
             Stage::Verify => "Checking resolved non-conformance reports",
             Stage::Group => "Grouping tests into sets",
+            Stage::Stories => "Looking for behaviour without a story",
             Stage::Finished => "Finished",
         }
     }
