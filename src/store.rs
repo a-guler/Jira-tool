@@ -122,6 +122,28 @@ CREATE TABLE IF NOT EXISTS readiness (
     checked_at TEXT NOT NULL,
     PRIMARY KEY (project, key)
 );
+-- A test execution's results as read on a day: the burndown when runs carry no dates.
+CREATE TABLE IF NOT EXISTS run_days (
+    project TEXT NOT NULL,
+    execution TEXT NOT NULL,
+    day TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    todo INTEGER NOT NULL,
+    pass INTEGER NOT NULL,
+    fail INTEGER NOT NULL,
+    PRIMARY KEY (project, execution, day)
+);
+-- Release sign-offs: the decision, who signed, and the report as it was then.
+CREATE TABLE IF NOT EXISTS signoffs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    version TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    signed_by TEXT NOT NULL,
+    signed_at TEXT NOT NULL,
+    report TEXT NOT NULL
+);
 "#;
 
 /// A change in the Jira history: (project, how to undo it, when it was undone).
@@ -142,7 +164,12 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("test_reviews", "test_reviews WHERE project = ?1"),
     ("ncr_marks", "ncr_marks WHERE project = ?1"),
     ("readiness", "readiness WHERE project = ?1"),
+    ("run_days", "run_days WHERE project = ?1"),
+    ("signoffs", "signoffs WHERE project = ?1"),
 ];
+
+/// One day of an execution's results: (day, total, to do, passed, failed).
+pub type RunDay = (String, usize, usize, usize, usize);
 
 /// A story whose text changed after it was first analysed.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -555,6 +582,108 @@ impl Store {
             out.insert(k, (fp, v));
         }
         Ok(out)
+    }
+
+    /// Record an execution's results as read today (one row per day; the last read wins).
+    /// `counts`: (total, to do, passed, failed).
+    pub fn put_run_day(
+        &self,
+        project: &str,
+        execution: &str,
+        day: &str,
+        counts: (usize, usize, usize, usize),
+    ) -> Result<()> {
+        let (total, todo, pass, fail) = counts;
+        self.db.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO run_days(project, execution, day, total, todo, pass, fail) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![project, execution, day, total as i64, todo as i64, pass as i64, fail as i64],
+        )?;
+        Ok(())
+    }
+
+    /// An execution's recorded days, oldest first: (day, total, to do, passed, failed).
+    pub fn run_days(&self, project: &str, execution: &str) -> Result<Vec<RunDay>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare(
+            "SELECT day, total, todo, pass, fail FROM run_days WHERE project = ?1 AND execution = ?2 ORDER BY day",
+        )?;
+        let rows = st.query_map(params![project, execution], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)? as usize,
+                r.get::<_, i64>(2)? as usize,
+                r.get::<_, i64>(3)? as usize,
+                r.get::<_, i64>(4)? as usize,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Save a release sign-off; returns its id.
+    pub fn add_signoff(
+        &self,
+        project: &str,
+        version: &str,
+        decision: &str,
+        notes: &str,
+        signed_by: &str,
+        report: &Value,
+    ) -> Result<i64> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO signoffs(project, version, decision, notes, signed_by, signed_at, report) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![project, version, decision, notes, signed_by, now(), report.to_string()],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    /// A release's sign-offs, newest first (`with_report`: with the report as it was then).
+    pub fn signoffs(&self, project: &str, version: &str, with_report: bool) -> Result<Vec<Value>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare(
+            "SELECT id, decision, notes, signed_by, signed_at, report FROM signoffs WHERE project = ?1 AND version = ?2 ORDER BY id DESC",
+        )?;
+        let rows = st.query_map(params![project, version], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        let mut out = vec![];
+        for r in rows {
+            let (id, decision, notes, by, at, report) = r?;
+            let mut v = json!({"id": id, "version": version, "decision": decision, "notes": notes, "signed_by": by, "signed_at": at});
+            if with_report {
+                v["report"] = serde_json::from_str(&report).unwrap_or_default();
+            }
+            out.push(v);
+        }
+        Ok(out)
+    }
+
+    /// One sign-off with its report.
+    pub fn signoff(&self, project: &str, id: i64) -> Result<Option<Value>> {
+        let version: Option<String> = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT version FROM signoffs WHERE project = ?1 AND id = ?2",
+                params![project, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(version) = version else {
+            return Ok(None);
+        };
+        Ok(self
+            .signoffs(project, &version, true)?
+            .into_iter()
+            .find(|s| s["id"] == id))
     }
 
     /// Mark a change as undone.

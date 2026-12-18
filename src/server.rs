@@ -444,6 +444,19 @@ pub fn router(state: AppState) -> Router {
         .route("/api/jira-log/{id}/undo", post(undo_change))
         .route("/api/projects/{key}/suite", get(test_suite))
         .route(
+            "/api/projects/{key}/signoff",
+            get(signoff_report).post(sign_off),
+        )
+        .route("/api/projects/{key}/signoff/{id}", get(signoff_doc))
+        .route(
+            "/api/projects/{key}/signoff/{id}/comment",
+            post(post_signoff),
+        )
+        .route(
+            "/api/projects/{key}/executions/{exec}/burndown",
+            get(execution_burndown),
+        )
+        .route(
             "/api/projects/{key}/automation/{test}",
             post(automation_script),
         )
@@ -3500,6 +3513,186 @@ async fn undo_change(State(app): State<AppState>, Path(id): Path<i64>) -> ApiRes
     let done = crate::audit::undo(a.jira.as_ref(), &u).await?;
     app.store.mark_undone(id)?;
     Ok(Json(json!({ "ok": true, "done": done })))
+}
+
+#[derive(Deserialize)]
+struct SignoffQuery {
+    version: String,
+    format: Option<String>,
+}
+
+/// A release's sign-off report (JSON, or `format=md` as a Markdown file).
+async fn signoff_report(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<SignoffQuery>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    if !crate::settings::jira_configured(&a.s) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira first".into(),
+        ));
+    }
+    let today = chrono::Local::now().date_naive();
+    let Some(r) = a.signoff_report(&key, &q.version, today).await? else {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("{key} has no version {}", q.version),
+        ));
+    };
+    match q.format.as_deref() {
+        Some("md") => Ok(markdown_file(
+            &format!("test-signoff-{key}-{}.md", file_part(&q.version)),
+            crate::signoff::render(&r, None, crate::signoff::Fmt::Markdown),
+        )),
+        _ => Ok(Json(r).into_response()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SignOffBody {
+    version: String,
+    decision: String,
+    #[serde(default)]
+    notes: String,
+    signed_by: String,
+}
+
+/// Sign a release off: the decision, the tester's name and notes, and the report as it is now.
+async fn sign_off(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<SignOffBody>,
+) -> ApiResult<Json<Value>> {
+    let by = b.signed_by.trim();
+    if by.is_empty() || by.chars().count() > 100 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "say who signs off (100 characters at most)".into(),
+        ));
+    }
+    if b.notes.chars().count() > 10_000 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the notes are too long (10 000 characters at most)".into(),
+        ));
+    }
+    if !crate::signoff::DECISIONS.contains(&b.decision.as_str()) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "decision must be go, go_with_risks or no_go".into(),
+        ));
+    }
+    match app
+        .get()
+        .sign_off(&key, &b.version, &b.decision, &b.notes, by)
+        .await
+    {
+        Ok(v) => Ok(Json(v)),
+        Err(e) if format!("{e:#}").starts_with(&format!("{key} has no version ")) => {
+            Err(ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[derive(Deserialize)]
+struct DocQuery {
+    format: Option<String>,
+}
+
+/// A saved sign-off: JSON, or `format=md` / `wiki` as a file.
+async fn signoff_doc(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, i64)>,
+    Query(q): Query<DocQuery>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    let Some(so) = a.store.signoff(&key, id)? else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "no such sign-off".into()));
+    };
+    let name = format!(
+        "test-signoff-{key}-{}",
+        file_part(so["version"].as_str().unwrap_or_default())
+    );
+    Ok(match q.format.as_deref() {
+        Some("md") => markdown_file(
+            &format!("{name}.md"),
+            crate::signoff::render(&so["report"], Some(&so), crate::signoff::Fmt::Markdown),
+        ),
+        Some("wiki") => markdown_file(
+            &format!("{name}.txt"),
+            crate::signoff::render(&so["report"], Some(&so), crate::signoff::Fmt::Wiki),
+        ),
+        _ => Json(so).into_response(),
+    })
+}
+
+#[derive(Deserialize)]
+struct SignoffComment {
+    issue: String,
+}
+
+/// Post a sign-off as a comment in Jira (e.g. on the release's test plan).
+async fn post_signoff(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, i64)>,
+    Json(b): Json<SignoffComment>,
+) -> ApiResult<Json<Value>> {
+    let issue = exec_key(&key, &b.issue)?;
+    let a = app.get();
+    if a.store.signoff(&key, id)?.is_none() {
+        return Err(ApiError(StatusCode::NOT_FOUND, "no such sign-off".into()));
+    }
+    Ok(Json(a.post_signoff(&key, id, &issue).await?))
+}
+
+/// The burndown of one test execution: tests not run yet per day, and the plan.
+async fn execution_burndown(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    let today = chrono::Local::now().date_naive();
+    match app.get().execution_burndown(&key, &exec, today).await {
+        Ok(v) => Ok(Json(v)),
+        Err(e) if format!("{e:#}").ends_with("was not found in Jira") => {
+            Err(ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A text download.
+fn markdown_file(name: &str, body: String) -> Response {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/markdown; charset=utf-8".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// A version name as part of a file name.
+fn file_part(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// The test suite's health checks and the tests worth automating first.

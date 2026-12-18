@@ -115,7 +115,7 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 
 Every page is in the menu on the left, one click away, in groups: **★ My projects**; **Analyse**
 (Coverage report, Project knowledge, Specifications, Field suggestions, Test suite); **Write** (Test case drafts,
-Missing stories); **Run & verify** (Sprint, Release regression, Execution & NCRs, NCR verification,
+Missing stories); **Run & verify** (Sprint, Release regression, Release sign-off, Execution & NCRs, NCR verification,
 Test sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode lists its four pages the same
 way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
 instead of hiding buttons.
@@ -327,6 +327,36 @@ A test that **failed or was blocked in its last run is a must**, whatever it cov
 fix version and adds the tests: as Xray test runs (Xray on Data Center / Server, or Xray Cloud with
 its API key), otherwise as issue links. You can still copy the JQL (`key in (…)`) or download the
 list as CSV. Stories in the release without any test are listed separately.
+
+## Release sign-off: is the release ready?
+
+Tab **Release sign-off**: pick a fix version. The app reads its stories, tests, test executions and
+open bugs from Jira (no AI) and shows:
+
+- **Exit criteria**, each met (✓) or not (✗): every story has tests; every test has run; the pass
+  rate reaches 95%; no open critical bug (severity in the top two of your scale, or priority
+  Highest / Blocker / Critical); no open NCR on the release's stories. Two more are advisory (!):
+  all stories done, and no test waiting for a check after its story changed.
+- **Suggested decision**: *No go* while a critical bug is open, nothing ran or under 80% of the run
+  tests pass; *Go* when every criterion that is not advisory is met; otherwise *Go with known risks*.
+- Stories done, stories with tests, tests run, pass rate, open critical bugs and NCRs.
+- **Burndown**: test runs still to do per day, from the first execution of the release to its
+  release date, against a straight plan line. Dates come from Xray's run dates (Data Center / Server
+  and Cloud); where Xray gives none, from the counts the app read each day an execution was opened.
+- What is still open, in lists that fold: failing tests (with their bugs), tests not run, open bugs
+  and NCRs, stories without tests (with a link to their test drafts), tests to check after a story
+  change, stories not done and the executions with their results.
+
+**Sign off**: choose the decision (the suggestion is preselected), write the known issues and the
+risks you accept, and your name. Choosing a better decision than the criteria suggest needs a note
+that says why. The sign-off keeps the report as it was at that moment. Then **Copy as Markdown**,
+**Download (.md)** (for email, Confluence or Teams), or **Post to Jira** as a comment on the
+release's test plan or an execution, in Jira's own formatting (logged under Jira changes; dry run
+respected). Earlier sign-offs of the release stay listed. **Download report (.md)** in the toolbar
+gives the report before anyone signs.
+
+Each test execution (Execution & NCRs → one execution) shows its own **burndown**: tests not run yet
+per day, with a plan line to its due date (or end date, your planned date, or the release date).
 
 ## Xray on Jira Cloud
 
@@ -911,6 +941,10 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/drafts/bulk` | change several drafts: `{"ids":[1,2],"priority":"Low","type":"regression","add_labels":["smoke"],"remove_labels":[],"components":["Checkout"]}` |
 | GET | `/api/projects/{key}/components` | the project's components |
 | POST | `/api/projects/{key}/regression/execution` | create a test execution for a release: `{"version":"2.4","tests":["ABC-1"],"summary":"Regression 2.4"}` |
+| GET / POST | `/api/projects/{key}/signoff?version=2.4&format=md` | the release's sign-off report (JSON, or Markdown) / sign off: `{"version":"2.4","decision":"go_with_risks","notes":"…","signed_by":"Ayşe"}` (`go`, `go_with_risks`, `no_go`) |
+| GET | `/api/projects/{key}/signoff/{id}?format=md\|wiki` | a sign-off with its report (JSON, Markdown or Jira wiki text) |
+| POST | `/api/projects/{key}/signoff/{id}/comment` | post the sign-off as a comment in Jira (`{"issue":"ABC-400"}`) |
+| GET | `/api/projects/{key}/executions/{exec}/burndown` | tests not run yet per day and the plan line |
 | GET | `/api/jira-log?project=ABC&limit=500` | changes the app made in Jira, newest first (all projects without `project`) |
 | GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
 | GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |

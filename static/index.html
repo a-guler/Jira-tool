@@ -194,6 +194,29 @@
   .sui-score { width:70px; } .sui-score b { font-size:16px; } .sui-score .track { height:5px; border-radius:3px; background:var(--neutral-soft); overflow:hidden; margin-top:3px; } .sui-score .track > div { height:100%; background:var(--accent); border-radius:3px; }
   .sui-code { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; max-height:52vh; overflow:auto; font-size:12.5px; line-height:1.45; white-space:pre; }
   .sui-notes { margin:0; padding-left:18px; font-size:13px; } .sui-notes li { margin-bottom:3px; }
+  .trend .plan { stroke:var(--cross); fill:none; } .trend .today { stroke:var(--cross); } .trend .key.plan { background:repeating-linear-gradient(90deg, var(--cross) 0 4px, transparent 4px 7px); }
+  .burn h3 { margin:0 0 4px; } .burn-note { font-size:12px; margin:6px 0 4px; }
+  .sgn-head { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; justify-content:space-between; }
+  .sgn-title { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; } .sgn-title h2 { margin:0; }
+  .sgn-dec, .sgn-signed .sgn-title { display:flex; gap:10px; align-items:center; }
+  .sgn-dec { padding:8px 14px; border-radius:8px; border:1px solid var(--line); } .sgn-dec b { font-size:17px; }
+  .di { display:inline-flex; width:26px; height:26px; border-radius:50%; align-items:center; justify-content:center; font-weight:700; color:#fff; flex:none; }
+  .dec-go .di { background:var(--ok); } .dec-go_with_risks .di { background:var(--warn); } .dec-no_go .di { background:var(--bad); }
+  .sgn-dec.dec-go { background:var(--ok-soft); } .sgn-dec.dec-go_with_risks { background:var(--warn-soft); } .sgn-dec.dec-no_go { background:var(--bad-soft); }
+  .sgn-grid { display:grid; grid-template-columns:minmax(260px, 1fr) minmax(320px, 1.6fr); gap:12px; align-items:start; }
+  .sgn-grid > .card { margin:0; } @media (max-width:1000px) { .sgn-grid { grid-template-columns:1fr; } }
+  .sgn-crit h3 { margin:0 0 8px; } .sgn-crit ul { list-style:none; margin:0; padding:0; } .sgn-crit li { display:flex; gap:8px; padding:5px 0; border-bottom:1px solid var(--line); }
+  .sgn-crit li:last-child { border-bottom:none; } .sgn-crit .ci { width:18px; flex:none; font-weight:700; text-align:center; }
+  .sgn-crit li.ok .ci { color:var(--ok); } .sgn-crit li.bad .ci { color:var(--bad); } .sgn-crit li.adv .ci { color:var(--warn); }
+  .sgn-rule { font-size:12px; margin:10px 0 0; } .sgn-grid { margin-bottom:12px; }
+  .sgn-form h3, .sgn-signed h3 { margin:0 0 4px; } .sgn-form > p { margin:0 0 10px; font-size:13px; }
+  .sgn-fields { display:flex; flex-wrap:wrap; gap:12px; } .sgn-form label { display:flex; flex-direction:column; gap:4px; font-weight:600; font-size:13px; }
+  .sgn-form select, .sgn-form input { min-width:240px; } .sgn-notes { margin-top:10px; } .sgn-notes textarea { width:100%; font-weight:400; }
+  .sgn-warn:not(:empty) { margin:6px 0 0; font-size:13px; color:var(--warn-ink); } .sgn-form .row { display:flex; gap:8px; margin-top:10px; }
+  .sgn-signed { border-left:4px solid var(--line); } .sgn-signed.dec-go { border-left-color:var(--ok); } .sgn-signed.dec-go_with_risks { border-left-color:var(--warn); } .sgn-signed.dec-no_go { border-left-color:var(--bad); }
+  .sgn-snotes { white-space:pre-wrap; margin:8px 0 0 36px; } .sgn-acts { display:flex; margin-top:10px; gap:8px; flex-wrap:wrap; align-items:center; } .sgn-signed .grow { flex:1; }
+  .sgn-list > summary { cursor:pointer; display:flex; gap:8px; align-items:center; } .sgn-list[open] > summary { margin-bottom:8px; } .sgn-list table { width:100%; }
+  .sgn-pill { white-space:nowrap; font-size:12px; font-weight:600; }
   .bug-top { display:flex; align-items:center; justify-content:space-between; gap:12px; } .bug-top h2 { margin:0; font-size:18px; } .bug-top .linkish { font-size:18px; }
   .bug-of { margin:2px 0 14px; font-size:13px; } .bug-body { display:flex; flex-direction:column; gap:12px; }
   .bug-f { display:flex; flex-direction:column; gap:4px; font-size:13px; min-width:0; } .bug-f > span { font-weight:600; } .bug-f input:not([type=checkbox]), .bug-f select, .bug-f textarea { width:100%; box-sizing:border-box; }
@@ -528,6 +551,7 @@
     <div class="nav-h eng-only" role="presentation">Run &amp; verify</div>
       <button class="tab eng-only" data-tab="sprint" title="The stories of a sprint from the tester's side: are they ready to test, do they have tests, do the tests pass">Sprint</button>
       <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
+      <button class="tab eng-only" data-tab="signoff" title="Is the release ready? Exit criteria, what is still open, the burndown of its test runs, and a sign-off to share or post to Jira">Release sign-off</button>
       <button class="tab eng-only" data-tab="tracking" title="Your test executions with every test result, and the NCRs to verify or still open">Execution &amp; NCRs</button>
       <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
       <button class="tab eng-only" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
@@ -553,6 +577,7 @@
   <section id="ncr" hidden></section>
   <section id="sprint" hidden></section>
   <section id="release" hidden></section>
+  <section id="signoff" hidden></section>
   <section id="tracking" hidden></section>
   <section id="sets" hidden></section>
   <section id="jlog" hidden></section>
@@ -753,7 +778,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  sprint: () => loadSprint(), suite: () => loadSuite(), release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  sprint: () => loadSprint(), suite: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -773,7 +798,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); if (!$("#sprint").hidden) loadSprint(); if (!$("#suite").hidden) loadSuite(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); if (!$("#sprint").hidden) loadSprint(); if (!$("#suite").hidden) loadSuite(); if (!$("#signoff").hidden) loadSignoff(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     PREFS = await api("/api/prefs").catch(() => PREFS);
     if (PREFS?.lang && PREFS.lang !== LANG) setLang(PREFS.lang, { save: false });
@@ -2126,6 +2151,7 @@ async function openExecution(execKey, force) {
   trkState.view = "exec"; trkState.exec = execKey;
   if (!force && trkState.execData?.key === execKey) return renderTracking();
   if (trkState.execData?.key !== execKey) trkState.execFilter = "all";
+  if (trkState.burn) delete trkState.burn[execKey];
   fill(box, el("div", { class: "empty" }, `Reading ${execKey} and its test results from Jira…`));
   try {
     const [d] = await Promise.all([api(`/api/projects/${key}/executions/${encodeURIComponent(execKey)}`),
@@ -2193,6 +2219,298 @@ function ncrWeekChart(trend) {
     el("details", {}, el("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, "Show as table"),
       el("table", {}, el("tr", {}, ["Week", "Opened", "Resolved"].map(h => el("th", {}, h))),
         trend.map(w => el("tr", {}, el("td", {}, `${short(w.start)} – ${short(w.end)}`), el("td", {}, w.opened), el("td", {}, w.closed))))));
+}
+
+// Burndown: test runs still to do per day, against a straight plan to the end date.
+// One solid line (what is left), a dashed reference (the plan), today, hover, a table and a caveat.
+function burnChart(b, title, what, { wide, extra } = {}) {
+  const pts = b?.points || [];
+  const known = pts.map((p, i) => [p, i]).filter(([p]) => p.remaining != null);
+  if (known.length < 2) return null;
+  const W = wide ? 1000 : 720, H = wide ? 240 : 220, L = 36, R = 60, T = 14, B = 28;
+  const hasPlan = pts.some(p => p.ideal != null);
+  const max = Math.max(1, ...pts.map(p => Math.max(p.remaining ?? 0, p.ideal ?? 0)));
+  const step = Math.max(1, Math.ceil(max / 4)), top = step * Math.ceil(max / step);
+  const n = pts.length;
+  const x = i => L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1));
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const ns = "http://www.w3.org/2000/svg";
+  const S = (tag, attrs, ...kids) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); kids.forEach(c => e.append(c)); return e; };
+  const day = d => new Date(d + "T00:00:00").toLocaleDateString(LOC(), { day: "numeric", month: "short" });
+  const [last, ti] = known[known.length - 1];
+  const svg = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${title}: ${last.remaining} left on ${day(last.day)}` + (b.end ? `, plan ends ${day(b.end)}` : "") });
+  for (let g = 0; g <= top; g += step) {
+    svg.append(S("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), class: "grid", "stroke-width": 1 }));
+    svg.append(S("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end", "font-size": 11, class: "axis" }, String(g)));
+  }
+  // x labels: the first and last day, and a few between when there is room
+  const every = Math.max(1, Math.ceil(n / 6));
+  pts.forEach((p, i) => {
+    if (i === 0 || i === n - 1 || (i % every === 0 && i < n - 1 - every * 0.7))
+      svg.append(S("text", { x: x(i), y: H - 8, "font-size": 11, class: "axis", "text-anchor": i === 0 ? "start" : i === n - 1 ? "end" : "middle" }, day(p.day)));
+  });
+  // today (when the chart goes on past it, towards the end date)
+  if (ti < n - 1) {
+    svg.append(S("line", { x1: x(ti), x2: x(ti), y1: T, y2: H - B, class: "today", "stroke-width": 1, "stroke-dasharray": "2 3" }));
+    svg.append(S("text", { x: x(ti) + 4, y: T + 9, "font-size": 11, class: "axis" }, "today"));
+  }
+  if (hasPlan) {
+    // a straight line from the start to the end date, then flat (the daily values are rounded)
+    const ip = pts.map((p, i) => [p, i]).filter(([p]) => p.ideal != null);
+    const zero = ip.find(([p]) => p.ideal === 0) || ip[ip.length - 1];
+    const corners = [ip[0], zero, ip[ip.length - 1]].filter((c, k, a) => k === 0 || c[1] !== a[k - 1][1]);
+    svg.append(S("path", { d: corners.map(([p, i], k) => `${k ? "L" : "M"}${x(i).toFixed(1)},${y(p.ideal).toFixed(1)}`).join(""), class: "plan", "stroke-width": 1.5, "stroke-dasharray": "5 4" }));
+  }
+  // what is left: broken where a day has no reading
+  let d = "", pen = false;
+  pts.forEach((p, i) => {
+    if (p.remaining == null) { pen = false; return; }
+    d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(p.remaining).toFixed(1)}`; pen = true;
+  });
+  svg.append(S("path", { d, class: "s-1", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  svg.append(S("circle", { cx: x(ti), cy: y(last.remaining), r: 4, class: "s-1 dot", "stroke-width": 2 }));
+  svg.append(S("text", { x: ti < n - 1 ? x(ti) + 8 : W - R + 8, y: y(last.remaining) - (ti < n - 1 ? 8 : -4), "font-size": 12, class: "endv", "font-weight": 600 }, String(last.remaining)));
+  // hover: crosshair + tooltip for the nearest day
+  const wrap = el("div", { style: "position:relative" });
+  const cross = S("line", { y1: T, y2: H - B, class: "cross", "stroke-width": 1, visibility: "hidden" });
+  const tip = el("div", { class: "tip", hidden: "" });
+  svg.append(cross);
+  const hit = S("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(n - 1, Math.round((mx - L) / ((W - L - R) / Math.max(1, n - 1)))));
+    const p = pts[i], px = x(i);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    fill(tip, el("b", {}, fmtDay(p.day)),
+      el("div", {}, el("span", { class: "key s-1" }), `${what}: ${p.remaining ?? "–"}`),
+      hasPlan ? el("div", {}, el("span", { class: "key plan" }), `Plan: ${p.ideal == null ? "–" : Math.round(p.ideal)}`) : null);
+    tip.hidden = false;
+    tip.style.left = Math.min(px * r.width / W + 12, r.width - 190) + "px"; tip.style.top = "8px";
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
+  svg.append(hit);
+  wrap.append(svg, tip);
+  const caveat = [
+    b.source === "dates" ? "From the day Xray recorded for each test's latest run." :
+      b.source === "mixed" ? "From Xray's run dates where it has them, otherwise from the counts this app read on the days the execution was opened." :
+      "From the counts this app read on the days the execution was opened here; days in between carry the last count over.",
+    hasPlan ? `Plan: the same number of runs every day until ${fmtDay(b.end)}.` : "No end date, so no plan line.",
+    extra,
+  ].filter(Boolean).flatMap((t, i) => [i ? " " : null, el("span", {}, t)]);
+  return el("div", { class: "card trend burn" }, el("h3", {}, title),
+    hasPlan ? el("div", { class: "legend" }, el("span", {}, el("span", { class: "key s-1" }), what), el("span", {}, el("span", { class: "key plan" }), "Plan")) : null,
+    wrap, el("p", { class: "muted burn-note" }, ...caveat),
+    el("details", {}, el("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, "Show as table"),
+      el("table", {}, el("tr", {}, el("th", {}, "Day"), el("th", {}, what), hasPlan ? el("th", {}, "Plan") : null),
+        pts.slice(0, ti + 1).reverse().map(p => el("tr", {}, el("td", {}, fmtDay(p.day)), el("td", {}, p.remaining ?? "–"), hasPlan ? el("td", {}, p.ideal == null ? "–" : Math.round(p.ideal)) : null)))));
+}
+// The burndown of one execution, read when its page opens.
+function execBurn(x) {
+  const slot = el("div");
+  const cache = trkState.burn || (trkState.burn = {});
+  const put = b => { const c = burnChart(b, "Burndown: tests not run yet, per day", "Not run yet", { wide: true }); if (c) fill(slot, c); };
+  if (cache[x.key]) put(cache[x.key]);
+  else api(`/api/projects/${project()}/executions/${encodeURIComponent(x.key)}/burndown`).then(b => { cache[x.key] = b; put(b); }).catch(() => {});
+  return slot;
+}
+
+// ------------------------------------------------------------ release sign-off
+const sgnState = { project: "", versions: null, version: "", data: null, error: "" };
+const DECISIONS = { go: "Go", go_with_risks: "Go with known risks", no_go: "No go" };
+const DECISION_ICON = { go: "✓", go_with_risks: "!", no_go: "✗" };
+const DECISION_RANK = { no_go: 0, go_with_risks: 1, go: 2 };
+
+async function loadSignoff(fresh) {
+  const key = project();
+  if (!key) return;
+  if (sgnState.project !== key) Object.assign(sgnState, { project: key, versions: null, version: "", data: null, error: "" });
+  if (!sgnState.versions) {
+    renderSignoff("Reading the project's releases from Jira…");
+    sgnState.versions = await api(`/api/projects/${key}/versions`).catch(e => { sgnState.error = e.message; return []; });
+    if (key !== project()) return;
+    const next = sgnState.versions.find(v => !v.released) || sgnState.versions[sgnState.versions.length - 1];
+    sgnState.version = sgnState.version || next?.name || "";
+  }
+  if (!sgnState.version) return renderSignoff();
+  if (!fresh && sgnState.data?.version === sgnState.version) return renderSignoff();
+  sgnState.data = null; sgnState.error = "";
+  renderSignoff(`Reading ${sgnState.version} from Jira: its stories, tests, executions and bugs…`);
+  const version = sgnState.version;
+  try {
+    const d = await api(`/api/projects/${key}/signoff?version=${encodeURIComponent(version)}`);
+    if (key !== project() || version !== sgnState.version) return;
+    sgnState.data = d;
+  } catch (e) { sgnState.error = e.message; }
+  renderSignoff();
+}
+
+function renderSignoff(busy) {
+  const key = project(), d = sgnState.data, box = $("#signoff");
+  const vers = sgnState.versions || [];
+  const base = `/api/projects/${key}/signoff`;
+  const sel = el("select", { "aria-label": "Release", onchange: e => { sgnState.version = e.target.value; loadSignoff(); } },
+    vers.length ? [...vers].reverse().map(v => el("option", { value: v.name, ...(v.name === sgnState.version ? { selected: "" } : {}) },
+      `${v.name}${v.released ? " (released)" : ""}${v.release_date ? " · " + v.release_date : ""}`)) : el("option", { value: "" }, "No versions in this project"));
+  const bar = el("div", { class: "toolbar" }, el("b", {}, "Release"), sel, el("span", { class: "grow" }),
+    d ? el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(d.read_at)}`) : null,
+    d ? el("a", { href: `${base}?version=${encodeURIComponent(d.version)}&format=md`, title: "The report as it is now, not signed off, as a Markdown file" }, "Download report (.md)") : null,
+    el("button", { onclick: () => loadSignoff(true), ...(busy || !sgnState.version ? { disabled: "" } : {}) }, "Read Jira again"));
+  if (busy) return fill(box, bar, el("div", { class: "empty" }, busy));
+  if (sgnState.error) return fill(box, bar, el("div", { class: "banner" }, sgnState.error));
+  if (!vers.length) return fill(box, bar, el("div", { class: "empty" }, "This project has no versions (releases) in Jira. A sign-off is for one release: its stories, tests and executions are the ones with that fix version."));
+  if (!d) return fill(box, bar);
+  const t = d.tests, st = d.stories, without = st.without_tests || [];
+  const critical = d.bugs.filter(b => b.critical && !b.ncr).length, ncrs = d.bugs.filter(b => b.ncr).length;
+  const ran = t.total - t.not_run;
+  const crit = el("div", { class: "card sgn-crit" }, el("h3", {}, "Exit criteria"),
+    el("ul", {}, d.criteria.map(c => el("li", { class: c.ok ? "ok" : c.advisory ? "adv" : "bad" },
+      el("span", { class: "ci", "aria-hidden": "true" }, c.ok ? "✓" : c.advisory ? "!" : "✗"),
+      el("span", {}, c.text), c.advisory && !c.ok ? el("span", { class: "muted" }, " · advisory") : null))),
+    el("p", { class: "muted sgn-rule" }, "The suggestion: no go while a critical bug is open, nothing ran, or fewer than 80% of the tests run pass; go when every criterion that is not advisory is met; otherwise go with known risks."));
+  const last = d.signoffs[0];
+  return fill(box, bar,
+    el("div", { class: "card sgn-head" },
+      el("div", { class: "sgn-title" },
+        el("h2", {}, `${d.project} ${d.version}`),
+        d.released ? el("span", { class: "status published" }, "released") : null,
+        el("span", { class: "muted" }, d.release_date ? [`Release date ${fmtDay(d.release_date)}`, d.released ? null : [" · ", el("span", {}, dueText(d.days_left))]] : "No release date")),
+      el("div", { class: "sgn-dec dec-" + d.suggested },
+        el("span", { class: "di", "aria-hidden": "true" }, DECISION_ICON[d.suggested]),
+        el("div", {}, el("div", { class: "muted" }, "Suggested decision"), el("b", {}, DECISIONS[d.suggested])))),
+    d.notes.map(n => el("div", { class: "banner" }, n)),
+    el("div", { class: "kpis" },
+      trkKpi(`${st.done} of ${st.total}`, "Stories done", st.total && st.done === st.total ? "s-ok" : ""),
+      trkKpi(`${st.total - without.length} of ${st.total}`, "Stories with tests", without.length ? "s-bad" : st.total ? "s-ok" : ""),
+      trkKpi(`${ran} of ${t.total}`, "Tests run", t.not_run ? "s-mid" : t.total ? "s-ok" : ""),
+      trkKpi(t.pass_rate == null ? "–" : Math.round(t.pass_rate) + "%", "Pass rate (goal 95%)", rateCls(t.pass_rate), `${t.passed} passed, ${t.failed} failed${t.other ? `, ${t.other} blocked or other` : ""}`),
+      trkKpi(critical, "Open critical bugs", critical ? "s-bad" : "s-ok"),
+      trkKpi(ncrs, "Open NCRs", ncrs ? "s-mid" : "")),
+    el("div", { class: "sgn-grid" }, crit,
+      burnChart(d.burndown, "Burndown: test runs still to do, per day", "Still to do", { extra: "Every test of every execution in the release counts, so a test in two executions counts twice; an execution counts from the day it was created." })
+        || el("div", { class: "card sgn-noburn" }, el("h3", {}, "Burndown"), el("p", { class: "muted" }, d.executions.length ? "Not enough days with results yet to draw it." : "No test execution has this fix version yet."))),
+    signedCard(d, last),
+    signForm(d),
+    sgnLists(d),
+    d.signoffs.length > 1 ? sgnHistory(d) : null);
+}
+
+// What is still open, in lists that fold.
+function sgnLists(d) {
+  const fold = (title, n, open, body) => n ? el("details", { class: "card sgn-list", ...(open ? { open: "" } : {}) },
+    el("summary", {}, el("b", {}, title), el("span", { class: "seg-n" }, n)), body) : null;
+  const tbl = (head, rows) => el("table", {}, el("thead", {}, el("tr", {}, head.map(h => el("th", {}, h)))), el("tbody", {}, rows));
+  const sev = b => [b.severity, b.priority].filter(Boolean).join(" · ") || "–";
+  const without = d.stories.without_tests || [];
+  return [
+    fold("Failing tests", d.failing.length, true, tbl(["Test", "Result", "Execution", "Bugs"], d.failing.map(f => el("tr", {},
+      el("td", {}, jk(f.test), el("div", {}, f.summary)), el("td", {}, runPill(f.status, runClass(f.status) === "pass" ? "pass" : runClass(f.status) === "fail" ? "fail" : "other")),
+      el("td", {}, jk(f.execution)),
+      el("td", {}, f.bugs.length ? f.bugs.map(b => el("div", {}, jk(b.key), " ", el("span", { class: "muted" }, b.status))) : el("span", { class: "muted" }, "none linked")))))),
+    fold("Open bugs and NCRs", d.bugs.length, true, tbl(["Issue", "Type", "Status", "Severity · priority"], d.bugs.map(b => el("tr", {},
+      el("td", {}, jk(b.key), b.critical ? el("span", { class: "tier must", style: "margin-left:6px" }, "critical") : null, el("div", {}, b.summary)),
+      el("td", {}, b.type), el("td", {}, b.status), el("td", {}, sev(b)))))),
+    fold("Not run yet", d.not_run.length, d.not_run.length <= 10, tbl(["Test", "Execution"], d.not_run.map(r => el("tr", {},
+      el("td", {}, jk(r.test), el("div", {}, r.summary)), el("td", {}, jk(r.execution)))))),
+    fold("Stories without tests", without.length, without.length <= 10, tbl(["Story", "Status", ""], without.map(s => el("tr", {},
+      el("td", {}, jk(s.key), el("div", {}, s.summary)), el("td", {}, s.status),
+      el("td", { class: "sui-act" }, el("button", { class: "small", onclick: () => openDrafts(s.key), title: "The test case drafts for this story" }, "Test drafts")))))),
+    fold("Tests to check: their story changed", d.stale.length, false, tbl(["Test", "Story", "Story changed"], d.stale.map(s => el("tr", {},
+      el("td", {}, jk(s.test), el("div", {}, s.test_summary)), el("td", {}, jk(s.story), el("div", {}, s.story_summary)), el("td", {}, (s.changed_at || "").slice(0, 10) || "–"))))),
+    fold("Stories not done yet", d.stories.not_done.length, false, tbl(["Story", "Status"], d.stories.not_done.map(s => el("tr", {},
+      el("td", {}, jk(s.key), el("div", {}, s.summary)), el("td", {}, s.status))))),
+    fold("Test executions", d.executions.length, false, tbl(["Execution", "Status", "Run", "Results"], d.executions.map(x => {
+      const r = { pass: x.pass, fail: x.fail, other: x.other, executing: 0, todo: x.todo, total: x.total };
+      return el("tr", {},
+        el("td", {}, el("a", { href: "#", title: `Open ${x.key} in Execution & NCRs`, onclick: e => { e.preventDefault(); showTab("tracking"); openExecution(x.key); } }, x.key), el("div", {}, x.summary)),
+        el("td", {}, x.status), el("td", { style: "white-space:nowrap" }, `${x.total - x.todo} of ${x.total}`),
+        el("td", { style: "min-width:160px" }, x.total ? [bigBar(r), runKeys(r)] : el("span", { class: "muted" }, "no tests")));
+    }))),
+  ];
+}
+
+// The form: the decision (the suggestion first), the known issues and risks, who signs.
+function signForm(d) {
+  const dec = el("select", { "aria-label": "Decision" }, Object.entries(DECISIONS).map(([k, l]) =>
+    el("option", { value: k, ...(k === d.suggested ? { selected: "" } : {}) }, l + (k === d.suggested ? " (suggested)" : ""))));
+  const notes = el("textarea", { rows: 4, maxlength: 10000, placeholder: "e.g. SHOP-103 fails on Safari only: accepted, fixed in 2.4.1. SHOP-4 is tested by hand." });
+  const who = el("input", { value: localStorage.getItem("signoff-by") || "", maxlength: 100, placeholder: "Your name", autocomplete: "name" });
+  const warn = el("div", { class: "muted sgn-warn" });
+  const check = () => {
+    const better = DECISION_RANK[dec.value] > DECISION_RANK[d.suggested];
+    fill(warn, better ? `The criteria suggest “${DECISIONS[d.suggested]}”: say in the notes why the release can go anyway.` : "");
+  };
+  dec.onchange = check;
+  const btn = el("button", { class: "primary" }, "Sign off");
+  btn.onclick = async () => {
+    const signed_by = who.value.trim();
+    if (!signed_by) { who.focus(); return msg("Say who signs off."); }
+    if (DECISION_RANK[dec.value] > DECISION_RANK[d.suggested] && !notes.value.trim()) { notes.focus(); return msg("Say in the notes why the release can go anyway."); }
+    if (!confirm(`Sign off ${d.version} as “${DECISIONS[dec.value]}”? The report is saved with the decision as it is now.`)) return;
+    btn.setAttribute("disabled", "");
+    try {
+      const r = await api(`/api/projects/${project()}/signoff`, { method: "POST", body: JSON.stringify({ version: d.version, decision: dec.value, notes: notes.value, signed_by }) });
+      localStorage.setItem("signoff-by", signed_by);
+      const { report, ...rec } = r;
+      d.signoffs.unshift(rec);
+      msg(`${d.version} signed off: ${DECISIONS[rec.decision]}.`);
+      renderSignoff();
+      document.querySelector("#signoff .sgn-signed")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } catch (e) { msg(`Error: ${e.message}`); btn.removeAttribute("disabled"); }
+  };
+  return el("div", { class: "card sgn-form" },
+    el("h3", {}, d.signoffs.length ? "Sign off again" : "Sign off"),
+    el("p", { class: "muted" }, "Records your decision with the report as it is now. Then copy it, download it, or post it as a comment on the release's test plan in Jira."),
+    el("div", { class: "sgn-fields" },
+      el("label", {}, el("span", {}, "Decision"), dec),
+      el("label", {}, el("span", {}, "Signed off by"), who)),
+    el("label", { class: "sgn-notes" }, el("span", {}, "Known issues and accepted risks"), notes),
+    warn, el("div", { class: "row" }, btn));
+}
+
+// The latest sign-off: who decided what, and where it goes.
+function signedCard(d, s) {
+  if (!s) return null;
+  const key = project(), doc = `/api/projects/${key}/signoff/${s.id}`;
+  const targets = [...d.plans, ...d.executions.map(x => ({ key: x.key, summary: x.summary }))];
+  const issue = el("select", { "aria-label": "Issue to comment on" }, targets.length
+    ? targets.map(x => el("option", { value: x.key }, `${x.key} · ${x.summary.length > 50 ? x.summary.slice(0, 48) + "…" : x.summary}`))
+    : el("option", { value: "" }, "No test plan or execution in this release"));
+  const copy = async () => {
+    try {
+      const text = await fetch(`${doc}?format=md`).then(r => r.ok ? r.text() : Promise.reject(new Error(r.statusText)));
+      navigator.clipboard?.writeText(text).then(() => msg("The sign-off is copied as Markdown."), () => prompt("Copy:", text));
+    } catch (e) { msg(`Error: ${e.message}`); }
+  };
+  const post = async () => {
+    if (!issue.value || !confirm(`Add the sign-off of ${d.version} as a comment on ${issue.value} in Jira?`)) return;
+    try {
+      const r = await api(`${doc}/comment`, { method: "POST", body: JSON.stringify({ issue: issue.value }) });
+      msg(r.dry_run ? "Dry run: Jira was not changed." : `The sign-off is posted on ${issue.value}.`);
+    } catch (e) { msg(`Error: ${e.message}`); }
+  };
+  return el("div", { class: "card sgn-signed dec-" + s.decision },
+    el("div", { class: "sgn-title" },
+      el("span", { class: "di", "aria-hidden": "true" }, DECISION_ICON[s.decision]),
+      el("div", { class: "grow" }, el("b", {}, `Signed off: ${DECISIONS[s.decision]}`),
+        el("div", { class: "muted" }, `by ${s.signed_by} · ${new Date(s.signed_at).toLocaleString(LOC())}`))),
+    s.notes ? el("div", { class: "sgn-snotes" }, s.notes) : null,
+    el("div", { class: "row sgn-acts" },
+      el("button", { onclick: copy }, "Copy as Markdown"),
+      el("a", { href: `${doc}?format=md` }, "Download (.md)"),
+      el("span", { class: "grow" }),
+      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting" }, "Post to Jira")));
+}
+
+function sgnHistory(d) {
+  const base = `/api/projects/${project()}/signoff`;
+  return el("details", { class: "card sgn-list" }, el("summary", {}, el("b", {}, "Earlier sign-offs"), el("span", { class: "seg-n" }, d.signoffs.length - 1)),
+    el("table", {}, el("thead", {}, el("tr", {}, ["Signed", "Decision", "By", "Notes", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, d.signoffs.slice(1).map(s => el("tr", {},
+        el("td", { style: "white-space:nowrap" }, new Date(s.signed_at).toLocaleString(LOC())),
+        el("td", {}, el("span", { class: "sgn-pill dec-" + s.decision }, DECISION_ICON[s.decision], " ", DECISIONS[s.decision])),
+        el("td", {}, s.signed_by),
+        el("td", {}, s.notes ? (s.notes.length > 120 ? s.notes.slice(0, 118) + "…" : s.notes) : el("span", { class: "muted" }, "–")),
+        el("td", {}, el("a", { href: `${base}/${s.id}?format=md` }, ".md")))))));
 }
 
 const trkSel = (val, opts, on, label) => el("select", { onchange: e => on(e.target.value), ...(label ? { "aria-label": label } : {}) },
@@ -2336,7 +2654,8 @@ function execView(x, execs) {
         r.other ? trkKpi(r.other, "Blocked / other", "s-mid") : null,
         trkKpi(notRun, "Not run yet"),
         trkKpi(x.pass_rate == null ? "–" : x.pass_rate + "%", "Pass rate (of those run)", rateCls(x.pass_rate))),
-      r.total ? el("div", { class: "card" }, bigBar(r), runKeys(r)) : null] : null,
+      r.total ? el("div", { class: "card" }, bigBar(r), runKeys(r)) : null,
+      execBurn(x)] : null,
     x.tests.length ? el("div", { class: "card" },
       el("div", { class: "toolbar", style: "margin-bottom:8px" },
         x.results ? el("div", { class: "modes", role: "group", "aria-label": "Show" }, filters.map(([k, l]) =>
@@ -3765,6 +4084,7 @@ const STORED_LABELS = {
   drafts: ["unpublished draft"], field_suggestions: ["field suggestion"], story_texts: ["story snapshot"],
   test_reviews: ["test checked after story changes", "tests checked after story changes"],
   ncr_marks: ["NCR marked verified", "NCRs marked verified"], check_results: ["saved check result"], readiness: ["saved readiness check"],
+  run_days: ["daily execution count", "daily execution counts"], signoffs: ["release sign-off"],
 };
 const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
 async function renderDataCard(headers) {

@@ -420,7 +420,29 @@ impl JiraApi for Audited {
         Ok(())
     }
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
-        self.inner.execution_runs(execution_key).await
+        let runs = self.inner.execution_runs(execution_key).await?;
+        // what the execution looked like today: the burndown when runs carry no dates
+        if let (Some(r), Some((project, _))) = (&runs, execution_key.split_once('-')) {
+            let kind = |k: &str| {
+                r.iter()
+                    .filter(|x| crate::lead::run_kind(&x.status) == k)
+                    .count()
+            };
+            let todo = kind("todo") + kind("executing");
+            let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+            if let Err(e) = self.store.put_run_day(
+                project,
+                execution_key,
+                &day,
+                (r.len(), todo, kind("pass"), kind("fail")),
+            ) {
+                tracing::warn!("run counts of {execution_key} not kept: {e:#}");
+            }
+        }
+        Ok(runs)
+    }
+    async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
+        self.inner.run_dates(execution_key).await
     }
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         self.inner.test_steps(key).await

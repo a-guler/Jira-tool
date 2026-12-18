@@ -75,6 +75,11 @@ pub trait JiraApi: Send + Sync {
     async fn test_steps(&self, _key: &str) -> Result<Vec<TestStep>> {
         Ok(vec![])
     }
+    /// When each test of an execution was run: (test, day YYYY-MM-DD) for the runs that have a
+    /// result. None: the test tool does not say.
+    async fn run_dates(&self, _execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
+        Ok(None)
+    }
     /// Add the bug `defect` to the run of `test` in `execution` (Xray Server / Data Center).
     /// false: the connection cannot.
     async fn add_run_defect(&self, _execution: &str, _test: &str, _defect: &str) -> Result<bool> {
@@ -789,6 +794,22 @@ impl JiraClient {
     }
 }
 
+/// The day of a run's time, from ISO 8601 or Xray Server's "21/Sep/20 10:40 AM".
+pub fn run_day(when: &str) -> Option<String> {
+    let w = when.trim();
+    if let Some(d) = w
+        .get(..10)
+        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+    {
+        return Some(d.format("%Y-%m-%d").to_string());
+    }
+    let first = w.split_whitespace().next()?;
+    ["%d/%b/%y", "%d/%b/%Y", "%d.%m.%Y", "%d/%m/%Y"]
+        .iter()
+        .find_map(|f| chrono::NaiveDate::parse_from_str(first, f).ok())
+        .map(|d| d.format("%Y-%m-%d").to_string())
+}
+
 #[async_trait]
 impl JiraApi for JiraClient {
     async fn list_projects(&self) -> Result<Vec<Project>> {
@@ -1323,6 +1344,49 @@ impl JiraApi for JiraClient {
                 })
                 .collect()
         }))
+    }
+
+    async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
+        if let Some(x) = &self.xray {
+            let id = self.issue_id(execution_key).await?;
+            return Ok(x.run_dates(&id).await.ok());
+        }
+        if self.s.jira_deployment != JiraDeployment::Server {
+            return Ok(None);
+        }
+        // Xray Server / Data Center: the test runs with their start and finish times
+        let mut out = vec![];
+        for page in 1..=25 {
+            let resp = self
+                .req(
+                    reqwest::Method::GET,
+                    &format!("/rest/raven/1.0/testruns?testExecKey={execution_key}&page={page}&limit=200"),
+                )
+                .send_via(&self.gate)
+                .await?;
+            if !resp.status().is_success() {
+                return Ok(None);
+            }
+            let v: Value = resp.json().await.unwrap_or_default();
+            let Some(runs) = v.as_array() else {
+                return Ok(None);
+            };
+            for r in runs {
+                let test = str_at(r, &["testKey"]);
+                let when = ["finishedOnIso", "finishedOn", "executedOn"]
+                    .iter()
+                    .map(|f| str_at(r, &[f]))
+                    .find(|s| !s.is_empty())
+                    .unwrap_or_default();
+                if let (false, Some(day)) = (test.is_empty(), run_day(when)) {
+                    out.push((test.to_string(), day));
+                }
+            }
+            if runs.len() < 200 {
+                break;
+            }
+        }
+        Ok(Some(out))
     }
 
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {

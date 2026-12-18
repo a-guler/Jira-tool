@@ -492,6 +492,18 @@ impl JiraApi for DemoJira {
         }
         self.search_all(jql, limit).await
     }
+    async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
+        // the 2.4 regression run: SHOP-101 and SHOP-102 passed last week, SHOP-103 failed since
+        Ok(match execution_key {
+            "SHOP-401" => Some(vec![
+                ("SHOP-101".into(), demo_day(-6)),
+                ("SHOP-102".into(), demo_day(-4)),
+                ("SHOP-103".into(), demo_day(-2)),
+            ]),
+            "SHOP-402" => Some(vec![]),
+            _ => None,
+        })
+    }
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         // the tests linked to the execution, with demo results for the 2.4 regression run
         let Some((tests, is_exec)) = self

@@ -1,0 +1,290 @@
+//! The release sign-off report, signing off, its documents and Jira comment, and the burndowns.
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use jira_test_assistant::config::Settings;
+use jira_test_assistant::server::{router, App};
+use jira_test_assistant::store::Store;
+
+async fn serve() -> String {
+    let app = Arc::new(
+        App::new(
+            Settings::demo(),
+            Arc::new(Store::open(":memory:").unwrap()),
+            None,
+        )
+        .unwrap(),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+    base
+}
+
+fn criterion<'a>(r: &'a Value, id: &str) -> &'a Value {
+    r["criteria"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap_or_else(|| panic!("no criterion {id} in {r}"))
+}
+
+fn keys<'a>(v: &'a Value, field: &str) -> Vec<&'a str> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x[field].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_release_is_signed_off_from_its_report() {
+    let base = serve().await;
+    let c = reqwest::Client::new();
+    c.post(format!("{base}/api/projects/SHOP/analyze"))
+        .send()
+        .await
+        .unwrap();
+    let url = format!("{base}/api/projects/SHOP/signoff");
+    let r: Value = c
+        .get(format!("{url}?version=2.4"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r["version"], "2.4");
+    assert_eq!(r["released"], false);
+    // the stories of 2.4: only SHOP-2 has tests; none is done
+    assert_eq!(r["stories"]["total"], 3);
+    assert_eq!(
+        keys(&r["stories"]["without_tests"], "key"),
+        ["SHOP-3", "SHOP-4"]
+    );
+    // the newest result of each test: SHOP-101/102 passed and SHOP-103 failed in SHOP-401,
+    // SHOP-104 waits in SHOP-402
+    assert_eq!(r["tests"]["total"], 4);
+    assert_eq!(r["tests"]["passed"], 2);
+    assert_eq!(r["tests"]["failed"], 1);
+    assert_eq!(r["tests"]["not_run"], 1);
+    assert_eq!(r["tests"]["pass_rate"], 66.7);
+    assert_eq!(keys(&r["failing"], "test"), ["SHOP-103"]);
+    assert_eq!(r["failing"][0]["execution"], "SHOP-401");
+    assert_eq!(keys(&r["not_run"], "test"), ["SHOP-104"]);
+    assert_eq!(keys(&r["executions"], "key"), ["SHOP-402", "SHOP-401"]);
+    assert_eq!(keys(&r["plans"], "key"), ["SHOP-400"]);
+    // the exit criteria and the suggestion: the pass rate is under 80%
+    assert_eq!(
+        criterion(&r, "coverage")["text"],
+        "2 of 3 stories have no tests"
+    );
+    assert_eq!(
+        criterion(&r, "executed")["text"],
+        "1 of 4 tests has not run yet"
+    );
+    assert_eq!(
+        criterion(&r, "pass_rate")["text"],
+        "Pass rate 67% (goal 95%)"
+    );
+    assert_eq!(criterion(&r, "critical_bugs")["ok"], true);
+    assert_eq!(criterion(&r, "done")["advisory"], true);
+    assert_eq!(r["suggested"], "no_go");
+    // the burndown of both executions, from Xray's run dates, to the release date
+    let b = &r["burndown"];
+    assert_eq!(b["source"], "dates");
+    assert_eq!(b["total"], 6);
+    let pts = b["points"].as_array().unwrap();
+    assert_eq!(pts.last().unwrap()["day"], r["release_date"]);
+    assert_eq!(pts.last().unwrap()["ideal"], 0.0);
+    let today = chrono::Local::now().date_naive().to_string();
+    let now = pts.iter().find(|p| p["day"] == today.as_str()).unwrap();
+    assert_eq!(
+        now["remaining"], 3,
+        "SHOP-103's run is done, SHOP-104 and SHOP-402's two are not"
+    );
+    assert!(pts
+        .iter()
+        .filter(|p| p["day"].as_str().unwrap() > today.as_str())
+        .all(|p| p["remaining"].is_null()));
+    assert_eq!(r["signoffs"], json!([]));
+
+    // an unknown version, and the report as Markdown before anyone signed
+    let missing = c.get(format!("{url}?version=9.9")).send().await.unwrap();
+    assert_eq!(missing.status(), 404);
+    let md = c
+        .get(format!("{url}?version=2.4&format=md"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        md.headers()["content-disposition"],
+        "attachment; filename=\"test-signoff-SHOP-2.4.md\""
+    );
+    let md = md.text().await.unwrap();
+    assert!(md.starts_with("# Test sign-off: SHOP 2.4"), "{md}");
+    assert!(
+        md.contains("**Suggested decision: No go** (not signed off yet)"),
+        "{md}"
+    );
+
+    // what a sign-off needs
+    for (body, why) in [
+        (
+            json!({"version": "2.4", "decision": "maybe", "signed_by": "Ayşe"}),
+            "decision",
+        ),
+        (
+            json!({"version": "2.4", "decision": "go", "signed_by": " "}),
+            "who",
+        ),
+        (
+            json!({"version": "9.9", "decision": "go", "signed_by": "Ayşe"}),
+            "version",
+        ),
+    ] {
+        let res = c.post(&url).json(&body).send().await.unwrap();
+        assert!(res.status().is_client_error(), "{why}: {}", res.status());
+    }
+    // the tester signs off with known risks
+    let s: Value = c
+        .post(&url)
+        .json(
+            &json!({"version": "2.4", "decision": "go_with_risks", "signed_by": "Ayşe",
+            "notes": "SHOP-103 fails on Safari only: fixed in 2.4.1."}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = s["id"].as_i64().unwrap();
+    assert_eq!(s["decision"], "go_with_risks");
+    assert_eq!(s["report"]["suggested"], "no_go");
+    assert!(s["report"].get("signoffs").is_none());
+    // the report lists it, without its copy of the report
+    let r: Value = c
+        .get(format!("{url}?version=2.4"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r["signoffs"][0]["id"], id);
+    assert_eq!(r["signoffs"][0]["signed_by"], "Ayşe");
+    assert!(r["signoffs"][0].get("report").is_none());
+
+    // the signed document as Markdown and as Jira wiki text
+    let md = c
+        .get(format!("{url}/{id}?format=md"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        md.contains("**Decision: Go with known risks** — signed off by Ayşe"),
+        "{md}"
+    );
+    assert!(md.contains("SHOP-103 fails on Safari only"), "{md}");
+    assert!(md.contains("| ❌ | 2 of 3 stories have no tests |"), "{md}");
+    let wiki = c
+        .get(format!("{url}/{id}?format=wiki"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(wiki.starts_with("h1. Test sign-off: SHOP 2.4"), "{wiki}");
+    assert!(
+        wiki.contains("|(x)|2 of 3 stories have no tests|"),
+        "{wiki}"
+    );
+    let missing = c.get(format!("{url}/999")).send().await.unwrap();
+    assert_eq!(missing.status(), 404);
+
+    // posted as a comment on the test plan, and logged with the app's Jira changes
+    let res = c
+        .post(format!("{url}/{id}/comment"))
+        .json(&json!({"issue": "PORTAL-1"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 400, "not an issue of the project");
+    let res = c
+        .post(format!("{url}/999/comment"))
+        .json(&json!({"issue": "SHOP-400"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 404);
+    let res: Value = c
+        .post(format!("{url}/{id}/comment"))
+        .json(&json!({"issue": "SHOP-400"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(res["ok"], true);
+    let log: Value = c
+        .get(format!("{base}/api/jira-log?project=SHOP"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["issue"] == "SHOP-400" && e["action"] == "commented"),
+        "{log}"
+    );
+}
+
+#[tokio::test]
+async fn an_execution_burns_down_to_its_due_date() {
+    let base = serve().await;
+    let c = reqwest::Client::new();
+    let b: Value = c
+        .get(format!(
+            "{base}/api/projects/SHOP/executions/SHOP-401/burndown"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(b["key"], "SHOP-401");
+    assert_eq!(b["source"], "dates");
+    assert_eq!(b["total"], 4);
+    let pts = b["points"].as_array().unwrap();
+    // created with four tests to run; three ran on three days; one is left today
+    assert_eq!(pts[0]["remaining"], 4);
+    assert_eq!(pts[0]["ideal"], 4.0);
+    let rem: Vec<i64> = pts.iter().filter_map(|p| p["remaining"].as_i64()).collect();
+    assert!(rem.windows(2).all(|w| w[1] <= w[0]), "{rem:?}");
+    assert_eq!(*rem.last().unwrap(), 1);
+    assert!(b["end"].is_string());
+    // an execution of another project, one Jira does not know
+    for (exec, status) in [("PORTAL-1", 400), ("SHOP-999", 404)] {
+        let res = c
+            .get(format!(
+                "{base}/api/projects/SHOP/executions/{exec}/burndown"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), status, "{exec}");
+    }
+}

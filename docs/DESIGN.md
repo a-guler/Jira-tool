@@ -512,6 +512,30 @@ and *Cucumber Test Type* = Scenario when the fields exist (found by name) and th
 scenario from the description; elsewhere it returns false and the description keeps it. Steps are
 not written as test steps then.
 
+### Release sign-off and burndown (`signoff.rs`)
+`signoff_report` reads the issues with the fix version once and sorts them: bugs and NCRs (by type),
+executions and plans (`plan_types_for`), stories (`requirement_types_for`, tests left out). A story
+has tests by the latest report's category (not `no_tests` or `unlinked`), or by a link to a test
+when the report does not cover it. The executions' runs are read
+newest first; each test keeps its newest result, an older one when the newer run has not started.
+Open bugs are those in the release plus those linked to its stories and failing tests; critical is a
+severity in the top two of `severity_scale` or a priority of Highest / Blocker / Critical / Urgent / 1.
+`criteria` gives seven exit criteria (`done` and `stale` advisory) and `decide` the suggestion:
+`no_go` with an open critical bug, no execution or a pass rate under 80% (`PASS_RATE_FLOOR`), `go`
+when every non-advisory criterion is met (pass rate goal `PASS_RATE_GOAL` 95%), else `go_with_risks`.
+`sign_off` stores the decision, notes, signer and a copy of the report in `signoffs`; `render`
+writes it as Markdown or Jira wiki text, which `post_signoff` adds as a comment (write guard, dry run).
+
+`burndown` turns each execution's progress into tests left per day from its creation: with Xray run
+dates (`JiraApi::run_dates`: `/rest/raven/1.0/testruns?testExecKey=` on Data Center / Server, the
+`testRuns` GraphQL query on Cloud) a test counts as done from its run's day; without them, from the
+daily snapshots `audit::execution_runs` records in `run_days` each time an execution's runs are
+read, carried over between readings. Today always uses the current runs. The plan runs straight
+from the total at the start to 0 at the end date (the release date; for one execution
+`lead::target_date`: due, end, planned or release date). At most 180 days. Routes:
+`GET/POST /api/projects/{key}/signoff`, `GET …/signoff/{id}?format=md|wiki`,
+`POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown`.
+
 ### Bug from a failed test (`bugs.rs`)
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
 `/rest/raven/1.0/api/test/{key}/step`, both the old `step/data/result` and the newer `fields`
@@ -635,6 +659,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
+| `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

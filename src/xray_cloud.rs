@@ -124,6 +124,33 @@ impl XrayCloud {
         Ok(runs)
     }
 
+    /// When each test of the execution was run: (test key, day) for runs with a finish time.
+    pub async fn run_dates(&self, execution_id: &str) -> Result<Vec<(String, String)>> {
+        let q = "query($id: String, $start: Int) { getTestExecution(issueId: $id) { \
+                 testRuns(limit: 100, start: $start) { total results { finishedOn test { jira(fields: [\"key\"]) } } } } }";
+        let mut out = vec![];
+        let mut seen = 0u64;
+        for page in 0..50 {
+            let d = self
+                .gql(q, json!({"id": execution_id, "start": page * PAGE}))
+                .await?;
+            let tr = &d["getTestExecution"]["testRuns"];
+            let results = tr["results"].as_array().cloned().unwrap_or_default();
+            seen += results.len() as u64;
+            for r in &results {
+                let key = r["test"]["jira"]["key"].as_str().unwrap_or_default();
+                let when = r["finishedOn"].as_str().unwrap_or_default();
+                if let (false, Some(day)) = (key.is_empty(), crate::jira::run_day(when)) {
+                    out.push((key.to_string(), day));
+                }
+            }
+            if results.len() < PAGE || seen >= tr["total"].as_u64().unwrap_or(0) {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     pub async fn add_tests_to_execution(
         &self,
         execution_id: &str,

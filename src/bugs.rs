@@ -190,7 +190,7 @@ pub fn bug_types(types: &[String]) -> Vec<String> {
 
 impl Analyzer {
     /// Severity values, most severe first (Settings, else Jira's list; numbers: 1 first).
-    async fn severity_scale(&self) -> Vec<String> {
+    pub(crate) async fn severity_scale(&self) -> Vec<String> {
         let mut v = self.s.severity_values.clone();
         if v.is_empty() {
             v = self.jira.severities().await.unwrap_or_default();
