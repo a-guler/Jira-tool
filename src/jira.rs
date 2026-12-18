@@ -150,6 +150,17 @@ pub trait JiraApi: Send + Sync {
     async fn assign(&self, _key: &str, _user_id: &str, _name: &str) -> Result<()> {
         anyhow::bail!("assigning issues is not supported by this Jira connection")
     }
+    /// Create an epic and return its key (Server / DC also need its "Epic Name").
+    async fn create_epic(
+        &self,
+        project: &str,
+        issue_type: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<String> {
+        self.create_issue(project, issue_type, name, description, &[], None)
+            .await
+    }
     /// Put an issue under an epic (Cloud: its parent; Server / DC: the "Epic Link" field).
     async fn set_epic(&self, _key: &str, _epic: &str) -> Result<()> {
         anyhow::bail!("setting the epic is not supported by this Jira connection")
@@ -1267,6 +1278,36 @@ impl JiraApi for JiraClient {
                 })
             })
             .collect())
+    }
+
+    async fn create_epic(
+        &self,
+        project: &str,
+        issue_type: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<String> {
+        let mut fields = json!({
+            "project": {"key": project},
+            "issuetype": {"name": issue_type},
+            "summary": name.chars().take(250).collect::<String>(),
+            "description": description,
+        });
+        // Data Center / Server: an epic must have an "Epic Name"
+        if self.s.jira_deployment == JiraDeployment::Server {
+            let id = self.field_id("Epic Name").await;
+            if !id.is_empty() {
+                fields[id] = json!(name.chars().take(250).collect::<String>());
+            }
+        }
+        let v = self
+            .send(
+                self.req(reqwest::Method::POST, "/rest/api/2/issue")
+                    .json(&json!({ "fields": fields })),
+            )
+            .await
+            .with_context(|| format!("creating the epic \"{name}\" failed"))?;
+        Ok(str_at(&v, &["key"]).to_string())
     }
 
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {

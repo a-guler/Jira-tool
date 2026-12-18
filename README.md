@@ -385,6 +385,14 @@ whose summary lists several features (*line, curve, arrow and ring*) or that the
 stories gets a *consider splitting* check. Project knowledge → **How to write stories here** holds
 your own rules (*one screen per story*, *name the role*…), used when gaps are named, split and drafted.
 
+
+**Epic grouping.** Missing stories → **Epic grouping** → *Suggest epics*: the AI looks at stories
+that belong to no epic, and at the missing stories found here, and puts each under one of the
+project's epics or proposes a new epic for a group of them (*Shopping cart*, *Reports*…). Each
+suggestion shows the stories and why; untick what doesn't fit, rename a new epic, then *Create the
+epic and move N stories* or *Move N stories under KEY*. Nothing changes in Jira before that click
+(dry run writes nothing). Missing stories get the epic they will be created under. *Not now* hides
+a suggestion; *Suggest again* keeps what was already applied.
 ## Specifications: requirements → stories → tests
 
 Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /

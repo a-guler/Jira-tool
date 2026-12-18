@@ -382,6 +382,12 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/stories/cancel", post(cancel_stories))
         .route("/api/projects/{key}/stories/{id}", put(edit_story))
+        .route("/api/projects/{key}/epics", get(epic_groups))
+        .route("/api/projects/{key}/epics/suggest", post(suggest_epics))
+        .route(
+            "/api/projects/{key}/epics/{id}/{action}",
+            post(epic_group_action),
+        )
         .route(
             "/api/projects/{key}/stories/{id}/merge",
             post(merge_stories),
@@ -2413,6 +2419,63 @@ async fn cancel_stories(State(app): State<AppState>, Path(key): Path<String>) ->
 }
 
 /// draft (AI), publish (to Jira), dismiss, reopen.
+async fn epic_groups(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().epic_groups(&key)?))
+}
+
+/// Ask the AI where the stories and gaps without an epic belong (a proposal only).
+async fn suggest_epics(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira and the AI first".into(),
+        ));
+    }
+    Ok(Json(a.suggest_epics(&key).await?))
+}
+
+/// apply (body: {items, name}), dismiss or reopen an epic suggestion.
+async fn epic_group_action(
+    State(app): State<AppState>,
+    Path((key, id, action)): Path<(String, String, String)>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let body = body.map(|Json(b)| b).unwrap_or(Value::Null);
+    let r = match action.as_str() {
+        "apply" => a.apply_epic_group(&key, &id, &body).await,
+        "dismiss" => a.set_epic_group_status(&key, &id, true),
+        "reopen" => a.set_epic_group_status(&key, &id, false),
+        _ => {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "use apply, dismiss or reopen".into(),
+            ))
+        }
+    };
+    r.map(Json).map_err(|e| {
+        let m = format!("{e:#}");
+        let code = if m.contains("no epic suggestion") {
+            StatusCode::NOT_FOUND
+        } else if m.contains("already")
+            || m.contains("choose at least")
+            || m.contains("needs a name")
+        {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        ApiError(code, m)
+    })
+}
+
 #[derive(Deserialize)]
 struct MergeRequest {
     with: String,

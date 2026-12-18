@@ -1169,6 +1169,23 @@ impl Analyzer {
         Ok(v)
     }
 
+    /// Set the epic gaps will be created under (from an accepted epic suggestion).
+    pub(crate) fn set_gap_epics(&self, project: &str, ids: &[String], epic: &str) -> Result<()> {
+        let key = setting_key(project);
+        let Some(mut v) = self.store.get_setting(&key)? else {
+            return Ok(());
+        };
+        for g in v["gaps"].as_array_mut().into_iter().flatten() {
+            if ids.iter().any(|i| g["id"] == i.as_str()) {
+                g["epic"] = json!(epic);
+                if g["draft"].is_object() {
+                    g["draft"]["epic"] = json!(epic);
+                }
+            }
+        }
+        self.store.put_setting(&key, &v)
+    }
+
     /// Put a split gap back together, while none of its stories was drafted or created.
     pub fn undo_split(&self, project: &str, id: &str) -> Result<Value> {
         let key = setting_key(project);
@@ -1241,7 +1258,18 @@ impl Analyzer {
             .filter(|g| g["split_from"] == parent.as_str())
             .count();
         if siblings <= 2 {
-            return self.undo_split(project, &parent);
+            // one story again: the original, under the name chosen for the merge
+            let mut v = self.undo_split(project, &parent)?;
+            if !title.trim().is_empty() {
+                if let Some(g) = v["gaps"]
+                    .as_array_mut()
+                    .and_then(|gs| gs.iter_mut().find(|g| g["id"] == parent.as_str()))
+                {
+                    g["title"] = json!(shorten(title.trim(), 100));
+                }
+                self.store.put_setting(&key, &v)?;
+            }
+            return Ok(v);
         }
         let mut evidence = a["evidence"].as_array().cloned().unwrap_or_default();
         for e in b["evidence"].as_array().into_iter().flatten() {

@@ -1028,6 +1028,63 @@ fn demo_split(user: &str) -> String {
     json!({"group": title, "stories": stories}).to_string()
 }
 
+/// Demo epic grouping: account things under the accounts epic, split groups into an epic of their
+/// own, the rest into a new "Shopping" epic.
+fn demo_epic_groups(user: &str) -> String {
+    let epics = user.split("ITEMS\n").next().unwrap_or("");
+    let accounts = epics
+        .lines()
+        .find(|l| l.to_lowercase().contains("account"))
+        .and_then(|l| l.strip_prefix("- "))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap_or("");
+    let mut placements = vec![];
+    let mut names: Vec<String> = vec![];
+    for l in user.split("ITEMS\n").nth(1).unwrap_or("").lines() {
+        let Some(l) = l.strip_prefix("- ") else {
+            continue;
+        };
+        let item = l.split_whitespace().next().unwrap_or("");
+        let low = l.to_lowercase();
+        let area = |tag: &str| {
+            low.split(tag)
+                .nth(1)
+                .and_then(|r| r.split([',', ')']).next())
+                .map(|s| s.trim().to_string())
+        };
+        if !accounts.is_empty()
+            && [
+                "account", "login", "log in", "password", "register", "profile",
+            ]
+            .iter()
+            .any(|w| low.contains(w))
+        {
+            placements.push(json!({"item": item, "epic": accounts, "new_epic": "", "reason": "It is about customer accounts."}));
+        } else if let Some(a) = area("(group: ") {
+            let mut name = a
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>())
+                .unwrap_or_default();
+            name.push_str(&a.chars().skip(1).collect::<String>());
+            if !names.contains(&name) {
+                names.push(name.clone());
+            }
+            placements.push(json!({"item": item, "epic": "", "new_epic": name, "reason": format!("It belongs to the {a} area.")}));
+        } else {
+            placements.push(json!({"item": item, "epic": "", "new_epic": "Shopping", "reason": "It is part of shopping."}));
+            if !names.iter().any(|n| n == "Shopping") {
+                names.push("Shopping".into());
+            }
+        }
+    }
+    let new_epics: Vec<serde_json::Value> = names
+        .iter()
+        .map(|n| json!({"name": n, "description": format!("Everything about {}.", n.to_lowercase())}))
+        .collect();
+    json!({"placements": placements, "new_epics": new_epics}).to_string()
+}
+
 /// Demo epic check: functions in the epic's description that no story under it mentions.
 fn demo_epic_gaps(user: &str) -> String {
     let mut gaps = vec![];
@@ -1296,6 +1353,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::stories::SPLIT_SYSTEM) {
             return Ok(demo_split(user));
+        }
+        if system.starts_with(crate::epics::EPIC_GROUP_SYSTEM) {
+            return Ok(demo_epic_groups(user));
         }
         if system.starts_with(crate::knowledge::LESSON_SYSTEM) {
             return Ok(demo_lessons(user));

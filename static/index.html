@@ -381,6 +381,11 @@
   .kn-qt { font-weight:600; }
   .split-ed { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:8px; padding:10px 12px; margin:8px 0; display:flex; flex-direction:column; gap:6px; }
   .split-part > .grow { flex:1; min-width:0; }
+  .st-modes { margin-bottom:12px; }
+  .ep-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .ep-head h3 { margin:0; font-size:15px; }
+  .ep-name { font-weight:600; font-size:15px; min-width:280px; } .bchip.ep-new { background:var(--accent-soft); color:var(--accent); }
+  .ep-items { list-style:none; padding:0; margin:6px 0; } .ep-items li { padding:5px 0; border-bottom:1px solid var(--line); font-size:13px; } .ep-items li:last-child { border-bottom:none; }
+  .ep-items input { margin-right:6px; vertical-align:middle; } .ep-why { font-size:12px; margin-left:24px; }
   .gap-group { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:10px; padding:10px 10px 2px; margin-bottom:12px; }
   .gap-group-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:0 4px 8px; }
   .gap-group-head h3 { margin:0; font-size:15px; } .gap-group .card { margin-bottom:8px; }
@@ -2372,6 +2377,7 @@ async function loadStories() {
     try { stState.data = await api(`/api/projects/${key}/stories`); } catch (e) { msg(e.message); }
     if (key !== project()) return;
   }
+  if (stState.mode === "epics") return loadEpics();
   renderStories();
   watchStories();
 }
@@ -2467,10 +2473,15 @@ function splitEditor(g) {
   // merge story i into the one above it: its evidence goes along, the title stays editable
   const mergeUp = i => {
     const a = p.stories[i - 1], b = p.stories[i];
+    a.title = [a.title, b.title].filter(t => t && t.trim()).join(" + ");
     a.behaviour = [a.behaviour, b.behaviour].filter(Boolean).join(" ");
+    stState.focusTitle = i - 1;
     p.stories.splice(i, 1);
     for (const k in p.own) p.own[k] = [...new Set(p.own[k].map(j => j >= i ? j - 1 : j))];
     rerender();
+    // the merged title is a starting point: select it so it can be typed over
+    const t = document.querySelectorAll(`#gap-${g.id} .split-part input[aria-label="Title"]`)[stState.focusTitle];
+    if (t) { t.focus(); t.select(); }
   };
   const toggle = (k, i) => { const at = p.own[k]; p.own[k] = at.includes(i) ? (at.length > 1 ? at.filter(j => j !== i) : at) : [...at, i].sort((a, b) => a - b); rerender(); };
   return el("div", { class: "split-ed" },
@@ -2639,19 +2650,92 @@ function gapCard(g) {
     g.status === "dismissed" ? el("div", { class: "fbar" }, el("button", { onclick: () => gapAction(g, "reopen") }, "Reopen")) : null);
 }
 
+// ------------------------------------------------------------ epic grouping
+// Stories (and missing stories) without an epic: the AI suggests an existing epic, or a new one
+// for a group of them. Nothing changes in Jira until a suggestion is accepted.
+const epState = { data: null, project: null, view: "open", busy: null, sel: {}, names: {} };
+const stModeBar = () => el("div", { class: "modes st-modes", role: "group", "aria-label": "View" },
+  [["gaps", "Missing stories"], ["epics", "Epic grouping"]].map(([m, l]) => el("button", { type: "button", class: (stState.mode || "gaps") === m ? "on" : "", "aria-pressed": String((stState.mode || "gaps") === m),
+    onclick: () => { stState.mode = m; m === "epics" ? loadEpics() : loadStories(); } }, l)));
+async function loadEpics() {
+  const key = project();
+  if (epState.project !== key) Object.assign(epState, { project: key, data: null, sel: {}, names: {} });
+  if (!epState.data) { try { epState.data = await api(`/api/projects/${key}/epics`); } catch (e) { msg("Error: " + e.message); } }
+  renderEpics();
+}
+async function suggestEpics() {
+  epState.busy = "suggest"; renderEpics();
+  try { epState.data = await api(`/api/projects/${project()}/epics/suggest`, { method: "POST" }); epState.sel = {}; epState.names = {}; epState.view = "open"; }
+  catch (e) { msg("Error: " + e.message); }
+  epState.busy = null; renderEpics();
+}
+async function epicAction(g, action) {
+  epState.busy = g.id; renderEpics();
+  const items = g.items.filter(i => epState.sel[g.id]?.[i.ref] !== false).map(i => i.ref);
+  try {
+    const r = await api(`/api/projects/${project()}/epics/${g.id}/${action}`, { method: "POST", body: JSON.stringify(action === "apply" ? { items, name: epState.names[g.id] ?? g.name } : {}) });
+    if (r.dry_run) msg(`Dry run: would put ${r.items.join(", ")} under ${r.epic}. Nothing was changed in Jira.`);
+    else {
+      epState.data = r;
+      const done = r.groups.find(x => x.id === g.id);
+      if (action === "apply") { msg(`${plural(done.applied.length, "story", "stories")} put under ${done.epic}.`); stState.data = null; }
+    }
+  } catch (e) { msg("Error: " + e.message); }
+  epState.busy = null; renderEpics();
+}
+function epicCard(g) {
+  const busy = epState.busy === g.id, sel = epState.sel[g.id] ||= {};
+  const chosen = g.items.filter(i => sel[i.ref] !== false).length;
+  const head = g.new
+    ? [el("span", { class: "bchip ep-new" }, "✨ New epic"), g.status === "open"
+        ? el("input", { value: epState.names[g.id] ?? g.name, "aria-label": "Name of the new epic", class: "ep-name", oninput: e => { epState.names[g.id] = e.target.value; } })
+        : el("h3", { translate: "no" }, g.epic ? [jk(g.epic), " "] : null, g.name)]
+    : [el("span", { class: "bchip" }, "📘 Existing epic"), el("h3", {}, jk(g.epic), " ", el("span", { translate: "no" }, g.name))];
+  return el("div", { class: "card ep-card" },
+    el("div", { class: "ep-head" }, head, el("span", { class: "grow" }), el("span", { class: "muted", style: "font-size:13px" }, plural(g.items.length, "story", "stories"))),
+    g.description ? el("p", { class: "muted", style: "margin:4px 0 8px", translate: "no" }, g.description) : null,
+    el("ul", { class: "ep-items" }, g.items.map(i => el("li", {},
+      g.status === "open" ? el("input", { type: "checkbox", "aria-label": "Include", ...(sel[i.ref] !== false ? { checked: "" } : {}), onchange: e => { sel[i.ref] = e.target.checked; renderEpics(); } }) : null,
+      i.kind === "gap" ? el("span", { class: "bchip", title: "A missing story: it will be created under this epic" }, "Missing story") : jk(i.key),
+      " ", el("span", { translate: "no" }, i.summary),
+      i.reason ? el("div", { class: "muted ep-why", translate: "no" }, i.reason) : null))),
+    g.status === "open" ? el("div", { class: "fbar" },
+      el("button", { class: "primary", ...(busy || !chosen ? { disabled: "" } : {}), onclick: () => epicAction(g, "apply") },
+        busy ? "Working…" : g.new ? `Create the epic and move ${plural(chosen, "story", "stories")}` : `Move ${plural(chosen, "story", "stories")} under ${g.epic}`),
+      el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => epicAction(g, "dismiss") }, "Not now")) : null,
+    g.status === "applied" ? el("div", { class: "gap-done" }, "✓ ", jk(g.epic), " · ", plural((g.applied || []).length, "story", "stories"),
+      (g.warnings || []).length ? el("ul", { class: "s-mid", translate: "no" }, g.warnings.map(w => el("li", {}, w))) : null) : null,
+    g.status === "dismissed" ? el("div", { class: "fbar" }, el("button", { onclick: () => epicAction(g, "reopen") }, "Reopen")) : null);
+}
+function renderEpics() {
+  const d = epState.data || { groups: [] }, box = $("#stories"), c = d.counts || {};
+  const by = s => d.groups.filter(g => g.status === s);
+  const shown = by(epState.view);
+  fill(box, stModeBar(),
+    el("div", { class: "card" },
+      el("h3", {}, "Epic grouping"),
+      el("p", { class: "muted", style: "max-width:820px; margin-top:0" }, "Stories, and missing stories found here, that belong to no epic. The AI puts each one under an existing epic, or suggests a new epic for a group of them. Nothing changes in Jira until you accept a suggestion; untick what does not belong."),
+      d.at ? el("p", { class: "muted", style: "font-size:13px" }, `Checked ${ago(d.at)}: ${plural(c.items || 0, "story", "stories")} without an epic, ${c.placed || 0} placed in a suggestion.`) : null,
+      el("button", { class: "primary", ...(epState.busy === "suggest" ? { disabled: "" } : {}), onclick: suggestEpics }, epState.busy === "suggest" ? "Thinking…" : d.at ? "Suggest again" : "Suggest epics")),
+    d.groups.length ? el("div", { class: "fbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" },
+      [["open", "To do"], ["applied", "Done"], ["dismissed", "Not now"]].map(([v, l]) => el("button", { type: "button", class: epState.view === v ? "on" : "", "aria-pressed": String(epState.view === v), onclick: () => { epState.view = v; renderEpics(); } }, l, " ", el("span", { class: "seg-n" }, by(v).length))))) : null,
+    shown.length ? shown.map(epicCard) : d.at ? el("div", { class: "empty" }, epState.view === "open" ? "Nothing to do: every story has an epic, or every suggestion is handled." : "Nothing here.") : null);
+}
+
 function renderStories() {
+  if (stState.mode === "epics") return renderEpics();
   const d = stState.data, box = $("#stories");
   const intro = el("p", { class: "muted", style: "max-width:820px" },
     "Looks for behaviour your system has but no story describes: tests and NCRs or bugs linked to no story, epics whose description mentions more than their stories cover, and quality concerns (errors, security, limits…) no story of a component covers. ",
     "What a story already describes is left out. The AI writes a story only for the gaps you pick, from their evidence; nothing is created in Jira until you click Create in Jira.");
-  if (!d) return fill(box, el("div", { class: "card" }, el("h3", {}, "Missing stories"), intro,
+  if (!d) return fill(box, stModeBar(), el("div", { class: "card" }, el("h3", {}, "Missing stories"), intro,
       el("button", { class: "primary find-btn", onclick: startStories }, "Find missing stories")), el("div", { id: "stories-job" }));
   const gaps = d.gaps || [], c = d.counts || {};
   const by = s => gaps.filter(g => g.status === s);
   const views = [["todo", "To do", by("open").length + by("drafted").length], ["published", "Created", by("published").length], ["dismissed", "Dismissed", by("dismissed").length]];
   const shown = (stState.view === "todo" ? [...by("drafted"), ...by("open")] : by(stState.view)).filter(g => srcMatch(g, stState.src));
   const sources = SRC_FILTER.filter(([v]) => !v || gaps.some(g => srcMatch(g, v)));
-  fill(box,
+  fill(box, stModeBar(),
     el("div", { class: "kpis" },
       el("div", { class: "kpi" }, el("div", { class: `v ${c.open ? "s-mid" : ""}` }, c.open || 0), el("div", { class: "l" }, "Possible missing stories")),
       el("div", { class: "kpi" }, el("div", { class: "v" }, by("drafted").length), el("div", { class: "l" }, "Drafts to review")),

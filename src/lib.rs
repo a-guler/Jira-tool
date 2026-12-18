@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod config;
 pub mod demo;
 pub mod embed;
+pub mod epics;
 pub mod export;
 pub mod jira;
 pub mod knowledge;

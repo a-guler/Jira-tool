@@ -265,10 +265,23 @@ titles with "and", commas or plural family words; earlier `parts` are passed as 
 `split_from`, `group`, epic) and marks the parent `split` with `split_into`; "Find again" keeps
 children and split parents. `POST …/stories/{id}/unsplit` removes the children and their own splits, unless one of them is
 drafted or published. `POST …/stories/{id}/merge {with, title}` (`merge_split`) merges two open
-stories of the same split into `id` (evidence union, behaviours joined); with only two left it undoes
-the split instead. `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
+stories of the same split into `id` (evidence union, behaviours joined, the given title); with only two left it undoes
+the split and gives the original gap the chosen title. `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
 stories. `Knowledge::story_rules` (*How to write stories here*) goes to naming, splitting and drafting
 only (`story_rules_text`), not to `system_text`, so it re-analyses nothing.
+
+### Epic grouping (`epics.rs`)
+
+`suggest_epics` collects stories with no parent epic (not bugs, epics or NCRs; open ones first, at
+most 300) and open or drafted missing-story gaps with no epic (ref `gap:{id}`, their split group as a
+hint). They go to the AI in chunks of 50 with the project's epics (`EPIC_GROUP_SYSTEM`) and the new
+epics proposed in earlier chunks, so names stay the same. Each item gets an existing epic key or a new
+epic name; a new epic needs at least two items. Groups are stored under `epicgroups:{project}`
+(id `e` + fingerprint of the target); a new suggestion keeps applied and dismissed groups.
+`apply_epic_group` takes the ticked items and the (edited) name: a new epic is created with
+`create_epic` (on Server also the *Epic Name* field), stories get `set_epic` (a failure is a
+warning, not an abort) and gaps get the epic in the gap and its draft (`set_gap_epics`), used when
+it is published. Dry run returns what would happen and writes nothing.
 
 ### Specifications (`specs.rs`)
 

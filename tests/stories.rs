@@ -604,11 +604,21 @@ async fn split_stories_can_be_merged_and_split_again() {
     let (s, v) = post(
         &c,
         format!("{base}/api/projects/SHOP/stories/{}/merge", k[0]),
-        Some(json!({"with": k[1]})),
+        Some(json!({"with": k[1], "title": "Wishlist"})),
     )
     .await;
     assert_eq!(s, 200, "{v}");
     assert!(kids(&v, &id).is_empty());
+    // the name chosen for the merge is kept
+    assert_eq!(
+        v["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == id)
+            .unwrap()["title"],
+        "Wishlist"
+    );
     assert_eq!(
         v["gaps"]
             .as_array()
