@@ -287,6 +287,13 @@ The **🕘 Jira changes** tab lists everything the app changed in Jira, newest f
 executions with the tests added. Filter by project or kind of change, search, and download it as
 CSV. The list is kept when a project is reset.
 
+**Undo** puts a change back as it was: a link is removed again, a field (priority, severity,
+components, labels) gets its old value back, an issue goes back to its old epic or assignee, and a
+test set change is reversed. Before it changes anything the app reads the issue: when someone changed
+it again since, it stops and says so. The undo is a change of its own in the list, so it can be
+undone too. Created issues are not deleted by the app (delete them in Jira), and the dry run setting is
+respected. Changes made before 0.39 cannot be undone here.
+
 **Possible duplicates** at the top lists issues the app created more than once with the same type,
 summary and links (e.g. a double click in a version before 0.38). Open them in Jira, delete the
 extra copies and click *Handled*; a new copy later shows the group again.
@@ -294,7 +301,7 @@ extra copies and click *Handled*; a new copy later shows the group again.
 ## Execution & NCR tracking
 
 Tab **Execution & NCRs** (Project mode) is laid out for the person running the tests. It has two
-views, switched at the top. No AI is used.
+views, switched at the top. No AI is used, except to draft a bug report.
 
 **▶ Test executions**
 
@@ -310,6 +317,15 @@ views, switched at the top. No AI is used.
   - components, priority and the **defects / NCRs** linked to the test.
 
   Filter by result (Failed, Blocked / other, Not run, Passed, Changed since last time) and search.
+  **🐞 Report bug** on a failed or blocked test: pick the step that failed (the app reads the test's
+  steps from Xray, or from its description), say what happened and, if you like, the environment.
+  The AI drafts the report from your words, the test, its steps and its story: a summary that says
+  what is wrong and where, steps to reproduce, expected and actual result, severity (from your Jira's
+  values, most severe first, with the reason), priority and components. Bugs and NCRs of the project
+  that look alike are listed first, so you can comment on one instead. Edit anything, then **Create
+  bug in Jira**: the bug (type Bug / Defect, label `found-by-test`) is linked to the test and its
+  story, and added to the test's run in the execution on Xray Data Center / Server. Nothing is written
+  before you click Create; dry run respected.
   **Re-test N failed tests** creates a new test execution with only the failed and blocked tests, in
   the same fix version (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
   **← All executions** goes back; the drop-down switches to another execution.

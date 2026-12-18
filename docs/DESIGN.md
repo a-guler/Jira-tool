@@ -452,6 +452,34 @@ test steps (`addTestStep`, with data), test set members (`getTestSet`, `addTests
 (project, issue, action, detail). Publishing, suggestions, NCR comments, test sets and test executions
 are all covered without each caller logging. Kept when a project is reset.
 
+Since 0.39 a write that can be reversed also stores how (`jira_log.undo`, JSON): for a field change
+`Audited` reads the issue first and keeps the old and new value (`field_undo`; nothing when the old
+priority or severity was empty, or nothing changed); a link keeps both keys and the type (undo:
+`unlink`, which finds the link id in the issue's `issuelinks` and deletes it; an unlink stores a
+re-link); an epic or assignee change keeps the old one (`set_epic("")` takes an issue out of its
+epic); a test set change keeps only the tests that really were added or removed. `audit::undo`
+first reads the issue and refuses with `ChangedSince` (409) when the field, epic or assignee is no
+longer what the app set; it runs through `Audited`, so the undo is logged (and undoable) too.
+`POST /api/jira-log/{id}/undo` takes the project's write guard, respects dry run and sets
+`undone_at`; created issues are never deleted.
+
+### Bug from a failed test (`bugs.rs`)
+`steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
+`/rest/raven/1.0/api/test/{key}/step`, both the old `step/data/result` and the newer `fields`
+shapes, or Zephyr `teststep`), else from its description (a step table, or a numbered list with
+`->` before the expected result). `draft_bug` sends the test, its steps (the failed one marked),
+what the tester saw, the environment (else Project knowledge's), the story (a requirement linked to
+the test, from either side) and the project's severities (most severe first, as in field review),
+priorities and components to the AI (`BUG_SYSTEM`); values Jira does not know are dropped. It
+also returns up to 5 bugs / NCRs of the project that look alike (embeddings, else word overlap).
+`create_bug` takes the write guard, writes the description in wiki markup (steps to reproduce,
+expected, actual, environment, "Found by test … in …"), creates the issue with label
+`found-by-test`, sets severity and components, links it to the test and story (`Relates` when it
+exists, else the test link type) and calls `add_run_defect` (Xray Server / DC: the run from
+`/rest/raven/1.0/api/testrun?testExecIssueKey&testIssueKey`, then `POST …/testrun/{id}/defect`,
+else `PUT …/testrun/{id}` with `defects.add`). Steps after creating the issue only add warnings.
+Routes: `GET /api/projects/{key}/bugs/steps?test=`, `POST …/bugs/draft`, `POST …/bugs`.
+
 ### Regression set: last runs and test executions (`release.rs`)
 `recent_runs` reads the results of up to 15 test executions updated in the last 120 days;
 `last_runs` keeps each test's newest result (to-do runs do not hide an older one). A test that

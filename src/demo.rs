@@ -584,6 +584,42 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
+    async fn unlink(&self, a: &str, b: &str, link_type: &str) -> Result<()> {
+        let mut issues = self.issues.lock().unwrap();
+        let mut found = false;
+        for (me, other) in [(a, b), (b, a)] {
+            if let Some(i) = issues.iter_mut().find(|i| i.key == me) {
+                let n = i.links.len();
+                i.links
+                    .retain(|l| !(l.key == other && l.link_type.eq_ignore_ascii_case(link_type)));
+                found |= i.links.len() < n;
+            }
+        }
+        if !found {
+            anyhow::bail!("{a} has no \"{link_type}\" link to {b} any more");
+        }
+        Ok(())
+    }
+    async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
+        Ok(self
+            .steps
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default())
+    }
+    async fn add_run_defect(&self, execution: &str, _test: &str, _defect: &str) -> Result<bool> {
+        // like Xray: only a test execution has runs
+        Ok(self
+            .issues
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|i| i.key == execution && i.issue_type == "Test Execution"))
+    }
     async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
         Ok(if project == "PORTAL" {
             vec!["Story", "Bug", "Test", "Test Execution"]
@@ -1277,6 +1313,104 @@ fn demo_questions(user: &str) -> String {
 }
 
 /// Demo lessons: one rule for the reason given most often (seen at least twice).
+/// A bug report from the facts in the prompt (see `bugs::draft_bug`).
+fn demo_bug(user: &str) -> String {
+    let line = |p: &str| {
+        user.lines()
+            .find_map(|l| l.strip_prefix(p))
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let list = |p: &str| -> Vec<String> {
+        let l = line(p);
+        if l == "(none)" {
+            vec![]
+        } else {
+            l.split(", ")
+                .map(String::from)
+                .filter(|x| !x.is_empty())
+                .collect()
+        }
+    };
+    let what = line("WHAT HAPPENED:");
+    let test_line = user.lines().find(|l| l.starts_with("TEST ")).unwrap_or("");
+    let test_summary = test_line.split_once(": ").map_or("", |(_, s)| s);
+    let step_re =
+        Regex::new(r"^(\d+)\. (.*?)(?: \(data: (.*?)\))? => expected: (.*?)(  <- FAILED HERE)?$")
+            .unwrap();
+    let mut steps: Vec<String> = vec![];
+    let (mut expected, mut failed) = (String::new(), String::new());
+    for l in user.lines() {
+        if let Some(c) = step_re.captures(l) {
+            let data = c
+                .get(3)
+                .map_or(String::new(), |d| format!(" ({})", d.as_str()));
+            steps.push(format!("{}{data}", &c[2]));
+            expected = c[4].to_string();
+            if c.get(5).is_some() {
+                failed = c[2].to_string();
+                break;
+            }
+        }
+    }
+    if steps.is_empty() {
+        steps.push(format!("Follow the test \"{test_summary}\""));
+    }
+    let low = format!("{what} {test_summary}").to_lowercase();
+    let sev = list("SEVERITIES (most severe first):");
+    let pri = list("PRIORITIES:");
+    let at = |v: &[String], n: usize| {
+        v.get(n.min(v.len().saturating_sub(1)))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (rank, why) = if [
+        "crash",
+        "lost",
+        "security",
+        "password",
+        "cannot log",
+        "logged in",
+        "session",
+    ]
+    .iter()
+    .any(|w| low.contains(w))
+    {
+        (0, "The main flow is blocked or security is at risk.")
+    } else if ["total", "price", "tax", "discount", "payment", "charge"]
+        .iter()
+        .any(|w| low.contains(w))
+    {
+        (1, "Customers would pay a wrong amount.")
+    } else {
+        (2, "The feature misbehaves but a workaround exists.")
+    };
+    let mut summary = what.trim_end_matches('.').to_string();
+    if let Some(f) = summary.get(..1) {
+        summary = f.to_uppercase() + &summary[1..];
+    }
+    if !failed.is_empty() {
+        summary = format!("{summary} after \"{}\"", failed.trim_end_matches('.'));
+    }
+    let comps: Vec<String> = list("COMPONENTS:")
+        .into_iter()
+        .filter(|c| low.contains(&c.to_lowercase()))
+        .collect();
+    json!({
+        "summary": summary.chars().take(120).collect::<String>(),
+        "steps": steps,
+        "expected": if expected.is_empty() { format!("The test \"{test_summary}\" passes.") } else { expected },
+        "actual": what,
+        "environment": line("ENVIRONMENT:"),
+        "severity": at(&sev, rank),
+        "priority": at(&pri, rank + 1),
+        "components": comps,
+        "reason": why,
+    })
+    .to_string()
+}
+
 fn demo_lessons(user: &str) -> String {
     let rows: Vec<&str> = user
         .split("REJECTED TEST CASES")
@@ -1356,6 +1490,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::epics::EPIC_GROUP_SYSTEM) {
             return Ok(demo_epic_groups(user));
+        }
+        if system.starts_with(crate::bugs::BUG_SYSTEM) {
+            return Ok(demo_bug(user));
         }
         if system.starts_with(crate::knowledge::LESSON_SYSTEM) {
             return Ok(demo_lessons(user));

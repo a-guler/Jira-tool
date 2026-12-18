@@ -234,6 +234,10 @@ type ApiResult<T> = Result<T, ApiError>;
 fn busy(e: &anyhow::Error) -> Option<ApiError> {
     e.downcast_ref::<crate::store::Busy>()
         .map(|b| ApiError(StatusCode::CONFLICT, b.to_string()))
+        .or_else(|| {
+            e.downcast_ref::<crate::audit::ChangedSince>()
+                .map(|c| ApiError(StatusCode::CONFLICT, c.to_string()))
+        })
 }
 
 pub fn router(state: AppState) -> Router {
@@ -437,6 +441,10 @@ pub fn router(state: AppState) -> Router {
             "/api/jira-log/duplicates/{id}/dismiss",
             post(dismiss_duplicate),
         )
+        .route("/api/jira-log/{id}/undo", post(undo_change))
+        .route("/api/projects/{key}/bugs/steps", get(bug_steps))
+        .route("/api/projects/{key}/bugs/draft", post(draft_bug))
+        .route("/api/projects/{key}/bugs", post(create_bug))
         .route("/api/projects/{key}/tracking", get(tracking))
         .route("/api/projects/{key}/executions/{exec}", get(execution))
         .route(
@@ -3434,6 +3442,133 @@ async fn dismiss_duplicate(
     d.insert(id.chars().take(40).collect());
     app.store.put_setting(DISMISSED_DUPLICATES, &json!(d))?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Put a change the app made in Jira back as it was.
+async fn undo_change(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let Some((project, undo, undone)) = app.store.jira_change(id)? else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "no such change".into()));
+    };
+    if undone.is_some() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "this change was already undone".into(),
+        ));
+    }
+    let Some(u) = undo else {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "this change cannot be undone here: change it in Jira".into(),
+        ));
+    };
+    let a = app.get();
+    if a.s.dry_run {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Dry run is on (Settings → Jira): nothing is changed in Jira.".into(),
+        ));
+    }
+    let _writing = a.store.begin_write(&project, "undoing a change")?;
+    let done = crate::audit::undo(a.jira.as_ref(), &u).await?;
+    app.store.mark_undone(id)?;
+    Ok(Json(json!({ "ok": true, "done": done })))
+}
+
+/// An issue key of any project ("" stays "").
+fn any_key(k: &str) -> Result<String, ApiError> {
+    let k = k.trim().to_uppercase();
+    let ok = k.is_empty()
+        || k.split_once('-').is_some_and(|(p, n)| {
+            p.starts_with(|c: char| c.is_ascii_alphabetic())
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !n.is_empty()
+                && n.chars().all(|c| c.is_ascii_digit())
+        });
+    if !ok || k.len() > 40 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("{k} is not an issue key"),
+        ));
+    }
+    Ok(k)
+}
+
+#[derive(Deserialize)]
+struct StepsQuery {
+    test: String,
+}
+
+/// The steps of a test, to say which one failed.
+async fn bug_steps(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<StepsQuery>,
+) -> ApiResult<Json<Value>> {
+    let test = exec_key(&key, &q.test)?;
+    let (t, steps) = app.get().steps_of(&test).await?;
+    Ok(Json(
+        json!({"test": t.key, "summary": t.summary, "steps": steps}),
+    ))
+}
+
+/// Draft a bug report for a failed test (AI); nothing is written to Jira.
+async fn draft_bug(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(mut b): Json<crate::bugs::BugRequest>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira and the AI first".into(),
+        ));
+    }
+    if b.test.trim().is_empty() || b.actual.trim().is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "say which test failed and what happened".into(),
+        ));
+    }
+    if b.actual.chars().count() > 4000 || b.environment.chars().count() > 500 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the text is too long".into(),
+        ));
+    }
+    b.test = exec_key(&key, &b.test)?;
+    b.execution = any_key(&b.execution)?;
+    Ok(Json(a.draft_bug(&key, &b).await?))
+}
+
+/// Create the reviewed bug in Jira.
+async fn create_bug(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(mut b): Json<crate::bugs::NewBug>,
+) -> ApiResult<Json<Value>> {
+    if b.test.trim().is_empty() || b.draft.summary.trim().is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the bug needs a summary and the test it was found by".into(),
+        ));
+    }
+    if b.draft.summary.chars().count() > 250 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the summary is too long (250 characters at most)".into(),
+        ));
+    }
+    b.test = exec_key(&key, &b.test)?;
+    b.execution = any_key(&b.execution)?;
+    b.story = any_key(&b.story)?;
+    if b.draft.steps.len() > 50 || b.draft.components.len() > 20 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "too many steps or components".into(),
+        ));
+    }
+    Ok(Json(app.get().create_bug(&key, &b).await?))
 }
 
 #[derive(Deserialize)]

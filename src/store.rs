@@ -114,6 +114,9 @@ CREATE TABLE IF NOT EXISTS jira_log (
 CREATE INDEX IF NOT EXISTS jira_log_project ON jira_log(project, id);
 "#;
 
+/// A change in the Jira history: (project, how to undo it, when it was undone).
+pub type JiraChange = (String, Option<serde_json::Value>, Option<String>);
+
 /// A project's data in the store, by kind: `FROM …` clauses that take the project as `?1`.
 /// Drafts already added to Jira are kept (they remember which Jira test each became).
 const PROJECT_DATA: &[(&str, &str)] = &[
@@ -237,6 +240,17 @@ impl Store {
             conn
         };
         conn.execute_batch(SCHEMA)?;
+        // 0.39: how to undo a Jira change, and when it was undone
+        for col in ["undo", "undone_at"] {
+            let has: bool = conn.query_row(
+                "SELECT COUNT(*) > 0 FROM pragma_table_info('jira_log') WHERE name = ?1",
+                [col],
+                |r| r.get(0),
+            )?;
+            if !has {
+                conn.execute(&format!("ALTER TABLE jira_log ADD COLUMN {col} TEXT"), [])?;
+            }
+        }
         // Reports saved before the history table existed get their history row.
         conn.execute(
             &format!(
@@ -461,10 +475,51 @@ impl Store {
         issue: &str,
         detail: &str,
     ) -> Result<()> {
+        self.log_jira_change(project, action, issue, detail, None)
+    }
+
+    /// Record a change the app made in Jira, with how to undo it (see `audit::undo`).
+    pub fn log_jira_change(
+        &self,
+        project: &str,
+        action: &str,
+        issue: &str,
+        detail: &str,
+        undo: Option<&serde_json::Value>,
+    ) -> Result<()> {
         let db = self.db.lock().unwrap();
         db.execute(
-            "INSERT INTO jira_log(at, project, action, issue, detail) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![now(), project, action, issue, detail],
+            "INSERT INTO jira_log(at, project, action, issue, detail, undo) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![now(), project, action, issue, detail, undo.map(|u| u.to_string())],
+        )?;
+        Ok(())
+    }
+
+    /// One change in the Jira history with its undo data.
+    pub fn jira_change(&self, id: i64) -> Result<Option<JiraChange>> {
+        let db = self.db.lock().unwrap();
+        let row = db
+            .query_row(
+                "SELECT project, undo, undone_at FROM jira_log WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row.map(|(p, u, at)| (p, u.and_then(|u| serde_json::from_str(&u).ok()), at)))
+    }
+
+    /// Mark a change as undone.
+    pub fn mark_undone(&self, id: i64) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "UPDATE jira_log SET undone_at = ?2 WHERE id = ?1",
+            params![id, now()],
         )?;
         Ok(())
     }
@@ -473,13 +528,14 @@ impl Store {
     pub fn jira_log(&self, project: &str, limit: usize) -> Result<Vec<serde_json::Value>> {
         let db = self.db.lock().unwrap();
         let mut st = db.prepare(
-            "SELECT id, at, project, action, issue, detail FROM jira_log \
+            "SELECT id, at, project, action, issue, detail, undo IS NOT NULL, undone_at FROM jira_log \
              WHERE ?1 = '' OR project = ?1 ORDER BY id DESC LIMIT ?2",
         )?;
         let rows = st.query_map(params![project, limit as i64], |r| {
             Ok(serde_json::json!({
                 "id": r.get::<_, i64>(0)?, "at": r.get::<_, String>(1)?, "project": r.get::<_, String>(2)?,
                 "action": r.get::<_, String>(3)?, "issue": r.get::<_, String>(4)?, "detail": r.get::<_, String>(5)?,
+                "undoable": r.get::<_, bool>(6)?, "undone_at": r.get::<_, Option<String>>(7)?,
             }))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

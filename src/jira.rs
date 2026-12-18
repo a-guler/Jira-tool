@@ -65,6 +65,20 @@ pub trait JiraApi: Send + Sync {
     async fn execution_runs(&self, _execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         Ok(None)
     }
+    /// A test's steps as the test tool keeps them (Xray / Zephyr on Server / Data Center).
+    /// Empty: none there (they may be in the description).
+    async fn test_steps(&self, _key: &str) -> Result<Vec<TestStep>> {
+        Ok(vec![])
+    }
+    /// Add the bug `defect` to the run of `test` in `execution` (Xray Server / Data Center).
+    /// false: the connection cannot.
+    async fn add_run_defect(&self, _execution: &str, _test: &str, _defect: &str) -> Result<bool> {
+        Ok(false)
+    }
+    /// Remove the `link_type` link between two issues, whichever way it points.
+    async fn unlink(&self, _a: &str, _b: &str, _link_type: &str) -> Result<()> {
+        anyhow::bail!("removing links is not supported by this Jira connection")
+    }
 
     /// Add tests to a test execution. Returns how: "xray" (the test tool's own API) or "links"
     /// (issue links between the execution and each test, `link_type`).
@@ -161,7 +175,8 @@ pub trait JiraApi: Send + Sync {
         self.create_issue(project, issue_type, name, description, &[], None)
             .await
     }
-    /// Put an issue under an epic (Cloud: its parent; Server / DC: the "Epic Link" field).
+    /// Put an issue under an epic (Cloud: its parent; Server / DC: the "Epic Link" field);
+    /// `epic` "" takes it out of its epic.
     async fn set_epic(&self, _key: &str, _epic: &str) -> Result<()> {
         anyhow::bail!("setting the epic is not supported by this Jira connection")
     }
@@ -188,6 +203,52 @@ pub const END_DATE_FIELDS: &[&str] = &[
     "Target end",
     "Target End Date",
 ];
+
+/// The text of a step field as Xray or Zephyr return it: plain, `{"raw": …}` or
+/// `{"value": …}`.
+fn step_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().to_string(),
+        Value::Object(o) => ["raw", "value"]
+            .iter()
+            .filter_map(|k| o.get(*k))
+            .map(step_text)
+            .find(|t| !t.is_empty())
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// Test steps from Xray Server / DC (`[{step, data, result}]`, or `{steps: [{fields: {Action,
+/// Data, Expected Result}}]}` in newer versions) or Zephyr (`{stepBeanCollection: […]}`).
+pub fn parse_steps(v: &Value) -> Vec<TestStep> {
+    let list = v
+        .as_array()
+        .or_else(|| v["steps"].as_array())
+        .or_else(|| v["stepBeanCollection"].as_array());
+    let pick = |s: &Value, keys: &[&str]| {
+        keys.iter()
+            .map(|k| {
+                let t = step_text(&s[*k]);
+                if t.is_empty() {
+                    step_text(&s["fields"][*k])
+                } else {
+                    t
+                }
+            })
+            .find(|t| !t.is_empty())
+            .unwrap_or_default()
+    };
+    list.into_iter()
+        .flatten()
+        .map(|s| TestStep {
+            action: pick(s, &["step", "Action", "action"]),
+            data: pick(s, &["data", "Data"]),
+            expected: pick(s, &["result", "Expected Result", "expectedResult"]),
+        })
+        .filter(|s| !s.action.is_empty() || !s.expected.is_empty())
+        .collect()
+}
 
 const BASE_FIELDS: &[&str] = &[
     "summary",
@@ -1207,6 +1268,107 @@ impl JiraApi for JiraClient {
         }))
     }
 
+    async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
+        if self.xray.is_some()
+            || self.s.jira_deployment != JiraDeployment::Server
+            || self.s.test_steps_mode == "description"
+        {
+            return Ok(vec![]);
+        }
+        let api = match self.s.test_steps_mode.as_str() {
+            "xray" => Some("xray"),
+            "zephyr" => Some("zephyr"),
+            _ => {
+                *self
+                    .steps_api
+                    .get_or_init(|| self.probe_steps_api(key))
+                    .await
+            }
+        };
+        let v = match api {
+            Some("xray") => {
+                self.send(self.req(
+                    reqwest::Method::GET,
+                    &format!("/rest/raven/1.0/api/test/{key}/step"),
+                ))
+                .await?
+            }
+            Some("zephyr") => {
+                let id = self.issue_id(key).await?;
+                self.send(self.req(
+                    reqwest::Method::GET,
+                    &format!("/rest/zapi/latest/teststep/{id}"),
+                ))
+                .await?
+            }
+            _ => return Ok(vec![]),
+        };
+        Ok(parse_steps(&v))
+    }
+
+    async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
+        if self.xray.is_some() || self.s.jira_deployment != JiraDeployment::Server {
+            return Ok(false);
+        }
+        let run = self
+            .send(
+                self.req(reqwest::Method::GET, "/rest/raven/1.0/api/testrun")
+                    .query(&[("testExecIssueKey", execution), ("testIssueKey", test)]),
+            )
+            .await
+            .context("finding the test run in Xray")?;
+        let id = match &run["id"] {
+            Value::Number(n) => n.to_string(),
+            Value::String(s) => s.clone(),
+            _ => anyhow::bail!("Xray returned no test run for {test} in {execution}"),
+        };
+        let path = format!("/rest/raven/1.0/api/testrun/{id}");
+        let first = self
+            .send(
+                self.req(reqwest::Method::POST, &format!("{path}/defect"))
+                    .json(&json!([defect])),
+            )
+            .await;
+        if let Err(first) = first {
+            self.send(
+                self.req(reqwest::Method::PUT, &path)
+                    .json(&json!({"defects": {"add": [defect]}})),
+            )
+            .await
+            .map_err(|_| first)
+            .context("adding the defect to the test run")?;
+        }
+        Ok(true)
+    }
+
+    async fn unlink(&self, a: &str, b: &str, link_type: &str) -> Result<()> {
+        let v = self
+            .send(
+                self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{a}"))
+                    .query(&[("fields", "issuelinks")]),
+            )
+            .await?;
+        let id = v["fields"]["issuelinks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|l| {
+                str_at(l, &["type", "name"]).eq_ignore_ascii_case(link_type)
+                    && (str_at(l, &["inwardIssue", "key"]) == b
+                        || str_at(l, &["outwardIssue", "key"]) == b)
+            })
+            .map(|l| str_at(l, &["id"]).to_string())
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("{a} has no \"{link_type}\" link to {b} any more"))?;
+        self.send(self.req(
+            reqwest::Method::DELETE,
+            &format!("/rest/api/2/issueLink/{id}"),
+        ))
+        .await
+        .with_context(|| format!("removing the link between {a} and {b} failed"))?;
+        Ok(())
+    }
+
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         // REST v2 takes plain text (wiki markup) on Cloud and Server alike
         self.send(
@@ -1311,14 +1473,20 @@ impl JiraApi for JiraClient {
     }
 
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
+        let epic_v = if epic.is_empty() {
+            Value::Null
+        } else {
+            json!(epic)
+        };
         let fields = match self.s.jira_deployment {
+            JiraDeployment::Cloud if epic.is_empty() => json!({ "parent": null }),
             JiraDeployment::Cloud => json!({ "parent": { "key": epic } }),
             JiraDeployment::Server => {
                 let id = self.field_id("Epic Link").await;
                 if id.is_empty() {
                     anyhow::bail!("this Jira has no \"Epic Link\" field");
                 }
-                json!({ id: epic })
+                json!({ id: epic_v })
             }
         };
         self.send(

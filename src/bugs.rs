@@ -1,0 +1,567 @@
+//! A bug report from a failed test: the AI drafts it from the test, its steps, the step that
+//! failed and what the tester saw; the tester checks it against similar bugs and NCRs, edits it
+//! and creates it in Jira, linked to the test and its story and added to the test run in Xray.
+use anyhow::{anyhow, bail, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::ai::complete_json;
+use crate::analyzer::{language_rule, Analyzer};
+use crate::jira::FieldChange;
+use crate::models::{Issue, TestStep};
+use crate::types::match_types;
+
+pub const BUG_SYSTEM: &str = "You write a bug report for Jira from a manual test that failed. \
+Use only what is given: the test, its steps, the step that failed, what the tester saw, the story the \
+test checks and the project context. Do not invent error messages, data, versions or causes; leave out \
+what is not known.\n\
+- summary: what is wrong, where and under which condition, at most 120 characters, e.g. \"Checkout \
+total ignores the discount after the quantity is changed\" (not \"Test SHOP-103 failed\").\n\
+- steps: the steps to reproduce, from a clear starting state up to and including the action that \
+fails; one action per step, with the test data that matters.\n\
+- expected: what should happen, from the test's expected result and the story.\n\
+- actual: what happened, the tester's words made precise.\n\
+- environment: only what is given (test environment, version, browser).\n\
+- severity: exactly one of SEVERITIES, which are listed MOST SEVERE FIRST. Judge by impact: data loss, \
+wrong amounts of money, security holes or a blocked main flow are the most severe; a cosmetic problem \
+with a workaround the least.\n\
+- priority: exactly one of PRIORITIES.\n\
+- components: only from COMPONENTS, the ones the bug is in.\n\
+- reason: one sentence on why this severity.\n";
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct BugDraft {
+    pub summary: String,
+    #[serde(default)]
+    pub steps: Vec<String>,
+    #[serde(default)]
+    pub expected: String,
+    #[serde(default)]
+    pub actual: String,
+    #[serde(default)]
+    pub environment: String,
+    #[serde(default)]
+    pub severity: String,
+    #[serde(default)]
+    pub priority: String,
+    #[serde(default)]
+    pub components: Vec<String>,
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// What the tester saw.
+#[derive(Debug, Default, Deserialize)]
+pub struct BugRequest {
+    pub test: String,
+    #[serde(default)]
+    pub execution: String,
+    /// 1-based number of the step that failed (0: not said).
+    #[serde(default)]
+    pub step: usize,
+    #[serde(default)]
+    pub actual: String,
+    #[serde(default)]
+    pub environment: String,
+}
+
+/// The reviewed bug to create.
+#[derive(Debug, Default, Deserialize)]
+pub struct NewBug {
+    #[serde(flatten)]
+    pub draft: BugDraft,
+    #[serde(default)]
+    pub issue_type: String,
+    pub test: String,
+    #[serde(default)]
+    pub execution: String,
+    #[serde(default)]
+    pub story: String,
+}
+
+fn clip(s: &str, n: usize) -> String {
+    let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() <= n {
+        t
+    } else {
+        format!("{}…", t.chars().take(n).collect::<String>())
+    }
+}
+
+/// The steps of a test written in its description: a table (`|1|action|expected|`), or a
+/// numbered list (`1. Open the cart -> cart shown`, one per line, `#` items or all on one line).
+pub fn steps_from_description(d: &str) -> Vec<TestStep> {
+    let table: Vec<TestStep> = d
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            if !l.starts_with('|') || l.starts_with("||") {
+                return None;
+            }
+            let cells: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
+            if cells.len() < 3 || cells[0].parse::<u32>().is_err() {
+                return None;
+            }
+            let (action, data, expected) = if cells.len() >= 4 {
+                (cells[1], cells[2], cells[3])
+            } else {
+                (cells[1], "", cells[2])
+            };
+            Some(TestStep {
+                action: action.to_string(),
+                expected: expected.to_string(),
+                data: data.trim().to_string(),
+            })
+        })
+        .collect();
+    if !table.is_empty() {
+        return table;
+    }
+    let item = regex::Regex::new(r"(?m)(?:^\s*#\s+|(?:^|\s)\d{1,2}[.)]\s+)").unwrap();
+    let starts: Vec<(usize, usize)> = item.find_iter(d).map(|m| (m.start(), m.end())).collect();
+    if starts.len() < 2 && !d.trim_start().starts_with("1.") {
+        return vec![];
+    }
+    starts
+        .iter()
+        .enumerate()
+        .map(|(n, &(_, from))| {
+            let to = starts.get(n + 1).map_or(d.len(), |x| x.0);
+            let text = d[from..to].trim();
+            let (action, expected) = text
+                .split_once("->")
+                .or_else(|| text.split_once("=>"))
+                .unwrap_or((text, ""));
+            TestStep {
+                action: action.trim().to_string(),
+                expected: expected.trim().to_string(),
+                data: String::new(),
+            }
+        })
+        .filter(|s| !s.action.is_empty())
+        .collect()
+}
+
+/// The description of the bug in Jira's wiki markup.
+pub fn bug_description(d: &BugDraft, test: &str, execution: &str) -> String {
+    let mut l: Vec<String> = vec!["h3. Steps to reproduce".into()];
+    l.extend(
+        d.steps
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("# {s}")),
+    );
+    for (h, t) in [
+        ("Expected result", &d.expected),
+        ("Actual result", &d.actual),
+        ("Environment", &d.environment),
+    ] {
+        if !t.trim().is_empty() {
+            l.push(String::new());
+            l.push(format!("h3. {h}"));
+            l.push(t.trim().to_string());
+        }
+    }
+    l.push(String::new());
+    l.push(if execution.is_empty() {
+        format!("Found by test {test}.")
+    } else {
+        format!("Found by test {test} in {execution}.")
+    });
+    l.push("_Drafted by Jira Test Assistant (AI) and reviewed by a tester._".into());
+    l.join("\n")
+}
+
+/// The bug issue types of a project (Bug, Defect, Hata …), the first one being the default.
+pub fn bug_types(types: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = types
+        .iter()
+        .filter(|t| {
+            let t = t.to_lowercase();
+            t == "bug" || t.contains("defect") || t == "hata" || t.contains("bug")
+        })
+        .cloned()
+        .collect();
+    out.sort_by_key(|t| (t.to_lowercase() != "bug", t.len()));
+    out
+}
+
+impl Analyzer {
+    /// Severity values, most severe first (Settings, else Jira's list; numbers: 1 first).
+    async fn severity_scale(&self) -> Vec<String> {
+        let mut v = self.s.severity_values.clone();
+        if v.is_empty() {
+            v = self.jira.severities().await.unwrap_or_default();
+            if !v.is_empty() && v.iter().all(|x| x.trim().parse::<f64>().is_ok()) {
+                v.sort_by(|a, b| {
+                    let n = |x: &String| x.trim().parse::<f64>().unwrap_or(0.0);
+                    n(a).total_cmp(&n(b))
+                });
+            }
+        }
+        v
+    }
+
+    async fn issue(&self, key: &str) -> Result<Issue> {
+        self.jira
+            .search(&format!("key in ({key})"), 1)
+            .await?
+            .into_iter()
+            .find(|i| i.key.eq_ignore_ascii_case(key))
+            .ok_or_else(|| anyhow!("{key} was not found in Jira"))
+    }
+
+    /// A test's steps: from the test tool, else from its description.
+    pub async fn steps_of(&self, key: &str) -> Result<(Issue, Vec<TestStep>)> {
+        let test = self.issue(key).await?;
+        let mut steps = self.jira.test_steps(&test.key).await.unwrap_or_default();
+        if steps.is_empty() {
+            steps = steps_from_description(&test.description);
+        }
+        Ok((test, steps))
+    }
+
+    /// Draft a bug report for a failed test, with similar bugs and NCRs to check first.
+    pub async fn draft_bug(&self, project: &str, r: &BugRequest) -> Result<Value> {
+        if r.actual.trim().is_empty() {
+            bail!("say what happened first");
+        }
+        let (test, steps) = self.steps_of(&r.test).await?;
+        let req_types = self.requirement_types_for(project).await;
+        let story = test
+            .links
+            .iter()
+            .find(|l| {
+                !match_types(std::slice::from_ref(&l.issue_type), &req_types).is_empty()
+                    && bug_types(std::slice::from_ref(&l.issue_type)).is_empty()
+            })
+            .map(|l| l.key.clone());
+        let story = match story {
+            Some(k) => self.issue(&k).await.ok(),
+            // the link may only be listed on the story's side
+            None => self
+                .jira
+                .search(
+                    &format!(
+                        "project = \"{project}\" AND issuetype in ({})",
+                        crate::types::jql_list(&req_types)
+                    ),
+                    crate::analyzer::MAX_REQUIREMENTS,
+                )
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .find(|r| r.links.iter().any(|l| l.key == test.key)),
+        };
+        let types = self.jira.issue_types(project).await.unwrap_or_default();
+        let bug_kinds = {
+            let b = bug_types(&types);
+            if b.is_empty() {
+                vec!["Bug".to_string()]
+            } else {
+                b
+            }
+        };
+        let severities = self.severity_scale().await;
+        let priorities = self.jira.priorities().await.unwrap_or_default();
+        let components = self.jira.components(project).await.unwrap_or_default();
+        let kn = self.knowledge(project);
+
+        let mut user = format!(
+            "TEST {}: {}\n{}\n",
+            test.key,
+            test.summary,
+            clip(&test.description, 600)
+        );
+        if !steps.is_empty() {
+            user.push_str("STEPS\n");
+            for (n, s) in steps.iter().enumerate() {
+                let mark = if r.step == n + 1 {
+                    "  <- FAILED HERE"
+                } else {
+                    ""
+                };
+                user.push_str(&format!(
+                    "{}. {}{} => expected: {}{mark}\n",
+                    n + 1,
+                    s.action,
+                    if s.data.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (data: {})", s.data)
+                    },
+                    s.expected
+                ));
+            }
+        }
+        user.push_str(&format!("WHAT HAPPENED: {}\n", r.actual.trim()));
+        let env = if r.environment.trim().is_empty() {
+            kn.environment.join("; ")
+        } else {
+            r.environment.trim().to_string()
+        };
+        if !env.is_empty() {
+            user.push_str(&format!("ENVIRONMENT: {env}\n"));
+        }
+        if let Some(s) = &story {
+            user.push_str(&format!(
+                "STORY {}: {}\n{}\nAcceptance criteria: {}\n",
+                s.key,
+                s.summary,
+                clip(&s.description, 600),
+                clip(&s.acceptance_criteria, 600)
+            ));
+        }
+        user.push_str(&format!(
+            "SEVERITIES (most severe first): {}\nPRIORITIES: {}\nCOMPONENTS: {}\n",
+            if severities.is_empty() {
+                "(none)".into()
+            } else {
+                severities.join(", ")
+            },
+            if priorities.is_empty() {
+                "(none)".into()
+            } else {
+                priorities.join(", ")
+            },
+            if components.is_empty() {
+                "(none)".into()
+            } else {
+                components.join(", ")
+            },
+        ));
+        let system = format!(
+            "{BUG_SYSTEM}{}{}",
+            kn.system_text(),
+            language_rule(&self.s.output_language)
+        );
+        let mut d: BugDraft =
+            complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        // only values Jira knows
+        if !severities.is_empty() && !severities.contains(&d.severity) {
+            d.severity = String::new();
+        }
+        if !priorities.is_empty() && !priorities.contains(&d.priority) {
+            d.priority = String::new();
+        }
+        d.components
+            .retain(|c| components.is_empty() || components.contains(c));
+        if d.components.is_empty() {
+            d.components = if test.components.is_empty() {
+                story
+                    .as_ref()
+                    .map(|s| s.components.clone())
+                    .unwrap_or_default()
+            } else {
+                test.components.clone()
+            };
+            d.components
+                .retain(|c| components.is_empty() || components.contains(c));
+        }
+        d.summary = clip(&d.summary, 250);
+
+        // bugs and NCRs that may already describe it
+        let (ncr_types, _) = self.ncr_types_for(project).await;
+        let mut look: Vec<String> = bug_kinds.clone();
+        look.extend(ncr_types);
+        let cands = self
+            .jira
+            .search(
+                &format!(
+                    "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
+                    crate::types::jql_list(&look)
+                ),
+                400,
+            )
+            .await
+            .unwrap_or_default();
+        let mut texts = vec![format!("{} {}", d.summary, d.actual)];
+        texts.extend(
+            cands
+                .iter()
+                .map(|c| format!("{} {}", c.summary, clip(&c.description, 300))),
+        );
+        let vecs = self.vectors(&texts).await;
+        let floor = if vecs.embedded() {
+            self.sim_thresholds().0
+        } else {
+            0.3
+        };
+        let mut similar: Vec<(f32, &Issue)> = cands
+            .iter()
+            .enumerate()
+            .map(|(n, c)| (vecs.sim(0, n + 1), c))
+            .filter(|(s, _)| *s >= floor)
+            .collect();
+        similar.sort_by(|a, b| b.0.total_cmp(&a.0));
+        similar.truncate(5);
+
+        Ok(json!({
+            "draft": d,
+            "issue_type": bug_kinds[0],
+            "issue_types": bug_kinds,
+            "test": {"key": test.key, "summary": test.summary},
+            "story": story.as_ref().map(|s| json!({"key": s.key, "summary": s.summary})),
+            "execution": r.execution,
+            "steps": steps.len(),
+            "severities": severities,
+            "priorities": priorities,
+            "components": components,
+            "similar": similar.iter().map(|(s, c)| json!({
+                "key": c.key, "summary": c.summary, "type": c.issue_type, "status": c.status,
+                "done": c.done, "similarity": (s * 100.0).round() / 100.0,
+            })).collect::<Vec<_>>(),
+            "with_embeddings": vecs.embedded(),
+        }))
+    }
+
+    /// Create the reviewed bug in Jira: link it to the test and its story, set severity and
+    /// components, and add it to the test's run in the execution (Xray).
+    pub async fn create_bug(&self, project: &str, b: &NewBug) -> Result<Value> {
+        let _writing = self.store.begin_write(project, "creating a bug")?;
+        let d = &b.draft;
+        let summary = d.summary.trim();
+        if summary.is_empty() {
+            bail!("the bug needs a summary");
+        }
+        if summary.chars().count() > 250 {
+            bail!("the summary is too long (250 characters at most)");
+        }
+        let issue_type = if b.issue_type.trim().is_empty() {
+            "Bug".to_string()
+        } else {
+            b.issue_type.trim().to_string()
+        };
+        let description = bug_description(d, &b.test, &b.execution);
+        let link_types = self.jira.link_types().await.unwrap_or_default();
+        let relates = link_types
+            .iter()
+            .find(|t| t.eq_ignore_ascii_case("relates"))
+            .cloned()
+            .unwrap_or_else(|| self.s.test_link_type.clone());
+        let mut links = vec![b.test.clone()];
+        if !b.story.trim().is_empty() {
+            links.push(b.story.trim().to_string());
+        }
+        if self.s.dry_run {
+            return Ok(json!({
+                "dry_run": true, "summary": summary, "type": issue_type, "links": links,
+                "severity": d.severity, "description": description,
+            }));
+        }
+        let priority = (!d.priority.trim().is_empty()).then_some(d.priority.trim());
+        let key = self
+            .jira
+            .create_issue(
+                project,
+                &issue_type,
+                summary,
+                &description,
+                &["found-by-test".to_string()],
+                priority,
+            )
+            .await?;
+        // the bug exists now: later steps only add warnings
+        let mut warnings: Vec<String> = vec![];
+        let severity_on = !self.s.severity_field.trim().is_empty()
+            || !self.jira.severities().await.unwrap_or_default().is_empty();
+        if !d.severity.trim().is_empty() && severity_on {
+            if let Err(e) = self
+                .jira
+                .set_field(&key, &FieldChange::Severity(d.severity.trim().to_string()))
+                .await
+            {
+                warnings.push(format!("severity not set: {e:#}"));
+            }
+        }
+        if !d.components.is_empty() {
+            if let Err(e) = self
+                .jira
+                .set_field(&key, &FieldChange::Components(d.components.clone()))
+                .await
+            {
+                warnings.push(format!("components not set: {e:#}"));
+            }
+        }
+        for l in &links {
+            if let Err(e) = self.jira.link(&key, l, &relates).await {
+                warnings.push(format!("not linked to {l}: {e:#}"));
+            }
+        }
+        let mut in_run = false;
+        if !b.execution.trim().is_empty() {
+            match self
+                .jira
+                .add_run_defect(b.execution.trim(), &b.test, &key)
+                .await
+            {
+                Ok(done) => in_run = done,
+                Err(e) => warnings.push(format!("not added to the test run: {e:#}")),
+            }
+        }
+        Ok(json!({ "key": key, "linked": links, "in_run": in_run, "warnings": warnings }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_read_from_the_description_table() {
+        let d = "*Covers:* X-1\nh3. Steps\n||#||Action||Expected result||\n|1|Open the cart|Cart shown|\n|2|Set quantity 3|Total updates|";
+        let s = steps_from_description(d);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1].action, "Set quantity 3");
+        assert_eq!(s[1].expected, "Total updates");
+        let d = "||#||Action||Test data||Expected result||\n|1|Log in|buyer1| |\n";
+        let s = steps_from_description(d);
+        assert_eq!((s[0].data.as_str(), s[0].expected.as_str()), ("buyer1", ""));
+    }
+
+    #[test]
+    fn numbered_steps_are_read_from_the_description() {
+        let s =
+            steps_from_description("1. Login 2. Click logout -> login page; back does not restore");
+        assert_eq!(s.len(), 2);
+        assert_eq!(
+            (s[0].action.as_str(), s[0].expected.as_str()),
+            ("Login", "")
+        );
+        assert_eq!(s[1].expected, "login page; back does not restore");
+        let s = steps_from_description("Steps:\n# Open /cart\n# Set quantity 3 => total 30\n");
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1].action, "Set quantity 3");
+        assert!(steps_from_description("Checks version 2. of the API").is_empty());
+    }
+
+    #[test]
+    fn description_has_the_sections() {
+        let d = BugDraft {
+            summary: "x".into(),
+            steps: vec![
+                "Open the cart".into(),
+                " ".into(),
+                "Change the quantity".into(),
+            ],
+            expected: "Total 30".into(),
+            actual: "Total 10".into(),
+            ..Default::default()
+        };
+        let t = bug_description(&d, "SHOP-103", "SHOP-401");
+        assert!(t.starts_with("h3. Steps to reproduce\n# Open the cart\n# Change the quantity\n"));
+        assert!(t.contains("h3. Actual result\nTotal 10"));
+        assert!(!t.contains("Environment"));
+        assert!(t.contains("Found by test SHOP-103 in SHOP-401."));
+    }
+
+    #[test]
+    fn bug_types_put_bug_first() {
+        let t: Vec<String> = ["Story", "Defect", "Bug", "Test"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(bug_types(&t), ["Bug", "Defect"]);
+    }
+}

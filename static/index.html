@@ -182,6 +182,19 @@
   .tab > span:not(.tw):not(:empty) { margin-left:auto; }
   .nav-h { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:14px 10px 4px; }
   .nav-sep { border-top:1px solid var(--line); margin:12px 6px 6px; }
+  dialog.bugdlg { width:min(800px, 94vw); max-height:92vh; border:1px solid var(--line); border-radius:12px; padding:16px 22px 18px; background:var(--card); color:var(--ink); box-shadow:0 12px 40px var(--shadow); }
+  dialog.bugdlg::backdrop { background:rgba(9,30,66,.45); }
+  .bug-top { display:flex; align-items:center; justify-content:space-between; gap:12px; } .bug-top h2 { margin:0; font-size:18px; } .bug-top .linkish { font-size:18px; }
+  .bug-of { margin:2px 0 14px; font-size:13px; } .bug-body { display:flex; flex-direction:column; gap:12px; }
+  .bug-f { display:flex; flex-direction:column; gap:4px; font-size:13px; min-width:0; } .bug-f > span { font-weight:600; } .bug-f input:not([type=checkbox]), .bug-f select, .bug-f textarea { width:100%; box-sizing:border-box; }
+  .bug-steps { border:1px solid var(--line); border-radius:8px; padding:6px 10px 8px; margin:0; display:flex; flex-direction:column; gap:1px; max-height:260px; overflow:auto; } .bug-steps legend { font-weight:600; font-size:13px; padding:0 4px; }
+  .bug-step { display:flex; gap:8px; align-items:baseline; font-size:13px; padding:3px 6px; border-radius:6px; cursor:pointer; } .bug-step:hover { background:var(--subtle); } .bug-step.on { background:var(--bad-soft); color:var(--bad-ink); } .bug-step.on .muted { color:inherit; opacity:.8; }
+  .bug-grid { display:grid; grid-template-columns:1fr 170px; gap:12px; } .bug-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .bug-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+  @media (max-width:700px) { .bug-grid, .bug-grid2, .bug-grid3 { grid-template-columns:1fr; } }
+  .bug-comps { display:flex; flex-wrap:wrap; gap:4px 16px; } .bug-comps label { display:inline-flex; align-items:center; gap:4px; font-size:13px; }
+  .bug-similar { background:var(--warn-soft); color:var(--warn-ink); border:1px solid var(--warn-line); border-radius:8px; padding:8px 12px; font-size:13px; } .bug-similar ul { margin:4px 0; padding-left:18px; } .bug-similar .muted { color:inherit; opacity:.8; }
+  .bug-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:2px; } .bug-actions .muted { font-size:12px; } .bug-links { margin:0; font-size:13px; }
+  .bug-btn { margin-top:2px; white-space:nowrap; }
   .dupes { border-left:3px solid var(--warn-line); } .dupes ul { margin:6px 0 0; padding-left:18px; } .dupes li { margin-bottom:8px; } .dupe-keys { margin-top:2px; font-size:13px; }
   .pub-run { margin:0 0 12px; } .pub-run .bar { margin-top:8px; }
   @media (max-width:1099px) {
@@ -233,7 +246,7 @@
   .run { font-size:12px; font-weight:600; padding:1px 7px; border-radius:9px; } .run.pass { color:var(--good, #1f845a); background:rgba(31,132,90,.12); }
   .run.fail { color:var(--bad); background:rgba(201,55,44,.12); } .run.todo { color:var(--muted); background:var(--neutral-soft); }
   .jl-act { font-size:12px; font-weight:600; padding:1px 8px; border-radius:9px; background:var(--neutral-soft); }
-  .jl-created { background:var(--accent-soft); color:var(--accent); } .jl-field-changed, .jl-commented { background:rgba(232,140,0,.14); }
+  .jl-created { background:var(--accent-soft); color:var(--accent); } .jl-undone td:not(:last-child) { opacity:.6; } .jl-undone td:nth-child(4) { text-decoration:line-through; } .jl-field-changed, .jl-commented { background:rgba(232,140,0,.14); }
   .bulk-card .bulk-grid { display:grid; grid-template-columns:140px minmax(200px, 420px); gap:8px 12px; align-items:center; }
   .bulk-comp { display:flex; gap:8px; } .bulk-comp input { flex:1; }
   .dsel { margin-right:8px; } .dmeta { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 4px; }
@@ -1993,8 +2006,22 @@ function execCard(key, s) {
 }
 
 // ------------------------------------------------------------ changes in Jira (audit trail)
-const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", "field changed": "Field changed",
-  commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution", assigned: "Assigned", "epic set": "Put under epic" };
+const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", unlinked: "Link removed", "field changed": "Field changed",
+  commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution", "defect added": "Defect added to run",
+  assigned: "Assigned", "epic set": "Put under epic" };
+// Undo one change from the history (the undo is a change of its own, so it can be undone too).
+async function undoJira(r, btn) {
+  if (!confirm(`Undo this change in Jira?\n\n${r.issue}: ${JLOG_ACTIONS[r.action] || r.action}: ${r.detail}`)) return;
+  btn.disabled = true;
+  try { const res = await api(`/api/jira-log/${r.id}/undo`, { method: "POST", body: "{}" }); msg(`Undone: ${res.done}.`); loadJiraLog(); }
+  catch (e) { msg("Error: " + e.message); btn.disabled = false; }
+}
+function undoCell(r) {
+  if (r.undone_at) return el("span", { class: "muted", title: new Date(r.undone_at).toLocaleString(LOC()) }, el("span", {}, "Undone"), " · ", ago(r.undone_at));
+  if (r.undoable) return el("button", { class: "small", title: "Put it back as it was before this change", onclick: e => undoJira(r, e.target) }, "Undo");
+  if (r.action === "created") return el("span", { class: "muted", title: "The app does not delete issues: delete it in Jira if it is not needed." }, "delete in Jira");
+  return el("span", { class: "muted", title: "Nothing to put back here (e.g. the field was empty before), or the app cannot undo this kind of change." }, "–");
+}
 const jlogState = { scope: "project", action: "" };
 async function loadJiraLog() {
   const box = $("#jlog");
@@ -2022,15 +2049,16 @@ async function loadJiraLog() {
       searchBox("jlog-search", "Search issue or details…", "#jlog tbody tr", "#jlog-hits"), el("span", { id: "jlog-hits", class: "muted" }),
       el("span", { class: "muted" }, plural(shown.length, "change")),
       shown.length ? el("button", { style: "margin-left:auto", onclick: csv }, "Download CSV") : null),
-    el("p", { class: "muted", style: "margin-top:0" }, "Everything this app changed in Jira, newest first: tests it created, links, fields, comments, test sets and test executions. Kept when a project is reset."),
+    el("p", { class: "muted", style: "margin-top:0" }, "Everything this app changed in Jira, newest first: tests it created, links, fields, comments, test sets and test executions. Kept when a project is reset. Links, fields, epics, assignees and test set changes can be undone here."),
     dupes.length ? dupesCard(dupes) : null,
     shown.length ? el("table", { class: "fs" },
-      el("thead", {}, el("tr", {}, ["When", "Issue", "Change", "Details"].map(h => el("th", {}, h)))),
-      el("tbody", {}, shown.map(r => el("tr", { "data-text": [r.issue, r.action, r.detail].join(" ").toLowerCase() },
+      el("thead", {}, el("tr", {}, ["When", "Issue", "Change", "Details", "Undo"].map(h => el("th", {}, h)))),
+      el("tbody", {}, shown.map(r => el("tr", { class: r.undone_at ? "jl-undone" : null, "data-text": [r.issue, r.action, r.detail].join(" ").toLowerCase() },
         el("td", { style: "white-space:nowrap", title: new Date(r.at).toLocaleString(LOC()) }, ago(r.at)),
         el("td", { style: "white-space:nowrap" }, jk(r.issue)),
         el("td", { style: "white-space:nowrap" }, el("span", { class: "jl-act jl-" + r.action.replace(/ /g, "-") }, JLOG_ACTIONS[r.action] || r.action)),
-        el("td", {}, r.detail)))))
+        el("td", { translate: "no" }, r.detail),
+        el("td", { style: "white-space:nowrap" }, undoCell(r))))))
     : el("div", { class: "empty" }, rows.length ? "No changes of this kind." : "Nothing changed in Jira yet (changes are recorded from version 0.21 on)."));
 }
 
@@ -2315,10 +2343,117 @@ function execView(x, execs) {
             : el("span", { class: "muted" }, "–")) : null,
           el("td", {}, t.components.join(", ") || el("span", { class: "muted" }, "–")),
           el("td", {}, t.priority || el("span", { class: "muted" }, "–")),
-          el("td", {}, t.defects.length ? t.defects.map(d => el("div", { title: `${d.type}: ${d.summary}` }, jk(d.key), " ", el("span", { class: "muted", style: "font-size:12px" }, d.done ? "resolved" : d.status || d.type)))
-            : el("span", { class: "muted" }, "–")))))) :
+          el("td", {}, t.defects.map(d => el("div", { title: `${d.type}: ${d.summary}` }, jk(d.key), " ", el("span", { class: "muted", style: "font-size:12px" }, d.done ? "resolved" : d.status || d.type))),
+            x.results && (t.result === "fail" || t.result === "other") ? el("button", { class: "small bug-btn", onclick: () => bugDialog(x, t), title: "Draft a bug report for this failure with AI, check it, then create it in Jira linked to the test" }, "🐞 Report bug")
+            : t.defects.length ? null : el("span", { class: "muted" }, "–")))))) :
         el("div", { class: "empty" }, "No tests with this result."))
       : el("div", { class: "empty" }, "This execution has no tests yet.")];
+}
+
+// ---- A bug from a failed test: the tester says what happened, the AI drafts the report from the
+// test, its steps and story; the tester checks it against similar bugs, edits it and creates it.
+async function bugDialog(x, t) {
+  const key = project(), st = { step: 0, actual: "", environment: "" };
+  const body = el("div", { class: "bug-body" });
+  const dlg = el("dialog", { class: "bugdlg", "aria-label": `Report a bug found by ${t.test}` });
+  const dirty = () => !!(st.actual || [...body.querySelectorAll("textarea")].some(a => a.value.trim()));
+  const close = () => dlg.close();
+  dlg.addEventListener("cancel", e => { if (dirty() && !confirm("Discard this bug report?")) e.preventDefault(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.append(
+    el("div", { class: "bug-top" }, el("h2", {}, "🐞 Report a bug"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
+    el("p", { class: "muted bug-of" }, el("span", {}, "Failed test:"), " ", jk(t.test), " ", el("span", { translate: "no" }, t.summary || ""), " · ", el("span", {}, "Execution:"), " ", jk(x.key)),
+    body);
+  document.body.append(dlg);
+  dlg.showModal();
+  fill(body, el("div", { class: "empty" }, "Reading the test's steps…"));
+  let steps = [];
+  try { steps = (await api(`/api/projects/${key}/bugs/steps?test=${encodeURIComponent(t.test)}`)).steps || []; } catch (e) { /* steps are optional */ }
+  tell();
+
+  // 1. what happened
+  function tell() {
+    const what = el("textarea", { rows: 4, maxlength: 4000, placeholder: "e.g. The total stays at 10 € after the discount code is applied; no error is shown." }, st.actual);
+    const env = el("input", { maxlength: 500, value: st.environment, placeholder: "e.g. staging, build 2.4.1, Chrome (empty: the environments in Project knowledge)" });
+    const go = el("button", { class: "primary", onclick: draft }, "Draft the report with AI");
+    async function draft() {
+      st.actual = what.value.trim(); st.environment = env.value.trim();
+      if (!st.actual) { what.focus(); return msg("Say what happened first."); }
+      go.disabled = true; go.textContent = "Drafting…";
+      try {
+        review(await api(`/api/projects/${key}/bugs/draft`, { method: "POST",
+          body: JSON.stringify({ test: t.test, execution: x.key, step: st.step, actual: st.actual, environment: st.environment }) }));
+      } catch (e) { msg("Error: " + e.message); go.disabled = false; go.textContent = "Draft the report with AI"; }
+    }
+    const pickStep = n => e => { st.step = n; body.querySelectorAll(".bug-step").forEach(l => l.classList.toggle("on", l.contains(e.target))); };
+    fill(body,
+      steps.length ? el("fieldset", { class: "bug-steps" }, el("legend", {}, "Which step failed?"),
+        [[0, null], ...steps.map((s, i) => [i + 1, s])].map(([n, s]) => el("label", { class: "bug-step" + (st.step === n ? " on" : "") },
+          el("input", { type: "radio", name: "bugstep", ...(st.step === n ? { checked: "" } : {}), onchange: pickStep(n) }),
+          s ? el("span", {}, el("b", {}, `${n}. `), el("span", { translate: "no" }, s.action), s.expected ? el("span", { class: "muted", translate: "no" }, " → " + s.expected) : null)
+            : el("span", {}, "Not sure / not one step")))) :
+        el("p", { class: "muted", style: "margin:0" }, "The app cannot read this test's steps: say where it failed."),
+      el("label", { class: "bug-f" }, el("span", {}, "What happened?"), what),
+      el("label", { class: "bug-f" }, el("span", {}, "Environment (optional)"), env),
+      el("div", { class: "bug-actions" }, go, el("button", { onclick: close }, "Cancel"),
+        el("span", { class: "muted" }, "Nothing is written to Jira until you check the report and click Create.")));
+    what.focus();
+  }
+
+  // 2. check and create
+  function review(d) {
+    const dr = d.draft, comps = new Set(dr.components);
+    const opts = (list, cur, none) => [...(none ? [["", none]] : []), ...list.map(v => [v, v])]
+      .map(([v, l]) => el("option", { value: v, translate: v ? "no" : null, ...(v === cur ? { selected: "" } : {}) }, l));
+    const f = {
+      summary: el("input", { maxlength: 250, value: dr.summary, translate: "no" }),
+      type: el("select", {}, opts(d.issue_types, d.issue_type)),
+      steps: el("textarea", { rows: Math.min(8, Math.max(3, dr.steps.length + 1)), translate: "no" }, dr.steps.join("\n")),
+      expected: el("textarea", { rows: 3, translate: "no" }, dr.expected),
+      actual: el("textarea", { rows: 3, translate: "no" }, dr.actual),
+      environment: el("input", { value: dr.environment, translate: "no" }),
+      severity: d.severities.length ? el("select", {}, opts(d.severities, dr.severity, "(not set)")) : null,
+      priority: d.priorities.length ? el("select", {}, opts(d.priorities, dr.priority, "(Jira's default)")) : null,
+    };
+    const create = el("button", { class: "primary", onclick: send }, "Create bug in Jira");
+    const idle = () => { create.disabled = false; create.textContent = "Create bug in Jira"; };
+    async function send() {
+      const b = { test: t.test, execution: x.key, story: d.story?.key || "", issue_type: f.type.value,
+        summary: f.summary.value.trim(), steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean),
+        expected: f.expected.value.trim(), actual: f.actual.value.trim(), environment: f.environment.value.trim(),
+        severity: f.severity?.value || "", priority: f.priority?.value || "", components: [...comps], reason: dr.reason };
+      if (!b.summary) { f.summary.focus(); return msg("The bug needs a summary."); }
+      create.disabled = true; create.textContent = "Creating in Jira…";
+      try {
+        const r = await api(`/api/projects/${key}/bugs`, { method: "POST", body: JSON.stringify(b) });
+        if (r.dry_run) { idle(); return msg(`Dry run: would create ${r.type} "${r.summary}" linked to ${r.links.join(", ")}. Nothing was changed in Jira.`); }
+        st.actual = ""; close();
+        msg(`${r.key} created and linked to ${r.linked.join(", ")}.` +
+          (r.in_run ? ` Added to the run of ${t.test} in ${x.key}.` : ` Add it to the test run in Xray if you need it there.`) +
+          (r.warnings.length ? ` Not done: ${r.warnings.join("; ")}` : ""));
+        openExecution(x.key, true);
+      } catch (e) { msg("Error: " + e.message); idle(); }
+    }
+    const field = (label, input, hint) => el("label", { class: "bug-f" }, el("span", {}, label), input, hint ? el("small", { class: "muted", translate: "no" }, hint) : null);
+    fill(body,
+      d.similar.length ? el("div", { class: "bug-similar" }, el("b", {}, `Already reported? ${plural(d.similar.length, "similar bug or NCR")}:`),
+        el("ul", {}, d.similar.map(s => el("li", {}, jk(s.key), " ", el("span", { translate: "no" }, s.summary), " ",
+          el("span", { class: "muted" }, `${s.type} · ${s.done ? "resolved" : s.status || "open"} · ${Math.round(s.similarity * 100)}% alike`)))),
+        el("span", {}, "If one is the same problem, cancel and add a comment there instead.")) : null,
+      el("div", { class: "bug-grid" }, field("Summary", f.summary), field("Type", f.type)),
+      field("Steps to reproduce (one per line)", f.steps),
+      el("div", { class: "bug-grid2" }, field("Expected result", f.expected), field("Actual result", f.actual)),
+      el("div", { class: "bug-grid3" }, f.severity ? field("Severity", f.severity, dr.reason) : null, f.priority ? field("Priority", f.priority) : null, field("Environment", f.environment)),
+      d.components.length ? el("div", { class: "bug-f" }, el("span", {}, "Components"),
+        el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
+          el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null,
+      el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", jk(t.test), " ", el("span", {}, "(test)"),
+        d.story ? [", ", jk(d.story.key), " ", el("span", {}, "(story)")] : [" ", el("span", {}, "(no story found)")],
+        " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
+      el("div", { class: "bug-actions" }, create, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"),
+        el("span", { class: "muted" }, "Drafted by AI from your words and the test: check it before you create it.")));
+    f.summary.focus();
+  }
 }
 
 // ---- NCRs: what needs the test engineer

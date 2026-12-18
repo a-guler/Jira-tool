@@ -95,13 +95,194 @@ impl Audited {
     }
 
     fn log(&self, action: &str, issue: &str, detail: impl AsRef<str>) {
+        self.log_undo(action, issue, detail, None)
+    }
+
+    /// Log a change with how to undo it (see [`undo`]).
+    fn log_undo(&self, action: &str, issue: &str, detail: impl AsRef<str>, undo: Option<Value>) {
         let project = issue.rsplit_once('-').map(|(p, _)| p).unwrap_or(issue);
-        if let Err(e) = self
-            .store
-            .log_jira_write(project, action, issue, detail.as_ref())
+        if let Err(e) =
+            self.store
+                .log_jira_change(project, action, issue, detail.as_ref(), undo.as_ref())
         {
             tracing::warn!("could not record the Jira change on {issue}: {e:#}");
         }
+    }
+
+    /// The issue as it is now, to remember what a change replaces (None: could not read it).
+    async fn before(&self, key: &str) -> Option<Issue> {
+        self.inner
+            .search(&format!("key in ({key})"), 1)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|i| i.key == key)
+    }
+}
+
+/// How to put a field back as it was before `change` (None: nothing to put back, e.g. the
+/// priority was empty).
+pub fn field_undo(before: &Issue, change: &FieldChange) -> Option<Value> {
+    let (field, old, new) = match change {
+        FieldChange::Components(v) => ("components", json!(before.components), json!(v)),
+        FieldChange::Labels(v) => ("labels", json!(before.labels), json!(v)),
+        FieldChange::Priority(v) if !before.priority.is_empty() => {
+            ("priority", json!(before.priority), json!(v))
+        }
+        FieldChange::Severity(v) if !before.severity.is_empty() => {
+            ("severity", json!(before.severity), json!(v))
+        }
+        _ => return None,
+    };
+    (old != new).then(
+        || json!({"kind": "field", "issue": before.key, "field": field, "old": old, "new": new}),
+    )
+}
+
+fn field_value(i: &Issue, field: &str) -> Value {
+    match field {
+        "components" => json!(i.components),
+        "labels" => json!(i.labels),
+        "priority" => json!(i.priority),
+        _ => json!(i.severity),
+    }
+}
+
+/// The same value, lists compared as sets.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a.as_array(), b.as_array()) {
+        (Some(x), Some(y)) => {
+            let set = |v: &Vec<Value>| v.iter().map(|x| x.to_string()).collect::<BTreeSet<_>>();
+            set(x) == set(y)
+        }
+        _ => a == b,
+    }
+}
+
+/// The issue was changed again after the change that is to be undone.
+#[derive(Debug)]
+pub struct ChangedSince(pub String);
+impl std::fmt::Display for ChangedSince {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for ChangedSince {}
+
+/// Undo a logged change (`u`: its undo data) through `jira`, which logs the undo as a change
+/// of its own. Refuses when the issue was changed again since. Returns what was done.
+pub async fn undo(jira: &dyn JiraApi, u: &Value) -> Result<String> {
+    let s = |k: &str| u[k].as_str().unwrap_or("").to_string();
+    let list = |k: &str| -> Vec<String> {
+        u[k].as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect()
+    };
+    let current = |key: String| async move {
+        jira.search(&format!("key in ({key})"), 1)
+            .await?
+            .into_iter()
+            .find(|i| i.key == key)
+            .ok_or_else(|| anyhow::anyhow!("{key} was not found in Jira"))
+    };
+    match s("kind").as_str() {
+        "field" => {
+            let (key, field) = (s("issue"), s("field"));
+            let now = current(key.clone()).await?;
+            if !same(&field_value(&now, &field), &u["new"]) {
+                return Err(ChangedSince(format!(
+                    "{key} was changed again since: its {field} is now {}. Change it in Jira.",
+                    show(&field_value(&now, &field))
+                ))
+                .into());
+            }
+            let change = match field.as_str() {
+                "components" => FieldChange::Components(list("old")),
+                "labels" => FieldChange::Labels(list("old")),
+                "priority" => FieldChange::Priority(s("old")),
+                "severity" => FieldChange::Severity(s("old")),
+                f => anyhow::bail!("cannot undo a change of {f}"),
+            };
+            jira.set_field(&key, &change).await?;
+            Ok(format!("{key}: {field} back to {}", show(&u["old"])))
+        }
+        "link" => {
+            let (a, b, t) = (s("a"), s("b"), s("type"));
+            jira.link(&a, &b, &t).await?;
+            Ok(format!("{a} is linked to {b} again"))
+        }
+        "unlink" => {
+            let (a, b, t) = (s("a"), s("b"), s("type"));
+            jira.unlink(&a, &b, &t).await?;
+            Ok(format!("{a} is no longer linked to {b}"))
+        }
+        "epic" => {
+            let (key, old, new) = (s("issue"), s("old"), s("new"));
+            let now = current(key.clone()).await?;
+            if now.parent != new {
+                return Err(ChangedSince(format!(
+                    "{key} was moved again since: it is now under {}. Change it in Jira.",
+                    if now.parent.is_empty() {
+                        "no epic"
+                    } else {
+                        now.parent.as_str()
+                    }
+                ))
+                .into());
+            }
+            jira.set_epic(&key, &old).await?;
+            Ok(if old.is_empty() {
+                format!("{key} is out of {new} again")
+            } else {
+                format!("{key} is back under {old}")
+            })
+        }
+        "test_set" => {
+            let (set, add, remove) = (s("set"), list("add"), list("remove"));
+            jira.change_test_set(&set, &add, &remove).await?;
+            Ok(format!("{set}: test set change undone"))
+        }
+        "assign" => {
+            let key = s("issue");
+            let now = current(key.clone()).await?;
+            if now.assignee_id != s("new") {
+                return Err(ChangedSince(format!(
+                    "{key} was assigned again since (now {}). Change it in Jira.",
+                    if now.assignee.is_empty() {
+                        "nobody"
+                    } else {
+                        now.assignee.as_str()
+                    }
+                ))
+                .into());
+            }
+            jira.assign(&key, &s("old"), &s("old_name")).await?;
+            Ok(format!(
+                "{key} assigned back to {}",
+                if s("old").is_empty() {
+                    "nobody".to_string()
+                } else {
+                    s("old_name")
+                }
+            ))
+        }
+        k => anyhow::bail!("this change cannot be undone ({k})"),
+    }
+}
+
+fn show(v: &Value) -> String {
+    match v {
+        Value::Array(a) if a.is_empty() => "(none)".into(),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| x.as_str().unwrap_or("").to_string())
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::String(s) if s.is_empty() => "(none)".into(),
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
     }
 }
 
@@ -115,11 +296,18 @@ fn short(s: &str, n: usize) -> String {
 }
 
 pub fn describe(change: &FieldChange) -> String {
+    let list = |v: &[String]| {
+        if v.is_empty() {
+            "(none)".to_string()
+        } else {
+            v.join(", ")
+        }
+    };
     match change {
-        FieldChange::Components(v) => format!("Components → {}", v.join(", ")),
+        FieldChange::Components(v) => format!("Components → {}", list(v)),
         FieldChange::Priority(v) => format!("Priority → {v}"),
         FieldChange::Severity(v) => format!("Severity → {v}"),
-        FieldChange::Labels(v) => format!("Labels → {}", v.join(", ")),
+        FieldChange::Labels(v) => format!("Labels → {}", list(v)),
     }
 }
 
@@ -202,11 +390,40 @@ impl JiraApi for Audited {
         self.inner
             .link(test_key, requirement_key, link_type)
             .await?;
-        self.log("linked", test_key, format!("{link_type} {requirement_key}"));
+        self.log_undo(
+            "linked",
+            test_key,
+            format!("{link_type} {requirement_key}"),
+            Some(json!({"kind": "unlink", "a": test_key, "b": requirement_key, "type": link_type})),
+        );
+        Ok(())
+    }
+    async fn unlink(&self, a: &str, b: &str, link_type: &str) -> Result<()> {
+        self.inner.unlink(a, b, link_type).await?;
+        self.log_undo(
+            "unlinked",
+            a,
+            format!("{link_type} {b}"),
+            Some(json!({"kind": "link", "a": a, "b": b, "type": link_type})),
+        );
         Ok(())
     }
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         self.inner.execution_runs(execution_key).await
+    }
+    async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
+        self.inner.test_steps(key).await
+    }
+    async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
+        let done = self.inner.add_run_defect(execution, test, defect).await?;
+        if done {
+            self.log(
+                "defect added",
+                execution,
+                format!("{defect} on the run of {test}"),
+            );
+        }
+        Ok(done)
     }
     async fn add_tests_to_execution(
         &self,
@@ -265,6 +482,14 @@ impl JiraApi for Audited {
         add: &[String],
         remove: &[String],
     ) -> Result<()> {
+        // only what really changes is put back (no member list: the tests linked to the set)
+        let before = match self.inner.test_set_tests(set_key).await {
+            Ok(Some(t)) => Some(t),
+            _ => self
+                .before(set_key)
+                .await
+                .map(|s| s.links.into_iter().map(|l| l.key).collect()),
+        };
         self.inner.change_test_set(set_key, add, remove).await?;
         let mut d = vec![];
         if !add.is_empty() {
@@ -273,12 +498,19 @@ impl JiraApi for Audited {
         if !remove.is_empty() {
             d.push(format!("removed {}", short(&remove.join(", "), 200)));
         }
-        self.log("test set changed", set_key, d.join(" · "));
+        let undo = before.map(|had| {
+            let added: Vec<&String> = add.iter().filter(|t| !had.contains(t)).collect();
+            let removed: Vec<&String> = remove.iter().filter(|t| had.contains(t)).collect();
+            json!({"kind": "test_set", "set": set_key, "add": removed, "remove": added})
+        });
+        self.log_undo("test set changed", set_key, d.join(" · "), undo);
         Ok(())
     }
     async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
+        let before = self.before(key).await;
         self.inner.set_field(key, change).await?;
-        self.log("field changed", key, describe(change));
+        let undo = before.and_then(|b| field_undo(&b, change));
+        self.log_undo("field changed", key, describe(change), undo);
         Ok(())
     }
     async fn find_users(&self, query: &str) -> Result<Vec<crate::models::JiraUser>> {
@@ -303,8 +535,17 @@ impl JiraApi for Audited {
         Ok(key)
     }
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
+        let before = self.before(key).await;
         self.inner.set_epic(key, epic).await?;
-        self.log("epic set", key, format!("under {epic}"));
+        let undo = before
+            .filter(|b| b.parent != epic)
+            .map(|b| json!({"kind": "epic", "issue": key, "old": b.parent, "new": epic}));
+        let d = if epic.is_empty() {
+            "out of its epic".to_string()
+        } else {
+            format!("under {epic}")
+        };
+        self.log_undo("epic set", key, d, undo);
         Ok(())
     }
     async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
@@ -317,6 +558,7 @@ impl JiraApi for Audited {
         Ok(())
     }
     async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
+        let before = self.before(key).await;
         self.inner.assign(key, user_id, name).await?;
         let who = if user_id.is_empty() {
             "nobody".to_string()
@@ -325,7 +567,10 @@ impl JiraApi for Audited {
         } else {
             name.to_string()
         };
-        self.log("assigned", key, format!("to {who}"));
+        let undo = before.filter(|b| b.assignee_id != user_id).map(|b| {
+            json!({"kind": "assign", "issue": key, "old": b.assignee_id, "old_name": b.assignee, "new": user_id})
+        });
+        self.log_undo("assigned", key, format!("to {who}"), undo);
         Ok(())
     }
 }
@@ -333,6 +578,110 @@ impl JiraApi for Audited {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn audited() -> (Arc<dyn JiraApi>, Arc<Store>) {
+        let store = Arc::new(Store::open(":memory:").unwrap());
+        let jira: Arc<dyn JiraApi> = Arc::new(crate::demo::DemoJira::default());
+        (Audited::wrap(jira, store.clone()), store)
+    }
+
+    fn undo_of(store: &Store, n: usize) -> (i64, Value) {
+        let rows = store.jira_log("SHOP", 100).unwrap();
+        let id = rows[n]["id"].as_i64().unwrap();
+        (id, store.jira_change(id).unwrap().unwrap().1.unwrap())
+    }
+
+    #[tokio::test]
+    async fn changes_are_undone_and_redone() {
+        let (jira, store) = audited();
+        // SHOP-7 has priority Low in the demo
+        jira.set_field("SHOP-7", &FieldChange::Priority("High".into()))
+            .await
+            .unwrap();
+        let (_, u) = undo_of(&store, 0);
+        assert_eq!(
+            (u["old"].as_str(), u["new"].as_str()),
+            (Some("Low"), Some("High"))
+        );
+        assert_eq!(
+            undo(jira.as_ref(), &u).await.unwrap(),
+            "SHOP-7: priority back to Low"
+        );
+        // the undo is a change of its own, which can be undone (redo)
+        let (_, redo) = undo_of(&store, 0);
+        assert_eq!(redo["old"], "High");
+        // an unchanged value gives nothing to undo
+        jira.set_field("SHOP-7", &FieldChange::Priority("Low".into()))
+            .await
+            .unwrap();
+        let last = store.jira_log("SHOP", 1).unwrap()[0]["id"]
+            .as_i64()
+            .unwrap();
+        assert!(store.jira_change(last).unwrap().unwrap().1.is_none());
+
+        jira.link("SHOP-106", "SHOP-4", "Tests").await.unwrap();
+        let (_, u) = undo_of(&store, 0);
+        undo(jira.as_ref(), &u).await.unwrap();
+        assert_eq!(store.jira_log("SHOP", 1).unwrap()[0]["action"], "unlinked");
+        let again = undo(jira.as_ref(), &u).await.unwrap_err();
+        assert!(again.to_string().contains("any more"), "{again}");
+        let (_, relink) = undo_of(&store, 0);
+        assert_eq!(
+            undo(jira.as_ref(), &relink).await.unwrap(),
+            "SHOP-106 is linked to SHOP-4 again"
+        );
+
+        jira.set_epic("SHOP-3", "SHOP-20").await.unwrap();
+        let (_, u) = undo_of(&store, 0);
+        assert_eq!(
+            (u["old"].as_str(), u["new"].as_str()),
+            (Some(""), Some("SHOP-20"))
+        );
+        assert_eq!(
+            undo(jira.as_ref(), &u).await.unwrap(),
+            "SHOP-3 is out of SHOP-20 again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_change_made_again_since_is_not_undone() {
+        let (jira, store) = audited();
+        jira.set_field("SHOP-7", &FieldChange::Priority("High".into()))
+            .await
+            .unwrap();
+        let (_, first) = undo_of(&store, 0);
+        jira.set_field("SHOP-7", &FieldChange::Priority("Highest".into()))
+            .await
+            .unwrap();
+        let e = undo(jira.as_ref(), &first).await.unwrap_err();
+        assert!(e.downcast_ref::<ChangedSince>().is_some(), "{e}");
+        assert!(e.to_string().contains("now Highest"), "{e}");
+        // components compare as sets
+        jira.set_field(
+            "SHOP-7",
+            &FieldChange::Components(vec!["Cart".into(), "Checkout".into()]),
+        )
+        .await
+        .unwrap();
+        let (_, u) = undo_of(&store, 0);
+        assert!(undo(jira.as_ref(), &u).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_set_undo_only_puts_back_what_changed() {
+        let (jira, store) = audited();
+        // SHOP-300 holds SHOP-101, SHOP-102 and SHOP-104
+        jira.change_test_set(
+            "SHOP-300",
+            &["SHOP-103".into(), "SHOP-101".into()],
+            &["SHOP-104".into()],
+        )
+        .await
+        .unwrap();
+        let (_, u) = undo_of(&store, 0);
+        assert_eq!(u["remove"], json!(["SHOP-103"]));
+        assert_eq!(u["add"], json!(["SHOP-104"]));
+    }
 
     fn row(action: &str, issue: &str, detail: &str, at: &str) -> Value {
         json!({"project": "SHOP", "action": action, "issue": issue, "detail": detail, "at": at})

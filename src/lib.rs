@@ -3,6 +3,7 @@
 pub mod ai;
 pub mod analyzer;
 pub mod audit;
+pub mod bugs;
 pub mod catalog;
 pub mod config;
 pub mod demo;
