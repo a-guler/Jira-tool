@@ -272,7 +272,7 @@
   .rel-acts { display:flex; flex-direction:column; gap:6px; }
   .rel-bar .meter .track { max-width:none; height:8px; } .rel-bar .meter span { min-width:36px; text-align:right; font-size:12px; }
   table.pg { table-layout:fixed; width:100%; } table.pg th:nth-child(1) { width:120px; } table.pg th:nth-child(3) { width:120px; } table.pg th:nth-child(4) { width:150px; }
-  table.pg th:nth-child(5) { width:90px; } table.pg th:nth-child(6) { width:190px; } table.pg th:nth-child(7) { width:70px; }
+  table.pg th:nth-child(5) { width:90px; } table.pg th:nth-child(6) { width:190px; } table.pg th:nth-child(7) { width:86px; } table.pg td button { white-space:nowrap; }
   @media (max-width:800px) { .relrow { grid-template-columns:70px 1fr; } .rel-acts { grid-column:2; flex-direction:row; } }
   .people { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin-bottom:16px; }
   .person { margin:0; text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:6px; cursor:pointer; }
@@ -286,6 +286,9 @@
   .team-table input { width:100%; max-width:260px; } .pp-role { font-size:12px; margin-top:-4px; } .person.outside { opacity:.85; border-style:dashed; }
   .assign-sel { font-size:13px; padding:3px 6px; width:100%; max-width:170px; min-width:0; box-sizing:border-box; } .icon-btn { border:none; background:none; color:var(--muted); cursor:pointer; padding:0 4px; } .icon-btn:hover { color:var(--accent); }
   .dash-h .grow { flex:1; }
+  .date-hint { font-size:13px; padding:10px 14px; } .date-edit { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; white-space:normal; max-width:100%; } .date-edit input[type=date] { font-size:13px; padding:3px 4px; width:100%; max-width:150px; min-width:0; box-sizing:border-box; }
+  table.pg th:nth-child(1) { width:136px; } table.pg td.num .date-edit input[type=date] { flex:1 1 100%; }
+  .date-block .icon-btn { font-size:12px; } td.num .date-block { white-space:nowrap; }
   .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
   .job-btns { display:flex; gap:8px; flex:none; }
   /* header messages show as a toast at the bottom, so they never push the header around */
@@ -908,6 +911,46 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 // Back to the engineer view on one project.
 function openProject(key, tab = "report") { setMode("engineer"); setProject(key); showTab(tab); }
 const fmtDay = d => d ? new Date(d + "T00:00:00").toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" }) : "–";
+// ---- dates of plans and executions: Jira's due date, a planned end date field (Xray "End Date",
+// "Target end"), your own date (kept in the app), else the release date
+function dueSource(i) {
+  return { jira: "due date in Jira", end: "planned end in Jira", mine: "your date", release: i.due_release ? `by release ${i.due_release}` : "release date" }[i.due_source] || "";
+}
+// the same choice as the server (lead::retarget), after you set or clear your date
+function retargetLocal(i, mine) {
+  i.my_date = mine || null;
+  const [date, src, rel] = i.jira_due ? [i.jira_due, "jira"] : i.end_date ? [i.end_date, "end"] : mine ? [mine, "mine"] : i.release_date ? [i.release_date, "release", i.release_name] : ["", ""];
+  i.due_date = date.slice(0, 10); i.due_source = src; i.due_release = rel || null;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  i.days_to_due = date ? Math.round((new Date(i.due_date + "T00:00:00") - t) / 864e5) : null;
+  i.overdue = !i.done && i.days_to_due != null && i.days_to_due < 0;
+}
+// Your own date: only where Jira has none (no due date, no planned end).
+const canSetDate = i => !i.done && i.due_source !== "jira" && i.due_source !== "end";
+function dateEditor(i, project, done) {
+  const box = el("span", { class: "date-edit" });
+  const save = async v => {
+    try { await api(`/api/projects/${project}/issues/${i.key}/date`, { method: "PUT", body: JSON.stringify({ date: v }) }); }
+    catch (e) { return msg("Error: " + e.message); }
+    retargetLocal(i, v); msg(v ? `Date of ${i.key} set. It is kept in this app; Jira is not changed.` : `Your date of ${i.key} removed.`); done();
+  };
+  const input = el("input", { type: "date", value: i.my_date || i.due_date || "", "aria-label": `Your date for ${i.key}`, onchange: e => e.target.value && save(e.target.value) });
+  fill(box, input, i.my_date ? el("button", { class: "small", type: "button", onclick: () => save("") }, "Remove") : null,
+    el("button", { class: "icon-btn", type: "button", title: "Cancel", "aria-label": "Cancel", onclick: done }, "×"));
+  setTimeout(() => input.focus(), 0);
+  return box;
+}
+// The date with where it came from, and Set date / ✎ where your own date may be set.
+function dateBlock(i, project, rerender, compact) {
+  const box = el("span", { class: "date-block" });
+  const edit = () => fill(box, dateEditor(i, project, rerender));
+  const pen = canSetDate(i) ? el("button", { class: "icon-btn", type: "button", title: i.due_source === "release" ? "Set your own date (kept in this app, Jira is not changed)" : "Change your date", "aria-label": `Set a date for ${i.key}`, onclick: e => { e.stopPropagation(); edit(); } }, "✎") : null;
+  if (!i.due_date) return fill(box, canSetDate(i) ? el("button", { class: "small", type: "button", title: "Set your own date (kept in this app, Jira is not changed)", onclick: e => { e.stopPropagation(); edit(); } }, "Set date") : el("span", { class: "muted" }, "–"));
+  const when = i.done ? "done" : dueText(i.days_to_due);
+  return compact ? fill(box, el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, when), " · ", el("span", { class: "muted" }, dueSource(i)), pen)
+    : fill(box, fmtDay(i.due_date), pen, el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, when), el("div", { class: "muted src", style: "font-size:11px" }, dueSource(i)));
+}
+
 // "created 7 Dec" (with the year when it is not this year)
 function createdText(c) {
   if (!c) return "";
@@ -1256,7 +1299,7 @@ function renderPlans() {
     ["Overdue", i => !i.done && i.overdue, true],
     ["Due this week", i => !i.done && !i.overdue && i.days_to_due != null && i.days_to_due <= 7, true],
     ["Later", i => !i.done && i.days_to_due != null && i.days_to_due > 7, true],
-    ["No due date", i => !i.done && i.days_to_due == null, true],
+    ["No date", i => !i.done && i.days_to_due == null, true],
     ["Done", i => i.done, false],
   ];
   // people: team members first (also those with nothing), then others with work, then unassigned
@@ -1280,7 +1323,7 @@ function renderPlans() {
   const unassigned = open.filter(i => !i.assignee);
   const people = [...members, ...others, unassigned.length ? card("", el("span", { class: "s-mid" }, "Unassigned"), "", unassigned, false) : null].filter(Boolean);
   const rowOf = i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, i.project, ...(i.fix_versions || [])].join(" ").toLowerCase() },
-    el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "–")),
+    el("td", { class: "num" }, dateBlock(i, i.project, renderPlans)),
     el("td", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), i.created ? el("span", { class: "muted", style: "font-size:12px; margin-left:6px" }, createdText(i.created)) : null, el("div", { translate: "no" }, i.summary)),
     el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
     el("td", {}, assigneeCell(i)),
@@ -1300,6 +1343,14 @@ function renderPlans() {
       el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(r.read_at)}`),
       el("button", { onclick: () => loadPlans(true) }, "Read Jira again")),
     leadProblems(() => loadPlans(true), r),
+    (() => { // where the dates come from, when Jira has few of them
+      const open = r.items.filter(i => !i.done), none = open.filter(i => !i.due_date).length, fromJira = open.filter(i => i.due_source === "jira" || i.due_source === "end").length;
+      if (!open.length || fromJira * 2 > open.length) return null;
+      return el("div", { class: "card date-hint" }, el("b", {}, "Dates"), " ",
+        el("span", {}, `${fromJira} of ${open.length} open plans and executions have a date in Jira.`), " ",
+        el("span", {}, "The others go by the release date of their fix version, or by a date you set with ✎ / Set date. Your dates are kept in this app; Jira is not changed."),
+        none ? [" ", el("b", { class: "s-mid" }, `${none} without any date.`)] : null);
+    })(),
     LEAD.teamEdit ? teamPanel() : null,
     el("h3", { class: "dash-h" }, team.length ? "Your team" : "Who has what",
       f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone") : null,
@@ -2017,7 +2068,7 @@ function execTile(i) {
     el("div", { class: "et-title" }, i.summary),
     el("div", { class: "et-meta muted" },
       el("span", {}, "👤 ", i.assignee || "unassigned"),
-      el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? `${fmtDay(i.due_date)} · ${i.done ? "done" : dueText(i.days_to_due)}` : "no due date"),
+      el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? [el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, i.done ? "done" : dueText(i.days_to_due)), " · ", el("span", { class: "muted" }, dueSource(i))] : "no date"),
       i.created ? el("span", { title: i.created.slice(0, 10) }, createdText(i.created)) : null),
     r?.total ? [bigBar(r), el("div", { class: "et-runs" }, el("span", {}, runWords(r)),
         r.pass + r.fail ? el("span", { class: rateCls(Math.round(100 * r.pass / (r.pass + r.fail))) }, `${Math.round(100 * r.pass / (r.pass + r.fail))}% passed`) : null)]
@@ -2067,7 +2118,7 @@ function execView(x, execs) {
         (x.fix_versions || []).map(v => el("span", { class: "ver-pill" }, v))),
       el("div", { class: "et-meta muted" },
         el("span", {}, "👤 ", x.assignee || "unassigned"),
-        el("span", { class: x.overdue ? "s-bad" : "" }, "📅 ", x.due_date ? `Due ${fmtDay(x.due_date)} · ${x.done ? "done" : dueText(x.days_to_due)}` : "no due date"),
+        el("span", { class: x.overdue ? "s-bad" : "" }, "📅 ", dateBlock(x, x.project || project(), () => { const t = trkState.data?.items?.find(i => i.key === x.key); if (t) retargetLocal(t, x.my_date); renderTracking(); }, true)),
         el("span", {}, plural(x.tests.length, "test"))),
       x.description ? el("details", { class: "exec-desc" }, el("summary", { class: "muted" }, "Description"), el("div", {}, x.description)) : null),
     x.note ? el("div", { class: "banner" }, x.note) : null,

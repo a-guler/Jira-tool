@@ -299,15 +299,13 @@ impl Default for DemoJira {
             i.updated = created.into();
             i.resolved = resolved.into();
             // due dates around today, so the lead view always has something coming up
-            let due = match i.key.as_str() {
-                "SHOP-400" => Some(2),
-                "SHOP-401" => Some(-1),
-                "SHOP-402" => Some(3),
-                "PORTAL-200" => Some(9),
-                _ => None,
-            };
-            if let Some(d) = due {
-                i.due_date = demo_day(d);
+            // (most teams leave due dates empty: SHOP-400 and PORTAL-200 go by their release,
+            // SHOP-402 has Xray's "End Date")
+            if i.key == "SHOP-401" {
+                i.due_date = demo_day(-1);
+            }
+            if i.key == "SHOP-402" {
+                i.end_date = demo_day(4);
             }
             // NCRs opened and closed around today, for the execution tracking tab (days ago)
             let ncr_days = match i.key.as_str() {

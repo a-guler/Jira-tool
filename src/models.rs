@@ -50,6 +50,9 @@ pub struct Issue {
     /// Due date (YYYY-MM-DD); empty = none.
     #[serde(default)]
     pub due_date: String,
+    /// Planned end (YYYY-MM-DD) from a field such as Xray's "End Date" or "Target end"; empty = none.
+    #[serde(default)]
+    pub end_date: String,
 }
 
 /// One test's run in a test execution: the test's key and its status (PASS, FAIL, TODO, ...).

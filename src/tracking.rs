@@ -473,7 +473,28 @@ impl Analyzer {
                 row
             })
             .collect();
-        let due = crate::lead::days_until(&exec.due_date, today);
+        // its date, as in the lists: Jira's due date, a planned end date, the lead's own, the release's
+        let versions = self.jira.versions(project).await.unwrap_or_default();
+        let release = exec
+            .fix_versions
+            .iter()
+            .filter_map(|f| {
+                versions
+                    .iter()
+                    .find(|v| &v.name == f && !v.release_date.is_empty())
+            })
+            .map(|v| (v.release_date.as_str(), v.name.as_str()))
+            .min();
+        let mine = crate::lead::plan_dates(&self.store);
+        let target = crate::lead::target_date(
+            &exec.due_date,
+            &exec.end_date,
+            mine.get(&exec.key).map(String::as_str).unwrap_or(""),
+            release,
+        );
+        let due = target
+            .as_ref()
+            .and_then(|t| crate::lead::days_until(&t.0, today));
         let counts = run_counts(&runs);
         let (pass, fail, total) = (
             counts["pass"].as_u64().unwrap_or(0),
@@ -491,7 +512,14 @@ impl Analyzer {
             "status": exec.status,
             "done": exec.done,
             "assignee": exec.assignee,
-            "due_date": exec.due_date,
+            "due_date": target.as_ref().map(|t| t.0.clone()).unwrap_or_default(),
+            "due_source": target.as_ref().map(|t| t.1).unwrap_or(""),
+            "due_release": target.as_ref().and_then(|t| t.2.clone()),
+            "my_date": mine.get(&exec.key),
+            "jira_due": exec.due_date,
+            "end_date": exec.end_date,
+            "release_date": release.map(|r| r.0),
+            "release_name": release.map(|r| r.1),
             "days_to_due": due,
             "overdue": !exec.done && due.is_some_and(|d| d < 0),
             "fix_versions": exec.fix_versions,

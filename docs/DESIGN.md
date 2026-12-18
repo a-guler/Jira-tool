@@ -249,6 +249,12 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
   Server), via `GET /api/jira/users?q=` (2+ characters). `POST /api/projects/{key}/issues/{issue}/assign`
   checks the issue belongs to the project, honours dry run, does `PUT /rest/api/2/issue/{key}/assignee`
   (`accountId` or `name`, null for nobody) through the audit log, and drops the cached plans.
+- **Dates** (`lead::target_date`, `lead::retarget`): Jira due date, else the first planned end
+  field found (`jira::END_DATE_FIELDS`, read in every search as `Issue.end_date`), else the lead's own
+  date (setting `plan_dates`, key → YYYY-MM-DD, at most 5000, `PUT /api/projects/{key}/issues/{issue}/date`),
+  else the earliest release date of its fix versions. Items keep `jira_due`, `end_date`,
+  `release_date` / `release_name` and `my_date`, so a new own date is applied to the cached lists in
+  place (and in the page by `retargetLocal`) without reading Jira again.
 - Plans, executions and test sets are listed newest created first (`lead::newest_first`: created
   time, then the key number); the Portfolio can switch to groups by due date.
 - Releases and plans are cached in memory for 5 minutes per set of projects and analysis timestamps

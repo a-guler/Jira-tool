@@ -268,6 +268,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/team", get(team_get).put(team_put))
         .route("/api/jira/users", get(jira_users))
         .route(
+            "/api/projects/{key}/issues/{issue}/date",
+            put(set_plan_date),
+        )
+        .route(
             "/api/projects/{key}/issues/{issue}/assign",
             post(assign_issue),
         )
@@ -831,6 +835,64 @@ async fn assign_issue(
     Ok(Json(
         json!({"ok": true, "dry_run": false, "issue": issue, "assignee": if id.is_empty() { "" } else { name }}),
     ))
+}
+
+#[derive(Deserialize)]
+struct PlanDateBody {
+    /// YYYY-MM-DD; empty = no date of your own
+    #[serde(default)]
+    date: String,
+}
+
+/// The lead's own date for a test plan or execution, kept in the app (Jira is not changed).
+/// Lists already read are updated in place, so nothing is read from Jira again.
+async fn set_plan_date(
+    State(app): State<AppState>,
+    Path((key, issue)): Path<(String, String)>,
+    Json(b): Json<PlanDateBody>,
+) -> ApiResult<Json<Value>> {
+    let issue = project_keys(&key, &[issue])?.remove(0);
+    let date = b.date.trim();
+    if !date.is_empty()
+        && (date.len() != 10 || chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err())
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the date must be YYYY-MM-DD".into(),
+        ));
+    }
+    let mut dates = crate::lead::plan_dates(&app.store);
+    if date.is_empty() {
+        dates.remove(&issue);
+    } else {
+        if !dates.contains_key(&issue) && dates.len() >= 5000 {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "too many dates saved".into(),
+            ));
+        }
+        dates.insert(issue.clone(), date.to_string());
+    }
+    app.store.put_setting("plan_dates", &json!(dates))?;
+    let today = chrono::Local::now().date_naive();
+    let mine = (!date.is_empty()).then_some(date);
+    for (k, (_, v)) in app.lead_cache.lock().unwrap().iter_mut() {
+        if !k.starts_with("plans:") {
+            continue;
+        }
+        let mut changed = false;
+        for i in v["items"].as_array_mut().into_iter().flatten() {
+            if i["key"] == issue.as_str() {
+                crate::lead::retarget(i, mine, today);
+                changed = true;
+            }
+        }
+        if changed && v.get("workload").is_some() {
+            let items = v["items"].as_array().cloned().unwrap_or_default();
+            v["workload"] = json!(crate::lead::workload(&items));
+        }
+    }
+    Ok(Json(json!({"ok": true, "issue": issue, "date": date})))
 }
 
 // ---------------------------------------------------------------- lead view

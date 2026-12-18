@@ -151,6 +151,15 @@ pub enum FieldChange {
     Labels(Vec<String>),
 }
 
+/// Fields that hold a planned end date of a test plan or execution, tried in this order:
+/// Xray's (Server / DC) "End Date", and Advanced Roadmaps' "Target end".
+pub const END_DATE_FIELDS: &[&str] = &[
+    "End Date",
+    "Planned End Date",
+    "Target end",
+    "Target End Date",
+];
+
 const BASE_FIELDS: &[&str] = &[
     "summary",
     "description",
@@ -209,6 +218,16 @@ fn str_at<'a>(v: &'a Value, path: &[&str]) -> &'a str {
 /// Convert a raw Jira issue JSON into our [`Issue`].
 pub fn parse_issue(raw: &Value, ac_field: &str) -> Issue {
     parse_issue_with(raw, ac_field, "")
+}
+
+/// The first planned end date found in `ids` (date or date-time), as YYYY-MM-DD.
+pub fn end_date_of(fields: &Value, ids: &[String]) -> String {
+    ids.iter()
+        .filter_map(|id| fields[id.as_str()].as_str())
+        .filter_map(|v| v.get(..10))
+        .find(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// The text of a select / text / user-picker style custom field value.
@@ -311,6 +330,7 @@ pub fn parse_issue_full(
             .unwrap_or_default()
             .to_string(),
         due_date: str_at(f, &["duedate"]).to_string(),
+        end_date: String::new(),
     }
 }
 
@@ -606,6 +626,18 @@ impl JiraClient {
         out
     }
 
+    /// Ids of the planned end date fields this Jira has (see [`END_DATE_FIELDS`]).
+    async fn end_date_fields(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for name in END_DATE_FIELDS {
+            let id = self.field_id(name).await;
+            if !id.is_empty() && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
     fn req(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
         let r = self
             .http
@@ -664,6 +696,8 @@ impl JiraApi for JiraClient {
             fields.push(&severity);
         }
         fields.extend(details.iter().map(|(_, id)| id.as_str()));
+        let ends = self.end_date_fields().await;
+        fields.extend(ends.iter().map(String::as_str));
         let fields = fields.join(",");
         let mut raw: Vec<Value> = Vec::new();
         match self.s.jira_deployment {
@@ -722,7 +756,12 @@ impl JiraApi for JiraClient {
         raw.truncate(limit);
         Ok(raw
             .iter()
-            .map(|r| parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details))
+            .map(|r| {
+                let mut i =
+                    parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details);
+                i.end_date = end_date_of(&r["fields"], &ends);
+                i
+            })
             .collect())
     }
 

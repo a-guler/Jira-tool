@@ -5,7 +5,7 @@
 //! - test plans and executions across projects, with who has them, when they are due and (with
 //!   Xray Server / Data Center) how far the runs are;
 //! - a status report (Markdown / Excel) built from the three.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 use chrono::NaiveDate;
@@ -413,7 +413,17 @@ impl Analyzer {
             "project = \"{project}\" AND issuetype in ({}) AND (statusCategory != Done OR updated >= -{days}d) ORDER BY created DESC, key DESC",
             jql_list(&all)
         );
-        let issues = self.jira.search(&q, 500).await?;
+        let (issues, versions) =
+            tokio::join!(self.jira.search(&q, 500), self.jira.versions(project));
+        let issues = issues?;
+        // release dates, for plans and executions with no date of their own
+        let release_dates: HashMap<String, String> = versions
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|v| !v.release_date.is_empty())
+            .map(|v| (v.name, v.release_date))
+            .collect();
+        let mine = plan_dates(&self.store);
         let test_n = norm(&self.s.test_issue_type);
         let is_exec = |i: &Issue| exec_types.iter().any(|t| norm(t) == norm(&i.issue_type));
         // run counts of open executions (and recently finished ones), a few at a time
@@ -439,8 +449,13 @@ impl Analyzer {
         let mut items: Vec<Value> = issues
             .iter()
             .map(|i| {
-                let due = days_until(&i.due_date, today);
-                json!({
+                // the earliest release date of its fix versions
+                let release = i
+                    .fix_versions
+                    .iter()
+                    .filter_map(|v| release_dates.get(v).map(|d| (d.clone(), v.clone())))
+                    .min();
+                let mut item = json!({
                     "project": project,
                     "key": i.key,
                     "kind": if is_exec(i) { "execution" } else { "plan" },
@@ -450,19 +465,78 @@ impl Analyzer {
                     "done": i.done,
                     "assignee": i.assignee,
                     "assignee_id": i.assignee_id,
-                    "due_date": i.due_date,
+                    "jira_due": i.due_date,
+                    "end_date": i.end_date,
+                    "release_date": release.as_ref().map(|r| r.0.clone()),
+                    "release_name": release.as_ref().map(|r| r.1.clone()),
                     "created": i.created,
-                    "days_to_due": due,
-                    "overdue": !i.done && due.is_some_and(|d| d < 0),
                     "fix_versions": i.fix_versions,
                     "tests": i.links.iter().filter(|l| norm(&l.issue_type) == test_n).count(),
                     "runs": runs.get(&i.key),
-                })
+                });
+                retarget(&mut item, mine.get(&i.key).map(String::as_str), today);
+                item
             })
             .collect();
         newest_first(&mut items);
         Ok(items)
     }
+}
+
+/// Dates the lead set in the app for plans and executions (issue key → YYYY-MM-DD).
+/// Kept in the app only; Jira is not changed.
+pub fn plan_dates(store: &crate::store::Store) -> HashMap<String, String> {
+    store
+        .get_setting("plan_dates")
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+/// The date a plan or execution is judged by, with where it came from: Jira's due date, else a
+/// planned end date field, else the lead's own date, else its release's date (with the release).
+pub fn target_date(
+    due: &str,
+    end: &str,
+    mine: &str,
+    release: Option<(&str, &str)>,
+) -> Option<(String, &'static str, Option<String>)> {
+    let day = |d: &str| d.get(..10).unwrap_or("").to_string();
+    if !due.is_empty() {
+        Some((day(due), "jira", None))
+    } else if !end.is_empty() {
+        Some((day(end), "end", None))
+    } else if !mine.is_empty() {
+        Some((day(mine), "mine", None))
+    } else {
+        release.map(|(d, v)| (day(d), "release", Some(v.to_string())))
+    }
+}
+
+/// Set an item's date (`due_date`, `due_source`, `due_release`, `days_to_due`, `overdue`) from
+/// its Jira due date, planned end date, the lead's own date `mine` and its release date.
+pub fn retarget(item: &mut Value, mine: Option<&str>, today: NaiveDate) {
+    let s = |k: &str| item[k].as_str().unwrap_or("").to_string();
+    let (due, end, release, release_name) = (
+        s("jira_due"),
+        s("end_date"),
+        s("release_date"),
+        s("release_name"),
+    );
+    let target = target_date(
+        &due,
+        &end,
+        mine.unwrap_or(""),
+        (!release.is_empty()).then_some((release.as_str(), release_name.as_str())),
+    );
+    let days = target.as_ref().and_then(|t| days_until(&t.0, today));
+    item["due_date"] = json!(target.as_ref().map(|t| t.0.clone()).unwrap_or_default());
+    item["due_source"] = json!(target.as_ref().map(|t| t.1).unwrap_or(""));
+    item["due_release"] = json!(target.as_ref().and_then(|t| t.2.clone()));
+    item["my_date"] = json!(mine);
+    item["days_to_due"] = json!(days);
+    item["overdue"] = json!(item["done"] != true && days.is_some_and(|d| d < 0));
 }
 
 /// Newest created first; issues created at the same time by key, highest number first.

@@ -475,6 +475,10 @@ window.I18N_TR = {
     "Assign…": "Ata…", "Assign to…": "Şuna ata…", "Nobody": "Kimse", "Assign": "Ata",
     "Assign to someone else": "Başka birine ata", "Nothing is open.": "Açık iş yok.",
     "Open, newest first": "Açık, en yeni önce", "Newest first": "En yeni önce", "By due date": "Bitiş tarihine göre", "Order": "Sıralama",
+    "due date in Jira": "Jira bitiş tarihi", "planned end in Jira": "Jira'da planlanan bitiş", "your date": "sizin tarihiniz", "release date": "sürüm tarihi",
+    "Set date": "Tarih koy", "Change your date": "Tarihinizi değiştirin", "Set your own date (kept in this app, Jira is not changed)": "Kendi tarihinizi koyun (bu uygulamada tutulur, Jira değişmez)",
+    "No date": "Tarihsiz", "no date": "tarih yok", "Dates": "Tarihler",
+    "The others go by the release date of their fix version, or by a date you set with ✎ / Set date. Your dates are kept in this app; Jira is not changed.": "Diğerleri düzeltme sürümünün tarihine ya da ✎ / Tarih koy ile verdiğiniz tarihe göre izlenir. Tarihleriniz bu uygulamada tutulur; Jira değişmez.",
     "Kind": "Tür", "Who has what": "Kimde ne var", "Show only theirs": "Yalnızca onunkileri göster", "Show everyone": "Herkesi göster",
     "open": "açık", "overdue": "gecikmiş", "this week": "bu hafta", "Plan / execution": "Plan / koşum", "Due this week": "Bu hafta bitecek",
     "Later": "Daha sonra", "Done": "Bitti", "No test results": "Test sonucu yok", "More ▾": "Diğer ▾", "Try again": "Yeniden dene",
@@ -509,6 +513,12 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^by release (.+)$/, "$1 sürümüne göre"],
+    [/^(\d+) of (\d+) open plans and executions have a date in Jira\.$/, "$2 açık plan ve koşumdan $1 tanesinin Jira'da tarihi var."],
+    [/^(\d+) without any date\.$/, "$1 tanesinin hiç tarihi yok."],
+    [/^Date of (\S+) set\. It is kept in this app; Jira is not changed\.$/, "$1 tarihi kaydedildi. Bu uygulamada tutulur; Jira değişmez."],
+    [/^Your date of (\S+) removed\.$/, "$1 için tarihiniz kaldırıldı."],
+    [/^Your date for (\S+)$/, "$1 için tarihiniz"], [/^Set a date for (\S+)$/, "$1 için tarih koy"],
     [/^created (\d{1,2} \S+(?: \d{4})?|\S+ \d{1,2}(?:, \d{4})?)$/, "oluşturma: $1"],
     [/^Assign (\S+) to (.+) in Jira\?$/, (m, k, n) => `${k}, Jira'da ${n === "nobody" ? "kimseye" : n + " kişisine"} atansın mı?`],
     [/^Dry run: (\S+) would be assigned to (.+)\. Nothing was changed in Jira\.$/, (m, k, n) => `Deneme modu: ${k} ${n === "nobody" ? "kimseye" : n + " kişisine"} atanırdı. Jira'da hiçbir şey değişmedi.`],

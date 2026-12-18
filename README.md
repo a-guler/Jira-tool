@@ -423,6 +423,12 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
   executions, **Newest first** by created date (done ones folded at the end), or **By due date** grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
   days, folded), with status, assignee, release and run results. **Open ›** opens an execution with
   every test's result. Run results come from Xray (Data Center / Server, or Cloud with its API key).
+- **Dates of plans and executions**: many teams leave Jira's due date empty, so each plan and
+  execution goes by the first date it has: Jira's **due date**, a **planned end** field (Xray's "End
+  Date", "Planned End Date", Advanced Roadmaps' "Target end"), **your date**, else the **release date**
+  of its fix version. The source is shown under the date. Where Jira has no date, **Set date** (or ✎)
+  sets your own: it is kept in this app and Jira is not changed. Overdue, due this week, the
+  dashboard and the report all use these dates. Also in Project → Execution & NCRs.
 - **Status report**: everything above as one report: **Copy (Markdown)** for email, Confluence or
   Teams, or **Download Excel** (sheets Projects, Releases, Test plans).
 
