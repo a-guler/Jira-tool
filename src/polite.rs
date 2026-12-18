@@ -1,0 +1,138 @@
+//! Sending requests to Jira (and Xray Cloud) without tripping their rate limits.
+//!
+//! Jira Cloud answers 429 Too Many Requests when a client sends too much at once, and 503 when it
+//! is overloaded. A [`Gate`] keeps a few requests in flight at a time and, when one is told to
+//! slow down, pauses every request for as long as the server asks (`Retry-After`, else a growing
+//! back-off) and tries again, so a page that reads many projects still gets its answers.
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use reqwest::{RequestBuilder, Response, StatusCode};
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
+
+/// Requests in flight at once, per client.
+pub const MAX_PARALLEL: usize = 6;
+/// Tries of one request while the server says it is busy.
+pub const MAX_TRIES: u32 = 7;
+/// Longest single wait.
+const MAX_WAIT: Duration = Duration::from_secs(60);
+
+pub struct Gate {
+    slots: Semaphore,
+    /// While the server is limiting: when requests may continue.
+    paused_until: Mutex<Option<Instant>>,
+    /// Times a request was retried after 429 / 503.
+    retries: AtomicU64,
+    first_wait: Duration,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new(Duration::from_secs(2))
+    }
+}
+
+/// How long the server asked to wait: `Retry-After` in seconds (HTTP dates are not used by Jira).
+fn retry_after(resp: &Response) -> Option<Duration> {
+    let v = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?;
+    v.trim()
+        .parse::<f64>()
+        .ok()
+        .map(|s| Duration::from_secs_f64(s.max(0.0)))
+}
+
+impl Gate {
+    /// `first_wait`: the first back-off when the server names no wait (doubles each time).
+    pub fn new(first_wait: Duration) -> Self {
+        Self {
+            slots: Semaphore::new(MAX_PARALLEL),
+            paused_until: Mutex::new(None),
+            retries: AtomicU64::new(0),
+            first_wait,
+        }
+    }
+
+    pub fn retries(&self) -> u64 {
+        self.retries.load(Ordering::Relaxed)
+    }
+
+    async fn wait_if_paused(&self) {
+        loop {
+            let until = *self.paused_until.lock().unwrap();
+            match until {
+                Some(t) if t > Instant::now() => tokio::time::sleep_until(t).await,
+                _ => return,
+            }
+        }
+    }
+
+    fn pause(&self, wait: Duration) {
+        let until = Instant::now() + wait;
+        let mut p = self.paused_until.lock().unwrap();
+        if p.is_none_or(|t| t < until) {
+            *p = Some(until);
+        }
+    }
+
+    /// Send `rb`, waiting and retrying while the server answers 429 or 503. The last answer is
+    /// returned as it is (the caller reports a status that is still an error).
+    pub async fn send(&self, rb: RequestBuilder) -> reqwest::Result<Response> {
+        let mut attempt = 0;
+        loop {
+            self.wait_if_paused().await;
+            // a request whose body cannot be copied is sent once
+            let Some(req) = rb.try_clone() else {
+                let _slot = self.slots.acquire().await.expect("gate closed");
+                return rb.send().await;
+            };
+            let resp = {
+                let _slot = self.slots.acquire().await.expect("gate closed");
+                req.send().await?
+            };
+            let busy = matches!(
+                resp.status(),
+                StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+            );
+            if !busy || attempt + 1 >= MAX_TRIES {
+                return Ok(resp);
+            }
+            let backoff = self.first_wait * 2u32.pow(attempt.min(5));
+            let wait = retry_after(&resp)
+                .map(|w| w.max(Duration::from_millis(100)))
+                .unwrap_or(backoff)
+                .min(MAX_WAIT);
+            tracing::warn!(
+                "{} answered {}: waiting {:.1} s before trying again",
+                resp.url().host_str().unwrap_or("the server"),
+                resp.status(),
+                wait.as_secs_f64()
+            );
+            self.retries.fetch_add(1, Ordering::Relaxed);
+            self.pause(wait);
+            attempt += 1;
+        }
+    }
+}
+
+/// `rb.send_via(&gate)` in place of `rb.send()`.
+pub trait SendVia {
+    fn send_via(
+        self,
+        gate: &Gate,
+    ) -> impl std::future::Future<Output = reqwest::Result<Response>> + Send;
+}
+
+impl SendVia for RequestBuilder {
+    fn send_via(
+        self,
+        gate: &Gate,
+    ) -> impl std::future::Future<Output = reqwest::Result<Response>> + Send {
+        gate.send(self)
+    }
+}

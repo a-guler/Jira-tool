@@ -10,6 +10,7 @@ use reqwest::Client;
 use serde_json::{json, Value};
 
 use crate::models::{TestRun, TestStep};
+use crate::polite::SendVia;
 
 pub struct XrayCloud {
     http: Client,
@@ -18,6 +19,8 @@ pub struct XrayCloud {
     secret: String,
     /// The bearer token and when it was fetched (Xray's tokens last 24 hours).
     token: tokio::sync::Mutex<Option<(String, Instant)>>,
+    /// Few requests at a time; waits and retries when Xray says it is busy (429 / 503).
+    gate: crate::polite::Gate,
 }
 
 const PAGE: usize = 100;
@@ -30,6 +33,7 @@ impl XrayCloud {
             id: id.to_string(),
             secret: secret.to_string(),
             token: Default::default(),
+            gate: Default::default(),
         }
     }
 
@@ -44,7 +48,7 @@ impl XrayCloud {
             .http
             .post(format!("{}/api/v2/authenticate", self.base))
             .json(&json!({"client_id": self.id, "client_secret": self.secret}))
-            .send()
+            .send_via(&self.gate)
             .await
             .context("could not reach Xray Cloud")?;
         if !r.status().is_success() {
@@ -71,7 +75,7 @@ impl XrayCloud {
             .post(format!("{}/api/v2/graphql", self.base))
             .bearer_auth(tok)
             .json(&json!({"query": query, "variables": variables}))
-            .send()
+            .send_via(&self.gate)
             .await
             .context("could not reach Xray Cloud")?;
         let status = r.status();

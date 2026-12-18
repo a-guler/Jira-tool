@@ -239,13 +239,18 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
   overdue, or undated with work in them), one `fixVersion = …` search each. `release_status` splits the
   issues into stories, tests, plans, executions and sets, and judges coverage from the latest report's
   rows (falling back to test links when there is no report).
-- **Test plans & runs**: issue types from the settings, else found by name (`detect_plan_types`,
+- **Team & test runs**: issue types from the settings, else found by name (`detect_plan_types`,
   `detect_execution_types`); one search per project for open ones and those updated in 30 days. Run
   results come from Xray Server / DC (`GET /rest/raven/1.0/api/testexec/{key}/test`, `JiraApi::execution_runs`),
   6 at a time; a 404 switches the lookup off for that client.
 - Releases and plans are cached in memory for 5 minutes per set of projects and analysis timestamps
   (a new analysis or saved settings read them again).
 - **Status report** (`status_markdown`, `status_xlsx`) combines the three.
+- The page: the **Dashboard** (`renderDashboard`) puts the three together in the browser: figures,
+  `needsAttention` (ranked items from releases, plans, runs and project health, each with one
+  action), the 14-day agenda and a card per project. **Releases** (`renderReleases`) and **Team & test
+  runs** (`renderPlans`: people cards from `workload`, items grouped by due date) work from the same
+  cached data. An execution opens in Project mode (`openExec`).
 
 ### Execution & NCR tracking (`tracking.rs`)
 An engineer-view tab for one project over a period (`days`, 1–365). `execution_stats` sums the run
@@ -270,6 +275,18 @@ text with numbers or names, then known prefixes ("Could not read Jira: …") and
 parts ("a · b", "label (3)", "3 things"). The English text is kept per node, so switching back needs
 no reload. Jira data and AI output pass through unchanged, and `translate="no"` marks what must stay.
 The lead status report's Markdown is translated line by line (`trMd`) before it is shown or copied.
+
+### Jira rate limits (`polite.rs`)
+`JiraClient` and `XrayCloud` send every request through a `Gate`: a semaphore of 6 requests in
+flight, and on 429 / 503 a shared pause (`Retry-After`, else a doubling back-off from 2 s, at most
+60 s) before trying again, up to 7 tries; a request whose body cannot be cloned is sent once. In
+`lead_data` each project's last good releases / test plans are kept (`{what}:project:{key}` in
+`lead_cache`); when a project cannot be read they are shown under `stale` with the time they were read,
+and `jira_error_text` puts the error in a few words.
+
+### Tab bar
+Tabs that do not fit move into **More ▾** from the end (the open tab, Jira changes and Settings
+stay); `layoutTabs` runs on resize, on mode, language and label changes. There is no scroll bar.
 
 ### Xray Cloud (`xray_cloud.rs`)
 On Jira Cloud with an Xray API key (`xray_client_id`, secret `xray_client_secret`, `xray_cloud_url`),

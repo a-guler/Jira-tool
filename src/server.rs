@@ -759,6 +759,20 @@ struct LeadQuery {
     format: Option<String>,
 }
 
+/// A Jira error in a few words: a rate limit or an unreachable Jira is said plainly.
+fn jira_error_text(e: &anyhow::Error) -> String {
+    let full = format!("{e:#}");
+    if full.contains("429") {
+        "Jira is limiting requests right now (429 Too Many Requests); it was asked again several times".into()
+    } else if full.contains("503") {
+        "Jira is overloaded right now (503)".into()
+    } else if full.contains("401") || full.contains("403") {
+        "Jira refused the request: check the token in Settings → Jira".into()
+    } else {
+        full.chars().take(300).collect()
+    }
+}
+
 /// How long releases and test plans read from Jira are re-used.
 const LEAD_CACHE_SECS: u64 = 300;
 
@@ -800,19 +814,39 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         .buffered(4)
         .collect()
         .await;
+    let read_at = chrono::Utc::now().to_rfc3339();
     let mut items = Vec::new();
     let mut errors = Vec::new();
+    // a project Jira could not be read for keeps its last good copy, marked as old
+    let mut stale = Vec::new();
     for (k, r) in results {
+        let keep = format!("{what}:project:{k}");
         match r {
-            Ok(v) => items.extend(v),
-            Err(e) => errors.push(json!({"project": k, "error": format!("{e:#}")})),
+            Ok(v) => {
+                items.extend(v.iter().cloned());
+                app.lead_cache.lock().unwrap().insert(
+                    keep,
+                    (Instant::now(), json!({"items": v, "read_at": read_at})),
+                );
+            }
+            Err(e) => {
+                let error = jira_error_text(&e);
+                let old = app.lead_cache.lock().unwrap().get(&keep).cloned();
+                match old {
+                    Some((_, old)) => {
+                        items.extend(old["items"].as_array().cloned().unwrap_or_default());
+                        stale
+                            .push(json!({"project": k, "error": error, "read_at": old["read_at"]}));
+                    }
+                    None => errors.push(json!({"project": k, "error": error})),
+                }
+            }
         }
     }
-    let read_at = chrono::Utc::now().to_rfc3339();
     let v = if what == "releases" {
         // overdue first, then by date; undated last
         items.sort_by_key(|r| r["days_left"].as_i64().unwrap_or(i64::MAX));
-        json!({"releases": items, "errors": errors, "days": days, "read_at": read_at})
+        json!({"releases": items, "errors": errors, "stale": stale, "days": days, "read_at": read_at})
     } else {
         items.sort_by_key(|i| {
             (
@@ -821,7 +855,7 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
             )
         });
         let workload = crate::lead::workload(&items);
-        json!({"items": items, "workload": workload, "errors": errors, "read_at": read_at})
+        json!({"items": items, "workload": workload, "errors": errors, "stale": stale, "read_at": read_at})
     };
     app.lead_cache
         .lock()

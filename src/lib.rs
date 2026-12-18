@@ -13,6 +13,7 @@ pub mod lead;
 pub mod limits;
 pub mod models;
 pub mod ncr;
+pub mod polite;
 pub mod progress;
 pub mod publisher;
 pub mod release;

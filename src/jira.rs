@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
 use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
+use crate::polite::{Gate, SendVia};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 // create_test takes the issue's fields one by one, like create_issue
@@ -310,6 +311,8 @@ pub struct JiraClient {
     no_xray_exec: std::sync::atomic::AtomicBool,
     /// Xray Cloud's API, on Jira Cloud with an Xray API key.
     xray: Option<crate::xray_cloud::XrayCloud>,
+    /// Few requests at a time; waits and retries when Jira says it is busy (429 / 503).
+    gate: Gate,
 }
 
 impl JiraClient {
@@ -336,6 +339,7 @@ impl JiraClient {
             xray_sets: Default::default(),
             steps_api: Default::default(),
             no_xray_exec: Default::default(),
+            gate: Gate::default(),
         })
     }
 
@@ -359,7 +363,8 @@ impl JiraClient {
         let all = self
             .all_fields
             .get_or_init(|| async {
-                let fields = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
+                let fields = self
+                    .send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
                     .await
                     .unwrap_or_default();
                 fields
@@ -417,7 +422,7 @@ impl JiraClient {
                 .json(&json!({"fields": f}))
         };
         let mut dropped = vec![];
-        let mut resp = post(&fields).send().await?;
+        let mut resp = post(&fields).send_via(&self.gate).await?;
         if resp.status() == StatusCode::BAD_REQUEST {
             // Leave out the optional fields Jira refused (a priority the scheme lacks, a version
             // that does not exist or a field not on the create screen) and try once more.
@@ -440,7 +445,7 @@ impl JiraClient {
                 anyhow::bail!("Creating issue failed (400 Bad Request): {v}");
             }
             tracing::warn!("creating issue: left out {} ({v})", dropped.join(", "));
-            resp = post(&fields).send().await?;
+            resp = post(&fields).send_via(&self.gate).await?;
         }
         let status = resp.status();
         let v: Value = resp.json().await.unwrap_or(Value::Null);
@@ -458,7 +463,7 @@ impl JiraClient {
                 reqwest::Method::GET,
                 &format!("/rest/raven/1.0/api/test/{key}/step"),
             )
-            .send()
+            .send_via(&self.gate)
             .await)
         {
             Some("xray")
@@ -470,7 +475,7 @@ impl JiraClient {
                             reqwest::Method::GET,
                             &format!("/rest/zapi/latest/teststep/{id}"),
                         )
-                        .send()
+                        .send_via(&self.gate)
                         .await) =>
                 {
                     Some("zephyr")
@@ -486,11 +491,12 @@ impl JiraClient {
     }
 
     async fn issue_id(&self, key: &str) -> Result<String> {
-        let v = Self::send(
-            self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{key}"))
-                .query(&[("fields", "summary")]),
-        )
-        .await?;
+        let v = self
+            .send(
+                self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{key}"))
+                    .query(&[("fields", "summary")]),
+            )
+            .await?;
         Ok(str_at(&v, &["id"]).to_string())
     }
 
@@ -507,12 +513,13 @@ impl JiraClient {
             } else {
                 "/rest/api/2/search"
             };
-            let v = Self::send(self.req(reqwest::Method::GET, path).query(&[
-                ("jql", jql.as_str()),
-                ("fields", "summary"),
-                ("maxResults", "100"),
-            ]))
-            .await?;
+            let v = self
+                .send(self.req(reqwest::Method::GET, path).query(&[
+                    ("jql", jql.as_str()),
+                    ("fields", "summary"),
+                    ("maxResults", "100"),
+                ]))
+                .await?;
             for i in v["issues"].as_array().into_iter().flatten() {
                 out.insert(
                     str_at(i, &["key"]).to_string(),
@@ -554,7 +561,7 @@ impl JiraClient {
                         &format!("/rest/raven/1.0/api/testset/{probe}/test"),
                     )
                     .query(&[("limit", "1")])
-                    .send()
+                    .send_via(&self.gate)
                     .await;
                 let ok = matches!(&r, Ok(resp) if resp.status().is_success());
                 tracing::info!(
@@ -596,8 +603,8 @@ impl JiraClient {
         }
     }
 
-    async fn send(rb: RequestBuilder) -> Result<Value> {
-        let resp = rb.send().await?;
+    async fn send(&self, rb: RequestBuilder) -> Result<Value> {
+        let resp = rb.send_via(&self.gate).await?;
         let status = resp.status();
         let text = resp.text().await?;
         if !status.is_success() {
@@ -617,7 +624,9 @@ impl JiraClient {
 #[async_trait]
 impl JiraApi for JiraClient {
     async fn list_projects(&self) -> Result<Vec<Project>> {
-        let v = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/project")).await?;
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/project"))
+            .await?;
         Ok(v.as_array()
             .into_iter()
             .flatten()
@@ -654,12 +663,13 @@ impl JiraApi for JiraClient {
                     if let Some(t) = &token {
                         q.push(("nextPageToken", t.clone()));
                     }
-                    let v = Self::send(
-                        self.req(reqwest::Method::GET, "/rest/api/2/search/jql")
-                            .query(&q),
-                    )
-                    .await
-                    .context("Jira search failed")?;
+                    let v = self
+                        .send(
+                            self.req(reqwest::Method::GET, "/rest/api/2/search/jql")
+                                .query(&q),
+                        )
+                        .await
+                        .context("Jira search failed")?;
                     raw.extend(v["issues"].as_array().cloned().unwrap_or_default());
                     token = v["nextPageToken"].as_str().map(String::from);
                     if token.is_none() || v["isLast"].as_bool() == Some(true) {
@@ -676,12 +686,13 @@ impl JiraApi for JiraClient {
                         ("startAt", start.to_string()),
                         ("maxResults", "100".into()),
                     ];
-                    let v = Self::send(
-                        self.req(reqwest::Method::GET, "/rest/api/2/search")
-                            .query(&q),
-                    )
-                    .await
-                    .context("Jira search failed")?;
+                    let v = self
+                        .send(
+                            self.req(reqwest::Method::GET, "/rest/api/2/search")
+                                .query(&q),
+                        )
+                        .await
+                        .context("Jira search failed")?;
                     let page = v["issues"].as_array().cloned().unwrap_or_default();
                     start += page.len();
                     let done = page.is_empty() || start as u64 >= v["total"].as_u64().unwrap_or(0);
@@ -771,7 +782,7 @@ impl JiraApi for JiraClient {
         match api {
             Some("xray") => {
                 for st in steps {
-                    Self::send(
+                    self.send(
                         self.req(
                             reqwest::Method::PUT,
                             &format!("/rest/raven/1.0/api/test/{key}/step"),
@@ -785,7 +796,7 @@ impl JiraApi for JiraClient {
             Some("zephyr") => {
                 let id = self.issue_id(key).await?;
                 for st in steps {
-                    Self::send(
+                    self.send(
                         self.req(
                             reqwest::Method::POST,
                             &format!("/rest/zapi/latest/teststep/{id}"),
@@ -802,7 +813,7 @@ impl JiraApi for JiraClient {
     }
 
     async fn set_description(&self, key: &str, description: &str) -> Result<()> {
-        Self::send(
+        self.send(
             self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{key}"))
                 .json(&json!({"fields": {"description": description}})),
         )
@@ -817,7 +828,7 @@ impl JiraApi for JiraClient {
             "inwardIssue": {"key": test_key},
             "outwardIssue": {"key": requirement_key},
         });
-        Self::send(
+        self.send(
             self.req(reqwest::Method::POST, "/rest/api/2/issueLink")
                 .json(&body),
         )
@@ -826,11 +837,12 @@ impl JiraApi for JiraClient {
     }
 
     async fn components(&self, project: &str) -> Result<Vec<String>> {
-        let v = Self::send(self.req(
-            reqwest::Method::GET,
-            &format!("/rest/api/2/project/{project}/components"),
-        ))
-        .await?;
+        let v = self
+            .send(self.req(
+                reqwest::Method::GET,
+                &format!("/rest/api/2/project/{project}/components"),
+            ))
+            .await?;
         Ok(v.as_array()
             .into_iter()
             .flatten()
@@ -840,7 +852,9 @@ impl JiraApi for JiraClient {
     }
 
     async fn priorities(&self) -> Result<Vec<String>> {
-        let v = Self::send(self.req(reqwest::Method::GET, "/rest/api/2/priority")).await?;
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/priority"))
+            .await?;
         Ok(v.as_array()
             .into_iter()
             .flatten()
@@ -859,14 +873,15 @@ impl JiraApi for JiraClient {
         }
         let mut keys = Vec::new();
         for page in 1..=50 {
-            let v = Self::send(
-                self.req(
-                    reqwest::Method::GET,
-                    &format!("/rest/raven/1.0/api/testset/{set_key}/test"),
+            let v = self
+                .send(
+                    self.req(
+                        reqwest::Method::GET,
+                        &format!("/rest/raven/1.0/api/testset/{set_key}/test"),
+                    )
+                    .query(&[("page", page.to_string()), ("limit", "200".to_string())]),
                 )
-                .query(&[("page", page.to_string()), ("limit", "200".to_string())]),
-            )
-            .await?;
+                .await?;
             let got: Vec<String> = v
                 .as_array()
                 .into_iter()
@@ -902,7 +917,7 @@ impl JiraApi for JiraClient {
                 .await;
         }
         if self.uses_xray_sets(set_key).await {
-            Self::send(
+            self.send(
                 self.req(
                     reqwest::Method::POST,
                     &format!("/rest/raven/1.0/api/testset/{set_key}/test"),
@@ -917,14 +932,15 @@ impl JiraApi for JiraClient {
         }
         if !remove.is_empty() {
             // a link is removed by its id, found on the set
-            let v = Self::send(
-                self.req(
-                    reqwest::Method::GET,
-                    &format!("/rest/api/2/issue/{set_key}"),
+            let v = self
+                .send(
+                    self.req(
+                        reqwest::Method::GET,
+                        &format!("/rest/api/2/issue/{set_key}"),
+                    )
+                    .query(&[("fields", "issuelinks")]),
                 )
-                .query(&[("fields", "issuelinks")]),
-            )
-            .await?;
+                .await?;
             for l in v["fields"]["issuelinks"].as_array().into_iter().flatten() {
                 let other = l["inwardIssue"]["key"]
                     .as_str()
@@ -932,7 +948,7 @@ impl JiraApi for JiraClient {
                     .unwrap_or_default();
                 if remove.iter().any(|r| r == other) {
                     let id = str_at(l, &["id"]);
-                    Self::send(self.req(
+                    self.send(self.req(
                         reqwest::Method::DELETE,
                         &format!("/rest/api/2/issueLink/{id}"),
                     ))
@@ -945,11 +961,12 @@ impl JiraApi for JiraClient {
 
     async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
         // the project resource lists its issue types on Cloud and Server alike
-        let v = Self::send(self.req(
-            reqwest::Method::GET,
-            &format!("/rest/api/2/project/{project}"),
-        ))
-        .await?;
+        let v = self
+            .send(self.req(
+                reqwest::Method::GET,
+                &format!("/rest/api/2/project/{project}"),
+            ))
+            .await?;
         Ok(v["issueTypes"]
             .as_array()
             .into_iter()
@@ -960,11 +977,12 @@ impl JiraApi for JiraClient {
     }
 
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
-        let v = Self::send(self.req(
-            reqwest::Method::GET,
-            &format!("/rest/api/2/project/{project}/versions"),
-        ))
-        .await?;
+        let v = self
+            .send(self.req(
+                reqwest::Method::GET,
+                &format!("/rest/api/2/project/{project}/versions"),
+            ))
+            .await?;
         Ok(v.as_array()
             .into_iter()
             .flatten()
@@ -1006,7 +1024,7 @@ impl JiraApi for JiraClient {
                     &format!("/rest/raven/1.0/api/testexec/{execution_key}/test"),
                 )
                 .json(&json!({ "add": tests }))
-                .send()
+                .send_via(&self.gate)
                 .await?;
             if r.status().is_success() {
                 return Ok("xray");
@@ -1044,7 +1062,7 @@ impl JiraApi for JiraClient {
                 reqwest::Method::GET,
                 &format!("/rest/raven/1.0/api/testexec/{execution_key}/test"),
             )
-            .send()
+            .send_via(&self.gate)
             .await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             self.no_xray_exec.store(true, Ordering::Relaxed);
@@ -1066,7 +1084,7 @@ impl JiraApi for JiraClient {
 
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         // REST v2 takes plain text (wiki markup) on Cloud and Server alike
-        Self::send(
+        self.send(
             self.req(
                 reqwest::Method::POST,
                 &format!("/rest/api/2/issue/{key}/comment"),
@@ -1084,18 +1102,19 @@ impl JiraApi for JiraClient {
         };
         let names = |v: &[String]| v.iter().map(|n| json!({"name": n})).collect::<Vec<_>>();
         match change {
-            FieldChange::Components(c) => Self::send(put(json!({"components": names(c)}))).await?,
-            FieldChange::Priority(p) => Self::send(put(json!({"priority": {"name": p}}))).await?,
-            FieldChange::Labels(l) => Self::send(put(json!({"labels": l}))).await?,
+            FieldChange::Components(c) => self.send(put(json!({"components": names(c)}))).await?,
+            FieldChange::Priority(p) => self.send(put(json!({"priority": {"name": p}}))).await?,
+            FieldChange::Labels(l) => self.send(put(json!({"labels": l}))).await?,
             FieldChange::Severity(s) => {
                 let id = self.severity_id().await;
                 if id.is_empty() {
                     anyhow::bail!("no severity field is set in Settings → Jira");
                 }
                 // a select list takes {"value": …}; a text field takes the plain value
-                match Self::send(put(json!({ id.as_str(): {"value": s} }))).await {
+                match self.send(put(json!({ id.as_str(): {"value": s} }))).await {
                     Ok(v) => v,
-                    Err(first) => Self::send(put(json!({ id.as_str(): s })))
+                    Err(first) => self
+                        .send(put(json!({ id.as_str(): s })))
                         .await
                         .map_err(|_| first)?,
                 }

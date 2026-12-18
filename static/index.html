@@ -162,7 +162,13 @@
   .conf { display:inline-block; width:46px; height:6px; background:var(--track); border-radius:3px; overflow:hidden; vertical-align:middle; margin-right:6px; }
   .conf > div { height:100%; background:var(--accent); }
   .ftype { font-size:11px; padding:0 6px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
-  .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:thin; }
+  .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); overflow:visible; flex-wrap:nowrap; position:relative; }
+  .tabs .tab.spill { display:none !important; }
+  .tab-more { position:relative; flex:none; } .tab-more .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .more-menu { position:absolute; top:calc(100% + 4px); left:0; z-index:30; min-width:220px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:4px; }
+  .tab-more:has(+ .tab[data-tab=jlog]) .more-menu { left:auto; right:0; }
+  .more-menu button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:8px 10px; font-size:14px; }
+  .more-menu button:hover, .more-menu button:focus-visible { background:var(--neutral-soft); outline:none; } .more-menu button.active { color:var(--accent); font-weight:600; }
   .tab { white-space:nowrap; flex-shrink:0; border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 11px; color:var(--muted); }
   .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
   .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px; }
@@ -232,6 +238,50 @@
   .runs .other { background:var(--warn) !important; }
   .trk-more > summary { cursor:pointer; font-weight:600; }
   .rk-other { background:var(--warn) !important; }
+  .dash-kpis { grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
+  .kpi.dk { text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:2px; }
+  .kpi.dk.go { cursor:pointer; } .kpi.dk.go:hover, .kpi.dk.go:focus-visible { border-color:var(--accent); box-shadow:0 2px 10px var(--shadow); outline:none; }
+  .kpi .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .dash-grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:12px; margin-bottom:8px; } .dash-grid .card { margin:0; }
+  @media (max-width:1000px) { .dash-grid { grid-template-columns:1fr; } }
+  .dash-h { display:flex; align-items:center; gap:8px; font-size:15px; margin:0 0 10px; }
+  ul.att { list-style:none; margin:0; padding:0; } ul.att li { display:flex; align-items:center; gap:10px; padding:8px 0 8px 10px; border-top:1px solid var(--line); border-left:3px solid transparent; }
+  ul.att li:first-child { border-top:none; } ul.att li.sev3 { border-left-color:var(--bad); } ul.att li.sev2 { border-left-color:var(--warn); } ul.att li.sev1 { border-left-color:var(--line); }
+  .att-icon { width:22px; text-align:center; } .att-main { flex:1; min-width:0; } .att-label { font-weight:600; font-size:13px; }
+  .att-what { font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .att-what b { color:var(--text); }
+  button.linkish { border:none; background:none; color:var(--accent); padding:4px 0; font-size:13px; cursor:pointer; }
+  .agenda li.go { cursor:pointer; border-radius:6px; } .agenda li.go:hover { background:var(--subtle); }
+  .pcards { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; margin-bottom:12px; }
+  .pcard { margin:0; display:flex; flex-direction:column; gap:8px; border-top:3px solid var(--line); }
+  .pcard.lvl-risk { border-top-color:var(--bad); } .pcard.lvl-watch { border-top-color:var(--warn); } .pcard.lvl-good { border-top-color:var(--ok); }
+  .pc-head { display:flex; align-items:center; gap:8px; min-width:0; } .pc-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+  .pc-cov { display:flex; align-items:center; gap:10px; } .pc-pct { font-size:28px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .pc-stats { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; } .pc-stat.zero { color:var(--muted); }
+  .pcard .reasons { margin:0; font-size:12px; } .pc-foot { display:flex; align-items:center; gap:6px; margin-top:auto; }
+  .relrow { display:grid; grid-template-columns:90px minmax(0,1fr) auto; gap:16px; align-items:start; border-left:3px solid var(--line); }
+  .relrow.lvl-risk { border-left-color:var(--bad); } .relrow.lvl-watch { border-left-color:var(--warn); } .relrow.lvl-good { border-left-color:var(--ok); }
+  .relrow.focus { box-shadow:0 0 0 2px var(--accent-line); }
+  .rel-date { text-align:center; } .rd-day { font-size:28px; font-weight:600; line-height:1.1; } .rd-mon { text-transform:uppercase; font-size:12px; color:var(--muted); }
+  .rd-left { font-size:12px; color:var(--muted); margin-top:4px; } .rel-date.late .rd-left, .rel-date.late .rd-day { color:var(--bad); }
+  .rel-head { display:flex; align-items:center; gap:10px; } .rel-head h3 { margin:0; font-size:16px; }
+  .rel-bars { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 24px; margin:10px 0 8px; }
+  .rel-bar-l { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); } .rel-bar-l b { color:var(--text); font-weight:600; }
+  .rel-chips { display:flex; gap:6px; flex-wrap:wrap; } .bchip { font-size:12px; padding:2px 8px; border-radius:10px; background:var(--neutral-soft); }
+  .bchip.bad { background:var(--bad-soft); color:var(--bad-ink); } .bchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .bchip.ok { background:var(--ok-soft); color:var(--ok-ink); }
+  .rel-more { margin-top:8px; font-size:13px; } .rel-more summary { cursor:pointer; color:var(--muted); font-size:12px; } .rel-more > div { margin-top:4px; } .rel-keys { display:inline; }
+  .rel-acts { display:flex; flex-direction:column; gap:6px; }
+  .rel-bar .meter .track { max-width:none; height:8px; } .rel-bar .meter span { min-width:36px; text-align:right; font-size:12px; }
+  table.pg { table-layout:fixed; width:100%; } table.pg th:nth-child(1) { width:120px; } table.pg th:nth-child(3) { width:120px; } table.pg th:nth-child(4) { width:150px; }
+  table.pg th:nth-child(5) { width:90px; } table.pg th:nth-child(6) { width:190px; } table.pg th:nth-child(7) { width:70px; }
+  @media (max-width:800px) { .relrow { grid-template-columns:70px 1fr; } .rel-acts { grid-column:2; flex-direction:row; } }
+  .people { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin-bottom:16px; }
+  .person { margin:0; text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:6px; cursor:pointer; }
+  .person:hover { border-color:var(--accent); } .person.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .pp-name { font-weight:600; } .pp-nums { display:flex; gap:12px; font-size:13px; flex-wrap:wrap; } .person .runs.big { height:8px; margin:2px 0 0; }
+  .pgroup > summary { cursor:pointer; font-weight:600; display:flex; align-items:center; gap:8px; list-style:none; }
+  .pgroup > summary::before { content:"▸"; color:var(--muted); transition:transform .12s; } .pgroup[open] > summary::before { transform:rotate(90deg); }
+  .pgroup[open] > summary { margin-bottom:8px; } .pgroup.late > summary { color:var(--bad); }
+  .lead-warn { display:flex; flex-direction:column; gap:4px; } .lead-warn button { align-self:flex-start; margin-top:4px; }
   .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
   .job-btns { display:flex; gap:8px; flex:none; }
   /* header messages show as a toast at the bottom, so they never push the header around */
@@ -355,12 +405,13 @@
     <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
     <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
     <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
-    <button class="tab eng-only" data-tab="tracking" title="How test executions are going (pass / fail) and NCRs opened, closed and verified">Execution &amp; NCRs</button>
+    <button class="tab eng-only" data-tab="tracking" title="Your test executions with every test result, and the NCRs to verify or still open">Execution &amp; NCRs</button>
     <button class="tab eng-only" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
-    <button class="tab lead-only" data-tab="lead-portfolio" title="Health of every project you follow">Project health</button>
+    <button class="tab lead-only" data-tab="lead-portfolio" title="What needs you, what is coming up, and how every project you follow is doing">Dashboard</button>
     <button class="tab lead-only" data-tab="lead-releases" title="Releases coming up in all projects, and how much of each is tested">Releases</button>
-    <button class="tab lead-only" data-tab="lead-plans" title="Test plans and executions: who has them, when they are due, how far the runs are">Test plans &amp; runs</button>
+    <button class="tab lead-only" data-tab="lead-plans" title="Who has which test plans and executions, what is overdue, how far the runs are">Team &amp; test runs</button>
     <button class="tab lead-only" data-tab="lead-report" title="A status report for your manager or the team, as Markdown or Excel">Status report</button>
+    <div id="tab-more" class="tab-more" hidden><button type="button" class="tab" id="more-btn" aria-haspopup="menu" aria-expanded="false">More ▾</button><div id="more-menu" class="more-menu" role="menu" hidden></div></div>
     <button class="tab" data-tab="jlog" style="margin-left:auto" title="Jira changes: everything this app changed in Jira (tests created, links, fields, comments, test sets and executions)" aria-label="Jira changes">🕘<span class="tw"> Jira changes</span></button>
     <button class="tab" data-tab="settings" title="Settings" aria-label="Settings">⚙<span class="tw"> Settings</span></button>
   </div>
@@ -572,13 +623,46 @@ const TAB_LOAD = {
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
 let MODE = "engineer";
-document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+document.querySelectorAll(".tab[data-tab]").forEach(b => b.onclick = () => {
   const name = b.dataset.tab;
-  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll(".tab[data-tab]").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll("main > section").forEach(s => { s.hidden = s.id !== name; });
   if (name !== "settings") lastTab[MODE] = name;
+  closeMore(); layoutTabs();
   TAB_LOAD[name]?.();
 });
+
+// ---- tab bar: what does not fit goes into "More ▾" (no scroll bar)
+const tabBar = $(".tabs"), moreBox = $("#tab-more"), moreBtn = $("#more-btn"), moreMenu = $("#more-menu");
+function closeMore() { moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false"); }
+let layingOut = false;
+function layoutTabs() {
+  layingOut = true;
+  const all = [...tabBar.querySelectorAll(":scope > .tab[data-tab]")];
+  all.forEach(t => t.classList.remove("spill"));
+  moreBox.hidden = true;
+  const fits = () => tabBar.scrollWidth <= tabBar.clientWidth + 1;
+  if (!fits()) {
+    moreBox.hidden = false;
+    // the right-hand ones (Jira changes, Settings) and the open tab stay; others go from the end
+    const movable = all.filter(t => t.offsetParent !== null && !["jlog", "settings"].includes(t.dataset.tab) && !t.classList.contains("active")).reverse();
+    for (const t of movable) { if (fits()) break; t.classList.add("spill"); }
+  }
+  const spilled = all.filter(t => t.classList.contains("spill"));
+  moreBox.hidden = !spilled.length;
+  fill(moreMenu, spilled.map(t => el("button", { type: "button", role: "menuitem", title: t.title || null,
+    onclick: () => { closeMore(); t.click(); } }, t.textContent.trim())));
+  setTimeout(() => { layingOut = false; });
+}
+moreBtn.onclick = e => { e.stopPropagation(); const open = moreMenu.hidden; moreMenu.hidden = !open; moreBtn.setAttribute("aria-expanded", String(open)); if (open) moreMenu.querySelector("button")?.focus(); };
+document.addEventListener("click", e => { if (!moreBox.contains(e.target)) closeMore(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !moreMenu.hidden) { closeMore(); moreBtn.focus(); } });
+let tabTimer = null;
+const relayout = () => { if (layingOut) return; cancelAnimationFrame(tabTimer); tabTimer = requestAnimationFrame(layoutTabs); };
+new ResizeObserver(relayout).observe(tabBar);
+// labels change with the language and with counts ("Field suggestions 3")
+new MutationObserver(ms => { if (ms.some(m => !moreBox.contains(m.target))) relayout(); }).observe(tabBar, { childList: true, subtree: true, characterData: true });
+document.fonts?.ready.then(relayout);
 
 let CFG = {};
 async function init() {
@@ -805,12 +889,12 @@ async function loadOverview() {
 function setMode(m, { save = true } = {}) {
   MODE = m === "lead" ? "lead" : "engineer";
   document.body.classList.toggle("lead", MODE === "lead");
-  document.querySelectorAll(".modes button").forEach(b => { b.classList.toggle("on", b.dataset.mode === MODE); b.setAttribute("aria-pressed", b.dataset.mode === MODE); });
+  document.querySelectorAll("header .modes button").forEach(b => { b.classList.toggle("on", b.dataset.mode === MODE); b.setAttribute("aria-pressed", b.dataset.mode === MODE); });
   if (save) api("/api/prefs", { method: "PUT", body: JSON.stringify({ mode: MODE }) }).then(p => { PREFS = p; }).catch(() => {});
   const settingsOpen = !$("#settings").hidden;
-  if (!settingsOpen) showTab(lastTab[MODE]);
+  if (!settingsOpen) showTab(lastTab[MODE]); else layoutTabs();
 }
-document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll("header .modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 setMode("engineer", { save: false });
 
 const LEAD = { portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true }, report: null };
@@ -870,143 +954,274 @@ function projectChooser(open) {
   return det;
 }
 
-async function loadPortfolio() {
+// What Jira could not be read for: older data shown (stale) or nothing (errors). One line per problem.
+function leadProblems(retry, ...datas) {
+  const errs = datas.flatMap(d => d?.errors || []), stale = datas.flatMap(d => d?.stale || []);
+  const group = list => { const m = new Map(); list.forEach(x => { const k = x.error; m.set(k, [...new Set([...(m.get(k) || []), x.project])]); }); return [...m]; };
+  if (!errs.length && !stale.length) return null;
+  const oldest = stale.map(s => s.read_at).filter(Boolean).sort()[0];
+  return el("div", { class: "banner lead-warn" },
+    group(stale).map(([e, ps]) => el("div", {}, el("b", { translate: "no" }, ps.join(", ")), ": ", el("span", {}, e), " ", el("span", {}, `Showing what was read ${ago(oldest)}.`))),
+    group(errs).map(([e, ps]) => el("div", {}, el("b", { translate: "no" }, ps.join(", ")), ": ", el("span", {}, e), " ", el("span", {}, "Not shown below."))),
+    retry ? el("button", { class: "small", onclick: retry }, "Try again") : null);
+}
+// Open one test execution of a project in Project mode.
+function openExec(projectKey, key) {
+  Object.assign(trkState, { project: projectKey, version: "", versions: null, data: null, exec: key, execData: null, view: "exec", who: "" });
+  openProject(projectKey, "tracking");
+}
+const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["pass", "fail", "todo", "executing", "other", "total"]) a[k] += i.runs[k] || 0; return a; },
+  { pass: 0, fail: 0, todo: 0, executing: 0, other: 0, total: 0 });
+
+// ---------------------------------------------------------------- dashboard
+async function loadPortfolio(fresh) {
   const box = $("#lead-portfolio");
-  let p;
-  try { p = LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  try { LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
   if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
+  const p = LEAD.portfolio;
   if (!p.projects.length) {
     return fill(box, el("div", { class: "empty" }, "Choose the projects your team works on. They are the same as ★ My projects in Project mode."), projectChooser(true));
   }
+  if (fresh) { LEAD.releases = null; LEAD.plans = null; }
+  renderDashboard();
+  if (p.projects.some(x => x.running)) { clearTimeout(loadPortfolio.t); loadPortfolio.t = setTimeout(() => { if (!$("#lead-portfolio").hidden) loadPortfolio(); }, 3000); }
+  // releases and test runs need Jira: read in the background
+  const q = fresh ? "?fresh=1" : "";
+  try {
+    const [r, t] = await Promise.all([api("/api/lead/releases" + q), api("/api/lead/plans" + q)]);
+    LEAD.releases = r; LEAD.plans = t; LEAD.jiraError = null;
+  } catch (e) { LEAD.jiraError = e.message; }
+  if (!$("#lead-portfolio").hidden) renderDashboard();
+}
+
+// What the lead should look at first, most urgent first.
+function needsAttention(p, r, t) {
+  const out = [];
+  const add = (sev, icon, label, what, action) => out.push({ sev, icon, label, what, action });
+  for (const x of (r?.releases || []).filter(x => x.level === "risk" && x.days_left != null && x.days_left <= 14))
+    add(3, "🚀", "Release at risk", [el("b", { translate: "no" }, `${x.project} ${x.version}`), " · ", el("span", { class: x.days_left < 0 ? "s-bad" : "" }, dueText(x.days_left)), x.reasons[0] ? [" · ", el("span", {}, x.reasons[0])] : null],
+      ["See release", () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); }]);
+  for (const x of p.projects.filter(x => x.ncrs_recurred))
+    add(3, "🔁", "NCRs came back", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.ncrs_recurred, "resolved NCR") + " came back")], ["Check NCRs", () => openProject(x.key, "ncr")]);
+  const items = (t?.items || []).filter(i => !i.done);
+  for (const i of items.filter(i => i.overdue))
+    add(3, "⏰", "Overdue", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, dueText(i.days_to_due)), " · ", i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")],
+      i.kind === "execution" ? ["Open ›", () => openExec(i.project, i.key)] : ["See plans", () => showTab("lead-plans")]);
+  for (const i of items.filter(i => i.kind === "execution" && i.runs?.fail))
+    add(2, "✗", "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
+  for (const i of items.filter(i => !i.assignee && !i.overdue && i.days_to_due != null && i.days_to_due <= 14))
+    add(2, "👤", "Nobody assigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["See plans", () => showTab("lead-plans")]);
+  for (const x of p.projects.filter(x => x.health.level === "risk" && !x.ncrs_recurred))
+    add(2, "📉", "Project at risk", [el("b", { translate: "no" }, x.key), x.health.reasons?.[0] ? [" · ", el("span", {}, x.health.reasons[0])] : null], ["Open ›", () => openProject(x.key)]);
+  for (const x of p.projects.filter(x => !x.running && (!x.last_analysed || x.age_days > p.thresholds.stale_days)))
+    add(1, "🕘", "Not analysed recently", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, x.last_analysed ? `last analysed ${ago(x.last_analysed)}` : "never analysed")],
+      ["Analyze", async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); }]);
+  for (const x of p.projects.filter(x => x.drafts_pending))
+    add(1, "📝", "Drafts to review", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.drafts_pending, "test draft") + " waiting")], ["Review", () => openProject(x.key, "drafts")]);
+  return out.sort((a, b) => b.sev - a.sev);
+}
+
+function renderDashboard() {
+  const p = LEAD.portfolio, r = LEAD.releases, t = LEAD.plans, box = $("#lead-portfolio");
   const ps = p.projects, sum = f => ps.reduce((a, x) => a + (f(x) || 0), 0);
   const reqs = sum(x => x.latest?.totals?.requirements), covered = sum(x => x.latest?.totals?.covered);
   const count = l => ps.filter(x => x.health.level === l).length;
-  const kpi = (v, l, cls) => el("div", { class: "kpi" }, el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, l));
-  const row = x => {
-    const t = x.latest?.totals, pt = x.previous?.totals, a = x.attention || {};
-    const d = t && pt ? Math.round((t.coverage_pct - pt.coverage_pct) * 10) / 10 : null;
-    return el("tr", {},
-      el("td", {}, el("div", { class: "pname" }, x.key, el("span", {}, x.name))),
-      el("td", {}, lvl(x.health.level), x.health.reasons?.length ? el("ul", { class: "reasons" }, x.health.reasons.map(r => el("li", {}, r))) : null),
-      el("td", { class: "num" }, t ? [meter(t.coverage_pct, `${Math.round(t.coverage_pct)}% (${t.covered}/${t.requirements})`),
-        d ? el("div", { class: "muted", style: "font-size:12px" }, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pts since the run before`) : null] : el("span", { class: "muted" }, "–")),
-      el("td", {}, sparkline(x.trend)),
-      el("td", { class: "num" }, t ? Math.round(t.avg_coverage_score) : "–"),
-      el("td", { class: "num" }, a.open_ncrs ? el("span", { class: "s-mid" }, a.open_ncrs) : "0", x.ncrs_recurred ? el("div", { class: "s-bad", style: "font-size:12px" }, `${x.ncrs_recurred} came back`) : null),
-      el("td", { class: "num" }, x.drafts_pending ? el("a", { href: "#", onclick: e => { e.preventDefault(); openProject(x.key, "drafts"); } }, x.drafts_pending) : "0"),
-      el("td", { class: "num" }, a.tests_to_update || 0),
-      el("td", { class: "num" }, x.running ? `Analysing… ${x.running.done}/${x.running.total}` : x.last_analysed ? el("span", { class: x.age_days > p.thresholds.stale_days ? "s-mid" : "" }, ago(x.last_analysed)) : el("span", { class: "muted" }, "never")),
-      el("td", { style: "white-space:nowrap" },
-        el("button", { class: "small", onclick: () => openProject(x.key) }, "Open"), " ",
+  const soon = (r?.releases || []).filter(x => x.days_left != null && x.days_left <= 14);
+  const open = (t?.items || []).filter(i => !i.done), execs = open.filter(i => i.kind === "execution");
+  const rs = runSum(execs), passRate = rs.pass + rs.fail ? Math.round(100 * rs.pass / (rs.pass + rs.fail)) : null;
+  const runPct = rs.total ? Math.round(100 * (rs.total - rs.todo - rs.executing) / rs.total) : null;
+  const ncrs = sum(x => x.attention?.open_ncrs), recurred = sum(x => x.ncrs_recurred);
+  const tile = (v, label, sub, cls, go, title) => el(go ? "button" : "div", { type: go ? "button" : null, class: "kpi dk" + (go ? " go" : ""), onclick: go || null, title: title || null },
+    el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), sub ? el("div", { class: "sub" }, sub) : null);
+  const loadingJira = !r && !LEAD.jiraError;
+  const att = needsAttention(p, r, t), shownAtt = LEAD.allAttention ? att : att.slice(0, 7);
+  const agenda = [
+    ...soon.map(x => ({ days: x.days_left, date: x.release_date, what: el("span", {}, "🚀 ", el("b", { translate: "no" }, `${x.project} ${x.version}`)), tag: lvl(x.level), go: () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); } })),
+    ...open.filter(i => i.days_to_due != null && i.days_to_due <= 14).map(i => ({ days: i.days_to_due, date: i.due_date,
+      what: el("span", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), " ", el("span", { translate: "no" }, i.summary)),
+      tag: i.runs?.total ? el("span", { class: "muted", style: "font-size:12px;white-space:nowrap" }, `${i.runs.total - i.runs.todo - i.runs.executing}/${i.runs.total} run`) : el("span", { class: "status" }, i.status),
+      go: () => i.kind === "execution" ? openExec(i.project, i.key) : showTab("lead-plans") })),
+  ].sort((a, b) => a.days - b.days);
+  const stat = (n, label, cls) => el("span", { class: "pc-stat" + (n ? " " + (cls || "") : " zero") }, el("b", {}, n || 0), " ", el("span", {}, label));
+  const pcard = x => {
+    const tt = x.latest?.totals, pt = x.previous?.totals, a = x.attention || {};
+    const d = tt && pt ? Math.round((tt.coverage_pct - pt.coverage_pct) * 10) / 10 : null;
+    return el("div", { class: "card pcard lvl-" + (x.health.level || "unknown") },
+      el("div", { class: "pc-head" }, el("b", { translate: "no" }, x.key), el("span", { class: "muted pc-name", translate: "no", title: x.name }, x.name), el("span", { class: "grow" }), lvl(x.health.level)),
+      tt ? el("div", { class: "pc-cov" }, el("span", { class: "pc-pct " + scoreClass(tt.coverage_pct) }, `${Math.round(tt.coverage_pct)}%`),
+          el("div", {}, el("div", { class: "muted", style: "font-size:12px" }, "stories with a test"),
+            d ? el("div", { class: d > 0 ? "s-ok" : "s-bad", style: "font-size:12px" }, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pts since the run before`) : null),
+          el("span", { class: "grow" }), sparkline(x.trend))
+        : el("div", { class: "pc-cov muted" }, "Not analysed yet"),
+      el("div", { class: "pc-stats" }, stat(a.open_ncrs, "open NCRs", "s-mid"), stat(x.drafts_pending, "drafts", "s-mid"), stat(a.tests_to_update, "tests to update", "s-mid")),
+      tt && x.health.reasons?.length ? el("ul", { class: "reasons" }, x.health.reasons.slice(0, 2).map(t => el("li", {}, t))) : null,
+      el("div", { class: "pc-foot" },
+        el("span", { class: "muted", style: "font-size:12px" }, x.running ? `Analysing… ${x.running.done}/${x.running.total}` : x.last_analysed ? `Analysed ${ago(x.last_analysed)}` : "Never analysed"),
+        el("span", { class: "grow" }),
         el("button", { class: "small", disabled: x.running ? "" : null, title: "Analyse this project now (only new or changed stories go to the AI)",
-          onclick: async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); } }, "Analyze")));
+          onclick: async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); } }, "Analyze"),
+        el("button", { class: "small primary", onclick: () => openProject(x.key) }, "Open ›")));
   };
-  const agenda = el("div", { class: "card" }, el("h3", { style: "margin:0 0 6px; font-size:15px" }, "Coming up in the next 14 days"), el("div", { class: "muted" }, "Reading releases and test plans from Jira…"));
   fill(box,
-    el("div", { class: "kpis" },
-      kpi(ps.length, `projects: ${count("good")} on track, ${count("watch")} to watch, ${count("risk")} at risk${count("unknown") ? `, ${count("unknown")} not analysed` : ""}`),
-      kpi(reqs ? Math.round(100 * covered / reqs) + "%" : "–", `stories with a test (${covered} of ${reqs})`),
-      kpi(sum(x => x.attention?.open_ncrs), "open NCRs"),
-      kpi(sum(x => x.drafts_pending), "test drafts waiting for review"),
-      kpi(sum(x => x.attention?.tests_to_update), "tests that may need updating")),
-    agenda,
-    el("table", { class: "pf" },
-      el("thead", {}, el("tr", {}, ["Project", "Status", "Stories with a test", "Trend", "Avg. score", "Open NCRs", "Drafts to review", "Tests to update", "Last analysed", ""].map(h => el("th", {}, h)))),
-      el("tbody", {}, ps.map(row))),
+    el("div", { class: "toolbar" },
+      el("span", { class: "grow muted", style: "font-size:13px" }, `${plural(ps.length, "project")} you follow`, r ? ` · Jira read ${ago(r.read_at)}` : ""),
+      el("button", { onclick: () => loadPortfolio(true), disabled: loadingJira ? "" : null }, loadingJira ? "Reading Jira…" : "Read Jira again")),
+    LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : leadProblems(() => loadPortfolio(true), r, t),
+    el("div", { class: "kpis dash-kpis" },
+      tile(`${count("good")} of ${ps.length}`, "projects on track", [count("risk") ? el("span", { class: "s-bad" }, `${count("risk")} at risk`) : null, count("risk") && count("watch") ? " · " : null, count("watch") ? `${count("watch")} to watch` : null, !count("risk") && !count("watch") ? "all fine" : null],
+        count("risk") ? "s-bad" : count("watch") ? "s-mid" : "s-ok", () => $("#dash-projects")?.scrollIntoView({ behavior: "smooth" })),
+      tile(reqs ? Math.round(100 * covered / reqs) + "%" : "–", "stories with a test", reqs ? `${covered} of ${reqs}` : "no analysis yet", reqs ? scoreClass(100 * covered / reqs) : ""),
+      tile(loadingJira ? "…" : soon.length, "releases in the next 14 days", soon.filter(x => x.level === "risk").length ? el("span", { class: "s-bad" }, `${soon.filter(x => x.level === "risk").length} at risk`) : soon.length ? "none at risk" : "", soon.some(x => x.level === "risk") ? "s-bad" : "", () => showTab("lead-releases")),
+      tile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", runPct != null ? `${runPct}% of runs done` : execs.length ? "no results read" : "no open test executions", passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", () => showTab("lead-plans")),
+      tile(ncrs, "open NCRs", recurred ? el("span", { class: "s-bad" }, `${recurred} came back`) : "", ncrs ? "s-mid" : "")),
+    el("div", { class: "dash-grid" },
+      el("div", { class: "card" },
+        el("h3", { class: "dash-h" }, "Needs your attention", att.length ? el("span", { class: "seg-n" }, att.length) : null),
+        att.length ? el("ul", { class: "att" }, shownAtt.map(a => el("li", { class: "sev" + a.sev },
+            el("span", { class: "att-icon", "aria-hidden": "true" }, a.icon),
+            el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, a.what)),
+            a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
+          : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ Nothing urgent. Releases, test runs and projects look fine."),
+        att.length > 7 ? el("button", { class: "linkish", onclick: () => { LEAD.allAttention = !LEAD.allAttention; renderDashboard(); } }, LEAD.allAttention ? "Show fewer" : `Show all ${att.length}`) : null),
+      el("div", { class: "card" },
+        el("h3", { class: "dash-h" }, "Coming up in the next 14 days"),
+        loadingJira ? el("p", { class: "muted" }, "Reading releases and test plans from Jira…") :
+        agenda.length ? el("ul", { class: "agenda" }, agenda.slice(0, 12).map(i => el("li", { class: "go", tabindex: 0, onclick: e => { if (!e.target.closest("a")) i.go(); }, onkeydown: e => { if (e.key === "Enter") i.go(); } },
+          el("span", { class: "when" + (i.days < 0 ? " late" : "") }, i.days < 0 ? dueText(i.days) : fmtDay(i.date), el("div", { class: "muted", style: "font-weight:400; font-size:12px" }, i.days < 0 ? fmtDay(i.date) : dueText(i.days))),
+          el("span", {}, i.what), el("span", {}, i.tag))))
+          : el("p", { class: "muted" }, "No releases or test plans due in the next two weeks."))),
+    el("h2", { class: "trk-h", id: "dash-projects" }, "Projects"),
+    el("div", { class: "pcards" }, [...ps].sort((a, b) => ({ risk: 0, watch: 1, unknown: 2, good: 3 }[a.health.level] ?? 2) - ({ risk: 0, watch: 1, unknown: 2, good: 3 }[b.health.level] ?? 2)).map(pcard)),
     el("p", { class: "muted", style: "font-size:12px" },
       `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR came back; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days. `,
       p.auto_analyze_hours ? `Projects are re-analysed automatically every ${p.auto_analyze_hours} h.` : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " so this page stays current.")),
     projectChooser(false));
-  if (ps.some(x => x.running)) { clearTimeout(loadPortfolio.t); loadPortfolio.t = setTimeout(() => { if (!$("#lead-portfolio").hidden) loadPortfolio(); }, 3000); }
-  // the agenda needs Jira: releases and plans, read in the background
-  try {
-    const [r, t] = await Promise.all([api("/api/lead/releases"), api("/api/lead/plans")]);
-    LEAD.releases = r; LEAD.plans = t;
-    const items = [
-      ...r.releases.filter(x => x.days_left != null && x.days_left <= 14).map(x => ({ days: x.days_left, date: x.release_date, what: el("span", {}, "🚀 Release ", el("b", {}, `${x.project} ${x.version}`), x.without_tests.length ? el("span", { class: "muted" }, ` · ${x.without_tests.length} stor${x.without_tests.length === 1 ? "y" : "ies"} without a test`) : null), tag: lvl(x.level), go: () => showTab("lead-releases") })),
-      ...t.items.filter(x => !x.done && x.days_to_due != null && x.days_to_due <= 14).map(x => ({ days: x.days_to_due, date: x.due_date, what: el("span", {}, x.kind === "plan" ? "🗂 " : "▶ ", jk(x.key), " ", x.summary, el("span", { class: "muted" }, ` · ${x.assignee || "unassigned"}`)), tag: x.runs?.total ? el("span", { class: "muted", style: "font-size:12px" }, `${x.runs.pass + x.runs.fail}/${x.runs.total} run`) : el("span", { class: "status" }, x.status), go: () => showTab("lead-plans") })),
-    ].sort((a, b) => a.days - b.days);
-    fill(agenda, el("h3", { style: "margin:0 0 6px; font-size:15px" }, "Coming up in the next 14 days"),
-      items.length ? el("ul", { class: "agenda" }, items.map(i => el("li", {},
-        el("span", { class: "when" + (i.days < 0 ? " late" : "") }, i.days < 0 ? dueText(i.days) : `${fmtDay(i.date)}`, el("div", { class: "muted", style: "font-weight:400; font-size:12px" }, i.days < 0 ? fmtDay(i.date) : dueText(i.days))),
-        el("span", {}, i.what), el("span", {}, i.tag))))
-        : el("div", { class: "muted" }, "No releases or test plans due in the next two weeks."),
-      [...r.errors, ...t.errors].length ? el("div", { class: "s-bad", style: "font-size:12px; margin-top:6px" }, "Could not read: " + [...r.errors, ...t.errors].map(e => `${e.project} (${e.error})`).join("; ")) : null);
-  } catch (e) { fill(agenda, el("div", { class: "s-bad" }, "Could not read Jira: " + e.message)); }
 }
 
+// ---------------------------------------------------------------- releases
 async function loadReleases(fresh) {
   const box = $("#lead-releases");
-  if (!LEAD.releases || fresh) fill(box, el("div", { class: "empty" }, "Reading releases from Jira…"));
-  let r;
-  try { r = LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
-  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects chosen yet: pick them on the Portfolio tab."));
-  const fig = (l, v, extra) => el("div", { class: "fig" }, el("div", { class: "l" }, l), el("div", { class: "v" }, v), extra || null);
-  const keys = (list, cap = 8) => list.length ? el("div", { style: "font-size:12px; margin-top:2px" }, list.slice(0, cap).map((x, i) => [i ? ", " : "", jk(x.key)]), list.length > cap ? ` and ${list.length - cap} more` : "") : null;
-  const card = x => el("div", { class: "card" }, el("div", { class: "rel" },
-    el("div", {},
-      el("h3", {}, lvl(x.level), `${x.project} ${x.version}`),
-      el("div", { class: x.days_left < 0 ? "s-bad" : "muted" }, x.release_date ? `${fmtDay(x.release_date)} · ${dueText(x.days_left)}` : "No release date"),
-      x.reasons.length ? el("ul", { class: "reasons" }, x.reasons.map(t => el("li", {}, t))) : el("div", { class: "s-ok", style: "font-size:13px; margin-top:4px" }, "Every story has a test and no bugs are open."),
-      el("div", { style: "margin-top:10px; display:flex; gap:6px; flex-wrap:wrap" },
+  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects chosen yet: pick them on the Dashboard."));
+  if (!LEAD.releases || fresh) {
+    fill(box, el("div", { class: "empty" }, "Reading releases from Jira…"));
+    try { LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  }
+  renderReleases();
+}
+function renderReleases() {
+  const r = LEAD.releases, f = LEAD.relFilter || (LEAD.relFilter = { project: "", level: "" }), box = $("#lead-releases");
+  const projects = [...new Set(r.releases.map(x => x.project))];
+  const shown = r.releases.filter(x => (!f.project || x.project === f.project) && (!f.level || x.level === f.level));
+  const n = l => r.releases.filter(x => x.level === l).length;
+  const keys = (list, cap = 10) => list.length ? el("div", { class: "rel-keys" }, list.slice(0, cap).map((x, i) => [i ? ", " : "", jk(x.key)]), list.length > cap ? ` and ${list.length - cap} more` : "") : null;
+  const bar = (label, a, b) => el("div", { class: "rel-bar" }, el("div", { class: "rel-bar-l" }, el("span", {}, label), el("b", {}, `${a} of ${b}`)), meter(b ? 100 * a / b : 0, b ? Math.round(100 * a / b) + "%" : "–"));
+  const chip = (cond, text, cls) => cond ? el("span", { class: "bchip " + (cls || "") }, text) : null;
+  const row = x => {
+    const d = x.release_date ? new Date(x.release_date + "T00:00:00") : null;
+    const focus = LEAD.relFocus === `${x.project} ${x.version}`;
+    return el("div", { class: "card relrow lvl-" + x.level + (focus ? " focus" : ""), id: `rel-${x.project}-${x.version}`.replace(/[^\w-]/g, "_") },
+      el("div", { class: "rel-date" + (x.days_left < 0 ? " late" : "") },
+        d ? [el("div", { class: "rd-day" }, d.getDate()), el("div", { class: "rd-mon" }, d.toLocaleDateString(LOC(), { month: "short" })), el("div", { class: "rd-left" }, dueText(x.days_left))] : el("div", { class: "rd-left" }, "No release date")),
+      el("div", { class: "rel-main" },
+        el("div", { class: "rel-head" }, el("h3", { translate: "no" }, `${x.project} ${x.version}`), lvl(x.level)),
+        el("div", { class: "rel-bars" }, bar("Stories done", x.done, x.stories), bar("Stories with a test", x.with_tests, x.stories)),
+        el("div", { class: "rel-chips" },
+          chip(x.without_tests.length, plural(x.without_tests.length, "story", "stories") + " without a test", "bad"),
+          chip(x.open_bugs.length, plural(x.open_bugs.length, "open bug"), "bad"),
+          chip(x.weak.length, plural(x.weak.length, "weakly covered story", "weakly covered stories"), "mid"),
+          chip(!x.executions.length, "no test execution", "mid"),
+          chip(x.executions.length, plural(x.executions.length, "test execution"), ""),
+          chip(x.plans.length, plural(x.plans.length, "test plan"), ""),
+          !x.without_tests.length && !x.open_bugs.length && !x.weak.length ? el("span", { class: "bchip ok" }, "✓ every story has a test, no open bugs") : null),
+        el("details", { class: "rel-more", ...(x.level === "risk" || focus ? { open: "" } : {}) }, el("summary", {}, "Details"),
+          x.reasons.length ? el("ul", { class: "reasons" }, x.reasons.map(t => el("li", {}, t))) : null,
+          x.without_tests.length ? el("div", {}, el("b", {}, "Without a test: "), keys(x.without_tests)) : null,
+          x.weak.length ? el("div", {}, el("b", {}, "Weakly covered: "), keys(x.weak)) : null,
+          x.open_bugs.length ? el("div", {}, el("b", {}, "Open bugs: "), keys(x.open_bugs)) : null,
+          x.executions.length ? el("div", {}, el("b", {}, "Test executions: "), x.executions.map((e, i) => [i ? ", " : "", el("a", { href: "#", onclick: ev => { ev.preventDefault(); openExec(x.project, e.key); } }, e.key), el("span", { class: "muted" }, ` (${e.status})`)])) : null)),
+      el("div", { class: "rel-acts" },
         el("button", { class: "small", title: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } }, "Regression set"),
-        el("button", { class: "small", onclick: () => openProject(x.project) }, "Coverage report"))),
-    el("div", { class: "figs" },
-      fig("Stories done", `${x.done} of ${x.stories}`, meter(x.stories ? 100 * x.done / x.stories : 0, "")),
-      fig("Stories with a test", `${x.with_tests} of ${x.stories}`, [meter(x.stories ? 100 * x.with_tests / x.stories : 0, ""), keys(x.without_tests)]),
-      fig("Weakly covered", x.weak.length, keys(x.weak)),
-      fig("Open bugs", x.open_bugs.length, keys(x.open_bugs)),
-      fig("Test plans", x.plans.length, keys(x.plans)),
-      fig("Test executions", x.executions.length, x.executions.length ? el("div", { style: "font-size:12px" }, x.executions.map(e => el("div", {}, jk(e.key), " ", el("span", { class: "muted" }, e.status)))) : null))));
+        el("button", { class: "small", onclick: () => openProject(x.project) }, "Coverage report")));
+  };
+  const seg = (v, label, c) => el("button", { type: "button", class: f.level === v ? "on" : "", "aria-pressed": f.level === v, onclick: () => { f.level = v; renderReleases(); } }, label, c != null ? el("span", { class: "seg-n" }, c) : null);
   fill(box,
     el("div", { class: "toolbar" },
-      el("span", { class: "grow muted" }, `Unreleased versions due within ${r.days} days, and overdue ones, in the ${PREFS.pinned.length} projects you follow. Read ${ago(r.read_at)}.`),
+      el("div", { class: "modes" }, seg("", "All", r.releases.length), seg("risk", "At risk", n("risk")), seg("watch", "Watch", n("watch")), seg("good", "On track", n("good"))),
+      projects.length > 1 ? trkSel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderReleases(); }, "Project") : null,
+      el("span", { class: "grow" }),
+      el("span", { class: "muted", style: "font-size:12px" }, `Due within ${r.days} days · read ${ago(r.read_at)}`),
       el("button", { onclick: () => loadReleases(true) }, "Read Jira again")),
-    r.errors.length ? el("div", { class: "banner" }, "Could not read: " + r.errors.map(e => `${e.project}: ${e.error}`).join("; ")) : null,
-    r.releases.length ? r.releases.map(card) : el("div", { class: "empty" }, `No unreleased versions with a release date in the next ${r.days} days. Releases come from the projects' versions in Jira (with release dates).`));
+    leadProblems(() => loadReleases(true), r),
+    shown.length ? shown.map(row) : el("div", { class: "empty" }, r.releases.length ? "No releases match." : `No unreleased versions with a release date in the next ${r.days} days. Releases come from the projects' versions in Jira (with release dates).`));
+  if (LEAD.relFocus) { const id = `rel-${LEAD.relFocus.replace(" ", "-")}`.replace(/[^\w-]/g, "_"); setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "center" })); LEAD.relFocus = null; }
 }
 
+// ---------------------------------------------------------------- team & test runs
 async function loadPlans(fresh) {
   const box = $("#lead-plans");
-  if (!LEAD.plans || fresh) fill(box, el("div", { class: "empty" }, "Reading test plans and executions from Jira…"));
-  let r;
-  try { r = LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  if (!LEAD.plans || fresh) {
+    fill(box, el("div", { class: "empty" }, "Reading test plans and executions from Jira…"));
+    try { LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  }
   renderPlans();
 }
 function renderPlans() {
   const r = LEAD.plans, f = LEAD.planFilter, box = $("#lead-plans");
   const projects = [...new Set(r.items.map(i => i.project))];
-  const shown = r.items.filter(i => (!f.project || i.project === f.project) && (!f.kind || i.kind === f.kind) && (f.who == null || (i.assignee || "") === f.who) && (!f.open || !i.done));
-  const sel = (val, opts, on) => el("select", { onchange: e => on(e.target.value) }, opts.map(([v, l]) => el("option", { value: v, ...(v === val ? { selected: "" } : {}) }, l)));
+  const shown = r.items.filter(i => (!f.project || i.project === f.project) && (!f.kind || i.kind === f.kind) && (f.who == null || (i.assignee || "") === f.who));
+  const groups = [
+    ["Overdue", i => !i.done && i.overdue, true],
+    ["Due this week", i => !i.done && !i.overdue && i.days_to_due != null && i.days_to_due <= 7, true],
+    ["Later", i => !i.done && i.days_to_due != null && i.days_to_due > 7, true],
+    ["No due date", i => !i.done && i.days_to_due == null, true],
+    ["Done", i => i.done, false],
+  ];
+  // per person: open items, overdue, due this week, and their open executions' runs
+  const people = r.workload.map(w => {
+    const mine = r.items.filter(i => !i.done && (i.assignee || "") === (w.assignee || "") && (!f.project || i.project === f.project));
+    return { ...w, runs: runSum(mine.filter(i => i.kind === "execution")) };
+  });
+  const person = w => {
+    const on = f.who === (w.assignee || "");
+    return el("button", { type: "button", class: "card person" + (on ? " on" : ""), "aria-pressed": on, title: on ? "Show everyone" : "Show only theirs",
+        onclick: () => { f.who = on ? null : (w.assignee || ""); renderPlans(); } },
+      el("div", { class: "pp-name" }, w.assignee ? el("span", { translate: "no" }, w.assignee) : el("span", { class: "s-mid" }, "Unassigned")),
+      el("div", { class: "pp-nums" }, el("span", {}, el("b", {}, w.open), " ", el("span", {}, "open")),
+        w.overdue ? el("span", { class: "s-bad" }, el("b", {}, w.overdue), " ", el("span", {}, "overdue")) : null,
+        w.due_soon ? el("span", {}, el("b", {}, w.due_soon), " ", el("span", {}, "this week")) : null),
+      w.runs.total ? [bigBar(w.runs), el("div", { class: "muted", style: "font-size:12px" }, runWords(w.runs))] : el("div", { class: "muted", style: "font-size:12px" }, "No test results"));
+  };
+  const rowOf = i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, i.project, ...(i.fix_versions || [])].join(" ").toLowerCase() },
+    el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "–")),
+    el("td", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), el("div", { translate: "no" }, i.summary)),
+    el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
+    el("td", {}, i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")),
+    el("td", { translate: "no" }, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
+    el("td", {}, i.runs?.total ? runsBar(i.runs) : el("span", { class: "muted", style: "font-size:12px" }, plural(i.tests, "test"))),
+    el("td", {}, i.kind === "execution" ? el("button", { class: "small", onclick: () => openExec(i.project, i.key) }, "Open ›") : null));
   const anyRuns = r.items.some(i => i.runs);
   fill(box,
     el("div", { class: "toolbar" },
-      sel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderPlans(); }),
-      sel(f.kind, [["", "Plans and executions"], ["plan", "Test plans"], ["execution", "Test executions"]], v => { f.kind = v; renderPlans(); }),
-      el("label", {}, el("input", { type: "checkbox", ...(f.open ? { checked: "" } : {}), onchange: e => { f.open = e.target.checked; renderPlans(); } }), " open only"),
+      projects.length > 1 ? trkSel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderPlans(); }, "Project") : null,
+      trkSel(f.kind, [["", "Plans and executions"], ["plan", "Test plans"], ["execution", "Test executions"]], v => { f.kind = v; renderPlans(); }, "Kind"),
       searchBox("plans-search", "Search plans and runs…", "#lead-plans tbody tr", "#plans-hits"),
       el("span", { id: "plans-hits", class: "muted" }),
       el("span", { class: "grow" }),
       el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(r.read_at)}`),
       el("button", { onclick: () => loadPlans(true) }, "Read Jira again")),
-    r.workload.length ? el("div", { class: "wl" }, el("span", { class: "muted", style: "font-size:13px; align-self:center" }, "Who has what:"),
-      r.workload.map(w => el("button", { class: f.who === (w.assignee || "") ? "on" : "", title: "Show only theirs (click again for everyone)",
-        onclick: () => { f.who = f.who === (w.assignee || "") ? null : (w.assignee || ""); renderPlans(); } },
-        `${w.assignee || "Unassigned"} · ${w.open} open`, w.overdue ? el("span", { class: "s-bad" }, ` · ${w.overdue} overdue`) : "", w.due_soon ? ` · ${w.due_soon} due this week` : ""))) : null,
-    r.errors.length ? el("div", { class: "banner" }, "Could not read: " + r.errors.map(e => `${e.project}: ${e.error}`).join("; ")) : null,
-    shown.length ? el("table", { class: "pf" },
-      el("thead", {}, el("tr", {}, ["Due", "Key", "Summary", "Status", "Assignee", "Release", "Tests", anyRuns ? "Runs" : null].filter(h => h !== null).map(h => el("th", {}, h)))),
-      el("tbody", {}, shown.map(i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, ...(i.fix_versions || [])].join(" ").toLowerCase() },
-        el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "no due date")),
-        el("td", {}, jk(i.key), el("div", { class: "muted", style: "font-size:12px" }, i.type)),
-        el("td", {}, i.summary),
-        el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
-        el("td", {}, i.assignee || el("span", { class: "s-mid" }, "unassigned")),
-        el("td", {}, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
-        el("td", { class: "num" }, i.tests),
-        anyRuns ? el("td", {}, runsBar(i.runs)) : null))))
-      : el("div", { class: "empty" }, r.items.length ? "Nothing matches the filters." : "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
-    anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray on Jira Data Center / Server."));
+    leadProblems(() => loadPlans(true), r),
+    people.length ? [el("h3", { class: "dash-h" }, "Who has what", f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone") : null),
+      el("div", { class: "people" }, people.map(person))] : null,
+    groups.map(([label, test, open]) => {
+      const list = shown.filter(test);
+      if (!list.length) return null;
+      return el("details", { class: "card pgroup" + (label === "Overdue" ? " late" : ""), ...(open ? { open: "" } : {}) },
+        el("summary", {}, el("span", {}, label), el("span", { class: "seg-n" }, list.length)),
+        el("table", { class: "pf pg" }, el("thead", {}, el("tr", {}, ["Due", "Plan / execution", "Status", "Assignee", "Release", anyRuns ? "Runs" : "Tests", ""].map(h => el("th", {}, h)))),
+          el("tbody", {}, list.map(rowOf))));
+    }),
+    shown.length ? null : el("div", { class: "empty" }, r.items.length ? "Nothing matches the filters." : "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
+    anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira)."));
 }
 
 // Minimal Markdown to HTML for the report preview: headings, tables, lists, paragraphs.

@@ -447,6 +447,35 @@ window.I18N_TR = {
     "How the tests of a set are read and changed. On Jira Cloud, Xray's API is used when the Xray API key below is set; otherwise links.":
       "Bir setin testlerinin nasıl okunup değiştirileceği. Jira Cloud'da aşağıdaki Xray API anahtarı girilmişse Xray'in API'si, yoksa bağlantılar kullanılır.",
     "Finished": "Bitti",
+    // portfolio dashboard, releases, team (0.23)
+    "One project in depth: coverage, drafts, fields, NCRs, releases, test sets": "Tek proje ayrıntılı: kapsam, taslaklar, alanlar, NCR'ler, sürümler, test setleri",
+    "All your team's projects at once: health, releases coming up, test plans and runs, status report": "Ekibinizin tüm projeleri bir arada: durum, yaklaşan sürümler, test planları ve koşumları, durum raporu",
+    "What needs you, what is coming up, and how every project you follow is doing": "Sizi bekleyenler, yaklaşanlar ve takip ettiğiniz her projenin durumu",
+    "Dashboard": "Pano", "Open ›": "Aç ›", "Team & test runs": "Ekip ve test koşumları",
+    "Who has which test plans and executions, what is overdue, how far the runs are": "Kimde hangi test planları ve koşumları var, ne gecikti, koşumlar ne durumda",
+    "projects on track": "yolunda giden proje", "stories with a test": "testi olan story", "releases in the next 14 days": "önümüzdeki 14 günde sürüm",
+    "pass rate in open test runs": "açık koşumlarda başarı oranı", "open NCRs": "açık NCR", "all fine": "hepsi yolunda", "none at risk": "riskte olan yok",
+    "no analysis yet": "henüz analiz yok", "no results read": "sonuç okunamadı", "no open test executions": "açık test koşumu yok",
+    "Needs your attention": "İlgilenmeniz gerekenler", "Release at risk": "Riskteki sürüm", "See release": "Sürümü gör", "Overdue": "Gecikmiş",
+    "Failed tests": "Başarısız testler", "Nobody assigned": "Kimse atanmamış", "See plans": "Planları gör", "Project at risk": "Riskteki proje",
+    "Not analysed recently": "Yakın zamanda analiz edilmedi", "never analysed": "hiç analiz edilmedi", "NCRs came back": "NCR'ler geri geldi",
+    "Check NCRs": "NCR'leri kontrol et", "Drafts to review": "İncelenecek taslaklar", "Review": "İncele", "Show fewer": "Daha az göster",
+    "✓ Nothing urgent. Releases, test runs and projects look fine.": "✓ Acil bir şey yok. Sürümler, test koşumları ve projeler iyi görünüyor.",
+    "Reading releases and test runs from Jira…": "Sürümler ve test koşumları Jira'dan okunuyor…", "Reading Jira…": "Jira okunuyor…",
+    "drafts": "taslak", "tests to update": "güncellenecek test", "Never analysed": "Hiç analiz edilmedi", "Not analysed yet": "Henüz analiz edilmedi",
+    "Stories done": "Biten story'ler", "Without a test:": "Testi olmayanlar:", "Test executions:": "Test koşumları:", "Open bugs:": "Açık hatalar:",
+    "Weakly covered:": "Zayıf kapsananlar:", "no test execution": "test koşumu yok", "✓ every story has a test, no open bugs": "✓ her story'nin testi var, açık hata yok",
+    "Watch": "İzlenmeli", "At risk": "Riskte", "On track": "Yolunda", "No releases match.": "Eşleşen sürüm yok.",
+    "No projects chosen yet: pick them on the Dashboard.": "Henüz proje seçilmedi: Panodan seçin.",
+    "Kind": "Tür", "Who has what": "Kimde ne var", "Show only theirs": "Yalnızca onunkileri göster", "Show everyone": "Herkesi göster",
+    "open": "açık", "overdue": "gecikmiş", "this week": "bu hafta", "Plan / execution": "Plan / koşum", "Due this week": "Bu hafta bitecek",
+    "Later": "Daha sonra", "Done": "Bitti", "No test results": "Test sonucu yok", "More ▾": "Diğer ▾", "Try again": "Yeniden dene",
+    "Not shown below.": "Aşağıda gösterilmiyor.",
+    "Jira is limiting requests right now (429 Too Many Requests); it was asked again several times": "Jira şu an istekleri sınırlıyor (429 Çok Fazla İstek); birkaç kez yeniden denendi",
+    "Jira is overloaded right now (503)": "Jira şu an aşırı yüklü (503)",
+    "Jira refused the request: check the token in Settings → Jira": "Jira isteği reddetti: Ayarlar → Jira'daki anahtarı kontrol edin",
+    "Run results (pass / fail per execution) are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira).":
+      "Koşum sonuçları (koşum başına başarılı / başarısız) Xray'den okunur (Data Center / Server ya da Ayarlar → Jira'da Xray API anahtarı girilmiş Cloud).",
     // execution & NCRs, redesigned (0.22)
     "▶ Test executions": "▶ Test koşumları", "⚠ NCRs": "⚠ NCR'ler", "All in period": "Dönemdeki tümü", "Everyone": "Herkes",
     "Execution key": "Koşum anahtarı", "Show": "Göster", "← All executions": "← Tüm koşumlar", "Switch execution": "Koşum değiştir",
@@ -472,6 +501,17 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    // portfolio (0.23)
+    [/^(\d+) projects? you follow$/, "Takip ettiğiniz $1 proje"], [/^· Jira read (.+)$/, (m, a) => `· Jira okundu: ${tr1(a)}`],
+    [/^(\d+) at risk$/, "$1 riskte"], [/^(\d+) to watch$/, "$1 izlenmeli"], [/^(\d+) came back$/, "$1 geri geldi"],
+    [/^(\d+)% of runs done$/, "koşumların %$1 tamamlandı"], [/^(\d+) of (\d+) failed$/, "$2 testten $1 başarısız"],
+    [/^Show all (\d+)$/, "Tümünü göster ($1)"], [/^last analysed (.+)$/, (m, a) => `son analiz: ${tr1(a)}`], [/^Analysed (.+)$/, (m, a) => `Analiz: ${tr1(a)}`],
+    [/^(\d+) resolved NCRs? came back$/, "Kapanan $1 NCR geri geldi"], [/^(\d+) test drafts? waiting$/, "$1 test taslağı bekliyor"],
+    [/^(\d+) (stor(?:y|ies)) without a test$/, "testi olmayan $1 story"], [/^(\d+) open bugs?$/, "$1 açık hata"],
+    [/^(\d+) weakly covered stor(?:y|ies)$/, "zayıf kapsanan $1 story"], [/^(\d+) test executions?$/, "$1 test koşumu"], [/^(\d+) test plans?$/, "$1 test planı"],
+    [/^Due within (\d+) days · read (.+)$/, (m, d, a) => `${d} gün içinde · okundu: ${tr1(a)}`],
+    [/^Showing what was read (.+)\.$/, (m, a) => `${tr1(a)} okunan veriler gösteriliyor.`],
+    [/^Could not read Jira: (.+)$/, "Jira okunamadı: $1"],
     // execution & NCRs, redesigned (0.22)
     [/^Due (.+) · (.+)$/, (m, a, b) => `Bitiş ${a} · ${tr1(b)}`], [/^Execution key, e\.g\. (\S+)$/, "Koşum anahtarı, ör. $1"], [/^(\d+) open executions?$/, "$1 açık koşum"], [/^(\d+) executions?$/, "$1 koşum"], [/^(\d+) overdue$/, "$1 gecikmiş"],
     [/^Open ([A-Z][A-Z0-9_]+-\d+): every test and its result$/, "$1 aç: tüm testler ve sonuçları"],

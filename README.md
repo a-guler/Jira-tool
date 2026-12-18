@@ -385,33 +385,48 @@ Projects live for years, so the app remembers the ones you work on:
 
 Switch between **Project** and **Portfolio** at the top left; the choice is remembered. **Project** mode
 works on one project in depth. **Portfolio** mode covers all the projects you follow, which are
-the same as ★ My projects (choose them under *Projects in this view* on the Project health tab).
+the same as ★ My projects (choose them under *Projects in this view* at the bottom of the Dashboard).
 
-- **Project health**: one row per project with its status, the share of stories with a test (and the trend
-  over the last analyses), the average coverage score, open NCRs, drafts waiting for review, tests that may
-  need updating and when it was last analysed. **Open** goes to Project mode for that project;
-  **Analyze** analyses it now. Above the table, **Coming up in the next 14 days** lists releases and test
-  plans / executions by date, overdue ones first.
+- **Dashboard** (the main page): what needs you first.
+  - Five figures: projects on track, stories with a test, releases in the next 14 days (and how many
+    are at risk), the pass rate of open test runs (and how much has run), and open NCRs. Click one to
+    go to its tab.
+  - **Needs your attention**, most urgent first: releases at risk, NCRs that came back, overdue test
+    plans and executions, executions with failed tests, plans and executions nobody is assigned to,
+    projects at risk, projects not analysed recently and test drafts waiting for review. Each has
+    one button that takes you there (an execution opens in Project mode with every test's result).
+  - **Coming up in the next 14 days**: releases and test plans / executions by date, overdue first.
+  - **Projects**: a card per project, those at risk first: share of stories with a test, its change
+    since the run before and the trend, open NCRs, drafts, tests to update, why it has its status, and
+    **Analyze** / **Open ›**.
   Status, from the stored analyses:
   - *At risk*: fewer than 60% of stories have a test, or a resolved NCR came back.
   - *Watch*: under 80%, coverage fell by 5 points or more since the run before, NCRs are open, tests
     may need updating, or the last analysis is more than 7 days old.
   - *On track*: none of these. *Not analysed*: no analysis yet.
-- **Releases**: unreleased versions due within 60 days (`LEAD_RELEASE_DAYS`) and overdue ones. For
-  each: stories done, stories with a test (the ones without are listed), weakly covered stories, open
-  bugs, and its test plans and executions. *At risk* when it is overdue, more than 30% of its stories
-  have no test, or it is a week away with untested stories or open bugs. **Regression set** opens the
-  release regression of that version.
-- **Test plans & runs**: open test plans and executions, and those finished in the last 30 days: due date
-  (overdue first), assignee, release, number of tests and, with Xray (Data Center / Server, or Cloud with its API key), the run
-  results (pass / fail / to do). *Who has what* shows each person's open, overdue and due-this-week
-  items; click one to see only theirs.
+- **Releases**: unreleased versions due within 60 days (`LEAD_RELEASE_DAYS`) and overdue ones, by date.
+  Each shows the date and days left, bars for stories done and stories with a test, and what blocks
+  it (stories without a test, open bugs, weakly covered stories, no test execution). **Details** lists
+  the keys and the reasons; it is open for releases at risk. Filter by status (At risk, Watch, On
+  track) and project. *At risk* when it is overdue, more than 30% of its stories have no test, or it
+  is a week away with untested stories or open bugs. **Regression set** opens the release regression.
+- **Team & test runs**: *Who has what*: a card per person with their open, overdue and due-this-week
+  plans and executions and how far their runs are; click one to see only theirs. Below, the plans and
+  executions grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
+  days, folded), with status, assignee, release and run results. **Open ›** opens an execution with
+  every test's result. Run results come from Xray (Data Center / Server, or Cloud with its API key).
 - **Status report**: everything above as one report: **Copy (Markdown)** for email, Confluence or
   Teams, or **Download Excel** (sheets Projects, Releases, Test plans).
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
-once); the portfolio comes from the stored analyses and costs no Jira or AI calls. Keep it current with
-automatic analysis (Settings → Keeping my projects up to date).
+once); the project figures come from the stored analyses and cost no Jira or AI calls. Keep them current
+with automatic analysis (Settings → Keeping my projects up to date).
+
+**When Jira limits requests.** Jira Cloud answers *429 Too Many Requests* when a client asks too much
+at once (and *503* when it is overloaded). The app sends at most 6 requests at a time; when Jira says
+to slow down, every request pauses for as long as Jira asks (`Retry-After`, else 2, 4, 8 … up to 60
+seconds) and is tried again, up to 7 times. If a project still cannot be read, the Portfolio keeps
+showing what was last read for it and says how old it is; projects never read are named as not shown.
 
 Settings → **Test plans & executions**: the issue types of test plans (`JIRA_TEST_PLAN_TYPES`, default
 `Test Plan`) and test executions (`JIRA_TEST_EXECUTION_TYPES`, default `Test Execution`; types named
