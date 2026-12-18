@@ -1,0 +1,968 @@
+//! Project knowledge: what the AI knows about a project, which the user can read and correct.
+//!
+//! - The project brief the AI writes at each analysis. A field the user edits is locked: later
+//!   analyses do not overwrite it, and a different AI version is shown as a proposal instead.
+//! - What the team adds: a glossary, business rules, what is out of scope, the test environment.
+//! - Questions the AI asks after an analysis about what it had to guess; the answers become
+//!   knowledge (and, when the user asks for it, a comment on the stories in Jira).
+//!
+//! Where it is used: rules, out of scope, environment and project-wide answers go into the
+//! instructions of every story (so changing them re-analyses every story, like the house style);
+//! glossary terms and answers about a story go into the prompt of the stories they concern only.
+//! Kept per project as the setting `knowledge:{project}`, on this computer only.
+use std::collections::HashSet;
+
+use anyhow::{anyhow, bail, Result};
+use futures::stream::{self, StreamExt};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::ai::{complete_json, Tier};
+use crate::analyzer::{clip, fingerprint, language_rule, Analyzer};
+use crate::models::{Issue, ProjectBrief};
+
+pub const QUESTION_SYSTEM: &str = "You are a senior QA engineer who has just analysed a Jira \
+project to write its test cases. You get the project brief, what the test team has already told \
+you, and the stories (with their acceptance criteria). List the questions whose answers would most \
+improve the tests: the things you had to guess.
+Kinds: conflict (two stories, or a story and an NCR, say different things), limit (a number, size, \
+time-out or limit is missing), term (a term or abbreviation is unclear), role (who may do it is \
+unclear), rule (a business rule is missing), other.
+For each: question (one clear question a product owner can answer), why (one sentence: what you had \
+to guess, and where), stories (the keys it concerns; empty when it concerns the whole project), \
+options (2-4 likely short answers; may be empty), kind, importance (high: affects many tests or a \
+risky area; medium; low).
+Do not ask what the team already answered, what a story states clearly, or what a tester does not \
+need. Most important first.";
+
+/// Bump when the prompt or the answer format changes, so cached answers are not re-used.
+const QUESTIONS_VERSION: &str = "questions-1";
+/// Stories per question request, requests per run, questions per request and open at a time.
+const STORIES_PER_CALL: usize = 60;
+const MAX_CALLS: usize = 4;
+const QUESTIONS_PER_CALL: usize = 5;
+const MAX_OPEN: usize = 12;
+/// Limits on what the user enters.
+const MAX_ITEMS: usize = 300;
+const MAX_TEXT: usize = 1000;
+
+pub const BRIEF_FIELDS: &[&str] = &[
+    "summary",
+    "modules",
+    "user_roles",
+    "key_risks",
+    "known_problems",
+];
+pub const LISTS: &[&str] = &["rules", "out_of_scope", "environment"];
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Questions {
+    pub questions: Vec<Question>,
+}
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Question {
+    pub question: String,
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub stories: Vec<String>,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub importance: String,
+}
+
+/// The parts of the knowledge a prompt needs, read once per run.
+#[derive(Debug, Default, Clone)]
+pub struct Knowledge {
+    /// (term, meaning)
+    pub glossary: Vec<(String, String)>,
+    pub rules: Vec<String>,
+    pub out_of_scope: Vec<String>,
+    pub environment: Vec<String>,
+    /// (question, answer, stories)
+    pub answers: Vec<(String, String, Vec<String>)>,
+}
+
+fn setting_key(project: &str) -> String {
+    format!("knowledge:{project}")
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+fn question_id(text: &str) -> String {
+    let norm: String = text
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    format!("q{}", &fingerprint(&[&norm])[..10])
+}
+
+fn texts(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["text"].as_str())
+        .map(String::from)
+        .collect()
+}
+
+/// Shared words of two texts (Dice), to recognise a question asked again in other words.
+fn similar(a: &str, b: &str) -> f32 {
+    let (x, y) = (crate::stories::words(a), crate::stories::words(b));
+    if x.is_empty() || y.is_empty() {
+        return 0.0;
+    }
+    2.0 * x.intersection(&y).count() as f32 / (x.len() + y.len()) as f32
+}
+
+/// Does `text` mention `term` as a word (case ignored)?
+fn mentions(text: &str, term: &str) -> bool {
+    let t = term.trim().to_lowercase();
+    if t.is_empty() {
+        return false;
+    }
+    let hay = text.to_lowercase();
+    hay.match_indices(&t).any(|(i, _)| {
+        let before = hay[..i].chars().next_back();
+        let after = hay[i + t.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+impl Knowledge {
+    /// For the instructions of every story: rules, out of scope, environment, project answers.
+    pub fn system_text(&self) -> String {
+        let mut out = Vec::new();
+        let list = |title: &str, v: &[String]| {
+            (!v.is_empty()).then(|| {
+                format!(
+                    "{title}:\n{}",
+                    v.iter()
+                        .map(|x| format!("- {x}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            })
+        };
+        out.extend(list("Business rules", &self.rules));
+        out.extend(list(
+            "Out of scope (do not suggest tests for it)",
+            &self.out_of_scope,
+        ));
+        out.extend(list("Test environment and data", &self.environment));
+        let general: Vec<String> = self
+            .answers
+            .iter()
+            .filter(|(_, _, s)| s.is_empty())
+            .map(|(q, a, _)| format!("{q} → {a}"))
+            .collect();
+        out.extend(list("Answers from the team", &general));
+        if out.is_empty() {
+            return String::new();
+        }
+        format!(
+            "\n\nTEAM KNOWLEDGE (confirmed by the project's test team: follow it over your own \
+             assumptions)\n{}",
+            out.join("\n")
+        )
+    }
+
+    /// For one story's prompt: the glossary terms it uses and the answers about it.
+    pub fn story_text(&self, key: &str, text: &str) -> String {
+        let mut out = Vec::new();
+        let terms: Vec<String> = self
+            .glossary
+            .iter()
+            .filter(|(t, _)| mentions(text, t))
+            .map(|(t, m)| format!("- {t}: {m}"))
+            .collect();
+        if !terms.is_empty() {
+            out.push(format!(
+                "Terms used in it (team glossary):\n{}",
+                terms.join("\n")
+            ));
+        }
+        let answers: Vec<String> = self
+            .answers
+            .iter()
+            .filter(|(_, _, s)| s.iter().any(|k| k == key))
+            .map(|(q, a, _)| format!("- {q} → {a}"))
+            .collect();
+        if !answers.is_empty() {
+            out.push(format!(
+                "Answers from the team about it (follow them):\n{}",
+                answers.join("\n")
+            ));
+        }
+        out.join("\n")
+    }
+
+    /// For a prompt about a group of items (missing stories, specifications): everything that is
+    /// global, and the glossary terms and story answers that `text` concerns.
+    pub fn text_for(&self, text: &str) -> String {
+        let mut s = self.system_text();
+        let terms: Vec<String> = self
+            .glossary
+            .iter()
+            .filter(|(t, _)| mentions(text, t))
+            .map(|(t, m)| format!("- {t}: {m}"))
+            .collect();
+        let answers: Vec<String> = self
+            .answers
+            .iter()
+            .filter(|(_, _, st)| st.iter().any(|k| mentions(text, k)))
+            .map(|(q, a, _)| format!("- {q} → {a}"))
+            .collect();
+        if !terms.is_empty() {
+            s.push_str(&format!("\nGlossary:\n{}", terms.join("\n")));
+        }
+        if !answers.is_empty() {
+            s.push_str(&format!(
+                "\nAnswers about these items:\n{}",
+                answers.join("\n")
+            ));
+        }
+        s
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.glossary.is_empty()
+            && self.rules.is_empty()
+            && self.out_of_scope.is_empty()
+            && self.environment.is_empty()
+            && self.answers.is_empty()
+    }
+}
+
+/// A brief field as JSON, for comparing and showing.
+fn brief_field(b: &ProjectBrief, f: &str) -> Value {
+    match f {
+        "summary" => json!(b.summary),
+        "modules" => json!(b.modules),
+        "user_roles" => json!(b.user_roles),
+        "key_risks" => json!(b.key_risks),
+        "known_problems" => json!(b.known_problems),
+        _ => Value::Null,
+    }
+}
+
+fn clean_list(v: &Value, what: &str) -> Result<Vec<String>> {
+    let a = v
+        .as_array()
+        .ok_or_else(|| anyhow!("{what} must be a list"))?;
+    if a.len() > MAX_ITEMS {
+        bail!("{what}: at most {MAX_ITEMS} entries");
+    }
+    let mut out = Vec::new();
+    for x in a {
+        let t = x
+            .as_str()
+            .ok_or_else(|| anyhow!("{what} must be a list of texts"))?
+            .trim();
+        if t.chars().count() > MAX_TEXT {
+            bail!("{what}: an entry is too long (at most {MAX_TEXT} characters)");
+        }
+        if !t.is_empty() && !out.iter().any(|o: &String| o.eq_ignore_ascii_case(t)) {
+            out.push(t.to_string());
+        }
+    }
+    Ok(out)
+}
+
+impl Analyzer {
+    fn knowledge_raw(&self, project: &str) -> Result<Value> {
+        Ok(self
+            .store
+            .get_setting(&setting_key(project))?
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({})))
+    }
+
+    fn put_knowledge(&self, project: &str, mut v: Value) -> Result<()> {
+        v["updated_at"] = json!(now());
+        self.store.put_setting(&setting_key(project), &v)
+    }
+
+    /// The knowledge for prompts.
+    pub fn knowledge(&self, project: &str) -> Knowledge {
+        let v = match self.knowledge_raw(project) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("project knowledge not read: {e:#}");
+                return Knowledge::default();
+            }
+        };
+        Knowledge {
+            glossary: v["glossary"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| {
+                    Some((
+                        g["term"].as_str()?.to_string(),
+                        g["meaning"].as_str()?.to_string(),
+                    ))
+                })
+                .collect(),
+            rules: texts(&v["rules"]),
+            out_of_scope: texts(&v["out_of_scope"]),
+            environment: texts(&v["environment"]),
+            answers: v["answers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|a| {
+                    Some((
+                        a["question"].as_str()?.to_string(),
+                        a["answer"].as_str()?.to_string(),
+                        a["stories"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|k| k.as_str().map(String::from))
+                            .collect(),
+                    ))
+                })
+                .collect(),
+        }
+    }
+
+    /// Keep the AI's brief, and return the brief to use: the user's fields where they set them.
+    pub fn effective_brief(&self, project: &str, ai: &ProjectBrief) -> ProjectBrief {
+        let mut v = match self.knowledge_raw(project) {
+            Ok(v) => v,
+            Err(_) => return ai.clone(),
+        };
+        v["ai_brief"] = json!(ai);
+        if let Err(e) = self.put_knowledge(project, v.clone()) {
+            tracing::warn!("project knowledge not saved: {e:#}");
+        }
+        Self::merge_brief(&v, ai)
+    }
+
+    fn merge_brief(v: &Value, ai: &ProjectBrief) -> ProjectBrief {
+        let mine = &v["brief"];
+        let list = |f: &str, dflt: &Vec<String>| -> Vec<String> {
+            match mine[f].as_array() {
+                Some(a) => a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect(),
+                None => dflt.clone(),
+            }
+        };
+        ProjectBrief {
+            summary: mine["summary"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| ai.summary.clone()),
+            modules: list("modules", &ai.modules),
+            user_roles: list("user_roles", &ai.user_roles),
+            key_risks: list("key_risks", &ai.key_risks),
+            known_problems: list("known_problems", &ai.known_problems),
+        }
+    }
+
+    /// Everything for the Project knowledge page: the brief in use, which fields are yours, the
+    /// AI's proposals for them, the lists, the questions and the answers.
+    pub fn knowledge_view(&self, project: &str) -> Result<Value> {
+        let v = self.knowledge_raw(project)?;
+        let ai: Option<ProjectBrief> =
+            serde_json::from_value(v["ai_brief"].clone())
+                .ok()
+                .or_else(|| {
+                    self.store
+                        .latest_report(project)
+                        .ok()
+                        .flatten()
+                        .and_then(|r| serde_json::from_value(r["brief"].clone()).ok())
+                });
+        let brief = ai.as_ref().map(|a| Self::merge_brief(&v, a));
+        let mut proposals = serde_json::Map::new();
+        if let Some(a) = &ai {
+            for f in BRIEF_FIELDS {
+                let theirs = brief_field(a, f);
+                let mine = &v["brief"][*f];
+                if !mine.is_null() && *mine != theirs && v["dismissed"][*f] != theirs {
+                    proposals.insert(f.to_string(), theirs);
+                }
+            }
+        }
+        let questions: Vec<Value> = v["questions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|q| q["status"] == "open")
+            .cloned()
+            .collect();
+        Ok(json!({
+            "project": project,
+            "brief": brief,
+            "has_brief": ai.is_some(),
+            "mine": BRIEF_FIELDS.iter().filter(|f| !v["brief"][**f].is_null()).collect::<Vec<_>>(),
+            "proposals": proposals,
+            "glossary": v["glossary"].as_array().cloned().unwrap_or_default(),
+            "rules": v["rules"].as_array().cloned().unwrap_or_default(),
+            "out_of_scope": v["out_of_scope"].as_array().cloned().unwrap_or_default(),
+            "environment": v["environment"].as_array().cloned().unwrap_or_default(),
+            "answers": v["answers"].as_array().cloned().unwrap_or_default(),
+            "questions": questions,
+            "questions_at": v["questions_at"],
+            "dismissed_questions": v["questions"].as_array().map_or(0, |a| a.iter().filter(|q| q["status"] == "dismissed").count()),
+            "updated_at": v["updated_at"],
+        }))
+    }
+
+    /// Change the brief and the lists. `brief.<field>` null gives the field back to the AI.
+    /// The lists are replaced: glossary `[{term, meaning}]`, the others lists of texts.
+    pub fn update_knowledge(&self, project: &str, patch: &Value) -> Result<Value> {
+        let mut v = self.knowledge_raw(project)?;
+        if let Some(b) = patch.get("brief").and_then(Value::as_object) {
+            for (f, val) in b {
+                if !BRIEF_FIELDS.contains(&f.as_str()) {
+                    bail!("unknown brief field {f}");
+                }
+                let new = if val.is_null() {
+                    Value::Null
+                } else if f == "summary" {
+                    let s = val
+                        .as_str()
+                        .ok_or_else(|| anyhow!("the summary must be a text"))?;
+                    if s.chars().count() > 4000 {
+                        bail!("the summary is too long (at most 4000 characters)");
+                    }
+                    json!(s.trim())
+                } else {
+                    json!(clean_list(val, f)?)
+                };
+                v["brief"][f] = new;
+            }
+        }
+        if let Some(g) = patch.get("glossary") {
+            let a = g
+                .as_array()
+                .ok_or_else(|| anyhow!("glossary must be a list"))?;
+            if a.len() > MAX_ITEMS {
+                bail!("glossary: at most {MAX_ITEMS} entries");
+            }
+            let old = v["glossary"].as_array().cloned().unwrap_or_default();
+            let mut out: Vec<Value> = Vec::new();
+            for x in a {
+                let term = x["term"].as_str().unwrap_or("").trim();
+                let meaning = x["meaning"].as_str().unwrap_or("").trim();
+                if term.is_empty() || meaning.is_empty() {
+                    continue;
+                }
+                if term.chars().count() > 100 || meaning.chars().count() > MAX_TEXT {
+                    bail!("glossary: an entry is too long");
+                }
+                if out.iter().any(|o| {
+                    o["term"]
+                        .as_str()
+                        .is_some_and(|t| t.eq_ignore_ascii_case(term))
+                }) {
+                    bail!("glossary: \"{term}\" is there twice");
+                }
+                let same = old
+                    .iter()
+                    .find(|o| o["term"] == term && o["meaning"] == meaning);
+                out.push(json!({
+                    "term": term, "meaning": meaning,
+                    "at": same.map_or_else(|| json!(now()), |o| o["at"].clone()),
+                }));
+            }
+            v["glossary"] = json!(out);
+        }
+        for list in LISTS {
+            if let Some(l) = patch.get(*list) {
+                let old = v[*list].as_array().cloned().unwrap_or_default();
+                v[*list] = json!(clean_list(l, list)?
+                    .into_iter()
+                    .map(|t| {
+                        let same = old.iter().find(|o| o["text"] == t.as_str());
+                        json!({"text": t, "at": same.map_or_else(|| json!(now()), |o| o["at"].clone())})
+                    })
+                    .collect::<Vec<_>>());
+            }
+        }
+        self.put_knowledge(project, v)?;
+        self.knowledge_view(project)
+    }
+
+    /// Take the AI's version of a field you edited, or keep yours and stop showing that version.
+    pub fn brief_proposal(&self, project: &str, field: &str, accept: bool) -> Result<Value> {
+        if !BRIEF_FIELDS.contains(&field) {
+            bail!("unknown brief field {field}");
+        }
+        let mut v = self.knowledge_raw(project)?;
+        let ai: ProjectBrief = serde_json::from_value(v["ai_brief"].clone())
+            .map_err(|_| anyhow!("no proposal for {field}"))?;
+        if accept {
+            v["brief"][field] = Value::Null;
+        } else {
+            v["dismissed"][field] = brief_field(&ai, field);
+        }
+        self.put_knowledge(project, v)?;
+        self.knowledge_view(project)
+    }
+
+    /// Answer a question (it becomes knowledge); with `comment`, also as a comment on the
+    /// stories it concerns (not in dry run).
+    pub async fn answer_question(
+        &self,
+        project: &str,
+        id: &str,
+        answer: &str,
+        comment: bool,
+    ) -> Result<Value> {
+        let answer = answer.trim();
+        if answer.is_empty() {
+            bail!("write an answer first");
+        }
+        if answer.chars().count() > MAX_TEXT {
+            bail!("the answer is too long (at most {MAX_TEXT} characters)");
+        }
+        let v = self.knowledge_raw(project)?;
+        let q = v["questions"]
+            .as_array()
+            .and_then(|a| a.iter().find(|q| q["id"] == id))
+            .cloned()
+            .ok_or_else(|| anyhow!("no question {id}"))?;
+        let stories: Vec<String> = q["stories"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| k.as_str().map(String::from))
+            .collect();
+        // the comment first: when Jira refuses, the answer is still kept
+        let mut commented: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        if comment && !stories.is_empty() {
+            let turkish = !language_rule(&self.s.output_language).is_empty()
+                && ["turkish", "türkçe", "turkce", "tr", "tr-tr"]
+                    .contains(&self.s.output_language.trim().to_lowercase().as_str());
+            let (lq, la) = if turkish {
+                ("Test ekibinin sorusu", "Cevap")
+            } else {
+                ("Question from the test team", "Answer")
+            };
+            let body = format!(
+                "{lq}: {}\n{la}: {answer}\n_(Jira Test Assistant)_",
+                q["question"].as_str().unwrap_or("")
+            );
+            for k in &stories {
+                if self.s.dry_run {
+                    tracing::info!("[dry-run] would comment on {k}");
+                    continue;
+                }
+                match self.jira.add_comment(k, &body).await {
+                    Ok(()) => commented.push(k.clone()),
+                    Err(e) => warnings.push(format!("{k}: comment not added ({e:#})")),
+                }
+            }
+        }
+        let mut v = self.knowledge_raw(project)?;
+        let entry = json!({
+            "id": id, "question": q["question"], "answer": answer, "stories": stories,
+            "kind": q["kind"], "at": now(), "commented": commented,
+        });
+        let mut answers = v["answers"].as_array().cloned().unwrap_or_default();
+        answers.retain(|a| a["id"] != id);
+        answers.insert(0, entry.clone());
+        v["answers"] = json!(answers);
+        if let Some(q) = v["questions"]
+            .as_array_mut()
+            .and_then(|a| a.iter_mut().find(|q| q["id"] == id))
+        {
+            q["status"] = json!("answered");
+        }
+        self.put_knowledge(project, v)?;
+        Ok(
+            json!({"answer": entry, "dry_run": comment && self.s.dry_run && !stories.is_empty(), "warnings": warnings}),
+        )
+    }
+
+    pub fn dismiss_question(&self, project: &str, id: &str) -> Result<Value> {
+        let mut v = self.knowledge_raw(project)?;
+        let q = v["questions"]
+            .as_array_mut()
+            .and_then(|a| a.iter_mut().find(|q| q["id"] == id))
+            .ok_or_else(|| anyhow!("no question {id}"))?;
+        q["status"] = json!("dismissed");
+        self.put_knowledge(project, v)?;
+        self.knowledge_view(project)
+    }
+
+    /// Change an answer, or delete it (`None`).
+    pub fn edit_answer(&self, project: &str, id: &str, answer: Option<&str>) -> Result<Value> {
+        let mut v = self.knowledge_raw(project)?;
+        let mut answers = v["answers"].as_array().cloned().unwrap_or_default();
+        let i = answers
+            .iter()
+            .position(|a| a["id"] == id)
+            .ok_or_else(|| anyhow!("no answer {id}"))?;
+        match answer.map(str::trim) {
+            Some("") => bail!("write an answer first"),
+            Some(a) if a.chars().count() > MAX_TEXT => {
+                bail!("the answer is too long (at most {MAX_TEXT} characters)")
+            }
+            Some(a) => {
+                answers[i]["answer"] = json!(a);
+                answers[i]["at"] = json!(now());
+            }
+            None => {
+                answers.remove(i);
+            }
+        }
+        v["answers"] = json!(answers);
+        self.put_knowledge(project, v)?;
+        self.knowledge_view(project)
+    }
+
+    /// Ask the AI what it had to guess. Questions answered or dismissed before (also in other
+    /// words) are not asked again; open ones from earlier are replaced by the new list.
+    pub async fn ask_questions(
+        &self,
+        project: &str,
+        brief: &ProjectBrief,
+        reqs: &[Issue],
+        ncrs: &[Issue],
+    ) -> Result<usize> {
+        if reqs.is_empty() {
+            return Ok(0);
+        }
+        let k = self.knowledge(project);
+        let v = self.knowledge_raw(project)?;
+        let old: Vec<Value> = v["questions"].as_array().cloned().unwrap_or_default();
+        let closed: Vec<&Value> = old.iter().filter(|q| q["status"] != "open").collect();
+        let mut head = format!(
+            "Project {project}.\nPROJECT BRIEF\n{}\nModules: {}\nRoles: {}\n",
+            brief.summary,
+            brief.modules.join(", "),
+            brief.user_roles.join(", ")
+        );
+        let told = k.system_text();
+        if !told.is_empty() {
+            head.push_str(&told);
+            head.push('\n');
+        }
+        if !k.glossary.is_empty() {
+            head.push_str(&format!(
+                "Glossary: {}\n",
+                k.glossary
+                    .iter()
+                    .map(|(t, m)| format!("{t} = {m}"))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ));
+        }
+        let story_answers: Vec<String> = k
+            .answers
+            .iter()
+            .filter(|(_, _, s)| !s.is_empty())
+            .map(|(q, a, s)| format!("- [{}] {q} → {a}", s.join(", ")))
+            .collect();
+        if !story_answers.is_empty() || !closed.is_empty() {
+            head.push_str("ALREADY ANSWERED OR NOT RELEVANT (do not ask again):\n");
+            head.push_str(&story_answers.join("\n"));
+            for q in &closed {
+                head.push_str(&format!("\n- {}", q["question"].as_str().unwrap_or("")));
+            }
+            head.push('\n');
+        }
+        if !ncrs.is_empty() {
+            head.push_str("NON-CONFORMANCE REPORTS:\n");
+            for n in ncrs.iter().take(30) {
+                head.push_str(&format!("- {} {}\n", n.key, clip(&n.summary, 120)));
+            }
+        }
+        let calls: Vec<String> = reqs
+            .chunks(STORIES_PER_CALL)
+            .take(MAX_CALLS)
+            .map(|chunk| {
+                let mut user = format!("{head}\nSTORIES\n");
+                for r in chunk {
+                    user.push_str(&format!(
+                        "=== {} [{}] {}\n{}\n",
+                        r.key,
+                        r.issue_type,
+                        r.summary,
+                        clip(
+                            &format!("{} {}", r.description, r.acceptance_criteria)
+                                .replace('\n', " "),
+                            400
+                        )
+                    ));
+                }
+                user.push_str(&format!("\nAt most {QUESTIONS_PER_CALL} questions."));
+                user
+            })
+            .collect();
+        let system = format!(
+            "{QUESTION_SYSTEM}{}",
+            language_rule(&self.s.output_language)
+        );
+        let answers: Vec<Vec<Question>> = stream::iter(calls)
+            .map(|user| {
+                let system = &system;
+                async move {
+                    let fp = self.fingerprint(
+                        Tier::Main,
+                        &format!("{QUESTIONS_VERSION}{system}"),
+                        &user,
+                    );
+                    let item = format!("questions:{}", &fp[..16]);
+                    if let Ok(Some(v)) = self.store.cached_result(project, &item, &fp) {
+                        return serde_json::from_value::<Questions>(v)
+                            .map(|q| q.questions)
+                            .unwrap_or_default();
+                    }
+                    match complete_json::<Questions>(
+                        self.ai.as_ref(),
+                        system,
+                        &user,
+                        self.s.redact_pii,
+                    )
+                    .await
+                    {
+                        Ok(q) => {
+                            let _ = self.store.put_cached_result(project, &item, &fp, &json!(q));
+                            q.questions
+                        }
+                        Err(e) => {
+                            tracing::warn!("questions: AI request failed: {e:#}");
+                            vec![]
+                        }
+                    }
+                }
+            })
+            .buffer_unordered(2)
+            .collect()
+            .await;
+        let keys: HashSet<&str> = reqs.iter().map(|r| r.key.as_str()).collect();
+        let rank = |q: &Question| match q.importance.trim().to_lowercase().as_str() {
+            "high" => 0,
+            "medium" => 1,
+            _ => 2,
+        };
+        let mut new: Vec<Question> = answers.into_iter().flatten().collect();
+        new.sort_by_key(rank);
+        let asked_before = |text: &str| {
+            closed
+                .iter()
+                .any(|q| similar(q["question"].as_str().unwrap_or(""), text) >= 0.6)
+                || k.answers.iter().any(|(q, _, _)| similar(q, text) >= 0.6)
+        };
+        let mut out: Vec<Value> = closed.iter().map(|q| (*q).clone()).collect();
+        let mut open = 0;
+        let today = now();
+        for q in new {
+            let text = q.question.trim();
+            if text.is_empty() || asked_before(text) {
+                continue;
+            }
+            let id = question_id(text);
+            if out.iter().any(|o| {
+                o["id"] == id.as_str() || similar(o["question"].as_str().unwrap_or(""), text) >= 0.6
+            }) {
+                continue;
+            }
+            if open >= MAX_OPEN {
+                break;
+            }
+            let stories: Vec<String> = q
+                .stories
+                .iter()
+                .map(|s| s.trim().to_uppercase())
+                .filter(|s| keys.contains(s.as_str()))
+                .collect();
+            let kind = match q.kind.trim().to_lowercase().as_str() {
+                k @ ("conflict" | "limit" | "term" | "role" | "rule") => k.to_string(),
+                _ => "other".into(),
+            };
+            let importance = match rank(&q) {
+                0 => "high",
+                1 => "medium",
+                _ => "low",
+            };
+            // an open question asked before keeps its date
+            let at = old
+                .iter()
+                .find(|o| o["id"] == id.as_str())
+                .map_or_else(|| json!(today), |o| o["asked_at"].clone());
+            out.push(json!({
+                "id": id, "question": clip(text, 500), "why": clip(q.why.trim(), 400),
+                "stories": stories,
+                "options": q.options.iter().map(|o| clip(o.trim(), 200)).filter(|o| !o.is_empty()).take(4).collect::<Vec<_>>(),
+                "kind": kind, "importance": importance, "status": "open", "asked_at": at,
+            }));
+            open += 1;
+        }
+        let mut v = self.knowledge_raw(project)?;
+        v["questions"] = json!(out);
+        v["questions_at"] = json!(today);
+        self.put_knowledge(project, v)?;
+        Ok(open)
+    }
+
+    /// Ask again now, from the stories of the last analysis.
+    pub async fn ask_questions_now(&self, project: &str) -> Result<Value> {
+        let (reqs, _) = self.fetch(project).await?;
+        let ncrs = self
+            .fetch_ncrs_with_note(project)
+            .await
+            .map(|(n, _)| n)
+            .unwrap_or_default();
+        let ncr_keys: HashSet<&str> = ncrs.iter().map(|n| n.key.as_str()).collect();
+        let reqs: Vec<Issue> = reqs
+            .into_iter()
+            .filter(|r| !ncr_keys.contains(r.key.as_str()))
+            .collect();
+        let v = self.knowledge_raw(project)?;
+        let ai: ProjectBrief = serde_json::from_value(v["ai_brief"].clone())
+            .ok()
+            .or_else(|| {
+                self.store
+                    .latest_report(project)
+                    .ok()
+                    .flatten()
+                    .and_then(|r| serde_json::from_value(r["brief"].clone()).ok())
+            })
+            .ok_or_else(|| anyhow!("analyse the project first"))?;
+        let brief = Self::merge_brief(&v, &ai);
+        // the stories most in need first: the order of the last report
+        let order: Vec<String> = self
+            .store
+            .latest_report(project)?
+            .and_then(|r| r["requirements"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| r["key"].as_str().map(String::from))
+            .collect();
+        let mut reqs = reqs;
+        reqs.sort_by_key(|r| order.iter().position(|k| *k == r.key).unwrap_or(usize::MAX));
+        self.ask_questions(project, &brief, &reqs, &ncrs).await?;
+        self.knowledge_view(project)
+    }
+
+    /// The knowledge as a file, to keep or to give to a colleague.
+    pub fn export_knowledge(&self, project: &str) -> Result<Value> {
+        let v = self.knowledge_raw(project)?;
+        Ok(json!({
+            "format": "jira-test-assistant-knowledge", "version": 1, "project": project,
+            "exported_at": now(),
+            "brief": v["brief"], "glossary": v["glossary"], "rules": v["rules"],
+            "out_of_scope": v["out_of_scope"], "environment": v["environment"], "answers": v["answers"],
+        }))
+    }
+
+    /// Add an exported file's knowledge: entries you do not have yet are added; your brief fields
+    /// are only filled where you have none; with `replace`, the file's knowledge replaces yours.
+    pub fn import_knowledge(&self, project: &str, file: &Value, replace: bool) -> Result<Value> {
+        if file["format"] != "jira-test-assistant-knowledge" {
+            bail!("this is not a project knowledge file");
+        }
+        let mut v = self.knowledge_raw(project)?;
+        let mut added = 0usize;
+        for f in BRIEF_FIELDS {
+            let theirs = &file["brief"][*f];
+            if !theirs.is_null() && (replace || v["brief"][*f].is_null()) {
+                v["brief"][*f] = theirs.clone();
+                added += 1;
+            }
+        }
+        let same = |a: &Value, b: &Value, list: &str| match list {
+            "glossary" => {
+                a["term"].as_str().map(str::to_lowercase)
+                    == b["term"].as_str().map(str::to_lowercase)
+            }
+            "answers" => a["id"] == b["id"],
+            _ => {
+                a["text"].as_str().map(str::to_lowercase)
+                    == b["text"].as_str().map(str::to_lowercase)
+            }
+        };
+        for list in [
+            "glossary",
+            "rules",
+            "out_of_scope",
+            "environment",
+            "answers",
+        ] {
+            let theirs = file[list].as_array().cloned().unwrap_or_default();
+            let mut mine = if replace {
+                vec![]
+            } else {
+                v[list].as_array().cloned().unwrap_or_default()
+            };
+            for t in theirs {
+                let ok = match list {
+                    "glossary" => t["term"].is_string() && t["meaning"].is_string(),
+                    "answers" => {
+                        t["id"].is_string() && t["question"].is_string() && t["answer"].is_string()
+                    }
+                    _ => t["text"].is_string(),
+                };
+                if ok && !mine.iter().any(|m| same(m, &t, list)) {
+                    mine.push(t);
+                    added += 1;
+                }
+            }
+            if mine.len() > MAX_ITEMS {
+                bail!("{list}: at most {MAX_ITEMS} entries");
+            }
+            v[list] = json!(mine);
+        }
+        self.put_knowledge(project, v)?;
+        let mut view = self.knowledge_view(project)?;
+        view["imported"] = json!(added);
+        Ok(view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terms_are_found_as_words() {
+        assert!(mentions("The TDS export fails", "tds"));
+        assert!(!mentions("The STDS export", "TDS"));
+        assert!(mentions("Bayi siparişi onaylar", "bayi"));
+        let k = Knowledge {
+            glossary: vec![("TDS".into(), "Technical document system".into())],
+            rules: vec!["Orders over 500 EUR need approval".into()],
+            answers: vec![
+                (
+                    "Lock time?".into(),
+                    "15 minutes".into(),
+                    vec!["SHOP-2".into()],
+                ),
+                ("Guests check out?".into(), "No".into(), vec![]),
+            ],
+            ..Default::default()
+        };
+        let s = k.system_text();
+        assert!(
+            s.contains("500 EUR")
+                && s.contains("Guests check out? → No")
+                && !s.contains("Lock time")
+        );
+        let st = k.story_text("SHOP-2", "Export to TDS");
+        assert!(st.contains("Technical document system") && st.contains("15 minutes"));
+        assert!(k.story_text("SHOP-3", "Cart").is_empty());
+        assert!(
+            similar(
+                "How long is the account locked?",
+                "How long is an account locked"
+            ) >= 0.6
+        );
+    }
+}

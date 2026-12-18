@@ -37,6 +37,8 @@ pub enum Stage {
     /// Missing stories: naming groups of evidence and checking epics.
     Stories,
     Specs,
+    /// Questions for the team after an analysis.
+    Questions,
     Finished,
 }
 
@@ -53,6 +55,7 @@ impl Stage {
             Stage::Group => "Grouping tests into sets",
             Stage::Stories => "Looking for behaviour without a story",
             Stage::Specs => "Checking the requirements against the stories",
+            Stage::Questions => "Writing down what to ask the team",
             Stage::Finished => "Finished",
         }
     }

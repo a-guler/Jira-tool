@@ -1,0 +1,215 @@
+//! Project knowledge: the brief you correct, the glossary and rules you add and the AI's questions
+//! you answer are kept, used by the next analysis, and can be exported and imported.
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use jira_test_assistant::config::Settings;
+use jira_test_assistant::server::{router, App};
+use jira_test_assistant::store::Store;
+
+async fn serve(dry_run: bool) -> String {
+    let mut s = Settings::demo();
+    s.dry_run = dry_run;
+    let app = Arc::new(App::new(s, Arc::new(Store::open(":memory:").unwrap()), None).unwrap());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+    base
+}
+
+async fn send(r: reqwest::RequestBuilder) -> (u16, Value) {
+    let r = r.send().await.unwrap();
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+async fn analyse(c: &reqwest::Client, base: &str) -> Value {
+    let (st, r) = send(c.post(format!("{base}/api/projects/SHOP/analyze"))).await;
+    assert_eq!(st, 200, "{r}");
+    r
+}
+
+fn question<'a>(k: &'a Value, about: &str) -> &'a Value {
+    k["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["question"].as_str().unwrap().contains(about))
+        .unwrap_or_else(|| panic!("no question about {about}: {k}"))
+}
+
+fn comments(log: &Value) -> usize {
+    log.as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e.to_string().contains("commented"))
+        .count()
+}
+
+#[tokio::test]
+async fn knowledge_is_kept_and_used_by_the_next_analysis() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let k = format!("{base}/api/projects/SHOP/knowledge");
+
+    let (_, empty) = send(c.get(&k)).await;
+    assert_eq!(empty["has_brief"], false);
+    assert!(empty["questions"].as_array().unwrap().is_empty());
+
+    let first = analyse(&c, &base).await;
+    let stories = first["totals"]["requirements"].as_u64().unwrap();
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["has_brief"], true);
+    assert_eq!(v["questions"].as_array().unwrap().len(), 3, "{v}");
+    let lock = question(&v, "lock-out")["id"].as_str().unwrap().to_string();
+    let guests = question(&v, "guests")["id"].as_str().unwrap().to_string();
+
+    // nothing changed: everything re-used
+    let r = analyse(&c, &base).await;
+    assert_eq!(r["totals"]["reused_from_last_run"], stories);
+
+    // an answer about one story: only that story is analysed again; with a Jira comment
+    let (st, a) = send(
+        c.post(format!("{k}/questions/{lock}/answer"))
+            .json(&json!({"answer": "Yes, on every channel", "comment": true})),
+    )
+    .await;
+    assert_eq!(st, 200, "{a}");
+    assert_eq!(a["answer"]["commented"], json!(["SHOP-2"]));
+    assert_eq!(a["knowledge"]["questions"].as_array().unwrap().len(), 2);
+    let (_, log) = send(c.get(format!("{base}/api/jira-log?project=SHOP"))).await;
+    assert_eq!(comments(&log), 1, "{log}");
+    let r = analyse(&c, &base).await;
+    assert_eq!(r["totals"]["reused_from_last_run"], stories - 1);
+
+    // answered and dismissed questions are not asked again
+    let (st, _) = send(c.post(format!("{k}/questions/{guests}/dismiss"))).await;
+    assert_eq!(st, 200);
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["questions"].as_array().unwrap().len(), 1);
+    assert_eq!(v["dismissed_questions"], 1);
+    let (_, v) = send(c.post(format!("{k}/questions/ask"))).await;
+    assert_eq!(v["questions"].as_array().unwrap().len(), 1, "{v}");
+    assert!(question(&v, "discount")["stories"] == json!(["SHOP-4"]));
+
+    // a business rule: every story is analysed again
+    let (st, v) = send(
+        c.put(&k)
+            .json(&json!({"rules": ["Orders over 500 EUR need approval"]})),
+    )
+    .await;
+    assert_eq!(st, 200, "{v}");
+    let r = analyse(&c, &base).await;
+    assert_eq!(r["totals"]["reused_from_last_run"], 0);
+
+    // your brief wins; what the AI writes later is a proposal
+    let (_, v) = send(
+        c.put(&k)
+            .json(&json!({"brief": {"summary": "Our shop", "modules": ["Accounts"]}})),
+    )
+    .await;
+    assert_eq!(v["mine"], json!(["summary", "modules"]));
+    let r = analyse(&c, &base).await;
+    assert_eq!(r["brief"]["summary"], "Our shop");
+    assert_eq!(r["brief"]["modules"], json!(["Accounts"]));
+    let (_, v) = send(c.get(&k)).await;
+    assert!(v["proposals"]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("Demo Web Shop"));
+    let (_, v) = send(c.post(format!("{k}/proposals/summary/dismiss"))).await;
+    assert!(v["proposals"].get("summary").is_none());
+    assert_eq!(v["brief"]["summary"], "Our shop");
+    let (_, v) = send(c.post(format!("{k}/proposals/modules/accept"))).await;
+    assert_eq!(v["mine"], json!(["summary"]));
+    assert!(v["brief"]["modules"].as_array().unwrap().len() > 1);
+
+    // mistakes are refused
+    let (st, _) = send(c.put(&k).json(&json!({"brief": {"colour": "x"}}))).await;
+    assert_eq!(st, 400);
+    let (st, _) = send(
+        c.post(format!("{k}/questions/qnope/answer"))
+            .json(&json!({"answer": "x"})),
+    )
+    .await;
+    assert_eq!(st, 404);
+    let (st, _) = send(
+        c.post(format!("{k}/questions/{lock}/answer"))
+            .json(&json!({"answer": "  "})),
+    )
+    .await;
+    assert_eq!(st, 400);
+    let (st, _) = send(c.put(&k).json(
+        &json!({"glossary": [{"term": "SKU", "meaning": "a"}, {"term": "sku", "meaning": "b"}]}),
+    ))
+    .await;
+    assert_eq!(st, 400);
+
+    // edit and delete an answer
+    let (_, v) = send(
+        c.put(format!("{k}/answers/{lock}"))
+            .json(&json!({"answer": "Only on the web"})),
+    )
+    .await;
+    assert_eq!(v["answers"][0]["answer"], "Only on the web");
+
+    // export, then import into a fresh app
+    let file: Value = c
+        .get(format!("{k}/export"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(file["format"], "jira-test-assistant-knowledge");
+    let other = serve(false).await;
+    let k2 = format!("{other}/api/projects/SHOP/knowledge");
+    let (st, _) = send(
+        c.post(format!("{k2}/import"))
+            .json(&json!({"data": {"x": 1}})),
+    )
+    .await;
+    assert_eq!(st, 400);
+    let (st, v) = send(c.post(format!("{k2}/import")).json(&json!({"data": file}))).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["rules"][0]["text"], "Orders over 500 EUR need approval");
+    assert_eq!(v["answers"].as_array().unwrap().len(), 1);
+    let (_, again) = send(c.post(format!("{k2}/import")).json(&json!({"data": file}))).await;
+    assert_eq!(again["imported"], 0);
+
+    let (_, v) = send(c.delete(format!("{k}/answers/{lock}"))).await;
+    assert!(v["answers"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn glossary_terms_go_to_the_stories_that_use_them() {
+    let base = serve(true).await;
+    let c = reqwest::Client::new();
+    let k = format!("{base}/api/projects/SHOP/knowledge");
+    let first = analyse(&c, &base).await;
+    let stories = first["totals"]["requirements"].as_u64().unwrap();
+    // "discount" is used by the discount story only
+    let (st, v) = send(c.put(&k).json(&json!({"glossary": [{"term": "discount code", "meaning": "A one-off code from a newsletter"}]}))).await;
+    assert_eq!(st, 200, "{v}");
+    let r = analyse(&c, &base).await;
+    let reused = r["totals"]["reused_from_last_run"].as_u64().unwrap();
+    assert!(
+        reused < stories && reused >= stories - 2,
+        "{reused} of {stories}"
+    );
+
+    // dry run: the answer is kept, no comment is written
+    let (_, v) = send(c.get(&k)).await;
+    let id = question(&v, "lock-out")["id"].as_str().unwrap().to_string();
+    let (_, a) = send(
+        c.post(format!("{k}/questions/{id}/answer"))
+            .json(&json!({"answer": "Yes", "comment": true})),
+    )
+    .await;
+    assert_eq!(a["dry_run"], true);
+    assert_eq!(a["answer"]["commented"], json!([]));
+    let (_, log) = send(c.get(format!("{base}/api/jira-log?project=SHOP"))).await;
+    assert_eq!(comments(&log), 0);
+}

@@ -372,6 +372,30 @@ Up to 10 documents per project, 30 MB each.
 The portfolio dashboard shows, per project, the missing stories to do and how many requirements
 of its specifications the stories describe.
 
+## Project knowledge: correct the AI and answer its questions
+
+The **Project knowledge** tab shows what the AI knows about a project and lets you correct it:
+
+- **Project brief**: the AI writes it at each analysis. A field you edit is yours from then on: later
+  analyses keep it, and when the AI writes something else you see it as a proposal (*Use this* or
+  *Keep mine*). *Give back to the AI* undoes your edit.
+- **Glossary**: terms and abbreviations. A story gets the terms it uses.
+- **Business rules**, **Out of scope** and **Test environment and data**: added to the instructions
+  of every story.
+- **Questions from the assistant**: at the end of each analysis the AI lists up to 12 things it had to
+  guess (conflicts, missing limits, unclear terms, roles, missing rules), most important first, with
+  likely answers to pick from. Your answer is kept and used from the next analysis on; a question
+  you answer or mark *Not relevant* is not asked again. *Ask again* asks now. The tab shows the number
+  of open questions (❓).
+- **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
+  and your answer are also added as a comment on the stories it concerns (not in dry run).
+
+What is re-analysed: rules, out of scope, the environment and answers about the whole project change
+the analysis of every story; glossary terms and answers about a story only of the stories they
+concern. Knowledge is kept on this computer, also when you reset a project. **Export** saves it as a
+JSON file; **Import** adds what is new from such a file (or replaces everything), e.g. to give it to a
+colleague.
+
 ## Test style (house style)
 
 Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check

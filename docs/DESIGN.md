@@ -276,6 +276,27 @@ Requirements sheets. `story_gap_summary` feeds the portfolio.
 Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
 swallow the next line of a prompt.
 
+### Project knowledge (`knowledge.rs`)
+
+Setting `knowledge:{project}`: `brief` (the user's fields; null = follow the AI), `ai_brief` (the
+AI's last brief), `dismissed` (AI versions the user chose not to take), `glossary`, `rules`,
+`out_of_scope`, `environment`, `answers` and `questions` (open, answered, dismissed). Not removed by
+a project reset.
+
+- `run_tracked` saves the AI's brief and uses the merged brief (`effective_brief`).
+- `Knowledge::system_text` (rules, out of scope, environment, answers without stories) is part of the
+  gap system prompt, so it is in every story's cache fingerprint; `Knowledge::story_text` (glossary
+  terms the story mentions as a word, answers about the story) is part of the story prompt only.
+  Drafting a missing story gets `text_for` the gap.
+- Questions (`QUESTION_SYSTEM`): after the report is saved, stage `Questions`; the stories in report
+  order, 60 per request, at most 4 requests, 5 questions each, cached. Questions similar (Dice ≥ 0.6
+  on words) to answered or dismissed ones are dropped, at most 12 stay open; id = `q` + hash of the
+  normalised text. Failures only log.
+- Answer with `comment`: `JiraApi::add_comment` on the question's stories (labels in Turkish when the
+  output language is Turkish), skipped in dry run; Jira errors become warnings, the answer is kept.
+- Export/import: `{format: "jira-test-assistant-knowledge", version: 1, …}`; import adds entries not
+  there yet (terms by name, list entries by text, answers by id) or replaces.
+
 ### Portfolio mode (`lead.rs`)
 A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
 - **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
@@ -441,6 +462,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
+| `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}` | Project knowledge and the AI's questions |
 | `GET/POST …/specs` (raw file body, `?name=`), `POST …/specs/{doc}/check`, `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |

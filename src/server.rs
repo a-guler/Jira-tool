@@ -333,6 +333,38 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/specs/{doc}/requirements/{req}",
             put(ignore_spec_req),
         )
+        .route(
+            "/api/projects/{key}/knowledge",
+            get(knowledge_view).put(update_knowledge),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/proposals/{field}/{action}",
+            post(brief_proposal),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/questions/ask",
+            post(ask_questions),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/questions/{id}/answer",
+            post(answer_question),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/questions/{id}/dismiss",
+            post(dismiss_question),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/answers/{id}",
+            put(edit_answer).delete(delete_answer),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/export",
+            get(export_knowledge),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/import",
+            post(import_knowledge).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
         .route("/api/projects/{key}/stories", get(stories_saved))
         .route("/api/projects/{key}/stories/find", post(start_stories))
         .route(
@@ -2295,6 +2327,185 @@ async fn edit_story(
 }
 
 // ---------------------------------------------------------------- specification documents
+
+/// 404 for an unknown question or answer, 400 for what the user can fix.
+fn knowledge_error(e: anyhow::Error) -> ApiError {
+    let m = format!("{e:#}");
+    if m.starts_with("no question ") || m.starts_with("no answer ") {
+        return ApiError(StatusCode::NOT_FOUND, m);
+    }
+    let user = [
+        "unknown brief field",
+        "must be a",
+        "at most",
+        "too long",
+        "write an answer",
+        "is there twice",
+        "not a project knowledge file",
+        "no proposal",
+        "analyse the project first",
+    ];
+    if user.iter().any(|u| m.contains(u)) {
+        ApiError(StatusCode::BAD_REQUEST, m)
+    } else {
+        tracing::warn!("project knowledge: {m}");
+        ApiError(StatusCode::BAD_GATEWAY, jira_error_text(&e))
+    }
+}
+
+async fn knowledge_view(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get().knowledge_view(&key).map_err(knowledge_error)?,
+    ))
+}
+
+async fn update_knowledge(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .update_knowledge(&key, &b)
+            .map_err(knowledge_error)?,
+    ))
+}
+
+async fn brief_proposal(
+    State(app): State<AppState>,
+    Path((key, field, action)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let accept = match action.as_str() {
+        "accept" => true,
+        "dismiss" => false,
+        _ => {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "use accept or dismiss".into(),
+            ))
+        }
+    };
+    Ok(Json(
+        app.get()
+            .brief_proposal(&key, &field, accept)
+            .map_err(knowledge_error)?,
+    ))
+}
+
+/// Ask the AI for questions now (otherwise asked at the end of each analysis).
+async fn ask_questions(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .ask_questions_now(&key)
+            .await
+            .map_err(knowledge_error)?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct AnswerBody {
+    answer: String,
+    /// Also post the answer as a comment on the stories the question is about.
+    #[serde(default)]
+    comment: bool,
+}
+
+async fn answer_question(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+    Json(b): Json<AnswerBody>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let mut out = a
+        .answer_question(&key, &id, &b.answer, b.comment)
+        .await
+        .map_err(knowledge_error)?;
+    out["knowledge"] = a.knowledge_view(&key).map_err(knowledge_error)?;
+    Ok(Json(out))
+}
+
+async fn dismiss_question(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .dismiss_question(&key, &id)
+            .map_err(knowledge_error)?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct EditAnswer {
+    answer: String,
+}
+
+async fn edit_answer(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+    Json(b): Json<EditAnswer>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .edit_answer(&key, &id, Some(&b.answer))
+            .map_err(knowledge_error)?,
+    ))
+}
+
+async fn delete_answer(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .edit_answer(&key, &id, None)
+            .map_err(knowledge_error)?,
+    ))
+}
+
+async fn export_knowledge(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Response> {
+    let v = app.get().export_knowledge(&key).map_err(knowledge_error)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{key}-project-knowledge.json\""),
+            ),
+        ],
+        serde_json::to_string_pretty(&v).unwrap_or_default(),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct ImportBody {
+    data: Value,
+    /// "replace" replaces the knowledge; anything else adds what is new.
+    #[serde(default)]
+    mode: String,
+}
+
+async fn import_knowledge(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<ImportBody>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .import_knowledge(&key, &b.data, b.mode == "replace")
+            .map_err(knowledge_error)?,
+    ))
+}
 
 fn specs_job(key: &str) -> String {
     format!("specs:{key}")

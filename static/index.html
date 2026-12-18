@@ -363,6 +363,13 @@
   .jql { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:8px 0; }
   .jql code { font-size:12px; background:var(--accent-soft); padding:3px 6px; border-radius:6px; max-width:640px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .kn-field { padding:10px 0; border-top:1px solid var(--line); } .kn-field:first-of-type { border-top:0; }
+  .kn-field .row, .kn-q .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .kn-list { margin:4px 0; padding-left:20px; } .kn-list li { margin:2px 0; }
+  .kn-prop { margin-top:8px; padding:8px 10px; border-radius:6px; background:var(--accent-soft); border:1px solid var(--accent-line); }
+  .kn-q { padding:10px 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
+  .kn-qt { font-weight:600; } .kn-opt { font-size:13px; }
+  .kn-gl { border-collapse:collapse; margin:4px 0 8px; } .kn-gl td { padding:3px 12px 3px 0; vertical-align:top; }
   .chip { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:2px 4px 2px 8px; border-radius:10px; background:var(--neutral-soft); }
   .chip button { border:none; background:none; padding:0 4px; color:var(--muted); cursor:pointer; line-height:1; }
   .chip button:hover { color:var(--bad); }
@@ -424,6 +431,7 @@
     <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
     <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
     <button class="tab eng-only" data-tab="specs" title="Specifications: which requirements of a specification document the stories describe, and which tests check them">Specifications</button>
+    <button class="tab eng-only" data-tab="knowledge" title="What the AI knows about the project: correct it, add a glossary and rules, and answer its questions">Project knowledge <span id="kn-count"></span></button>
     <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
     <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
     <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
@@ -442,6 +450,7 @@
   <section id="drafts" hidden></section>
   <section id="stories" hidden></section>
   <section id="specs" hidden></section>
+  <section id="knowledge" hidden></section>
   <section id="fields" hidden></section>
   <section id="ncr" hidden></section>
   <section id="release" hidden></section>
@@ -642,7 +651,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -695,7 +704,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); if (!$("#jlog").hidden) loadJiraLog(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
@@ -3274,10 +3283,188 @@ async function loadReport() {
   catch { fill($("#report"), el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), ".")); }
 }
 
+// ------------------------------------------------------------ project knowledge
+// What the AI knows about the project, which you can correct: the brief (your fields are kept
+// at later analyses), the glossary, rules, out of scope, test environment, and the AI's
+// questions after an analysis.
+const knState = { data: null, edit: null, busy: null, answers: {} };
+const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
+const KN_LISTS = [
+  ["rules", "Business rules", "Rules the stories take for granted, e.g. “Orders over 500 EUR need a manager's approval”."],
+  ["out_of_scope", "Out of scope", "What not to suggest tests for, e.g. “Payment provider pages are tested by the provider”."],
+  ["environment", "Test environment and data", "Where and with what to test, e.g. “Test users: buyer1…buyer5 on the staging server”."]];
+const KN_KIND = { conflict: "Conflict", limit: "Missing limit", term: "Unclear term", role: "Who may do it", rule: "Missing rule", other: "Question" };
+const KN_IMP = { high: ["Important", "var(--bad)"], medium: ["Medium", "var(--warn)"], low: ["Low", "var(--muted)"] };
+
+async function loadKnowledge() {
+  const key = project();
+  if (!key) return fill($("#knowledge"), el("div", { class: "empty" }, "Pick a project first."));
+  if (knState.data?.project !== key) { knState.data = null; knState.edit = null; knState.answers = {}; }
+  if (!knState.data) fill($("#knowledge"), el("div", { class: "empty" }, "Loading…"));
+  try { knState.data = await api(`/api/projects/${key}/knowledge`); } catch (e) { return fill($("#knowledge"), el("div", { class: "empty" }, "Error: " + e.message)); }
+  renderKnowledge();
+}
+
+async function knSave(body, done) {
+  try { knState.data = await api(`/api/projects/${project()}/knowledge`, { method: "PUT", body: JSON.stringify(body) }); knState.edit = null; done && msg(done); }
+  catch (e) { msg("Error: " + e.message); }
+  renderKnowledge();
+}
+
+async function knCall(path, opts, done) {
+  try {
+    const d = await api(`/api/projects/${project()}/knowledge${path}`, { method: "POST", ...opts });
+    knState.data = d.knowledge || d; if (done) msg(typeof done === "function" ? done(d) : done);
+  } catch (e) { msg("Error: " + e.message); }
+  knState.busy = null; renderKnowledge();
+}
+
+const knValue = (f, v) => f === "summary" ? el("div", { translate: "no" }, v || "–")
+  : v?.length ? el("ul", { class: "kn-list", translate: "no" }, v.map(x => el("li", {}, x))) : el("div", { class: "muted" }, "–");
+
+function knField([f, label]) {
+  const d = knState.data, mine = d.mine.includes(f), v = d.brief?.[f], prop = d.proposals?.[f];
+  const editing = knState.edit === f;
+  const ta = editing ? el("textarea", { rows: f === "summary" ? 4 : 5, style: "width:100%" }, f === "summary" ? v || "" : (v || []).join("\n")) : null;
+  return el("div", { class: "kn-field" },
+    el("div", { class: "row" }, el("b", {}, label),
+      mine ? el("span", { class: "badge", style: "--c:var(--accent)", title: "You changed this: later analyses keep your text" }, "Edited by you") : el("span", { class: "muted", style: "font-size:12px" }, "from the AI"),
+      el("span", { class: "grow" }),
+      editing ? null : el("button", { class: "linkish", onclick: () => { knState.edit = f; renderKnowledge(); } }, "Edit"),
+      mine && !editing ? el("button", { class: "linkish", title: "Use what the AI writes at each analysis again", onclick: () => knSave({ brief: { [f]: null } }, "The AI's text is used again.") }, "Give back to the AI") : null),
+    editing ? el("div", {}, ta, f === "summary" ? null : el("div", { class: "muted", style: "font-size:12px" }, "One per line."),
+        el("div", { class: "fbar" },
+          el("button", { class: "primary", onclick: () => knSave({ brief: { [f]: f === "summary" ? ta.value : ta.value.split("\n").map(s => s.trim()).filter(Boolean) } }, "Saved. The next analysis uses it.") }, "Save"),
+          el("button", { onclick: () => { knState.edit = null; renderKnowledge(); } }, "Cancel")))
+      : knValue(f, v),
+    prop !== undefined ? el("div", { class: "kn-prop" },
+      el("div", { class: "muted", style: "font-size:12px" }, "The last analysis wrote something else:"), knValue(f, prop),
+      el("div", { class: "fbar" },
+        el("button", { onclick: () => knCall(`/proposals/${f}/accept`, {}, "The AI's text is used.") }, "Use this"),
+        el("button", { class: "linkish", onclick: () => knCall(`/proposals/${f}/dismiss`, {}, "Kept yours.") }, "Keep mine"))) : null);
+}
+
+function knQuestion(q) {
+  const d = knState.data, ans = knState.answers[q.id] ||= { text: "", comment: false };
+  const ta = el("textarea", { rows: 2, style: "width:100%", placeholder: "Your answer (or pick one above)", oninput: e => { ans.text = e.target.value; } }, ans.text);
+  const [imp, col] = KN_IMP[q.importance] || KN_IMP.low;
+  return el("div", { class: "kn-q" },
+    el("div", { class: "row" },
+      el("span", { class: "badge", style: `--c:${col}` }, imp), el("span", { class: "muted", style: "font-size:12px" }, KN_KIND[q.kind] || "Question"),
+      q.stories?.length ? el("span", { style: "font-size:12px" }, q.stories.map(k => [jk(k), " "])) : el("span", { class: "muted", style: "font-size:12px" }, "whole project")),
+    el("div", { class: "kn-qt", translate: "no" }, q.question),
+    q.why ? el("div", { class: "muted", style: "font-size:13px", translate: "no" }, q.why) : null,
+    q.options?.length ? el("div", { class: "fbar" }, q.options.map(o => el("button", { class: "kn-opt", translate: "no", onclick: () => { ans.text = o; ta.value = o; ta.focus(); } }, o))) : null,
+    ta,
+    el("div", { class: "fbar" },
+      el("button", { class: "primary", ...(knState.busy === q.id ? { disabled: "" } : {}), onclick: () => {
+          if (!ans.text.trim()) return msg("Write an answer first.");
+          knState.busy = q.id; renderKnowledge();
+          knCall(`/questions/${q.id}/answer`, { body: JSON.stringify({ answer: ans.text, comment: ans.comment }) }, r => {
+            delete knState.answers[q.id];
+            return r.warnings?.length ? "Saved. " + r.warnings.join(" ") : r.dry_run ? "Saved. Dry run: no comment was added in Jira."
+              : r.answer.commented?.length ? `Saved and commented on ${r.answer.commented.join(", ")}.` : "Saved. The next analysis uses it.";
+          });
+        } }, "Save answer"),
+      q.stories?.length ? el("label", { class: "muted", style: "font-size:13px", title: "Off by default: the answer is then kept in this app only" },
+        el("input", { type: "checkbox", ...(ans.comment ? { checked: "" } : {}), onchange: e => { ans.comment = e.target.checked; } }),
+        " ", "Also post it as a comment in Jira on:", " ", el("span", { translate: "no" }, q.stories.join(", ")), CFG.dry_run ? [" ", "(dry run: nothing is written)"] : "") : null,
+      el("span", { class: "grow" }),
+      el("button", { class: "linkish", title: "Not relevant: it is not asked again", onclick: () => knCall(`/questions/${q.id}/dismiss`, {}, "Not asked again.") }, "Not relevant")));
+}
+
+function knAnswer(a) {
+  const editing = knState.edit === "a:" + a.id;
+  const ta = editing ? el("textarea", { rows: 2, style: "width:100%" }, a.answer) : null;
+  return el("div", { class: "kn-q" },
+    el("div", { class: "kn-qt", translate: "no" }, a.question),
+    editing ? el("div", {}, ta, el("div", { class: "fbar" },
+        el("button", { class: "primary", onclick: async () => {
+          try { knState.data = await api(`/api/projects/${project()}/knowledge/answers/${a.id}`, { method: "PUT", body: JSON.stringify({ answer: ta.value }) }); knState.edit = null; msg("Saved."); } catch (e) { msg("Error: " + e.message); }
+          renderKnowledge(); } }, "Save"),
+        el("button", { onclick: () => { knState.edit = null; renderKnowledge(); } }, "Cancel")))
+      : el("div", {}, "→ ", el("b", { translate: "no" }, a.answer)),
+    el("div", { class: "row muted", style: "font-size:12px" },
+      a.stories?.length ? [el("span", {}, "Stories:"), a.stories.map(k => [jk(k), " "])] : "Whole project",
+      a.commented?.length ? el("span", {}, "·") : null, a.commented?.length ? el("span", {}, "commented in Jira") : null,
+      el("span", {}, "·"), el("span", {}, ago(a.at)), el("span", { class: "grow" }),
+      editing ? null : el("button", { class: "linkish", onclick: () => { knState.edit = "a:" + a.id; renderKnowledge(); } }, "Edit"),
+      el("button", { class: "linkish", onclick: async () => {
+        if (!confirm("Delete this answer? The AI will no longer use it.")) return;
+        try { knState.data = await api(`/api/projects/${project()}/knowledge/answers/${a.id}`, { method: "DELETE" }); } catch (e) { msg("Error: " + e.message); }
+        renderKnowledge(); } }, "Delete")));
+}
+
+function knListCard([k, title, help]) {
+  const items = knState.data[k] || [];
+  const input = el("input", { type: "text", placeholder: "Add…", style: "flex:1; min-width:240px", onkeydown: e => { if (e.key === "Enter") add(); } });
+  const add = () => { const t = input.value.trim(); if (t) knSave({ [k]: [...items.map(x => x.text), t] }, "Added. The next analysis uses it."); };
+  return el("div", { class: "card" }, el("h3", {}, title), el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, help),
+    items.length ? el("ul", { class: "kn-list" }, items.map((x, i) => el("li", {}, el("span", { translate: "no" }, x.text), " ",
+      el("button", { class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => knSave({ [k]: items.filter((_, j) => j !== i).map(y => y.text) }) }, "✕")))) : null,
+    el("div", { class: "fbar" }, input, el("button", { onclick: add }, "Add")));
+}
+
+function knGlossary() {
+  const g = knState.data.glossary || [];
+  const term = el("input", { type: "text", placeholder: "Term or abbreviation", style: "width:200px" });
+  const meaning = el("input", { type: "text", placeholder: "What it means", style: "flex:1; min-width:240px", onkeydown: e => { if (e.key === "Enter") add(); } });
+  const add = () => { if (term.value.trim() && meaning.value.trim()) knSave({ glossary: [...g, { term: term.value, meaning: meaning.value }] }, "Added. Stories that use it are analysed again."); else msg("Write the term and what it means."); };
+  return el("div", { class: "card" }, el("h3", {}, "Glossary"),
+    el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, "Your terms and abbreviations. A story gets the terms it uses."),
+    g.length ? el("table", { class: "kn-gl" }, el("tbody", {}, g.map((x, i) => el("tr", {},
+      el("td", { translate: "no" }, el("b", {}, x.term)), el("td", { translate: "no" }, x.meaning),
+      el("td", {}, el("button", { class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => knSave({ glossary: g.filter((_, j) => j !== i) }) }, "✕")))))) : null,
+    el("div", { class: "fbar" }, term, meaning, el("button", { onclick: add }, "Add")));
+}
+
+async function knImport(file) {
+  let data; try { data = JSON.parse(await file.text()); } catch { return msg("Error: this is not a project knowledge file"); }
+  const replace = confirm("Replace this project's knowledge with the file?\n\nOK: replace everything.\nCancel: only add what is new.");
+  knCall("/import", { body: JSON.stringify({ data, mode: replace ? "replace" : "merge" }) }, d => `Imported: ${plural(d.imported, "entry", "entries")}.`);
+}
+
+// The number of open questions, on the tab.
+async function countKnowledge() {
+  const key = project();
+  try { const d = await api(`/api/projects/${key}/knowledge`); if (key === project()) $("#kn-count").textContent = d.questions?.length ? "❓" + d.questions.length : ""; }
+  catch { $("#kn-count").textContent = ""; }
+}
+
+function renderKnowledge() {
+  const d = knState.data, key = project(), box = $("#knowledge");
+  if (!d) return;
+  $("#kn-count").textContent = d.questions?.length ? "❓" + d.questions.length : "";
+  const qs = d.questions || [];
+  const file = el("input", { type: "file", accept: ".json,application/json", hidden: "", onchange: e => e.target.files[0] && knImport(e.target.files[0]) });
+  fill(box,
+    el("div", { class: "card" },
+      el("h3", {}, "Project knowledge"),
+      el("p", { class: "muted", style: "max-width:860px" },
+        "What the AI knows about the project and uses in every analysis. Correct it, add what only the team knows, and answer its questions: the next analysis uses it. Rules, out of scope, the environment and answers about the whole project change the analysis of every story; glossary terms and answers about a story only of the stories they concern. Kept on this computer only."),
+      el("div", { class: "fbar" }, file,
+        el("a", { href: `/api/projects/${key}/knowledge/export`, title: "A file with everything on this page, to keep or to give to a colleague" }, "Export"),
+        el("button", { class: "linkish", title: "Add the knowledge from an exported file", onclick: () => file.click() }, "Import…"),
+        d.updated_at ? el("span", { class: "muted", style: "font-size:12px" }, "Changed:", " ", ago(d.updated_at)) : null)),
+    el("div", { class: "card" },
+      el("div", { class: "row", style: "display:flex; gap:8px; align-items:center" }, el("h3", { style: "margin:0" }, qs.length ? `Questions from the assistant (${qs.length})` : "Questions from the assistant"), el("span", { class: "grow" }),
+        el("button", { ...(knState.busy === "ask" ? { disabled: "" } : {}), title: "Ask the AI now what it had to guess (it also asks at the end of every analysis)",
+          onclick: () => { knState.busy = "ask"; renderKnowledge(); knCall("/questions/ask", {}, x => x.questions?.length ? plural(x.questions.length, "question") + " to answer." : "No new questions."); } },
+          knState.busy === "ask" ? "Asking…" : "Ask again")),
+      el("p", { class: "muted", style: "font-size:13px" }, "What the AI had to guess at the last analysis. Answers are kept and used from the next analysis on; a question you answer or mark not relevant is not asked again."),
+      qs.length ? qs.map(knQuestion) : el("div", { class: "muted" }, d.questions_at ? "No open questions." : d.has_brief ? "No questions yet: click Ask again." : "Analyse the project first: the AI asks its questions at the end of the analysis.")),
+    el("div", { class: "card" }, el("h3", {}, "Project brief"),
+      d.has_brief ? el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, "The AI writes it from the stories at each analysis. What you edit is kept; when the AI later writes something else, you choose.") : null,
+      d.has_brief ? KN_FIELDS.map(knField) : el("div", { class: "muted" }, "Analyse the project first: the AI writes the brief then.")),
+    knGlossary(),
+    KN_LISTS.map(knListCard),
+    d.answers?.length ? el("div", { class: "card" }, el("h3", {}, `Your answers (${d.answers.length})`), d.answers.map(knAnswer)) : null);
+}
+
 // ------------------------------------------------------------ analysis progress
 // Analysis runs on the server in the background; the page polls its progress, so it can be
 // left and reopened (e.g. switch tabs or projects) without stopping the run.
-const STAGES = [["fetch", "Jira"], ["brief", "Project brief"], ["embed", "Embeddings"], ["analyse", "Stories"], ["drafts", "Drafts"]];
+const STAGES = [["fetch", "Jira"], ["brief", "Project brief"], ["embed", "Embeddings"], ["analyse", "Stories"], ["drafts", "Drafts"], ["questions", "Questions"]];
 let jobTimer = null, jobProject = null;
 const fmtTok = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n);
 const dur = s => s == null ? "" : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
@@ -3303,7 +3490,7 @@ function watchJob(key) {
     $("#analyze").disabled = false;
     if (p.state === "done") {
       msg(`Done in ${dur(p.elapsed_s)}.` + (p.reused ? ` ${p.reused} stor${p.reused === 1 ? "y" : "ies"} re-used from an earlier run.` : ""));
-      lastReport = null; await loadReport();
+      lastReport = null; await loadReport(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge();
       // On the report tab the result is already in view; elsewhere the card stays with an "Open report" button.
       if (!$("#report").hidden) setTimeout(() => { if (jobProject === key && !$("#report").hidden) fill($("#job")); }, 4000);
     } else if (p.state === "cancelled") msg("Analysis cancelled. Stories finished so far are kept: the next run continues from there.");
@@ -3395,7 +3582,9 @@ function renderReport(r) {
     changesCard(r),
     staleCard(r),
     el("div", { id: "trend-slot" }),
-    el("div", { class: "card" }, el("h3", {}, "What the assistant learned about this project"), el("div", {}, b.summary),
+    el("div", { class: "card" }, el("div", { class: "row", style: "display:flex; gap:8px; align-items:baseline; flex-wrap:wrap" }, el("h3", {}, "What the assistant learned about this project"), el("span", { class: "grow" }),
+        el("button", { class: "linkish", title: "Correct the brief, add a glossary and rules, and answer the AI's questions", onclick: () => showTab("knowledge") }, "Correct or add to it →")),
+      el("div", {}, b.summary),
       b.modules?.length ? el("div", { class: "muted" }, "Modules: " + b.modules.join(", ")) : null,
       b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null,
       b.known_problems?.length ? el("div", { class: "muted" }, "Known problems (from NCRs): " + b.known_problems.join("; ")) : null),

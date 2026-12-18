@@ -1131,6 +1131,32 @@ fn demo_categories(user: &str) -> String {
     json!({ "gaps": gaps }).to_string()
 }
 
+/// Demo questions after an analysis: what the shop stories leave open. Questions already
+/// answered are left out by the app.
+fn demo_questions(user: &str) -> String {
+    let has = |k: &str| user.contains(&format!("=== {k} "));
+    let mut q = vec![];
+    if has("SHOP-2") {
+        q.push(json!({"question": "Does the lock-out after 5 failed logins also apply to the mobile app and right after a password reset?",
+            "why": "SHOP-2 names only the web login, but NCRs SHOP-9 and SHOP-11 show the lock-out was bypassed on those channels.",
+            "stories": ["SHOP-2"], "options": ["Yes, on every channel", "Only on the web", "Web and mobile, not after a reset"],
+            "kind": "conflict", "importance": "high"}));
+    }
+    if has("SHOP-4") {
+        q.push(json!({"question": "Can a discount code be combined with sale prices or with another code, and is there a minimum order value?",
+            "why": "SHOP-4 says how a valid code is applied but sets no limits, so the boundary tests are guesses.",
+            "stories": ["SHOP-4"], "options": ["One code per order, not on sale items", "One code per order, sale items too", "Codes can be combined"],
+            "kind": "limit", "importance": "medium"}));
+    }
+    if has("SHOP-3") {
+        q.push(json!({"question": "Can guests check out without an account?",
+            "why": "The cart and checkout stories do not say whether the shopper has to be logged in.",
+            "stories": [], "options": ["Yes", "No, an account is required"],
+            "kind": "role", "importance": "low"}));
+    }
+    json!({ "questions": q }).to_string()
+}
+
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
 pub struct DemoAi;
 
@@ -1165,6 +1191,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::stories::CATEGORY_SYSTEM) {
             return Ok(demo_categories(user));
+        }
+        if system.starts_with(crate::knowledge::QUESTION_SYSTEM) {
+            return Ok(demo_questions(user));
         }
         if system.starts_with(BRIEF_SYSTEM) {
             let known: Vec<&str> = if user.contains("Non-conformance reports") {

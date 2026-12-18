@@ -195,6 +195,8 @@ pub struct StoryContext<'a> {
     pub related: BTreeMap<String, Vec<&'a Issue>>,
     /// The story's text changed since it was first analysed.
     pub changes: BTreeMap<String, crate::store::StoryChange>,
+    /// What the team told about the project (glossary, rules, answers).
+    pub knowledge: crate::knowledge::Knowledge,
 }
 
 /// Requirement key -> tests linked to it (links may be stored on either side).
@@ -402,6 +404,10 @@ impl Analyzer {
         for section in [
             crate::ncr::story_section(ncrs),
             crate::stale::story_section(ctx.changes.get(&r.key)),
+            ctx.knowledge.story_text(
+                &r.key,
+                &format!("{} {} {}", r.summary, r.description, r.acceptance_criteria),
+            ),
         ] {
             if !section.is_empty() {
                 p.push(section);
@@ -474,8 +480,9 @@ impl Analyzer {
         // the stories, and space for the answer must all fit (10% kept free for estimate errors).
         let window = self.s.ai_context_tokens * 9 / 10;
         let gap_system = format!(
-            "{GAP_SYSTEM}{}{}",
+            "{GAP_SYSTEM}{}{}{}",
             self.house_style().await,
+            ctx.knowledge.system_text(),
             language_rule(&self.s.output_language)
         );
         let gap_system = gap_system.as_str();
@@ -743,7 +750,9 @@ impl Analyzer {
                 ..Default::default()
             }
         } else {
-            self.project_brief(project, &reqs, &ncrs).await?
+            let ai_brief = self.project_brief(project, &reqs, &ncrs).await?;
+            // the fields the user corrected on the Project knowledge page win
+            self.effective_brief(project, &ai_brief)
         };
         let related = crate::ncr::relate(&reqs, &ncrs);
         let related_keys: BTreeMap<String, Vec<String>> = related
@@ -777,6 +786,7 @@ impl Analyzer {
             possible,
             related,
             changes,
+            knowledge: self.knowledge(project),
         };
         let stale = crate::stale::stale_tests(
             &reqs,
@@ -983,6 +993,20 @@ impl Analyzer {
             "requirements": row_values,
         });
         self.store.save_report(project, &report)?;
+        // Questions for the team about what the AI had to guess: the most urgent stories first.
+        // Not needed for the report, so a failure only leaves the earlier questions.
+        if !reqs.is_empty() && !tracker.cancelled() {
+            tracker.stage(Stage::Questions);
+            let order: Vec<&str> = row_values
+                .iter()
+                .filter_map(|r| r["key"].as_str())
+                .collect();
+            let mut asked: Vec<Issue> = reqs.clone();
+            asked.sort_by_key(|r| order.iter().position(|k| *k == r.key).unwrap_or(usize::MAX));
+            if let Err(e) = self.ask_questions(project, &brief, &asked, &ncrs).await {
+                tracing::warn!("questions not asked: {e:#}");
+            }
+        }
         Ok(report)
     }
 }

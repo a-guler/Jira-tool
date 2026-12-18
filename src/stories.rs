@@ -1253,7 +1253,11 @@ impl Analyzer {
                 ));
             }
         }
-        let system = format!("{STORY_SYSTEM}{}", language_rule(&self.s.output_language));
+        let told = self.knowledge(project).text_for(&user);
+        let system = format!(
+            "{STORY_SYSTEM}{told}{}",
+            language_rule(&self.s.output_language)
+        );
         let mut d: StoryDraft =
             complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
         d.summary = clip(d.summary.trim(), 255);
