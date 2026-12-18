@@ -383,6 +383,8 @@
   .split-part { display:flex; gap:8px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
   .split-n { font-weight:700; color:var(--accent); min-width:16px; padding-top:4px; }
   .split-ev { border-collapse:collapse; font-size:13px; background:var(--card); } .split-ev td, .split-ev th { padding:3px 8px; text-align:left; vertical-align:top; } .split-ev select { max-width:280px; }
+  .split-togs { display:flex; flex-wrap:wrap; gap:3px; } .split-tog { min-width:26px; padding:1px 6px; font-size:12px; border-radius:12px; color:var(--muted); }
+  .split-tog.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
   .rej-ask { display:flex; flex-direction:column; gap:6px; align-items:flex-start; max-width:520px; } .kn-opt { font-size:13px; }
   .kn-gl { border-collapse:collapse; margin:4px 0 8px; } .kn-gl td { padding:3px 12px 3px 0; vertical-align:top; }
   .chip { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:2px 4px 2px 8px; border-radius:10px; background:var(--neutral-soft); }
@@ -2409,7 +2411,7 @@ async function askSplit(g) {
   document.getElementById("gap-" + g.id)?.scrollIntoView({ block: "start" });
 }
 async function applySplit(g, p) {
-  const stories = p.stories.map((x, i) => ({ title: x.title, behaviour: x.behaviour, evidence: g.evidence.filter(e => p.owner[e.key] === i).map(e => e.key) }));
+  const stories = p.stories.map((x, i) => ({ title: x.title, behaviour: x.behaviour, evidence: g.evidence.filter(e => p.own[e.key].includes(i)).map(e => e.key) }));
   if (stories.some(x => !x.title.trim())) return msg("Every story needs a title.");
   const empty = stories.find(x => !x.evidence.length);
   if (empty) return msg(`"${empty.title}" has no evidence: give it some or remove it.`);
@@ -2426,13 +2428,14 @@ async function undoSplit(id) {
 }
 function splitEditor(g) {
   const p = stState.split[g.id];
-  // which story each piece of evidence goes to
-  p.owner ||= Object.fromEntries(g.evidence.map(e => [e.key, Math.max(0, p.stories.findIndex(x => (x.evidence || []).includes(e.key)))]));
+  // the stories each piece of evidence goes to (a test can show several features)
+  p.own ||= Object.fromEntries(g.evidence.map(e => { const at = p.stories.map((x, i) => (x.evidence || []).includes(e.key) ? i : -1).filter(i => i >= 0); return [e.key, at.length ? at : [0]]; }));
   const rerender = () => renderStories();
-  const remove = i => { p.stories.splice(i, 1); for (const k in p.owner) p.owner[k] = p.owner[k] === i ? 0 : p.owner[k] > i ? p.owner[k] - 1 : p.owner[k]; rerender(); };
+  const remove = i => { p.stories.splice(i, 1); for (const k in p.own) { const at = p.own[k].filter(j => j !== i).map(j => j > i ? j - 1 : j); p.own[k] = at.length ? at : [0]; } rerender(); };
+  const toggle = (k, i) => { const at = p.own[k]; p.own[k] = at.includes(i) ? (at.length > 1 ? at.filter(j => j !== i) : at) : [...at, i].sort((a, b) => a - b); rerender(); };
   return el("div", { class: "split-ed" },
     el("b", {}, "Split into stories"),
-    el("p", { class: "muted", style: "font-size:13px; margin:2px 0 8px" }, "One story per capability a user notices and that can be accepted on its own. Things that behave the same way (e.g. several shapes drawn the same way) can stay in one story. Nothing changes in Jira."),
+    el("p", { class: "muted", style: "font-size:13px; margin:2px 0 8px" }, "One story per feature a user can use on its own: a tool, command, screen, panel, report or setting. Features that work alike are still separate stories; the group keeps them together. A test that shows several features can go to each of their stories. Nothing changes in Jira."),
     el("div", { class: "fbar" },
       el("label", {}, el("span", { class: "muted" }, "Group (epic) "), el("input", { value: p.group || "", style: "min-width:260px", oninput: e => { p.group = e.target.value; } })),
       el("label", { title: "The key of the epic to put the stories under; empty = none" }, el("span", { class: "muted" }, "Epic key "), el("input", { value: p.epic || "", placeholder: "e.g. PRJ-12", style: "width:120px", oninput: e => { p.epic = e.target.value; } }))),
@@ -2441,20 +2444,20 @@ function splitEditor(g) {
       el("div", { class: "grow" },
         el("input", { value: x.title, "aria-label": "Title", style: "width:100%; font-weight:600", oninput: e => { x.title = e.target.value; } }),
         el("input", { value: x.behaviour || "", "aria-label": "What it does", placeholder: "What it does", style: "width:100%; margin-top:4px", oninput: e => { x.behaviour = e.target.value; } }),
-        el("div", { class: "muted", style: "font-size:12px; margin-top:2px" }, g.evidence.filter(e => p.owner[e.key] === i).map(e => e.key).join(", ") || "no evidence yet")),
+        el("div", { class: "muted", style: "font-size:12px; margin-top:2px" }, g.evidence.filter(e => p.own[e.key].includes(i)).map(e => e.key).join(", ") || "no evidence yet")),
       p.stories.length > 1 ? el("button", { class: "icon-btn", title: "Remove this story (its evidence goes to story 1)", "aria-label": "Remove story", onclick: () => remove(i) }, "×") : null)),
-    p.stories.length < 6 ? el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story") : null,
-    el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Goes to story"))),
+    p.stories.length < 12 ? el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story") : null,
+    el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Goes to stories"))),
       el("tbody", {}, g.evidence.map(e => el("tr", {},
         el("td", {}, e.kind === "spec" ? el("b", { translate: "no" }, e.key) : jk(e.key), " ", el("span", { translate: "no" }, e.summary)),
-        el("td", {}, el("select", { "aria-label": "Story", onchange: ev => { p.owner[e.key] = +ev.target.value; rerender(); } },
-          p.stories.map((x, i) => el("option", { value: i, translate: "no", ...(p.owner[e.key] === i ? { selected: "" } : {}) }, `${i + 1}. ${x.title || "–"}`)))))))),
+        el("td", {}, el("div", { class: "split-togs" }, p.stories.map((x, i) => { const on = p.own[e.key].includes(i);
+          return el("button", { type: "button", class: "split-tog" + (on ? " on" : ""), "aria-pressed": String(on), title: x.title || "–", translate: "no", onclick: () => toggle(e.key, i) }, String(i + 1)); }))))))),
     el("div", { class: "fbar" },
       el("button", { class: "primary", ...(p.stories.length < 2 ? { disabled: "" } : {}), onclick: () => applySplit(g, p) }, `Split into ${plural(p.stories.length, "story", "stories")}`),
       el("button", { onclick: () => { delete stState.split[g.id]; rerender(); } }, "Cancel"),
       p.stories.length < 2 ? el("span", { class: "muted", style: "font-size:13px" }, "The AI sees one capability here: it can stay one story.") : null));
 }
-const canSplit = g => (g.status === "open" || g.status === "drafted") && (g.evidence || []).length >= 2;
+const canSplit = g => (g.status === "open" || g.status === "drafted") && (g.evidence || []).length >= 1;
 
 function putGap(g) {
   const list = stState.data?.gaps || [], i = list.findIndex(x => x.id === g.id);

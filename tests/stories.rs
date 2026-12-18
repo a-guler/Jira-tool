@@ -433,18 +433,55 @@ async fn big_gaps_are_split_into_stories() {
         "open"
     );
 
-    // a gap with one piece of evidence has nothing to divide
+    // one test can show several features: it may back several stories
+    let k = all[0].to_string();
+    let both = json!({"group": "Wishlist", "stories": [
+        {"title": "Save a product for later", "behaviour": "", "evidence": [k]},
+        {"title": "See the saved products", "behaviour": "", "evidence": [k]},
+    ]});
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split/apply"),
+        Some(both),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let kids: Vec<&Value> = v["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["split_from"] == id)
+        .collect();
+    assert_eq!(kids.len(), 2, "{v}");
+    assert_ne!(kids[0]["id"], kids[1]["id"]);
+    assert!(kids.iter().all(|x| keys(x) == vec![k.as_str()]));
+    let (s, _) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/unsplit"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200);
+
+    // a gap with one piece of evidence that names several features can be split too
+    let v = get(&c, format!("{base}/api/projects/SHOP/stories")).await;
+    let gaps = v["gaps"].as_array().unwrap();
     if let Some(small) = gaps
         .iter()
-        .find(|x| x["evidence"].as_array().map_or(0, |e| e.len()) == 1)
+        .find(|x| x["status"] == "open" && x["evidence"].as_array().map_or(0, |e| e.len()) == 1)
     {
         let sid = small["id"].as_str().unwrap();
-        let (s, _) = post(
+        let (s, p) = post(
             &c,
             format!("{base}/api/projects/SHOP/stories/{sid}/split"),
             None,
         )
         .await;
-        assert_eq!(s, 400);
+        assert_eq!(s, 200, "{p}");
+        assert!(p["stories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["evidence"].as_array().unwrap().len() == 1));
     }
 }

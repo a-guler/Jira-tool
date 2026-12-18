@@ -995,19 +995,36 @@ fn demo_split(user: &str) -> String {
         .find_map(|l| l.strip_prefix("CANDIDATE STORY: "))
         .unwrap_or("")
         .to_string();
-    let stories: Vec<serde_json::Value> = user
+    let items: Vec<&str> = user
         .split("ITEMS\n")
         .nth(1)
         .unwrap_or("")
         .lines()
         .filter_map(|l| l.strip_prefix("- "))
-        .take(6)
-        .map(|l| {
-            let key = l.split_whitespace().next().unwrap_or("");
-            let name = l.split("] ").nth(1).unwrap_or(l);
-            json!({"title": name, "behaviour": name, "evidence": [key]})
-        })
         .collect();
+    let story =
+        |name: &str, key: &str| json!({"title": name, "behaviour": name, "evidence": [key]});
+    let stories: Vec<serde_json::Value> = if let [one] = items.as_slice() {
+        // one item that names several features: one story per feature, all on that item
+        let key = one.split_whitespace().next().unwrap_or("");
+        let text = one.split("] ").nth(1).unwrap_or(one);
+        text.split([',', ';'])
+            .flat_map(|p| p.split(" and "))
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .take(12)
+            .map(|p| story(p, key))
+            .collect()
+    } else {
+        items
+            .iter()
+            .take(12)
+            .map(|l| {
+                let key = l.split_whitespace().next().unwrap_or("");
+                story(l.split("] ").nth(1).unwrap_or(l), key)
+            })
+            .collect()
+    };
     json!({"group": title, "stories": stories}).to_string()
 }
 

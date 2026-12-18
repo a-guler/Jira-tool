@@ -369,12 +369,13 @@ Edit it, then **Create in Jira**: the story gets the `documented-behaviour` labe
 link to each test (*Link type*) and NCR or bug (*Relates*), and an *Evidence* section. Nothing is
 written in Jira before that click, and dry run writes nothing at all. *Dismiss* hides a gap for good.
 
-**One story per capability.** A story should be one thing a user notices and that can be accepted on
-its own; items that behave the same way (three shapes drawn the same way) may share it. When a gap
-covers several, its card says *Looks like N stories*. **Split…** (on any open gap with 2 or more
-pieces of evidence, and on drafts) asks the AI for 2–6 stories, each with its behaviour and its share
-of the evidence – every test, NCR or bug goes to exactly one of them – and a group name (and the epic)
-to keep them together. Change titles, move evidence or remove a story, then **Split into N stories**:
+**One story per feature.** A story should be one feature a user can use on its own (a tool, command,
+screen, panel, report or setting), so it can be built, tested and accepted alone; features that work
+alike are still separate stories, kept together by a group or epic. When a gap covers several, its
+card says *Looks like N stories*. **Split…** (on any open gap, also one with a single requirement or
+test that lists several features, and on drafts) asks the AI for 2–12 stories (one per feature: a tool, command, screen, panel, report or setting; features that work alike are still separate), each with its behaviour and its share
+of the evidence – a test that shows several features can back each of their stories – and a group name (and the epic)
+to keep them together. Change titles, choose which stories each piece of evidence backs (numbered buttons) or remove a story, then **Split into N stories**:
 nothing changes before that click, and nothing is written in Jira. The new gaps are drafted and
 created one by one; *Undo split* brings the original back while none of them is drafted. A draft
 whose summary lists several features (*line, curve, arrow and ring*) or that the AI sees as several

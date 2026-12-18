@@ -2335,7 +2335,7 @@ fn story_error(e: anyhow::Error) -> ApiError {
         "has no evidence",
         "can be split",
         "cannot be split",
-        "split into 2 to 6",
+        "split into 2 to",
         "needs a title",
         "give the stories",
         "is not split",

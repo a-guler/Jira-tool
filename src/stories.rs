@@ -40,23 +40,37 @@ For each group answer:
 - confidence: high (several items or one clear test of a distinct function), medium, or low (vague \
   or the items may not belong together).
 - epic: the key of the epic it clearly belongs to, or empty.
-- parts: a story is one capability a user notices and that can be accepted on its own. When the \
-  group's items describe several such capabilities (e.g. drawing shapes and measuring distances), the \
-  short titles of the stories it should be (2-6); otherwise empty. Items that behave the same way \
-  (e.g. several shapes drawn the same way) are one capability.
+- parts: a story is ONE feature a user can pick or use on its own: one tool, command, button, \
+  screen, panel, report or setting. When the group's items name several features, the short titles \
+  of the stories it should be, one per feature (2-12); otherwise empty. Features that work alike are \
+  still separate stories (\"Draw a line\", \"Draw a curve\", not \"Draw shapes\").
 Answer for every group, using its number.";
 
 pub const SPLIT_SYSTEM: &str = "You are a requirements engineer. A candidate user story, found from \
 test cases, non-conformance reports, bugs or specification requirements that no story describes, \
-covers several capabilities. Split it into stories that can each be accepted on their own: one \
-capability a user notices per story, with its own acceptance criteria. Keep together items that \
-behave the same way (e.g. several shapes drawn, selected, moved and deleted the same way): one story \
-with a list of them, not one story each. Do not split by test type or by error case: the errors of a \
-capability belong to its story.
-For each story: title (max 80 characters, in the style of the given title), behaviour (one sentence, \
-from the evidence only), evidence (the keys of its items; every item in exactly one story).
+covers several features. Split it into small stories that can each be built, tested and accepted on \
+their own.
+What is one story: ONE feature a user can pick or use on its own - one tool, command, button, menu \
+item, screen, panel, report, export or setting. Read the candidate and every item word by word: each \
+feature they name separately gets its own story, even when it works like the others.
+What stays in a story: the cases of that one feature (normal use, errors, limits, cancel, undo), and \
+options of that one feature when the text shows them as settings of it (e.g. \"rectangle with \
+rounded or slanted corners\" when it is one rectangle tool). Never split by test type or error case.
+What is NOT a story: a family of features (\"Draw shapes\", \"Measurement tools\", \"Panel \
+functions\"). That is the group name, not a story.
+Example: \"The drawing panel lets the user draw lines, curves and curved arrows, add stars, measure \
+distance over several points, hide or show measurements and see all results in a measurement panel\" \
+-> Draw a line / Draw a curve / Draw a curved arrow / Add a star / Measure distance over several \
+points / Hide and show measurements / See all measurement results in the measurement panel; group: \
+Drawing panel. (\"Hide and show\" is one toggle, so one story.)
+For each story: title (max 80 characters, in the style of the given title, naming exactly one \
+feature), behaviour (one sentence, from the evidence only), evidence (the keys of the items that show \
+this feature; an item that names several features goes to each of their stories; every item in at \
+least one story).
 group: a short name for all of them together, as an epic would be named.
-2 to 6 stories; when it is really one capability, return one.";
+Check before answering: a title with \"and\", a comma, a slash or a plural family word (shapes, \
+tools, functions, options) names more than one feature - split it, unless it is one toggle or one \
+setting. 2 to 12 stories; when it is really one feature, return one.";
 
 pub const EPIC_SYSTEM: &str = "You are a requirements engineer checking whether each epic is fully \
 broken down into stories. You get epics with their description and the stories under them.
@@ -70,7 +84,8 @@ exists in a system but was never written down as a user story. You get the evide
 non-conformance reports, bugs, an epic's description and/or requirements from a specification \
 document) and examples of the project's stories.
 Write ONE user story that describes this existing behaviour. A story is one capability a user \
-notices and that can be accepted on its own; items that behave the same way may share it.
+can use on its own (one tool, command, screen, panel, report or setting). When the evidence names \
+several such features, write the story for the main one and list the others in split.
 - Describe only what the evidence shows. Do not invent features, limits, numbers, roles, messages or \
   time-outs that are not in the evidence. When something a story needs is unclear, add an open question.
 - summary: short, in the style of the project's stories (max 100 characters).
@@ -303,6 +318,9 @@ fn setting_key(project: &str) -> String {
 }
 
 /// A gap's id: stable across runs and app updates for the same evidence.
+/// The most stories a gap is split into.
+pub const MAX_SPLIT: usize = 12;
+
 fn gap_id(keys: &[String], extra: &str) -> String {
     let mut k = keys.to_vec();
     k.sort();
@@ -715,7 +733,7 @@ impl Analyzer {
                 "near": near,
                 "status": "open",
                 "found_at": today,
-                "parts": ng.parts.iter().map(|p| shorten(p, 100)).filter(|p| !p.is_empty()).take(6).collect::<Vec<_>>(),
+                "parts": ng.parts.iter().map(|p| shorten(p, 100)).filter(|p| !p.is_empty()).take(MAX_SPLIT).collect::<Vec<_>>(),
             }));
         }
         // epic gaps: only with a quote that is really in the epic, and not already a story
@@ -953,15 +971,15 @@ impl Analyzer {
     }
 
     /// Ask the AI how to split a gap that covers several capabilities. Nothing is changed: the
-    /// answer is a proposal for [`Self::apply_split`]. Every evidence item is in exactly one part.
+    /// answer is a proposal for [`Self::apply_split`]. Every evidence item is in at least one part.
     pub async fn propose_split(&self, project: &str, id: &str) -> Result<Value> {
         let gap = self.gap(project, id)?;
         if !matches!(gap["status"].as_str(), Some("open" | "drafted")) {
             bail!("only an open or drafted gap can be split");
         }
         let ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
-        if ev.len() < 2 {
-            bail!("a gap with fewer than 2 pieces of evidence cannot be split");
+        if ev.is_empty() {
+            bail!("a gap without evidence cannot be split");
         }
         let mut user = format!(
             "Project {project}.\nCANDIDATE STORY: {}\n{}\n",
@@ -976,7 +994,10 @@ impl Analyzer {
             .filter_map(Value::as_str)
             .collect();
         if !hints.is_empty() {
-            user.push_str(&format!("Suggested before: {}\n", hints.join(" · ")));
+            user.push_str(&format!(
+                "Suggested before (only a hint, may be too coarse): {}\n",
+                hints.join(" · ")
+            ));
         }
         user.push_str("ITEMS\n");
         for e in &ev {
@@ -993,15 +1014,16 @@ impl Analyzer {
             language_rule(&self.s.output_language)
         );
         let s: Split = complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
-        // every item in exactly one part: unknown keys dropped, items left out go to the part
-        // whose text shares the most words with them
+        // every item in at least one part (it may show several features): unknown keys dropped,
+        // items left out go to the part whose text shares the most words with them, and a part
+        // without items gets the item closest to it
         let keys: Vec<String> = ev
             .iter()
             .filter_map(|e| e["key"].as_str().map(String::from))
             .collect();
         let mut parts: Vec<SplitPart> = Vec::new();
         let mut used: HashSet<String> = HashSet::new();
-        for mut p in s.stories.into_iter().take(6) {
+        for mut p in s.stories.into_iter().take(MAX_SPLIT) {
             if p.title.trim().is_empty() {
                 continue;
             }
@@ -1015,8 +1037,10 @@ impl Analyzer {
                         .find(|x| x.eq_ignore_ascii_case(k.trim()))
                         .cloned()
                 })
-                .filter(|k| used.insert(k.clone()))
                 .collect();
+            let mut own: HashSet<String> = HashSet::new();
+            p.evidence.retain(|k| own.insert(k.clone()));
+            used.extend(p.evidence.iter().cloned());
             parts.push(p);
         }
         if parts.is_empty() {
@@ -1037,6 +1061,16 @@ impl Analyzer {
             parts[best].evidence.push(k.clone());
             used.insert(k);
         }
+        for p in parts.iter_mut().filter(|p| p.evidence.is_empty()) {
+            let pw = words(&format!("{} {}", p.title, p.behaviour));
+            if let Some(e) = ev.iter().max_by_key(|e| {
+                words(e["summary"].as_str().unwrap_or(""))
+                    .intersection(&pw)
+                    .count()
+            }) {
+                p.evidence.push(e["key"].as_str().unwrap_or("").to_string());
+            }
+        }
         parts.retain(|p| !p.evidence.is_empty());
         Ok(
             json!({"gap": id, "group": clip(s.group.trim(), 120), "epic": gap["epic"], "stories": parts}),
@@ -1052,8 +1086,8 @@ impl Analyzer {
         }
         let parts: Vec<SplitPart> = serde_json::from_value(split["stories"].clone())
             .map_err(|_| anyhow!("give the stories to split into"))?;
-        if parts.len() < 2 || parts.len() > 6 {
-            bail!("split into 2 to 6 stories");
+        if parts.len() < 2 || parts.len() > MAX_SPLIT {
+            bail!("split into 2 to {MAX_SPLIT} stories");
         }
         let ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
         let mut seen: HashSet<String> = HashSet::new();
@@ -1072,7 +1106,10 @@ impl Analyzer {
                 .evidence
                 .iter()
                 .filter_map(|k| ev.iter().find(|e| e["key"].as_str() == Some(k.trim())))
-                .filter(|e| seen.insert(e["key"].as_str().unwrap_or("").to_string()))
+                // an item may show several features: it can go to several stories, once each
+                .filter(|e| {
+                    seen.insert(format!("{}\n{}", p.title, e["key"].as_str().unwrap_or("")))
+                })
                 .cloned()
                 .collect();
             if items.is_empty() {
@@ -1086,7 +1123,10 @@ impl Analyzer {
             for f in ["draft", "parts", "jira_key", "linked", "warnings"] {
                 child.as_object_mut().map(|o| o.remove(f));
             }
-            child["id"] = json!(gap_id(&keys, &format!("split:{id}")));
+            child["id"] = json!(gap_id(
+                &keys,
+                &format!("split:{id}:{}", p.title.trim().to_lowercase())
+            ));
             child["title"] = json!(shorten(&p.title, 100));
             child["behaviour"] = json!(clip(p.behaviour.trim(), 400));
             child["evidence"] = json!(items);
