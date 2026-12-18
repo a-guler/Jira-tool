@@ -442,6 +442,11 @@ pub fn router(state: AppState) -> Router {
             post(dismiss_duplicate),
         )
         .route("/api/jira-log/{id}/undo", post(undo_change))
+        .route("/api/projects/{key}/suite", get(test_suite))
+        .route(
+            "/api/projects/{key}/automation/{test}",
+            post(automation_script),
+        )
         .route("/api/projects/{key}/sprints", get(sprint_list))
         .route("/api/projects/{key}/sprints/{id}", get(sprint_view))
         .route(
@@ -543,6 +548,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "severity_values": s.severity_values,
         // for links to issues; none in demo mode
         "test_fix_version": s.test_fix_version, "test_steps_mode": s.test_steps_mode,
+        "test_format": s.test_format,
         "max_publish_per_run": s.max_publish_per_run,
         "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },
         "jira_configured": crate::settings::jira_configured(s),
@@ -1460,9 +1466,21 @@ async fn drafts(
     State(app): State<AppState>,
     Path(key): Path<String>,
     Query(q): Query<DraftQuery>,
-) -> ApiResult<Json<Vec<Draft>>> {
+) -> ApiResult<Json<Vec<Value>>> {
     let a = app.get();
-    Ok(Json(a.store.list_drafts(&key, q.status.as_deref())?))
+    // each draft also as a Gherkin scenario, for teams that write Cucumber tests
+    let out = a
+        .store
+        .list_drafts(&key, q.status.as_deref())?
+        .into_iter()
+        .map(|d| {
+            let g = crate::gherkin::scenario(&d.test, &[], 0);
+            let mut v = serde_json::to_value(&d).unwrap_or_default();
+            v["gherkin"] = json!(g);
+            v
+        })
+        .collect();
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]
@@ -3484,6 +3502,52 @@ async fn undo_change(State(app): State<AppState>, Path(id): Path<i64>) -> ApiRes
     Ok(Json(json!({ "ok": true, "done": done })))
 }
 
+/// The test suite's health checks and the tests worth automating first.
+async fn test_suite(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !crate::settings::jira_configured(&a.s) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira first".into(),
+        ));
+    }
+    Ok(Json(a.test_suite(&key).await?))
+}
+
+#[derive(Deserialize)]
+struct AutomationRequest {
+    framework: String,
+}
+
+/// A first draft of an automated test for one test case.
+async fn automation_script(
+    State(app): State<AppState>,
+    Path((key, test)): Path<(String, String)>,
+    Json(b): Json<AutomationRequest>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira and the AI first".into(),
+        ));
+    }
+    let test = exec_key(&key, &test)?;
+    if !crate::hygiene::FRAMEWORKS
+        .iter()
+        .any(|(id, _, _)| *id == b.framework)
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("unknown framework {}", b.framework),
+        ));
+    }
+    Ok(Json(a.automation_script(&key, &test, &b.framework).await?))
+}
+
 /// The sprints of the project (Jira Software boards).
 async fn sprint_list(
     State(app): State<AppState>,
@@ -3738,10 +3802,25 @@ async fn export_drafts(
                 crate::export::to_xlsx(&drafts, browse)?,
             )
         }
+        Some("feature") => {
+            let tests: Vec<&crate::models::SuggestedTest> =
+                drafts.iter().map(|d| &d.test).collect();
+            let stories: std::collections::BTreeSet<&str> =
+                tests.iter().map(|t| t.covers.as_str()).collect();
+            let name = match (stories.len(), stories.first()) {
+                (1, Some(s)) => format!("Test cases for {s}"),
+                _ => format!("{key} test cases"),
+            };
+            (
+                "text/plain; charset=utf-8",
+                format!("test-cases-{key}-{date}.feature"),
+                crate::gherkin::feature(&name, &tests).into_bytes(),
+            )
+        }
         Some(f) => {
             return Err(ApiError(
                 StatusCode::BAD_REQUEST,
-                format!("format must be csv or xlsx, not {f}"),
+                format!("format must be csv, xlsx or feature, not {f}"),
             ))
         }
     };

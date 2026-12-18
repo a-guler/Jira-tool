@@ -45,14 +45,14 @@ pub struct LastRun {
 }
 
 /// A status that is a result (not "to do" or "executing").
-fn is_result(status: &str) -> bool {
+pub fn is_result(status: &str) -> bool {
     !matches!(
         status,
         "TODO" | "EXECUTING" | "" | "NOT_EXECUTED" | "UNEXECUTED"
     )
 }
 
-fn failed(status: &str) -> bool {
+pub fn failed(status: &str) -> bool {
     matches!(status, "FAIL" | "FAILED" | "BLOCKED" | "ABORTED")
 }
 
@@ -374,9 +374,19 @@ impl Analyzer {
 
     /// [`Self::recent_runs`] leaving out the execution `skip` (the one being looked at).
     pub async fn recent_runs_except(&self, project: &str, skip: &str) -> BTreeMap<String, LastRun> {
+        last_runs(&self.recent_execution_runs(project, skip).await)
+    }
+
+    /// The runs of the project's recent test executions (the last 120 days, at most 15, newest
+    /// first), leaving out `skip`. Empty when the test tool gives no run results.
+    pub async fn recent_execution_runs(
+        &self,
+        project: &str,
+        skip: &str,
+    ) -> Vec<(String, Vec<crate::models::TestRun>)> {
         let (_, execs) = self.plan_types_for(project).await;
         if execs.is_empty() {
-            return BTreeMap::new();
+            return vec![];
         }
         let q = format!(
             "project = \"{project}\" AND issuetype in ({}) AND updated >= -120d ORDER BY updated DESC",
@@ -390,13 +400,12 @@ impl Analyzer {
             }
             Err(e) => {
                 tracing::warn!("reading test executions of {project} failed: {e:#}");
-                return BTreeMap::new();
+                return vec![];
             }
         };
         let runs =
             futures::future::join_all(list.iter().map(|e| self.jira.execution_runs(&e.key))).await;
-        let got: Vec<(String, Vec<crate::models::TestRun>)> = list
-            .iter()
+        list.iter()
             .zip(runs)
             .filter_map(|(e, r)| match r {
                 Ok(Some(r)) => Some((e.key.clone(), r)),
@@ -406,8 +415,7 @@ impl Analyzer {
                     None
                 }
             })
-            .collect();
-        last_runs(&got)
+            .collect()
     }
 
     /// Create a test execution for `version` with `tests` in Jira.

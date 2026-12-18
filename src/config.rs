@@ -117,6 +117,9 @@ pub struct Settings {
     pub lead_release_days: u32,
     /// Where the steps of new tests go: auto | xray | zephyr | description.
     pub test_steps_mode: String,
+    /// How new tests are written: "steps" (action / expected result) or "gherkin" (Given / When /
+    /// Then; Xray Cucumber tests where the fields exist).
+    pub test_format: String,
     /// Fix version of new tests: "story" (the story's fix versions), "" (none) or a version name.
     pub test_fix_version: String,
     /// House style for test drafts: free-text rules the AI follows.
@@ -233,6 +236,7 @@ impl Settings {
             xray_client_secret: s("XRAY_CLIENT_SECRET", ""),
             xray_cloud_url: s("XRAY_CLOUD_URL", "https://xray.cloud.getxray.app"),
             test_steps_mode: s("JIRA_TEST_STEPS", "auto").to_lowercase(),
+            test_format: s("JIRA_TEST_FORMAT", "steps").to_lowercase(),
             test_plan_types: list("JIRA_TEST_PLAN_TYPES", "Test Plan"),
             test_execution_types: list("JIRA_TEST_EXECUTION_TYPES", "Test Execution"),
             lead_release_days: s("LEAD_RELEASE_DAYS", "60").parse().unwrap_or(60),

@@ -114,7 +114,7 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 ## Finding your way: the side menu
 
 Every page is in the menu on the left, one click away, in groups: **★ My projects**; **Analyse**
-(Coverage report, Project knowledge, Specifications, Field suggestions); **Write** (Test case drafts,
+(Coverage report, Project knowledge, Specifications, Field suggestions, Test suite); **Write** (Test case drafts,
 Missing stories); **Run & verify** (Sprint, Release regression, Execution & NCRs, NCR verification,
 Test sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode lists its four pages the same
 way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
@@ -136,9 +136,12 @@ instead of hiding buttons.
 - **Approve shown pending** approves only what the filters and the search leave visible.
 - The report shows each linked test's title (click it for the start of its description), and
   *Suggestions skipped as duplicates* have **Create anyway**.
-- **Export** the shown drafts as **Excel** (a sheet with a row per test, and one with a row per step)
-  or **CSV** with one row per step grouped by *TCID*, the layout the Xray and Zephyr test case
-  importers read.
+- **Export** the shown drafts as **Excel** (a sheet with a row per test, and one with a row per step),
+  **CSV** with one row per step grouped by *TCID*, the layout the Xray and Zephyr test case
+  importers read, or a Cucumber **.feature** file (one scenario per test, tagged with its story).
+- **Steps / Gherkin** shows each draft's steps as a table or as a Gherkin scenario: preconditions
+  become *Given*, actions *When*, expected results *Then* (test data is added as *using "…"*). The
+  default follows *Settings → Jira → Test case format*.
 - In **Field suggestions**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
   about, to apply them together.
 
@@ -152,6 +155,10 @@ instead of hiding buttons.
   description then keeps the covered story, type, scenario and preconditions. Without a step API
   (Jira Cloud, or *Test steps* set to *A table in the description*) the steps are a table in the
   description, as before. If writing the steps fails, they stay in the description.
+- in **Gherkin** (*Settings → Jira → Test case format*), writes the test as a scenario instead: on
+  Jira Data Center / Server with Xray the test becomes a **Cucumber test** (*Test Type* Cucumber, the
+  steps in *Cucumber Scenario*); elsewhere the scenario goes in the description as a `gherkin` code
+  block.
 - sets the **Fix Version**: by default the fix version of the story the test covers. Pick another
   (or none) next to the button, or change the default in *Settings → Jira → Fix version of new
   tests*. A version Jira refuses is left out and the test is still created.
@@ -268,6 +275,39 @@ yet. Without Jira Software boards the open stories are shown.
   - **Open bugs** linked to the story.
 - Filter: not ready, without tests, failing, bugs. **Bugs in this sprint** lists the sprint's bugs;
   resolved ones are marked *re-test*.
+
+## Test suite: health checks and automation candidates
+
+Tab **Test suite** (under *Analyse*) looks at the test cases you already have, not at the stories.
+
+**Health checks** read the project's tests, test sets and the results of its test executions of the
+last 120 days (at most 15), and list the tests that need attention:
+
+| Check | What it finds |
+|---|---|
+| Not linked to a story | tests that count for no requirement; where the last analysis found a matching story, **Link to …** links it in Jira |
+| Failing again and again | the last two or more results failed or were blocked |
+| Flaky | passed and failed in turn (two or more changes in the last six results) |
+| Empty | no steps (in the test tool or the description) and next to no description |
+| Story changed since | the story changed after the test was last edited (as in the coverage report) |
+| Possible duplicates | the same title, or tests of one story that say much the same (embeddings, else word overlap) |
+| Titles that say little | *CLONE - …*, *Test 1*, *deneme*, fewer than three words |
+| Not run lately | no result in those executions (tests created in the last week are not counted) |
+
+The figures say how many tests have no problem at all. Each check lists its tests with the reason;
+**Copy keys** copies them for a Jira search or bulk change. Steps are read from the test tool for at
+most 150 tests without a description; when the test tool gives no steps at all, the empty check is
+skipped and the page says so.
+
+**Automation candidates** scores each test (0-100) on what pays back automation: how often it ran,
+whether it is in a test set or labelled for regression or smoke runs, its priority (or its story's),
+3-15 clear steps, and passing reliably; flaky tests and tests whose story changed score lower. Tests
+labelled *automated* (or *otomasyon*) are left out. **Draft script** has the AI write a first
+automated test from the manual steps in **Playwright (TypeScript)**, **Cypress**, **pytest +
+Playwright**, **Selenium + JUnit 5** or **Robot Framework**: one commented block per step, the
+expected results as assertions, `BASE_URL` and credentials from environment variables, and
+selectors it cannot know marked `TODO`. Copy or download it; the draft for a test and framework is
+kept until the test changes.
 
 ## Release regression set
 
@@ -874,7 +914,13 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/jira-log?project=ABC&limit=500` | changes the app made in Jira, newest first (all projects without `project`) |
 | GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
 | GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |
-| GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv&status=all` | drafts as Excel or CSV (one row per step) |
+| GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv\|feature&status=all` | drafts as Excel, CSV (one row per step) or a Cucumber feature file |
+| GET | `/api/projects/{key}/suite` | test suite health checks and automation candidates |
+| POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
+| GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / a sprint from the tester's side |
+| POST | `/api/projects/{key}/readiness/{story}?force=true` · `/readiness/{story}/comment` | the AI's readiness check of a story / post the questions in Jira |
+| GET / POST | `/api/projects/{key}/bugs/steps?test=` · `/bugs/draft` · `/bugs` | a failed test's steps / draft a bug report / create it |
+| POST | `/api/jira-log/{id}/undo` | undo a change the app made in Jira |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |
 | POST | `/api/projects/{key}/stale/reviewed` | a test was checked against its changed story (`{"test","story","hash"}`) |
 | POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |

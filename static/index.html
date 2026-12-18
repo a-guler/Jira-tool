@@ -187,6 +187,13 @@
   .spr-probs { margin:0 0 10px; padding-left:18px; } .spr-probs li { margin-bottom:6px; } .spr-sum { margin:0 0 8px; font-weight:600; } .spr-ask { margin-top:10px; display:flex; flex-direction:column; gap:8px; max-width:760px; }
   dialog.bugdlg { width:min(800px, 94vw); max-height:92vh; border:1px solid var(--line); border-radius:12px; padding:16px 22px 18px; background:var(--card); color:var(--ink); box-shadow:0 12px 40px var(--shadow); }
   dialog.bugdlg::backdrop { background:rgba(9,30,66,.45); }
+  pre.gherkin { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:8px 0 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
+  .sui-sum { padding:10px 16px; } .sui-check { padding:12px 16px; } .sui-h { font-size:15px; text-align:left; padding:0; } .sui-hint { margin:4px 0 0; font-size:13px; }
+  .sui-check .sui-tbl { margin-top:10px; } .sui-act { white-space:nowrap; text-align:right; } .sui-clean { font-size:13px; margin:4px 0 12px; }
+  .sui-intro label { font-weight:600; } .sui-why { display:flex; flex-wrap:wrap; gap:4px; }
+  .sui-score { width:70px; } .sui-score b { font-size:16px; } .sui-score .track { height:5px; border-radius:3px; background:var(--neutral-soft); overflow:hidden; margin-top:3px; } .sui-score .track > div { height:100%; background:var(--accent); border-radius:3px; }
+  .sui-code { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; max-height:52vh; overflow:auto; font-size:12.5px; line-height:1.45; white-space:pre; }
+  .sui-notes { margin:0; padding-left:18px; font-size:13px; } .sui-notes li { margin-bottom:3px; }
   .bug-top { display:flex; align-items:center; justify-content:space-between; gap:12px; } .bug-top h2 { margin:0; font-size:18px; } .bug-top .linkish { font-size:18px; }
   .bug-of { margin:2px 0 14px; font-size:13px; } .bug-body { display:flex; flex-direction:column; gap:12px; }
   .bug-f { display:flex; flex-direction:column; gap:4px; font-size:13px; min-width:0; } .bug-f > span { font-weight:600; } .bug-f input:not([type=checkbox]), .bug-f select, .bug-f textarea { width:100%; box-sizing:border-box; }
@@ -514,6 +521,7 @@
       <button class="tab eng-only" data-tab="knowledge" title="What the AI knows about the project: correct it, add a glossary and rules, and answer its questions">Project knowledge <span id="kn-count"></span></button>
       <button class="tab eng-only" data-tab="specs" title="Specifications: which requirements of a specification document the stories describe, and which tests check them">Specifications</button>
       <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
+      <button class="tab eng-only" data-tab="suite" title="The health of your existing test cases (not linked, not run, failing, flaky, empty, duplicated) and which ones to automate first">Test suite</button>
     <div class="nav-h eng-only" role="presentation">Write</div>
       <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
       <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
@@ -541,6 +549,7 @@
   <section id="specs" hidden></section>
   <section id="knowledge" hidden></section>
   <section id="fields" hidden></section>
+  <section id="suite" hidden></section>
   <section id="ncr" hidden></section>
   <section id="sprint" hidden></section>
   <section id="release" hidden></section>
@@ -744,7 +753,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  sprint: () => loadSprint(), release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  sprint: () => loadSprint(), suite: () => loadSuite(), release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -764,7 +773,7 @@ async function init() {
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
-  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); };
+  $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); if (!$("#sprint").hidden) loadSprint(); if (!$("#suite").hidden) loadSuite(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     PREFS = await api("/api/prefs").catch(() => PREFS);
     if (PREFS?.lang && PREFS.lang !== LANG) setLang(PREFS.lang, { save: false });
@@ -2353,6 +2362,153 @@ function execView(x, execs) {
             : t.defects.length ? null : el("span", { class: "muted" }, "–")))))) :
         el("div", { class: "empty" }, "No tests with this result."))
       : el("div", { class: "empty" }, "This execution has no tests yet.")];
+}
+
+// ------------------------------------------------------------ test suite: health checks and automation
+// The existing test cases: which are not linked, not run, failing again and again, flaky, empty,
+// badly named, duplicated or outdated; and which are worth automating first.
+const suiState = { project: null, data: null, view: "health", open: new Set(), done: new Set() };
+const SUITE_CHECKS = {
+  unlinked: ["Not linked to a story", "They don't count for coverage, and nobody can tell which requirement they check.", "mid"],
+  failing: ["Failing again and again", "Failed in each of their latest runs: a known bug, or does the test itself need fixing?", "bad"],
+  flaky: ["Flaky", "They pass and fail in turn: find out why before trusting their results.", "bad"],
+  empty: ["Empty", "No steps and next to no description: nobody can run them.", "bad"],
+  stale: ["Story changed since", "Their story changed after the test was last edited: check that the test still matches it.", "mid"],
+  duplicates: ["Possible duplicates", "The same title, or tests of one story that say much the same: merge them or tell them apart.", "mid"],
+  titles: ["Titles that say little", "A title should say what is checked, so the test can be found and understood in a run.", "mid"],
+  not_run: ["Not run lately", "No result in the test executions of the last 120 days: still needed, or obsolete?", ""],
+};
+const suiteFw = () => { try { return localStorage.getItem("automation-fw") || "playwright-ts"; } catch { return "playwright-ts"; } };
+
+async function loadSuite(force) {
+  const key = project();
+  if (!key) return;
+  if (suiState.project !== key) Object.assign(suiState, { project: key, data: null, open: new Set(), done: new Set() });
+  if (!suiState.data || force) {
+    fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
+    try { suiState.data = await api(`/api/projects/${key}/suite`); suiState.done = new Set(); }
+    catch (e) { return fill($("#suite"), el("div", { class: "banner" }, e.message)); }
+    if (key !== project()) return;
+  }
+  renderSuite();
+}
+
+function renderSuite() {
+  const d = suiState.data, v = suiState.view;
+  const order = Object.keys(SUITE_CHECKS);
+  const checks = order.map(id => d.checks.find(c => c.id === id)).filter(Boolean);
+  const problems = checks.filter(c => c.count), clean = checks.filter(c => !c.count);
+  const cands = d.automation.candidates;
+  const pct = d.tests ? Math.round(100 * d.healthy / d.tests) : 0;
+  fill($("#suite"),
+    el("div", { class: "toolbar" },
+      el("div", { class: "modes", role: "group", "aria-label": "Show" },
+        [["health", "Health checks", problems.length], ["automation", "Automation candidates", cands.length]].map(([k, l, n]) =>
+          el("button", { type: "button", class: v === k ? "on" : "", "aria-pressed": v === k, onclick: () => { suiState.view = k; renderSuite(); } }, l, el("span", { class: "seg-n" }, n)))),
+      el("span", { class: "grow" }),
+      el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(d.read_at)}`), el("button", { onclick: () => loadSuite(true) }, "Read Jira again")),
+    d.notes.length ? el("div", { class: "banner" }, d.notes.map(n => el("div", {}, n))) : null,
+    v === "health" ? [
+      el("div", { class: "kpis" },
+        trkKpi(d.tests, "Test cases"),
+        trkKpi(d.healthy, "With no problems found", pct >= 80 ? "s-ok" : pct >= 50 ? "s-mid" : "s-bad", `${pct}%`),
+        trkKpi(d.executions, "Recent executions read", "", "Test executions of the last 120 days (at most 15) whose results were read")),
+      d.tests ? el("div", { class: "card sui-sum" }, meter(pct, `${pct}% of the test cases have no problems found`)) : null,
+      problems.length ? problems.map(c => suiteCheck(c)) : el("div", { class: "empty" }, d.tests ? "No problems found in the test cases." : "The project has no test cases yet."),
+      clean.length ? el("p", { class: "muted sui-clean" }, el("span", { class: "s-ok" }, "✓ "), el("span", {}, "No problems:"), " ",
+        clean.map((c, i) => [i ? " · " : "", el("span", {}, SUITE_CHECKS[c.id][0])])) : null]
+    : suiteAutomation(d));
+}
+
+function suiteCheck(c) {
+  const [title, hint, cls] = SUITE_CHECKS[c.id] || [c.id, "", ""];
+  const open = suiState.open.has(c.id);
+  const key = project();
+  const toggle = () => { open ? suiState.open.delete(c.id) : suiState.open.add(c.id); renderSuite(); };
+  const keys = c.items.map(i => i.key);
+  const copy = () => { const t = keys.join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(keys.length, "test key")} copied.`), () => prompt("Copy:", t)); };
+  const link = async (it, btn) => {
+    btn.disabled = true; btn.textContent = "Linking…";
+    try {
+      const r = await api(`/api/projects/${key}/links`, { method: "POST", body: JSON.stringify({ test: it.key, requirement: it.story }) });
+      suiState.done.add(it.key);
+      msg(r.dry_run ? "Dry run: nothing was changed in Jira." : `${it.key} linked to ${it.story}.`);
+      renderSuite();
+    } catch (e) { msg("Error: " + e.message); btn.disabled = false; btn.textContent = `Link to ${it.story}`; }
+  };
+  const action = it => c.id === "unlinked" && it.story ? (suiState.done.has(it.key) ? el("span", { class: "s-ok" }, `✓ Linked to ${it.story}`)
+      : el("button", { class: "small", title: "The analysis found this story to be the closest match: link the test to it in Jira", onclick: e => link(it, e.target) }, `Link to ${it.story}`))
+    : it.other ? el("span", {}, el("span", { class: "muted" }, "Compare with "), jk(it.other))
+    : it.story ? el("span", {}, el("span", { class: "muted" }, "Story "), jk(it.story)) : null;
+  return el("div", { class: "card sui-check" },
+    el("button", { class: "sui-h linkish", "aria-expanded": open, onclick: toggle },
+      el("span", { class: "bchip " + cls }, c.count), " ", el("b", {}, title), " ", el("span", { class: "muted", "aria-hidden": "true" }, open ? "▴" : "▾")),
+    el("p", { class: "muted sui-hint" }, hint),
+    open ? [
+      el("table", { class: "pf sui-tbl" },
+        el("thead", {}, el("tr", {}, ["Test", "Why", ""].map(h => el("th", {}, h)))),
+        el("tbody", {}, c.items.map(it => el("tr", {},
+          el("td", {}, jk(it.key), el("div", { translate: "no" }, it.summary)),
+          el("td", {}, it.note ? el("span", {}, it.note) : el("span", { class: "muted" }, "–")),
+          el("td", { class: "sui-act" }, action(it)))))),
+      el("div", { class: "toolbar", style: "margin-top:8px" },
+        c.count > c.items.length ? el("span", { class: "muted" }, `The first ${c.items.length} of ${c.count} are listed.`) : null,
+        el("span", { class: "grow" }),
+        el("button", { onclick: copy, title: "Copy the keys, e.g. for a Jira search (key in (…)) or a bulk change" }, "Copy keys"))] : null);
+}
+
+function suiteAutomation(d) {
+  const a = d.automation, fw = suiteFw();
+  const pick = el("select", { "aria-label": "Framework", onchange: e => { try { localStorage.setItem("automation-fw", e.target.value); } catch {} } },
+    a.frameworks.map(f => el("option", { value: f.id, translate: "no", ...(f.id === fw ? { selected: "" } : {}) }, f.name)));
+  return [
+    el("div", { class: "card sui-intro" },
+      el("p", { style: "margin:0 0 6px" }, "Tests that run often, pass reliably, matter most and have clear steps pay back automation first."),
+      a.automated ? el("p", { class: "muted", style: "margin:0 0 6px" }, `${plural(a.automated, "test")} already labelled as automated ${a.automated === 1 ? "is" : "are"} left out.`) : null,
+      el("label", {}, "Draft scripts for ", pick)),
+    a.candidates.length ? el("div", { class: "card" }, el("table", { class: "pf sui-tbl", id: "sui-auto" },
+      el("thead", {}, el("tr", {}, ["Score", "Test", "Why", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, a.candidates.map(c => el("tr", {},
+        el("td", { class: "sui-score" }, el("b", {}, c.score), el("div", { class: "track" }, el("div", { style: `width:${c.score}%` }))),
+        el("td", {}, jk(c.key), el("div", { translate: "no" }, c.summary),
+          c.stories.length ? el("div", { class: "muted", style: "font-size:12px" }, "Story ", c.stories.map((s, i) => [i ? ", " : "", jk(s.key)])) : null),
+        el("td", {}, el("div", { class: "sui-why" }, c.reasons.map(r => el("span", { class: "ftype" }, r)))),
+        el("td", { class: "sui-act" }, el("button", { class: "small", title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data",
+          onclick: () => scriptDialog(c, pick.value) }, "Draft script")))))))
+      : el("div", { class: "empty" }, "No test stands out for automation yet: tests need steps, and results from test executions help."),
+  ];
+}
+
+async function scriptDialog(c, fw) {
+  const key = project(), d = suiState.data;
+  const dlg = el("dialog", { class: "bugdlg scriptdlg", "aria-label": `Automation draft for ${c.key}` });
+  const body = el("div", { class: "bug-body" });
+  const pick = el("select", { "aria-label": "Framework", onchange: e => { try { localStorage.setItem("automation-fw", e.target.value); } catch {} draft(e.target.value); } },
+    d.automation.frameworks.map(f => el("option", { value: f.id, translate: "no", ...(f.id === fw ? { selected: "" } : {}) }, f.name)));
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.append(
+    el("div", { class: "bug-top" }, el("h2", {}, "🤖 Automation draft"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: () => dlg.close() }, "✕")),
+    el("p", { class: "muted bug-of" }, el("span", {}, "Test:"), " ", jk(c.key), " ", el("span", { translate: "no" }, c.summary), " · ", pick),
+    body);
+  document.body.append(dlg);
+  dlg.showModal();
+  draft(fw);
+  async function draft(f) {
+    fill(body, el("div", { class: "empty" }, "The AI is writing the script from the test's steps…"));
+    let r;
+    try { r = await api(`/api/projects/${key}/automation/${c.key}`, { method: "POST", body: JSON.stringify({ framework: f }) }); }
+    catch (e) { return fill(body, el("div", { class: "banner" }, e.message)); }
+    if (pick.value !== f) return;
+    const copy = () => navigator.clipboard?.writeText(r.code).then(() => msg("Script copied."), () => msg("Could not copy: select the code instead."));
+    fill(body,
+      el("p", { class: "muted", style: "margin:0" }, "A first draft: check every step, replace the selectors marked TODO and add the test data before running it."),
+      r.notes.length ? el("ul", { class: "sui-notes", translate: "no" }, r.notes.map(n => el("li", {}, n))) : null,
+      el("pre", { class: "sui-code", translate: "no", tabindex: "0" }, el("code", {}, r.code)),
+      el("div", { class: "bug-actions" },
+        el("button", { class: "primary", onclick: copy }, "Copy"),
+        el("a", { href: URL.createObjectURL(new Blob([r.code], { type: "text/plain" })), download: r.file_name }, el("button", { tabindex: "-1" }, `Download ${r.file_name}`)),
+        el("span", { class: "muted", translate: "no" }, r.framework_name)));
+  }
 }
 
 // ------------------------------------------------------------ sprint: its stories from the tester's side
@@ -4033,6 +4189,7 @@ const SETTINGS_FORM = [
     { k: "acceptance_criteria_field", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Added to the story search, e.g. statusCategory != Done" },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
+    { k: "test_format", type: "select", label: "Test case format", opts: [["steps", "Steps: action and expected result"], ["gherkin", "Gherkin: Given / When / Then (Cucumber)"]], help: "How new test cases are written in Jira. With Gherkin, a test becomes an Xray Cucumber test on Data Center / Server when the Cucumber fields exist; otherwise the scenario goes in the description. Drafts can be viewed either way." },
     { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud they become Xray test steps when the Xray API key below is set, otherwise they go in the description. If writing steps fails, they stay in the description." },
     { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", ph: "empty = no fix version", opts: ["story"], help: "\"story\" = the fix version of the story the test covers; empty = none; or a version name, e.g. 2.4. You can also pick one on the drafts page before adding tests to Jira. A version Jira does not know is left out." },
     { k: "test_set_type", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, the app looks for one named like a test set." },
@@ -4722,7 +4879,7 @@ function versionsOf(d) {
   return c === "story" ? (verOf[d.test.covers] || []) : c ? [c] : [];
 }
 function openDrafts(story) {
-  draftFilter = { cat: "", story };
+  draftFilter = { cat: "", story, view: draftFilter.view };
   document.querySelector('.tab[data-tab="drafts"]').click();
 }
 
@@ -4768,9 +4925,13 @@ async function loadDrafts() {
       draftSel.size ? el("button", { class: "primary", onclick: () => bulkEditPanel(all) }, `Edit ${draftSel.size} selected…`) : null,
       draftSel.size ? el("button", { class: "small", onclick: () => { draftSel.clear(); loadDrafts(); } }, "Clear selection") : null,
       el("label", { title: "Hide the steps to see more drafts at once" }, el("input", { type: "checkbox", ...(compact ? { checked: "" } : {}), onchange: e => { draftFilter.compact = e.target.checked; loadDrafts(); } }), " Compact"),
+      compact ? null : el("div", { class: "modes", role: "group", "aria-label": "Show the steps as" }, [["steps", "Steps"], ["gherkin", "Gherkin"]].map(([k, l]) =>
+        el("button", { type: "button", class: draftView() === k ? "on" : "", "aria-pressed": draftView() === k, title: k === "gherkin" ? "Given / When / Then, as Cucumber reads it" : "Action and expected result per step",
+          onclick: () => { draftFilter.view = k; loadDrafts(); } }, l))),
       el("span", { class: "export" }, "Export",
-        ["xlsx", "csv"].map(f => el("a", { href: `/api/projects/${project()}/drafts/export?format=${f}&status=${st}`,
-          title: f === "csv" ? "One row per step, grouped by TCID: the layout the Xray and Zephyr test case importers read" : "Excel: one sheet with a row per test, one with a row per step" }, f === "csv" ? "CSV" : "Excel"))),
+        ["xlsx", "csv", "feature"].map(f => el("a", { href: `/api/projects/${project()}/drafts/export?format=${f}&status=${st}`,
+          title: f === "csv" ? "One row per step, grouped by TCID: the layout the Xray and Zephyr test case importers read" : f === "feature" ? "A Cucumber feature file: one scenario per test, tagged with its story" : "Excel: one sheet with a row per test, one with a row per step" },
+          f === "csv" ? "CSV" : f === "feature" ? ".feature" : "Excel"))),
       el("label", { style: "margin-left:auto", title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
       el("button", { class: "primary", onclick: publishApproved, ...(approved && !pubRun ? {} : { disabled: "" }) }, pubRun ? "Creating in Jira…" : `Add ${approved} approved to Jira`)),
     pubRun ? el("div", { class: "card pub-run", role: "status" },
@@ -4881,10 +5042,12 @@ function draftCard(d, cat, compact) {
           el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve")]
         : [el("span", { class: "s-" + (d.status === "approved" ? "ok" : "bad"), style: "align-self:center; font-weight:600" }, d.status === "approved" ? "✓ Approved" : "✗ Rejected"),
           el("button", { title: "Back to review", onclick: () => review(d.id, "reopen") }, "Undo")])),
-    compact ? null : t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
-    compact ? null : stepsTable(t.steps));
+    compact || (draftView() === "gherkin" && d.gherkin) ? null : t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
+    compact ? null : draftView() === "gherkin" && d.gherkin ? el("pre", { class: "gherkin", translate: "no" }, d.gherkin) : stepsTable(t.steps));
   return card;
 }
+// Steps or Gherkin: the reviewer's choice, else the house format from Settings
+const draftView = () => draftFilter.view || (CFG.test_format === "gherkin" ? "gherkin" : "steps");
 function stepsTable(steps) {
   const withData = steps.some(s => (s.data || "").trim());
   return el("table", { class: "steps", style: "margin-top:8px" },

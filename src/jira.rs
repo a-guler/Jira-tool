@@ -58,6 +58,11 @@ pub trait JiraApi: Send + Sync {
     async fn set_description(&self, _key: &str, _description: &str) -> Result<()> {
         Ok(())
     }
+    /// Make `key` an Xray Cucumber test with `steps` (Given / When / Then lines) as its scenario.
+    /// false: the connection has no Cucumber fields (the scenario stays in the description).
+    async fn set_cucumber(&self, _key: &str, _steps: &str) -> Result<bool> {
+        Ok(false)
+    }
     /// Link `test_key` to `requirement_key` so the test "tests" the requirement.
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()>;
     /// Each test's run in a test execution (status e.g. PASS, FAIL, TODO), where the test tool
@@ -1000,6 +1005,33 @@ impl JiraApi for JiraClient {
         )
         .await?;
         Ok(())
+    }
+
+    async fn set_cucumber(&self, key: &str, steps: &str) -> Result<bool> {
+        // Xray Server / Data Center keeps Cucumber tests in its own fields; Xray Cloud does not
+        if self.s.jira_deployment != JiraDeployment::Server || self.xray.is_some() {
+            return Ok(false);
+        }
+        let (kind, scenario) = (
+            self.field_id("Test Type").await,
+            self.field_id("Cucumber Scenario").await,
+        );
+        if kind.is_empty() || scenario.is_empty() {
+            return Ok(false);
+        }
+        let mut fields = json!({});
+        fields[&kind] = json!({"value": "Cucumber"});
+        fields[&scenario] = json!(steps);
+        let cucumber_kind = self.field_id("Cucumber Test Type").await;
+        if !cucumber_kind.is_empty() {
+            fields[&cucumber_kind] = json!({"value": "Scenario"});
+        }
+        self.send(
+            self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{key}"))
+                .json(&json!({ "fields": fields })),
+        )
+        .await?;
+        Ok(true)
     }
 
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {

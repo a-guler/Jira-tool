@@ -481,6 +481,37 @@ at a time. `post_readiness_questions` adds the tester's comment under the write 
 Routes: `GET /api/projects/{key}/sprints`, `GET …/sprints/{id|open}`, `POST …/readiness/{story}`
 (`?force=true`), `POST …/readiness/{story}/comment`.
 
+### Test suite health and automation (`hygiene.rs`)
+`test_suite` reads the tests, stories and test sets once (`load_test_sets`) and the runs of the
+recent executions (`recent_execution_runs`, shared with `recent_runs`): `histories` gives each test
+its results newest first. Checks: no story (`coverage_map`, either link side; the latest report's
+`possible_tests` suggest a story), not run (only when results exist; tests from the last 7 days
+skipped), failing again (the latest ≥ 2 results failed), flaky (≥ 2 pass/fail changes in the last
+6), empty (fewer than 10 letters of description and no steps; `test_steps` is read for at most
+`MAX_STEP_READS` tests without a description, and the check is skipped when the tool gives no steps
+while most descriptions are empty), titles (`title_problem`), duplicates (`title_key` across the
+project, then tests of one story at the duplicate threshold, at least 0.85 with embeddings, 0.8 Dice
+without) and the report's stale tests. At most 200 tests per check. `automation_score` adds runs
+(×8, up to 5), a set or regression/smoke label (+15), high priority of the test or its story (+15),
+3-15 steps (+15; unknown +8), reliably passing (+15) and takes off flaky (−10) or stale (−5); tests
+labelled automated are skipped, the top 50 kept. `automation_script` sends the steps, the story's
+criteria and the environments to `AUTOMATION_SYSTEM` for one of `FRAMEWORKS`; the result (code
+without a Markdown fence, a file name, up to 5 notes) is cached in `analysis_cache` under
+`automation:{test}:{framework}` by fingerprint. Routes: `GET /api/projects/{key}/suite`,
+`POST …/automation/{test}`.
+
+### Gherkin (`gherkin.rs`)
+`steps_body` turns preconditions into Given/And, actions into When/And (data as `using "…"`) and
+expected results into Then/And, removing keywords, bullets and full stops the text already has and
+lower-casing a capitalised first word (not *I*, *İ* or acronyms). `scenario` adds the title and tags;
+`feature` writes one Feature per file with each scenario tagged with its story. The drafts list adds
+a `gherkin` field; the export takes `format=feature`. With `test_format = gherkin`
+(`JIRA_TEST_FORMAT`) the publisher writes the scenario into the description and calls
+`JiraApi::set_cucumber`: on Data Center / Server it sets *Test Type* = Cucumber, *Cucumber Scenario*
+and *Cucumber Test Type* = Scenario when the fields exist (found by name) and then removes the
+scenario from the description; elsewhere it returns false and the description keeps it. Steps are
+not written as test steps then.
+
 ### Bug from a failed test (`bugs.rs`)
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
 `/rest/raven/1.0/api/test/{key}/step`, both the old `step/data/result` and the newer `fields`
@@ -603,6 +634,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/specs` (raw file body, `?name=`), `POST …/specs/{doc}/check`, `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
+| `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

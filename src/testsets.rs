@@ -125,7 +125,7 @@ impl SetData {
 }
 
 /// Sort "SHOP-9" before "SHOP-10".
-fn key_order(k: &str) -> (String, u64) {
+pub fn key_order(k: &str) -> (String, u64) {
     let (p, n) = k.rsplit_once('-').unwrap_or((k, ""));
     (p.to_string(), n.parse().unwrap_or(0))
 }

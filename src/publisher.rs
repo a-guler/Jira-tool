@@ -37,6 +37,17 @@ pub fn render_description(t: &SuggestedTest) -> String {
     description(t, true)
 }
 
+/// The description with the test as a Gherkin scenario in place of the steps table.
+pub fn gherkin_description(t: &SuggestedTest) -> String {
+    let d = description(t, false);
+    let (head, foot) = d.rsplit_once("\n\n").unwrap_or((&d, ""));
+    format!(
+        "{}\n\nh3. Scenario\n{{code:gherkin}}\n{}{{code}}\n\n{foot}",
+        head.trim_end(),
+        crate::gherkin::scenario(t, &[], 0)
+    )
+}
+
 /// The description; `steps`: with the steps table (when they are not written as test steps).
 pub fn description(t: &SuggestedTest, steps: bool) -> String {
     let cell = |s: &str| s.replace('|', "/").replace('\n', " ");
@@ -176,12 +187,18 @@ pub async fn publish_with(
             continue;
         }
         let mut versions = versions_for(&choice, &t.covers, &of_story);
+        let gherkin = s.test_format == "gherkin";
+        let text = if gherkin {
+            gherkin_description(t)
+        } else {
+            render_description(t)
+        };
         match jira
             .create_test(
                 project,
                 &s.test_issue_type,
                 &t.title,
-                &render_description(t),
+                &text,
                 &labels_for(&s.test_labels, &t.labels),
                 Some(&t.priority),
                 &versions,
@@ -199,19 +216,40 @@ pub async fn publish_with(
                     versions.clear();
                 }
                 // The issue exists even if a later step fails: keep the key, record the problem.
-                let steps = match jira.add_test_steps(&key, &t.steps).await {
-                    Ok(Some(api)) => {
-                        // the steps are test steps now: take the table out of the description
-                        if let Err(e) = jira.set_description(&key, &description(t, false)).await {
-                            tracing::warn!("{key}: removing the steps table from the description failed: {e:#}");
+                let steps = if gherkin {
+                    let body = crate::gherkin::steps_body(&t.preconditions, &t.steps);
+                    match jira.set_cucumber(&key, &body).await {
+                        Ok(true) => {
+                            // a Cucumber test now: the scenario is in its own field
+                            if let Err(e) = jira.set_description(&key, &description(t, false)).await
+                            {
+                                tracing::warn!("{key}: removing the scenario from the description failed: {e:#}");
+                            }
+                            "cucumber".to_string()
                         }
-                        api.to_string()
+                        Ok(false) => "description".to_string(),
+                        Err(e) => {
+                            tracing::warn!("{key}: making it a Cucumber test failed: {e:#}");
+                            warnings.push(format!("scenario kept in the description: {e}"));
+                            "description".to_string()
+                        }
                     }
-                    Ok(None) => "description".to_string(),
-                    Err(e) => {
-                        tracing::warn!("{key}: adding test steps failed: {e:#}");
-                        warnings.push(format!("steps kept in the description: {e}"));
-                        "description".to_string()
+                } else {
+                    match jira.add_test_steps(&key, &t.steps).await {
+                        Ok(Some(api)) => {
+                            // the steps are test steps now: take the table out of the description
+                            if let Err(e) = jira.set_description(&key, &description(t, false)).await
+                            {
+                                tracing::warn!("{key}: removing the steps table from the description failed: {e:#}");
+                            }
+                            api.to_string()
+                        }
+                        Ok(None) => "description".to_string(),
+                        Err(e) => {
+                            tracing::warn!("{key}: adding test steps failed: {e:#}");
+                            warnings.push(format!("steps kept in the description: {e}"));
+                            "description".to_string()
+                        }
                     }
                 };
                 if !t.components.is_empty() {
@@ -229,11 +267,13 @@ pub async fn publish_with(
                 if !versions.is_empty() {
                     note.push(format!("fix version {}", versions.join(", ")));
                 }
-                if steps != "description" {
-                    note.push(format!(
+                match steps.as_str() {
+                    "description" => {}
+                    "cucumber" => note.push("Xray Cucumber scenario".into()),
+                    api => note.push(format!(
                         "{} steps",
-                        if steps == "xray" { "Xray" } else { "Zephyr" }
-                    ));
+                        if api == "xray" { "Xray" } else { "Zephyr" }
+                    )),
                 }
                 note.extend(warnings.iter().cloned());
                 if !note.is_empty() {

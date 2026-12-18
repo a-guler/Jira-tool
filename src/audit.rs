@@ -386,6 +386,17 @@ impl JiraApi for Audited {
     async fn set_description(&self, key: &str, description: &str) -> Result<()> {
         self.inner.set_description(key, description).await
     }
+    async fn set_cucumber(&self, key: &str, steps: &str) -> Result<bool> {
+        let done = self.inner.set_cucumber(key, steps).await?;
+        if done {
+            self.log(
+                "test steps",
+                key,
+                format!("Cucumber scenario ({} lines)", steps.lines().count()),
+            );
+        }
+        Ok(done)
+    }
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
         self.inner
             .link(test_key, requirement_key, link_type)

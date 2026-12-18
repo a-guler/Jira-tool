@@ -10,6 +10,8 @@ pub mod demo;
 pub mod embed;
 pub mod epics;
 pub mod export;
+pub mod gherkin;
+pub mod hygiene;
 pub mod jira;
 pub mod knowledge;
 pub mod lead;

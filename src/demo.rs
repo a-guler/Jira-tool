@@ -615,6 +615,21 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
+    async fn set_cucumber(&self, key: &str, steps: &str) -> Result<bool> {
+        // like Xray Server: a Cucumber test keeps its scenario in a field of its own
+        if let Some(i) = self
+            .issues
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|i| i.key == key)
+        {
+            i.details.retain(|(f, _)| f != "Cucumber Scenario");
+            i.details
+                .push(("Cucumber Scenario".into(), steps.to_string()));
+        }
+        Ok(true)
+    }
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
         let mut issues = self.issues.lock().unwrap();
         let ty = issues
@@ -1430,6 +1445,146 @@ fn demo_readiness(user: &str) -> String {
 }
 
 /// A bug report from the facts in the prompt (see `bugs::draft_bug`).
+/// A first automated test drafted from the manual steps, in the framework asked for.
+fn demo_script(user: &str) -> String {
+    let fw = user
+        .lines()
+        .find_map(|l| l.strip_prefix("Framework: "))
+        .unwrap_or("Playwright (TypeScript)");
+    let (key, title) = user
+        .lines()
+        .find_map(|l| l.strip_prefix("TEST "))
+        .and_then(|l| l.split_once(": "))
+        .unwrap_or(("TEST-1", "Test"));
+    let steps = crate::hygiene::demo_steps(user);
+    let q = |s: &str| s.replace('\'', "\\'").replace('"', "'");
+    let mut body = String::new();
+    let (code, ext) = if fw.starts_with("Playwright") {
+        for (n, st) in steps.iter().enumerate() {
+            body.push_str(&format!("  // Step {}: {}\n", n + 1, st.action));
+            body.push_str("  // TODO: the action, e.g. await page.getByRole('button', { name: '…' }).click();\n");
+            if !st.expected.is_empty() {
+                body.push_str(&format!(
+                    "  await expect(page.getByText('{}')).toBeVisible(); // TODO: check the selector\n",
+                    q(&st.expected)
+                ));
+            }
+            body.push('\n');
+        }
+        (
+            format!(
+                "import {{ test, expect }} from '@playwright/test';\n\n// {key}\ntest('{}', async ({{ page }}) => {{\n  await page.goto(process.env.BASE_URL ?? '/');\n\n{}}});\n",
+                q(title),
+                body
+            ),
+            "spec.ts",
+        )
+    } else if fw.starts_with("Cypress") {
+        for (n, st) in steps.iter().enumerate() {
+            body.push_str(&format!("    // Step {}: {}\n", n + 1, st.action));
+            if !st.expected.is_empty() {
+                body.push_str(&format!(
+                    "    cy.contains('{}').should('be.visible'); // TODO: check the selector\n",
+                    q(&st.expected)
+                ));
+            }
+        }
+        (
+            format!(
+                "// {key}\ndescribe('{}', () => {{\n  it('{}', () => {{\n    cy.visit(Cypress.env('BASE_URL') || '/');\n{}  }});\n}});\n",
+                q(title), q(title), body
+            ),
+            "cy.js",
+        )
+    } else if fw.starts_with("pytest") {
+        for (n, st) in steps.iter().enumerate() {
+            body.push_str(&format!("    # Step {}: {}\n", n + 1, st.action));
+            if !st.expected.is_empty() {
+                body.push_str(&format!(
+                    "    expect(page.get_by_text(\"{}\")).to_be_visible()  # TODO: check the selector\n",
+                    st.expected.replace('"', "'")
+                ));
+            }
+        }
+        let name: String = title
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '_' })
+            .collect();
+        (
+            format!(
+                "import os\n\nfrom playwright.sync_api import Page, expect\n\n\n# {key}\ndef test_{}(page: Page):\n    page.goto(os.environ.get(\"BASE_URL\", \"/\"))\n{}",
+                name.split('_').filter(|w| !w.is_empty()).collect::<Vec<_>>().join("_"),
+                body
+            ),
+            "py",
+        )
+    } else if fw.starts_with("Selenium") {
+        for (n, st) in steps.iter().enumerate() {
+            body.push_str(&format!("        // Step {}: {}\n", n + 1, st.action));
+            if !st.expected.is_empty() {
+                body.push_str(&format!(
+                    "        assertTrue(driver.getPageSource().contains(\"{}\")); // TODO: check\n",
+                    st.expected.replace('"', "'")
+                ));
+            }
+        }
+        let class: String = title
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(|w| {
+                let mut c = w.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
+            })
+            .collect();
+        let class = if class.is_empty() {
+            "Manual".to_string()
+        } else {
+            class
+        };
+        let method = {
+            let mut c = class.chars();
+            c.next()
+                .map(|f| f.to_lowercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        };
+        (
+            format!(
+                "import static org.junit.jupiter.api.Assertions.assertTrue;\n\nimport org.junit.jupiter.api.*;\nimport org.openqa.selenium.WebDriver;\nimport org.openqa.selenium.chrome.ChromeDriver;\n\n// {key}\nclass {class}Test {{\n    WebDriver driver;\n\n    @BeforeEach\n    void open() {{\n        driver = new ChromeDriver();\n        driver.get(System.getenv(\"BASE_URL\"));\n    }}\n\n    @Test\n    void {}() {{\n{body}    }}\n\n    @AfterEach\n    void close() {{\n        driver.quit();\n    }}\n}}\n",
+                method
+            ),
+            "java",
+        )
+    } else {
+        for (n, st) in steps.iter().enumerate() {
+            body.push_str(&format!("    # Step {}: {}\n", n + 1, st.action));
+            if !st.expected.is_empty() {
+                body.push_str(&format!(
+                    "    Page Should Contain    {}    # TODO: check\n",
+                    st.expected
+                ));
+            }
+        }
+        (
+            format!(
+                "*** Settings ***\nLibrary    SeleniumLibrary\n\n*** Test Cases ***\n{title}\n    [Documentation]    {key}\n    Open Browser    %{{BASE_URL}}    chrome\n{body}    [Teardown]    Close Browser\n"
+            ),
+            "robot",
+        )
+    };
+    json!({
+        "code": code,
+        "file_name": format!("{}.{ext}", key.to_lowercase().replace('-', "_")),
+        "notes": [
+            "Selectors marked TODO are guesses: replace them with the app's real ones.",
+            "Set BASE_URL to the test environment before running.",
+        ],
+    })
+    .to_string()
+}
+
 fn demo_bug(user: &str) -> String {
     let line = |p: &str| {
         user.lines()
@@ -1612,6 +1767,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::bugs::BUG_SYSTEM) {
             return Ok(demo_bug(user));
+        }
+        if system.starts_with(crate::hygiene::AUTOMATION_SYSTEM) {
+            return Ok(demo_script(user));
         }
         if system.starts_with(crate::knowledge::LESSON_SYSTEM) {
             return Ok(demo_lessons(user));

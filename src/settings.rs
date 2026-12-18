@@ -48,6 +48,7 @@ pub struct SettingsPatch {
     pub xray_client_secret: Option<String>,
     pub xray_cloud_url: Option<String>,
     pub test_steps_mode: Option<String>,
+    pub test_format: Option<String>,
     pub test_plan_types: Option<Vec<String>>,
     pub test_execution_types: Option<Vec<String>>,
     pub lead_release_days: Option<u32>,
@@ -287,6 +288,13 @@ impl SettingsPatch {
             }
             s.test_steps_mode = m;
         }
+        if let Some(m) = &p.test_format {
+            let m = m.trim().to_lowercase();
+            if !["steps", "gherkin"].contains(&m.as_str()) {
+                bail!("Test format must be 'steps' or 'gherkin'");
+            }
+            s.test_format = m;
+        }
         if let Some(d) = p.lead_release_days {
             if !(7..=365).contains(&d) {
                 bail!("Releases ahead must be between 7 and 365 days");
@@ -475,6 +483,7 @@ pub fn public_view(s: &Settings) -> Value {
     v["test_set_type"] = json!(s.test_set_type);
     v["test_set_mode"] = json!(s.test_set_mode);
     v["test_steps_mode"] = json!(s.test_steps_mode);
+    v["test_format"] = json!(s.test_format);
     v["xray_client_id"] = json!(s.xray_client_id);
     v["xray_client_secret_set"] = json!(!s.xray_client_secret.is_empty());
     v["xray_cloud_url"] = json!(s.xray_cloud_url);
