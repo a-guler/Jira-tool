@@ -383,6 +383,11 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/knowledge/lessons/{id}/{action}",
             post(lesson_action),
         )
+        .route("/api/projects/{key}/knowledge/shared", get(shared_status))
+        .route(
+            "/api/projects/{key}/knowledge/shared/{action}",
+            post(shared_action),
+        )
         .route(
             "/api/projects/{key}/knowledge/import",
             post(import_knowledge).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
@@ -2790,6 +2795,65 @@ async fn lesson_action(
             .lesson(&key, &id, accept)
             .map_err(knowledge_error)?,
     ))
+}
+
+/// The errors of sharing knowledge in Jira, with the status the user can act on.
+fn sharing_error(e: anyhow::Error) -> ApiError {
+    if let Some(b) = busy(&e) {
+        return b;
+    }
+    let m = format!("{e:#}");
+    let status = if m.starts_with("nobody has shared") {
+        StatusCode::NOT_FOUND
+    } else if m.contains("Administer Projects permission") {
+        StatusCode::FORBIDDEN
+    } else if m.contains("being changed right now") {
+        StatusCode::CONFLICT
+    } else if m.starts_with("there is no project knowledge")
+        || m.contains("too big")
+        || m.contains("at most")
+    {
+        StatusCode::BAD_REQUEST
+    } else {
+        tracing::error!("{m}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    ApiError(status, m)
+}
+
+/// Your knowledge against the team's in Jira.
+async fn shared_status(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !crate::settings::jira_configured(&a.s) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira first".into(),
+        ));
+    }
+    Ok(Json(a.shared_status(&key).await.map_err(sharing_error)?))
+}
+
+/// `get`: take the team's knowledge into yours; `share`: merge and write it to Jira.
+async fn shared_action(
+    State(app): State<AppState>,
+    Path((key, action)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !crate::settings::jira_configured(&a.s) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira first".into(),
+        ));
+    }
+    let r = match action.as_str() {
+        "get" => a.get_shared(&key).await,
+        "share" => a.share_knowledge(&key).await,
+        _ => return Err(ApiError(StatusCode::NOT_FOUND, "unknown action".into())),
+    };
+    Ok(Json(r.map_err(sharing_error)?))
 }
 
 async fn export_knowledge(

@@ -341,6 +341,25 @@ a project reset.
 - Export/import: `{format: "jira-test-assistant-knowledge", version: 1, …}`; import adds entries not
   there yet (terms by name, list entries by text, answers by id) or replaces.
 
+### Shared project knowledge (`sharing.rs`)
+The shareable part of the knowledge (`normal`: brief fields, glossary, rules, test and story rules,
+out of scope, environment, answers; malformed entries dropped) is written as
+`{format, version, project, updated_at, updated_by, app_version, knowledge}` to the project property
+`jira-test-assistant.knowledge` (`JiraApi::shared_knowledge` / `set_shared_knowledge`, REST
+`/rest/api/2/project/{key}/properties/…`, Cloud and Data Center alike). A document over 30 KB is
+split (`pack`): the property keeps the details, the number of parts and a hash of the text; the parts
+go to `….1`, `….2` (at most 20), written before the head so a reader can tell a half-written
+version by the hash (`unpack`). The setting `knowledge-shared:{project}` keeps the version last
+synced and its hash (`hash` of the canonical JSON, key order ignored). `merge3(base, mine, theirs)`
+matches entries by glossary term, answer id or text: removed on one side and unchanged on the other
+→ removed; changed on one side → that change; changed on both → yours; added → kept; without a base
+(first sync) nothing is removed. `get_shared` merges and remembers Jira's version; `share_knowledge`
+(write guard) merges, writes when Jira differs and remembers the result. `JiraApi::can_administer`
+(`mypermissions … ADMINISTER_PROJECTS`) tells the page whether sharing can work; `me` names the
+sharer. The audit wrapper logs each write with the previous version, and `audit::undo` puts it back
+while Jira still holds what was written. Routes: `GET /api/projects/{key}/knowledge/shared`,
+`POST …/knowledge/shared/{get|share}`.
+
 ### Portfolio mode (`lead.rs`)
 A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
 - **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
@@ -660,6 +679,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
+| `GET …/knowledge/shared`, `POST …/knowledge/shared/{get\|share}` | Project knowledge shared with the team in Jira |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

@@ -44,7 +44,7 @@ const MAX_CALLS: usize = 4;
 const QUESTIONS_PER_CALL: usize = 5;
 const MAX_OPEN: usize = 12;
 /// Limits on what the user enters.
-const MAX_ITEMS: usize = 300;
+pub(crate) const MAX_ITEMS: usize = 300;
 const MAX_TEXT: usize = 1000;
 
 pub const BRIEF_FIELDS: &[&str] = &[
@@ -400,7 +400,7 @@ fn clean_list(v: &Value, what: &str) -> Result<Vec<String>> {
 }
 
 impl Analyzer {
-    fn knowledge_raw(&self, project: &str) -> Result<Value> {
+    pub(crate) fn knowledge_raw(&self, project: &str) -> Result<Value> {
         Ok(self
             .store
             .get_setting(&setting_key(project))?
@@ -408,7 +408,7 @@ impl Analyzer {
             .unwrap_or_else(|| json!({})))
     }
 
-    fn put_knowledge(&self, project: &str, mut v: Value) -> Result<()> {
+    pub(crate) fn put_knowledge(&self, project: &str, mut v: Value) -> Result<()> {
         v["updated_at"] = json!(now());
         self.store.put_setting(&setting_key(project), &v)
     }

@@ -144,6 +144,28 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The project knowledge the team shares in Jira (a project property, see `sharing`); None
+    /// when nobody has shared it.
+    async fn shared_knowledge(&self, _project: &str) -> Result<Option<Value>> {
+        anyhow::bail!("sharing knowledge is not supported by this Jira connection")
+    }
+
+    /// Write (Some) or remove (None) the shared project knowledge.
+    async fn set_shared_knowledge(&self, _project: &str, _doc: Option<&Value>) -> Result<()> {
+        anyhow::bail!("sharing knowledge is not supported by this Jira connection")
+    }
+
+    /// Whether you may administer the project, which writing a project property needs (None:
+    /// unknown).
+    async fn can_administer(&self, _project: &str) -> Result<Option<bool>> {
+        Ok(None)
+    }
+
+    /// Your name in Jira (empty when unknown).
+    async fn me(&self) -> Result<String> {
+        Ok(String::new())
+    }
+
     /// Add a comment to an issue.
     async fn add_comment(&self, _key: &str, _body: &str) -> Result<()> {
         anyhow::bail!("comments are not supported by this Jira connection")
@@ -791,6 +813,62 @@ impl JiraClient {
         } else {
             serde_json::from_str(&text)?
         })
+    }
+}
+
+impl JiraClient {
+    fn property_path(project: &str, key: &str) -> String {
+        format!("/rest/api/2/project/{project}/properties/{key}")
+    }
+
+    /// A project property's value (None: not set).
+    async fn property(&self, project: &str, key: &str) -> Result<Option<Value>> {
+        let resp = self
+            .req(reqwest::Method::GET, &Self::property_path(project, key))
+            .send_via(&self.gate)
+            .await?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let text = resp.text().await?;
+        if !status.is_success() {
+            anyhow::bail!(
+                "Jira returned {status}: {}",
+                text.chars().take(300).collect::<String>()
+            );
+        }
+        let v: Value = serde_json::from_str(&text)?;
+        Ok(Some(v["value"].clone()))
+    }
+
+    async fn put_property(&self, project: &str, key: &str, value: &Value) -> Result<()> {
+        self.send(
+            self.req(reqwest::Method::PUT, &Self::property_path(project, key))
+                .json(value),
+        )
+        .await
+        .map_err(|e| {
+            let m = format!("{e:#}");
+            if m.contains(" 403 ") || m.contains(" 401 ") {
+                anyhow::anyhow!("Jira did not let you save the shared knowledge: a project property needs the Administer Projects permission in {project}. Ask a Jira admin of {project}, or give the knowledge as a file (Export).")
+            } else {
+                e
+            }
+        })?;
+        Ok(())
+    }
+
+    async fn delete_property(&self, project: &str, key: &str) -> Result<()> {
+        let resp = self
+            .req(reqwest::Method::DELETE, &Self::property_path(project, key))
+            .send_via(&self.gate)
+            .await?;
+        let status = resp.status();
+        if !status.is_success() && status != reqwest::StatusCode::NOT_FOUND {
+            anyhow::bail!("Jira returned {status} when removing {key}");
+        }
+        Ok(())
     }
 }
 
@@ -1546,6 +1624,83 @@ impl JiraApi for JiraClient {
             out.extend(closed.into_iter().skip(skip));
         }
         Ok(out)
+    }
+
+    async fn shared_knowledge(&self, project: &str) -> Result<Option<Value>> {
+        use crate::sharing::{unpack, PROPERTY};
+        let Some(head) = self.property(project, PROPERTY).await? else {
+            return Ok(None);
+        };
+        let Some(n) = head["parts"].as_u64() else {
+            return Ok(Some(head));
+        };
+        let mut parts = vec![];
+        for i in 1..=n.min(crate::sharing::MAX_PARTS as u64) {
+            let p = self
+                .property(project, &format!("{PROPERTY}.{i}"))
+                .await?
+                .and_then(|p| p["text"].as_str().map(String::from))
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "the knowledge in Jira is being changed right now: try again in a moment"
+                    )
+                })?;
+            parts.push(p);
+        }
+        unpack(&head, &parts).map(Some)
+    }
+
+    async fn set_shared_knowledge(&self, project: &str, doc: Option<&Value>) -> Result<()> {
+        use crate::sharing::{pack, PROPERTY};
+        let before = self
+            .property(project, PROPERTY)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|h| h["parts"].as_u64())
+            .unwrap_or(0) as usize;
+        let Some(doc) = doc else {
+            self.delete_property(project, PROPERTY).await?;
+            for i in 1..=before {
+                self.delete_property(project, &format!("{PROPERTY}.{i}"))
+                    .await?;
+            }
+            return Ok(());
+        };
+        let (head, parts) = pack(doc)?;
+        // the parts first: a reader checks them against the head's hash
+        for (i, p) in parts.iter().enumerate() {
+            self.put_property(
+                project,
+                &format!("{PROPERTY}.{}", i + 1),
+                &json!({ "text": p }),
+            )
+            .await?;
+        }
+        self.put_property(project, PROPERTY, &head).await?;
+        for i in parts.len() + 1..=before {
+            self.delete_property(project, &format!("{PROPERTY}.{i}"))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn can_administer(&self, project: &str) -> Result<Option<bool>> {
+        let v = self
+            .send(self.req(
+                reqwest::Method::GET,
+                &format!("/rest/api/2/mypermissions?projectKey={project}&permissions=ADMINISTER_PROJECTS"),
+            ))
+            .await;
+        Ok(v.ok()
+            .and_then(|v| v["permissions"]["ADMINISTER_PROJECTS"]["havePermission"].as_bool()))
+    }
+
+    async fn me(&self) -> Result<String> {
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/myself"))
+            .await?;
+        Ok(v["displayName"].as_str().unwrap_or_default().to_string())
     }
 
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {

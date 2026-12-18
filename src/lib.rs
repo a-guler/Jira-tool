@@ -28,6 +28,7 @@ pub mod secrets;
 pub mod server;
 pub mod settings;
 pub mod setup;
+pub mod sharing;
 pub mod signoff;
 pub mod specs;
 pub mod sprints;

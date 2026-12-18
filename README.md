@@ -588,6 +588,25 @@ concern. Knowledge is kept on this computer, also when you reset a project. **Ex
 JSON file; **Import** adds what is new from such a file (or replaces everything), e.g. to give it to a
 colleague.
 
+### Shared with the team in Jira
+
+The card **Shared with the team in Jira** keeps one copy of the knowledge in Jira, as a property of
+the project (`jira-test-assistant.knowledge`), so every tester's Jira Test Assistant can use it:
+the brief fields you edited, the glossary, rules, out of scope, the environment, how to write tests
+and stories, and your answers. Questions, proposals and rejected drafts stay on your computer.
+
+- The card says who shared last and when, and whether the team changed something since you last
+  synced (*3 new, 1 removed*) or you have changes the team does not have yet.
+- **Get the team's changes** merges the team's knowledge into yours. **Share in Jira** merges first,
+  then writes the result to Jira. The merge is three-way, against the version you last synced: what
+  a teammate added or removed is added or removed for you, what you added or removed stays so, and
+  an entry changed on both sides keeps yours. Two people sharing in turn lose nothing.
+- Sharing writes a project property, which needs the **Administer Projects** permission in that
+  project (reading it does not). Without it the card says so: ask a Jira admin of the project to
+  share, or give the knowledge as a file.
+- Each share is listed under **🕘 Jira changes** and can be undone while nobody has shared since.
+  Dry run respected. Big knowledge is split into several properties (30 KB each).
+
 ## Test style (house style)
 
 Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check
@@ -945,6 +964,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/signoff/{id}?format=md\|wiki` | a sign-off with its report (JSON, Markdown or Jira wiki text) |
 | POST | `/api/projects/{key}/signoff/{id}/comment` | post the sign-off as a comment in Jira (`{"issue":"ABC-400"}`) |
 | GET | `/api/projects/{key}/executions/{exec}/burndown` | tests not run yet per day and the plan line |
+| GET | `/api/projects/{key}/knowledge/shared` | your project knowledge against the team's in Jira (who shared, what changed on each side) |
+| POST | `/api/projects/{key}/knowledge/shared/get` · `/share` | merge the team's knowledge into yours / merge and write it to Jira |
 | GET | `/api/jira-log?project=ABC&limit=500` | changes the app made in Jira, newest first (all projects without `project`) |
 | GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
 | GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |
