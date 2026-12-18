@@ -474,6 +474,7 @@ window.I18N_TR = {
     "in the team": "ekipte", "No Jira user found.": "Jira kullanıcısı bulunamadı.", "Free": "Boşta", "not in your team": "ekibinizde değil",
     "Assign…": "Ata…", "Assign to…": "Şuna ata…", "Nobody": "Kimse", "Assign": "Ata",
     "Assign to someone else": "Başka birine ata", "Nothing is open.": "Açık iş yok.",
+    "Open, newest first": "Açık, en yeni önce", "Newest first": "En yeni önce", "By due date": "Bitiş tarihine göre", "Order": "Sıralama",
     "Kind": "Tür", "Who has what": "Kimde ne var", "Show only theirs": "Yalnızca onunkileri göster", "Show everyone": "Herkesi göster",
     "open": "açık", "overdue": "gecikmiş", "this week": "bu hafta", "Plan / execution": "Plan / koşum", "Due this week": "Bu hafta bitecek",
     "Later": "Daha sonra", "Done": "Bitti", "No test results": "Test sonucu yok", "More ▾": "Diğer ▾", "Try again": "Yeniden dene",
@@ -508,6 +509,7 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^created (\d{1,2} \S+(?: \d{4})?|\S+ \d{1,2}(?:, \d{4})?)$/, "oluşturma: $1"],
     [/^Assign (\S+) to (.+) in Jira\?$/, (m, k, n) => `${k}, Jira'da ${n === "nobody" ? "kimseye" : n + " kişisine"} atansın mı?`],
     [/^Dry run: (\S+) would be assigned to (.+)\. Nothing was changed in Jira\.$/, (m, k, n) => `Deneme modu: ${k} ${n === "nobody" ? "kimseye" : n + " kişisine"} atanırdı. Jira'da hiçbir şey değişmedi.`],
     [/^(\S+) assigned to (.+)\.$/, (m, k, n) => `${k} ${n === "nobody" ? "kimseye" : n + " kişisine"} atandı.`],

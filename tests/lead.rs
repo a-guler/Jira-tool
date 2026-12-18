@@ -125,8 +125,10 @@ async fn lead_view() {
     assert_eq!(exec["overdue"], true);
     assert_eq!(exec["runs"]["pass"], 2);
     assert_eq!(exec["runs"]["fail"], 1);
-    // overdue first
-    assert_eq!(items[0]["key"], "SHOP-401");
+    // newest created first
+    let keys: Vec<&str> = items.iter().map(|i| i["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["SHOP-402", "PORTAL-200", "SHOP-401", "SHOP-400"]);
+    assert_eq!(items[0]["created"], "2026-12-07T09:00:00.000+0000");
     let wl = v["workload"].as_array().unwrap();
     let ayse = wl.iter().find(|w| w["assignee"] == "Ayşe Demir").unwrap();
     assert_eq!(ayse["open"], 2);

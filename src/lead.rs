@@ -410,7 +410,7 @@ impl Analyzer {
             return Ok(vec![]);
         }
         let q = format!(
-            "project = \"{project}\" AND issuetype in ({}) AND (statusCategory != Done OR updated >= -{days}d) ORDER BY duedate ASC, key",
+            "project = \"{project}\" AND issuetype in ({}) AND (statusCategory != Done OR updated >= -{days}d) ORDER BY created DESC, key DESC",
             jql_list(&all)
         );
         let issues = self.jira.search(&q, 500).await?;
@@ -436,7 +436,7 @@ impl Analyzer {
             .filter_map(|(k, r)| async move { r.map(|r| (k, run_counts(&r))) })
             .collect()
             .await;
-        Ok(issues
+        let mut items: Vec<Value> = issues
             .iter()
             .map(|i| {
                 let due = days_until(&i.due_date, today);
@@ -451,6 +451,7 @@ impl Analyzer {
                     "assignee": i.assignee,
                     "assignee_id": i.assignee_id,
                     "due_date": i.due_date,
+                    "created": i.created,
                     "days_to_due": due,
                     "overdue": !i.done && due.is_some_and(|d| d < 0),
                     "fix_versions": i.fix_versions,
@@ -458,8 +459,32 @@ impl Analyzer {
                     "runs": runs.get(&i.key),
                 })
             })
-            .collect())
+            .collect();
+        newest_first(&mut items);
+        Ok(items)
     }
+}
+
+/// Newest created first; issues created at the same time by key, highest number first.
+pub fn newest_first(items: &mut [Value]) {
+    let num = |v: &Value| {
+        v["key"]
+            .as_str()
+            .and_then(|k| k.rsplit('-').next())
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    items.sort_by(|a, b| {
+        let c = |v: &Value| {
+            v["created"]
+                .as_str()
+                .unwrap_or("")
+                .get(..19)
+                .unwrap_or("")
+                .to_string()
+        };
+        c(b).cmp(&c(a)).then_with(|| num(b).cmp(&num(a)))
+    });
 }
 
 /// Open plans and executions per assignee: open, overdue, due within 7 days.
@@ -849,6 +874,19 @@ pub fn status_xlsx(
 mod tests {
     use super::*;
     use crate::models::{Link, Version};
+
+    #[test]
+    fn newest_created_first() {
+        let mut v = vec![
+            json!({"key": "P-9", "created": "2026-11-01T10:00:00.000+0000"}),
+            json!({"key": "P-10", "created": "2026-11-01T10:00:00.000+0000"}),
+            json!({"key": "P-2", "created": "2026-12-01T08:00:00.000+0000"}),
+            json!({"key": "P-1", "created": ""}),
+        ];
+        newest_first(&mut v);
+        let keys: Vec<&str> = v.iter().map(|i| i["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, ["P-2", "P-10", "P-9", "P-1"]);
+    }
 
     fn day(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()

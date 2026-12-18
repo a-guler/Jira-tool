@@ -249,6 +249,8 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
   Server), via `GET /api/jira/users?q=` (2+ characters). `POST /api/projects/{key}/issues/{issue}/assign`
   checks the issue belongs to the project, honours dry run, does `PUT /rest/api/2/issue/{key}/assignee`
   (`accountId` or `name`, null for nobody) through the audit log, and drops the cached plans.
+- Plans, executions and test sets are listed newest created first (`lead::newest_first`: created
+  time, then the key number); the Portfolio can switch to groups by due date.
 - Releases and plans are cached in memory for 5 minutes per set of projects and analysis timestamps
   (a new analysis or saved settings read them again).
 - **Status report** (`status_markdown`, `status_xlsx`) combines the three.

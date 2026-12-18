@@ -263,10 +263,13 @@ impl Default for DemoJira {
         // releases, and dates for the history checks
         for i in &mut issues {
             let (version, created, resolved) = match i.key.as_str() {
-                "SHOP-2" | "SHOP-3" | "SHOP-4" | "SHOP-400" | "SHOP-401" | "SHOP-402" => {
+                "SHOP-2" | "SHOP-3" | "SHOP-4" | "SHOP-400" => {
                     ("2.4", "2026-11-02T09:00:00.000+0000", "")
                 }
-                "PORTAL-1" | "PORTAL-2" | "PORTAL-3" | "PORTAL-4" | "PORTAL-200" => {
+                "SHOP-401" => ("2.4", "2026-11-24T09:00:00.000+0000", ""),
+                "SHOP-402" => ("2.4", "2026-12-07T09:00:00.000+0000", ""),
+                "PORTAL-200" => ("1.0", "2026-12-01T09:00:00.000+0000", ""),
+                "PORTAL-1" | "PORTAL-2" | "PORTAL-3" | "PORTAL-4" => {
                     ("1.0", "2026-11-20T09:00:00.000+0000", "")
                 }
                 "SHOP-1" | "SHOP-5" | "SHOP-6" => ("2.3", "2026-08-03T09:00:00.000+0000", ""),

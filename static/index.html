@@ -901,13 +901,22 @@ function setMode(m, { save = true } = {}) {
 document.querySelectorAll("header .modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 setMode("engineer", { save: false });
 
-const LEAD = { portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true }, report: null };
+const LEAD = { portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true, order: "new" }, report: null };
 const LVL = { risk: "At risk", watch: "Watch", good: "On track", unknown: "Not analysed" };
 const lvl = l => el("span", { class: "lvl " + (l || "unknown") }, LVL[l] || LVL.unknown);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 // Back to the engineer view on one project.
 function openProject(key, tab = "report") { setMode("engineer"); setProject(key); showTab(tab); }
 const fmtDay = d => d ? new Date(d + "T00:00:00").toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" }) : "–";
+// "created 7 Dec" (with the year when it is not this year)
+function createdText(c) {
+  if (!c) return "";
+  const d = new Date(c.slice(0, 10) + "T00:00:00");
+  if (isNaN(d)) return "";
+  const o = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+  return "created " + d.toLocaleDateString(LOC(), o);
+}
 function dueText(days) {
   if (days == null) return "no date";
   if (days < 0) return `${plural(-days, "day")} overdue`;
@@ -1239,7 +1248,11 @@ function renderPlans() {
   // f.who: null = everyone, "" = unassigned, "m:<id>" = a member, else an assignee name
   const whoMatch = i => f.who == null ? true : f.who === "" ? !i.assignee : f.who.startsWith("m:") ? isMine(team.find(m => "m:" + m.id === f.who) || {}, i) : i.assignee === f.who;
   const shown = r.items.filter(i => inProject(i) && (!f.kind || i.kind === f.kind) && whoMatch(i));
-  const groups = [
+  // newest created first (as read), or grouped by due date
+  const groups = f.order === "new" ? [
+    ["Open, newest first", i => !i.done, true],
+    ["Done", i => i.done, false],
+  ] : [
     ["Overdue", i => !i.done && i.overdue, true],
     ["Due this week", i => !i.done && !i.overdue && i.days_to_due != null && i.days_to_due <= 7, true],
     ["Later", i => !i.done && i.days_to_due != null && i.days_to_due > 7, true],
@@ -1268,7 +1281,7 @@ function renderPlans() {
   const people = [...members, ...others, unassigned.length ? card("", el("span", { class: "s-mid" }, "Unassigned"), "", unassigned, false) : null].filter(Boolean);
   const rowOf = i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, i.project, ...(i.fix_versions || [])].join(" ").toLowerCase() },
     el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "–")),
-    el("td", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), el("div", { translate: "no" }, i.summary)),
+    el("td", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), i.created ? el("span", { class: "muted", style: "font-size:12px; margin-left:6px" }, createdText(i.created)) : null, el("div", { translate: "no" }, i.summary)),
     el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
     el("td", {}, assigneeCell(i)),
     el("td", { translate: "no" }, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
@@ -1279,6 +1292,8 @@ function renderPlans() {
     el("div", { class: "toolbar" },
       projects.length > 1 ? trkSel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderPlans(); }, "Project") : null,
       trkSel(f.kind, [["", "Plans and executions"], ["plan", "Test plans"], ["execution", "Test executions"]], v => { f.kind = v; renderPlans(); }, "Kind"),
+      el("div", { class: "modes", role: "group", "aria-label": "Order" }, [["new", "Newest first"], ["due", "By due date"]].map(([v, l]) =>
+        el("button", { type: "button", class: f.order === v ? "on" : "", "aria-pressed": f.order === v, onclick: () => { f.order = v; renderPlans(); } }, l))),
       searchBox("plans-search", "Search plans and runs…", "#lead-plans tbody tr", "#plans-hits"),
       el("span", { id: "plans-hits", class: "muted" }),
       el("span", { class: "grow" }),
@@ -2002,7 +2017,8 @@ function execTile(i) {
     el("div", { class: "et-title" }, i.summary),
     el("div", { class: "et-meta muted" },
       el("span", {}, "👤 ", i.assignee || "unassigned"),
-      el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? `${fmtDay(i.due_date)} · ${i.done ? "done" : dueText(i.days_to_due)}` : "no due date")),
+      el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? `${fmtDay(i.due_date)} · ${i.done ? "done" : dueText(i.days_to_due)}` : "no due date"),
+      i.created ? el("span", { title: i.created.slice(0, 10) }, createdText(i.created)) : null),
     r?.total ? [bigBar(r), el("div", { class: "et-runs" }, el("span", {}, runWords(r)),
         r.pass + r.fail ? el("span", { class: rateCls(Math.round(100 * r.pass / (r.pass + r.fail))) }, `${Math.round(100 * r.pass / (r.pass + r.fail))}% passed`) : null)]
       : el("div", { class: "et-runs muted" }, i.tests ? `${plural(i.tests, "linked test")}, no results` : "No results read"));

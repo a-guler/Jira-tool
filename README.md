@@ -418,7 +418,7 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
   first, changes the assignee in Jira (not in dry run) and is listed under Jira changes. Without a
   team: *Who has what*: a card per person with their open, overdue and due-this-week
   plans and executions and how far their runs are; click one to see only theirs. Below, the plans and
-  executions grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
+  executions, **Newest first** by created date (done ones folded at the end), or **By due date** grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
   days, folded), with status, assignee, release and run results. **Open ›** opens an execution with
   every test's result. Run results come from Xray (Data Center / Server, or Cloud with its API key).
 - **Status report**: everything above as one report: **Copy (Markdown)** for email, Confluence or

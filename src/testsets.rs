@@ -260,13 +260,19 @@ impl Analyzer {
             .iter()
             .map(|t| (t.key.as_str(), t.summary.as_str()))
             .collect();
-        let sets: Vec<Value> = d
-            .sets
-            .iter()
+        // newest created first
+        let mut newest: Vec<&Issue> = d.sets.iter().collect();
+        newest.sort_by(|a, b| {
+            b.created
+                .cmp(&a.created)
+                .then_with(|| key_order(&b.key).cmp(&key_order(&a.key)))
+        });
+        let sets: Vec<Value> = newest
+            .into_iter()
             .map(|s| {
                 let m = d.members.get(&s.key).cloned().unwrap_or_default();
                 json!({
-                    "key": s.key, "name": s.summary, "status": s.status,
+                    "key": s.key, "name": s.summary, "status": s.status, "created": s.created,
                     "tests": m.iter().map(|k| json!({"key": k, "summary": summary.get(k.as_str()).copied().unwrap_or("")})).collect::<Vec<_>>(),
                 })
             })

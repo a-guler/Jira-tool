@@ -977,12 +977,7 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         items.sort_by_key(|r| r["days_left"].as_i64().unwrap_or(i64::MAX));
         json!({"releases": items, "errors": errors, "stale": stale, "days": days, "read_at": read_at})
     } else {
-        items.sort_by_key(|i| {
-            (
-                i["done"] == true,
-                i["days_to_due"].as_i64().unwrap_or(i64::MAX),
-            )
-        });
+        crate::lead::newest_first(&mut items);
         let workload = crate::lead::workload(&items);
         json!({"items": items, "workload": workload, "errors": errors, "stale": stale, "read_at": read_at})
     };
