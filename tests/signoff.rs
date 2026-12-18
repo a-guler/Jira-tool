@@ -5,17 +5,16 @@ use serde_json::{json, Value};
 
 use jira_test_assistant::config::Settings;
 use jira_test_assistant::server::{router, App};
+use jira_test_assistant::signoff::{criteria_in, Counts, Lang};
 use jira_test_assistant::store::Store;
 
 async fn serve() -> String {
-    let app = Arc::new(
-        App::new(
-            Settings::demo(),
-            Arc::new(Store::open(":memory:").unwrap()),
-            None,
-        )
-        .unwrap(),
-    );
+    serve_with(Settings::demo()).await
+}
+
+async fn serve_with(settings: Settings) -> String {
+    let app =
+        Arc::new(App::new(settings, Arc::new(Store::open(":memory:").unwrap()), None).unwrap());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
@@ -92,6 +91,12 @@ async fn a_release_is_signed_off_from_its_report() {
     assert_eq!(criterion(&r, "critical_bugs")["ok"], true);
     assert_eq!(criterion(&r, "done")["advisory"], true);
     assert_eq!(r["suggested"], "no_go");
+    // the documents work the criteria out again in their language, from the report's numbers
+    assert_eq!(
+        json!(criteria_in(Lang::En, &Counts::of(&r))),
+        r["criteria"],
+        "the report's numbers give its criteria"
+    );
     // the burndown of both executions, from Xray's run dates, to the release date
     let b = &r["burndown"];
     assert_eq!(b["source"], "dates");
@@ -287,4 +292,121 @@ async fn an_execution_burns_down_to_its_due_date() {
             .unwrap();
         assert_eq!(res.status(), status, "{exec}");
     }
+}
+
+#[tokio::test]
+async fn the_sign_off_document_follows_the_output_language() {
+    let mut settings = Settings::demo();
+    settings.output_language = "Türkçe".into();
+    let base = serve_with(settings).await;
+    let c = reqwest::Client::new();
+    c.post(format!("{base}/api/projects/SHOP/analyze"))
+        .send()
+        .await
+        .unwrap();
+    let url = format!("{base}/api/projects/SHOP/signoff");
+    // the report itself stays in English: the app's screens translate it
+    let r: Value = c
+        .get(format!("{url}?version=2.4"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        criterion(&r, "coverage")["text"],
+        "2 of 3 stories have no tests"
+    );
+    let md = c
+        .get(format!("{url}?version=2.4&format=md"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    for want in [
+        "# Test onayı: SHOP 2.4\n",
+        "**Önerilen karar: Yayına çıkamaz** (henüz onaylanmadı)",
+        "## Çıkış kriterleri",
+        "| ❌ | 3 hikâyeden 2 tanesinin testi yok |",
+        "| ❌ | 4 testten 1 tanesi henüz koşulmadı |",
+        "| ❌ | Başarı oranı %67 (hedef %95) |",
+        "| ✅ | Açık kritik hata yok |",
+        "| ❌ | 3 hikâye henüz bitmedi (tavsiye niteliğinde) |",
+        "- Testler: 2 test koşumunda 4 test: 2 başarılı, 1 başarısız, 1 koşulmadı (başarı oranı %67)",
+        "## Başarısız testler (1)",
+        "| Test | Özet | Koşum | Hatalar |",
+        "## Testi olmayan hikâyeler (2)",
+        "Onaylayan: ____________   Tarih: ____________",
+        "_Jira Test Assistant ile hazırlandı._",
+    ] {
+        assert!(md.contains(want), "{want}\n{md}");
+    }
+    for english in ["sign-off", "Criterion", "stories", "Summary", "Prepared"] {
+        assert!(!md.contains(english), "{english}\n{md}");
+    }
+    // signed: the document, the Jira wiki text and the comment posted to Jira
+    let s: Value = c
+        .post(&url)
+        .json(
+            &json!({"version": "2.4", "decision": "go_with_risks", "signed_by": "Ayşe",
+            "notes": "SHOP-103 yalnızca Safari'de kalıyor."}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = s["id"].as_i64().unwrap();
+    let wiki = c
+        .get(format!("{url}/{id}?format=wiki"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    for want in [
+        "h1. Test onayı: SHOP 2.4\n",
+        "*Karar: Bilinen risklerle yayına çıkabilir* — onaylayan: Ayşe, tarih: ",
+        "|| ||Kriter||\n|(x)|3 hikâyeden 2 tanesinin testi yok|",
+        "h2. Bilinen sorunlar ve kabul edilen riskler\nSHOP-103 yalnızca Safari'de kalıyor.",
+        ", karar: Bilinen risklerle yayına çıkabilir\n",
+    ] {
+        assert!(wiki.contains(want), "{want}\n{wiki}");
+    }
+    let res: Value = c
+        .post(format!("{url}/{id}/comment"))
+        .json(&json!({"issue": "SHOP-400"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(res["ok"], true);
+    let log: Value = c
+        .get(format!("{base}/api/jira-log?project=SHOP"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let comment = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "commented")
+        .unwrap();
+    assert!(
+        comment["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("h1. Test onayı: SHOP 2.4"),
+        "{comment}"
+    );
 }

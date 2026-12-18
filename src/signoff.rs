@@ -93,7 +93,76 @@ pub fn burndown(execs: &[ExecProgress], end: Option<NaiveDate>, today: NaiveDate
     })
 }
 
-/// The exit criteria: (id, met, advisory, text).
+/// The language of the sign-off document: Turkish when the output language is, else English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    Tr,
+}
+
+impl Lang {
+    /// The document's language for the output language setting.
+    pub fn of(output_language: &str) -> Self {
+        if crate::analyzer::is_turkish(output_language) {
+            Lang::Tr
+        } else {
+            Lang::En
+        }
+    }
+
+    fn pick(self, en: &'static str, tr: &'static str) -> &'static str {
+        match self {
+            Lang::En => en,
+            Lang::Tr => tr,
+        }
+    }
+}
+
+/// What the exit criteria are worked out from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub stories: usize,
+    pub without_tests: usize,
+    pub not_done: usize,
+    pub executions: usize,
+    pub tests: usize,
+    pub not_run: usize,
+    pub passed: usize,
+    /// Tests with a result.
+    pub ran: usize,
+    pub critical: usize,
+    pub ncrs: usize,
+    pub stale: usize,
+}
+
+impl Counts {
+    /// The counts of a report, also of one kept with a sign-off.
+    pub fn of(r: &Value) -> Self {
+        let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+        let len = |v: &Value| v.as_array().map_or(0, |a| a.len());
+        let bugs = |key: &str| {
+            r["bugs"]
+                .as_array()
+                .map_or(0, |a| a.iter().filter(|b| b[key] == true).count())
+        };
+        let (st, t) = (&r["stories"], &r["tests"]);
+        Counts {
+            stories: n(&st["total"]),
+            without_tests: len(&st["without_tests"]),
+            not_done: n(&st["total"]).saturating_sub(n(&st["done"])),
+            executions: len(&r["executions"]),
+            tests: n(&t["total"]),
+            not_run: n(&t["not_run"]),
+            passed: n(&t["passed"]),
+            ran: n(&t["passed"]) + n(&t["failed"]) + n(&t["other"]),
+            critical: bugs("critical"),
+            ncrs: bugs("ncr"),
+            stale: len(&r["stale"]),
+        }
+    }
+}
+
+/// The exit criteria: (id, met, advisory, text), in English.
 #[allow(clippy::too_many_arguments)]
 pub fn criteria(
     stories: usize,
@@ -108,42 +177,81 @@ pub fn criteria(
     ncrs: usize,
     stale: usize,
 ) -> Vec<Value> {
+    criteria_in(
+        Lang::En,
+        &Counts {
+            stories,
+            without_tests,
+            not_done,
+            executions,
+            tests,
+            not_run,
+            passed,
+            ran,
+            critical,
+            ncrs,
+            stale,
+        },
+    )
+}
+
+/// The exit criteria in a language.
+pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
+    let tr = lang == Lang::Tr;
     let c = |id: &str, ok: bool, advisory: bool, text: String| json!({"id": id, "ok": ok, "advisory": advisory, "text": text});
     let s = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let has = |n: usize| if n == 1 { "has" } else { "have" };
-    let rate = (ran > 0).then(|| 100.0 * passed as f64 / ran as f64);
+    let rate = (k.ran > 0).then(|| 100.0 * k.passed as f64 / k.ran as f64);
     vec![
         c(
             "coverage",
-            without_tests == 0,
+            k.without_tests == 0,
             false,
-            if stories == 0 {
-                "No stories in the release".into()
-            } else if without_tests == 0 {
-                "Every story has tests".into()
+            if k.stories == 0 {
+                lang.pick("No stories in the release", "Sürümde hikâye yok")
+                    .into()
+            } else if k.without_tests == 0 {
+                lang.pick("Every story has tests", "Her hikâyenin testi var")
+                    .into()
+            } else if tr {
+                format!(
+                    "{} hikâyeden {} tanesinin testi yok",
+                    k.stories, k.without_tests
+                )
             } else {
                 format!(
-                    "{without_tests} of {} {} no tests",
-                    s(stories, "story", "stories"),
-                    has(without_tests)
+                    "{} of {} {} no tests",
+                    k.without_tests,
+                    s(k.stories, "story", "stories"),
+                    has(k.without_tests)
                 )
             },
         ),
         c(
             "executed",
-            executions > 0 && not_run == 0,
+            k.executions > 0 && k.not_run == 0,
             false,
-            if executions == 0 {
-                "No test execution for this release".into()
-            } else if not_run == 0 && tests == 1 {
-                "The only test has run".into()
-            } else if not_run == 0 {
-                format!("All {tests} tests have run")
+            if k.executions == 0 {
+                lang.pick(
+                    "No test execution for this release",
+                    "Bu sürüm için test koşumu yok",
+                )
+                .into()
+            } else if k.not_run == 0 && k.tests == 1 {
+                lang.pick("The only test has run", "Tek test koşuldu")
+                    .into()
+            } else if k.not_run == 0 && tr {
+                format!("{} testin hepsi koşuldu", k.tests)
+            } else if k.not_run == 0 {
+                format!("All {} tests have run", k.tests)
+            } else if tr {
+                format!("{} testten {} tanesi henüz koşulmadı", k.tests, k.not_run)
             } else {
                 format!(
-                    "{not_run} of {} {} not run yet",
-                    s(tests, "test", "tests"),
-                    has(not_run)
+                    "{} of {} {} not run yet",
+                    k.not_run,
+                    s(k.tests, "test", "tests"),
+                    has(k.not_run)
                 )
             },
         ),
@@ -152,20 +260,27 @@ pub fn criteria(
             rate.is_some_and(|r| r >= PASS_RATE_GOAL),
             false,
             match rate {
+                Some(r) if tr => format!("Başarı oranı %{} (hedef %{})", r.round(), PASS_RATE_GOAL),
                 Some(r) => format!("Pass rate {}% (goal {}%)", r.round(), PASS_RATE_GOAL),
-                None => "No test results yet".into(),
+                None => lang
+                    .pick("No test results yet", "Henüz test sonucu yok")
+                    .into(),
             },
         ),
         c(
             "critical_bugs",
-            critical == 0,
+            k.critical == 0,
             false,
-            if critical == 0 {
-                "No open critical bugs".into()
+            if k.critical == 0 {
+                lang.pick("No open critical bugs", "Açık kritik hata yok")
+                    .into()
+            } else if tr {
+                format!("{} açık kritik hata", k.critical)
             } else {
                 format!(
-                    "{critical} open {}",
-                    if critical == 1 {
+                    "{} open {}",
+                    k.critical,
+                    if k.critical == 1 {
                         "critical bug"
                     } else {
                         "critical bugs"
@@ -175,38 +290,54 @@ pub fn criteria(
         ),
         c(
             "ncrs",
-            ncrs == 0,
+            k.ncrs == 0,
             false,
-            if ncrs == 0 {
-                "No open NCRs on the release's stories".into()
+            if k.ncrs == 0 {
+                lang.pick(
+                    "No open NCRs on the release's stories",
+                    "Sürümün hikâyelerinde açık NCR yok",
+                )
+                .into()
+            } else if tr {
+                format!("Sürümün hikâyelerinde {} açık NCR", k.ncrs)
             } else {
                 format!(
-                    "{ncrs} open {} on the release's stories",
-                    if ncrs == 1 { "NCR" } else { "NCRs" }
+                    "{} open {} on the release's stories",
+                    k.ncrs,
+                    if k.ncrs == 1 { "NCR" } else { "NCRs" }
                 )
             },
         ),
         c(
             "done",
-            not_done == 0,
+            k.not_done == 0,
             true,
-            if not_done == 0 {
-                "All stories are done".into()
+            if k.not_done == 0 {
+                lang.pick("All stories are done", "Tüm hikâyeler bitti")
+                    .into()
+            } else if tr {
+                format!("{} hikâye henüz bitmedi", k.not_done)
             } else {
-                format!("{} not done yet", s(not_done, "story is", "stories are"))
+                format!("{} not done yet", s(k.not_done, "story is", "stories are"))
             },
         ),
         c(
             "stale",
-            stale == 0,
+            k.stale == 0,
             true,
-            if stale == 0 {
-                "No test waits for a check after its story changed".into()
+            if k.stale == 0 {
+                lang.pick(
+                    "No test waits for a check after its story changed",
+                    "Hikâyesi değiştiği için kontrol bekleyen test yok",
+                )
+                .into()
+            } else if tr {
+                format!("Kontrol edilecek {} test: hikâyesi değişti", k.stale)
             } else {
                 format!(
                     "{} to check: {} story changed",
-                    s(stale, "test", "tests"),
-                    if stale == 1 { "its" } else { "their" }
+                    s(k.stale, "test", "tests"),
+                    if k.stale == 1 { "its" } else { "their" }
                 )
             },
         ),
@@ -231,12 +362,12 @@ pub fn decide(criteria: &[Value], passed: usize, ran: usize, executions: usize) 
 }
 
 /// How a decision reads in the report.
-pub fn decision_text(d: &str) -> &'static str {
+pub fn decision_text(d: &str, lang: Lang) -> &'static str {
     match d {
-        "go" => "Go",
-        "go_with_risks" => "Go with known risks",
-        "no_go" => "No go",
-        _ => "Not decided",
+        "go" => lang.pick("Go", "Yayına çıkabilir"),
+        "go_with_risks" => lang.pick("Go with known risks", "Bilinen risklerle yayına çıkabilir"),
+        "no_go" => lang.pick("No go", "Yayına çıkamaz"),
+        _ => lang.pick("Not decided", "Karar verilmedi"),
     }
 }
 
@@ -280,8 +411,10 @@ fn table(f: Fmt, head: &[&str], rows: &[Vec<String>]) -> String {
     out
 }
 
-/// The report as a document: Markdown, or Jira wiki markup for a comment.
-pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
+/// The report as a document: Markdown, or Jira wiki markup for a comment; in English or Turkish.
+pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
+    let t = |en: &'static str, tr: &'static str| lang.pick(en, tr);
+    let tr = lang == Lang::Tr;
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let n = |v: &Value| v.as_u64().unwrap_or(0);
     let h = |level: usize, t: &str| match f {
@@ -299,36 +432,71 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
         (Fmt::Wiki, false) => "(x)",
     };
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let decision = |v: &Value| decision_text(&s(v), lang);
     let mut out = h(
         1,
-        &format!("Test sign-off: {} {}", s(&r["project"]), s(&r["version"])),
+        &format!(
+            "{}: {} {}",
+            t("Test sign-off", "Test onayı"),
+            s(&r["project"]),
+            s(&r["version"])
+        ),
     );
     let date = s(&r["release_date"]);
     out.push_str(&format!(
-        "Release date: {} · Report of {}\n\n",
+        "{}: {} · {} {}\n\n",
+        t("Release date", "Yayın tarihi"),
         if date.is_empty() {
-            "not set".into()
+            t("not set", "belirtilmemiş").into()
         } else {
             date
         },
+        t("Report of", "Rapor tarihi:"),
         s(&r["read_at"]).get(..10).unwrap_or_default()
     ));
     match signed {
-        Some(so) => out.push_str(&format!(
-            "{} — signed off by {} on {}\n\n",
-            b(&format!("Decision: {}", decision_text(&s(&so["decision"])))),
-            s(&so["signed_by"]),
-            s(&so["signed_at"]).get(..10).unwrap_or_default()
-        )),
-        None => out.push_str(&format!(
-            "{} (not signed off yet)\n\n",
-            b(&format!(
-                "Suggested decision: {}",
-                decision_text(&s(&r["suggested"]))
+        Some(so) => {
+            let (by, on) = (
+                s(&so["signed_by"]),
+                s(&so["signed_at"])
+                    .get(..10)
+                    .unwrap_or_default()
+                    .to_string(),
+            );
+            let line = if tr {
+                format!("onaylayan: {by}, tarih: {on}")
+            } else {
+                format!("signed off by {by} on {on}")
+            };
+            out.push_str(&format!(
+                "{} — {line}\n\n",
+                b(&format!(
+                    "{}: {}",
+                    t("Decision", "Karar"),
+                    decision(&so["decision"])
+                ))
             ))
+        }
+        None => out.push_str(&format!(
+            "{} ({})\n\n",
+            b(&format!(
+                "{}: {}",
+                t("Suggested decision", "Önerilen karar"),
+                decision(&r["suggested"])
+            )),
+            t("not signed off yet", "henüz onaylanmadı")
         )),
     }
-    out.push_str(&h(2, "Exit criteria"));
+    // the criteria's texts are kept in English: worked out again in the document's language
+    let texts: HashMap<String, String> = if tr {
+        criteria_in(lang, &Counts::of(r))
+            .iter()
+            .map(|c| (s(&c["id"]), s(&c["text"])))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    out.push_str(&h(2, t("Exit criteria", "Çıkış kriterleri")));
     let rows: Vec<Vec<String>> = list(&r["criteria"])
         .iter()
         .map(|c| {
@@ -336,9 +504,12 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
                 icon(c["ok"] == true).to_string(),
                 format!(
                     "{}{}",
-                    s(&c["text"]),
+                    texts
+                        .get(&s(&c["id"]))
+                        .cloned()
+                        .unwrap_or_else(|| s(&c["text"])),
                     if c["advisory"] == true {
-                        " (advisory)"
+                        t(" (advisory)", " (tavsiye niteliğinde)")
                     } else {
                         ""
                     }
@@ -346,46 +517,90 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
             ]
         })
         .collect();
-    out.push_str(&table(f, &["", "Criterion"], &rows));
+    out.push_str(&table(f, &["", t("Criterion", "Kriter")], &rows));
     out.push('\n');
-    let t = &r["tests"];
-    out.push_str(&h(2, "Summary"));
+    let ts = &r["tests"];
+    out.push_str(&h(2, t("Summary", "Özet")));
     let st = &r["stories"];
-    out.push_str(&format!(
-        "- Stories: {} ({} done), {} without tests\n",
-        n(&st["total"]),
-        n(&st["done"]),
-        list(&st["without_tests"]).len()
-    ));
-    out.push_str(&format!(
-        "- Tests: {} in {} test executions: {} passed, {} failed, {} not run{}\n",
-        n(&t["total"]),
-        list(&r["executions"]).len(),
-        n(&t["passed"]),
-        n(&t["failed"]),
-        n(&t["not_run"]),
-        t["pass_rate"]
-            .as_f64()
-            .map(|p| format!(" (pass rate {}%)", p.round()))
-            .unwrap_or_default()
-    ));
+    let without = list(&st["without_tests"]);
+    out.push_str(&if tr {
+        format!(
+            "- Hikâyeler: {} ({} tanesi bitti), {} tanesinin testi yok\n",
+            n(&st["total"]),
+            n(&st["done"]),
+            without.len()
+        )
+    } else {
+        format!(
+            "- Stories: {} ({} done), {} without tests\n",
+            n(&st["total"]),
+            n(&st["done"]),
+            without.len()
+        )
+    });
+    let execs = list(&r["executions"]);
+    let rate = ts["pass_rate"].as_f64().map(|p| p.round());
+    out.push_str(&if tr {
+        format!(
+            "- Testler: {} test koşumunda {} test: {} başarılı, {} başarısız, {} koşulmadı{}\n",
+            execs.len(),
+            n(&ts["total"]),
+            n(&ts["passed"]),
+            n(&ts["failed"]),
+            n(&ts["not_run"]),
+            rate.map(|p| format!(" (başarı oranı %{p})"))
+                .unwrap_or_default()
+        )
+    } else {
+        format!(
+            "- Tests: {} in {} {}: {} passed, {} failed, {} not run{}\n",
+            n(&ts["total"]),
+            execs.len(),
+            if execs.len() == 1 {
+                "test execution"
+            } else {
+                "test executions"
+            },
+            n(&ts["passed"]),
+            n(&ts["failed"]),
+            n(&ts["not_run"]),
+            rate.map(|p| format!(" (pass rate {p}%)"))
+                .unwrap_or_default()
+        )
+    });
     let bugs = list(&r["bugs"]);
     out.push_str(&format!(
-        "- Open bugs and NCRs: {} ({} critical)\n\n",
+        "- {}: {} ({} {})\n\n",
+        t("Open bugs and NCRs", "Açık hatalar ve NCR'ler"),
         bugs.len(),
-        bugs.iter().filter(|x| x["critical"] == true).count()
+        bugs.iter().filter(|x| x["critical"] == true).count(),
+        t("critical", "kritik")
     ));
     if let Some(so) = signed {
         let notes = s(&so["notes"]);
         if !notes.trim().is_empty() {
-            out.push_str(&h(2, "Known issues and accepted risks"));
+            out.push_str(&h(
+                2,
+                t(
+                    "Known issues and accepted risks",
+                    "Bilinen sorunlar ve kabul edilen riskler",
+                ),
+            ));
             out.push_str(notes.trim());
             out.push_str("\n\n");
         }
     }
+    let (summary, execution) = (t("Summary", "Özet"), t("Execution", "Koşum"));
     let failing = list(&r["failing"]);
     if !failing.is_empty() {
-        out.push_str(&h(2, &format!("Failing tests ({})", failing.len())));
+        out.push_str(&h(
+            2,
+            &format!(
+                "{} ({})",
+                t("Failing tests", "Başarısız testler"),
+                failing.len()
+            ),
+        ));
         let rows: Vec<Vec<String>> = failing
             .iter()
             .map(|x| {
@@ -401,21 +616,39 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
                 ]
             })
             .collect();
-        out.push_str(&table(f, &["Test", "Summary", "Execution", "Bugs"], &rows));
+        out.push_str(&table(
+            f,
+            &["Test", summary, execution, t("Bugs", "Hatalar")],
+            &rows,
+        ));
         out.push('\n');
     }
     let not_run = list(&r["not_run"]);
     if !not_run.is_empty() {
-        out.push_str(&h(2, &format!("Not run yet ({})", not_run.len())));
+        out.push_str(&h(
+            2,
+            &format!(
+                "{} ({})",
+                t("Not run yet", "Henüz koşulmayanlar"),
+                not_run.len()
+            ),
+        ));
         let rows: Vec<Vec<String>> = not_run
             .iter()
             .map(|x| vec![s(&x["test"]), s(&x["summary"]), s(&x["execution"])])
             .collect();
-        out.push_str(&table(f, &["Test", "Summary", "Execution"], &rows));
+        out.push_str(&table(f, &["Test", summary, execution], &rows));
         out.push('\n');
     }
     if !bugs.is_empty() {
-        out.push_str(&h(2, &format!("Open bugs and NCRs ({})", bugs.len())));
+        out.push_str(&h(
+            2,
+            &format!(
+                "{} ({})",
+                t("Open bugs and NCRs", "Açık hatalar ve NCR'ler"),
+                bugs.len()
+            ),
+        ));
         let rows: Vec<Vec<String>> = bugs
             .iter()
             .map(|x| {
@@ -431,24 +664,40 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
             .collect();
         out.push_str(&table(
             f,
-            &["Key", "Summary", "Type", "Severity", "Priority", "Status"],
+            &[
+                t("Key", "Anahtar"),
+                summary,
+                t("Type", "Tür"),
+                t("Severity", "Önem derecesi"),
+                t("Priority", "Öncelik"),
+                t("Status", "Durum"),
+            ],
             &rows,
         ));
         out.push('\n');
     }
-    let without = list(&st["without_tests"]);
     if !without.is_empty() {
-        out.push_str(&h(2, &format!("Stories without tests ({})", without.len())));
+        out.push_str(&h(
+            2,
+            &format!(
+                "{} ({})",
+                t("Stories without tests", "Testi olmayan hikâyeler"),
+                without.len()
+            ),
+        ));
         let rows: Vec<Vec<String>> = without
             .iter()
             .map(|x| vec![s(&x["key"]), s(&x["summary"]), s(&x["status"])])
             .collect();
-        out.push_str(&table(f, &["Story", "Summary", "Status"], &rows));
+        out.push_str(&table(
+            f,
+            &[t("Story", "Hikâye"), summary, t("Status", "Durum")],
+            &rows,
+        ));
         out.push('\n');
     }
-    let execs = list(&r["executions"]);
     if !execs.is_empty() {
-        out.push_str(&h(2, "Test executions"));
+        out.push_str(&h(2, t("Test executions", "Test koşumları")));
         let rows: Vec<Vec<String>> = execs
             .iter()
             .map(|x| {
@@ -463,26 +712,45 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt) -> String {
             .collect();
         out.push_str(&table(
             f,
-            &["Execution", "Summary", "Passed", "Failed", "Not run"],
+            &[
+                execution,
+                summary,
+                t("Passed", "Başarılı"),
+                t("Failed", "Başarısız"),
+                t("Not run", "Koşulmadı"),
+            ],
             &rows,
         ));
         out.push('\n');
     }
     match signed {
-        Some(so) => out.push_str(&format!(
-            "Signed off by {} on {}: {}\n",
-            s(&so["signed_by"]),
-            s(&so["signed_at"])
-                .get(..16)
-                .unwrap_or_default()
-                .replace('T', " "),
-            decision_text(&s(&so["decision"]))
+        Some(so) => {
+            let (by, at, d) = (
+                s(&so["signed_by"]),
+                s(&so["signed_at"])
+                    .get(..16)
+                    .unwrap_or_default()
+                    .replace('T', " "),
+                decision(&so["decision"]),
+            );
+            out.push_str(&if tr {
+                format!("Onaylayan: {by}, tarih: {at}, karar: {d}\n")
+            } else {
+                format!("Signed off by {by} on {at}: {d}\n")
+            })
+        }
+        None => out.push_str(t(
+            "Signed off by: ____________   Date: ____________\n",
+            "Onaylayan: ____________   Tarih: ____________\n",
         )),
-        None => out.push_str("Signed off by: ____________   Date: ____________\n"),
     }
-    out.push_str(match f {
-        Fmt::Markdown => "\n_Prepared with Jira Test Assistant._\n",
-        Fmt::Wiki => "\n_Prepared with Jira Test Assistant._",
+    let footer = t(
+        "_Prepared with Jira Test Assistant._",
+        "_Jira Test Assistant ile hazırlandı._",
+    );
+    out.push_str(&match f {
+        Fmt::Markdown => format!("\n{footer}\n"),
+        Fmt::Wiki => format!("\n{footer}"),
     });
     out
 }
@@ -916,7 +1184,12 @@ impl Analyzer {
             .store
             .signoff(project, id)?
             .ok_or_else(|| anyhow!("no sign-off {id}"))?;
-        let text = render(&so["report"], Some(&so), Fmt::Wiki);
+        let text = render(
+            &so["report"],
+            Some(&so),
+            Fmt::Wiki,
+            Lang::of(&self.s.output_language),
+        );
         let _writing = self.store.begin_write(project, "adding a comment")?;
         if self.s.dry_run {
             return Ok(json!({"dry_run": true}));
@@ -1027,14 +1300,14 @@ mod tests {
         let r = json!({
             "project": "SHOP", "version": "2.4", "release_date": "2026-12-20", "read_at": "2026-12-18T10:00:00Z",
             "suggested": "go_with_risks",
-            "criteria": criteria(2, 1, 0, 1, 3, 0, 2, 3, 0, 0, 0),
+            "criteria": criteria(2, 1, 1, 1, 3, 0, 2, 3, 0, 0, 0),
             "stories": {"total": 2, "done": 1, "without_tests": [{"key": "SHOP-4", "summary": "Discount | codes", "status": "Open"}]},
             "tests": {"total": 3, "passed": 2, "failed": 1, "not_run": 0, "pass_rate": 66.7},
             "executions": [{"key": "SHOP-401", "summary": "Run", "pass": 2, "fail": 1, "todo": 0}],
             "failing": [{"test": "SHOP-103", "summary": "Logout", "execution": "SHOP-401", "bugs": [{"key": "SHOP-201"}]}],
             "not_run": [], "bugs": [],
         });
-        let md = render(&r, None, Fmt::Markdown);
+        let md = render(&r, None, Fmt::Markdown, Lang::En);
         assert!(md.starts_with("# Test sign-off: SHOP 2.4\n"));
         assert!(md.contains("**Suggested decision: Go with known risks** (not signed off yet)"));
         assert!(md.contains("| ❌ | 1 of 2 stories has no tests |"));
@@ -1045,11 +1318,97 @@ mod tests {
         );
         assert!(md.contains("Signed off by: ____"));
         let so = json!({"decision": "go_with_risks", "signed_by": "Ayşe", "signed_at": "2026-12-18T11:30:00Z", "notes": "SHOP-4 is tested by hand."});
-        let wiki = render(&r, Some(&so), Fmt::Wiki);
+        let wiki = render(&r, Some(&so), Fmt::Wiki, Lang::En);
         assert!(wiki.starts_with("h1. Test sign-off: SHOP 2.4\n"));
         assert!(wiki.contains("*Decision: Go with known risks* — signed off by Ayşe on 2026-12-18"));
         assert!(wiki.contains("|| ||Criterion||\n|(x)|1 of 2 stories has no tests|"));
         assert!(wiki.contains("h2. Known issues and accepted risks\nSHOP-4 is tested by hand."));
         assert!(wiki.contains("Signed off by Ayşe on 2026-12-18 11:30: Go with known risks"));
+        assert!(
+            md.contains("- Tests: 3 in 1 test execution: 2 passed"),
+            "one execution"
+        );
+        assert_eq!(json!(criteria_in(Lang::En, &Counts::of(&r))), r["criteria"]);
+
+        // in Turkish, the criteria too
+        let md = render(&r, None, Fmt::Markdown, Lang::Tr);
+        assert!(md.starts_with("# Test onayı: SHOP 2.4\n"), "{md}");
+        assert!(
+            md.contains("Yayın tarihi: 2026-12-20 · Rapor tarihi: 2026-12-18"),
+            "{md}"
+        );
+        assert!(md.contains(
+            "**Önerilen karar: Bilinen risklerle yayına çıkabilir** (henüz onaylanmadı)"
+        ));
+        assert!(
+            md.contains("| ❌ | 2 hikâyeden 1 tanesinin testi yok |"),
+            "{md}"
+        );
+        assert!(md.contains("| ✅ | 3 testin hepsi koşuldu |"), "{md}");
+        assert!(md.contains("| ❌ | Başarı oranı %67 (hedef %95) |"), "{md}");
+        assert!(
+            md.contains("| ❌ | 1 hikâye henüz bitmedi (tavsiye niteliğinde) |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("- Hikâyeler: 2 (1 tanesi bitti), 1 tanesinin testi yok"),
+            "{md}"
+        );
+        assert!(md.contains("| Hikâye | Özet | Durum |"), "{md}");
+        assert!(
+            md.contains("| Koşum | Özet | Başarılı | Başarısız | Koşulmadı |"),
+            "{md}"
+        );
+        let wiki = render(&r, Some(&so), Fmt::Wiki, Lang::Tr);
+        assert!(wiki.contains(
+            "*Karar: Bilinen risklerle yayına çıkabilir* — onaylayan: Ayşe, tarih: 2026-12-18"
+        ));
+        assert!(wiki.contains(
+            "Onaylayan: Ayşe, tarih: 2026-12-18 11:30, karar: Bilinen risklerle yayına çıkabilir"
+        ));
+        assert!(wiki.ends_with("_Jira Test Assistant ile hazırlandı._"));
+        // with no release date
+        let mut undated = r.clone();
+        undated["release_date"] = json!("");
+        assert!(render(&undated, None, Fmt::Wiki, Lang::Tr).contains("Yayın tarihi: belirtilmemiş"));
+    }
+
+    #[test]
+    fn the_document_language_follows_the_output_language() {
+        for l in ["Türkçe", "turkish", " TR ", "tr-TR", "Turkce"] {
+            assert_eq!(Lang::of(l), Lang::Tr, "{l}");
+        }
+        for l in ["", "English", "en", "German", "Deutsch"] {
+            assert_eq!(Lang::of(l), Lang::En, "{l}");
+        }
+        assert_eq!(decision_text("no_go", Lang::Tr), "Yayına çıkamaz");
+        assert_eq!(decision_text("go", Lang::En), "Go");
+        let k = Counts {
+            stories: 1,
+            without_tests: 1,
+            tests: 1,
+            executions: 1,
+            not_run: 1,
+            stale: 1,
+            ncrs: 1,
+            critical: 1,
+            ..Default::default()
+        };
+        let tr: Vec<String> = criteria_in(Lang::Tr, &k)
+            .iter()
+            .map(|c| c["text"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            tr,
+            [
+                "1 hikâyeden 1 tanesinin testi yok",
+                "1 testten 1 tanesi henüz koşulmadı",
+                "Henüz test sonucu yok",
+                "1 açık kritik hata",
+                "Sürümün hikâyelerinde 1 açık NCR",
+                "Tüm hikâyeler bitti",
+                "Kontrol edilecek 1 test: hikâyesi değişti",
+            ]
+        );
     }
 }

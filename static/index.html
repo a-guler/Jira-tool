@@ -2500,7 +2500,7 @@ function signedCard(d, s) {
       el("button", { onclick: copy }, "Copy as Markdown"),
       el("a", { href: `${doc}?format=md` }, "Download (.md)"),
       el("span", { class: "grow" }),
-      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting" }, "Post to Jira")));
+      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting. Like the Markdown, it is written in the language of Settings → Language → Write tests in (Turkish or English)." }, "Post to Jira")));
 }
 
 function sgnHistory(d) {
@@ -4496,7 +4496,7 @@ const SETTINGS_FORM = [
       help: "Language of the menus, buttons and messages of this app. The test drafts have their own language below." },
     { k: "output_language", type: "suggest", label: "Write tests in", ph: "English",
       opts: ["English", "Türkçe", "Deutsch", "Français", "Español", "Italiano", "Português", "Nederlands", "Polski", "Русский", "العربية", "中文", "日本語", "한국어"],
-      help: "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons. Pick one or type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English." } ] },
+      help: "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons. Pick one or type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English. Release sign-off documents are written in Turkish when this is Turkish, else in English." } ] },
   { title: "Test style", fields: [
     { k: "style_guide", type: "text", label: "Team rules", ph: "Titles start with \"Verify that\". One check per step. Expected results name the exact message or value. Preconditions list the test data.", help: "How your team writes test cases. The AI follows these rules in every draft." },
     { k: "style_example_tests", type: "list", label: "Example tests", ph: "PROJ-1234, PROJ-1301", help: "Keys of up to 3 good existing tests. The AI copies their wording, level of detail and step format (not their content). Changing the style re-writes drafts on the next analysis." } ] },

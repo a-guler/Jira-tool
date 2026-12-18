@@ -3608,7 +3608,12 @@ async fn signoff_report(
     match q.format.as_deref() {
         Some("md") => Ok(markdown_file(
             &format!("test-signoff-{key}-{}.md", file_part(&q.version)),
-            crate::signoff::render(&r, None, crate::signoff::Fmt::Markdown),
+            crate::signoff::render(
+                &r,
+                None,
+                crate::signoff::Fmt::Markdown,
+                crate::signoff::Lang::of(&a.s.output_language),
+            ),
         )),
         _ => Ok(Json(r).into_response()),
     }
@@ -3683,11 +3688,21 @@ async fn signoff_doc(
     Ok(match q.format.as_deref() {
         Some("md") => markdown_file(
             &format!("{name}.md"),
-            crate::signoff::render(&so["report"], Some(&so), crate::signoff::Fmt::Markdown),
+            crate::signoff::render(
+                &so["report"],
+                Some(&so),
+                crate::signoff::Fmt::Markdown,
+                crate::signoff::Lang::of(&a.s.output_language),
+            ),
         ),
         Some("wiki") => markdown_file(
             &format!("{name}.txt"),
-            crate::signoff::render(&so["report"], Some(&so), crate::signoff::Fmt::Wiki),
+            crate::signoff::render(
+                &so["report"],
+                Some(&so),
+                crate::signoff::Fmt::Wiki,
+                crate::signoff::Lang::of(&a.s.output_language),
+            ),
         ),
         _ => Json(so).into_response(),
     })

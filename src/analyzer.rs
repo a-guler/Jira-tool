@@ -34,6 +34,11 @@ Return one entry in `stories` for every requirement you were given.
 Do not invent behaviour that contradicts the requirement; when something is ambiguous, test the stated
 requirement and mention the ambiguity in `scenario`.";
 
+/// Whether the output language setting asks for Turkish.
+pub fn is_turkish(lang: &str) -> bool {
+    ["turkish", "türkçe", "turkce", "tr", "tr-tr"].contains(&lang.trim().to_lowercase().as_str())
+}
+
 /// The instruction that makes the AI write in `lang` (empty or English: none, so English results
 /// stay cached). Fixed values (type, priority, keys) stay as specified so Jira accepts them.
 pub fn language_rule(lang: &str) -> String {
@@ -41,8 +46,7 @@ pub fn language_rule(lang: &str) -> String {
     if l.is_empty() || ["english", "en", "en-us", "en-gb"].contains(&l.to_lowercase().as_str()) {
         return String::new();
     }
-    let turkish =
-        ["turkish", "türkçe", "turkce", "tr", "tr-tr"].contains(&l.to_lowercase().as_str());
+    let turkish = is_turkish(l);
     format!(
         "\n\nLANGUAGE: write every human-readable text (titles, scenarios, preconditions, steps, \
          expected results, missing scenarios, summaries, reasons) in {l}. Keep JSON keys, Jira issue \

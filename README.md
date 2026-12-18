@@ -355,6 +355,11 @@ release's test plan or an execution, in Jira's own formatting (logged under Jira
 respected). Earlier sign-offs of the release stay listed. **Download report (.md)** in the toolbar
 gives the report before anyone signs.
 
+The documents (Markdown, wiki text and the Jira comment) are written in Turkish when **Settings →
+Language → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), and in English otherwise. A sign-off
+kept earlier is written in the language set when you copy, download or post it. Jira's own values
+(summaries, statuses, types) stay as Jira has them.
+
 Each test execution (Execution & NCRs → one execution) shows its own **burndown**: tests not run yet
 per day, with a plan line to its due date (or end date, your planned date, or the release date).
 

@@ -544,6 +544,10 @@ severity in the top two of `severity_scale` or a priority of Highest / Blocker /
 when every non-advisory criterion is met (pass rate goal `PASS_RATE_GOAL` 95%), else `go_with_risks`.
 `sign_off` stores the decision, notes, signer and a copy of the report in `signoffs`; `render`
 writes it as Markdown or Jira wiki text, which `post_signoff` adds as a comment (write guard, dry run).
+The documents are in `Lang::of(output_language)`: Turkish when `analyzer::is_turkish`, else English.
+A report keeps its criteria in English (the UI translates them); `render` works them out again in
+Turkish with `criteria_in` from the report's own numbers (`Counts::of`), so a sign-off saved
+earlier renders in the language set now.
 
 `burndown` turns each execution's progress into tests left per day from its creation: with Xray run
 dates (`JiraApi::run_dates`: `/rest/raven/1.0/testruns?testExecKey=` on Data Center / Server, the

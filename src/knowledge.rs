@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::{complete_json, Tier};
-use crate::analyzer::{clip, fingerprint, language_rule, Analyzer};
+use crate::analyzer::{clip, fingerprint, is_turkish, language_rule, Analyzer};
 use crate::models::{Issue, ProjectBrief};
 
 pub const QUESTION_SYSTEM: &str = "You are a senior QA engineer who has just analysed a Jira \
@@ -694,10 +694,7 @@ impl Analyzer {
         let mut commented: Vec<String> = Vec::new();
         let mut warnings: Vec<String> = Vec::new();
         if comment && !stories.is_empty() {
-            let turkish = !language_rule(&self.s.output_language).is_empty()
-                && ["turkish", "türkçe", "turkce", "tr", "tr-tr"]
-                    .contains(&self.s.output_language.trim().to_lowercase().as_str());
-            let (lq, la) = if turkish {
+            let (lq, la) = if is_turkish(&self.s.output_language) {
                 ("Test ekibinin sorusu", "Cevap")
             } else {
                 ("Question from the test team", "Answer")
