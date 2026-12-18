@@ -383,6 +383,7 @@
   .split-part { display:flex; gap:8px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
   .split-n { font-weight:700; color:var(--accent); min-width:16px; padding-top:4px; }
   .split-ev { border-collapse:collapse; font-size:13px; background:var(--card); } .split-ev td, .split-ev th { padding:3px 8px; text-align:left; vertical-align:top; } .split-ev select { max-width:280px; }
+  .split-acts { display:flex; flex-direction:column; gap:2px; }
   .split-togs { display:flex; flex-wrap:wrap; gap:3px; } .split-tog { min-width:26px; padding:1px 6px; font-size:12px; border-radius:12px; color:var(--muted); }
   .split-tog.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
   .rej-ask { display:flex; flex-direction:column; gap:6px; align-items:flex-start; max-width:520px; } .kn-opt { font-size:13px; }
@@ -2356,7 +2357,7 @@ function ncrView(d) {
 // Behaviour that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
 // promised by an epic, but written down in no story. The AI drafts a story from the evidence only;
 // nothing goes to Jira before "Create in Jira".
-const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {} };
+const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {}, merge: {} };
 
 async function loadStories() {
   const key = project();
@@ -2421,6 +2422,32 @@ async function applySplit(g, p) {
   } catch (e) { msg("Error: " + e.message); }
   renderStories();
 }
+// The other stories of the same split that can still be merged with g.
+const mergeable = g => g.split_from && g.status === "open" ? (stState.data?.gaps || []).filter(x => x.id !== g.id && x.split_from === g.split_from && x.status === "open") : [];
+function mergeBox(g) {
+  const m = stState.merge[g.id], others = mergeable(g);
+  const other = others.find(x => x.id === m.with) || others[0];
+  if (!m.edited) m.title = other ? `${g.title} + ${other.title}` : g.title;
+  const run = async ev => {
+    ev.target.disabled = true;
+    try {
+      const left = (stState.data?.gaps || []).filter(x => x.split_from === g.split_from).length;
+      stState.data = await api(`/api/projects/${project()}/stories/${g.id}/merge`, { method: "POST", body: JSON.stringify({ with: other.id, title: m.title }) });
+      delete stState.merge[g.id];
+      msg(left <= 2 ? "Put back together." : "Merged into one story.");
+    } catch (e) { msg("Error: " + e.message); }
+    renderStories();
+  };
+  return el("div", { class: "split-ed" },
+    el("b", {}, "Merge with another story of this split"),
+    el("div", { class: "fbar" },
+      el("label", {}, el("span", { class: "muted" }, "Story "), el("select", { style: "min-width:340px; max-width:100%", onchange: e => { m.with = e.target.value; m.edited = false; renderStories(); } },
+        others.map(x => el("option", { value: x.id, translate: "no", ...(x.id === other?.id ? { selected: "" } : {}) }, x.title))))),
+    el("label", {}, el("span", { class: "muted" }, "Title of the merged story "), el("input", { value: m.title, style: "width:100%", oninput: e => { m.title = e.target.value; m.edited = true; } })),
+    el("div", { class: "fbar" },
+      el("button", { class: "primary", onclick: run }, "Merge"),
+      el("button", { onclick: () => { delete stState.merge[g.id]; renderStories(); } }, "Cancel")));
+}
 async function undoSplit(id) {
   try { stState.data = await api(`/api/projects/${project()}/stories/${id}/unsplit`, { method: "POST" }); msg("Put back together."); }
   catch (e) { msg("Error: " + e.message); }
@@ -2432,6 +2459,14 @@ function splitEditor(g) {
   p.own ||= Object.fromEntries(g.evidence.map(e => { const at = p.stories.map((x, i) => (x.evidence || []).includes(e.key) ? i : -1).filter(i => i >= 0); return [e.key, at.length ? at : [0]]; }));
   const rerender = () => renderStories();
   const remove = i => { p.stories.splice(i, 1); for (const k in p.own) { const at = p.own[k].filter(j => j !== i).map(j => j > i ? j - 1 : j); p.own[k] = at.length ? at : [0]; } rerender(); };
+  // merge story i into the one above it: its evidence goes along, the title stays editable
+  const mergeUp = i => {
+    const a = p.stories[i - 1], b = p.stories[i];
+    a.behaviour = [a.behaviour, b.behaviour].filter(Boolean).join(" ");
+    p.stories.splice(i, 1);
+    for (const k in p.own) p.own[k] = [...new Set(p.own[k].map(j => j >= i ? j - 1 : j))];
+    rerender();
+  };
   const toggle = (k, i) => { const at = p.own[k]; p.own[k] = at.includes(i) ? (at.length > 1 ? at.filter(j => j !== i) : at) : [...at, i].sort((a, b) => a - b); rerender(); };
   return el("div", { class: "split-ed" },
     el("b", {}, "Split into stories"),
@@ -2445,7 +2480,9 @@ function splitEditor(g) {
         el("input", { value: x.title, "aria-label": "Title", style: "width:100%; font-weight:600", oninput: e => { x.title = e.target.value; } }),
         el("input", { value: x.behaviour || "", "aria-label": "What it does", placeholder: "What it does", style: "width:100%; margin-top:4px", oninput: e => { x.behaviour = e.target.value; } }),
         el("div", { class: "muted", style: "font-size:12px; margin-top:2px" }, g.evidence.filter(e => p.own[e.key].includes(i)).map(e => e.key).join(", ") || "no evidence yet")),
-      p.stories.length > 1 ? el("button", { class: "icon-btn", title: "Remove this story (its evidence goes to story 1)", "aria-label": "Remove story", onclick: () => remove(i) }, "×") : null)),
+      el("div", { class: "split-acts" },
+        i > 0 ? el("button", { class: "icon-btn", title: "Merge with the story above (the evidence goes along)", "aria-label": "Merge with the story above", onclick: () => mergeUp(i) }, "⤒") : null,
+        p.stories.length > 1 ? el("button", { class: "icon-btn", title: "Remove this story (its evidence goes to story 1)", "aria-label": "Remove story", onclick: () => remove(i) }, "×") : null))),
     p.stories.length < 12 ? el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story") : null,
     el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Goes to stories"))),
       el("tbody", {}, g.evidence.map(e => el("tr", {},
@@ -2575,6 +2612,7 @@ function gapCard(g) {
     g.parts?.length > 1 && canSplit(g) && !stState.split[g.id] ? el("div", { class: "banner" }, el("b", {}, `Looks like ${plural(g.parts.length, "story", "stories")}: `),
       el("span", { translate: "no" }, g.parts.join(" · ")), " ", el("button", { class: "small", onclick: () => askSplit(g) }, "Split…")) : null,
     stState.split[g.id] ? splitEditor(g) : null,
+    stState.merge[g.id] && mergeable(g).length ? mergeBox(g) : null,
     el("details", { class: "gap-ev", ...(g.status === "open" ? { open: "" } : {}) },
       el("summary", {}, g.evidence.length ? (g.source === "spec" ? plural(g.evidence.length, "requirement") : plural(g.evidence.length, "piece of evidence", "pieces of evidence")) : "No evidence: a checklist question"),
       g.evidence.length ? el("ul", {}, g.evidence.map(evItem)) : el("p", { class: "muted", style: "font-size:13px; margin:4px 0" }, "No test, NCR or bug shows it. Ask the product owner before you write it; the draft lists open questions."),
@@ -2583,6 +2621,7 @@ function gapCard(g) {
     g.status === "open" ? el("div", { class: "fbar" },
       el("button", { class: "primary", ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "draft") }, busy === "draft" ? "Drafting…" : "Draft story with AI"),
       canSplit(g) && !stState.split[g.id] ? el("button", { ...(busy ? { disabled: "" } : {}), title: "It covers several capabilities: let the AI propose how to split it", onclick: () => askSplit(g) }, busy === "split" ? "Splitting…" : "Split…") : null,
+      mergeable(g).length && !stState.merge[g.id] ? el("button", { ...(busy ? { disabled: "" } : {}), title: "Put this story together with another story of the same split", onclick: () => { stState.merge[g.id] = { with: "" }; renderStories(); } }, "Merge with…") : null,
       el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "dismiss") }, "Not a missing story")) : null,
     g.status === "drafted" ? (busy ? el("p", { class: "muted" }, busy === "publish" ? "Creating in Jira…" : "Drafting…") : draftEditor(g)) : null,
     g.status === "published" ? el("div", { class: "gap-done" }, "✓ Created ", jk(g.jira_key), g.linked?.length ? [" · linked to ", g.linked.map((k, i) => [i ? ", " : "", jk(k)])] : null,

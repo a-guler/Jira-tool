@@ -1183,12 +1183,25 @@ impl Analyzer {
         if parent["status"] != "split" {
             bail!("this gap is not split");
         }
-        if gaps.iter().any(|g| {
-            g["split_from"] == id && matches!(g["status"].as_str(), Some("drafted" | "published"))
-        }) {
+        // the stories of this split, and of splits of them
+        let mut family: HashSet<String> = HashSet::new();
+        let mut todo = vec![id.to_string()];
+        while let Some(p) = todo.pop() {
+            for g in gaps.iter().filter(|g| g["split_from"] == p.as_str()) {
+                let gid = g["id"].as_str().unwrap_or("").to_string();
+                if family.insert(gid.clone()) {
+                    todo.push(gid);
+                }
+            }
+        }
+        let in_family = |g: &Value| family.contains(g["id"].as_str().unwrap_or(""));
+        if gaps
+            .iter()
+            .any(|g| in_family(g) && matches!(g["status"].as_str(), Some("drafted" | "published")))
+        {
             bail!("a story of this split is already drafted or created");
         }
-        gaps.retain(|g| g["split_from"] != id);
+        gaps.retain(|g| !in_family(g));
         if let Some(p) = gaps.iter_mut().find(|g| g["id"] == id) {
             p["status"] = json!(if p["draft"].is_object() {
                 "drafted"
@@ -1196,6 +1209,72 @@ impl Analyzer {
                 "open"
             });
             p.as_object_mut().map(|o| o.remove("split_into"));
+        }
+        let open = gaps.iter().filter(|g| g["status"] == "open").count();
+        v["counts"]["open"] = json!(open);
+        self.store.put_setting(&key, &v)?;
+        Ok(v)
+    }
+
+    /// Merge two stories of the same split into one (`id` stays, `other` goes). When only one
+    /// story would be left, the split is undone instead.
+    pub fn merge_split(&self, project: &str, id: &str, other: &str, title: &str) -> Result<Value> {
+        let key = setting_key(project);
+        let mut v = self
+            .store
+            .get_setting(&key)?
+            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+        let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
+        let find = |gid: &str| gaps.iter().find(|g| g["id"] == gid).cloned();
+        let a = find(id).ok_or_else(|| anyhow!("no gap {id}"))?;
+        let b = find(other).ok_or_else(|| anyhow!("no gap {other}"))?;
+        if id == other || a["split_from"].is_null() || a["split_from"] != b["split_from"] {
+            bail!("only two stories of the same split can be merged");
+        }
+        if a["status"] != "open" || b["status"] != "open" {
+            bail!("only stories that are not drafted, created or split can be merged");
+        }
+        let parent = a["split_from"].as_str().unwrap_or("").to_string();
+        let siblings = gaps
+            .iter()
+            .filter(|g| g["split_from"] == parent.as_str())
+            .count();
+        if siblings <= 2 {
+            return self.undo_split(project, &parent);
+        }
+        let mut evidence = a["evidence"].as_array().cloned().unwrap_or_default();
+        for e in b["evidence"].as_array().into_iter().flatten() {
+            if !evidence.iter().any(|x| x["key"] == e["key"]) {
+                evidence.push(e.clone());
+            }
+        }
+        let title = title.trim();
+        let title = if title.is_empty() {
+            format!(
+                "{} + {}",
+                a["title"].as_str().unwrap_or(""),
+                b["title"].as_str().unwrap_or("")
+            )
+        } else {
+            title.to_string()
+        };
+        let behaviour = [&a, &b]
+            .iter()
+            .filter_map(|g| g["behaviour"].as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        gaps.retain(|g| g["id"] != other);
+        if let Some(g) = gaps.iter_mut().find(|g| g["id"] == id) {
+            g["title"] = json!(shorten(&title, 100));
+            g["behaviour"] = json!(clip(&behaviour, 400));
+            g["evidence"] = json!(evidence);
+        }
+        if let Some(p) = gaps.iter_mut().find(|g| g["id"] == parent.as_str()) {
+            if let Some(list) = p["split_into"].as_array_mut() {
+                list.retain(|x| x != other);
+            }
         }
         let open = gaps.iter().filter(|g| g["status"] == "open").count();
         v["counts"]["open"] = json!(open);

@@ -377,7 +377,10 @@ test that lists several features, and on drafts) asks the AI for 2–12 stories 
 of the evidence – a test that shows several features can back each of their stories – and a group name (and the epic)
 to keep them together. Change titles, choose which stories each piece of evidence backs (numbered buttons) or remove a story, then **Split into N stories**:
 nothing changes before that click, and nothing is written in Jira. The new gaps are drafted and
-created one by one; *Undo split* brings the original back while none of them is drafted. A draft
+created one by one; *Undo split* brings the original back while none of them is drafted (also any
+splits made inside it). In the split editor **⤒** merges a story with the one above it; after the
+split, **Merge with…** puts two of its stories together (evidence of both, a title you choose), and
+merging the last two brings the original back. A story of a split can be split again. A draft
 whose summary lists several features (*line, curve, arrow and ring*) or that the AI sees as several
 stories gets a *consider splitting* check. Project knowledge → **How to write stories here** holds
 your own rules (*one screen per story*, *name the role*…), used when gaps are named, split and drafted.

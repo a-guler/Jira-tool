@@ -383,6 +383,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/stories/cancel", post(cancel_stories))
         .route("/api/projects/{key}/stories/{id}", put(edit_story))
         .route(
+            "/api/projects/{key}/stories/{id}/merge",
+            post(merge_stories),
+        )
+        .route(
             "/api/projects/{key}/stories/{id}/split/apply",
             post(apply_split),
         )
@@ -2336,6 +2340,7 @@ fn story_error(e: anyhow::Error) -> ApiError {
         "can be split",
         "cannot be split",
         "split into 2 to",
+        "can be merged",
         "needs a title",
         "give the stories",
         "is not split",
@@ -2408,6 +2413,26 @@ async fn cancel_stories(State(app): State<AppState>, Path(key): Path<String>) ->
 }
 
 /// draft (AI), publish (to Jira), dismiss, reopen.
+#[derive(Deserialize)]
+struct MergeRequest {
+    with: String,
+    #[serde(default)]
+    title: String,
+}
+
+/// Merge two stories of the same split.
+async fn merge_stories(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+    Json(m): Json<MergeRequest>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    Ok(Json(
+        a.merge_split(&key, &id, &m.with, &m.title)
+            .map_err(story_error)?,
+    ))
+}
+
 async fn story_action(
     State(app): State<AppState>,
     Path((key, id, action)): Path<(String, String, String)>,

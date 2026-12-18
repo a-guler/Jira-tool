@@ -263,8 +263,10 @@ together, names families ("Draw shapes") as the group, has a worked example and 
 titles with "and", commas or plural family words; earlier `parts` are passed as a hint only. `POST …/stories/{id}/split/apply {group, epic, stories}`
 (`apply_split`, 2–`MAX_SPLIT` (12) parts; an item may back several parts) inserts child gaps after the parent (`gap_id(keys, "split:{id}:{title}")`,
 `split_from`, `group`, epic) and marks the parent `split` with `split_into`; "Find again" keeps
-children and split parents. `POST …/stories/{id}/unsplit` removes the children unless one is drafted
-or published. `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
+children and split parents. `POST …/stories/{id}/unsplit` removes the children and their own splits, unless one of them is
+drafted or published. `POST …/stories/{id}/merge {with, title}` (`merge_split`) merges two open
+stories of the same split into `id` (evidence union, behaviours joined); with only two left it undoes
+the split instead. `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
 stories. `Knowledge::story_rules` (*How to write stories here*) goes to naming, splitting and drafting
 only (`story_rules_text`), not to `system_text`, so it re-analyses nothing.
 

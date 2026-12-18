@@ -485,3 +485,137 @@ async fn big_gaps_are_split_into_stories() {
             .all(|x| x["evidence"].as_array().unwrap().len() == 1));
     }
 }
+
+fn kids<'a>(v: &'a Value, parent: &str) -> Vec<&'a Value> {
+    v["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["split_from"] == parent)
+        .collect()
+}
+
+#[tokio::test]
+async fn split_stories_can_be_merged_and_split_again() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let v = find(&c, &base).await;
+    let g = gap(&v, "Wishlist").clone();
+    let id = g["id"].as_str().unwrap().to_string();
+    let ks = keys(&g);
+    let three = json!({"group": "Wishlist", "stories": [
+        {"title": "Save a product", "evidence": [ks[0]]},
+        {"title": "Remove a product", "evidence": [ks[1]]},
+        {"title": "See the wishlist", "evidence": ks},
+    ]});
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split/apply"),
+        Some(three),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let k: Vec<String> = kids(&v, &id)
+        .iter()
+        .map(|x| x["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(k.len(), 3);
+
+    // merge two of them: one story with the evidence of both, the given title
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{}/merge", k[0]),
+        Some(json!({"with": k[1], "title": "Save and remove products"})),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let now = kids(&v, &id);
+    assert_eq!(now.len(), 2);
+    let merged = now.iter().find(|x| x["id"] == k[0].as_str()).unwrap();
+    assert_eq!(merged["title"], "Save and remove products");
+    assert_eq!(keys(merged).len(), 2);
+    let parent = v["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == id)
+        .unwrap();
+    assert_eq!(parent["split_into"].as_array().unwrap().len(), 2);
+
+    // stories of different splits, or the same one twice, cannot be merged
+    let (s, _) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{}/merge", k[0]),
+        Some(json!({"with": k[0]})),
+    )
+    .await;
+    assert_eq!(s, 400);
+
+    // split a story of the split once more
+    let inner = json!({"group": "Wishlist page", "stories": [
+        {"title": "Open the wishlist", "evidence": [ks[0]]},
+        {"title": "Sort the wishlist", "evidence": [ks[1]]},
+    ]});
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{}/split/apply", k[2]),
+        Some(inner),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(kids(&v, &k[2]).len(), 2);
+
+    // undoing the outer split removes the inner one too
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/unsplit"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    assert!(
+        v["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["split_from"].is_null()),
+        "{v}"
+    );
+    assert_eq!(gap(&v, "Wishlist")["status"], "open");
+
+    // merging the last two stories of a split puts the original back
+    let (_, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split"),
+        None,
+    )
+    .await;
+    let (_, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split/apply"),
+        Some(v),
+    )
+    .await;
+    let k: Vec<String> = kids(&v, &id)
+        .iter()
+        .map(|x| x["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(k.len(), 2);
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{}/merge", k[0]),
+        Some(json!({"with": k[1]})),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    assert!(kids(&v, &id).is_empty());
+    assert_eq!(
+        v["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == id)
+            .unwrap()["status"],
+        "open"
+    );
+}
