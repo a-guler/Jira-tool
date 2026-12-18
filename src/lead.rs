@@ -29,7 +29,7 @@ pub const RELEASE_RISK_DAYS: i64 = 7;
 /// Releases this close without a test execution are worth a look.
 pub const RELEASE_EXEC_DAYS: i64 = 14;
 
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)

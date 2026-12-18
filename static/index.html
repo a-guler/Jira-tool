@@ -212,6 +212,26 @@
   .bulk-card .bulk-grid { display:grid; grid-template-columns:140px minmax(200px, 420px); gap:8px 12px; align-items:center; }
   .bulk-comp { display:flex; gap:8px; } .bulk-comp input { flex:1; }
   .dsel { margin-right:8px; } .dmeta { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 4px; }
+  .trk-bar .modes button { display:inline-flex; gap:6px; align-items:center; font-size:14px; padding:6px 14px; }
+  .seg-n { font-size:11px; font-weight:600; min-width:18px; padding:0 5px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); text-align:center; }
+  .modes button.on .seg-n { background:var(--card); color:var(--accent); }
+  .trk-sum { margin:0 0 12px; font-size:14px; }
+  .exec-tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:12px; margin-bottom:16px; }
+  .exec-tile { margin:0; cursor:pointer; display:flex; flex-direction:column; gap:6px; transition:border-color .12s, box-shadow .12s; }
+  .exec-tile:hover, .exec-tile:focus-visible { border-color:var(--accent); box-shadow:0 2px 10px var(--shadow); outline:none; }
+  .exec-tile.overdue { border-left:3px solid var(--bad); }
+  .et-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .et-head h2 { font-size:18px; margin:0; }
+  .et-go { font-size:20px; color:var(--muted); line-height:1; } .exec-tile:hover .et-go { color:var(--accent); }
+  .et-title { font-weight:600; } .et-meta { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+  .et-runs { display:flex; justify-content:space-between; gap:8px; font-size:12px; } .exec-tile .runs.big { margin:4px 0 0; height:10px; }
+  .exec-open { display:flex; gap:6px; } .exec-open input { width:230px; }
+  .exec-head { display:flex; flex-direction:column; gap:8px; } .exec-desc summary { cursor:pointer; font-size:12px; } .exec-desc div { white-space:pre-wrap; font-size:13px; margin-top:4px; }
+  #exec-tests tr.res-fail td:first-child { box-shadow:inset 3px 0 var(--bad); } #exec-tests tr.res-other td:first-child { box-shadow:inset 3px 0 var(--warn); }
+  span.run { display:inline-block; } .run.other { color:var(--warn-ink); background:var(--warn-soft); } .run.executing { color:var(--accent); background:var(--accent-soft); }
+  .chg { font-size:11px; font-weight:600; margin-top:3px; } .chg.bad { color:var(--bad); } .chg.ok { color:var(--ok); }
+  .runs .other { background:var(--warn) !important; }
+  .trk-more > summary { cursor:pointer; font-weight:600; }
+  .rk-other { background:var(--warn) !important; }
   .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
   .job-btns { display:flex; gap:8px; flex:none; }
   /* header messages show as a toast at the bottom, so they never push the header around */
@@ -1506,14 +1526,19 @@ async function loadJiraLog() {
 }
 
 // ------------------------------------------------------------ execution & NCR tracking
-const trkState = { project: null, days: 30, version: "", versions: null, data: null };
+// Two views for the test engineer: the test executions (a list, and one execution with every
+// test's result) and the NCRs (what is waiting for verification, what is still open).
+const trkState = { project: null, days: 30, version: "", versions: null, data: null, view: "exec", show: "open", who: "",
+  exec: null, execData: null, execFilter: "all", ncrSev: "" };
 const TRK_STATUS = ["recurred", "weak_action", "no_test", "unconfirmed", "verified"];
+const RESULT = { pass: "Passed", fail: "Failed", todo: "To do", executing: "Running", other: "Other" };
 
 async function loadTracking(force) {
   const key = project();
   if (!key) return;
   const box = $("#tracking");
-  if (trkState.project !== key) Object.assign(trkState, { project: key, version: "", versions: null, data: null });
+  if (trkState.project !== key) Object.assign(trkState, { project: key, version: "", versions: null, data: null, exec: null, execData: null, who: "" });
+  if (trkState.exec) return openExecution(trkState.exec, force);
   if (trkState.data && !force) return renderTracking();
   fill(box, el("div", { class: "empty" }, "Reading test executions and NCRs from Jira…"));
   if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => []);
@@ -1524,6 +1549,37 @@ async function loadTracking(force) {
   trkState.data.read_at = new Date().toISOString();
   renderTracking();
 }
+
+// Open one test execution (any execution of the project, by key).
+async function openExecution(execKey, force) {
+  const key = project(), box = $("#tracking");
+  execKey = (execKey || "").trim().toUpperCase();
+  if (!execKey) return;
+  if (/^\d+$/.test(execKey)) execKey = `${key}-${execKey}`;
+  const prev = { exec: trkState.exec, execData: trkState.execData, execFilter: trkState.execFilter };
+  trkState.view = "exec"; trkState.exec = execKey;
+  if (!force && trkState.execData?.key === execKey) return renderTracking();
+  if (trkState.execData?.key !== execKey) trkState.execFilter = "all";
+  fill(box, el("div", { class: "empty" }, `Reading ${execKey} and its test results from Jira…`));
+  try {
+    const [d] = await Promise.all([api(`/api/projects/${key}/executions/${encodeURIComponent(execKey)}`),
+      trkState.data ? null : loadTrackingData(key)]);
+    if (key !== project()) return;
+    trkState.execData = { ...d, read_at: new Date().toISOString() };
+  } catch (e) {
+    // stay where we were
+    Object.assign(trkState, prev);
+    msg(`Error: ${e.message}`);
+  }
+  renderTracking();
+}
+// The tracking data without drawing (for the execution picker when an execution is opened first).
+async function loadTrackingData(key) {
+  if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => []);
+  const q = `days=${trkState.days}` + (trkState.version ? `&version=${encodeURIComponent(trkState.version)}` : "");
+  try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`); trkState.data.read_at = new Date().toISOString(); } catch {}
+}
+function closeExecution() { trkState.exec = null; trkState.execData = null; renderTracking(); }
 
 // NCRs opened and closed per week: grouped bars, hover for the numbers, a table for reading.
 function ncrWeekChart(trend) {
@@ -1573,80 +1629,224 @@ function ncrWeekChart(trend) {
         trend.map(w => el("tr", {}, el("td", {}, `${short(w.start)} – ${short(w.end)}`), el("td", {}, w.opened), el("td", {}, w.closed))))));
 }
 
+const trkSel = (val, opts, on, label) => el("select", { onchange: e => on(e.target.value), ...(label ? { "aria-label": label } : {}) },
+  opts.map(([o, l]) => el("option", { value: o, ...(String(o) === String(val) ? { selected: "" } : {}) }, l)));
+const trkKpi = (val, label, cls, title) => el("div", { class: "kpi", ...(title ? { title } : {}) }, el("div", { class: "v " + (cls || "") }, val), el("div", { class: "l" }, label));
+const rateCls = r => r == null ? "" : r < 80 ? "s-bad" : r < 95 ? "s-mid" : "s-ok";
+const runPill = (status, kind) => el("span", { class: "run " + (kind || "other") }, kind === "other" ? (status || "–") : RESULT[kind] || status);
+// "3 of 4 run · 1 failed" for run counts
+const runWords = r => [`${r.total - r.todo - r.executing} of ${r.total} run`, r.fail ? `${r.fail} failed` : "", r.todo + r.executing ? `${r.todo + r.executing} to go` : ""].filter(Boolean).join(" · ");
+const bigBar = r => el("div", { class: "runs big", role: "img", "aria-label": `${r.pass} passed, ${r.fail} failed, ${r.executing} running, ${r.todo} to do, ${r.other} other` },
+  ["pass", "fail", "other", "executing", "todo"].filter(k => r[k]).map(k => el("div", { class: k, style: `flex:${r[k]}`, title: `${RESULT[k]}: ${r[k]}` })));
+const runKeys = r => el("div", { class: "runkeys" }, [["pass", "Passed"], ["fail", "Failed"], ["other", "Blocked / other"], ["executing", "Running"], ["todo", "To do"]].filter(([k]) => r[k]).map(([k, l]) =>
+  el("span", {}, el("i", { class: "rk rk-" + k }), `${l} ${r[k]}`)));
+
 function renderTracking() {
-  const d = trkState.data, box = $("#tracking"), key = project();
-  if (!d) return;
-  const x = d.execution, n = d.ncrs, v = n.verification, runs = x.runs;
-  const kpi = (val, label, cls, title) => el("div", { class: "kpi", ...(title ? { title } : {}) }, el("div", { class: "v " + (cls || "") }, val), el("div", { class: "l" }, label));
-  const period = { 7: "last 7 days", 30: "last 30 days", 90: "last 90 days", 180: "last 6 months", 365: "last 12 months" }[d.days] || `last ${d.days} days`;
-  const rateCls = r => r == null ? "" : r < 80 ? "s-bad" : r < 95 ? "s-mid" : "s-ok";
-  const sel = (val, opts, on) => el("select", { onchange: e => on(e.target.value) }, opts.map(([o, l]) => el("option", { value: o, ...(String(o) === String(val) ? { selected: "" } : {}) }, l)));
-  const vers = trkState.versions || [];
-  const execs = d.items.filter(i => i.kind === "execution"), plans = d.items.filter(i => i.kind === "plan");
-  const sevMax = Math.max(1, ...Object.values(n.open_by_severity));
-  const counts = v.counts || {};
+  const d = trkState.data, box = $("#tracking");
+  if (!d && !trkState.execData) return;
+  const execs = d ? d.items.filter(i => i.kind === "execution") : [];
+  const openN = execs.filter(i => !i.done).length;
+  const seg = (id, label, n) => el("button", { type: "button", class: trkState.view === id ? "on" : "", "aria-pressed": trkState.view === id,
+    onclick: () => { trkState.view = id; renderTracking(); } }, label, n != null ? el("span", { class: "seg-n" }, n) : null);
+  const inExec = trkState.view === "exec" && trkState.execData;
   fill(box,
-    el("div", { class: "toolbar" },
-      el("b", {}, "Period"), sel(trkState.days, [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [180, "Last 6 months"], [365, "Last 12 months"]], val => { trkState.days = +val; loadTracking(true); }),
-      el("b", {}, "Release"), sel(trkState.version, [["", "All releases"], ...[...vers].reverse().map(r => [r.name, r.name + (r.released ? " (released)" : "")])], val => { trkState.version = val; loadTracking(true); }),
+    el("div", { class: "toolbar trk-bar" },
+      el("div", { class: "modes" }, seg("exec", "▶ Test executions", d ? openN : null), seg("ncr", "⚠ NCRs", d ? d.ncrs.open + (d.ncrs.to_verify || []).length : null)),
+      inExec ? null : [
+        trkState.view === "exec" ? [el("b", {}, "Release"), trkSel(trkState.version, [["", "All releases"], ...[...(trkState.versions || [])].reverse().map(r => [r.name, r.name + (r.released ? " (released)" : "")])], val => { trkState.version = val; loadTracking(true); }, "Release")] : null,
+        el("b", {}, "Period"), trkSel(trkState.days, [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [180, "Last 6 months"], [365, "Last 12 months"]], val => { trkState.days = +val; loadTracking(true); }, "Period")],
       el("span", { class: "grow" }),
-      el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(d.read_at)}`),
-      el("button", { onclick: () => loadTracking(true) }, "Read Jira again")),
+      el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(inExec ? trkState.execData.read_at : d.read_at)}`),
+      el("button", { onclick: () => inExec ? openExecution(trkState.exec, true) : loadTracking(true) }, "Read Jira again")),
+    trkState.view === "ncr" ? (d ? ncrView(d) : null) : inExec ? execView(trkState.execData, execs) : execList(d, execs));
+}
 
-    el("h2", { class: "trk-h" }, "Test execution", d.version ? el("span", { class: "muted" }, ` · release ${d.version}`) : ""),
-    x.executions || x.plans ? el("div", {},
+// ---- all executions
+function execList(d, execs) {
+  const x = d.execution, key = project();
+  const people = [...new Set(execs.map(i => i.assignee || ""))].sort();
+  const shown = execs.filter(i => (trkState.show === "all" || !i.done) && (!trkState.who || (i.assignee || "-") === trkState.who));
+  // the shown executions' runs added up
+  const sum = { pass: 0, fail: 0, todo: 0, executing: 0, other: 0, total: 0 };
+  shown.forEach(i => i.runs && Object.keys(sum).forEach(k => sum[k] += i.runs[k] || 0));
+  const passRate = sum.pass + sum.fail ? Math.round(100 * sum.pass / (sum.pass + sum.fail)) : null;
+  const shownKeys = new Set(shown.map(i => i.key));
+  const failing = x.failing.map(f => ({ ...f, executions: f.executions.filter(e => shownKeys.has(e)) })).filter(f => f.executions.length);
+  const byKey = el("form", { class: "exec-open", onsubmit: e => { e.preventDefault(); openExecution(e.target.elements.k.value); } },
+    el("input", { name: "k", placeholder: `Execution key, e.g. ${execs[0]?.key || key + "-123"}`, "aria-label": "Execution key", autocomplete: "off" }),
+    el("button", { type: "submit" }, "Show"));
+  const plans = d.items.filter(i => i.kind === "plan");
+  return [
+    el("div", { class: "toolbar" },
+      el("div", { class: "modes" }, [["open", "Open"], ["all", "All in period"]].map(([v, l]) =>
+        el("button", { type: "button", class: trkState.show === v ? "on" : "", onclick: () => { trkState.show = v; renderTracking(); } }, l))),
+      people.length > 1 || people[0] ? [el("b", {}, "Assignee"), trkSel(trkState.who, [["", "Everyone"], ...people.map(p => [p || "-", p || "Unassigned"])], v => { trkState.who = v; renderTracking(); }, "Assignee")] : null,
+      el("span", { class: "grow" }), byKey),
+    shown.length ? el("p", { class: "trk-sum" },
+      el("b", {}, plural(shown.length, trkState.show === "open" ? "open execution" : "execution")),
+      shown.filter(i => i.overdue).length ? [" · ", el("span", { class: "s-bad" }, `${shown.filter(i => i.overdue).length} overdue`)] : null,
+      sum.total ? [` · ${runWords(sum)}`, passRate != null ? [" · pass rate ", el("b", { class: rateCls(passRate) }, passRate + "%")] : null] : null) : null,
+    shown.length ? el("div", { class: "exec-tiles" }, shown.map(i => execTile(i))) :
+      el("div", { class: "empty" }, execs.length ? "No executions match. Choose \"All in period\" or another assignee." :
+        d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The tab looks for the issue types in Settings → Test plans & executions (by default \"Test Execution\"; types named like it are found too)."),
+    failing.length ? el("div", { class: "card" }, el("h3", {}, `Failing tests in these executions (${failing.length})`),
+      el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["Test", "Summary", "Failed in"].map(h => el("th", {}, h)))),
+        el("tbody", {}, failing.map(f => el("tr", {}, el("td", {}, jk(f.test)), el("td", {}, f.summary || ""),
+          el("td", {}, f.executions.map((e, i) => [i ? ", " : "", el("a", { href: "#", onclick: ev => { ev.preventDefault(); openExecution(e); } }, e)]))))))) : null,
+    plans.length ? el("p", { class: "muted", style: "font-size:13px" }, `Test plans: `, plans.map((p, i) => [i ? ", " : "", jk(p.key), ` ${p.summary} (${p.status})`])) : null,
+    execs.length && !x.with_runs ? el("p", { class: "muted", style: "font-size:12px" }, "Results are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira). Without them only the executions and their linked tests are listed.") : null];
+}
+
+// One execution in the list: what it is, who runs it, when it is due and how far it got.
+function execTile(i) {
+  const r = i.runs;
+  const open = () => openExecution(i.key);
+  return el("div", { class: "card exec-tile" + (i.overdue ? " overdue" : ""), role: "button", tabindex: 0, title: `Open ${i.key}: every test and its result`,
+      onclick: e => { if (!e.target.closest("a")) open(); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } },
+    el("div", { class: "et-head" }, jk(i.key), el("span", { class: "status" + (i.done ? " published" : "") }, i.status),
+      (i.fix_versions || []).map(v => el("span", { class: "ver-pill" }, v)), el("span", { class: "grow" }), el("span", { class: "et-go", "aria-hidden": "true" }, "›")),
+    el("div", { class: "et-title" }, i.summary),
+    el("div", { class: "et-meta muted" },
+      el("span", {}, "👤 ", i.assignee || "unassigned"),
+      el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? `${fmtDay(i.due_date)} · ${i.done ? "done" : dueText(i.days_to_due)}` : "no due date")),
+    r?.total ? [bigBar(r), el("div", { class: "et-runs" }, el("span", {}, runWords(r)),
+        r.pass + r.fail ? el("span", { class: rateCls(Math.round(100 * r.pass / (r.pass + r.fail))) }, `${Math.round(100 * r.pass / (r.pass + r.fail))}% passed`) : null)]
+      : el("div", { class: "et-runs muted" }, i.tests ? `${plural(i.tests, "linked test")}, no results` : "No results read"));
+}
+
+// ---- one execution
+function execView(x, execs) {
+  const r = x.runs, f = trkState.execFilter;
+  const count = k => k === "all" ? x.tests.length : k === "changed" ? x.tests.filter(t => t.change).length :
+    k === "open" ? x.tests.filter(t => t.result === "todo" || t.result === "executing").length : x.tests.filter(t => t.result === k).length;
+  const match = t => f === "all" || (f === "changed" ? !!t.change : f === "open" ? (t.result === "todo" || t.result === "executing") : t.result === f);
+  const filters = [["all", "All"], ["fail", "Failed"], ["other", "Blocked / other"], ["open", "Not run"], ["pass", "Passed"], ...(x.results && (x.new_failures || x.fixed) ? [["changed", "Changed since last time"]] : [])]
+    .filter(([k]) => k === "all" || count(k));
+  const rows = x.tests.filter(match);
+  const failed = x.tests.filter(t => t.result === "fail" || t.result === "other").map(t => t.test);
+  const others = execs.filter(i => i.key !== x.key);
+  const notRun = r.todo + r.executing;
+  const csv = () => {
+    const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Test", "Summary", "Result", "Last time", "Last execution", "Components", "Priority", "Defects / NCRs"].map(q).join(",")]
+      .concat(rows.map(t => [t.test, t.summary, t.status, t.previous?.status || "", t.previous?.execution || "", t.components.join("; "), t.priority, t.defects.map(d => d.key).join("; ")].map(q).join(",")));
+    const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" })), download: `${x.key}-results.csv` });
+    document.body.append(a); a.click(); a.remove();
+  };
+  const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => prompt("Copy:", t)); };
+  const retest = async () => {
+    const summary = prompt(`Create a new test execution with the ${plural(failed.length, "failed or blocked test")} of ${x.key}${(x.fix_versions || []).length ? ` (fix version ${x.fix_versions.join(", ")})` : ""}.\n\nName:`, `Re-test: ${x.summary}`.slice(0, 250));
+    if (summary === null) return;
+    try {
+      const res = await api(`/api/projects/${project()}/executions/${x.key}/retest`, { method: "POST", body: JSON.stringify({ tests: failed, summary }) });
+      if (res.dry_run) msg(`Dry run: would create a test execution with ${plural(res.tests, "test")}. Nothing was changed in Jira.`);
+      else if (res.error) msg(`Error: ${res.key} was created, but the tests could not be added: ${res.error}`);
+      else { msg(`${res.key} created with ${plural(res.tests, "test")}.`); trkState.data = null; await loadTrackingData(project()); renderTracking(); }
+    } catch (e) { msg(`Error: ${e.message}`); }
+  };
+  const short = s => s.length > 60 ? s.slice(0, 58) + "…" : s;
+  return [
+    el("div", { class: "toolbar exec-nav" },
+      el("button", { onclick: closeExecution }, "← All executions"),
+      others.length ? trkSel("", [["", "Switch to another execution…"], ...others.map(i => [i.key, `${i.key} · ${short(i.summary)}${i.done ? " (done)" : ""}`])], v => v && openExecution(v), "Switch execution") : null,
+      el("span", { class: "grow" }),
+      el("form", { class: "exec-open", onsubmit: e => { e.preventDefault(); openExecution(e.target.elements.k.value); } },
+        el("input", { name: "k", placeholder: "Execution key", "aria-label": "Execution key", autocomplete: "off" }), el("button", { type: "submit" }, "Show"))),
+    el("div", { class: "card exec-head" },
+      el("div", { class: "et-head" }, el("h2", {}, jk(x.key), " ", x.summary), el("span", { class: "status" + (x.done ? " published" : "") }, x.status),
+        (x.fix_versions || []).map(v => el("span", { class: "ver-pill" }, v))),
+      el("div", { class: "et-meta muted" },
+        el("span", {}, "👤 ", x.assignee || "unassigned"),
+        el("span", { class: x.overdue ? "s-bad" : "" }, "📅 ", x.due_date ? `Due ${fmtDay(x.due_date)} · ${x.done ? "done" : dueText(x.days_to_due)}` : "no due date"),
+        el("span", {}, plural(x.tests.length, "test"))),
+      x.description ? el("details", { class: "exec-desc" }, el("summary", { class: "muted" }, "Description"), el("div", {}, x.description)) : null),
+    x.note ? el("div", { class: "banner" }, x.note) : null,
+    x.results ? [
       el("div", { class: "kpis" },
-        kpi(x.pass_rate == null ? "–" : x.pass_rate + "%", "Pass rate (of the tests that ran)", rateCls(x.pass_rate), `${runs.pass} passed, ${runs.fail} failed`),
-        kpi(x.executed_pct == null ? "–" : x.executed_pct + "%", `Executed (${runs.total - runs.todo - runs.executing} of ${runs.total} runs)`),
-        kpi(runs.fail, "Failed runs", runs.fail ? "s-bad" : ""),
-        kpi(runs.todo + runs.executing, "Not run yet", "", `${runs.todo} to do, ${runs.executing} running`),
-        kpi(x.open, `Open executions (of ${x.executions})`, "", `${x.done} done`),
-        x.overdue ? kpi(x.overdue, "Executions overdue", "s-bad") : kpi(x.plans, "Test plans")),
-      runs.total ? el("div", { class: "card" }, el("h3", {}, `All runs (${runs.total})`),
-        el("div", { class: "runs big" }, ["pass", "fail", "executing", "todo", "other"].filter(k => runs[k]).map(k => el("div", { class: k, style: `flex:${runs[k]}`, title: `${k}: ${runs[k]}` }))),
-        el("div", { class: "runkeys" }, [["pass", "Passed"], ["fail", "Failed"], ["executing", "Running"], ["todo", "To do"], ["other", "Other"]].filter(([k]) => runs[k]).map(([k, l]) =>
-          el("span", {}, el("i", { class: "rk rk-" + k }), `${l} ${runs[k]}`)))) : null,
-      x.failing.length ? el("div", { class: "card" }, el("h3", {}, `Failing tests (${x.failing.length})`),
-        el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["Test", "Summary", "Failed in"].map(h => el("th", {}, h)))),
-          el("tbody", {}, x.failing.map(f => el("tr", {}, el("td", {}, jk(f.test)), el("td", {}, f.summary || ""), el("td", {}, f.executions.map((e, i) => [i ? ", " : "", jk(e)]))))))) : null,
-      execs.length ? el("table", { class: "pf" },
-        el("thead", {}, el("tr", {}, ["Due", "Execution", "Status", "Assignee", "Release", "Runs"].map(h => el("th", {}, h)))),
-        el("tbody", {}, execs.map(i => el("tr", {},
-          el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "no due date")),
-          el("td", {}, jk(i.key), el("div", {}, i.summary)),
-          el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
-          el("td", {}, i.assignee || el("span", { class: "muted" }, "unassigned")),
-          el("td", {}, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
-          el("td", {}, runsBar(i.runs)))))) : null,
-      plans.length ? el("p", { class: "muted", style: "font-size:13px" }, `Test plans: `, plans.map((p, i) => [i ? ", " : "", jk(p.key), ` ${p.summary} (${p.status})`])) : null,
-      x.with_runs ? null : el("p", { class: "muted", style: "font-size:12px" }, "Pass / fail results are read from Xray on Jira Data Center / Server; without them only the executions are listed."))
-    : el("div", { class: "empty" }, d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The tab looks for the issue types in Settings → Test plans & executions (by default \"Test Execution\"; types named like it are found too)."),
+        trkKpi(x.executed_pct == null ? "–" : x.executed_pct + "%", `Run (${r.total - notRun} of ${r.total})`, "", `${notRun} not run yet`),
+        trkKpi(r.pass, "Passed", r.pass ? "s-ok" : ""),
+        trkKpi(r.fail, x.new_failures ? `Failed (${x.new_failures} new)` : "Failed", r.fail ? "s-bad" : "", x.new_failures ? `${plural(x.new_failures, "test")} passed last time` : ""),
+        r.other ? trkKpi(r.other, "Blocked / other", "s-mid") : null,
+        trkKpi(notRun, "Not run yet"),
+        trkKpi(x.pass_rate == null ? "–" : x.pass_rate + "%", "Pass rate (of those run)", rateCls(x.pass_rate))),
+      r.total ? el("div", { class: "card" }, bigBar(r), runKeys(r)) : null] : null,
+    x.tests.length ? el("div", { class: "card" },
+      el("div", { class: "toolbar", style: "margin-bottom:8px" },
+        x.results ? el("div", { class: "modes", role: "group", "aria-label": "Show" }, filters.map(([k, l]) =>
+          el("button", { type: "button", class: f === k ? "on" : "", "aria-pressed": f === k, onclick: () => { trkState.execFilter = k; renderTracking(); } }, l, el("span", { class: "seg-n" }, count(k))))) : null,
+        searchBox("exec-q", "Search tests…", "#exec-tests tbody tr", "#exec-hits"), el("span", { id: "exec-hits", class: "muted", style: "font-size:12px" }),
+        el("span", { class: "grow" }),
+        x.results && failed.length ? el("button", { class: "primary", onclick: retest, title: "A new test execution with only the failed and blocked tests, in the same fix version" }, `Re-test ${plural(failed.length, "failed test")}`) : null,
+        el("button", { onclick: copyKeys, title: "Copy the keys of the tests shown" }, "Copy keys"),
+        el("button", { onclick: csv }, "Download CSV")),
+      rows.length ? el("table", { class: "pf", id: "exec-tests" },
+        el("thead", {}, el("tr", {}, ["#", "Test", x.results ? "Result" : null, x.results ? "Last time" : null, "Components", "Priority", "Defects / NCRs"].filter(Boolean).map(h => el("th", {}, h)))),
+        el("tbody", {}, rows.map(t => el("tr", { class: "res-" + t.result, "data-text": [t.test, t.summary, t.status, t.components.join(" "), t.defects.map(d => d.key + " " + d.summary).join(" ")].join(" ").toLowerCase() },
+          el("td", { class: "num muted" }, x.tests.indexOf(t) + 1),
+          el("td", {}, jk(t.test), el("div", {}, t.summary || el("span", { class: "muted" }, "(summary not read)"))),
+          x.results ? el("td", {}, runPill(t.status, t.result),
+            t.change === "new_failure" ? el("div", { class: "chg bad" }, "▼ new failure") : t.change === "fixed" ? el("div", { class: "chg ok" }, "▲ fixed") : null) : null,
+          x.results ? el("td", {}, t.previous ? [runPill(t.previous.status, t.previous.result), el("div", { style: "font-size:12px" }, el("a", { href: "#", title: `Open ${t.previous.execution}`, onclick: e => { e.preventDefault(); openExecution(t.previous.execution); } }, t.previous.execution))]
+            : el("span", { class: "muted" }, "–")) : null,
+          el("td", {}, t.components.join(", ") || el("span", { class: "muted" }, "–")),
+          el("td", {}, t.priority || el("span", { class: "muted" }, "–")),
+          el("td", {}, t.defects.length ? t.defects.map(d => el("div", { title: `${d.type}: ${d.summary}` }, jk(d.key), " ", el("span", { class: "muted", style: "font-size:12px" }, d.done ? "resolved" : d.status || d.type)))
+            : el("span", { class: "muted" }, "–")))))) :
+        el("div", { class: "empty" }, "No tests with this result."))
+      : el("div", { class: "empty" }, "This execution has no tests yet.")];
+}
 
-    el("h2", { class: "trk-h" }, "NCRs"),
+// ---- NCRs: what needs the test engineer
+function ncrView(d) {
+  const n = d.ncrs, v = n.verification, key = project();
+  const period = { 7: "last 7 days", 30: "last 30 days", 90: "last 90 days", 180: "last 6 months", 365: "last 12 months" }[d.days] || `last ${d.days} days`;
+  if (!n.total) return [d.ncr_note ? el("div", { class: "banner" }, d.ncr_note) : null,
+    el("div", { class: "empty" }, "No NCRs found in this project. NCRs are the issue types in Settings → NCRs (by default \"NCR\").")];
+  const toVerify = n.to_verify || [], open = n.open_list || [];
+  const sevs = [...new Set(open.map(o => o.severity || ""))].sort();
+  const openShown = open.filter(o => !trkState.ncrSev || (o.severity || "-") === trkState.ncrSev);
+  const counts = v.counts || {};
+  const checkPill = c => c ? el("span", { class: "vs " + c, title: VSTATUS[c]?.[1] || "" }, VSTATUS[c]?.[0] || c) : el("span", { class: "muted", style: "font-size:12px" }, "not checked yet");
+  return [
     d.ncr_note ? el("div", { class: "banner" }, d.ncr_note) : null,
-    n.total ? el("div", {},
-      el("div", { class: "kpis" },
-        kpi(n.open, "Open NCRs", n.open ? "s-mid" : "", n.avg_open_age_days != null ? `open for ${n.avg_open_age_days} days on average` : ""),
-        kpi(n.opened, `Opened (${period})`),
-        kpi(n.closed, `Closed (${period})`, "", n.avg_days_to_close != null ? `closed after ${n.avg_days_to_close} days on average` : ""),
-        kpi(n.avg_days_to_close == null ? "–" : n.avg_days_to_close + " d", "Average time to close"),
-        kpi(`${v.verified} / ${n.resolved}`, `Resolved NCRs verified${v.verified_pct != null ? ` (${v.verified_pct}%)` : ""}`, v.verified_pct == null ? "" : v.verified_pct < 50 ? "s-bad" : v.verified_pct < 90 ? "s-mid" : "s-ok"),
-        kpi(v.verified_in_period, `Verified (${period})`)),
-      el("div", { class: "trk-grid" },
-        el("div", { class: "card" }, el("h3", {}, "Opened and closed per week"), ncrWeekChart(n.trend)),
-        el("div", { class: "card" }, el("h3", {}, "Verification of resolved NCRs"),
-          v.counts ? [
-            el("div", { class: "vlist" }, TRK_STATUS.filter(s => counts[s]).map(s => el("div", { title: VSTATUS[s][1] }, el("span", { class: "vs " + s }, VSTATUS[s][0]), el("b", {}, counts[s])))),
-            el("p", { class: "muted", style: "font-size:12px" }, `Checked ${ago(v.checked_at)}.`, v.not_checked ? ` ${plural(v.not_checked, "NCR")} resolved since then ${v.not_checked === 1 ? "is" : "are"} not checked yet.` : "")]
-            : el("p", { class: "muted" }, `${v.verified} of ${n.resolved} resolved NCRs are marked verified. Check them all to see which have no verification test, a weak corrective action, or came back.`),
-          el("button", { onclick: () => showTab("ncr") }, v.counts ? "Open NCR verification" : "Check resolved NCRs"),
-          Object.keys(n.open_by_severity).length ? [el("h3", { style: "margin-top:16px" }, "Open NCRs by severity"),
-            Object.entries(n.open_by_severity).sort((a, b) => b[1] - a[1]).map(([s, c]) => el("div", { class: "sevrow" }, el("span", {}, s), meter(c * 100 / sevMax, String(c))))] : null)),
-      n.oldest_open.length ? el("div", { class: "card" }, el("h3", {}, "Open the longest"),
-        el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["NCR", "Summary", "Severity", "Status", "Open for"].map(h => el("th", {}, h)))),
-          el("tbody", {}, n.oldest_open.map(o => el("tr", {}, el("td", {}, jk(o.key)), el("td", {}, o.summary), el("td", {}, o.severity || el("span", { class: "muted" }, "not set")),
-            el("td", {}, o.status), el("td", { class: "num" + (o.age_days > 30 ? " s-bad" : "") }, o.age_days == null ? "–" : plural(o.age_days, "day"))))))) : null)
-    : el("div", { class: "empty" }, "No NCRs found in this project. NCRs are the issue types in Settings → NCRs (by default \"NCR\")."));
+    el("div", { class: "kpis" },
+      trkKpi(n.open, "Open NCRs", n.open ? "s-mid" : "", n.avg_open_age_days != null ? `open for ${n.avg_open_age_days} days on average` : ""),
+      trkKpi(toVerify.length, "Resolved, not verified yet", toVerify.length ? "s-bad" : "s-ok", `${v.verified} of ${n.resolved} resolved NCRs are verified`),
+      trkKpi(n.opened, `Opened (${period})`),
+      trkKpi(n.closed, `Resolved (${period})`, "", n.avg_days_to_close != null ? `resolved after ${n.avg_days_to_close} days on average` : "")),
+    el("div", { class: "card" },
+      el("div", { class: "toolbar", style: "margin-bottom:6px" }, el("h3", { style: "margin:0" }, `To verify (${toVerify.length})`),
+        el("span", { class: "muted", style: "font-size:12px" }, "Resolved NCRs: check that the fix holds and a test proves it, then mark them verified."),
+        el("span", { class: "grow" }),
+        el("button", { class: toVerify.length ? "primary" : "", onclick: () => showTab("ncr") }, v.counts ? "Open NCR verification" : "Check resolved NCRs")),
+      v.counts ? el("div", { class: "vlist", style: "margin-bottom:8px" }, TRK_STATUS.filter(s => counts[s]).map(s => el("div", { title: VSTATUS[s][1] }, el("span", { class: "vs " + s }, VSTATUS[s][0]), el("b", {}, counts[s])))) : null,
+      v.counts ? el("p", { class: "muted", style: "font-size:12px;margin:0 0 8px" }, `Last checked ${ago(v.checked_at)}.`, v.not_checked ? ` ${plural(v.not_checked, "NCR")} resolved since then ${v.not_checked === 1 ? "is" : "are"} not checked yet.` : "") : null,
+      toVerify.length ? el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Resolved", "Last check"].map(h => el("th", {}, h)))),
+        el("tbody", {}, toVerify.map(o => el("tr", {},
+          el("td", {}, jk(o.key), el("div", {}, o.summary), o.components.length ? el("div", { class: "muted", style: "font-size:12px" }, o.components.join(", ")) : null),
+          el("td", {}, o.severity || el("span", { class: "muted" }, "not set")),
+          el("td", { class: "num" }, fmtDay(o.resolved), el("div", { class: "muted", style: "font-size:12px" }, o.days_since == null ? "" : o.days_since === 0 ? "today" : `${plural(o.days_since, "day")} ago`)),
+          el("td", {}, checkPill(o.check))))))
+        : el("p", { class: "muted" }, "✓ Every resolved NCR is verified.")),
+    el("div", { class: "card" },
+      el("div", { class: "toolbar", style: "margin-bottom:6px" }, el("h3", { style: "margin:0" }, `Open NCRs (${open.length})`),
+        sevs.length > 1 ? [el("b", {}, "Severity"), trkSel(trkState.ncrSev, [["", "All"], ...sevs.map(s => [s || "-", s || "Not set"])], val => { trkState.ncrSev = val; renderTracking(); }, "Severity")] : null,
+        searchBox("ncr-open-q", "Search open NCRs…", "#ncr-open tbody tr"),
+        el("span", { class: "grow" }), el("span", { class: "muted", style: "font-size:12px" }, "Oldest first")),
+      openShown.length ? el("table", { class: "pf", id: "ncr-open" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Status", "Assignee", "Open for"].map(h => el("th", {}, h)))),
+        el("tbody", {}, openShown.map(o => el("tr", { "data-text": [o.key, o.summary, o.severity, o.status, o.assignee, o.components.join(" ")].join(" ").toLowerCase() },
+          el("td", {}, jk(o.key), o.in_period ? el("span", { class: "ver-pill", title: `Opened in the ${period}` }, "new") : null, el("div", {}, o.summary),
+            o.components.length ? el("div", { class: "muted", style: "font-size:12px" }, o.components.join(", ")) : null),
+          el("td", {}, o.severity || el("span", { class: "muted" }, "not set")),
+          el("td", {}, el("span", { class: "status" }, o.status)),
+          el("td", {}, o.assignee || el("span", { class: "muted" }, "unassigned")),
+          el("td", { class: "num" + (o.age_days > 30 ? " s-bad" : "") }, o.age_days == null ? "–" : plural(o.age_days, "day")))))) :
+        el("p", { class: "muted" }, open.length ? "No open NCRs with this severity." : "✓ No open NCRs.")),
+    el("details", { class: "card trk-more" }, el("summary", {}, "Trend: NCRs opened and resolved per week"),
+      el("div", { class: "trk-grid", style: "margin-top:10px" }, el("div", {}, ncrWeekChart(n.trend)),
+        Object.keys(n.open_by_severity).length ? el("div", {}, el("h3", {}, "Open NCRs by severity"), (() => { const m = Math.max(1, ...Object.values(n.open_by_severity));
+          return Object.entries(n.open_by_severity).sort((a, b) => b[1] - a[1]).map(([s, c]) => el("div", { class: "sevrow" }, el("span", {}, s), meter(c * 100 / m, String(c)))); })(),
+          el("p", { class: "muted", style: "font-size:12px" }, n.avg_days_to_close != null ? `NCRs resolved in the ${period} took ${plural(n.avg_days_to_close, "day")} on average.` : "")) : null))];
 }
 
 // ------------------------------------------------------------ test sets

@@ -8,7 +8,9 @@ use chrono::NaiveDate;
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
-use crate::models::Issue;
+use crate::lead::{norm, run_counts, run_kind};
+use crate::models::{Issue, TestRun};
+use crate::release::LastRun;
 
 /// Longest period the tab covers (days).
 pub const MAX_DAYS: i64 = 365;
@@ -16,6 +18,10 @@ pub const MAX_DAYS: i64 = 365;
 const OLDEST_OPEN: usize = 8;
 /// Failing tests listed.
 const FAILING: usize = 50;
+/// Open NCRs, and resolved ones waiting for verification, listed.
+const NCR_LIST: usize = 300;
+/// Tests read for one execution.
+pub const EXEC_TESTS: usize = 2000;
 
 /// The date part of a Jira time or date ("2026-12-10T14:00:17.000+0300", "2026-12-10").
 fn day(s: &str) -> Option<NaiveDate> {
@@ -150,6 +156,22 @@ pub fn ncr_stats(
         })
         .collect();
     let ages: Vec<i64> = open.iter().filter_map(|n| age(n)).collect();
+    // every open NCR, oldest first, for the engineer's list
+    let open_list: Vec<Value> = {
+        let mut all = open.clone();
+        all.sort_by_key(|n| std::cmp::Reverse(age(n).unwrap_or(-1)));
+        all.iter()
+            .take(NCR_LIST)
+            .map(|n| {
+                json!({
+                    "key": n.key, "summary": n.summary, "status": n.status, "severity": n.severity,
+                    "components": n.components, "assignee": n.assignee, "age_days": age(n),
+                    "created": n.created.get(..10).unwrap_or_default(),
+                    "in_period": in_period(created(n)),
+                })
+            })
+            .collect()
+    };
 
     // verification: the manual marks count now; the rest comes from the last check
     let resolved_keys: Vec<&str> = ncrs
@@ -175,6 +197,31 @@ pub fn ncr_stats(
         .iter()
         .filter(|k| !checked.contains(k))
         .count();
+    // resolved NCRs not verified yet, newest resolved first, with what the last check found
+    let check_status: HashMap<&str, &str> = verification
+        .and_then(|v| v["ncrs"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|r| Some((r["key"].as_str()?, r["status"].as_str()?)))
+        .collect();
+    let mut waiting: Vec<&Issue> = ncrs
+        .iter()
+        .filter(|n| n.done && !marks.contains_key(&n.key))
+        .collect();
+    waiting.sort_by(|a, b| b.resolved.cmp(&a.resolved));
+    let to_verify: Vec<Value> = waiting
+        .iter()
+        .take(NCR_LIST)
+        .map(|n| {
+            json!({
+                "key": n.key, "summary": n.summary, "severity": n.severity,
+                "components": n.components,
+                "resolved": n.resolved.get(..10).unwrap_or_default(),
+                "days_since": resolved(n).map(|r| (today - r).num_days()),
+                "check": check_status.get(n.key.as_str()),
+            })
+        })
+        .collect();
     json!({
         "total": ncrs.len(),
         "open": open.len(),
@@ -187,6 +234,8 @@ pub fn ncr_stats(
         "trend": trend,
         "open_by_severity": by_severity,
         "oldest_open": oldest,
+        "open_list": open_list,
+        "to_verify": to_verify,
         "verification": {
             "verified": verified,
             "verified_in_period": verified_in_period,
@@ -266,6 +315,223 @@ impl Analyzer {
     }
 }
 
+/// A problem with the asked execution itself, for the HTTP status: not found or not an execution.
+pub enum ExecProblem {
+    NotFound(String),
+    NotExecution(String),
+}
+
+/// One test's row in an execution: its result now, its result in the execution before, and
+/// whether that is a change ("new_failure", "fixed").
+pub fn exec_row(run: &TestRun, test: Option<&Issue>, previous: Option<&LastRun>) -> Value {
+    let kind = run_kind(&run.status);
+    let prev_kind = previous.map(|p| run_kind(&p.status));
+    let change = match (kind, prev_kind) {
+        ("fail", Some("pass")) => Some("new_failure"),
+        ("pass", Some("fail")) => Some("fixed"),
+        _ => None,
+    };
+    json!({
+        "test": run.test,
+        "summary": test.map(|t| t.summary.as_str()).unwrap_or_default(),
+        "priority": test.map(|t| t.priority.as_str()).unwrap_or_default(),
+        "components": test.map(|t| t.components.clone()).unwrap_or_default(),
+        "test_status": test.map(|t| t.status.as_str()).unwrap_or_default(),
+        "status": run.status,
+        "result": kind,
+        "previous": previous.map(|p| json!({"status": p.status, "execution": p.execution, "result": run_kind(&p.status)})),
+        "change": change,
+    })
+}
+
+impl Analyzer {
+    /// One test execution: its tests with their results, each test's result the time before
+    /// and the defects and NCRs linked to the tests.
+    pub async fn execution_detail(
+        &self,
+        project: &str,
+        key: &str,
+        today: NaiveDate,
+    ) -> Result<std::result::Result<Value, ExecProblem>> {
+        let found = match self.jira.search(&format!("key in ({key})"), 1).await {
+            Ok(f) => f,
+            Err(e) => {
+                return Ok(Err(ExecProblem::NotFound(format!(
+                    "{key} could not be read from Jira: {e:#}"
+                ))))
+            }
+        };
+        let Some(exec) = found.into_iter().find(|i| i.key.eq_ignore_ascii_case(key)) else {
+            return Ok(Err(ExecProblem::NotFound(format!(
+                "{key} was not found in Jira"
+            ))));
+        };
+        let (plan_types, exec_types) = self.plan_types_for(project).await;
+        if !exec_types.iter().any(|t| norm(t) == norm(&exec.issue_type)) {
+            let what = if plan_types.iter().any(|t| norm(t) == norm(&exec.issue_type)) {
+                " (open a test execution of this plan instead)"
+            } else {
+                ""
+            };
+            return Ok(Err(ExecProblem::NotExecution(format!(
+                "{} is a {}, not a test execution{what}",
+                exec.key, exec.issue_type
+            ))));
+        }
+        let test_n = norm(&self.s.test_issue_type);
+        let linked: Vec<TestRun> = exec
+            .links
+            .iter()
+            .filter(|l| norm(&l.issue_type) == test_n)
+            .map(|l| TestRun {
+                test: l.key.clone(),
+                status: "TODO".into(),
+            })
+            .collect();
+        let (runs, results, note) = match self.jira.execution_runs(&exec.key).await {
+            Ok(Some(r)) => (r, true, None),
+            Ok(None) => (
+                linked,
+                false,
+                Some("Results are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira). Without them the tests linked to the execution are listed.".to_string()),
+            ),
+            Err(e) => (
+                linked,
+                false,
+                Some(format!("The results could not be read from Xray: {e:#}")),
+            ),
+        };
+        let mut runs = runs;
+        runs.truncate(EXEC_TESTS);
+
+        // the tests themselves, 100 at a time
+        let mut tests: HashMap<String, Issue> = HashMap::new();
+        let keys: Vec<&str> = runs.iter().map(|r| r.test.as_str()).collect();
+        for chunk in keys.chunks(100) {
+            match self
+                .jira
+                .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
+                .await
+            {
+                Ok(found) => tests.extend(found.into_iter().map(|i| (i.key.clone(), i))),
+                Err(e) => tracing::warn!("tests of {} not read: {e:#}", exec.key),
+            }
+        }
+        // defects and NCRs linked to the tests
+        let (ncr_types, _) = self.ncr_types_for(project).await;
+        let is_defect = |t: &str| {
+            let t = norm(t);
+            ncr_types.iter().any(|n| norm(n) == t)
+                || ["bug", "defect", "hata"].contains(&t.as_str())
+        };
+        let mut defect_keys: Vec<String> = vec![];
+        for t in tests.values() {
+            for l in t.links.iter().filter(|l| is_defect(&l.issue_type)) {
+                if !defect_keys.contains(&l.key) {
+                    defect_keys.push(l.key.clone());
+                }
+            }
+        }
+        defect_keys.truncate(300);
+        let mut defects: HashMap<String, Issue> = HashMap::new();
+        for chunk in defect_keys.chunks(100) {
+            if let Ok(found) = self
+                .jira
+                .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
+                .await
+            {
+                defects.extend(found.into_iter().map(|i| (i.key.clone(), i)));
+            }
+        }
+        // each test's result in the executions before this one
+        let previous = if results {
+            self.recent_runs_except(project, &exec.key).await
+        } else {
+            Default::default()
+        };
+        let rows: Vec<Value> = runs
+            .iter()
+            .map(|r| {
+                let t = tests.get(&r.test);
+                let mut row = exec_row(r, t, previous.get(&r.test));
+                row["defects"] = json!(t
+                    .map(|t| t
+                        .links
+                        .iter()
+                        .filter(|l| is_defect(&l.issue_type) && defect_keys.contains(&l.key))
+                        .map(|l| {
+                            let d = defects.get(&l.key);
+                            json!({
+                                "key": l.key, "type": l.issue_type,
+                                "summary": d.map(|d| d.summary.as_str()).unwrap_or_default(),
+                                "status": d.map(|d| d.status.as_str()).unwrap_or_default(),
+                                "done": d.is_some_and(|d| d.done),
+                            })
+                        })
+                        .collect::<Vec<_>>())
+                    .unwrap_or_default());
+                row
+            })
+            .collect();
+        let due = crate::lead::days_until(&exec.due_date, today);
+        let counts = run_counts(&runs);
+        let (pass, fail, total) = (
+            counts["pass"].as_u64().unwrap_or(0),
+            counts["fail"].as_u64().unwrap_or(0),
+            counts["total"].as_u64().unwrap_or(0),
+        );
+        let not_run =
+            counts["todo"].as_u64().unwrap_or(0) + counts["executing"].as_u64().unwrap_or(0);
+        Ok(Ok(json!({
+            "project": project,
+            "key": exec.key,
+            "type": exec.issue_type,
+            "summary": exec.summary,
+            "description": exec.description.chars().take(800).collect::<String>(),
+            "status": exec.status,
+            "done": exec.done,
+            "assignee": exec.assignee,
+            "due_date": exec.due_date,
+            "days_to_due": due,
+            "overdue": !exec.done && due.is_some_and(|d| d < 0),
+            "fix_versions": exec.fix_versions,
+            "results": results,
+            "note": note,
+            "runs": counts,
+            "pass_rate": pct(pass, pass + fail),
+            "executed_pct": pct(total - not_run, total),
+            "new_failures": rows.iter().filter(|r| r["change"] == "new_failure").count(),
+            "fixed": rows.iter().filter(|r| r["change"] == "fixed").count(),
+            "tests": rows,
+        })))
+    }
+
+    /// Create a test execution that re-runs `tests` of execution `from`, in the same fix versions.
+    pub async fn create_retest(
+        &self,
+        project: &str,
+        from: &str,
+        summary: &str,
+        tests: &[String],
+    ) -> Result<Value> {
+        let versions = self
+            .jira
+            .search(&format!("key in ({from})"), 1)
+            .await
+            .ok()
+            .and_then(|f| f.into_iter().next())
+            .map(|e| e.fix_versions)
+            .unwrap_or_default();
+        let description = format!(
+            "Re-test of {} test{} from {from}, created by Jira Test Assistant.",
+            tests.len(),
+            if tests.len() == 1 { "" } else { "s" }
+        );
+        self.create_execution_in(project, &versions, summary, &description, tests)
+            .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +550,31 @@ mod tests {
             severity: severity.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn result_changes_since_last_time() {
+        let run = |s: &str| TestRun {
+            test: "T-1".into(),
+            status: s.into(),
+        };
+        let last = |s: &str| LastRun {
+            status: s.into(),
+            execution: "E-0".into(),
+        };
+        assert_eq!(
+            exec_row(&run("FAIL"), None, Some(&last("PASS")))["change"],
+            "new_failure"
+        );
+        assert_eq!(
+            exec_row(&run("PASSED"), None, Some(&last("FAIL")))["change"],
+            "fixed"
+        );
+        assert!(exec_row(&run("FAIL"), None, Some(&last("FAIL")))["change"].is_null());
+        assert!(exec_row(&run("TODO"), None, None)["previous"].is_null());
+        let r = exec_row(&run("BLOCKED"), None, Some(&last("PASS")));
+        assert_eq!(r["result"], "other");
+        assert_eq!(r["previous"]["execution"], "E-0");
     }
 
     #[test]

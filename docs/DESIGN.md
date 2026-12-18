@@ -255,6 +255,12 @@ failing tests: `JiraApi::execution_runs` returns each run's test key with its st
 works from all the project's NCRs (created / resolved dates): opened, closed, average time to close,
 a weekly opened-vs-closed trend (4–13 weeks), open NCRs by severity and age, and verification: the
 manual marks (`ncr_marks`) count at once, the other states come from the last verification check.
+It also lists every open NCR (`open_list`, oldest first) and the resolved ones not marked verified
+(`to_verify`, with the last check's state). `execution_detail` reads one execution: its runs (or
+its linked tests when there are no results), the tests' details in batches of 100, the defects /
+NCRs linked to them, and each test's result in the other recent executions
+(`recent_runs_except`), from which `exec_row` marks new failures and fixes. `create_retest` makes a
+new execution with the chosen tests in the same fix versions (`create_execution_in`).
 
 ### Interface language (`static/i18n/tr.js`)
 The page is written in English. `prefs.lang` (en | tr) picks the interface language; a small

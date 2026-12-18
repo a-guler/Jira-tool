@@ -367,6 +367,11 @@ impl Analyzer {
     /// Each test's latest result in the project's recent test executions (the last 120 days,
     /// at most 15 executions). Empty when the test tool gives no run results.
     pub async fn recent_runs(&self, project: &str) -> BTreeMap<String, LastRun> {
+        self.recent_runs_except(project, "").await
+    }
+
+    /// [`Self::recent_runs`] leaving out the execution `skip` (the one being looked at).
+    pub async fn recent_runs_except(&self, project: &str, skip: &str) -> BTreeMap<String, LastRun> {
         let (_, execs) = self.plan_types_for(project).await;
         if execs.is_empty() {
             return BTreeMap::new();
@@ -375,8 +380,12 @@ impl Analyzer {
             "project = \"{project}\" AND issuetype in ({}) AND updated >= -120d ORDER BY updated DESC",
             crate::types::jql_list(&execs)
         );
-        let list = match self.jira.search(&q, 15).await {
-            Ok(l) => l,
+        let list = match self.jira.search(&q, 16).await {
+            Ok(mut l) => {
+                l.retain(|e| e.key != skip);
+                l.truncate(15);
+                l
+            }
             Err(e) => {
                 tracing::warn!("reading test executions of {project} failed: {e:#}");
                 return BTreeMap::new();
@@ -407,32 +416,51 @@ impl Analyzer {
         summary: &str,
         tests: &[String],
     ) -> Result<Value> {
+        let description = format!(
+            "Regression tests for {version} ({} tests), chosen by Jira Test Assistant: tests of the stories in the release, \
+             tests of related stories in the same components, regression tests for NCRs and tests that failed last time.",
+            tests.len()
+        );
+        self.create_execution_in(
+            project,
+            &[version.to_string()],
+            summary,
+            &description,
+            tests,
+        )
+        .await
+    }
+
+    /// Create a test execution in the fix `versions` (may be none) with `tests` in Jira.
+    pub async fn create_execution_in(
+        &self,
+        project: &str,
+        versions: &[String],
+        summary: &str,
+        description: &str,
+        tests: &[String],
+    ) -> Result<Value> {
         let (_, execs) = self.plan_types_for(project).await;
         let Some(ty) = execs.first().cloned() else {
             anyhow::bail!("this project has no test execution issue type; set it in Settings → Test plans & executions");
         };
         if self.s.dry_run {
             tracing::info!(
-                "[dry-run] would create a {ty} for {version} with {} tests",
+                "[dry-run] would create a {ty} \"{summary}\" with {} tests",
                 tests.len()
             );
             return Ok(json!({"dry_run": true, "tests": tests.len()}));
         }
-        let description = format!(
-            "Regression tests for {version} ({} tests), chosen by Jira Test Assistant: tests of the stories in the release, \
-             tests of related stories in the same components, regression tests for NCRs and tests that failed last time.",
-            tests.len()
-        );
         let (key, dropped) = self
             .jira
             .create_test(
                 project,
                 &ty,
                 summary,
-                &description,
+                description,
                 &self.s.test_labels,
                 None,
-                &[version.to_string()],
+                versions,
             )
             .await?;
         let how = match self
@@ -449,7 +477,7 @@ impl Analyzer {
         };
         Ok(json!({
             "key": key, "issue_type": ty, "how": how, "tests": tests.len(),
-            "fix_version": dropped.is_empty().then_some(version),
+            "fix_version": (dropped.is_empty() && !versions.is_empty()).then(|| versions.join(", ")),
         }))
     }
 }

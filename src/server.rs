@@ -308,6 +308,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/jira-log", get(jira_log))
         .route("/api/projects/{key}/tracking", get(tracking))
+        .route("/api/projects/{key}/executions/{exec}", get(execution))
+        .route(
+            "/api/projects/{key}/executions/{exec}/retest",
+            post(execution_retest),
+        )
         .route(
             "/api/projects/{key}/reset",
             get(stored_data).post(reset_project),
@@ -2228,6 +2233,56 @@ async fn tracking(
         .filter(|v| !v.is_empty());
     let today = chrono::Local::now().date_naive();
     Ok(Json(app.get().tracking(&key, days, version, today).await?))
+}
+
+/// The execution key in the path: an issue of the project.
+fn exec_key(key: &str, exec: &str) -> Result<String, ApiError> {
+    Ok(project_keys(key, &[exec.to_string()])?.remove(0))
+}
+
+/// One test execution with each test's result.
+async fn execution(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    let today = chrono::Local::now().date_naive();
+    match app.get().execution_detail(&key, &exec, today).await? {
+        Ok(v) => Ok(Json(v)),
+        Err(crate::tracking::ExecProblem::NotFound(m)) => Err(ApiError(StatusCode::NOT_FOUND, m)),
+        Err(crate::tracking::ExecProblem::NotExecution(m)) => {
+            Err(ApiError(StatusCode::BAD_REQUEST, m))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RetestBody {
+    tests: Vec<String>,
+    #[serde(default)]
+    summary: String,
+}
+
+/// Create a test execution that runs tests of an execution again (usually the failed ones).
+async fn execution_retest(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+    Json(b): Json<RetestBody>,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    let tests = project_keys(&key, &b.tests)?;
+    if tests.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "no tests chosen".into()));
+    }
+    let summary = match b.summary.trim() {
+        "" => format!("Re-test of {exec}"),
+        s => s.chars().take(250).collect(),
+    };
+    Ok(Json(
+        app.get()
+            .create_retest(&key, &exec, &summary, &tests)
+            .await?,
+    ))
 }
 
 #[derive(Deserialize)]

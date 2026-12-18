@@ -247,20 +247,40 @@ CSV. The list is kept when a project is reset.
 
 ## Execution & NCR tracking
 
-Tab **Execution & NCRs** (Project mode) shows how testing is going in the chosen project. Pick a
-period (7 days to 12 months) and, if you like, one release. No AI is used.
+Tab **Execution & NCRs** (Project mode) is laid out for the person running the tests. It has two
+views, switched at the top. No AI is used.
 
-- **Test execution**: pass rate (passed of the tests that ran), how much has been executed, failed
-  runs, runs still to do, open and overdue test executions, a bar of all runs, the **failing tests**
-  (and in which executions they failed) and every execution with its due date, assignee and results.
-  Executions are the issue types in Settings → Test plans & executions (by default `Test Execution`); pass and
-  fail results come from Xray on Jira Data Center / Server, or from Xray Cloud with its API key.
-- **NCRs**: open NCRs, NCRs opened and closed in the period, the average time to close, how many
-  resolved NCRs are verified (all time and in the period), a weekly chart of opened vs. closed NCRs
-  (hover for the numbers, or show it as a table), the state of the last NCR verification check,
-  open NCRs by severity and the ones open the longest.
+**▶ Test executions**
 
-The release filter applies to test plans and executions only; NCR figures are for the whole project.
+- Every open execution as a card: summary, release, assignee, due date (overdue ones are marked),
+  a bar of passed / failed / blocked / not run, and the pass rate. Show **Open** or **All in period**,
+  filter by **Assignee**, or pick one release. Above the cards: how many are open and overdue, how
+  many runs are done and the pass rate. Below: the **failing tests** and which executions they failed in.
+- **One execution**: click a card, a "failed in" link, or type a key (`SHOP-401`, or just `401`) in
+  **Execution key**. You see its status, assignee, due date and description, how far it is (run,
+  passed, failed, blocked, not run, pass rate) and **every test** in it, in order, with:
+  - its **result**, and its **result last time** (the newest other execution that ran it), so
+    *▼ new failure* (passed last time) and *▲ fixed* stand out;
+  - components, priority and the **defects / NCRs** linked to the test.
+
+  Filter by result (Failed, Blocked / other, Not run, Passed, Changed since last time) and search.
+  **Re-test N failed tests** creates a new test execution with only the failed and blocked tests, in
+  the same fix version (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
+  **← All executions** goes back; the drop-down switches to another execution.
+
+**⚠ NCRs**
+
+- **To verify**: resolved NCRs not marked verified yet, newest first, with the severity, when it
+  was resolved and what the last verification check found. The button opens NCR verification.
+- **Open NCRs**: all of them, oldest first, with severity, status, assignee and how long they have
+  been open (over 30 days in red); filter by severity or search. NCRs opened in the period are marked *new*.
+- Figures: open, waiting for verification, opened and resolved in the period. The weekly
+  opened-vs-resolved chart and open NCRs by severity are under **Trend**.
+
+Executions are the issue types in Settings → Test plans & executions (by default `Test Execution`);
+results come from Xray on Jira Data Center / Server, or from Xray Cloud with its API key. Without
+them the executions and their linked tests are listed. The release filter applies to executions
+only; NCR figures are for the whole project.
 
 ## Tests that may need updating
 
@@ -601,7 +621,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/versions` | the project's fix versions |
 | GET | `/api/projects/{key}/regression?version=2.4&format=csv` | regression set for a release (JSON or CSV) |
 | GET | `/i18n/tr.js` | Turkish interface text (the page translates itself with it when the interface language is Türkçe) |
-| GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, weekly trend |
+| GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, open NCRs, NCRs to verify, weekly trend |
+| GET | `/api/projects/{key}/executions/{exec}` | one test execution: each test's result, its result last time, linked defects / NCRs |
+| POST | `/api/projects/{key}/executions/{exec}/retest` | `{"tests": [...], "summary": "..."}`: a new test execution with these tests, in the same fix version |
 | GET / POST | `/api/projects/{key}/drafts` | list drafts / add one by hand (a `SuggestedTest`, e.g. a skipped duplicate) |
 | POST | `/api/projects/{key}/drafts/bulk` | change several drafts: `{"ids":[1,2],"priority":"Low","type":"regression","add_labels":["smoke"],"remove_labels":[],"components":["Checkout"]}` |
 | GET | `/api/projects/{key}/components` | the project's components |
