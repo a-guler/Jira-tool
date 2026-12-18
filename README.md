@@ -410,7 +410,13 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
   the keys and the reasons; it is open for releases at risk. Filter by status (At risk, Watch, On
   track) and project. *At risk* when it is overdue, more than 30% of its stories have no test, or it
   is a week away with untested stories or open bugs. **Regression set** opens the release regression.
-- **Team & test runs**: *Who has what*: a card per person with their open, overdue and due-this-week
+- **Team & test runs**: **＋ Add your team** (later **Manage team**): find people by name or email in
+  Jira and add them, with an optional role such as "Test engineer". The team is kept in the app;
+  removing someone changes nothing in Jira. *Your team* then shows a card per member, also those with
+  nothing open (**Free**), followed by other assignees (*not in your team*) and unassigned work. With a
+  team, an open plan or execution has **Assign…** (or ✎ next to its assignee, with **Nobody**): it asks
+  first, changes the assignee in Jira (not in dry run) and is listed under Jira changes. Without a
+  team: *Who has what*: a card per person with their open, overdue and due-this-week
   plans and executions and how far their runs are; click one to see only theirs. Below, the plans and
   executions grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
   days, folded), with status, assignee, release and run results. **Open ›** opens an execution with

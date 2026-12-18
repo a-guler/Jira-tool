@@ -11,6 +11,15 @@ use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
 use crate::review::REVIEW_SYSTEM;
+
+/// People in the demo Jira: (id, name).
+const DEMO_PEOPLE: &[(&str, &str)] = &[
+    ("ayse.demir", "Ayşe Demir"),
+    ("mehmet.kaya", "Mehmet Kaya"),
+    ("zeynep.arslan", "Zeynep Arslan"),
+    ("can.yilmaz", "Can Yılmaz"),
+    ("elif.sahin", "Elif Şahin"),
+];
 use crate::testsets::GROUP_SYSTEM;
 use crate::verify::VERIFY_SYSTEM;
 
@@ -184,6 +193,7 @@ impl Default for DemoJira {
             Issue {
                 status: "In Progress".into(),
                 assignee: "Ayşe Demir".into(),
+                assignee_id: "ayse.demir".into(),
                 links: exec_links(&["SHOP-101", "SHOP-102", "SHOP-103", "SHOP-104", "SHOP-105"]),
                 ..issue(
                     "SHOP-400",
@@ -199,6 +209,7 @@ impl Default for DemoJira {
             Issue {
                 status: "In Progress".into(),
                 assignee: "Mehmet Kaya".into(),
+                assignee_id: "mehmet.kaya".into(),
                 links: exec_links(&["SHOP-101", "SHOP-102", "SHOP-103", "SHOP-104"]),
                 ..issue(
                     "SHOP-401",
@@ -244,6 +255,7 @@ impl Default for DemoJira {
             Issue {
                 status: "To Do".into(),
                 assignee: "Ayşe Demir".into(),
+                assignee_id: "ayse.demir".into(),
                 links: exec_links(&["PORTAL-101"]),
                 ..issue("PORTAL-200", "Test Execution", "1.0 acceptance tests", "", "", &[], "High", &[])
             },
@@ -649,6 +661,32 @@ impl JiraApi for DemoJira {
             FieldChange::Severity(s) => i.severity = s.clone(),
             FieldChange::Labels(l) => i.labels = l.clone(),
         }
+        Ok(())
+    }
+    async fn find_users(&self, query: &str) -> Result<Vec<crate::models::JiraUser>> {
+        let q = query.to_lowercase();
+        Ok(DEMO_PEOPLE
+            .iter()
+            .filter(|(id, name)| name.to_lowercase().contains(&q) || id.contains(&q))
+            .map(|(id, name)| crate::models::JiraUser {
+                id: id.to_string(),
+                name: name.to_string(),
+                email: format!("{id}@example.com"),
+            })
+            .collect())
+    }
+    async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
+        let mut issues = self.issues.lock().unwrap();
+        let i = issues
+            .iter_mut()
+            .find(|i| i.key == key)
+            .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
+        i.assignee_id = user_id.to_string();
+        i.assignee = if user_id.is_empty() {
+            String::new()
+        } else {
+            name.to_string()
+        };
         Ok(())
     }
 }

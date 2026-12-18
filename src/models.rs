@@ -44,6 +44,9 @@ pub struct Issue {
     /// Display name of the assignee; empty = unassigned.
     #[serde(default)]
     pub assignee: String,
+    /// The assignee's Jira id: account id on Cloud, user name on Data Center / Server.
+    #[serde(default)]
+    pub assignee_id: String,
     /// Due date (YYYY-MM-DD); empty = none.
     #[serde(default)]
     pub due_date: String,
@@ -227,4 +230,14 @@ impl Category {
     pub fn parse(v: &str) -> Option<Self> {
         Category::ALL.into_iter().find(|c| c.as_str() == v)
     }
+}
+
+/// A Jira user, as found by a user search.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct JiraUser {
+    /// Account id on Cloud, user name on Data Center / Server.
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
 }

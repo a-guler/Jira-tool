@@ -243,6 +243,12 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
   `detect_execution_types`); one search per project for open ones and those updated in 30 days. Run
   results come from Xray Server / DC (`GET /rest/raven/1.0/api/testexec/{key}/test`, `JiraApi::execution_runs`),
   6 at a time; a 404 switches the lookup off for that client.
+- **Team**: setting `team` (`[{id, name, role}]`, at most 100, `GET/PUT /api/team`). Members are matched
+  to work by `assignee_id` (Cloud accountId, Server user name), else by display name. Users are found with
+  `GET /rest/api/2/user/search` (`query=` on Cloud, active Atlassian accounts only; `username=` on
+  Server), via `GET /api/jira/users?q=` (2+ characters). `POST /api/projects/{key}/issues/{issue}/assign`
+  checks the issue belongs to the project, honours dry run, does `PUT /rest/api/2/issue/{key}/assignee`
+  (`accountId` or `name`, null for nobody) through the audit log, and drops the cached plans.
 - Releases and plans are cached in memory for 5 minutes per set of projects and analysis timestamps
   (a new analysis or saved settings read them again).
 - **Status report** (`status_markdown`, `status_xlsx`) combines the three.

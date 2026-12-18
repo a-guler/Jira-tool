@@ -467,6 +467,13 @@ window.I18N_TR = {
     "Weakly covered:": "Zayıf kapsananlar:", "no test execution": "test koşumu yok", "✓ every story has a test, no open bugs": "✓ her story'nin testi var, açık hata yok",
     "Watch": "İzlenmeli", "At risk": "Riskte", "On track": "Yolunda", "No releases match.": "Eşleşen sürüm yok.",
     "No projects chosen yet: pick them on the Dashboard.": "Henüz proje seçilmedi: Panodan seçin.",
+    "Your team": "Ekibiniz", "Manage team": "Ekibi yönet", "＋ Add your team": "＋ Ekibinizi ekleyin", "Close team editor": "Ekip düzenleyiciyi kapat", "Role": "Rol",
+    "e.g. Test engineer": "ör. Test mühendisi", "Remove from the team (nothing changes in Jira)": "Ekipten çıkar (Jira'da hiçbir şey değişmez)",
+    "Add the people you lead. You then see who has time, and you can assign test plans and executions to them.": "Yönettiğiniz kişileri ekleyin. Böylece kimin vakti olduğunu görür, test planlarını ve koşumlarını onlara atayabilirsiniz.",
+    "Add someone: type a name or email from Jira…": "Birini ekleyin: Jira'dan bir ad veya e-posta yazın…", "Find a Jira user": "Jira kullanıcısı bul",
+    "in the team": "ekipte", "No Jira user found.": "Jira kullanıcısı bulunamadı.", "Free": "Boşta", "not in your team": "ekibinizde değil",
+    "Assign…": "Ata…", "Assign to…": "Şuna ata…", "Nobody": "Kimse", "Assign": "Ata",
+    "Assign to someone else": "Başka birine ata", "Nothing is open.": "Açık iş yok.",
     "Kind": "Tür", "Who has what": "Kimde ne var", "Show only theirs": "Yalnızca onunkileri göster", "Show everyone": "Herkesi göster",
     "open": "açık", "overdue": "gecikmiş", "this week": "bu hafta", "Plan / execution": "Plan / koşum", "Due this week": "Bu hafta bitecek",
     "Later": "Daha sonra", "Done": "Bitti", "No test results": "Test sonucu yok", "More ▾": "Diğer ▾", "Try again": "Yeniden dene",
@@ -501,6 +508,11 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^Assign (\S+) to (.+) in Jira\?$/, (m, k, n) => `${k}, Jira'da ${n === "nobody" ? "kimseye" : n + " kişisine"} atansın mı?`],
+    [/^Dry run: (\S+) would be assigned to (.+)\. Nothing was changed in Jira\.$/, (m, k, n) => `Deneme modu: ${k} ${n === "nobody" ? "kimseye" : n + " kişisine"} atanırdı. Jira'da hiçbir şey değişmedi.`],
+    [/^(\S+) assigned to (.+)\.$/, (m, k, n) => `${k} ${n === "nobody" ? "kimseye" : n + " kişisine"} atandı.`],
+    [/^Assign (\S+)$/, (m, k) => `${k} ata`],
+    [/^Assign (\S+) to someone else$/, (m, k) => `${k} işini başka birine ata`],
     // portfolio (0.23)
     [/^(\d+) projects? you follow$/, "Takip ettiğiniz $1 proje"], [/^· Jira read (.+)$/, (m, a) => `· Jira okundu: ${tr1(a)}`],
     [/^(\d+) at risk$/, "$1 riskte"], [/^(\d+) to watch$/, "$1 izlenmeli"], [/^(\d+) came back$/, "$1 geri geldi"],

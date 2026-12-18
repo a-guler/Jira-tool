@@ -202,4 +202,19 @@ impl JiraApi for Audited {
         self.log("field changed", key, describe(change));
         Ok(())
     }
+    async fn find_users(&self, query: &str) -> Result<Vec<crate::models::JiraUser>> {
+        self.inner.find_users(query).await
+    }
+    async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
+        self.inner.assign(key, user_id, name).await?;
+        let who = if user_id.is_empty() {
+            "nobody".to_string()
+        } else if name.is_empty() {
+            user_id.to_string()
+        } else {
+            name.to_string()
+        };
+        self.log("assigned", key, format!("to {who}"));
+        Ok(())
+    }
 }

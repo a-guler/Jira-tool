@@ -5,7 +5,7 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
-use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
+use crate::models::{Issue, JiraUser, Link, Project, TestRun, TestStep, Version};
 use crate::polite::{Gate, SendVia};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
@@ -129,6 +129,16 @@ pub trait JiraApi: Send + Sync {
     /// Change one field of an issue.
     async fn set_field(&self, _key: &str, _change: &FieldChange) -> Result<()> {
         anyhow::bail!("changing fields is not supported by this Jira connection")
+    }
+
+    /// Jira users whose name or email matches `query` (at most 20).
+    async fn find_users(&self, _query: &str) -> Result<Vec<JiraUser>> {
+        anyhow::bail!("looking up users is not supported by this Jira connection")
+    }
+
+    /// Assign an issue to the user with Jira id `user_id` (empty: unassign). `name` is for the log.
+    async fn assign(&self, _key: &str, _user_id: &str, _name: &str) -> Result<()> {
+        anyhow::bail!("assigning issues is not supported by this Jira connection")
     }
 }
 
@@ -294,6 +304,12 @@ pub fn parse_issue_full(
         resolved: str_at(f, &["resolutiondate"]).to_string(),
         fix_versions: names(&f["fixVersions"]),
         assignee: str_at(f, &["assignee", "displayName"]).to_string(),
+        assignee_id: ["accountId", "name", "key"]
+            .iter()
+            .map(|k| str_at(f, &["assignee", k]))
+            .find(|v| !v.is_empty())
+            .unwrap_or_default()
+            .to_string(),
         due_date: str_at(f, &["duedate"]).to_string(),
     }
 }
@@ -1120,6 +1136,56 @@ impl JiraApi for JiraClient {
                 }
             }
         };
+        Ok(())
+    }
+
+    async fn find_users(&self, query: &str) -> Result<Vec<JiraUser>> {
+        let cloud = self.s.jira_deployment == JiraDeployment::Cloud;
+        let param = if cloud { "query" } else { "username" };
+        let v = self
+            .send(
+                self.req(reqwest::Method::GET, "/rest/api/2/user/search")
+                    .query(&[(param, query), ("maxResults", "20")]),
+            )
+            .await
+            .context("Jira user search failed")?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            // people only (no apps), and active accounts
+            .filter(|u| {
+                u["active"] != false && u["accountType"].as_str().is_none_or(|t| t == "atlassian")
+            })
+            .filter_map(|u| {
+                let id = if cloud {
+                    str_at(u, &["accountId"])
+                } else {
+                    str_at(u, &["name"])
+                };
+                (!id.is_empty()).then(|| JiraUser {
+                    id: id.to_string(),
+                    name: str_at(u, &["displayName"]).to_string(),
+                    email: str_at(u, &["emailAddress"]).to_string(),
+                })
+            })
+            .collect())
+    }
+
+    async fn assign(&self, key: &str, user_id: &str, _name: &str) -> Result<()> {
+        let id = (!user_id.is_empty()).then_some(user_id);
+        let body = match self.s.jira_deployment {
+            JiraDeployment::Cloud => json!({ "accountId": id }),
+            JiraDeployment::Server => json!({ "name": id }),
+        };
+        self.send(
+            self.req(
+                reqwest::Method::PUT,
+                &format!("/rest/api/2/issue/{key}/assignee"),
+            )
+            .json(&body),
+        )
+        .await
+        .with_context(|| format!("assigning {key} failed"))?;
         Ok(())
     }
 }

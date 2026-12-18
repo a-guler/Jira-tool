@@ -251,6 +251,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/lead/releases", get(lead_releases))
         .route("/api/lead/plans", get(lead_plans))
         .route("/api/lead/report", get(lead_report))
+        .route("/api/team", get(team_get).put(team_put))
+        .route("/api/jira/users", get(jira_users))
+        .route(
+            "/api/projects/{key}/issues/{issue}/assign",
+            post(assign_issue),
+        )
         .route("/api/projects/{key}/history", get(history))
         .route("/api/projects/{key}/analyze", post(analyze))
         .route("/api/projects/{key}/analyze/cancel", post(cancel_analysis))
@@ -688,6 +694,129 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
         "auto_analyze_to": app.get().s.auto_analyze_to,
         "next_window": next_window,
     })))
+}
+
+// ---------------------------------------------------------------- team
+
+/// Most team members kept.
+const MAX_MEMBERS: usize = 100;
+
+/// The lead's team: Jira users with an optional role, kept in the settings table.
+fn team(app: &App) -> anyhow::Result<Value> {
+    Ok(app.store.get_setting("team")?.unwrap_or_else(|| json!([])))
+}
+
+async fn team_get(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    Ok(Json(team(&app)?))
+}
+
+#[derive(Deserialize)]
+struct Member {
+    id: String,
+    name: String,
+    #[serde(default)]
+    role: String,
+}
+
+#[derive(Deserialize)]
+struct TeamBody {
+    members: Vec<Member>,
+}
+
+/// Replace the team.
+async fn team_put(State(app): State<AppState>, Json(b): Json<TeamBody>) -> ApiResult<Json<Value>> {
+    if b.members.len() > MAX_MEMBERS {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("at most {MAX_MEMBERS} team members"),
+        ));
+    }
+    let mut out: Vec<Value> = vec![];
+    for m in b.members {
+        let (id, name, role) = (m.id.trim(), m.name.trim(), m.role.trim());
+        if id.is_empty() || id.len() > 200 || name.is_empty() || name.chars().count() > 100 {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "each member needs a Jira user and a name (up to 100 characters)".into(),
+            ));
+        }
+        if role.chars().count() > 60 {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "a role is at most 60 characters".into(),
+            ));
+        }
+        if !out.iter().any(|o| o["id"] == id) {
+            out.push(json!({"id": id, "name": name, "role": role}));
+        }
+    }
+    let v = json!(out);
+    app.store.put_setting("team", &v)?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct UserQuery {
+    #[serde(default)]
+    q: String,
+}
+
+/// Jira users matching a name or email, to add to the team.
+async fn jira_users(
+    State(app): State<AppState>,
+    Query(q): Query<UserQuery>,
+) -> ApiResult<Json<Value>> {
+    let q = q.q.trim();
+    if q.chars().count() < 2 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "type at least 2 letters".into(),
+        ));
+    }
+    let q: String = q.chars().take(100).collect();
+    Ok(Json(json!(app.get().jira.find_users(&q).await?)))
+}
+
+#[derive(Deserialize)]
+struct AssignBody {
+    /// Jira id of the user; empty = unassign
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// Assign an issue of the project in Jira.
+async fn assign_issue(
+    State(app): State<AppState>,
+    Path((key, issue)): Path<(String, String)>,
+    Json(b): Json<AssignBody>,
+) -> ApiResult<Json<Value>> {
+    let issue = project_keys(&key, &[issue])?.remove(0);
+    let (id, name) = (b.id.trim(), b.name.trim());
+    if id.len() > 200 || name.chars().count() > 200 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "user id or name too long".into(),
+        ));
+    }
+    let a = app.get();
+    if a.s.dry_run {
+        tracing::info!(
+            "[dry-run] would assign {issue} to {}",
+            if id.is_empty() { "nobody" } else { name }
+        );
+        return Ok(Json(json!({"ok": true, "dry_run": true})));
+    }
+    a.jira.assign(&issue, id, name).await?;
+    // the plans read before are out of date (the per-project copies stay as a fallback)
+    app.lead_cache
+        .lock()
+        .unwrap()
+        .retain(|k, _| !(k.starts_with("plans:") && !k.contains(":project:")));
+    Ok(Json(
+        json!({"ok": true, "dry_run": false, "issue": issue, "assignee": if id.is_empty() { "" } else { name }}),
+    ))
 }
 
 // ---------------------------------------------------------------- lead view

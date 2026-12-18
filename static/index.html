@@ -282,6 +282,10 @@
   .pgroup > summary::before { content:"▸"; color:var(--muted); transition:transform .12s; } .pgroup[open] > summary::before { transform:rotate(90deg); }
   .pgroup[open] > summary { margin-bottom:8px; } .pgroup.late > summary { color:var(--bad); }
   .lead-warn { display:flex; flex-direction:column; gap:4px; } .lead-warn button { align-self:flex-start; margin-top:4px; }
+  .team-panel input.search { margin-top:8px; } .user-results { margin-top:6px; } .user-row { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); font-size:13px; }
+  .team-table input { width:100%; max-width:260px; } .pp-role { font-size:12px; margin-top:-4px; } .person.outside { opacity:.85; border-style:dashed; }
+  .assign-sel { font-size:13px; padding:3px 6px; width:100%; max-width:170px; min-width:0; box-sizing:border-box; } .icon-btn { border:none; background:none; color:var(--muted); cursor:pointer; padding:0 4px; } .icon-btn:hover { color:var(--accent); }
+  .dash-h .grow { flex:1; }
   .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
   .job-btns { display:flex; gap:8px; flex:none; }
   /* header messages show as a toast at the bottom, so they never push the header around */
@@ -1010,7 +1014,7 @@ function needsAttention(p, r, t) {
   for (const i of items.filter(i => i.kind === "execution" && i.runs?.fail))
     add(2, "✗", "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
   for (const i of items.filter(i => !i.assignee && !i.overdue && i.days_to_due != null && i.days_to_due <= 14))
-    add(2, "👤", "Nobody assigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["See plans", () => showTab("lead-plans")]);
+    add(2, "👤", "Nobody assigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["Assign", () => { LEAD.planFilter.who = ""; showTab("lead-plans"); }]);
   for (const x of p.projects.filter(x => x.health.level === "risk" && !x.ncrs_recurred))
     add(2, "📉", "Project at risk", [el("b", { translate: "no" }, x.key), x.health.reasons?.[0] ? [" · ", el("span", {}, x.health.reasons[0])] : null], ["Open ›", () => openProject(x.key)]);
   for (const x of p.projects.filter(x => !x.running && (!x.last_analysed || x.age_days > p.thresholds.stale_days)))
@@ -1159,16 +1163,82 @@ function renderReleases() {
 // ---------------------------------------------------------------- team & test runs
 async function loadPlans(fresh) {
   const box = $("#lead-plans");
+  if (!LEAD.team) LEAD.team = await api("/api/team").catch(() => []);
   if (!LEAD.plans || fresh) {
     fill(box, el("div", { class: "empty" }, "Reading test plans and executions from Jira…"));
     try { LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
   }
   renderPlans();
 }
+
+// ---- the team: Jira users the lead works with, kept in the app
+const isMine = (m, i) => (i.assignee_id && i.assignee_id === m.id) || (!!i.assignee && i.assignee === m.name);
+async function saveTeam(members) {
+  try { LEAD.team = await api("/api/team", { method: "PUT", body: JSON.stringify({ members }) }); } catch (e) { msg("Error: " + e.message); }
+  renderPlans();
+}
+let userSearchTimer = null;
+function teamPanel() {
+  const team = LEAD.team || [];
+  const results = el("div", { class: "user-results" });
+  const search = async q => {
+    if (q.trim().length < 2) return fill(results);
+    let users; try { users = await api(`/api/jira/users?q=${encodeURIComponent(q.trim())}`); } catch (e) { return fill(results, el("div", { class: "s-bad", style: "font-size:13px" }, e.message)); }
+    fill(results, users.length ? users.map(u => {
+      const has = team.some(m => m.id === u.id);
+      return el("div", { class: "user-row" }, el("b", { translate: "no" }, u.name), el("span", { class: "muted", translate: "no" }, u.email || ""), el("span", { class: "grow" }),
+        has ? el("span", { class: "muted", style: "font-size:12px" }, "in the team") :
+        el("button", { class: "small primary", onclick: () => saveTeam([...team, { id: u.id, name: u.name, role: "" }]) }, "Add"));
+    }) : el("div", { class: "muted", style: "font-size:13px" }, "No Jira user found."));
+  };
+  return el("div", { class: "card team-panel" },
+    el("div", { class: "toolbar", style: "margin-bottom:8px" }, el("h3", { style: "margin:0" }, "Your team"), el("span", { class: "grow" }),
+      el("button", { class: "small", onclick: () => { LEAD.teamEdit = false; renderPlans(); } }, "Close team editor")),
+    team.length ? el("table", { class: "pf team-table" }, el("thead", {}, el("tr", {}, ["Name", "Role", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, team.map((m, n) => el("tr", {},
+        el("td", { translate: "no" }, m.name),
+        el("td", {}, el("input", { value: m.role || "", placeholder: "e.g. Test engineer", maxlength: 60, "aria-label": "Role",
+          onchange: e => saveTeam(team.map((x, k) => k === n ? { ...x, role: e.target.value } : x)) })),
+        el("td", { style: "text-align:right" }, el("button", { class: "small", title: "Remove from the team (nothing changes in Jira)", onclick: () => saveTeam(team.filter((_, k) => k !== n)) }, "Remove"))))))
+      : el("p", { class: "muted" }, "Add the people you lead. You then see who has time, and you can assign test plans and executions to them."),
+    el("input", { type: "search", class: "search", placeholder: "Add someone: type a name or email from Jira…", "aria-label": "Find a Jira user",
+      oninput: e => { clearTimeout(userSearchTimer); userSearchTimer = setTimeout(() => search(e.target.value), 300); } }),
+    results);
+}
+// Assign an item in Jira after asking.
+async function assignItem(i, m) {
+  const to = m ? m.name : "nobody";
+  if (!confirm(`Assign ${i.key} to ${to} in Jira?`)) return renderPlans();
+  try {
+    const r = await api(`/api/projects/${i.project}/issues/${i.key}/assign`, { method: "POST", body: JSON.stringify({ id: m?.id || "", name: m?.name || "" }) });
+    if (r.dry_run) { msg(`Dry run: ${i.key} would be assigned to ${to}. Nothing was changed in Jira.`); return renderPlans(); }
+    msg(`${i.key} assigned to ${to}.`);
+    LEAD.plans = null; await loadPlans();
+  } catch (e) { msg("Error: " + e.message); renderPlans(); }
+}
+function assigneeCell(i) {
+  const team = LEAD.team || [];
+  const name = i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned");
+  if (i.done || !team.length) return name;
+  const picker = () => el("select", { class: "assign-sel", "aria-label": `Assign ${i.key}`,
+      onchange: e => { const v = e.target.value; if (v === "") return; assignItem(i, v === "-" ? null : team.find(m => m.id === v)); } },
+    el("option", { value: "" }, i.assignee ? "Assign to…" : "Assign…"),
+    team.filter(m => !isMine(m, i)).map(m => el("option", { value: m.id }, m.name + (m.role ? ` (${m.role})` : ""))),
+    i.assignee ? el("option", { value: "-" }, "Nobody") : null);
+  if (!i.assignee) return picker();
+  const box = el("span", { class: "assignee" }, name, " ");
+  box.append(el("button", { class: "icon-btn", title: "Assign to someone else", "aria-label": `Assign ${i.key} to someone else`, onclick: () => fill(box, picker()) }, "✎"));
+  return box;
+}
+
 function renderPlans() {
-  const r = LEAD.plans, f = LEAD.planFilter, box = $("#lead-plans");
+  const r = LEAD.plans, f = LEAD.planFilter, box = $("#lead-plans"), team = LEAD.team || [];
+  if (!r) return;
   const projects = [...new Set(r.items.map(i => i.project))];
-  const shown = r.items.filter(i => (!f.project || i.project === f.project) && (!f.kind || i.kind === f.kind) && (f.who == null || (i.assignee || "") === f.who));
+  const inProject = i => !f.project || i.project === f.project;
+  // f.who: null = everyone, "" = unassigned, "m:<id>" = a member, else an assignee name
+  const whoMatch = i => f.who == null ? true : f.who === "" ? !i.assignee : f.who.startsWith("m:") ? isMine(team.find(m => "m:" + m.id === f.who) || {}, i) : i.assignee === f.who;
+  const shown = r.items.filter(i => inProject(i) && (!f.kind || i.kind === f.kind) && whoMatch(i));
   const groups = [
     ["Overdue", i => !i.done && i.overdue, true],
     ["Due this week", i => !i.done && !i.overdue && i.days_to_due != null && i.days_to_due <= 7, true],
@@ -1176,26 +1246,31 @@ function renderPlans() {
     ["No due date", i => !i.done && i.days_to_due == null, true],
     ["Done", i => i.done, false],
   ];
-  // per person: open items, overdue, due this week, and their open executions' runs
-  const people = r.workload.map(w => {
-    const mine = r.items.filter(i => !i.done && (i.assignee || "") === (w.assignee || "") && (!f.project || i.project === f.project));
-    return { ...w, runs: runSum(mine.filter(i => i.kind === "execution")) };
-  });
-  const person = w => {
-    const on = f.who === (w.assignee || "");
-    return el("button", { type: "button", class: "card person" + (on ? " on" : ""), "aria-pressed": on, title: on ? "Show everyone" : "Show only theirs",
-        onclick: () => { f.who = on ? null : (w.assignee || ""); renderPlans(); } },
-      el("div", { class: "pp-name" }, w.assignee ? el("span", { translate: "no" }, w.assignee) : el("span", { class: "s-mid" }, "Unassigned")),
-      el("div", { class: "pp-nums" }, el("span", {}, el("b", {}, w.open), " ", el("span", {}, "open")),
-        w.overdue ? el("span", { class: "s-bad" }, el("b", {}, w.overdue), " ", el("span", {}, "overdue")) : null,
-        w.due_soon ? el("span", {}, el("b", {}, w.due_soon), " ", el("span", {}, "this week")) : null),
-      w.runs.total ? [bigBar(w.runs), el("div", { class: "muted", style: "font-size:12px" }, runWords(w.runs))] : el("div", { class: "muted", style: "font-size:12px" }, "No test results"));
+  // people: team members first (also those with nothing), then others with work, then unassigned
+  const open = r.items.filter(i => !i.done && inProject(i));
+  const card = (key, name, role, mine, isMember) => {
+    const overdue = mine.filter(i => i.overdue).length, soon = mine.filter(i => !i.overdue && i.days_to_due != null && i.days_to_due <= 7).length;
+    const runs = runSum(mine.filter(i => i.kind === "execution")), on = f.who === key;
+    return el("button", { type: "button", class: "card person" + (on ? " on" : "") + (isMember ? "" : " outside"), "aria-pressed": on, title: on ? "Show everyone" : "Show only theirs",
+        onclick: () => { f.who = on ? null : key; renderPlans(); } },
+      el("div", { class: "pp-name" }, name),
+      role ? el("div", { class: "muted pp-role", ...(isMember ? { translate: "no" } : {}) }, role) : null,
+      el("div", { class: "pp-nums" },
+        mine.length ? el("span", {}, el("b", {}, mine.length), " ", el("span", {}, "open")) : el("span", { class: "bchip ok" }, "Free"),
+        overdue ? el("span", { class: "s-bad" }, el("b", {}, overdue), " ", el("span", {}, "overdue")) : null,
+        soon ? el("span", {}, el("b", {}, soon), " ", el("span", {}, "this week")) : null),
+      runs.total ? [bigBar(runs), el("div", { class: "muted", style: "font-size:12px" }, runWords(runs))] : null);
   };
+  const members = team.map(m => card("m:" + m.id, el("span", { translate: "no" }, m.name), m.role, open.filter(i => isMine(m, i)), true));
+  const others = [...new Set(open.filter(i => i.assignee && !team.some(m => isMine(m, i))).map(i => i.assignee))]
+    .map(n => card(n, el("span", { translate: "no" }, n), team.length ? "not in your team" : "", open.filter(i => i.assignee === n), !team.length));
+  const unassigned = open.filter(i => !i.assignee);
+  const people = [...members, ...others, unassigned.length ? card("", el("span", { class: "s-mid" }, "Unassigned"), "", unassigned, false) : null].filter(Boolean);
   const rowOf = i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, i.project, ...(i.fix_versions || [])].join(" ").toLowerCase() },
     el("td", { class: "num" }, i.due_date ? [fmtDay(i.due_date), el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, i.done ? "done" : dueText(i.days_to_due))] : el("span", { class: "muted" }, "–")),
     el("td", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), el("div", { translate: "no" }, i.summary)),
     el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
-    el("td", {}, i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")),
+    el("td", {}, assigneeCell(i)),
     el("td", { translate: "no" }, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
     el("td", {}, i.runs?.total ? runsBar(i.runs) : el("span", { class: "muted", style: "font-size:12px" }, plural(i.tests, "test"))),
     el("td", {}, i.kind === "execution" ? el("button", { class: "small", onclick: () => openExec(i.project, i.key) }, "Open ›") : null));
@@ -1210,8 +1285,12 @@ function renderPlans() {
       el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(r.read_at)}`),
       el("button", { onclick: () => loadPlans(true) }, "Read Jira again")),
     leadProblems(() => loadPlans(true), r),
-    people.length ? [el("h3", { class: "dash-h" }, "Who has what", f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone") : null),
-      el("div", { class: "people" }, people.map(person))] : null,
+    LEAD.teamEdit ? teamPanel() : null,
+    el("h3", { class: "dash-h" }, team.length ? "Your team" : "Who has what",
+      f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone") : null,
+      el("span", { class: "grow" }),
+      LEAD.teamEdit ? null : el("button", { class: "small", onclick: () => { LEAD.teamEdit = true; renderPlans(); } }, team.length ? "Manage team" : "＋ Add your team")),
+    people.length ? el("div", { class: "people" }, people) : el("p", { class: "muted" }, "Nothing is open."),
     groups.map(([label, test, open]) => {
       const list = shown.filter(test);
       if (!list.length) return null;

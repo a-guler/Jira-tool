@@ -449,6 +449,7 @@ impl Analyzer {
                     "status": i.status,
                     "done": i.done,
                     "assignee": i.assignee,
+                    "assignee_id": i.assignee_id,
                     "due_date": i.due_date,
                     "days_to_due": due,
                     "overdue": !i.done && due.is_some_and(|d| d < 0),
