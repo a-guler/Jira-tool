@@ -253,7 +253,7 @@ a known component, and only keys from that component's items; confidence comes f
 keys (none = low), and a near-copy of a story drops it. Gaps sent from specifications (`spec`) are
 kept by "Find again" whatever their status.
 
-Splitting: `NAME_SYSTEM` asks for one capability per story and may return `parts` (2–12 titles) for a
+Splitting: `NAME_SYSTEM` asks for one capability per story and may return `parts` (one title per feature) for a
 group that covers several; `STORY_SYSTEM` can return `split` the same way. `POST …/stories/{id}/split`
 (`propose_split`, `SPLIT_SYSTEM`, hints from `parts`/`draft.split`) is a proposal only: the evidence is
 normalised so that each key is in at least one part (unknown keys dropped, left-over items to the part
@@ -261,7 +261,7 @@ sharing most words, a part without items gets the closest one). `SPLIT_SYSTEM` d
 feature (tool, command, screen, panel, report, setting), keeps only cases and options of that feature
 together, names families ("Draw shapes") as the group, has a worked example and a self-check on
 titles with "and", commas or plural family words; earlier `parts` are passed as a hint only. `POST …/stories/{id}/split/apply {group, epic, stories}`
-(`apply_split`, 2–`MAX_SPLIT` (12) parts; an item may back several parts) inserts child gaps after the parent (`gap_id(keys, "split:{id}:{title}")`,
+(`apply_split`, 2 or more parts – `MAX_SPLIT` (60) is only a size cap; an item may back several parts) inserts child gaps after the parent (`gap_id(keys, "split:{id}:{title}")`,
 `split_from`, `group`, epic) and marks the parent `split` with `split_into`; "Find again" keeps
 children and split parents. `POST …/stories/{id}/unsplit` removes the children and their own splits, unless one of them is
 drafted or published. `POST …/stories/{id}/merge {with, title}` (`merge_split`) merges two open

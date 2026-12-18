@@ -42,7 +42,7 @@ For each group answer:
 - epic: the key of the epic it clearly belongs to, or empty.
 - parts: a story is ONE feature a user can pick or use on its own: one tool, command, button, \
   screen, panel, report or setting. When the group's items name several features, the short titles \
-  of the stories it should be, one per feature (2-12); otherwise empty. Features that work alike are \
+  of the stories it should be, one per feature (2 or more); otherwise empty. Features that work alike are \
   still separate stories (\"Draw a line\", \"Draw a curve\", not \"Draw shapes\").
 Answer for every group, using its number.";
 
@@ -70,7 +70,7 @@ least one story).
 group: a short name for all of them together, as an epic would be named.
 Check before answering: a title with \"and\", a comma, a slash or a plural family word (shapes, \
 tools, functions, options) names more than one feature - split it, unless it is one toggle or one \
-setting. 2 to 12 stories; when it is really one feature, return one.";
+setting. As many stories as there are features; when it is really one feature, return one.";
 
 pub const EPIC_SYSTEM: &str = "You are a requirements engineer checking whether each epic is fully \
 broken down into stories. You get epics with their description and the stories under them.
@@ -318,8 +318,9 @@ fn setting_key(project: &str) -> String {
 }
 
 /// A gap's id: stable across runs and app updates for the same evidence.
-/// The most stories a gap is split into.
-pub const MAX_SPLIT: usize = 12;
+/// Only a safety cap on the size of one answer or request, not a rule: a gap is split into as
+/// many stories as it has features.
+pub const MAX_SPLIT: usize = 60;
 
 fn gap_id(keys: &[String], extra: &str) -> String {
     let mut k = keys.to_vec();
@@ -1087,7 +1088,7 @@ impl Analyzer {
         let parts: Vec<SplitPart> = serde_json::from_value(split["stories"].clone())
             .map_err(|_| anyhow!("give the stories to split into"))?;
         if parts.len() < 2 || parts.len() > MAX_SPLIT {
-            bail!("split into 2 to {MAX_SPLIT} stories");
+            bail!("split into 2 to {MAX_SPLIT} stories at a time");
         }
         let ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
         let mut seen: HashSet<String> = HashSet::new();

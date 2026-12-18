@@ -380,6 +380,11 @@
   .kn-q { padding:10px 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
   .kn-qt { font-weight:600; }
   .split-ed { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:8px; padding:10px 12px; margin:8px 0; display:flex; flex-direction:column; gap:6px; }
+  .split-part > .grow { flex:1; min-width:0; }
+  .gap-group { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:10px; padding:10px 10px 2px; margin-bottom:12px; }
+  .gap-group-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:0 4px 8px; }
+  .gap-group-head h3 { margin:0; font-size:15px; } .gap-group .card { margin-bottom:8px; }
+  .gap-ev summary .ev-keys { color:var(--ink); font-weight:600; margin-left:4px; }
   .split-part { display:flex; gap:8px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
   .split-n { font-weight:700; color:var(--accent); min-width:16px; padding-top:4px; }
   .split-ev { border-collapse:collapse; font-size:13px; background:var(--card); } .split-ev td, .split-ev th { padding:3px 8px; text-align:left; vertical-align:top; } .split-ev select { max-width:280px; }
@@ -2357,7 +2362,7 @@ function ncrView(d) {
 // Behaviour that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
 // promised by an epic, but written down in no story. The AI drafts a story from the evidence only;
 // nothing goes to Jira before "Create in Jira".
-const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {}, merge: {} };
+const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {}, merge: {}, evOpen: {}, q: "" };
 
 async function loadStories() {
   const key = project();
@@ -2481,9 +2486,9 @@ function splitEditor(g) {
         el("input", { value: x.behaviour || "", "aria-label": "What it does", placeholder: "What it does", style: "width:100%; margin-top:4px", oninput: e => { x.behaviour = e.target.value; } }),
         el("div", { class: "muted", style: "font-size:12px; margin-top:2px" }, g.evidence.filter(e => p.own[e.key].includes(i)).map(e => e.key).join(", ") || "no evidence yet")),
       el("div", { class: "split-acts" },
-        i > 0 ? el("button", { class: "icon-btn", title: "Merge with the story above (the evidence goes along)", "aria-label": "Merge with the story above", onclick: () => mergeUp(i) }, "⤒") : null,
-        p.stories.length > 1 ? el("button", { class: "icon-btn", title: "Remove this story (its evidence goes to story 1)", "aria-label": "Remove story", onclick: () => remove(i) }, "×") : null))),
-    p.stories.length < 12 ? el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story") : null,
+        i > 0 ? el("button", { class: "small", title: "Merge with the story above (the evidence goes along)", onclick: () => mergeUp(i) }, "⤒ Merge up") : null,
+        p.stories.length > 1 ? el("button", { class: "small", title: "Remove this story (its evidence goes to story 1)", onclick: () => remove(i) }, "× Remove") : null))),
+    el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story"),
     el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Goes to stories"))),
       el("tbody", {}, g.evidence.map(e => el("tr", {},
         el("td", {}, e.kind === "spec" ? el("b", { translate: "no" }, e.key) : jk(e.key), " ", el("span", { translate: "no" }, e.summary)),
@@ -2494,6 +2499,12 @@ function splitEditor(g) {
       el("button", { onclick: () => { delete stState.split[g.id]; rerender(); } }, "Cancel"),
       p.stories.length < 2 ? el("span", { class: "muted", style: "font-size:13px" }, "The AI sees one capability here: it can stay one story.") : null));
 }
+const norm = t => (t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// A gap whose text lists several things (commas, "and", "ve", slashes)
+const listsSeveral = t => ((t || "").match(/,|;|\/| and | ve | ile /g) || []).length >= 2;
+// Split is offered where it can help: several pieces of evidence, or text that lists several features.
+const worthSplitting = g => canSplit(g) && (g.evidence.length >= 2 || g.parts?.length > 1 || [g.title, g.behaviour, ...g.evidence.map(e => e.summary)].some(listsSeveral));
+const splitHint = g => g.parts?.length > 1 && canSplit(g) && !stState.split[g.id];
 const canSplit = g => (g.status === "open" || g.status === "drafted") && (g.evidence || []).length >= 1;
 
 function putGap(g) {
@@ -2600,27 +2611,26 @@ function gapCard(g) {
       g.category ? el("span", { class: "bchip" }, CAT_LABEL[g.category] || g.category) : null,
       g.status === "open" || g.status === "drafted" ? el("span", { class: "bchip " + cc }, cl) : null,
       g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
-      g.split_from ? el("span", { class: "ver-pill", title: "Split from a larger gap" }, "🧩 ", el("span", { translate: "no" }, g.group || "Split"),
-        " ", el("button", { class: "linkish", style: "font-size:12px", title: "Put the stories of this split back together (while none of them is drafted)", onclick: () => undoSplit(g.split_from) }, "Undo split")) : null,
       (g.components || []).map(c => el("span", { class: "ver-pill", translate: "no" }, c)),
       el("span", { class: "grow" }),
       el("span", { class: "muted", style: "font-size:12px" }, { open: "", drafted: "Draft to review", published: "Created in Jira", dismissed: "Dismissed" }[g.status] || "")),
     el("h3", { class: "gap-title", translate: "no" }, g.title),
-    g.behaviour ? el("p", { style: "margin:4px 0" }, g.source === "spec" ? el("span", { class: "muted" }, "Not described yet: ") : null, el("span", { translate: "no" }, g.behaviour)) : null,
+    g.behaviour && norm(g.behaviour) !== norm(g.title) ? el("p", { style: "margin:4px 0" }, g.source === "spec" ? el("span", { class: "muted" }, "Not described yet: ") : null, el("span", { translate: "no" }, g.behaviour)) : null,
     g.quote && g.source === "epic" ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
     gapWhy(g),
-    g.parts?.length > 1 && canSplit(g) && !stState.split[g.id] ? el("div", { class: "banner" }, el("b", {}, `Looks like ${plural(g.parts.length, "story", "stories")}: `),
+    splitHint(g) ? el("div", { class: "banner" }, el("b", {}, `Looks like ${plural(g.parts.length, "story", "stories")}: `),
       el("span", { translate: "no" }, g.parts.join(" · ")), " ", el("button", { class: "small", onclick: () => askSplit(g) }, "Split…")) : null,
     stState.split[g.id] ? splitEditor(g) : null,
     stState.merge[g.id] && mergeable(g).length ? mergeBox(g) : null,
-    el("details", { class: "gap-ev", ...(g.status === "open" ? { open: "" } : {}) },
-      el("summary", {}, g.evidence.length ? (g.source === "spec" ? plural(g.evidence.length, "requirement") : plural(g.evidence.length, "piece of evidence", "pieces of evidence")) : "No evidence: a checklist question"),
+    el("details", { class: "gap-ev", ...(stState.evOpen[g.id] || !g.evidence.length ? { open: "" } : {}), ontoggle: e => { stState.evOpen[g.id] = e.target.open; } },
+      el("summary", {}, g.evidence.length ? [g.source === "spec" ? plural(g.evidence.length, "requirement") : plural(g.evidence.length, "piece of evidence", "pieces of evidence"),
+        el("span", { class: "ev-keys", translate: "no" }, g.evidence.slice(0, 6).map(e => e.key).join(", ") + (g.evidence.length > 6 ? " …" : ""))] : "No evidence: a checklist question"),
       g.evidence.length ? el("ul", {}, g.evidence.map(evItem)) : el("p", { class: "muted", style: "font-size:13px; margin:4px 0" }, "No test, NCR or bug shows it. Ask the product owner before you write it; the draft lists open questions."),
       g.near?.length ? el("p", { class: "muted", style: "font-size:12px; margin:4px 0 0" },
         { spec: "Stories that describe part of it: ", category: "The component's stories: " }[g.source] || "Nearest stories (checked, they do not describe it): ", g.near.map((n, i) => [i ? ", " : "", jk(n.key)])) : null),
     g.status === "open" ? el("div", { class: "fbar" },
       el("button", { class: "primary", ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "draft") }, busy === "draft" ? "Drafting…" : "Draft story with AI"),
-      canSplit(g) && !stState.split[g.id] ? el("button", { ...(busy ? { disabled: "" } : {}), title: "It covers several capabilities: let the AI propose how to split it", onclick: () => askSplit(g) }, busy === "split" ? "Splitting…" : "Split…") : null,
+      worthSplitting(g) && !splitHint(g) && !stState.split[g.id] ? el("button", { ...(busy ? { disabled: "" } : {}), title: "It covers several features: let the AI propose one story per feature", onclick: () => askSplit(g) }, busy === "split" ? "Splitting…" : "Split…") : null,
       mergeable(g).length && !stState.merge[g.id] ? el("button", { ...(busy ? { disabled: "" } : {}), title: "Put this story together with another story of the same split", onclick: () => { stState.merge[g.id] = { with: "" }; renderStories(); } }, "Merge with…") : null,
       el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "dismiss") }, "Not a missing story")) : null,
     g.status === "drafted" ? (busy ? el("p", { class: "muted" }, busy === "publish" ? "Creating in Jira…" : "Drafting…") : draftEditor(g)) : null,
@@ -2663,10 +2673,51 @@ function renderStories() {
       el("span", { class: "grow" }),
       el("button", { class: "find-btn", onclick: startStories, title: "Look again: what you drafted, created or dismissed is kept" }, d.found_at ? "Find again" : "Find missing stories")),
     el("div", { id: "stories-job" }),
-    shown.length ? shown.map(gapCard) : el("div", { class: "empty" },
+    shown.length > 3 ? el("div", { class: "fbar" }, el("input", { type: "search", class: "search", id: "st-q", placeholder: "Search titles, keys, evidence…", value: stState.q, style: "min-width:320px", oninput: e => { stState.q = e.target.value; filterGaps(); } }),
+      el("span", { id: "st-hits", class: "muted", style: "font-size:13px" })) : null,
+    shown.length ? groupGaps(shown) : el("div", { class: "empty" },
       stState.view === "todo" ? (gaps.length ? "Nothing left to do: every gap is created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
       stState.view === "published" ? "No stories created yet." : "Nothing dismissed."));
+  filterGaps();
   if (stState.focus) { const f = document.getElementById("gap-" + stState.focus); stState.focus = null; f?.scrollIntoView({ block: "center" }); }
+}
+// The stories of one split together, under their group; the rest as they come.
+function groupGaps(list) {
+  const out = [], done = new Set();
+  for (const g of list) {
+    if (!g.split_from) { out.push(gapCard(g)); continue; }
+    if (done.has(g.split_from)) continue;
+    done.add(g.split_from);
+    const kids = list.filter(x => x.split_from === g.split_from);
+    const open = kids.filter(x => x.status === "open"), anyBusy = kids.some(x => stState.busy[x.id]);
+    out.push(el("div", { class: "gap-group", "data-group": g.split_from },
+      el("div", { class: "gap-group-head" },
+        el("span", { "aria-hidden": "true" }, "🧩"), el("h3", { translate: "no" }, g.group || "Split"),
+        el("span", { class: "muted", style: "font-size:13px" }, plural(kids.length, "story", "stories")),
+        g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
+        el("span", { class: "grow" }),
+        open.length > 1 ? el("button", { class: "small", ...(anyBusy ? { disabled: "" } : {}), title: "Let the AI draft every story of this group that has no draft yet, one after the other", onclick: () => draftAll(open) }, `Draft all ${open.length}`) : null,
+        el("button", { class: "small", title: "Put the stories of this split back together (while none of them is drafted)", onclick: () => undoSplit(g.split_from) }, "Undo split")),
+      kids.map(gapCard)));
+  }
+  return out;
+}
+async function draftAll(list) {
+  for (const g of list) { if (g.status === "open") await gapAction(g, "draft"); }
+  msg(`${plural(list.length, "story", "stories")} drafted: review them before you create them in Jira.`);
+}
+// Search: hide the cards (and groups) that do not match every word typed.
+function filterGaps() {
+  const words = stState.q.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0, all = 0;
+  document.querySelectorAll("#stories .card.gap").forEach(c => {
+    const g = (stState.data?.gaps || []).find(x => "gap-" + x.id === c.id);
+    const text = ([g?.title, g?.behaviour, g?.group, g?.epic, ...(g?.evidence || []).flatMap(e => [e.key, e.summary])].join(" ")).toLowerCase();
+    const ok = words.every(w => text.includes(w));
+    c.style.display = ok ? "" : "none"; all++; shown += ok;
+  });
+  document.querySelectorAll("#stories .gap-group").forEach(gr => { gr.style.display = [...gr.querySelectorAll(".card.gap")].some(c => c.style.display !== "none") ? "" : "none"; });
+  const h = $("#st-hits"); if (h) h.textContent = words.length ? `${shown} of ${all} match` : "";
 }
 
 // ------------------------------------------------------------ specifications
