@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, Project, TestRun, TestStep, Version};
+use crate::models::{Issue, Project, Sprint, TestRun, TestStep, Version};
 use crate::store::Store;
 
 /// Issues the app created more than once (e.g. a double click before 0.38): the same type and
@@ -413,6 +413,9 @@ impl JiraApi for Audited {
     }
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         self.inner.test_steps(key).await
+    }
+    async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
+        self.inner.sprints(project).await
     }
     async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
         let done = self.inner.add_run_defect(execution, test, defect).await?;

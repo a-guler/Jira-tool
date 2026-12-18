@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, Link, Project, TestRun, TestStep, Version};
+use crate::models::{Issue, Link, Project, Sprint, TestRun, TestStep, Version};
 use crate::review::REVIEW_SYSTEM;
 use crate::stories::{EPIC_SYSTEM, NAME_SYSTEM, STORY_SYSTEM};
 
@@ -65,6 +65,42 @@ pub struct DemoJira {
     pub steps: Mutex<Vec<(String, Vec<TestStep>)>>,
     next: Mutex<u32>,
 }
+
+/// The demo board's sprints: id, name, state, (start, end) in days from today, issues, goal.
+type DemoSprint = (
+    u64,
+    &'static str,
+    &'static str,
+    (i64, i64),
+    &'static [&'static str],
+    &'static str,
+);
+const DEMO_SPRINTS: &[DemoSprint] = &[
+    (
+        14,
+        "SHOP Sprint 14",
+        "closed",
+        (-20, -7),
+        &["SHOP-1", "SHOP-2"],
+        "Accounts",
+    ),
+    (
+        15,
+        "SHOP Sprint 15",
+        "active",
+        (-6, 8),
+        &["SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5", "SHOP-6"],
+        "Cart and checkout ready for release 2.4",
+    ),
+    (
+        16,
+        "SHOP Sprint 16",
+        "future",
+        (8, 22),
+        &["SHOP-1", "SHOP-6"],
+        "",
+    ),
+];
 
 impl Default for DemoJira {
     fn default() -> Self {
@@ -372,6 +408,18 @@ fn project_of(key: &str) -> &str {
 impl DemoJira {
     /// The search, without the project filter.
     async fn search_all(&self, jql: &str, _limit: usize) -> Result<Vec<Issue>> {
+        // `sprint = N`
+        if let Some(c) = Regex::new(r"^sprint = (\d+)").unwrap().captures(jql) {
+            let keys = DEMO_SPRINTS
+                .iter()
+                .find(|s| s.0.to_string() == c[1])
+                .map_or(&[][..], |s| s.4);
+            let issues = self.issues.lock().unwrap();
+            return Ok(keys
+                .iter()
+                .filter_map(|k| issues.iter().find(|i| i.key == *k).cloned())
+                .collect());
+        }
         // `fixVersion = "X"`
         if let Some(c) = Regex::new(r#"fixVersion = "([^"]*)""#)
             .unwrap()
@@ -599,6 +647,25 @@ impl JiraApi for DemoJira {
             anyhow::bail!("{a} has no \"{link_type}\" link to {b} any more");
         }
         Ok(())
+    }
+    async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
+        if project != "SHOP" {
+            return Ok(vec![]);
+        }
+        let today = chrono::Local::now().date_naive();
+        let day = |d: i64| (today + chrono::Duration::days(d)).to_string();
+        Ok(DEMO_SPRINTS
+            .iter()
+            .map(|(id, name, state, (from, to), _, goal)| Sprint {
+                id: *id,
+                name: name.to_string(),
+                state: state.to_string(),
+                start: day(*from),
+                end: day(*to),
+                goal: goal.to_string(),
+                board: "SHOP board".into(),
+            })
+            .collect())
     }
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         Ok(self
@@ -1313,6 +1380,55 @@ fn demo_questions(user: &str) -> String {
 }
 
 /// Demo lessons: one rule for the reason given most often (seen at least twice).
+/// A readiness check from the story in the prompt (see `sprints::check_readiness`).
+fn demo_readiness(user: &str) -> String {
+    let ac = user
+        .split("Acceptance criteria:\n")
+        .nth(1)
+        .unwrap_or("")
+        .split("\nEpic:")
+        .next()
+        .unwrap_or("")
+        .trim();
+    let low = user.to_lowercase();
+    let mut problems = vec![];
+    if ac.is_empty() || ac == "(none)" {
+        problems.push(
+            json!({"kind": "missing_criteria", "text": "The story has no acceptance criteria.",
+            "question": "What must be true for this story to be accepted?"}),
+        );
+    }
+    if low.contains("discount") && !low.contains("expired") {
+        problems.push(json!({"kind": "missing_error", "text": "It does not say what happens with an expired or unknown discount code.",
+            "question": "What should the shopper see when the code is expired or unknown?"}));
+    }
+    if low.contains("cart") && !ac.chars().any(|c| c.is_ascii_digit()) {
+        problems.push(json!({"kind": "missing_limit", "text": "No limit is given for the quantity in the cart.",
+            "question": "What is the highest quantity of one product in the cart?"}));
+    }
+    if low.contains("search") {
+        problems.push(json!({"kind": "vague", "text": "\"Search products by name\" does not say if partial names or other letter cases match.",
+            "question": "Should \"shoe\" find \"Shoes\" and \"snowshoe\"?"}));
+    }
+    let verdict = if problems.iter().any(|p| p["kind"] == "missing_criteria") {
+        "not_ready"
+    } else if problems.is_empty() {
+        "ready"
+    } else {
+        "needs_work"
+    };
+    json!({
+        "verdict": verdict,
+        "summary": match verdict {
+            "ready" => "Tests can be written from this story.",
+            "not_ready" => "Tests cannot be written until the acceptance criteria exist.",
+            _ => "Tests can start, but some questions should be answered first.",
+        },
+        "problems": problems,
+    })
+    .to_string()
+}
+
 /// A bug report from the facts in the prompt (see `bugs::draft_bug`).
 fn demo_bug(user: &str) -> String {
     let line = |p: &str| {
@@ -1490,6 +1606,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::epics::EPIC_GROUP_SYSTEM) {
             return Ok(demo_epic_groups(user));
+        }
+        if system.starts_with(crate::sprints::READINESS_SYSTEM) {
+            return Ok(demo_readiness(user));
         }
         if system.starts_with(crate::bugs::BUG_SYSTEM) {
             return Ok(demo_bug(user));

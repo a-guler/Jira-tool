@@ -411,7 +411,7 @@ and `jira_error_text` puts the error in a few words.
 
 ### Navigation
 The pages are a side menu (`nav.tabs` in `.shell`, 212 px) in groups (`.nav-h`: Analyse, Write,
-Run & verify), Jira changes and Settings under a line; every page is one click away. Below 1100 px
+Run & verify, which starts with Sprint), Jira changes and Settings under a line; every page is one click away. Below 1100 px
 the menu is a wrapped bar above the page (no *More* menu, no scroll bar). Buttons keep
 `.tab[data-tab]`; a click shows `.pages > section#name`. The header stays on one row from 1280 px
 and wraps below.
@@ -462,6 +462,24 @@ first reads the issue and refuses with `ChangedSince` (409) when the field, epic
 longer what the app set; it runs through `Audited`, so the undo is logged (and undoable) too.
 `POST /api/jira-log/{id}/undo` takes the project's write guard, respects dry run and sets
 `undone_at`; created issues are never deleted.
+
+### Sprint and story readiness (`sprints.rs`)
+`JiraApi::sprints` reads the project's boards (`/rest/agile/1.0/board?projectKeyOrId=`, kanban
+boards skipped) and their sprints (`/board/{id}/sprint`, active and future, and the last three
+closed ones, paging to the end); `sprint_list` sorts them active, upcoming, closed (newest first).
+`sprint_view` reads the sprint's issues with `sprint = {id} ORDER BY Rank ASC` (or the open stories of
+the project, `statusCategory != Done`); bugs and NCRs go to `bugs` (to re-test) before requirement
+types are matched, other types are only counted. Per story: its linked tests and their last results
+(`recent_runs`), the category and coverage score of the latest report, the open bugs / NCRs linked to
+it (read by key in batches of 100), the quick check (`quick_check`: no criteria, under 60 characters,
+`VAGUE` words as whole words in English and Turkish, over 12 criteria) and the saved AI check. The
+AI's verdict counts while the story's fingerprint (summary, description, criteria) is unchanged; else
+the quick check's. `check_readiness` sends one story with the project knowledge to `READINESS_SYSTEM`
+(verdict ready / needs_work / not_ready, problems of seven kinds with a question each, at most 8) and
+saves it in the `readiness` table (a project reset removes it). The page checks stories one request
+at a time. `post_readiness_questions` adds the tester's comment under the write guard.
+Routes: `GET /api/projects/{key}/sprints`, `GET …/sprints/{id|open}`, `POST …/readiness/{story}`
+(`?force=true`), `POST …/readiness/{story}/comment`.
 
 ### Bug from a failed test (`bugs.rs`)
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC

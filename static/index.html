@@ -182,6 +182,9 @@
   .tab > span:not(.tw):not(:empty) { margin-left:auto; }
   .nav-h { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:14px 10px 4px; }
   .nav-sep { border-top:1px solid var(--line); margin:12px 6px 6px; }
+  .spr-head h2 { margin:0; } .spr-time { max-width:420px; margin-top:8px; } .spr-goal { margin:8px 0 0; } .spr-hint { font-size:13px; margin:0 0 12px; }
+  .spr-tbl .spr-v { text-align:left; padding:0; white-space:nowrap; } .spr-row.open td { border-bottom-color:transparent; } .spr-detail td { background:var(--subtle); padding:10px 16px 14px; }
+  .spr-probs { margin:0 0 10px; padding-left:18px; } .spr-probs li { margin-bottom:6px; } .spr-sum { margin:0 0 8px; font-weight:600; } .spr-ask { margin-top:10px; display:flex; flex-direction:column; gap:8px; max-width:760px; }
   dialog.bugdlg { width:min(800px, 94vw); max-height:92vh; border:1px solid var(--line); border-radius:12px; padding:16px 22px 18px; background:var(--card); color:var(--ink); box-shadow:0 12px 40px var(--shadow); }
   dialog.bugdlg::backdrop { background:rgba(9,30,66,.45); }
   .bug-top { display:flex; align-items:center; justify-content:space-between; gap:12px; } .bug-top h2 { margin:0; font-size:18px; } .bug-top .linkish { font-size:18px; }
@@ -515,6 +518,7 @@
       <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
       <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
     <div class="nav-h eng-only" role="presentation">Run &amp; verify</div>
+      <button class="tab eng-only" data-tab="sprint" title="The stories of a sprint from the tester's side: are they ready to test, do they have tests, do the tests pass">Sprint</button>
       <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
       <button class="tab eng-only" data-tab="tracking" title="Your test executions with every test result, and the NCRs to verify or still open">Execution &amp; NCRs</button>
       <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
@@ -538,6 +542,7 @@
   <section id="knowledge" hidden></section>
   <section id="fields" hidden></section>
   <section id="ncr" hidden></section>
+  <section id="sprint" hidden></section>
   <section id="release" hidden></section>
   <section id="tracking" hidden></section>
   <section id="sets" hidden></section>
@@ -739,7 +744,7 @@ function setLang(l, { save = true } = {}) {
 // What each tab loads when it is opened (the report tab is filled by the project picker).
 const TAB_LOAD = {
   overview: () => loadOverview(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
-  release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  sprint: () => loadSprint(), release: () => loadRelease(), tracking: () => loadTracking(), sets: () => loadSets(), stories: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 let lastTab = { engineer: "report", lead: "lead-portfolio" };
@@ -2350,6 +2355,171 @@ function execView(x, execs) {
       : el("div", { class: "empty" }, "This execution has no tests yet.")];
 }
 
+// ------------------------------------------------------------ sprint: its stories from the tester's side
+// Are they ready to be tested (quick rules, and the AI on request), do they have tests, did the tests
+// pass, and which bugs are open on them.
+const sprState = { project: null, list: null, id: "", data: null, filter: "all", open: new Set() };
+const VERDICT = { ready: ["Ready", "ok"], ok: ["No problems seen", "ok"], needs_work: ["Needs work", "mid"], not_ready: ["Not ready", "bad"] };
+const TSTATE = { none: ["No tests", "bad"], unlinked: ["Tests not linked", "mid"], not_run: ["Not run yet", ""], partly: ["Partly run", "mid"], failing: ["Failing", "bad"], passing: ["Passing", "ok"] };
+const PKIND = { missing_criteria: "Missing criteria", vague: "Vague", missing_limit: "Missing limit", missing_error: "Error case missing", conflict: "Conflict", dependency: "Dependency", too_big: "Too big" };
+const SPSTATE = { active: "Active", future: "Upcoming", closed: "Closed" };
+
+async function loadSprint(force) {
+  const key = project();
+  if (!key) return;
+  const box = $("#sprint");
+  if (sprState.project !== key) Object.assign(sprState, { project: key, list: null, id: "", data: null, filter: "all", open: new Set() });
+  if (!sprState.list || force) {
+    fill(box, el("div", { class: "empty" }, "Reading the project's sprints from Jira…"));
+    try { sprState.list = await api(`/api/projects/${key}/sprints`); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    if (key !== project()) return;
+    const s = sprState.list.sprints;
+    if (!sprState.id || !s.some(x => String(x.id) === sprState.id)) sprState.id = String((s.find(x => x.state === "active") || s.find(x => x.state === "future") || {}).id || "open");
+  }
+  if (!sprState.data || force || sprState.data.for !== sprState.id) {
+    fill(box, el("div", { class: "empty" }, "Reading the sprint's stories, their tests and results…"));
+    try { sprState.data = { ...(await api(`/api/projects/${key}/sprints/${sprState.id}`)), for: sprState.id, read_at: new Date().toISOString() }; }
+    catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    if (key !== project()) return;
+  }
+  renderSprint();
+}
+
+const sprVerdict = s => s.ai && !s.ai.outdated ? s.ai.verdict : s.verdict;
+const sprNotReady = s => ["needs_work", "not_ready"].includes(sprVerdict(s));
+function renderSprint() {
+  const d = sprState.data, L = sprState.list, key = project(), f = sprState.filter;
+  const sp = d.sprint, st = d.stories;
+  const k = { ...d.kpis, not_ready: st.filter(sprNotReady).length };
+  const unchecked = st.filter(s => !s.done && (!s.ai || s.ai.outdated));
+  const groups = [["active", "Active"], ["future", "Upcoming"], ["closed", "Earlier"]].map(([g, label]) => [label, L.sprints.filter(x => x.state === g)]).filter(([, l]) => l.length);
+  const pick = el("select", { "aria-label": "Sprint", onchange: e => { sprState.id = e.target.value; sprState.filter = "all"; loadSprint(); } },
+    groups.map(([label, l]) => el("optgroup", { label }, l.map(x => el("option", { value: String(x.id), translate: "no", ...(String(x.id) === sprState.id ? { selected: "" } : {}) },
+      `${x.name}${x.start ? ` (${fmtDay(x.start)} – ${fmtDay(x.end)})` : ""}`)))),
+    el("option", { value: "open", ...(sprState.id === "open" ? { selected: "" } : {}) }, "Open stories (not done, any sprint)"));
+  const checkBtn = el("button", { class: "primary", title: "The AI reads each story not checked yet (or changed since) and says what stops writing tests, with questions for the product owner",
+    ...(unchecked.length ? {} : { disabled: "" }), onclick: () => checkReadiness(unchecked, checkBtn) },
+    unchecked.length ? `Check readiness with AI (${unchecked.length})` : "All stories checked");
+  const counts = { all: st.length, not_ready: k.not_ready, no_tests: st.filter(s => ["none", "unlinked"].includes(s.test_state)).length, failing: k.failing, bugs: d.bugs.length };
+  const match = s => f === "all" || (f === "not_ready" ? sprNotReady(s) : f === "no_tests" ? ["none", "unlinked"].includes(s.test_state) : f === "failing" ? s.test_state === "failing" : true);
+  const shown = f === "bugs" ? [] : st.filter(match);
+  const elapsed = sp && sp.days_total ? Math.round(100 * (sp.days_total - Math.max(0, sp.days_left)) / sp.days_total) : null;
+  const left = !sp ? "" : sp.state === "closed" ? "Ended" : sp.state === "future" ? `Starts ${fmtDay(sp.start)}` : sp.days_left < 0 ? "Past its end date" : sp.days_left === 0 ? "Ends today" : plural(sp.days_left, "day") + " left";
+  fill($("#sprint"),
+    el("div", { class: "toolbar" }, pick, checkBtn, el("span", { class: "grow" }),
+      el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(d.read_at)}`), el("button", { onclick: () => loadSprint(true) }, "Read Jira again")),
+    L.note ? el("div", { class: "banner" }, L.note) : null,
+    el("div", { class: "card spr-head" },
+      sp ? [el("div", { class: "et-head" }, el("h2", { translate: "no" }, sp.name), el("span", { class: "bchip " + (sp.state === "active" ? "ok" : "") }, SPSTATE[sp.state] || sp.state)),
+        el("div", { class: "et-meta muted" },
+          sp.start ? el("span", {}, "📅 ", fmtDay(sp.start), " – ", fmtDay(sp.end)) : null, el("span", {}, left),
+          el("span", {}, `${k.done} of ${plural(k.stories, "story", "stories")} done`)),
+        sp.state === "active" && elapsed != null ? el("div", { class: "spr-time" }, meter(elapsed, `${elapsed}% of the time used`)) : null,
+        sp.goal ? el("p", { class: "spr-goal" }, el("b", {}, "Goal: "), el("span", { translate: "no" }, sp.goal)) : null]
+      : [el("h2", {}, "Open stories"), el("p", { class: "muted", style: "margin:0" }, "The project's stories that are not done yet, highest priority first.")]),
+    el("div", { class: "kpis" },
+      trkKpi(k.stories, "Stories", "", `${k.done} done`),
+      trkKpi(k.not_ready, "Not ready to test", k.not_ready ? "s-mid" : "s-ok", "Needs work or not ready (quick check, or the AI's check)"),
+      trkKpi(k.without_tests, "Without tests", k.without_tests ? "s-bad" : "s-ok"),
+      trkKpi(k.failing, "Tests failing", k.failing ? "s-bad" : "s-ok", "A linked test failed or was blocked in its last run"),
+      trkKpi(k.passing, "All tests passed", k.passing ? "s-ok" : ""),
+      trkKpi(k.open_bugs, "Open bugs in the sprint", k.open_bugs ? "s-mid" : "")),
+    !d.analysed || !d.results ? el("p", { class: "muted spr-hint" },
+      !d.analysed ? el("span", {}, "Analyse the project to see how well each story's tests cover it.") : null, " ",
+      !d.results ? el("span", {}, "Test results come from the project's test executions (Xray).") : null) : null,
+    el("div", { class: "card" },
+      el("div", { class: "toolbar", style: "margin-bottom:8px" },
+        el("div", { class: "modes", role: "group", "aria-label": "Show" }, [["all", "All"], ["not_ready", "Not ready"], ["no_tests", "Without tests"], ["failing", "Failing"], ["bugs", "Bugs"]]
+          .filter(([v]) => v === "all" || counts[v]).map(([v, l]) => el("button", { type: "button", class: f === v ? "on" : "", "aria-pressed": f === v, onclick: () => { sprState.filter = v; renderSprint(); } }, l, el("span", { class: "seg-n" }, counts[v])))),
+        f !== "bugs" ? [searchBox("spr-q", "Search stories…", "#spr-stories tbody tr.spr-row", "#spr-hits"), el("span", { id: "spr-hits", class: "muted", style: "font-size:12px" })] : null),
+      f === "bugs" ? sprBugs(d.bugs) : shown.length ? el("table", { class: "pf spr-tbl", id: "spr-stories" },
+        el("thead", {}, el("tr", {}, ["Story", "Status", "Ready to test?", "Tests", "Open bugs"].map(h => el("th", {}, h)))),
+        el("tbody", {}, shown.map(s => sprRow(s, key))))
+        : el("div", { class: "empty" }, st.length ? "No stories like this." : sp ? "No stories in this sprint." : "No open stories.")),
+    f !== "bugs" && d.bugs.length ? el("div", { class: "card" }, el("h3", { style: "margin-top:0" }, `Bugs in this sprint (${d.bugs.length})`), sprBugs(d.bugs)) : null,
+    d.other ? el("p", { class: "muted spr-hint" }, `${plural(d.other, "other issue")} in the sprint (tasks and the like) are not shown.`) : null);
+}
+
+function sprBugs(bugs) {
+  if (!bugs.length) return el("div", { class: "empty" }, "No bugs in this sprint.");
+  return el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["Bug", "Status", "Priority", "Assignee"].map(h => el("th", {}, h)))),
+    el("tbody", {}, bugs.map(b => el("tr", {},
+      el("td", {}, jk(b.key), " ", el("span", { translate: "no" }, b.summary)),
+      el("td", {}, el("span", { translate: "no" }, b.status), b.done ? el("div", {}, el("span", { class: "bchip ok", title: "Resolved: check the fix and re-run its tests" }, "Resolved: re-test")) : null),
+      el("td", { translate: "no" }, b.priority || "–"), el("td", { translate: "no" }, b.assignee || "–")))));
+}
+
+function sprRow(s, key) {
+  const v = sprVerdict(s), [vl, vc] = VERDICT[v] || [v, ""], [tl, tc] = TSTATE[s.test_state] || [s.test_state, ""];
+  const fromAi = s.ai && !s.ai.outdated;
+  const problems = fromAi ? s.ai.problems : s.quick;
+  const open = sprState.open.has(s.key);
+  const toggle = () => { open ? sprState.open.delete(s.key) : sprState.open.add(s.key); renderSprint(); };
+  const run = s.tests.length ? [`${plural(s.tests.length, "test")}`, s.pass ? `${s.pass} passed` : "", s.fail ? `${s.fail} failed` : ""].filter(Boolean).join(" · ") : "";
+  const rows = [el("tr", { class: "spr-row" + (open ? " open" : ""), "data-text": [s.key, s.summary, s.status, s.assignee, vl, tl].join(" ").toLowerCase() },
+    el("td", {}, jk(s.key), el("div", { translate: "no" }, s.summary), el("div", { class: "muted", style: "font-size:12px" },
+      s.assignee ? el("span", { translate: "no" }, s.assignee) : el("span", {}, "unassigned"), s.priority ? [" · ", el("span", { translate: "no" }, s.priority)] : null)),
+    el("td", {}, el("span", { class: "bchip" + (s.done ? " ok" : ""), translate: "no" }, s.status)),
+    el("td", {}, el("button", { class: "linkish spr-v", "aria-expanded": open, onclick: toggle, title: fromAi ? "The AI's check: click for the problems and questions" : "Quick check without AI: click for details" },
+      el("span", { class: "bchip " + vc }, vl), " ", problems.length ? el("span", { class: "muted" }, plural(problems.length, "problem")) : null, " ", el("span", { class: "muted", "aria-hidden": "true" }, open ? "▴" : "▾")),
+      el("div", { class: "muted", style: "font-size:12px" }, fromAi ? `AI · ${ago(s.ai.checked_at)}` : s.ai?.outdated ? "Story changed since the AI's check" : "Quick check")),
+    el("td", {}, el("span", { class: "bchip " + tc }, tl), run ? el("div", { class: "muted", style: "font-size:12px" }, run) : null,
+      s.coverage_score != null ? el("div", { class: "muted", style: "font-size:12px" }, `Coverage ${s.coverage_score}`) : null),
+    el("td", {}, s.bugs.length ? s.bugs.map(b => el("div", { title: `${b.type}: ${b.summary}` }, jk(b.key), " ", el("span", { class: "muted", style: "font-size:12px", translate: "no" }, b.status))) : el("span", { class: "muted" }, "–")))];
+  if (open) rows.push(el("tr", { class: "spr-detail" }, el("td", { colspan: 5 }, sprDetail(s, key, fromAi, problems))));
+  return rows;
+}
+
+function sprDetail(s, key, fromAi, problems) {
+  const box = el("div", { class: "spr-d" });
+  // the questions as shown (the quick check's are the app's own text, in the interface language)
+  const questions = problems.map(p => p.question).filter(Boolean).map(q => fromAi ? q : tr1(q));
+  const check = async btn => {
+    btn.disabled = true; btn.textContent = "Checking…";
+    try { const r = await api(`/api/projects/${key}/readiness/${s.key}?force=true`, { method: "POST", body: "{}" }); s.ai = r.ai; renderSprint(); }
+    catch (e) { msg("Error: " + e.message); btn.disabled = false; btn.textContent = "Check again with AI"; }
+  };
+  const ask = () => {
+    const ta = el("textarea", { rows: Math.min(10, questions.length + 3) }, tr1(`Questions about ${s.key} before testing:`) + "\n" + questions.map(q => "# " + q).join("\n"));
+    const post = el("button", { class: "primary", onclick: async () => {
+      post.disabled = true;
+      try {
+        const r = await api(`/api/projects/${key}/readiness/${s.key}/comment`, { method: "POST", body: JSON.stringify({ text: ta.value }) });
+        msg(r.dry_run ? "Dry run: no comment was added in Jira." : `Comment added to ${s.key}.`); renderSprint();
+      } catch (e) { msg("Error: " + e.message); post.disabled = false; }
+    } }, "Post as a comment in Jira");
+    fill(askBox, el("label", { class: "bug-f" }, el("span", {}, "Comment (edit it before posting)"), ta), el("div", { class: "bug-actions" }, post, el("button", { onclick: () => fill(askBox) }, "Cancel")));
+    ta.focus();
+  };
+  const askBox = el("div", { class: "spr-ask" });
+  return fill(box,
+    fromAi && s.ai.summary ? el("p", { class: "spr-sum", translate: "no" }, s.ai.summary) : null,
+    problems.length ? el("ul", { class: "spr-probs" }, problems.map(p => el("li", {},
+      el("span", { class: "ftype" }, PKIND[p.kind] || p.kind), " ", el("span", { translate: fromAi ? "no" : null }, p.text),
+      p.question ? el("div", { class: "muted" }, el("span", {}, "Ask:"), " ", el("span", { translate: fromAi ? "no" : null }, p.question)) : null)))
+      : el("p", { class: "muted" }, fromAi ? "The AI found nothing that stops writing tests." : "The quick check found nothing. The AI looks deeper: missing limits, error cases, conflicts."),
+    el("div", { class: "bug-actions" },
+      el("button", { onclick: e => check(e.target) }, fromAi ? "Check again with AI" : "Check with AI"),
+      questions.length ? el("button", { onclick: ask, title: "Post the questions as a comment on the story in Jira; you can edit them first" }, "Ask in Jira…") : null,
+      !s.done ? el("span", { class: "muted" }, `${plural(s.criteria, "acceptance criterion", "acceptance criteria")}`) : null),
+    askBox);
+}
+
+// Check the stories one by one (an unchanged story keeps its saved check).
+async function checkReadiness(list, btn) {
+  const key = project();
+  btn.disabled = true;
+  let done = 0;
+  for (const s of list) {
+    btn.textContent = `Checking ${done + 1} of ${list.length}…`;
+    try { const r = await api(`/api/projects/${key}/readiness/${s.key}`, { method: "POST", body: "{}" }); s.ai = r.ai; done++; }
+    catch (e) { msg("Error: " + e.message); break; }
+    if (key !== project()) return;
+  }
+  if (done) msg(`${plural(done, "story", "stories")} checked.`);
+  renderSprint();
+}
+
 // ---- A bug from a failed test: the tester says what happened, the AI drafts the report from the
 // test, its steps and story; the tester checks it against similar bugs, edits it and creates it.
 async function bugDialog(x, t) {
@@ -3438,7 +3608,7 @@ const STORED_LABELS = {
   reports: ["coverage report"], history: ["coverage history point"], ai_results: ["saved AI answer"],
   drafts: ["unpublished draft"], field_suggestions: ["field suggestion"], story_texts: ["story snapshot"],
   test_reviews: ["test checked after story changes", "tests checked after story changes"],
-  ncr_marks: ["NCR marked verified", "NCRs marked verified"], check_results: ["saved check result"],
+  ncr_marks: ["NCR marked verified", "NCRs marked verified"], check_results: ["saved check result"], readiness: ["saved readiness check"],
 };
 const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
 async function renderDataCard(headers) {

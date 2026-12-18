@@ -442,6 +442,16 @@ pub fn router(state: AppState) -> Router {
             post(dismiss_duplicate),
         )
         .route("/api/jira-log/{id}/undo", post(undo_change))
+        .route("/api/projects/{key}/sprints", get(sprint_list))
+        .route("/api/projects/{key}/sprints/{id}", get(sprint_view))
+        .route(
+            "/api/projects/{key}/readiness/{story}",
+            post(check_readiness),
+        )
+        .route(
+            "/api/projects/{key}/readiness/{story}/comment",
+            post(readiness_comment),
+        )
         .route("/api/projects/{key}/bugs/steps", get(bug_steps))
         .route("/api/projects/{key}/bugs/draft", post(draft_bug))
         .route("/api/projects/{key}/bugs", post(create_bug))
@@ -3472,6 +3482,70 @@ async fn undo_change(State(app): State<AppState>, Path(id): Path<i64>) -> ApiRes
     let done = crate::audit::undo(a.jira.as_ref(), &u).await?;
     app.store.mark_undone(id)?;
     Ok(Json(json!({ "ok": true, "done": done })))
+}
+
+/// The sprints of the project (Jira Software boards).
+async fn sprint_list(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().sprint_list(&key).await?))
+}
+
+/// A sprint's stories from the tester's side ("open": the stories not done yet).
+async fn sprint_view(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    if id != "open" && id.parse::<u64>().is_err() {
+        return Err(ApiError(StatusCode::NOT_FOUND, "no such sprint".into()));
+    }
+    let today = chrono::Local::now().date_naive();
+    Ok(Json(app.get().sprint_view(&key, &id, today).await?))
+}
+
+#[derive(Deserialize)]
+struct ForceQuery {
+    #[serde(default)]
+    force: bool,
+}
+
+/// The AI's readiness check of a story (saved; an unchanged story is not sent again).
+async fn check_readiness(
+    State(app): State<AppState>,
+    Path((key, story)): Path<(String, String)>,
+    Query(q): Query<ForceQuery>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "connect Jira and the AI first".into(),
+        ));
+    }
+    let story = exec_key(&key, &story)?;
+    Ok(Json(a.check_readiness(&key, &story, q.force).await?))
+}
+
+/// Post the tester's questions about a story as a comment in Jira.
+async fn readiness_comment(
+    State(app): State<AppState>,
+    Path((key, story)): Path<(String, String)>,
+    Json(b): Json<CommentBody>,
+) -> ApiResult<Json<Value>> {
+    let story = exec_key(&key, &story)?;
+    let text = b.text.trim();
+    if text.is_empty() || text.chars().count() > 10_000 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "write the comment first (10 000 characters at most)".into(),
+        ));
+    }
+    Ok(Json(
+        app.get()
+            .post_readiness_questions(&key, &story, text)
+            .await?,
+    ))
 }
 
 /// An issue key of any project ("" stays "").

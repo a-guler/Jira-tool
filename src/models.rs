@@ -145,6 +145,23 @@ pub struct Project {
     pub name: String,
 }
 
+/// A sprint of a Jira Software board.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Sprint {
+    pub id: u64,
+    pub name: String,
+    /// active, future or closed
+    pub state: String,
+    #[serde(default)]
+    pub start: String,
+    #[serde(default)]
+    pub end: String,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub board: String,
+}
+
 /// A project version (fix version / release).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Version {

@@ -1,10 +1,11 @@
 //! SQLite store for reports and test-case drafts.
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::models::SuggestedTest;
 
@@ -112,6 +113,15 @@ CREATE TABLE IF NOT EXISTS jira_log (
     detail TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS jira_log_project ON jira_log(project, id);
+-- The AI's readiness check of a story (`fp`: its text when checked).
+CREATE TABLE IF NOT EXISTS readiness (
+    project TEXT NOT NULL,
+    key TEXT NOT NULL,
+    fp TEXT NOT NULL,
+    result TEXT NOT NULL,
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (project, key)
+);
 "#;
 
 /// A change in the Jira history: (project, how to undo it, when it was undone).
@@ -131,6 +141,7 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("story_texts", "story_text WHERE project = ?1"),
     ("test_reviews", "test_reviews WHERE project = ?1"),
     ("ncr_marks", "ncr_marks WHERE project = ?1"),
+    ("readiness", "readiness WHERE project = ?1"),
 ];
 
 /// A story whose text changed after it was first analysed.
@@ -188,7 +199,7 @@ const SUMMARY_SQL: &str = "json_object(\
         'worse', json_array_length(json_extract(body, '$.changes.worse')), \
         'better', json_array_length(json_extract(body, '$.changes.better'))))";
 
-fn now() -> String {
+pub fn now() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
@@ -512,6 +523,38 @@ impl Store {
             )
             .optional()?;
         Ok(row.map(|(p, u, at)| (p, u.and_then(|u| serde_json::from_str(&u).ok()), at)))
+    }
+
+    /// Save the readiness check of a story.
+    pub fn put_readiness(&self, project: &str, key: &str, fp: &str, result: &Value) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO readiness(project, key, fp, result, checked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project, key, fp, result.to_string(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// The saved readiness checks of a project: key -> (fp, result with `checked_at`).
+    pub fn readiness(&self, project: &str) -> Result<HashMap<String, (String, Value)>> {
+        let db = self.db.lock().unwrap();
+        let mut st =
+            db.prepare("SELECT key, fp, result, checked_at FROM readiness WHERE project = ?1")?;
+        let rows = st.query_map([project], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        let mut out = HashMap::new();
+        for r in rows {
+            let (k, fp, res, at) = r?;
+            let mut v: Value = serde_json::from_str(&res).unwrap_or_default();
+            v["checked_at"] = json!(at);
+            out.insert(k, (fp, v));
+        }
+        Ok(out)
     }
 
     /// Mark a change as undone.

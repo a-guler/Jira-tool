@@ -115,8 +115,8 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 
 Every page is in the menu on the left, one click away, in groups: **★ My projects**; **Analyse**
 (Coverage report, Project knowledge, Specifications, Field suggestions); **Write** (Test case drafts,
-Missing stories); **Run & verify** (Release regression, Execution & NCRs, NCR verification, Test
-sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode lists its four pages the same
+Missing stories); **Run & verify** (Sprint, Release regression, Execution & NCRs, NCR verification,
+Test sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode lists its four pages the same
 way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
 instead of hiding buttons.
 
@@ -244,6 +244,30 @@ came back, whose corrective action is weak or that has no test, the button is no
 asks you to confirm first.
 
 In **Field suggestions**, *Apply* waits a few seconds before writing to Jira, with an **Undo**.
+
+## Sprint: is the sprint ready to test?
+
+Tab **Sprint** shows a sprint from the tester's side. Pick a sprint (active, upcoming, or one of the
+last three closed ones of the project's scrum boards), or **Open stories** for every story not done
+yet. Without Jira Software boards the open stories are shown.
+
+- The sprint's dates, days left, how much of its time is used, its goal, and how many stories are done.
+- Figures: stories, **not ready to test**, **without tests**, **tests failing**, all tests passed, open
+  bugs in the sprint.
+- Every story with its status, assignee and priority, and:
+  - **Ready to test?** A quick check without AI runs at once: no acceptance criteria, very little
+    written, words a test cannot check (*fast*, *easy*, *user-friendly*, *uygun*, *hızlı* …), more
+    than 12 criteria. **Check readiness with AI** reads each story not checked yet (or changed since)
+    and says what stops writing tests: missing criteria, vague words, missing limits, missing error
+    cases, conflicts, dependencies, a story too big. Each problem comes with a question for the
+    product owner. Click the verdict for the details; **Ask in Jira…** posts the questions as a
+    comment on the story (you can edit them first; dry run respected). A story's check is kept until
+    its text changes.
+  - **Tests**: the linked tests and their last results in the project's test executions (none,
+    not linked, not run yet, partly run, failing, passing), and the coverage score of the last analysis.
+  - **Open bugs** linked to the story.
+- Filter: not ready, without tests, failing, bugs. **Bugs in this sprint** lists the sprint's bugs;
+  resolved ones are marked *re-test*.
 
 ## Release regression set
 

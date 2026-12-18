@@ -5,7 +5,7 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
-use crate::models::{Issue, JiraUser, Link, Project, TestRun, TestStep, Version};
+use crate::models::{Issue, JiraUser, Link, Project, Sprint, TestRun, TestStep, Version};
 use crate::polite::{Gate, SendVia};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
@@ -78,6 +78,11 @@ pub trait JiraApi: Send + Sync {
     /// Remove the `link_type` link between two issues, whichever way it points.
     async fn unlink(&self, _a: &str, _b: &str, _link_type: &str) -> Result<()> {
         anyhow::bail!("removing links is not supported by this Jira connection")
+    }
+    /// The sprints of the project's scrum boards (Jira Software): active and future ones, and the
+    /// last closed ones. Empty: no boards with sprints.
+    async fn sprints(&self, _project: &str) -> Result<Vec<Sprint>> {
+        Ok(vec![])
     }
 
     /// Add tests to a test execution. Returns how: "xray" (the test tool's own API) or "links"
@@ -203,6 +208,26 @@ pub const END_DATE_FIELDS: &[&str] = &[
     "Target end",
     "Target End Date",
 ];
+
+/// A sprint as the agile API returns it (dates as YYYY-MM-DD).
+pub fn parse_sprint(v: &Value, board: &str) -> Sprint {
+    let day = |k: &str| {
+        v[k].as_str()
+            .unwrap_or("")
+            .chars()
+            .take(10)
+            .collect::<String>()
+    };
+    Sprint {
+        id: v["id"].as_u64().unwrap_or_default(),
+        name: str_at(v, &["name"]).to_string(),
+        state: str_at(v, &["state"]).to_lowercase(),
+        start: day("startDate"),
+        end: day("endDate"),
+        goal: str_at(v, &["goal"]).to_string(),
+        board: board.to_string(),
+    }
+}
 
 /// The text of a step field as Xray or Zephyr return it: plain, `{"raw": …}` or
 /// `{"value": …}`.
@@ -1367,6 +1392,64 @@ impl JiraApi for JiraClient {
         .await
         .with_context(|| format!("removing the link between {a} and {b} failed"))?;
         Ok(())
+    }
+
+    async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
+        let boards = self
+            .send(
+                self.req(reqwest::Method::GET, "/rest/agile/1.0/board")
+                    .query(&[("projectKeyOrId", project), ("maxResults", "50")]),
+            )
+            .await
+            .context("reading the project's boards (Jira Software)")?;
+        let mut out: Vec<Sprint> = vec![];
+        for b in boards["values"].as_array().into_iter().flatten() {
+            // kanban boards have no sprints
+            if b["type"].as_str() == Some("kanban") {
+                continue;
+            }
+            let (id, name) = (b["id"].to_string(), str_at(b, &["name"]).to_string());
+            let mut closed: Vec<Sprint> = vec![];
+            for state in ["active,future", "closed"] {
+                let mut start = 0;
+                // closed sprints come oldest first: page to the end (at most 20 pages)
+                for _ in 0..20 {
+                    let page = self
+                        .send(
+                            self.req(
+                                reqwest::Method::GET,
+                                &format!("/rest/agile/1.0/board/{id}/sprint"),
+                            )
+                            .query(&[
+                                ("state", state),
+                                ("maxResults", "50"),
+                                ("startAt", &start.to_string()),
+                            ]),
+                        )
+                        .await;
+                    let Ok(page) = page else { break };
+                    let vals = page["values"].as_array().cloned().unwrap_or_default();
+                    for v in &vals {
+                        let sp = parse_sprint(v, &name);
+                        if out.iter().chain(&closed).any(|x| x.id == sp.id) {
+                            continue;
+                        }
+                        if sp.state == "closed" {
+                            closed.push(sp);
+                        } else {
+                            out.push(sp);
+                        }
+                    }
+                    start += vals.len();
+                    if vals.is_empty() || page["isLast"].as_bool().unwrap_or(true) {
+                        break;
+                    }
+                }
+            }
+            let skip = closed.len().saturating_sub(3);
+            out.extend(closed.into_iter().skip(skip));
+        }
+        Ok(out)
     }
 
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {

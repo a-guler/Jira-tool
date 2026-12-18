@@ -27,6 +27,7 @@ pub mod server;
 pub mod settings;
 pub mod setup;
 pub mod specs;
+pub mod sprints;
 pub mod stale;
 pub mod store;
 pub mod stories;
