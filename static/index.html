@@ -439,6 +439,7 @@
   .su-p { display:grid !important; grid-template-columns:20px 90px 1fr; gap:8px; align-items:center; padding:5px 12px; cursor:pointer; } .su-p:hover { background:var(--subtle); }
   .su-chosen { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; } .su-chosen .chip { padding:2px 8px; }
   .su-det { margin-top:18px; padding-top:4px; border-top:1px dashed var(--line); }
+  .su-inline { display:flex !important; flex-direction:row !important; align-items:center; gap:6px; }
   .su-multi { display:flex; flex-wrap:wrap; gap:4px 14px; } .su-multi label.check { flex-direction:row; align-items:center; gap:6px; }
   .su-note { background:var(--accent-soft); border-radius:6px; padding:6px 10px; font-size:13px; margin:6px 0; }
   .su-choices { display:grid; gap:10px; margin-top:16px; } .su-choice { flex-direction:row !important; align-items:flex-start; gap:10px; } .su-choice input { margin-top:3px; }
@@ -3389,8 +3390,9 @@ function suDetected(discover) {
       el("label", { class: "k" }, "Stories (requirements)"), el("div", {}, multi("requirement_types", types.filter(t => (p.requirement_types || []).includes(t) || !/test|epic|sub|ncr|nonconform|uygunsuz/i.test(t))), el("div", { class: "help" }, "Issue types the app checks for test coverage. Bugs get regression tests.")),
       el("label", { class: "k" }, "Test cases"), el("div", {}, el("select", { onchange: e => { p.test_issue_type = e.target.value; } }, opts(types, p.test_issue_type, types.length ? null : "—"))),
       el("label", { class: "k" }, "Tests are linked with"), el("div", {}, el("select", { onchange: e => { p.test_link_type = e.target.value; } }, opts(d.link_types || [], p.test_link_type)), el("div", { class: "help" }, "Xray uses \"Tests\"; otherwise usually \"Relates\".")),
-      el("label", { class: "k" }, "NCRs (non-conformance reports)"), el("div", {}, multi("ncr_types", types.filter(t => (p.ncr_types || []).includes(t) || !/test|epic|sub|story|requirement|feature|hikaye|gereksinim/i.test(t))),
-        el("label", { class: "check" }, el("input", { type: "checkbox", ...(p.use_ncrs ? { checked: "" } : {}), onchange: e => { p.use_ncrs = e.target.checked; } }), el("span", {}, "Learn from NCRs during the analysis"))),
+      el("label", { class: "k" }, "NCRs (non-conformance reports)"), el("div", {}, multi("ncr_types", types.filter(t => (p.ncr_types || []).includes(t) || !/test|epic|sub|story|requirement|feature|hikaye|gereksinim/i.test(t)))),
+      el("label", { class: "k" }, "Learn from NCRs"), el("div", {}, el("label", { class: "check su-inline" }, el("input", { type: "checkbox", ...(p.use_ncrs ? { checked: "" } : {}), onchange: e => { p.use_ncrs = e.target.checked; } }), el("span", {}, "Use them in the analysis")),
+        el("div", { class: "help" }, "The AI reads open and closed NCRs, learns the recurring problems and suggests regression tests for them.")),
       el("label", { class: "k" }, "Acceptance criteria field"), el("div", {}, fieldSel("acceptance_criteria_field", true), el("div", { class: "help" }, "Only if your stories keep them in a field of their own.")),
       el("label", { class: "k" }, "Severity field"), el("div", {}, fieldSel("severity_field", false)),
       xray.length ? [el("label", { class: "k" }, "Test sets, plans, executions"), el("div", { translate: "no" }, xray.join(", "))] : null));
