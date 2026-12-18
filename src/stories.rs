@@ -934,6 +934,35 @@ impl Analyzer {
             ));
         }
         let english = language_rule(&self.s.output_language).is_empty();
+        if !english {
+            // English template words left in a draft written in another language
+            let text = format!(
+                " {} {} ",
+                d.user_story,
+                d.acceptance_criteria
+                    .iter()
+                    .map(|c| c.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+            .to_lowercase()
+            .replace(|ch: char| !ch.is_alphanumeric(), " ");
+            let left: Vec<&str> = [
+                "as a", "as an", "i want", "so that", "given", "when", "then",
+            ]
+            .into_iter()
+            .filter(|w| text.contains(&format!(" {w} ")))
+            .collect();
+            if !left.is_empty() {
+                out.push(format!(
+                    "English words left in the text: {}.",
+                    left.iter()
+                        .map(|w| format!("\"{w}\""))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
         for (n, c) in d.acceptance_criteria.iter().enumerate() {
             let t = c.text.to_lowercase();
             if english && !t.contains("then") {

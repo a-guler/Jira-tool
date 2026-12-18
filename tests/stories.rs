@@ -9,8 +9,13 @@ use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
 
 async fn serve(dry_run: bool) -> String {
+    serve_in(dry_run, "").await
+}
+
+async fn serve_in(dry_run: bool, language: &str) -> String {
     let mut s = Settings::demo();
     s.dry_run = dry_run;
+    s.output_language = language.into();
     let app = Arc::new(App::new(s, Arc::new(Store::open(":memory:").unwrap()), None).unwrap());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
@@ -307,4 +312,30 @@ async fn dry_run_writes_nothing() {
     assert_eq!(r["type"], "Story");
     let v = get(&c, format!("{base}/api/projects/SHOP/stories")).await;
     assert_eq!(gap(&v, "Wishlist")["status"], "drafted");
+}
+
+#[tokio::test]
+async fn english_template_words_in_a_turkish_draft_are_flagged() {
+    // the demo AI always answers in English: in a Turkish project that is what the check catches
+    let base = serve_in(false, "Türkçe").await;
+    let c = reqwest::Client::new();
+    let v = find(&c, &base).await;
+    let id = gap(&v, "Wishlist")["id"].as_str().unwrap().to_string();
+    let g: Value = c
+        .post(format!("{base}/api/projects/SHOP/stories/{id}/draft"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let checks = g["draft"]["checks"].to_string();
+    assert!(
+        checks.contains("English words left in the text"),
+        "{checks}"
+    );
+    assert!(
+        checks.contains("\\\"as a\\\"") && checks.contains("so that"),
+        "{checks}"
+    );
 }

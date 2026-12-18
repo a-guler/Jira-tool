@@ -41,12 +41,36 @@ pub fn language_rule(lang: &str) -> String {
     if l.is_empty() || ["english", "en", "en-us", "en-gb"].contains(&l.to_lowercase().as_str()) {
         return String::new();
     }
+    let turkish =
+        ["turkish", "türkçe", "turkce", "tr", "tr-tr"].contains(&l.to_lowercase().as_str());
     format!(
         "\n\nLANGUAGE: write every human-readable text (titles, scenarios, preconditions, steps, \
          expected results, missing scenarios, summaries, reasons) in {l}. Keep JSON keys, Jira issue \
          keys, names of Jira components/priorities/labels, and the fixed values given for fields \
-         such as `type`, `priority`, `field` and `category` exactly as specified."
+         such as `type`, `priority`, `field` and `category` exactly as specified. The sentence \
+         patterns shown in English above (such as \"As a …, I want …, so that …\" and \
+         Given / When / Then) are only the shape: write them in {l} too, with no English words left.{}",
+        if turkish {
+            " In Turkish: a user story is \"<rol> olarak, <amaç> istiyorum; böylece <fayda>.\" and \
+             a criterion is \"Diyelim ki <durum>, <eylem> olduğunda, o zaman <sonuç>.\""
+        } else {
+            ""
+        }
     )
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::language_rule;
+
+    #[test]
+    fn templates_are_written_in_the_language() {
+        assert!(language_rule("English").is_empty());
+        let tr = language_rule("Türkçe");
+        assert!(tr.contains("olarak") && tr.contains("böylece") && tr.contains("o zaman"));
+        assert!(!language_rule("German").contains("olarak"));
+        assert!(language_rule("German").contains("no English words"));
+    }
 }
 
 /// Raise when prompts or the result format change, so earlier cached results are not re-used.

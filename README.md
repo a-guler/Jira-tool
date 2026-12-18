@@ -392,7 +392,10 @@ is copied and downloaded as Markdown in the interface language; its Excel file s
 
 Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): pick or type a language, e.g. **Türkçe**,
 Deutsch or Español. It applies to the test drafts (titles, steps, expected results), the missing
-scenarios, the project summary and the reasons for field suggestions.
+scenarios, the project summary, the reasons for field suggestions and the stories drafted in
+*Missing stories*. Story templates are written in that language too: in Turkish *"… olarak, …
+istiyorum; böylece …"* and *"Diyelim ki …, … olduğunda, o zaman …"* instead of *As a / so that* and
+*Given / When / Then*. A draft that still has those English words is flagged by its checks.
 
 Jira values stay as they are: component, priority and label names and issue keys are not translated.
 Empty means English. After a change, the next analysis writes each story again once in the new language.

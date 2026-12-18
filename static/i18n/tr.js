@@ -617,6 +617,7 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^English words left in the text: (.+)\.$/, "Metinde İngilizce kelimeler kaldı: $1."],
     [/^(\d+) requirements? found in (.+)\.$/, "$2 içinde $1 gereksinim bulundu."], [/^Reading (.+)…$/, "$1 okunuyor…"],
     [/^(\d+) requirements? in (\d+) sections?$/, "$2 bölümde $1 gereksinim"], [/^(\d+) requirements? selected$/, "$1 gereksinim seçildi"],
     [/^uploaded (.+)$/, m => "yüklendi: " + tr1(m.slice(9))],
