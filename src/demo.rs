@@ -672,6 +672,22 @@ impl JiraApi for DemoJira {
             .map(String::from)
             .to_vec())
     }
+    async fn link_types(&self) -> Result<Vec<String>> {
+        Ok(["Blocks", "Cloners", "Relates", "Tests"]
+            .map(String::from)
+            .to_vec())
+    }
+    async fn fields(&self) -> Result<Vec<(String, String)>> {
+        Ok([
+            ("summary", "Summary"),
+            ("priority", "Priority"),
+            ("customfield_10050", "Acceptance Criteria"),
+            ("customfield_10070", "Severity"),
+            ("customfield_10080", "Root cause"),
+        ]
+        .map(|(i, n)| (i.to_string(), n.to_string()))
+        .to_vec())
+    }
     async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
         let mut issues = self.issues.lock().unwrap();
         let i = issues

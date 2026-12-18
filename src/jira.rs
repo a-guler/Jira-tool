@@ -105,6 +105,16 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The names of the issue link types (empty if unknown).
+    async fn link_types(&self) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+
+    /// Every field as (id, name) (empty if unknown).
+    async fn fields(&self) -> Result<Vec<(String, String)>> {
+        Ok(vec![])
+    }
+
     /// Add a comment to an issue.
     async fn add_comment(&self, _key: &str, _body: &str) -> Result<()> {
         anyhow::bail!("comments are not supported by this Jira connection")
@@ -1047,6 +1057,36 @@ impl JiraApi for JiraClient {
             .flatten()
             .map(|t| str_at(t, &["name"]).to_string())
             .filter(|n| !n.is_empty())
+            .collect())
+    }
+
+    async fn link_types(&self) -> Result<Vec<String>> {
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/issueLinkType"))
+            .await?;
+        Ok(v["issueLinkTypes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|t| str_at(t, &["name"]).to_string())
+            .filter(|n| !n.is_empty())
+            .collect())
+    }
+
+    async fn fields(&self) -> Result<Vec<(String, String)>> {
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
+            .await?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            .map(|f| {
+                (
+                    str_at(f, &["id"]).to_string(),
+                    str_at(f, &["name"]).to_string(),
+                )
+            })
+            .filter(|(id, n)| !id.is_empty() && !n.is_empty())
             .collect())
     }
 

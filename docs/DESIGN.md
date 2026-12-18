@@ -457,6 +457,17 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); an invalid answer is retried once with the validation error included.
 - **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.
 
+### Setup assistant (`setup.rs`, `#setup` in the page)
+
+Shown by `init()` when Jira or the AI is not configured, unless prefs `setup` is `skipped`; also from
+Settings. It keeps a settings patch in the page and only uses endpoints that take unsaved settings:
+`test-jira` (now also returns `projects`), `models`, `test-ai`, and `POST /api/settings/discover?project=KEY`,
+which reads `issue_types`, `JiraApi::link_types` (`/rest/api/2/issueLinkType`) and `JiraApi::fields`
+(`/rest/api/2/field`) and runs `setup::suggest` (name rules: test type, story types plus Bug, NCR types,
+Xray types, *Tests* link, acceptance criteria / severity fields; only custom fields are returned).
+The last step saves the patch with `PUT /api/settings`, pins the chosen projects and sets prefs
+`setup: "done"`.
+
 ### Prompt cache (`ai.rs`)
 
 `cache_key(model, system)` = `jta-` + hash: requests with the same instructions share it. OpenAI

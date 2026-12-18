@@ -257,6 +257,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/test-ai", post(test_ai))
         .route("/api/settings/test-embedding", post(test_embedding))
         .route("/api/settings/models", post(list_models))
+        .route("/api/settings/discover", post(discover_jira))
         .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
         .route("/api/prefs", get(get_prefs).put(put_prefs))
@@ -644,6 +645,9 @@ pub struct Prefs {
     /// Interface language: "en" or "tr"; empty = not chosen yet (the browser's language).
     #[serde(default)]
     pub lang: String,
+    /// The setup assistant: "" = not seen, "done" or "skipped" (then it is not opened by itself).
+    #[serde(default)]
+    pub setup: String,
 }
 
 impl Default for Prefs {
@@ -654,6 +658,7 @@ impl Default for Prefs {
             theme: default_theme(),
             mode: default_mode(),
             lang: String::new(),
+            setup: String::new(),
         }
     }
 }
@@ -691,6 +696,8 @@ struct PrefsPatch {
     mode: Option<String>,
     /// "en" or "tr".
     lang: Option<String>,
+    /// "done", "skipped" or "" (show the setup assistant again).
+    setup: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -749,6 +756,15 @@ async fn put_prefs(
             ));
         }
         prefs.lang = lang;
+    }
+    if let Some(setup) = p.setup {
+        if !["", "done", "skipped"].contains(&setup.as_str()) {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "setup must be done, skipped or empty".into(),
+            ));
+        }
+        prefs.setup = setup;
     }
     app.save_prefs(&prefs)?;
     Ok(Json(prefs))
@@ -1699,6 +1715,7 @@ async fn test_jira(
                     format!(": {}", p.iter().take(8).map(|p| p.key.as_str()).collect::<Vec<_>>().join(", "))
                 }),
             "ms": t.elapsed().as_millis(),
+            "projects": p.iter().map(|p| json!({"key": p.key, "name": p.name})).collect::<Vec<_>>(),
         }),
         Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
     }))
@@ -1826,6 +1843,38 @@ async fn test_embedding(
             json!({"ok": false, "message": explain(&err, "the embedding server", url)})
         }
     }))
+}
+
+#[derive(Deserialize)]
+struct DiscoverQuery {
+    project: String,
+}
+
+/// The setup assistant: what a project has in Jira and the settings that fit it, using the
+/// settings in the form (saved + unsaved changes).
+async fn discover_jira(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<DiscoverQuery>,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let (jira, _) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let key = q.project.trim().to_uppercase();
+    if key.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "choose a project".into()));
+    }
+    Ok(Json(
+        match crate::setup::discover(jira.as_ref(), &key).await {
+            Ok(mut v) => {
+                v["ok"] = json!(true);
+                v["project"] = json!(key);
+                v
+            }
+            Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
+        },
+    ))
 }
 
 #[derive(Deserialize)]

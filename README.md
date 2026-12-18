@@ -43,6 +43,29 @@ Download the installer for your system from the
 same assistant inside its own window; data and settings live in your user profile
 (e.g. `%APPDATA%\io.github.a-guler.jira-test-assistant` on Windows), and nothing listens on the network outside your machine.
 
+### First start: the setup assistant
+
+The first time the app opens without Jira and an AI connected, a setup assistant walks you through it
+(also under **⚙ Settings → ✨ Setup assistant** at any time):
+
+1. **Welcome**: interface language (English / Türkçe) and the view you use most (*Project* or *Portfolio*);
+   or *Try it with demo data*, or *Set up in Settings instead* (then it does not open again by itself).
+2. **Jira**: the address (Cloud or Data Center / Server is recognised from it), and a token, with a link
+   to the page where you create it (Data Center / Server: *Personal Access Token*). *Connect* checks it
+   and lists the projects you can see.
+3. **Projects**: tick yours (they become ★ My projects). The assistant reads the first one's issue
+   types, link types and fields and fills in the story types, the test case type, the link type
+   (*Tests* when Xray is found), NCR types, the acceptance criteria and severity fields, and Xray's test
+   sets, plans and executions. Check and change them there.
+4. **AI model**: your company gateway (OpenAI-compatible), OpenAI, Anthropic, or Ollama / LM Studio on
+   this computer. *Load models* lists what the server has: choose the main model, an optional light
+   model and an embedding model, then *Test the model*.
+5. **Finish**: the language of the tests, whether to re-analyse your projects every night or week,
+   masking personal data, practice mode (dry run), and a summary. *Save and analyze* starts the first
+   analysis.
+
+Nothing is saved before the last step, and nothing is written to Jira during setup.
+
 ### Updates inside the app
 
 The app checks for a new version at startup and every 4 hours, and you can check yourself under

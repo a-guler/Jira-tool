@@ -133,6 +133,7 @@
   .set-nav { position:sticky; top:12px; display:flex; flex-direction:column; gap:2px; }
   .set-nav input { min-width:0; width:100%; margin-bottom:8px; }
   .set-nav a { color:var(--muted); text-decoration:none; padding:5px 10px; border-radius:6px; font-size:14px; }
+  .set-nav .su-open { margin-bottom:8px; text-align:left; }
   .set-nav a:hover { background:var(--accent-soft); color:var(--accent); }
   @media (max-width:900px) { .set-layout { grid-template-columns:1fr; } .set-nav { position:static; flex-direction:row; flex-wrap:wrap; } .set-nav input { width:auto; flex:1 0 100%; } }
   .step-edit { width:100%; } .step-edit td { vertical-align:top; padding:4px 6px; } .step-edit td:first-child { width:28px; padding-top:10px; }
@@ -414,6 +415,35 @@
   .job .steps span.past { color:var(--past); }
   .notes { white-space:pre-wrap; font-size:13px; background:var(--subtle); border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
+  /* setup assistant */
+  #setup { position:fixed; inset:0; z-index:60; background:var(--bg); overflow:auto; padding:24px 16px 40px; }
+  body.setup-open { overflow:hidden; }
+  .su-wrap { max-width:820px; margin:0 auto; }
+  .su-top { display:flex; align-items:center; gap:10px; margin-bottom:16px; font-size:16px; }
+  .su-top .su-x { margin-left:auto; border:none; background:none; font-size:18px; color:var(--muted); cursor:pointer; }
+  .su-steps { list-style:none; display:flex; gap:6px; padding:0; margin:0 0 14px; flex-wrap:wrap; }
+  .su-steps li { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); padding:4px 10px 4px 4px; border-radius:16px; }
+  .su-steps li .n { width:22px; height:22px; border-radius:50%; display:inline-grid; place-items:center; background:var(--neutral-soft); font-size:12px; font-weight:600; }
+  .su-steps li.on { color:var(--ink); font-weight:600; background:var(--accent-soft); } .su-steps li.on .n { background:var(--accent); color:var(--on-accent); }
+  .su-steps li.done .n { background:var(--ok-soft); color:var(--ok); }
+  .su-card { padding:22px 26px; } .su-card h2 { margin:0 0 8px; font-size:20px; } .su-card h3 { margin:20px 0 8px; font-size:14px; display:flex; gap:8px; align-items:center; }
+  .su-card .form { margin-top:12px; } .su-card .form input[type=url], .su-card .form input[type=text], .su-card .form input[type=email], .su-card .form input[type=password], .su-card .form select { width:100%; }
+  .su-opts { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; } .su-opts.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .su-opt { display:flex; flex-direction:column; align-items:flex-start; gap:3px; text-align:left; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); cursor:pointer; }
+  .su-opt span { font-size:12px; } .su-opt:hover { border-color:var(--field-hover); }
+  .su-opt.on { border-color:var(--accent); background:var(--accent-soft); box-shadow:0 0 0 1px var(--accent); }
+  .su-row { display:flex; gap:12px; align-items:flex-start; margin-top:14px; flex-wrap:wrap; } .su-row .test-result { margin-top:0; flex:1; min-width:240px; }
+  .su-nav { display:flex; align-items:center; gap:10px; margin-top:24px; padding-top:16px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .su-nav .su-why { margin-left:auto; font-size:13px; } .su-nav .su-alt { font-size:13px; }
+  .su-plist { max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:8px; margin-top:8px; padding:4px 0; }
+  .su-p { display:grid !important; grid-template-columns:20px 90px 1fr; gap:8px; align-items:center; padding:5px 12px; cursor:pointer; } .su-p:hover { background:var(--subtle); }
+  .su-chosen { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; } .su-chosen .chip { padding:2px 8px; }
+  .su-det { margin-top:18px; padding-top:4px; border-top:1px dashed var(--line); }
+  .su-multi { display:flex; flex-wrap:wrap; gap:4px 14px; } .su-multi label.check { flex-direction:row; align-items:center; gap:6px; }
+  .su-note { background:var(--accent-soft); border-radius:6px; padding:6px 10px; font-size:13px; margin:6px 0; }
+  .su-choices { display:grid; gap:10px; margin-top:16px; } .su-choice { flex-direction:row !important; align-items:flex-start; gap:10px; } .su-choice input { margin-top:3px; }
+  .su-sum { display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; margin:0; font-size:13px; } .su-sum dt { color:var(--muted); } .su-sum dd { margin:0; word-break:break-word; }
+  @media (max-width:640px) { .su-opts.two { grid-template-columns:1fr; } .su-card { padding:16px; } }
 </style>
 </head>
 <body>
@@ -477,6 +507,7 @@
   <section id="lead-report" hidden></section>
   <section id="settings" hidden></section>
 </main>
+<section id="setup" hidden aria-label="Setup assistant"></section>
 <script src="/i18n/tr.js"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -720,9 +751,12 @@ async function init() {
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
   $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "" }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
+    PREFS = await api("/api/prefs").catch(() => PREFS);
+    if (PREFS?.lang && PREFS.lang !== LANG) setLang(PREFS.lang, { save: false });
+    if (PREFS?.setup !== "skipped" && $("#setup").hidden) return openSetup();
     fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
-      el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Open Settings"), " to connect them, or turn on demo mode to try the tool."));
+      el("a", { href: "#", onclick: e => { e.preventDefault(); openSetup(); } }, "Open the setup assistant"), " or ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Settings"), " to connect them, or turn on demo mode to try the tool."));
     openSettings();
     return;
   }
@@ -3167,6 +3201,317 @@ async function saveUpdatePrefs(patch) {
 
 const openSettings = () => document.querySelector('.tab[data-tab="settings"]').click();
 
+// ------------------------------------------------------------ setup assistant
+// First start (or Settings → Setup assistant): language and view, Jira, projects (their issue
+// types, link types and fields are read from Jira and suggested), the AI server and models, and
+// a few last choices. Nothing is saved before the last step; nothing is ever written to Jira.
+const SETUP_STEPS = ["Welcome", "Jira", "Projects", "AI model", "Finish"];
+const AI_PROVIDERS = [
+  { id: "gateway", name: "Company AI gateway", sub: "OpenAI-compatible address from your IT team", style: "openai", url: "", header: "Authorization", prefix: "Bearer ", key: true, batch: 4, par: 4 },
+  { id: "openai", name: "OpenAI", sub: "api.openai.com", style: "openai", url: "https://api.openai.com/v1", header: "Authorization", prefix: "Bearer ", key: true, batch: 4, par: 4 },
+  { id: "anthropic", name: "Anthropic Claude", sub: "api.anthropic.com", style: "anthropic", url: "https://api.anthropic.com", header: "x-api-key", prefix: "", key: true, batch: 4, par: 4 },
+  { id: "ollama", name: "Ollama", sub: "on this computer, no key", style: "openai", url: "http://localhost:11434/v1", header: "Authorization", prefix: "Bearer ", key: false, local: true, batch: 2, par: 1 },
+  { id: "lmstudio", name: "LM Studio", sub: "on this computer, no key", style: "openai", url: "http://localhost:1234/v1", header: "Authorization", prefix: "Bearer ", key: false, local: true, batch: 2, par: 1 },
+];
+const SU = { step: 0, cur: {}, p: {}, ok: { jira: false, ai: false }, projects: [], chosen: [], disc: null, discFor: "", models: null, provider: "", note: {}, token: "" };
+const suIsCloud = u => /\.atlassian\.net/i.test(u || "");
+const suHost = u => { try { return new URL(u).host; } catch { return u; } };
+
+async function openSetup() {
+  SU.cur = await api("/api/settings").catch(() => ({}));
+  const c = SU.cur;
+  SU.step = 0; SU.ok = { jira: false, ai: false }; SU.disc = null; SU.discFor = ""; SU.models = null; SU.note = {};
+  SU.p = {
+    demo_mode: false, jira_base_url: c.jira_base_url || "", jira_deployment: c.jira_deployment || "server", jira_email: c.jira_email || "", jira_api_token: "",
+    ai_api_style: c.ai_api_style || "openai", ai_base_url: c.ai_base_url || "", ai_api_key: "", ai_auth_header: c.ai_auth_header || "Authorization",
+    ai_auth_prefix: c.ai_auth_prefix ?? "Bearer ", ai_model: c.ai_model || "", ai_light_model: c.ai_light_model || "", emb_model: c.emb_model || "",
+    output_language: c.output_language || (LANG === "tr" ? "Türkçe" : ""), dry_run: !!c.dry_run, redact_pii: c.redact_pii ?? true,
+    auto_analyze_hours: c.auto_analyze_hours || 0, auto_analyze_from: c.auto_analyze_from || "", auto_analyze_to: c.auto_analyze_to || "",
+  };
+  SU.provider = AI_PROVIDERS.find(x => x.url && c.ai_base_url && c.ai_base_url.startsWith(x.url))?.id || (c.ai_base_url ? "gateway" : "");
+  SU.chosen = (PREFS?.pinned || []).map(p => p.key);
+  $("#setup").hidden = false;
+  document.body.classList.add("setup-open");
+  renderSetup();
+}
+function closeSetup() { $("#setup").hidden = true; document.body.classList.remove("setup-open"); }
+const suHeaders = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": SU.token } : {}) });
+const suPost = (path, body) => api(path, { method: "POST", headers: suHeaders(), body: JSON.stringify(body ?? SU.p) });
+const suResult = (ok, text) => el("div", { class: "test-result " + (ok ? "ok" : "bad") }, el("span", { "aria-hidden": "true" }, ok ? "✓ " : "✗ "), el("span", {}, text));
+
+function renderSetup() {
+  const steps = el("ol", { class: "su-steps" }, SETUP_STEPS.map((s, i) =>
+    el("li", { class: i === SU.step ? "on" : i < SU.step ? "done" : "" }, el("span", { class: "n" }, i < SU.step ? "✓" : String(i + 1)), el("span", {}, s))));
+  const body = [suWelcome, suJira, suProjects, suAi, suFinish][SU.step]();
+  fill($("#setup"), el("div", { class: "su-wrap" },
+    el("div", { class: "su-top" }, el("img", { src: "/logo.svg", alt: "", width: 28, height: 28 }), el("b", {}, "Jira Test Assistant"), el("span", { class: "muted" }, "Setup"),
+      el("button", { type: "button", class: "su-x", title: "Close the setup assistant", "aria-label": "Close the setup assistant", onclick: suSkip }, "✕")),
+    steps, el("div", { class: "card su-card" }, body)));
+  $("#setup .su-card input:not([type=checkbox]):not([type=radio])")?.focus();
+}
+const suGo = n => { SU.step = n; renderSetup(); $("#setup").scrollTop = 0; };
+const suNav = (next, { label = "Next", ok = true, why = "", extra = null } = {}) => el("div", { class: "su-nav" },
+  SU.step ? el("button", { type: "button", onclick: () => suGo(SU.step - 1) }, "← Back") : el("span"),
+  el("span", { class: "muted su-why" }, ok ? "" : why), extra,
+  el("button", { type: "button", class: "primary", disabled: ok ? null : "", onclick: next }, label));
+async function suSkip() {
+  closeSetup();
+  if (!CFG.jira_configured || !CFG.ai_configured) {
+    PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ setup: "skipped" }) }).catch(() => PREFS);
+    openSettings();
+  }
+}
+
+function suWelcome() {
+  const card = (on, title, sub, click) => el("button", { type: "button", class: "su-opt" + (on ? " on" : ""), "aria-pressed": String(on), onclick: click }, el("b", {}, title), el("span", { class: "muted" }, sub));
+  return [
+    el("h2", {}, "Welcome"),
+    el("p", {}, "A few minutes to get going: connect Jira, choose your projects and connect an AI model. The assistant reads your Jira to suggest the settings; nothing is written to Jira during setup, and you can change everything later in Settings."),
+    el("h3", {}, "Interface language"),
+    el("div", { class: "su-opts two", translate: "no" }, Object.entries(UI_LANGS).map(([k, v]) => card(LANG === k, v, k === "tr" ? "Menüler ve mesajlar Türkçe" : "Menus and messages in English", () => { setLang(k); if (k === "tr" && !SU.p.output_language) SU.p.output_language = "Türkçe"; renderSetup(); }))),
+    el("h3", {}, "How will you mostly use it?"),
+    el("div", { class: "su-opts two" },
+      card(MODE !== "lead", "Project", "One project in depth: coverage, test drafts, fields, NCRs, releases", () => { setMode("engineer"); renderSetup(); }),
+      card(MODE === "lead", "Portfolio", "All your team's projects at once: health, releases, test runs, status report", () => { setMode("lead"); renderSetup(); })),
+    el("p", { class: "muted" }, "You can switch at any time at the top of the page."),
+    suNav(() => suGo(1), { label: "Start", extra: el("span", { class: "su-alt" },
+      el("button", { type: "button", class: "linkish", onclick: suDemo }, "Try it with demo data"), " · ",
+      el("button", { type: "button", class: "linkish", onclick: suSkip }, "Set up in Settings instead"))}),
+  ];
+}
+async function suDemo() {
+  try {
+    await api("/api/settings", { method: "PUT", headers: suHeaders(), body: JSON.stringify({ demo_mode: true }) });
+    PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ setup: "done" }) });
+    closeSetup(); await init(); msg("Demo mode: a made-up shop project and a fake AI. Turn it off in Settings → Mode.");
+  } catch (e) { msg("Error: " + e.message); }
+}
+
+function suJira() {
+  const p = SU.p, cloud = p.jira_deployment === "cloud";
+  const res = el("div", {}, SU.note.jira || null);
+  const url = el("input", { type: "url", value: p.jira_base_url, placeholder: "https://jira.yourcompany.com", autocomplete: "url",
+    oninput: e => { p.jira_base_url = e.target.value.trim().replace(/\/+$/, ""); SU.ok.jira = false; const d = suIsCloud(p.jira_base_url) ? "cloud" : "server"; if (d !== p.jira_deployment && p.jira_base_url.includes(".")) { p.jira_deployment = d; renderSetup(); $("#su-url").focus(); $("#su-url").setSelectionRange(99999, 99999); } } });
+  url.id = "su-url";
+  const tokenLink = cloud ? "https://id.atlassian.com/manage-profile/security/api-tokens"
+    : p.jira_base_url ? `${p.jira_base_url}/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens` : null;
+  const connect = async ev => {
+    if (!p.jira_base_url) return fill(res, suResult(false, "Type the Jira address first."));
+    ev.target.disabled = true; fill(res, suResult(true, "Connecting…"));
+    try {
+      const r = await suPost("/api/settings/test-jira");
+      SU.ok.jira = r.ok; SU.note.jira = suResult(r.ok, r.message);
+      if (r.ok) { SU.projects = r.projects || []; SU.chosen = SU.chosen.filter(k => SU.projects.some(x => x.key === k)); }
+      renderSetup();
+    } catch (e) { fill(res, suResult(false, e.message)); ev.target.disabled = false; }
+  };
+  return [
+    el("h2", {}, "Connect Jira"),
+    el("div", { class: "form" },
+      el("label", { class: "k", for: "su-url" }, "Jira address"),
+      el("div", {}, url, el("div", { class: "help" }, "The address you open Jira with, e.g. https://jira.yourcompany.com")),
+      el("label", { class: "k" }, "Jira type"),
+      el("div", {}, el("select", { onchange: e => { p.jira_deployment = e.target.value; SU.ok.jira = false; renderSetup(); } },
+          [["server", "Data Center / Server (your company's own Jira)"], ["cloud", "Jira Cloud (…atlassian.net)"]].map(([v, l]) => el("option", { value: v, ...(p.jira_deployment === v ? { selected: "" } : {}) }, l))),
+        el("div", { class: "help" }, p.jira_base_url ? (suIsCloud(p.jira_base_url) ? "Detected from the address: Jira Cloud." : "Detected from the address: Data Center / Server.") : "Chosen from the address as you type it.")),
+      cloud ? [el("label", { class: "k" }, "Account email"), el("div", {}, el("input", { type: "email", value: p.jira_email, autocomplete: "email", oninput: e => { p.jira_email = e.target.value.trim(); SU.ok.jira = false; } }), el("div", { class: "help" }, "The email you sign in to Jira Cloud with."))] : null,
+      el("label", { class: "k" }, cloud ? "API token" : "Personal access token"),
+      el("div", {}, el("input", { type: "password", autocomplete: "new-password", placeholder: SU.cur.jira_api_token_set ? "saved (leave empty to keep it)" : "paste the token here", oninput: e => { p.jira_api_token = e.target.value.trim(); SU.ok.jira = false; } }),
+        el("div", { class: "help" }, cloud
+          ? ["Create one at id.atlassian.com → Security → API tokens. ", el("a", { href: tokenLink, target: "_blank", rel: "noopener" }, "Open the token page")]
+          : ["In Jira: your avatar (top right) → Profile → Personal Access Tokens → Create token. It acts as you: the app sees what you see. ",
+             tokenLink ? el("a", { href: tokenLink, target: "_blank", rel: "noopener" }, "Open the token page") : null]),
+        el("div", { class: "help" }, `Kept in ${SU.cur.secret_storage || "this computer's key store"}; never shown again.`))),
+    el("div", { class: "su-row" }, el("button", { type: "button", class: SU.ok.jira ? "" : "primary", onclick: connect }, SU.ok.jira ? "Connect again" : "Connect"), res),
+    suNav(() => suGo(2), { ok: SU.ok.jira, why: "Connect first: the next step lists your projects." }),
+  ];
+}
+
+function suProjects() {
+  const p = SU.p;
+  const list = el("div", { class: "su-plist" });
+  const draw = () => {
+    const words = ($("#su-psearch")?.value || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = SU.projects.filter(x => words.every(w => (x.key + " " + x.name).toLowerCase().includes(w)));
+    fill(list, shown.slice(0, 200).map(x => el("label", { class: "check su-p" },
+      el("input", { type: "checkbox", ...(SU.chosen.includes(x.key) ? { checked: "" } : {}), onchange: e => {
+        SU.chosen = e.target.checked ? [...SU.chosen, x.key] : SU.chosen.filter(k => k !== x.key);
+        if (SU.chosen[0] !== SU.discFor) discover(SU.chosen[0]); else renderSetup();
+      } }),
+      el("b", { translate: "no" }, x.key), el("span", { translate: "no" }, x.name))),
+      shown.length > 200 ? el("div", { class: "muted" }, `${shown.length - 200} more: type to narrow the list.`) : null,
+      shown.length ? null : el("div", { class: "muted" }, "No project matches."));
+  };
+  const discover = async key => {
+    SU.discFor = key || ""; SU.disc = key ? { loading: true } : null; renderSetup();
+    if (!key) return;
+    try {
+      const r = await suPost(`/api/settings/discover?project=${encodeURIComponent(key)}`);
+      if (SU.discFor !== key) return;
+      SU.disc = r;
+      if (r.ok) for (const k of ["test_issue_type", "requirement_types", "test_link_type", "ncr_types", "use_ncrs", "test_set_type", "test_plan_types", "test_execution_types", "acceptance_criteria_field", "severity_field"]) {
+        const v = r[k];
+        if ((Array.isArray(v) ? v.length : v !== "" && v !== undefined) || typeof v === "boolean") p[k] = v;
+      }
+    } catch (e) { SU.disc = { ok: false, message: e.message }; }
+    renderSetup();
+  };
+  setTimeout(() => { draw(); if (SU.chosen[0] && SU.discFor !== SU.chosen[0] && !SU.disc) discover(SU.chosen[0]); });
+  return [
+    el("h2", {}, "Choose your projects"),
+    el("p", { class: "muted" }, `${SU.projects.length} project(s) visible to your account. The ones you tick become ★ My projects: they open first, show on the dashboard and can be kept up to date automatically.`),
+    el("input", { type: "search", id: "su-psearch", class: "search", placeholder: "Search projects…", oninput: draw }),
+    list,
+    SU.chosen.length ? el("div", { class: "su-chosen" }, el("span", { class: "muted" }, "Chosen: "), SU.chosen.map(k => el("span", { class: "chip", translate: "no" }, k))) : null,
+    SU.chosen.length ? suDetected(discover) : null,
+    suNav(() => suGo(3), { ok: SU.chosen.length > 0 && SU.disc?.ok !== undefined && !SU.disc?.loading, why: SU.chosen.length ? "Reading the project…" : "Choose at least one project." }),
+  ];
+}
+function suDetected(discover) {
+  const d = SU.disc, p = SU.p;
+  if (!d) return null;
+  const head = el("h3", {}, "How your Jira is set up ",
+    SU.chosen.length > 1 ? el("select", { class: "su-from", title: "Read the issue types of this project", onchange: e => discover(e.target.value) }, SU.chosen.map(k => el("option", { value: k, translate: "no", ...(k === SU.discFor ? { selected: "" } : {}) }, k))) : el("span", { class: "pill", translate: "no" }, SU.discFor));
+  if (d.loading) return el("div", { class: "su-det" }, head, el("p", { class: "muted" }, "Reading issue types, link types and fields…"));
+  if (!d.ok) return el("div", { class: "su-det" }, head, suResult(false, d.message || "Could not read the project."));
+  const opts = (list, cur, none) => [none ? el("option", { value: "" }, none) : null, ...[...new Set([...(cur ? [cur] : []), ...list])].map(v => el("option", { value: v, translate: "no", ...(v === cur ? { selected: "" } : {}) }, v))];
+  const multi = (k, list) => el("div", { class: "su-multi" }, list.map(t => el("label", { class: "check" },
+    el("input", { type: "checkbox", ...((p[k] || []).includes(t) ? { checked: "" } : {}), onchange: e => { p[k] = e.target.checked ? [...(p[k] || []), t] : (p[k] || []).filter(x => x !== t); } }), el("span", { translate: "no" }, t))));
+  const types = d.issue_types || [];
+  const fieldSel = (k, byId) => el("select", { onchange: e => { p[k] = e.target.value; } },
+    el("option", { value: "" }, "— none —"),
+    (d.fields || []).map(f => { const v = byId ? f.id : f.name; return el("option", { value: v, translate: "no", ...(p[k] === v ? { selected: "" } : {}) }, `${f.name} (${f.id})`); }));
+  const xray = [p.test_set_type, ...(p.test_plan_types || []), ...(p.test_execution_types || [])].filter(Boolean);
+  return el("div", { class: "su-det" }, head,
+    el("p", { class: "muted" }, "Read from Jira and filled in for you. Check them: they decide which issues count as stories, tests and NCRs."),
+    (d.notes || []).map(n => el("div", { class: "su-note" }, n)),
+    el("div", { class: "form" },
+      el("label", { class: "k" }, "Stories (requirements)"), el("div", {}, multi("requirement_types", types.filter(t => (p.requirement_types || []).includes(t) || !/test|epic|sub|ncr|nonconform|uygunsuz/i.test(t))), el("div", { class: "help" }, "Issue types the app checks for test coverage. Bugs get regression tests.")),
+      el("label", { class: "k" }, "Test cases"), el("div", {}, el("select", { onchange: e => { p.test_issue_type = e.target.value; } }, opts(types, p.test_issue_type, types.length ? null : "—"))),
+      el("label", { class: "k" }, "Tests are linked with"), el("div", {}, el("select", { onchange: e => { p.test_link_type = e.target.value; } }, opts(d.link_types || [], p.test_link_type)), el("div", { class: "help" }, "Xray uses \"Tests\"; otherwise usually \"Relates\".")),
+      el("label", { class: "k" }, "NCRs (non-conformance reports)"), el("div", {}, multi("ncr_types", types.filter(t => (p.ncr_types || []).includes(t) || !/test|epic|sub|story|requirement|feature|hikaye|gereksinim/i.test(t))),
+        el("label", { class: "check" }, el("input", { type: "checkbox", ...(p.use_ncrs ? { checked: "" } : {}), onchange: e => { p.use_ncrs = e.target.checked; } }), el("span", {}, "Learn from NCRs during the analysis"))),
+      el("label", { class: "k" }, "Acceptance criteria field"), el("div", {}, fieldSel("acceptance_criteria_field", true), el("div", { class: "help" }, "Only if your stories keep them in a field of their own.")),
+      el("label", { class: "k" }, "Severity field"), el("div", {}, fieldSel("severity_field", false)),
+      xray.length ? [el("label", { class: "k" }, "Test sets, plans, executions"), el("div", { translate: "no" }, xray.join(", "))] : null));
+}
+
+function suAi() {
+  const p = SU.p, prov = AI_PROVIDERS.find(x => x.id === SU.provider);
+  const res = el("div", {}, SU.note.ai || null);
+  const pick = x => {
+    SU.provider = x.id; SU.ok.ai = false; SU.models = null; SU.note.ai = null;
+    Object.assign(p, { ai_api_style: x.style, ai_auth_header: x.header, ai_auth_prefix: x.prefix, ai_batch_size: x.batch, ai_concurrency: x.par, ai_json_mode: "json_schema" });
+    if (x.url || !AI_PROVIDERS.some(y => y.url && p.ai_base_url === y.url)) p.ai_base_url = x.url || (AI_PROVIDERS.some(y => y.url === p.ai_base_url) ? "" : p.ai_base_url);
+    if (x.local) p.redact_pii = false;
+    renderSetup();
+  };
+  const loadModels = async ev => {
+    if (!p.ai_base_url) return fill(res, suResult(false, "Type the server address first."));
+    ev.target.disabled = true; fill(res, suResult(true, "Asking the server for its models…"));
+    try {
+      const r = await suPost("/api/settings/models?target=chat");
+      if (!r.ok) { SU.note.ai = suResult(false, r.message); SU.models = []; return renderSetup(); }
+      SU.models = r.models;
+      const chat = r.models.filter(m => !m.embedding);
+      if (!chat.some(m => m.id === p.ai_model)) p.ai_model = chat[0]?.id || p.ai_model;
+      if (!p.emb_model) p.emb_model = r.models.find(m => m.embedding)?.id || "";
+      SU.note.ai = suResult(true, `${r.models.length} model(s) found. Choose them below, then test.`);
+    } catch (e) { SU.note.ai = suResult(false, e.message); SU.models = []; }
+    renderSetup();
+  };
+  const test = async ev => {
+    if (!p.ai_model) return fill(res, suResult(false, "Choose or type a model first."));
+    ev.target.disabled = true; fill(res, suResult(true, "Sending a short test request…"));
+    try { const r = await suPost("/api/settings/test-ai"); SU.ok.ai = r.ok; SU.note.ai = suResult(r.ok, r.message); }
+    catch (e) { SU.note.ai = suResult(false, e.message); }
+    renderSetup();
+  };
+  const ms = SU.models || [];
+  const modelInput = (k, none, emb) => {
+    const list = ms.filter(m => !!m.embedding === !!emb);
+    const other = ms.filter(m => !!m.embedding !== !!emb);
+    return list.length || other.length
+      ? el("select", { onchange: e => { p[k] = e.target.value; SU.ok.ai = false; } }, none ? el("option", { value: "" }, none) : null,
+          [...list, ...other].map(m => el("option", { value: m.id, translate: "no", ...(p[k] === m.id ? { selected: "" } : {}) }, m.id)))
+      : el("input", { type: "text", value: p[k], placeholder: none ? "optional" : "model name", oninput: e => { p[k] = e.target.value.trim(); SU.ok.ai = false; } });
+  };
+  return [
+    el("h2", {}, "Connect an AI model"),
+    el("p", { class: "muted" }, "The AI reads your stories and tests and writes the drafts. Use your company's AI gateway if you have one: your data stays where your company allows it."),
+    el("div", { class: "su-opts" }, AI_PROVIDERS.map(x => el("button", { type: "button", class: "su-opt" + (SU.provider === x.id ? " on" : ""), "aria-pressed": String(SU.provider === x.id), onclick: () => pick(x) },
+      el("b", { translate: x.id === "gateway" ? null : "no" }, x.name), el("span", { class: "muted" }, x.sub)))),
+    prov ? [
+      el("div", { class: "form" },
+        el("label", { class: "k" }, "Server address"), el("div", {}, el("input", { type: "url", value: p.ai_base_url, placeholder: prov.id === "gateway" ? "https://ai-gateway.yourcompany.com/v1" : prov.url, oninput: e => { p.ai_base_url = e.target.value.trim().replace(/\/+$/, ""); SU.ok.ai = false; } }),
+          el("div", { class: "help" }, prov.id === "gateway" ? "The OpenAI-compatible address your IT team gave you (often ending in /v1)." : prov.local ? "The app must be running on this computer with a model downloaded." : "Already filled in.")),
+        prov.key ? [el("label", { class: "k" }, "API key"), el("div", {}, el("input", { type: "password", autocomplete: "new-password", placeholder: SU.cur.ai_api_key_set ? "saved (leave empty to keep it)" : "paste the key here", oninput: e => { p.ai_api_key = e.target.value.trim(); SU.ok.ai = false; } }),
+          el("div", { class: "help" }, prov.id === "gateway" ? "If the gateway needs one. A different header than Authorization: Bearer can be set later in Settings → AI server." : "Kept on this computer; never shown again."))] : null),
+      el("div", { class: "su-row" }, el("button", { type: "button", class: SU.models ? "" : "primary", onclick: loadModels }, SU.models ? "↻ Load models again" : "Load models")),
+      SU.models ? el("div", { class: "form" },
+        el("label", { class: "k" }, "Main model"), el("div", {}, modelInput("ai_model"), el("div", { class: "help" }, "Writes the test drafts and stories: choose the strongest model you may use.")),
+        el("label", { class: "k" }, "Light model (optional)"), el("div", {}, modelInput("ai_light_model", "— same as the main model —"), el("div", { class: "help" }, "A smaller, cheaper model for simple jobs such as learning the project.")),
+        el("label", { class: "k" }, "Embedding model (optional)"), el("div", {}, modelInput("emb_model", "— none —", true), el("div", { class: "help" }, "Finds tests that are not linked to their story and skips duplicates. Recommended if the server has one."))) : null,
+      SU.models ? el("div", { class: "su-row" }, el("button", { type: "button", class: SU.ok.ai ? "" : "primary", onclick: test }, SU.ok.ai ? "Test again" : "Test the model")) : null,
+      res] : null,
+    suNav(() => suGo(4), { ok: SU.ok.ai, why: prov ? "Test the model first." : "Choose where your AI runs." }),
+  ];
+}
+
+function suFinish() {
+  const p = SU.p, first = SU.chosen[0];
+  const check = (k, label, help) => el("label", { class: "check su-choice" }, el("input", { type: "checkbox", ...(p[k] ? { checked: "" } : {}), onchange: e => { p[k] = e.target.checked; } }), el("span", {}, el("b", {}, label), el("br"), el("span", { class: "muted" }, help)));
+  const prov = AI_PROVIDERS.find(x => x.id === SU.provider);
+  const save = async (ev, analyze) => {
+    ev.target.disabled = true; const st = $("#su-status"); st.textContent = "Saving…";
+    try {
+      const body = { ...p, clear: [] };
+      for (const k of ["jira_api_token", "ai_api_key"]) if (!body[k]) delete body[k];
+      await api("/api/settings", { method: "PUT", headers: suHeaders(), body: JSON.stringify(body) });
+      for (const k of SU.chosen) if (!(PREFS?.pinned || []).some(x => x.key === k)) {
+        const name = SU.projects.find(x => x.key === k)?.name || "";
+        PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ pin: { key: k, name, pinned: true } }) });
+      }
+      PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ setup: "done", last: first, mode: MODE }) });
+      closeSetup();
+      lastReport = null; catFilter = null;
+      await init();
+      if (first && MODE !== "lead") { setProject(first); showTab("report"); if (analyze) $("#analyze").click(); }
+      else if (first && analyze) api(`/api/projects/${first}/analyze`, { method: "POST", body: "{}" }).catch(() => {});
+      msg(analyze ? "Setup saved. The first analysis has started: it reads every story once, later runs only the changes." : "Setup saved. Click Analyze project when you are ready.");
+    } catch (e) { st.textContent = "Not saved: " + e.message; ev.target.disabled = false; }
+  };
+  const sum = [
+    ["Jira", `${suHost(p.jira_base_url)} · ${p.jira_deployment === "cloud" ? "Cloud" : "Data Center / Server"}`],
+    ["Projects", SU.chosen.join(", ")],
+    ["Stories · tests", `${(p.requirement_types || []).join(", ") || "—"} · ${p.test_issue_type || "—"} (${p.test_link_type || "—"})`],
+    ["AI", el("span", {}, prov ? el("span", { translate: prov.id === "gateway" ? null : "no" }, prov.name) : suHost(p.ai_base_url), el("span", { translate: "no" }, ` · ${p.ai_model}${p.ai_light_model ? " + " + p.ai_light_model : ""}${p.emb_model ? " · " + p.emb_model : ""}`))],
+  ];
+  return [
+    el("h2", {}, "Last choices"),
+    el("div", { class: "form" },
+      el("label", { class: "k" }, "Write tests in"),
+      el("div", {}, el("input", { type: "text", list: "su-langs", value: p.output_language, placeholder: "English", oninput: e => { p.output_language = e.target.value.trim(); } }),
+        el("datalist", { id: "su-langs" }, ["English", "Türkçe", "Deutsch", "Français", "Español"].map(o => el("option", { value: o }))),
+        el("div", { class: "help" }, "The language of test drafts, stories and the AI's notes. Usually the language of your Jira.")),
+      el("label", { class: "k" }, "Keep my projects up to date"),
+      el("div", {}, el("select", { onchange: e => { const h = +e.target.value; p.auto_analyze_hours = h; if (h && !p.auto_analyze_from) { p.auto_analyze_from = "22:00"; p.auto_analyze_to = "06:00"; } if (!h) { p.auto_analyze_from = ""; p.auto_analyze_to = ""; } } },
+          [[0, "Only when I click Analyze"], [24, "Every day, at night (22:00–06:00)"], [168, "Every week, at night (22:00–06:00)"]].map(([v, l]) => el("option", { value: v, ...(+p.auto_analyze_hours === v ? { selected: "" } : {}) }, l))),
+        el("div", { class: "help" }, "Only new or changed stories go to the AI, so later runs are quick. Runs while the app is open."))),
+    el("div", { class: "su-choices" },
+      check("redact_pii", "Mask personal data", "Emails, tokens and IP addresses are masked before text goes to the AI. You can turn it off for a model on this computer."),
+      check("dry_run", "Practice mode (dry run)", "Write nothing to Jira, only show what would be created. Without it, nothing is written either until you approve a draft.")),
+    el("h3", {}, "Summary"),
+    el("dl", { class: "su-sum" }, sum.map(([k, v]) => [el("dt", {}, k), el("dd", { translate: typeof v === "string" ? "no" : null }, v)])),
+    CFG.settings_need_token ? el("div", { class: "form" }, el("label", { class: "k" }, "Admin token"), el("input", { type: "password", oninput: e => { SU.token = e.target.value; } })) : null,
+    el("div", { class: "su-nav" },
+      el("button", { type: "button", onclick: () => suGo(3) }, "← Back"),
+      el("span", { id: "su-status", class: "muted su-why" }),
+      el("button", { type: "button", onclick: e => save(e, false) }, "Save, analyze later"),
+      el("button", { type: "button", class: "primary", onclick: e => save(e, true) }, `Save and analyze ${first}`)),
+  ];
+}
+
 // ------------------------------------------------------------ settings
 const SETTINGS_FORM = [
   { title: "Mode", fields: [
@@ -3378,6 +3723,7 @@ async function loadSettings() {
 
   const nav = el("nav", { class: "set-nav" },
     el("input", { type: "search", class: "search", placeholder: "Search settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); } }),
+    el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "✨ Setup assistant"),
     el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
     el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)));
