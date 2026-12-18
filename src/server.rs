@@ -484,6 +484,8 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "model": s.ai_model,
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
         "test_issue_type": s.test_issue_type, "link_type": s.test_link_type, "ncr_types": s.ncr_types,
+        // most severe first (Settings → Field review); empty = worked out from the values
+        "severity_values": s.severity_values,
         // for links to issues; none in demo mode
         "test_fix_version": s.test_fix_version, "test_steps_mode": s.test_steps_mode,
         "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },

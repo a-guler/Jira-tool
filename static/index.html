@@ -67,6 +67,15 @@
   .rk { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
   .rk-pass { background:var(--ok); } .rk-fail { background:var(--bad); } .rk-executing { background:var(--accent); } .rk-todo, .rk-other { background:var(--track); box-shadow:inset 0 0 0 1px var(--cross); }
   .vlist { display:flex; flex-direction:column; gap:6px; margin:4px 0 8px; } .vlist > div { display:flex; justify-content:space-between; align-items:center; max-width:340px; }
+  .sev-chip { display:inline-block; min-width:22px; text-align:center; font-size:12px; font-weight:600; padding:1px 7px; border-radius:10px; }
+  .sev-bar { display:flex; align-items:center; gap:8px; min-width:180px; }
+  .sev-track { display:flex; gap:2px; height:12px; }
+  .sev-track span { min-width:3px; } .sev-track span:first-child { border-radius:4px 0 0 4px; } .sev-track span:last-child { border-radius:0 4px 4px 0; } .sev-track span:only-child { border-radius:4px; }
+  .sev-lbl { font-size:12px; white-space:nowrap; }
+  .sev-legend { display:flex; gap:12px; flex-wrap:wrap; align-items:center; font-size:12px; margin:6px 0; }
+  .sev-legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:4px; vertical-align:-2px; }
+  .sev-table td.num { text-align:right; } .sev-table td:last-child { width:45%; }
+  .sev-meter { display:flex; align-items:center; gap:8px; } .sev-meter span { display:block; height:12px; border-radius:0 4px 4px 0; min-width:3px; } .sev-meter b { font-size:12px; }
   .sevrow { display:grid; grid-template-columns:120px 1fr; gap:8px; align-items:center; font-size:13px; margin:4px 0; }
   .wl { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
   .wl button { font-size:12px; border-radius:14px; padding:3px 10px; } .wl button.on { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); }
@@ -1012,6 +1021,53 @@ function sparkline(values) {
     const t = document.createElementNS(ns, "title"); t.textContent = Math.round(v[i]) + "%"; c.append(t); svg.append(c); });
   return svg;
 }
+// ---- severity: most severe first, shown as a shade of red (strongest = most severe)
+// Order: the Severity values setting; else numbers highest first; else common words; else A–Z.
+const SEV_WORDS = ["blocker", "showstopper", "critical", "kritik", "major", "high", "yüksek", "medium", "normal", "orta", "moderate", "minor", "low", "düşük", "trivial", "cosmetic"];
+const isUnset = s => !s || s === "unset" || s === "(not set)" || s === "-";
+function sevOrder(values) {
+  const vals = [...new Set(values.filter(v => !isUnset(v)))];
+  const set = (CFG.severity_values || []).map(v => v.toLowerCase());
+  const pos = v => { const i = set.indexOf(String(v).toLowerCase()); return i < 0 ? 1e6 : i; };
+  if (set.length && vals.some(v => pos(v) < 1e6)) return vals.sort((a, b) => pos(a) - pos(b) || String(a).localeCompare(b));
+  if (vals.length && vals.every(v => /^\s*\d+(\.\d+)?\s*$/.test(v))) return vals.sort((a, b) => b - a);
+  const w = v => { const l = String(v).toLowerCase(); const i = SEV_WORDS.findIndex(x => l.includes(x)); return i < 0 ? 1e6 : i; };
+  return vals.sort((a, b) => w(a) - w(b) || String(a).localeCompare(b));
+}
+// Colour of a level among `order` (most severe first): an even step from full red to pale.
+function sevColor(s, order) {
+  if (isUnset(s)) return "var(--neutral-soft)";
+  const i = Math.max(0, order.indexOf(s)), n = order.length;
+  const pct = n < 2 ? 100 : Math.round(100 - i * 70 / (n - 1));
+  return `color-mix(in srgb, var(--bad) ${pct}%, var(--card))`;
+}
+const sevName = (s, order) => isUnset(s) ? "Not set" : order.length > 1 && s === order[0] ? `${s} (most severe)` : order.length > 1 && s === order[order.length - 1] ? `${s} (least severe)` : String(s);
+// A small severity badge: the value on its shade.
+function sevChip(s, order) {
+  if (isUnset(s)) return el("span", { class: "muted" }, "not set");
+  const i = order.indexOf(s), dark = i >= 0 && i < Math.ceil(order.length / 2);
+  return el("span", { class: "sev-chip", title: "Severity " + sevName(s, order), style: `background:${sevColor(s, order)}; color:${dark ? "#fff" : "var(--ink)"}` }, s);
+}
+// Counts per level as one bar (most severe on the left); `scale` = the largest total in the table,
+// so bars can be compared. The numbers are in the tooltip and the label.
+function sevBar(counts, order, scale) {
+  const entries = [...order.filter(s => counts[s]).map(s => [s, counts[s]]), ...Object.entries(counts).filter(([s, c]) => isUnset(s) && c)];
+  const total = entries.reduce((a, [, c]) => a + c, 0);
+  if (!total) return el("span", { class: "muted" }, "–");
+  const tip = entries.map(([s, c]) => `${sevName(s, order)}: ${c}`).join(" · ");
+  const top = order.find(s => counts[s]);
+  return el("div", { class: "sev-bar", title: tip },
+    el("div", { class: "sev-track", style: `width:${Math.max(4, 100 * total / (scale || total))}%` },
+      entries.map(([s, c]) => el("span", { style: `flex:${c}; background:${sevColor(s, order)}` }))),
+    top === order[0] ? el("span", { class: "sev-lbl" }, el("b", {}, counts[top]), " ", el("span", { class: "muted" }, "most severe")) : null);
+}
+function sevLegend(order, unset) {
+  return el("div", { class: "sev-legend" }, el("span", { class: "muted" }, "Severity:"),
+    order.map(s => el("span", {}, el("i", { style: `background:${sevColor(s, order)}` }), s)),
+    unset ? el("span", {}, el("i", { style: "background:var(--neutral-soft)" }), "not set") : null,
+    order.length > 1 ? el("span", { class: "muted" }, "(most severe first)") : null);
+}
+
 const meter = (pct, label) => el("div", { class: "meter" }, el("div", { class: "track" }, el("div", { style: `width:${Math.max(0, Math.min(100, pct || 0))}%` })), el("span", {}, label));
 function runsBar(r) {
   if (!r?.total) return el("span", { class: "muted" }, "–");
@@ -1767,7 +1823,7 @@ async function loadVerify() {
     : rows.length ? el("table", { class: "fs" },
       el("thead", {}, el("tr", {}, ["NCR", "State", "Findings", "Verification tests", ""].map(h => el("th", {}, h)))),
       el("tbody", {}, rows.map(n => el("tr", {},
-        el("td", {}, jk(n.key), " ", el("span", { class: "muted" }, [n.severity, n.resolved ? "closed " + n.resolved.slice(0, 10) : ""].filter(Boolean).join(" · ")),
+        el("td", {}, jk(n.key), " ", n.severity ? sevChip(n.severity, sevOrder(rows.map(x => x.severity))) : null, " ", el("span", { class: "muted" }, n.resolved ? "closed " + n.resolved.slice(0, 10) : ""),
           el("div", {}, n.summary),
           (n.details || []).length ? el("details", {}, el("summary", { class: "muted" }, "Root cause & actions"),
             n.details.map(d => el("div", { style: "font-size:13px;margin-top:3px" }, el("b", {}, d.label + ": "), d.value))) : null),
@@ -2205,7 +2261,8 @@ function ncrView(d) {
   if (!n.total) return [d.ncr_note ? el("div", { class: "banner" }, d.ncr_note) : null,
     el("div", { class: "empty" }, "No NCRs found in this project. NCRs are the issue types in Settings → NCRs (by default \"NCR\").")];
   const toVerify = n.to_verify || [], open = n.open_list || [];
-  const sevs = [...new Set(open.map(o => o.severity || ""))].sort();
+  const order = sevOrder([...open, ...toVerify].map(o => o.severity).concat(Object.keys(n.open_by_severity || {})));
+  const sevs = [...order, ...(open.some(o => isUnset(o.severity)) ? [""] : [])];
   const openShown = open.filter(o => !trkState.ncrSev || (o.severity || "-") === trkState.ncrSev);
   const counts = v.counts || {};
   const checkPill = c => c ? el("span", { class: "vs " + c, title: VSTATUS[c]?.[1] || "" }, VSTATUS[c]?.[0] || c) : el("span", { class: "muted", style: "font-size:12px" }, "not checked yet");
@@ -2226,28 +2283,29 @@ function ncrView(d) {
       toVerify.length ? el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Resolved", "Last check"].map(h => el("th", {}, h)))),
         el("tbody", {}, toVerify.map(o => el("tr", {},
           el("td", {}, jk(o.key), el("div", {}, o.summary), o.components.length ? el("div", { class: "muted", style: "font-size:12px" }, o.components.join(", ")) : null),
-          el("td", {}, o.severity || el("span", { class: "muted" }, "not set")),
+          el("td", {}, sevChip(o.severity, order)),
           el("td", { class: "num" }, fmtDay(o.resolved), el("div", { class: "muted", style: "font-size:12px" }, o.days_since == null ? "" : o.days_since === 0 ? "today" : `${plural(o.days_since, "day")} ago`)),
           el("td", {}, checkPill(o.check))))))
         : el("p", { class: "muted" }, "✓ Every resolved NCR is verified.")),
     el("div", { class: "card" },
       el("div", { class: "toolbar", style: "margin-bottom:6px" }, el("h3", { style: "margin:0" }, `Open NCRs (${open.length})`),
-        sevs.length > 1 ? [el("b", {}, "Severity"), trkSel(trkState.ncrSev, [["", "All"], ...sevs.map(s => [s || "-", s || "Not set"])], val => { trkState.ncrSev = val; renderTracking(); }, "Severity")] : null,
+        sevs.length > 1 ? [el("b", {}, "Severity"), trkSel(trkState.ncrSev, [["", "All"], ...sevs.map(s => [s || "-", sevName(s, order)])], val => { trkState.ncrSev = val; renderTracking(); }, "Severity")] : null,
         searchBox("ncr-open-q", "Search open NCRs…", "#ncr-open tbody tr"),
         el("span", { class: "grow" }), el("span", { class: "muted", style: "font-size:12px" }, "Oldest first")),
       openShown.length ? el("table", { class: "pf", id: "ncr-open" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Status", "Assignee", "Open for"].map(h => el("th", {}, h)))),
         el("tbody", {}, openShown.map(o => el("tr", { "data-text": [o.key, o.summary, o.severity, o.status, o.assignee, o.components.join(" ")].join(" ").toLowerCase() },
           el("td", {}, jk(o.key), o.in_period ? el("span", { class: "ver-pill", title: `Opened in the ${period}` }, "new") : null, el("div", {}, o.summary),
             o.components.length ? el("div", { class: "muted", style: "font-size:12px" }, o.components.join(", ")) : null),
-          el("td", {}, o.severity || el("span", { class: "muted" }, "not set")),
+          el("td", {}, sevChip(o.severity, order)),
           el("td", {}, el("span", { class: "status" }, o.status)),
           el("td", {}, o.assignee || el("span", { class: "muted" }, "unassigned")),
           el("td", { class: "num" + (o.age_days > 30 ? " s-bad" : "") }, o.age_days == null ? "–" : plural(o.age_days, "day")))))) :
         el("p", { class: "muted" }, open.length ? "No open NCRs with this severity." : "✓ No open NCRs.")),
     el("details", { class: "card trk-more" }, el("summary", {}, "Trend: NCRs opened and resolved per week"),
       el("div", { class: "trk-grid", style: "margin-top:10px" }, el("div", {}, ncrWeekChart(n.trend)),
-        Object.keys(n.open_by_severity).length ? el("div", {}, el("h3", {}, "Open NCRs by severity"), (() => { const m = Math.max(1, ...Object.values(n.open_by_severity));
-          return Object.entries(n.open_by_severity).sort((a, b) => b[1] - a[1]).map(([s, c]) => el("div", { class: "sevrow" }, el("span", {}, s), meter(c * 100 / m, String(c)))); })(),
+        Object.keys(n.open_by_severity).length ? el("div", {}, el("h3", {}, "Open NCRs by severity"), (() => { const m = Math.max(1, ...Object.values(n.open_by_severity)), obs = n.open_by_severity;
+          return [...order.filter(s => obs[s]), ...Object.keys(obs).filter(isUnset)].map(s => el("div", { class: "sevrow" }, el("span", {}, sevName(s, order)),
+            el("div", { class: "sev-meter" }, el("span", { style: `width:${obs[s] * 100 / m}%; background:${sevColor(s, order)}` }), el("b", {}, obs[s])))); })(),
           el("p", { class: "muted", style: "font-size:12px" }, n.avg_days_to_close != null ? `NCRs resolved in the ${period} took ${plural(n.avg_days_to_close, "day")} on average.` : "")) : null))];
 }
 
@@ -3668,22 +3726,26 @@ function staleCard(r) {
 function ncrCard(r) {
   const n = r.ncr;
   if (!n) return null;
-  const sev = s => Object.entries(s || {}).map(([k, v]) => `${k === "unset" ? "no severity" : k} ${v}`).join(", ");
+  const comps = n.by_component || [];
+  const order = sevOrder(comps.flatMap(c => Object.keys(c.severity || {})));
+  const unset = comps.some(c => Object.keys(c.severity || {}).some(isUnset));
+  const scale = Math.max(1, ...comps.map(c => Object.values(c.severity || {}).reduce((a, b) => a + b, 0)));
   const wo = n.without_test || [];
   return el("details", { class: "card ncr", open: true },
     el("summary", {}, el("h3", { style: "display:inline" }, `Non-conformance reports: ${n.total} (${n.open} open)`),
       el("span", { class: "muted" }, ` · ${n.matched_to_stories} matched to stories · ${n.without_test_count} without a linked test`)),
     el("div", { class: "muted", style: "margin:6px 0" }, "The analysis read these NCRs: stories with related NCRs got regression test suggestions that name the NCR."),
-    el("table", {},
+    order.length || unset ? sevLegend(order, unset) : null,
+    el("table", { class: "sev-table" },
       el("thead", {}, el("tr", {}, ["Component", "NCRs", "Open", "By severity"].map(h => el("th", {}, h)))),
-      el("tbody", {}, (n.by_component || []).map(c => el("tr", {},
-        el("td", {}, c.component), el("td", {}, c.total),
-        el("td", { class: c.open ? "s-bad" : "muted" }, c.open), el("td", {}, sev(c.severity)))))),
+      el("tbody", {}, comps.map(c => el("tr", {},
+        el("td", {}, c.component), el("td", { class: "num" }, c.total),
+        el("td", { class: "num " + (c.open ? "s-bad" : "muted") }, c.open), el("td", {}, sevBar(c.severity || {}, order, scale)))))),
     wo.length ? [el("div", { style: "margin-top:10px" }, el("b", {}, `No test linked (${n.without_test_count})`),
         el("span", { class: "muted" }, " — a regression test would catch these again; open ones first")),
       el("ul", {}, wo.map(i => el("li", {},
         jk(i.key, "ncr-tag" + (i.open ? " open" : "")), ` ${i.summary} `,
-        el("span", { class: "muted" }, `(${[i.status, i.severity].filter(Boolean).join(", ")})`),
+        el("span", { class: "muted" }, `(${i.status})`), " ", i.severity ? sevChip(i.severity, order) : null,
         i.stories?.length ? el("span", {}, " → ", i.stories.map(s => el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(s); } }, s + " "))) : null)))] : null);
 }
 
