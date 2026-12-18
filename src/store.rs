@@ -191,6 +191,32 @@ fn now() -> String {
 
 pub struct Store {
     db: Mutex<Connection>,
+    /// Projects with a Jira write running (what it is), so a double click or a second window
+    /// cannot create the same issues twice.
+    writing: Mutex<std::collections::HashMap<String, String>>,
+}
+
+/// Another Jira write of the project is running (the API answers 409).
+#[derive(Debug)]
+pub struct Busy(pub String);
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Busy {}
+
+/// Held while a Jira write of a project runs; dropping it lets the next one start.
+pub struct WriteGuard<'a> {
+    store: &'a Store,
+    project: String,
+}
+impl Drop for WriteGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut w) = self.store.writing.lock() {
+            w.remove(&self.project);
+        }
+    }
 }
 
 impl Store {
@@ -222,6 +248,24 @@ impl Store {
         )?;
         Ok(Self {
             db: Mutex::new(conn),
+            writing: Mutex::new(Default::default()),
+        })
+    }
+
+    /// Start a Jira write of `project` (`what`: shown to whoever has to wait), or fail with
+    /// [`Busy`] while another one runs. Check what was already done after this, not before.
+    pub fn begin_write(&self, project: &str, what: &str) -> Result<WriteGuard<'_>> {
+        let mut w = self.writing.lock().unwrap();
+        if let Some(running) = w.get(project) {
+            return Err(Busy(format!(
+                "Still busy in Jira for {project} ({running}). Try again when it has finished."
+            ))
+            .into());
+        }
+        w.insert(project.to_string(), what.to_string());
+        Ok(WriteGuard {
+            store: self,
+            project: project.to_string(),
         })
     }
 
@@ -803,5 +847,23 @@ impl Store {
             params![jira_key, now(), id],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod write_guard_tests {
+    use super::*;
+
+    #[test]
+    fn one_jira_write_per_project() {
+        let s = Store::open(":memory:").unwrap();
+        let g = s.begin_write("SHOP", "creating test cases").unwrap();
+        let e = s.begin_write("SHOP", "creating a story").err().unwrap();
+        assert!(e.downcast_ref::<Busy>().is_some());
+        assert!(e.to_string().contains("creating test cases"));
+        // other projects are not held up
+        assert!(s.begin_write("PORTAL", "creating a story").is_ok());
+        drop(g);
+        assert!(s.begin_write("SHOP", "creating a story").is_ok());
     }
 }

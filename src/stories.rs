@@ -375,7 +375,7 @@ impl Analyzer {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
-        let mut notes: Vec<String> = Vec::new();
+        let mut notes: Vec<String> = crate::analyzer::limit_warnings(reqs.len(), tests.len());
         let ncrs = match self.fetch_ncrs_with_note(project).await {
             Ok((n, note)) => {
                 notes.extend(note);
@@ -872,12 +872,18 @@ impl Analyzer {
         let mut out: Vec<Value> = Vec::new();
         for g in gaps {
             let id = g["id"].as_str().unwrap_or_default().to_string();
-            match old
-                .iter()
-                .find(|o| o["id"] == id.as_str() && o["status"] != "open")
-            {
-                Some(o) => out.push(o.clone()),
-                None => out.push(g),
+            match old.iter().find(|o| o["id"] == id.as_str()) {
+                Some(o) if o["status"] != "open" => out.push(o.clone()),
+                // an open gap keeps the epic it was put under (Epic grouping)
+                Some(o)
+                    if g["epic"].as_str().unwrap_or("").is_empty()
+                        && !o["epic"].as_str().unwrap_or("").is_empty() =>
+                {
+                    let mut g = g;
+                    g["epic"] = o["epic"].clone();
+                    out.push(g);
+                }
+                _ => out.push(g),
             }
             ids.insert(id);
         }
@@ -1756,6 +1762,7 @@ impl Analyzer {
 
     /// Create the reviewed story in Jira, under its epic, linked to its evidence.
     pub async fn publish_missing_story(&self, project: &str, id: &str) -> Result<Value> {
+        let _writing = self.store.begin_write(project, "creating a story")?;
         let gap = self.gap(project, id)?;
         if gap["status"] == "published" {
             bail!(

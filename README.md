@@ -111,6 +111,15 @@ releases are copied here too, because apps before 0.15.0 look for updates only h
 To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `libwebkit2gtk-4.1-dev`,
 `libayatana-appindicator3-dev`, `librsvg2-dev`). `npm run tauri dev` starts it in development mode.
 
+## Finding your way: the side menu
+
+Every page is in the menu on the left, one click away, in groups: **★ My projects**; **Analyse**
+(Coverage report, Project knowledge, Specifications, Field suggestions); **Write** (Test case drafts,
+Missing stories); **Run & verify** (Release regression, Execution & NCRs, NCR verification, Test
+sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode lists its four pages the same
+way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
+instead of hiding buttons.
+
 ## Reviewing drafts
 
 - **Search** the report and the drafts by key or any words (title, scenario, steps). The report's
@@ -149,6 +158,14 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 
 Each draft shows the version it will get (*Fix version 2.4*); after publishing it shows the Jira key, the
 fix version and where the steps went.
+
+The tests are created a few at a time with a progress bar (*Creating test cases in Jira: 10 of 25*);
+the button is disabled meanwhile. At most *Settings → Max issues per publish* (25) are created per
+click: the confirmation says so, and the message afterwards says how many are still waiting. Only
+one Jira write runs per project at a time: a second click, or the same button in another window,
+gets *Still busy in Jira for SHOP … Try again when it has finished* instead of creating the same
+issues twice. The same holds for creating a missing story, applying an epic suggestion, a test
+execution and a test set.
 
 ## Field suggestions: component, severity, priority, labels, test links
 
@@ -269,6 +286,10 @@ The **🕘 Jira changes** tab lists everything the app changed in Jira, newest f
 (with their fix version), test steps, links, field changes, comments, test set changes and test
 executions with the tests added. Filter by project or kind of change, search, and download it as
 CSV. The list is kept when a project is reset.
+
+**Possible duplicates** at the top lists issues the app created more than once with the same type,
+summary and links (e.g. a double click in a version before 0.38). Open them in Jira, delete the
+extra copies and click *Handled*; a new copy later shows the group again.
 
 ## Execution & NCR tracking
 
@@ -392,7 +413,9 @@ project's epics or proposes a new epic for a group of them (*Shopping cart*, *Re
 suggestion shows the stories and why; untick what doesn't fit, rename a new epic, then *Create the
 epic and move N stories* or *Move N stories under KEY*. Nothing changes in Jira before that click
 (dry run writes nothing). Missing stories get the epic they will be created under. *Not now* hides
-a suggestion; *Suggest again* keeps what was already applied.
+a suggestion; *Suggest again* keeps what was already applied. A drafted missing story is placed by
+what its draft says (user story, description, acceptance criteria), not only by its title, and
+*Find again* keeps the epic of the missing stories.
 ## Specifications: requirements → stories → tests
 
 Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /

@@ -122,6 +122,22 @@ async fn stories_without_an_epic_are_grouped_on_request() {
         .iter()
         .any(|x| x["epic"] == epic.as_str()));
 
+    // looking for missing stories again keeps the epic of the open ones
+    find_gaps(&c, &base).await;
+    let st: Value = c
+        .get(format!("{base}/api/projects/SHOP/stories"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(st["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["status"] == "open" && x["epic"] == epic.as_str()));
+
     // a suggestion is applied once; dismiss and reopen the other one
     let (s, _) = post(
         &c,
@@ -205,4 +221,69 @@ async fn dry_run_changes_nothing() {
         .await
         .unwrap();
     assert_eq!(v["groups"][0]["status"], "open");
+}
+
+#[tokio::test]
+async fn jira_writes_of_a_project_do_not_overlap() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let _ = c
+        .post(format!("{base}/api/projects/SHOP/analyze"))
+        .send()
+        .await;
+    // wait for the analysis to leave drafts
+    let mut drafts: Vec<Value> = vec![];
+    for _ in 0..200 {
+        drafts = c
+            .get(format!("{base}/api/projects/SHOP/drafts"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if drafts.len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let ids: Vec<i64> = drafts
+        .iter()
+        .take(4)
+        .map(|d| d["id"].as_i64().unwrap())
+        .collect();
+    for id in &ids {
+        post(&c, format!("{base}/api/drafts/{id}/approve"), json!({})).await;
+    }
+    // three clicks at once: the tests are created once
+    let send = || {
+        post(
+            &c,
+            format!("{base}/api/projects/SHOP/publish"),
+            json!({"draft_ids": ids}),
+        )
+    };
+    let (a, b, d) = tokio::join!(send(), send(), send());
+    let mut created = 0;
+    for (s, v) in [a, b, d] {
+        assert!(s == 200 || s == 409, "{s} {v}");
+        if s == 409 {
+            assert!(v["detail"]
+                .as_str()
+                .unwrap()
+                .contains("Still busy in Jira for SHOP"));
+        } else {
+            created += v["created"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(created, 4);
+    let dupes: Value = c
+        .get(format!("{base}/api/jira-log/duplicates?project=SHOP"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(dupes["groups"], json!([]));
 }

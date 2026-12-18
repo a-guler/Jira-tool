@@ -353,15 +353,17 @@ impl Analyzer {
             .filter_map(|s| s["test"].as_str().map(String::from))
             .collect();
         let last = self.recent_runs(project).await;
-        Ok(regression_set(
-            version,
-            &in_release,
-            &reqs,
-            &tests,
-            &ncrs,
-            &stale,
-            &last,
-        ))
+        let mut set = regression_set(version, &in_release, &reqs, &tests, &ncrs, &stale, &last);
+        // untested stories that already have test drafts waiting (to review or approved)
+        let drafts = self.store.list_drafts(project, None)?;
+        for u in set["untested_stories"].as_array_mut().into_iter().flatten() {
+            let key = u["key"].as_str().unwrap_or("").to_string();
+            u["drafts"] = json!(drafts
+                .iter()
+                .filter(|d| d.covers == key && matches!(d.status.as_str(), "draft" | "approved"))
+                .count());
+        }
+        Ok(set)
     }
 
     /// Each test's latest result in the project's recent test executions (the last 120 days,

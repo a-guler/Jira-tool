@@ -266,7 +266,8 @@ titles with "and", commas or plural family words; earlier `parts` are passed as 
 children and split parents. `POST …/stories/{id}/unsplit` removes the children and their own splits, unless one of them is
 drafted or published. `POST …/stories/{id}/merge {with, title}` (`merge_split`) merges two open
 stories of the same split into `id` (evidence union, behaviours joined, the given title); with only two left it undoes
-the split and gives the original gap the chosen title. `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
+the split and gives the original gap the chosen title. *Find again* keeps the `epic` of an open gap when the new
+search finds none for it (Epic grouping). `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
 stories. `Knowledge::story_rules` (*How to write stories here*) goes to naming, splitting and drafting
 only (`story_rules_text`), not to `system_text`, so it re-analyses nothing.
 
@@ -281,7 +282,8 @@ epic name; a new epic needs at least two items. Groups are stored under `epicgro
 `apply_epic_group` takes the ticked items and the (edited) name: a new epic is created with
 `create_epic` (on Server also the *Epic Name* field), stories get `set_epic` (a failure is a
 warning, not an abort) and gaps get the epic in the gap and its draft (`set_gap_epics`), used when
-it is published. Dry run returns what would happen and writes nothing.
+it is published. A drafted gap is described to the AI by its draft too (user story, description, first
+acceptance criteria). Dry run returns what would happen and writes nothing.
 
 ### Specifications (`specs.rs`)
 
@@ -407,9 +409,34 @@ flight, and on 429 / 503 a shared pause (`Retry-After`, else a doubling back-off
 `lead_cache`); when a project cannot be read they are shown under `stale` with the time they were read,
 and `jira_error_text` puts the error in a few words.
 
-### Tab bar
-Tabs that do not fit move into **More ▾** from the end (the open tab, Jira changes and Settings
-stay); `layoutTabs` runs on resize, on mode, language and label changes. There is no scroll bar.
+### Navigation
+The pages are a side menu (`nav.tabs` in `.shell`, 212 px) in groups (`.nav-h`: Analyse, Write,
+Run & verify), Jira changes and Settings under a line; every page is one click away. Below 1100 px
+the menu is a wrapped bar above the page (no *More* menu, no scroll bar). Buttons keep
+`.tab[data-tab]`; a click shows `.pages > section#name`. The header stays on one row from 1280 px
+and wraps below.
+
+### One Jira write per project
+`Store::begin_write(project, what)` returns a guard that holds the project until it is dropped; a
+second call fails with `store::Busy`, which `ApiError` (and `story_error`, the epic routes) turn into
+409 *Still busy in Jira for …*. It is taken before anything is read, by `publisher::publish_with`,
+`publish_missing_story`, `apply_epic_group`, the regression test execution and new test sets, so a
+double click or two windows cannot create the same issues twice. The guard lives in the store (one
+per database), so tests with their own in-memory store do not hold each other up. The drafts page
+publishes in requests of 5 `draft_ids`, up to `max_publish_per_run` (in `/api/config`), with a
+progress card.
+
+### Possible duplicates (`audit::duplicates`)
+From the Jira log: issues `created` with the same project, type and summary (case and spaces
+ignored, the fix version left out) and the same linked issues (from `linked` rows, both sides). A
+group's id is the fingerprint of its keys; *Handled* stores it under
+`jira-log:dismissed-duplicates`, so a new copy makes a new group. `GET /api/jira-log/duplicates`,
+`POST /api/jira-log/duplicates/{id}/dismiss`.
+
+### Read limits
+`analyzer::MAX_REQUIREMENTS` (2000) stories and `MAX_TESTS` (5000) tests are read per project;
+`limit_warnings` adds a warning to the analysis and a note to missing stories when a limit is
+reached.
 
 ### Xray Cloud (`xray_cloud.rs`)
 On Jira Cloud with an Xray API key (`xray_client_id`, secret `xray_client_secret`, `xray_cloud_url`),
@@ -506,7 +533,8 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 
 - **Human in the loop by default**: `AUTO_PUBLISH=false`, so nothing is written to Jira until someone approves it.
 - `DRY_RUN=true` makes publishing log the payload instead of calling Jira.
-- `MAX_PUBLISH_PER_RUN` caps how many issues can be created in one go.
+- `MAX_PUBLISH_PER_RUN` caps how many issues can be created in one go (one click on *Add N approved to Jira*).
+- One Jira write per project at a time (`Store::begin_write`), so nothing is created twice by a double click.
 - Every created issue is labeled `ai-generated` and the description says it was AI-drafted, so the issues are easy to find, review or bulk-delete.
 - Least-privilege Jira account: read on the projects, plus *Create issues* and *Link issues* only.
 - Audit trail: each draft keeps who approved it and when, and the Jira key it produced.

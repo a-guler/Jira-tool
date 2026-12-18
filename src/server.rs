@@ -221,11 +221,20 @@ impl IntoResponse for ApiError {
 impl<E: Into<anyhow::Error>> From<E> for ApiError {
     fn from(e: E) -> Self {
         let e = e.into();
+        if let Some(b) = busy(&e) {
+            return b;
+        }
         tracing::error!("{e:#}");
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))
     }
 }
 type ApiResult<T> = Result<T, ApiError>;
+
+/// 409 when another Jira write of the project is running.
+fn busy(e: &anyhow::Error) -> Option<ApiError> {
+    e.downcast_ref::<crate::store::Busy>()
+        .map(|b| ApiError(StatusCode::CONFLICT, b.to_string()))
+}
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -423,6 +432,11 @@ pub fn router(state: AppState) -> Router {
             post(regression_execution),
         )
         .route("/api/jira-log", get(jira_log))
+        .route("/api/jira-log/duplicates", get(jira_duplicates))
+        .route(
+            "/api/jira-log/duplicates/{id}/dismiss",
+            post(dismiss_duplicate),
+        )
         .route("/api/projects/{key}/tracking", get(tracking))
         .route("/api/projects/{key}/executions/{exec}", get(execution))
         .route(
@@ -511,6 +525,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "severity_values": s.severity_values,
         // for links to issues; none in demo mode
         "test_fix_version": s.test_fix_version, "test_steps_mode": s.test_steps_mode,
+        "max_publish_per_run": s.max_publish_per_run,
         "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },
         "jira_configured": crate::settings::jira_configured(s),
         "ai_configured": crate::settings::ai_configured(s),
@@ -2333,6 +2348,9 @@ fn stories_job(key: &str) -> String {
 
 /// A short reason for the user: 404 for an unknown gap, 400 for what the user can fix.
 fn story_error(e: anyhow::Error) -> ApiError {
+    if let Some(b) = busy(&e) {
+        return b;
+    }
     let m = format!("{e:#}");
     let user = [
         "no gap",
@@ -2461,6 +2479,9 @@ async fn epic_group_action(
         }
     };
     r.map(Json).map_err(|e| {
+        if let Some(b) = busy(&e) {
+            return b;
+        }
         let m = format!("{e:#}");
         let code = if m.contains("no epic suggestion") {
             StatusCode::NOT_FOUND
@@ -3087,6 +3108,7 @@ async fn create_test_set(
         ));
     }
     let a = app.get();
+    let _writing = a.store.begin_write(&key, "creating a test set")?;
     let mark = |a: &Analyzer| -> ApiResult<()> {
         if let Some(id) = &b.suggestion {
             a.set_test_set_suggestion(&key, id, "applied")?;
@@ -3361,10 +3383,10 @@ async fn regression_execution(
         "" => format!("Regression {version}"),
         s => s.chars().take(250).collect(),
     };
+    let a = app.get();
+    let _writing = a.store.begin_write(&key, "creating a test execution")?;
     Ok(Json(
-        app.get()
-            .create_execution(&key, version, &summary, &tests)
-            .await?,
+        a.create_execution(&key, version, &summary, &tests).await?,
     ))
 }
 
@@ -3382,6 +3404,36 @@ async fn jira_log(
 ) -> ApiResult<Json<Value>> {
     let limit = q.limit.unwrap_or(500).clamp(1, 5000);
     Ok(Json(json!(app.store.jira_log(q.project.trim(), limit)?)))
+}
+
+const DISMISSED_DUPLICATES: &str = "jira-log:dismissed-duplicates";
+
+fn dismissed_duplicates(store: &Store) -> anyhow::Result<HashSet<String>> {
+    Ok(store
+        .get_setting(DISMISSED_DUPLICATES)?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// Issues the app created twice or more (same type, summary and links).
+async fn jira_duplicates(
+    State(app): State<AppState>,
+    Query(q): Query<LogQuery>,
+) -> ApiResult<Json<Value>> {
+    let rows = app.store.jira_log(q.project.trim(), 100_000)?;
+    let groups = crate::audit::duplicates(&rows, &dismissed_duplicates(&app.store)?);
+    Ok(Json(json!({ "groups": groups })))
+}
+
+/// "Handled": the group is not shown again (a new copy makes a new group).
+async fn dismiss_duplicate(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let mut d = dismissed_duplicates(&app.store)?;
+    d.insert(id.chars().take(40).collect());
+    app.store.put_setting(DISMISSED_DUPLICATES, &json!(d))?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

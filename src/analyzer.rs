@@ -225,6 +225,26 @@ pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Iss
     cov
 }
 
+/// At most this many stories (and bugs) and test cases are read from a project.
+pub const MAX_REQUIREMENTS: usize = 2000;
+pub const MAX_TESTS: usize = 5000;
+
+/// Warnings when a project has more stories or tests than are read.
+pub fn limit_warnings(reqs: usize, tests: usize) -> Vec<String> {
+    let mut w = Vec::new();
+    if reqs >= MAX_REQUIREMENTS {
+        w.push(format!(
+            "Only the first {MAX_REQUIREMENTS} stories were read: add an Extra JQL filter in Settings → Jira (e.g. a component or fix version) to analyse part of the project."
+        ));
+    }
+    if tests >= MAX_TESTS {
+        w.push(format!(
+            "Only the first {MAX_TESTS} test cases were read: stories whose tests were not read can look untested, and suggested tests may already exist."
+        ));
+    }
+    w
+}
+
 impl Analyzer {
     pub async fn fetch(&self, project: &str) -> Result<(Vec<Issue>, Vec<Issue>)> {
         let types = crate::types::jql_list(&self.requirement_types_for(project).await);
@@ -237,7 +257,7 @@ impl Analyzer {
             .jira
             .search(
                 &format!("project = \"{project}\" AND issuetype in ({types}){extra} ORDER BY key"),
-                2000,
+                MAX_REQUIREMENTS,
             )
             .await?;
         let tests = self
@@ -247,7 +267,7 @@ impl Analyzer {
                     "project = \"{project}\" AND issuetype = \"{}\" ORDER BY key",
                     self.s.test_issue_type
                 ),
-                5000,
+                MAX_TESTS,
             )
             .await?;
         tracing::info!(
@@ -725,7 +745,7 @@ impl Analyzer {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         let (reqs, tests) = self.fetch(project).await?;
-        let mut warnings: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = limit_warnings(reqs.len(), tests.len());
         let ncrs = match self.fetch_ncrs_with_note(project).await {
             Ok((n, note)) => {
                 warnings.extend(note);

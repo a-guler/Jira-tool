@@ -131,6 +131,7 @@ pub async fn publish_with(
     ids: Option<&[i64]>,
     fix_version: Option<&str>,
 ) -> Result<PublishResult> {
+    let _writing = store.begin_write(project, "creating test cases")?;
     let mut candidates = store.list_drafts(project, Some("approved"))?;
     match ids {
         Some(ids) => candidates.retain(|d| ids.contains(&d.id)),

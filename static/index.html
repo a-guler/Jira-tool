@@ -172,16 +172,25 @@
   .conf { display:inline-block; width:46px; height:6px; background:var(--track); border-radius:3px; overflow:hidden; vertical-align:middle; margin-right:6px; }
   .conf > div { height:100%; background:var(--accent); }
   .ftype { font-size:11px; padding:0 6px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
-  .tabs { display:flex; gap:4px; margin:4px 0 16px; border-bottom:1px solid var(--line); overflow:visible; flex-wrap:nowrap; position:relative; }
-  .tabs .tab.spill { display:none !important; }
-  .tab-more { position:relative; flex:none; } .tab-more .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
-  .more-menu { position:absolute; top:calc(100% + 4px); left:0; z-index:30; min-width:220px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:4px; }
-  .tab-more:has(+ .tab[data-tab=jlog]) .more-menu { left:auto; right:0; }
-  .more-menu button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:8px 10px; font-size:14px; }
-  .more-menu button:hover, .more-menu button:focus-visible { background:var(--neutral-soft); outline:none; } .more-menu button.active { color:var(--accent); font-weight:600; }
-  .tab { white-space:nowrap; flex-shrink:0; border:none; background:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 11px; color:var(--muted); }
-  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px; }
+  /* pages: a side menu in groups, every page one click away; a wrapped bar on narrow windows */
+  main { max-width:1440px; }
+  .shell { display:grid; grid-template-columns:212px minmax(0,1fr); gap:28px; align-items:start; }
+  .tabs { position:sticky; top:12px; display:flex; flex-direction:column; gap:1px; padding:4px 0; }
+  .tab { display:flex; align-items:center; gap:6px; width:100%; text-align:left; white-space:nowrap; border:none; background:none; border-radius:6px; padding:7px 10px; color:var(--ink); font-size:14px; border-left:3px solid transparent; }
+  .tab:hover { background:var(--neutral-soft); }
+  .tab.active { color:var(--accent); background:var(--accent-soft); border-left-color:var(--accent); font-weight:600; }
+  .tab > span:not(.tw):not(:empty) { margin-left:auto; }
+  .nav-h { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:14px 10px 4px; }
+  .nav-sep { border-top:1px solid var(--line); margin:12px 6px 6px; }
+  .dupes { border-left:3px solid var(--warn-line); } .dupes ul { margin:6px 0 0; padding-left:18px; } .dupes li { margin-bottom:8px; } .dupe-keys { margin-top:2px; font-size:13px; }
+  .pub-run { margin:0 0 12px; } .pub-run .bar { margin-top:8px; }
+  @media (max-width:1099px) {
+    .shell { display:block; }
+    .tabs { position:static; flex-direction:row; flex-wrap:wrap; gap:2px 4px; padding:0 0 8px; margin-bottom:16px; border-bottom:1px solid var(--line); }
+    .tab { width:auto; padding:6px 10px; border-left:none; }
+    .nav-h, .nav-sep { display:none; }
+  }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:12px; margin-bottom:18px; }
   .kpi { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
   .kpi .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; }
   .kpi .l { color:var(--muted); font-size:12px; }
@@ -216,9 +225,9 @@
   .ver-pill { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:12px; color:var(--accent); background:var(--accent-soft); border:1px solid var(--accent-line); }
   .ltests > * { margin-bottom:3px; font-size:13px; } .ltests summary { cursor:pointer; } .ltest-desc { white-space:pre-wrap; font-size:12px; margin:4px 0 6px 12px; max-width:420px; }
   ul.dups li { margin-bottom:8px; } ul.dups button { margin-top:3px; }
-  @media (max-width:1480px) { #theme-btn .tw, .tab .tw { display:none; } #theme-btn { min-width:36px; } .tab[data-tab=jlog], .tab[data-tab=settings] { font-size:16px; padding-left:10px; padding-right:10px; } }
+  @media (max-width:1480px) { #theme-btn .tw { display:none; } #theme-btn { min-width:36px; } }
   header { gap:12px; }
-  @media (min-width:1100px) { header { flex-wrap:nowrap; } header > label, header .hbtns, header h1, .modes, #analyze, #pin-btn { flex:none; white-space:nowrap; } }
+  @media (min-width:1280px) { header { flex-wrap:nowrap; } header > label, header .hbtns, header h1, .modes, #analyze, #pin-btn { flex:none; white-space:nowrap; } }
   #mode .pill { white-space:nowrap; }
   .exec-card .exec-row { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:6px 0; } .exec-card .exec-row button { margin-left:auto; }
   .run { font-size:12px; font-weight:600; padding:1px 7px; border-radius:9px; } .run.pass { color:var(--good, #1f845a); background:rgba(31,132,90,.12); }
@@ -320,7 +329,7 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #msg:empty { display:none; }
   .empty { padding:40px; text-align:center; color:var(--muted); }
-  .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:0 0 14px; }
+  .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:0 0 14px; }
   .cat { text-align:left; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:8px; padding:10px 14px; cursor:pointer; }
   .cat .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
   .cat .l { font-size:13px; } .cat .d { font-size:12px; color:var(--muted); }
@@ -481,28 +490,33 @@
   <button type="button" id="theme-btn"></button></span>
 </header>
 <main>
+  <div class="shell">
+    <nav class="tabs" aria-label="Pages">
+      <button class="tab eng-only" data-tab="overview">★ My projects</button>
+    <div class="nav-h eng-only" role="presentation">Analyse</div>
+      <button class="tab eng-only active" data-tab="report">Coverage report</button>
+      <button class="tab eng-only" data-tab="knowledge" title="What the AI knows about the project: correct it, add a glossary and rules, and answer its questions">Project knowledge <span id="kn-count"></span></button>
+      <button class="tab eng-only" data-tab="specs" title="Specifications: which requirements of a specification document the stories describe, and which tests check them">Specifications</button>
+      <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
+    <div class="nav-h eng-only" role="presentation">Write</div>
+      <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
+      <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
+    <div class="nav-h eng-only" role="presentation">Run &amp; verify</div>
+      <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
+      <button class="tab eng-only" data-tab="tracking" title="Your test executions with every test result, and the NCRs to verify or still open">Execution &amp; NCRs</button>
+      <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
+      <button class="tab eng-only" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
+      <button class="tab lead-only" data-tab="lead-portfolio" title="What needs you, what is coming up, and how every project you follow is doing">Dashboard</button>
+      <button class="tab lead-only" data-tab="lead-releases" title="Releases coming up in all projects, and how much of each is tested">Releases</button>
+      <button class="tab lead-only" data-tab="lead-plans" title="Who has which test plans and executions, what is overdue, how far the runs are">Team &amp; test runs</button>
+      <button class="tab lead-only" data-tab="lead-report" title="A status report for your manager or the team, as Markdown or Excel">Status report</button>
+      <div class="nav-sep" role="presentation"></div>
+      <button class="tab" data-tab="jlog" title="Jira changes: everything this app changed in Jira (tests created, links, fields, comments, test sets and executions)" aria-label="Jira changes">🕘<span class="tw"> Jira changes</span></button>
+      <button class="tab" data-tab="settings" title="Settings" aria-label="Settings">⚙<span class="tw"> Settings</span></button>
+    </nav>
+    <div class="pages">
   <div id="update-banner"></div>
   <div id="job"></div>
-  <div class="tabs">
-    <button class="tab eng-only" data-tab="overview">★ My projects</button>
-    <button class="tab active eng-only" data-tab="report">Coverage report</button>
-    <button class="tab eng-only" data-tab="drafts">Test case drafts</button>
-    <button class="tab eng-only" data-tab="stories" title="Behaviour that is tested or reported, or promised by an epic, but written down in no story: drafted with AI from the evidence">Missing stories</button>
-    <button class="tab eng-only" data-tab="specs" title="Specifications: which requirements of a specification document the stories describe, and which tests check them">Specifications</button>
-    <button class="tab eng-only" data-tab="knowledge" title="What the AI knows about the project: correct it, add a glossary and rules, and answer its questions">Project knowledge <span id="kn-count"></span></button>
-    <button class="tab eng-only" data-tab="fields" title="Wrong or missing components, priorities, severities and labels, and tests linked to the wrong story">Field suggestions <span id="fields-count"></span></button>
-    <button class="tab eng-only" data-tab="ncr" title="Were resolved non-conformance reports closed properly, and did the fix hold?">NCR verification <span id="ncr-count"></span></button>
-    <button class="tab eng-only" data-tab="release" title="Which existing tests to run for a release">Release regression</button>
-    <button class="tab eng-only" data-tab="tracking" title="Your test executions with every test result, and the NCRs to verify or still open">Execution &amp; NCRs</button>
-    <button class="tab eng-only" data-tab="sets" title="Test sets: edit them, and suggestions for grouping tests">Test sets</button>
-    <button class="tab lead-only" data-tab="lead-portfolio" title="What needs you, what is coming up, and how every project you follow is doing">Dashboard</button>
-    <button class="tab lead-only" data-tab="lead-releases" title="Releases coming up in all projects, and how much of each is tested">Releases</button>
-    <button class="tab lead-only" data-tab="lead-plans" title="Who has which test plans and executions, what is overdue, how far the runs are">Team &amp; test runs</button>
-    <button class="tab lead-only" data-tab="lead-report" title="A status report for your manager or the team, as Markdown or Excel">Status report</button>
-    <div id="tab-more" class="tab-more" hidden><button type="button" class="tab" id="more-btn" aria-haspopup="menu" aria-expanded="false">More ▾</button><div id="more-menu" class="more-menu" role="menu" hidden></div></div>
-    <button class="tab" data-tab="jlog" style="margin-left:auto" title="Jira changes: everything this app changed in Jira (tests created, links, fields, comments, test sets and executions)" aria-label="Jira changes">🕘<span class="tw"> Jira changes</span></button>
-    <button class="tab" data-tab="settings" title="Settings" aria-label="Settings">⚙<span class="tw"> Settings</span></button>
-  </div>
   <section id="overview" hidden></section>
   <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
@@ -520,6 +534,8 @@
   <section id="lead-plans" hidden></section>
   <section id="lead-report" hidden></section>
   <section id="settings" hidden></section>
+    </div>
+  </div>
 </main>
 <section id="setup" hidden aria-label="Setup assistant"></section>
 <script src="/i18n/tr.js"></script>
@@ -718,43 +734,10 @@ let MODE = "engineer";
 document.querySelectorAll(".tab[data-tab]").forEach(b => b.onclick = () => {
   const name = b.dataset.tab;
   document.querySelectorAll(".tab[data-tab]").forEach(x => x.classList.toggle("active", x === b));
-  document.querySelectorAll("main > section").forEach(s => { s.hidden = s.id !== name; });
+  document.querySelectorAll(".pages > section").forEach(s => { s.hidden = s.id !== name; });
   if (name !== "settings") lastTab[MODE] = name;
-  closeMore(); layoutTabs();
   TAB_LOAD[name]?.();
 });
-
-// ---- tab bar: what does not fit goes into "More ▾" (no scroll bar)
-const tabBar = $(".tabs"), moreBox = $("#tab-more"), moreBtn = $("#more-btn"), moreMenu = $("#more-menu");
-function closeMore() { moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false"); }
-let layingOut = false;
-function layoutTabs() {
-  layingOut = true;
-  const all = [...tabBar.querySelectorAll(":scope > .tab[data-tab]")];
-  all.forEach(t => t.classList.remove("spill"));
-  moreBox.hidden = true;
-  const fits = () => tabBar.scrollWidth <= tabBar.clientWidth + 1;
-  if (!fits()) {
-    moreBox.hidden = false;
-    // the right-hand ones (Jira changes, Settings) and the open tab stay; others go from the end
-    const movable = all.filter(t => t.offsetParent !== null && !["jlog", "settings"].includes(t.dataset.tab) && !t.classList.contains("active")).reverse();
-    for (const t of movable) { if (fits()) break; t.classList.add("spill"); }
-  }
-  const spilled = all.filter(t => t.classList.contains("spill"));
-  moreBox.hidden = !spilled.length;
-  fill(moreMenu, spilled.map(t => el("button", { type: "button", role: "menuitem", title: t.title || null,
-    onclick: () => { closeMore(); t.click(); } }, t.textContent.trim())));
-  setTimeout(() => { layingOut = false; });
-}
-moreBtn.onclick = e => { e.stopPropagation(); const open = moreMenu.hidden; moreMenu.hidden = !open; moreBtn.setAttribute("aria-expanded", String(open)); if (open) moreMenu.querySelector("button")?.focus(); };
-document.addEventListener("click", e => { if (!moreBox.contains(e.target)) closeMore(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !moreMenu.hidden) { closeMore(); moreBtn.focus(); } });
-let tabTimer = null;
-const relayout = () => { if (layingOut) return; cancelAnimationFrame(tabTimer); tabTimer = requestAnimationFrame(layoutTabs); };
-new ResizeObserver(relayout).observe(tabBar);
-// labels change with the language and with counts ("Field suggestions 3")
-new MutationObserver(ms => { if (ms.some(m => !moreBox.contains(m.target))) relayout(); }).observe(tabBar, { childList: true, subtree: true, characterData: true });
-document.fonts?.ready.then(relayout);
 
 let CFG = {};
 async function init() {
@@ -928,7 +911,9 @@ async function loadOverview() {
   if (!o.projects.length) {
     fill(box, el("div", { class: "empty" },
       "No pinned projects yet. Open the project list and click ☆ next to the projects you work on (or ☆ Pin next to it). ",
-      "They show up here with their coverage and what changed, and can be re-analysed automatically."));
+      "They show up here with their coverage and what changed, and can be re-analysed automatically.",
+      project() ? el("div", { style: "margin-top:12px" }, el("button", { class: "primary", onclick: async () => { await togglePin(project()); loadOverview(); } },
+        "☆ Pin ", el("span", { translate: "no" }, project()))) : null));
     return;
   }
   const h = o.auto_analyze_hours;
@@ -987,7 +972,7 @@ function setMode(m, { save = true } = {}) {
   document.querySelectorAll("header .modes button").forEach(b => { b.classList.toggle("on", b.dataset.mode === MODE); b.setAttribute("aria-pressed", b.dataset.mode === MODE); });
   if (save) api("/api/prefs", { method: "PUT", body: JSON.stringify({ mode: MODE }) }).then(p => { PREFS = p; }).catch(() => {});
   const settingsOpen = !$("#settings").hidden;
-  if (!settingsOpen) showTab(lastTab[MODE]); else layoutTabs();
+  if (!settingsOpen) showTab(lastTab[MODE]);
 }
 document.querySelectorAll("header .modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 setMode("engineer", { save: false });
@@ -1540,6 +1525,9 @@ function mdToHtml(md) {
 }
 async function loadLeadReport(fresh) {
   const box = $("#lead-report");
+  if (!(PREFS.pinned || []).length) return fill(box, el("div", { class: "empty" },
+    "No projects in this view yet, so there is nothing to report. ",
+    el("button", { onclick: () => document.querySelector('.tab[data-tab="lead-portfolio"]').click() }, "Choose projects")));
   fill(box, el("div", { class: "empty" }, "Putting the report together…"));
   let md;
   try {
@@ -1951,9 +1939,15 @@ function renderRelease(busy) {
         s.runs_read ? "" : " · Last run results not available (they come from Xray: on Jira Cloud add the Xray API key in Settings → Jira)."),
       s.tests.length ? execCard(key, s) : null,
       jqlRow("Must:", s.jql_must), jqlRow("Must + should:", s.jql_must_should), jqlRow("All:", s.jql_all),
-      s.untested_stories.length ? el("div", { class: "banner" }, el("b", {}, "No tests yet: "),
-        s.untested_stories.map((u, i) => [i ? ", " : "", el("a", { href: "#", title: u.summary, onclick: e => { e.preventDefault(); openDrafts(u.key); } }, u.key)]),
-        " — run the analysis to get test drafts for them.") : null,
+      s.untested_stories.length ? (() => {
+        const link = u => el("a", { href: "#", title: u.summary, onclick: e => { e.preventDefault(); openDrafts(u.key); } }, u.key);
+        const ready = s.untested_stories.filter(u => u.drafts), none = s.untested_stories.filter(u => !u.drafts);
+        return el("div", { class: "banner" }, el("b", {}, "No tests yet: "),
+          ready.length ? [ready.map((u, i) => [i ? ", " : "", link(u), " ", el("span", { class: "muted" }, `(${plural(u.drafts, "draft")})`)]),
+            " — review their drafts and add them to Jira."] : null,
+          ready.length && none.length ? el("br") : null,
+          none.length ? [none.map((u, i) => [i ? ", " : "", link(u)]), " — run the analysis to get test drafts for them."] : null);
+      })() : null,
       s.tests.length ? el("table", {},
         el("thead", {}, el("tr", {}, ["", "Test", "Why", "Last run", "Stories"].map(h => el("th", {}, h)))),
         el("tbody", {}, s.tests.map(x => el("tr", {},
@@ -2006,8 +2000,11 @@ async function loadJiraLog() {
   const box = $("#jlog");
   const scoped = jlogState.scope === "project" && project();
   let rows;
-  try { rows = await api(`/api/jira-log?limit=2000${scoped ? "&project=" + encodeURIComponent(project()) : ""}`); }
-  catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  const q = scoped ? "&project=" + encodeURIComponent(project()) : "";
+  let dupes = [];
+  try {
+    [rows, dupes] = await Promise.all([api(`/api/jira-log?limit=2000${q}`), api(`/api/jira-log/duplicates${q.replace("&", "?")}`).then(d => d.groups).catch(() => [])]);
+  } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
   const shown = rows.filter(r => !jlogState.action || r.action === jlogState.action);
   const csv = () => {
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
@@ -2026,6 +2023,7 @@ async function loadJiraLog() {
       el("span", { class: "muted" }, plural(shown.length, "change")),
       shown.length ? el("button", { style: "margin-left:auto", onclick: csv }, "Download CSV") : null),
     el("p", { class: "muted", style: "margin-top:0" }, "Everything this app changed in Jira, newest first: tests it created, links, fields, comments, test sets and test executions. Kept when a project is reset."),
+    dupes.length ? dupesCard(dupes) : null,
     shown.length ? el("table", { class: "fs" },
       el("thead", {}, el("tr", {}, ["When", "Issue", "Change", "Details"].map(h => el("th", {}, h)))),
       el("tbody", {}, shown.map(r => el("tr", { "data-text": [r.issue, r.action, r.detail].join(" ").toLowerCase() },
@@ -2034,6 +2032,21 @@ async function loadJiraLog() {
         el("td", { style: "white-space:nowrap" }, el("span", { class: "jl-act jl-" + r.action.replace(/ /g, "-") }, JLOG_ACTIONS[r.action] || r.action)),
         el("td", {}, r.detail)))))
     : el("div", { class: "empty" }, rows.length ? "No changes of this kind." : "Nothing changed in Jira yet (changes are recorded from version 0.21 on)."));
+}
+
+// Issues the app created more than once (same type, summary and links): check them in Jira.
+function dupesCard(groups) {
+  return el("div", { class: "card dupes" },
+    el("h3", {}, `⚠ Possible duplicates (${groups.length})`),
+    el("p", { class: "muted" }, "The app created these issues more than once with the same summary and links, e.g. after a double click. Open them in Jira, delete the extra copies, then mark them as handled."),
+    el("ul", {}, groups.map(g => el("li", {},
+      el("span", { class: "ftype" }, g.type), " ", el("b", { translate: "no" }, g.summary),
+      g.links.length ? el("span", { class: "muted" }, " · linked to ", g.links.map((k, i) => [i ? ", " : "", jk(k)])) : null,
+      el("div", { class: "dupe-keys" }, g.issues.map((x, i) => [i ? " · " : "", jk(x.key), " ", el("span", { class: "muted", title: new Date(x.at).toLocaleString(LOC()) }, ago(x.at))]),
+        " ", el("button", { class: "small", title: "Hide this group: you checked it in Jira", onclick: async e => {
+          e.target.disabled = true;
+          try { await api(`/api/jira-log/duplicates/${g.id}/dismiss`, { method: "POST", body: "{}" }); loadJiraLog(); } catch (err) { msg("Error: " + err.message); e.target.disabled = false; }
+        } }, "Handled"))))));
 }
 
 // ------------------------------------------------------------ execution & NCR tracking
@@ -4454,7 +4467,10 @@ async function loadDrafts() {
         ["xlsx", "csv"].map(f => el("a", { href: `/api/projects/${project()}/drafts/export?format=${f}&status=${st}`,
           title: f === "csv" ? "One row per step, grouped by TCID: the layout the Xray and Zephyr test case importers read" : "Excel: one sheet with a row per test, one with a row per step" }, f === "csv" ? "CSV" : "Excel"))),
       el("label", { style: "margin-left:auto", title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
-      el("button", { class: "primary", onclick: publishApproved, ...(approved ? {} : { disabled: "" }) }, `Add ${approved} approved to Jira`)),
+      el("button", { class: "primary", onclick: publishApproved, ...(approved && !pubRun ? {} : { disabled: "" }) }, pubRun ? "Creating in Jira…" : `Add ${approved} approved to Jira`)),
+    pubRun ? el("div", { class: "card pub-run", role: "status" },
+      el("b", {}, `Creating test cases in Jira: ${pubRun.done} of ${pubRun.total}`),
+      el("div", { class: "bar" }, el("div", { style: `width:${Math.max(3, 100 * pubRun.done / pubRun.total)}%` }))) : null,
     el("div", { id: "bulk-panel" }),
     ...(ds.length ? draftGroups(ds, catOf, compact) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
 }
@@ -4644,22 +4660,40 @@ async function bulk(ds, action) {
   for (const d of ds.filter(d => d.status === "draft")) await api(`/api/drafts/${d.id}/${action}`, { method: "POST", body: "{}" });
   loadDrafts();
 }
+// Approved drafts go to Jira a few at a time, so the page can show how far it got; one run at a time
+// (the button is disabled, and the server refuses a second write of the project).
+let pubRun = null;
 async function publishApproved() {
+  if (pubRun) return;
+  const all = await api(`/api/projects/${project()}/drafts`);
+  const ids = all.filter(d => d.status === "approved").map(d => d.id);
+  if (!ids.length) return loadDrafts();
+  const limit = CFG.max_publish_per_run || 25, take = ids.slice(0, limit), left = ids.length - take.length;
   const v = pubVersion.choice === "story" ? "the fix version of its story" : pubVersion.choice ? `fix version ${pubVersion.choice}` : "no fix version";
-  if (!confirm(`Create the approved test cases in Jira, link them to their stories and give each ${v}?`)) return;
-  msg("Publishing…");
+  if (!confirm(`Create ${plural(take.length, "approved test case")} in Jira, link them to their stories and give each ${v}?` +
+    (left ? `\n\nAt most ${limit} at a time (Settings → Max issues per publish): ${left} more stay approved for the next click.` : ""))) return;
+  pubRun = { done: 0, total: take.length, created: [], failed: [], dry: false };
+  loadDrafts();
   try {
-    const r = await api(`/api/projects/${project()}/publish`, { method: "POST", body: JSON.stringify({ fix_version: pubVersion.choice }) });
-    const c = r.created || [];
+    for (let i = 0; i < take.length; i += 5) {
+      const r = await api(`/api/projects/${project()}/publish`, { method: "POST", body: JSON.stringify({ fix_version: pubVersion.choice, draft_ids: take.slice(i, i + 5) }) });
+      pubRun.created.push(...(r.created || [])); pubRun.failed.push(...(r.failed || [])); pubRun.dry = r.dry_run;
+      pubRun.done = Math.min(take.length, i + 5);
+      if (i + 5 < take.length) await loadDrafts();
+    }
+    const { created: c, failed } = pubRun;
     const steps = [...new Set(c.map(x => x.steps).filter(Boolean))];
     const vers = [...new Set(c.flatMap(x => x.fix_versions))];
     const warn = c.flatMap(x => x.warnings.map(w => `${x.jira_key}: ${w}`));
-    msg(r.dry_run ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
-      : [`Created ${c.length}${r.failed.length ? `, failed ${r.failed.length}` : ""}.`,
+    msg(pubRun.dry ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
+      : [`Created ${c.length}${failed.length ? `, failed ${failed.length}` : ""}.`,
          steps.length ? "Steps: " + steps.map(x => ({ xray: "as Xray test steps", zephyr: "as Zephyr test steps", description: "in the description" }[x] || x)).join(" / ") + "." : "",
          vers.length ? `Fix version: ${vers.join(", ")}.` : "",
-         warn.length ? "⚠ " + warn.join("; ") : ""].filter(Boolean).join(" "));
+         failed.length ? "Failed: " + failed.map(f => f.error).join("; ") : "",
+         warn.length ? "⚠ " + warn.join("; ") : "",
+         left ? `${left} more approved are waiting: click Add again.` : ""].filter(Boolean).join(" "));
   } catch (e) { msg("Error: " + e.message); }
+  pubRun = null;
   loadDrafts();
 }
 init().catch(e => msg("Error: " + e.message));

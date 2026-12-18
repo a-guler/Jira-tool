@@ -149,14 +149,41 @@ impl Analyzer {
                 if open && g["epic"].as_str().unwrap_or("").is_empty() {
                     let id = g["id"].as_str().unwrap_or("");
                     let group = g["group"].as_str().unwrap_or("");
+                    let title = g["title"].as_str().unwrap_or("");
+                    // a drafted story is placed by what the draft says, not only by its title
+                    let d = &g["draft"];
+                    let summary = d["summary"]
+                        .as_str()
+                        .filter(|x| !x.trim().is_empty())
+                        .unwrap_or(title);
+                    let draft = if d.is_object() {
+                        let criteria: Vec<&str> = d["criteria"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|c| c["text"].as_str())
+                            .take(4)
+                            .collect();
+                        format!(
+                            " Draft: {} {}{}",
+                            clip(d["user_story"].as_str().unwrap_or(""), 200),
+                            clip(d["description"].as_str().unwrap_or(""), 300),
+                            if criteria.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" Acceptance criteria: {}", clip(&criteria.join("; "), 300))
+                            }
+                        )
+                    } else {
+                        String::new()
+                    };
                     items.push(Item {
                         r: format!("gap:{id}"),
                         key: String::new(),
                         kind: "gap",
-                        summary: g["title"].as_str().unwrap_or("").to_string(),
+                        summary: summary.to_string(),
                         text: format!(
-                            "{} {}{}",
-                            g["title"].as_str().unwrap_or(""),
+                            "{summary} {}{}{draft}",
                             g["behaviour"].as_str().unwrap_or(""),
                             if group.is_empty() {
                                 String::new()
@@ -306,6 +333,9 @@ impl Analyzer {
     /// Accept a suggestion: create the new epic (if it is one), and put the chosen items under
     /// it. Stories are changed in Jira; gaps get the epic they will be created under.
     pub async fn apply_epic_group(&self, project: &str, id: &str, body: &Value) -> Result<Value> {
+        let _writing = self
+            .store
+            .begin_write(project, "putting stories under an epic")?;
         let key = setting_key(project);
         let mut v = self.epic_groups(project)?;
         let g = v["groups"]

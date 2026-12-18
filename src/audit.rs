@@ -2,14 +2,87 @@
 //!
 //! [`Audited`] wraps a Jira connection: reads pass through, and each write that succeeds is
 //! logged in the store with the issue, what was done and when.
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use serde_json::{json, Value};
 
 use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, Project, TestRun, TestStep, Version};
 use crate::store::Store;
+
+/// Issues the app created more than once (e.g. a double click before 0.38): the same type and
+/// summary in the same project, linked to the same issues. `rows` are [`Store::jira_log`] rows;
+/// groups whose id is in `dismissed` are left out. Newest first.
+pub fn duplicates(rows: &[Value], dismissed: &HashSet<String>) -> Vec<Value> {
+    // (project, type, summary, links) -> [(key, at, summary)]
+    type GroupKey = (String, String, String, String);
+    type Created = (String, String, String);
+    let s = |r: &Value, k: &str| r[k].as_str().unwrap_or("").to_string();
+    let mut links: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for r in rows.iter().filter(|r| r["action"] == "linked") {
+        let (a, detail) = (s(r, "issue"), s(r, "detail"));
+        if let Some(b) = detail.split_whitespace().last() {
+            links.entry(a.clone()).or_default().insert(b.to_string());
+            links.entry(b.to_string()).or_default().insert(a);
+        }
+    }
+    let norm = |t: &str| {
+        t.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim_end_matches(['.', '!', ' '])
+            .to_string()
+    };
+    let mut groups: BTreeMap<GroupKey, Vec<Created>> = BTreeMap::new();
+    for r in rows.iter().filter(|r| r["action"] == "created") {
+        let detail = s(r, "detail");
+        let Some((kind, rest)) = detail.split_once(": ") else {
+            continue;
+        };
+        let summary = rest.rsplit_once(" · fix version ").map_or(rest, |(a, _)| a);
+        let key = s(r, "issue");
+        let linked = links
+            .get(&key)
+            .map(|l| l.iter().cloned().collect::<Vec<_>>().join(","))
+            .unwrap_or_default();
+        groups
+            .entry((s(r, "project"), kind.to_lowercase(), norm(summary), linked))
+            .or_default()
+            .push((key, s(r, "at"), summary.to_string()));
+    }
+    let mut out: Vec<Value> = groups
+        .into_iter()
+        .filter(|(_, v)| v.len() > 1)
+        .filter_map(|((project, _, _, linked), mut v)| {
+            v.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+            let keys: Vec<&str> = v.iter().map(|x| x.0.as_str()).collect();
+            let id = format!("d{}", crate::analyzer::fingerprint(&keys));
+            if dismissed.contains(&id) {
+                return None;
+            }
+            let first = rows
+                .iter()
+                .find(|r| r["action"] == "created" && r["issue"] == v[0].0.as_str())
+                .map(|r| s(r, "detail"))
+                .unwrap_or_default();
+            Some(json!({
+                "id": id,
+                "project": project,
+                "type": first.split_once(": ").map_or("", |(k, _)| k),
+                "summary": v[0].2,
+                "links": if linked.is_empty() { vec![] } else { linked.split(',').collect::<Vec<_>>() },
+                "issues": v.iter().map(|(k, at, _)| json!({"key": k, "at": at})).collect::<Vec<_>>(),
+                "latest": v.last().map(|x| x.1.clone()),
+            }))
+        })
+        .collect();
+    out.sort_by(|a, b| b["latest"].as_str().cmp(&a["latest"].as_str()));
+    out
+}
 
 pub struct Audited {
     inner: Arc<dyn JiraApi>,
@@ -254,5 +327,103 @@ impl JiraApi for Audited {
         };
         self.log("assigned", key, format!("to {who}"));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(action: &str, issue: &str, detail: &str, at: &str) -> Value {
+        json!({"project": "SHOP", "action": action, "issue": issue, "detail": detail, "at": at})
+    }
+
+    #[test]
+    fn issues_created_twice_are_found() {
+        let rows = vec![
+            row(
+                "created",
+                "SHOP-10",
+                "Test: Login works · fix version 2.4",
+                "2026-01-01T10:00:00Z",
+            ),
+            row("linked", "SHOP-10", "Tests SHOP-1", "2026-01-01T10:00:01Z"),
+            row(
+                "created",
+                "SHOP-11",
+                "Test: Login  works",
+                "2026-01-01T10:00:02Z",
+            ),
+            row("linked", "SHOP-11", "Tests SHOP-1", "2026-01-01T10:00:03Z"),
+            // the same title for another story is not a copy
+            row(
+                "created",
+                "SHOP-12",
+                "Test: Login works",
+                "2026-01-01T10:00:04Z",
+            ),
+            row("linked", "SHOP-12", "Tests SHOP-2", "2026-01-01T10:00:05Z"),
+            // a story linked from its evidence
+            row(
+                "created",
+                "SHOP-20",
+                "Story: Wishlist",
+                "2026-01-02T10:00:00Z",
+            ),
+            row(
+                "linked",
+                "SHOP-7",
+                "Relates SHOP-20",
+                "2026-01-02T10:00:01Z",
+            ),
+            row(
+                "created",
+                "SHOP-21",
+                "Story: Wishlist",
+                "2026-01-02T10:00:02Z",
+            ),
+            row(
+                "linked",
+                "SHOP-7",
+                "Relates SHOP-21",
+                "2026-01-02T10:00:03Z",
+            ),
+            row(
+                "created",
+                "SHOP-30",
+                "Epic: Shopping",
+                "2026-01-03T10:00:00Z",
+            ),
+        ];
+        let d = duplicates(&rows, &HashSet::new());
+        assert_eq!(d.len(), 2, "{d:#?}");
+        // newest first
+        assert_eq!(d[0]["type"], "Story");
+        assert_eq!(d[0]["links"], json!(["SHOP-7"]));
+        assert_eq!(d[1]["summary"], "Login works");
+        let keys: Vec<&str> = d[1]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["SHOP-10", "SHOP-11"]);
+        // handled groups are hidden; a new copy makes a new group
+        let gone: HashSet<String> = [d[0]["id"].as_str().unwrap().to_string()].into();
+        assert_eq!(duplicates(&rows, &gone).len(), 1);
+        let mut more = rows.clone();
+        more.push(row(
+            "created",
+            "SHOP-22",
+            "Story: Wishlist",
+            "2026-01-04T10:00:00Z",
+        ));
+        more.push(row(
+            "linked",
+            "SHOP-7",
+            "Relates SHOP-22",
+            "2026-01-04T10:00:01Z",
+        ));
+        assert_eq!(duplicates(&more, &gone).len(), 2);
     }
 }

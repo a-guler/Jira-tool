@@ -100,6 +100,12 @@ async fn changed_story_flags_its_older_tests() {
 #[tokio::test]
 async fn regression_set_for_a_release() {
     let (a, _) = analyzer(|_| {});
+    // SHOP-3 already has a test draft waiting for review
+    let t: jira_test_assistant::models::SuggestedTest = serde_json::from_value(json!({
+        "title": "Add one product", "covers": "SHOP-3", "steps": []
+    }))
+    .unwrap();
+    a.store.add_draft("SHOP", &t).unwrap();
     let set = a.regression_for("SHOP", "2.4").await.unwrap();
     let tests = set["tests"].as_array().unwrap();
     let tier = |k: &str| {
@@ -119,6 +125,8 @@ async fn regression_set_for_a_release() {
     // SHOP-103 failed in its last run (the demo's SHOP-401): it comes first
     assert_eq!(set["jql_must"], "key in (SHOP-103, SHOP-102)");
     assert_eq!(keys(&set["untested_stories"], "key"), ["SHOP-3", "SHOP-4"]);
+    assert_eq!(set["untested_stories"][0]["drafts"], 1);
+    assert_eq!(set["untested_stories"][1]["drafts"], 0);
     let csv = jira_test_assistant::release::to_csv(&set);
     assert!(csv.starts_with("Tier,Test,Summary"));
     assert!(csv.contains("\"must\",\"SHOP-102\""));
