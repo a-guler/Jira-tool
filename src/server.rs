@@ -362,6 +362,14 @@ pub fn router(state: AppState) -> Router {
             get(export_knowledge),
         )
         .route(
+            "/api/projects/{key}/knowledge/lessons/learn",
+            post(learn_lessons),
+        )
+        .route(
+            "/api/projects/{key}/knowledge/lessons/{id}/{action}",
+            post(lesson_action),
+        )
+        .route(
             "/api/projects/{key}/knowledge/import",
             post(import_knowledge).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
         )
@@ -1509,6 +1517,8 @@ async fn edit_draft(
 struct Review {
     reviewer: Option<String>,
     note: Option<String>,
+    /// Why a draft is rejected (see `knowledge::REJECT_REASONS`): the AI learns from it.
+    reason: Option<String>,
 }
 
 async fn set(a: &Analyzer, id: i64, status: &str, r: Review) -> ApiResult<Json<Option<Draft>>> {
@@ -1533,7 +1543,38 @@ async fn reject(
     Json(r): Json<Review>,
 ) -> ApiResult<Json<Option<Draft>>> {
     let a = app.get();
-    set(&a, id, "rejected", r).await
+    let d = editable(&a, id)?;
+    if let Some(reason) = r.reason.as_deref().filter(|x| !x.is_empty()) {
+        a.note_rejection(
+            &d.project,
+            id,
+            &d.covers,
+            &d.test.title,
+            reason,
+            r.note.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    }
+    let note = match (r.reason.as_deref(), r.note.as_deref().map(str::trim)) {
+        (Some(c), Some(n)) if !c.is_empty() && !n.is_empty() => {
+            Some(format!("{}: {n}", reject_label(c)))
+        }
+        (Some(c), _) if !c.is_empty() => Some(reject_label(c).to_string()),
+        (_, n) => n.filter(|n| !n.is_empty()).map(String::from),
+    };
+    set(&a, id, "rejected", Review { note, ..r }).await
+}
+
+/// A rejection reason as the draft's note.
+fn reject_label(code: &str) -> &'static str {
+    match code {
+        "duplicate" => "Duplicate",
+        "out_of_scope" => "Out of scope",
+        "wrong" => "Misunderstands the story",
+        "trivial" => "Not worth a test",
+        "not_testable" => "Not testable like this",
+        _ => "Other",
+    }
 }
 
 /// Back to pending review (undo approve / reject).
@@ -1543,7 +1584,15 @@ async fn reopen_draft(
     Json(r): Json<Review>,
 ) -> ApiResult<Json<Option<Draft>>> {
     let a = app.get();
-    set(&a, id, "draft", r).await
+    let d = editable(&a, id)?;
+    // undoing a rejection also forgets its reason
+    let note = if d.status == "rejected" {
+        a.forget_rejection(&d.project, id)?;
+        Some(String::new())
+    } else {
+        r.note.clone()
+    };
+    set(&a, id, "draft", Review { note, ..r }).await
 }
 
 #[derive(Deserialize, Default)]
@@ -2333,7 +2382,7 @@ async fn edit_story(
 /// 404 for an unknown question or answer, 400 for what the user can fix.
 fn knowledge_error(e: anyhow::Error) -> ApiError {
     let m = format!("{e:#}");
-    if m.starts_with("no question ") || m.starts_with("no answer ") {
+    if m.starts_with("no question ") || m.starts_with("no answer ") || m.starts_with("no lesson ") {
         return ApiError(StatusCode::NOT_FOUND, m);
     }
     let user = [
@@ -2346,6 +2395,7 @@ fn knowledge_error(e: anyhow::Error) -> ApiError {
         "not a project knowledge file",
         "no proposal",
         "analyse the project first",
+        "reject at least",
     ];
     if user.iter().any(|u| m.contains(u)) {
         ApiError(StatusCode::BAD_REQUEST, m)
@@ -2467,6 +2517,40 @@ async fn delete_answer(
     Ok(Json(
         app.get()
             .edit_answer(&key, &id, None)
+            .map_err(knowledge_error)?,
+    ))
+}
+
+/// Ask the AI which rules would have avoided the rejected test drafts.
+async fn learn_lessons(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get()
+            .learn_lessons(&key)
+            .await
+            .map_err(knowledge_error)?,
+    ))
+}
+
+async fn lesson_action(
+    State(app): State<AppState>,
+    Path((key, id, action)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let accept = match action.as_str() {
+        "accept" => true,
+        "dismiss" => false,
+        _ => {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "use accept or dismiss".into(),
+            ))
+        }
+    };
+    Ok(Json(
+        app.get()
+            .lesson(&key, &id, accept)
             .map_err(knowledge_error)?,
     ))
 }

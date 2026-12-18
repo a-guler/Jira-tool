@@ -1006,6 +1006,8 @@ impl Analyzer {
             if let Err(e) = self.ask_questions(project, &brief, &asked, &ncrs).await {
                 tracing::warn!("questions not asked: {e:#}");
             }
+            // and rules from the test drafts rejected since the last time
+            self.learn_if_due(project).await;
         }
         Ok(report)
     }

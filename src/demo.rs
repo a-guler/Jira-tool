@@ -1157,6 +1157,37 @@ fn demo_questions(user: &str) -> String {
     json!({ "questions": q }).to_string()
 }
 
+/// Demo lessons: one rule for the reason given most often (seen at least twice).
+fn demo_lessons(user: &str) -> String {
+    let rows: Vec<&str> = user
+        .split("REJECTED TEST CASES")
+        .nth(1)
+        .unwrap_or("")
+        .lines()
+        .filter(|l| l.starts_with("- ["))
+        .collect();
+    let rules = [
+        ("too small", "Do not suggest a separate test for a message text, label or single field check; check it as a step of the functional test."),
+        ("out of scope", "Do not suggest tests for what the team does not test; see Out of scope."),
+        ("misunderstands", "Take expected results only from the story and its acceptance criteria; do not invent behaviour."),
+        ("cannot be tested", "Only suggest tests a tester can run through the user interface or the API, with an observable result."),
+    ];
+    let mut lessons = vec![];
+    for (reason, rule) in rules {
+        let hits: Vec<String> = rows
+            .iter()
+            .filter(|l| l.contains(reason))
+            .filter_map(|l| l.split("] ").nth(1)?.split(" | ").next().map(String::from))
+            .collect();
+        if hits.len() >= 2 && !user.contains(rule) {
+            lessons.push(json!({"rule": rule,
+                "why": format!("{} rejected tests were {reason}.", hits.len()),
+                "examples": hits.into_iter().take(3).collect::<Vec<_>>()}));
+        }
+    }
+    json!({ "lessons": lessons }).to_string()
+}
+
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
 pub struct DemoAi;
 
@@ -1191,6 +1222,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::stories::CATEGORY_SYSTEM) {
             return Ok(demo_categories(user));
+        }
+        if system.starts_with(crate::knowledge::LESSON_SYSTEM) {
+            return Ok(demo_lessons(user));
         }
         if system.starts_with(crate::knowledge::QUESTION_SYSTEM) {
             return Ok(demo_questions(user));

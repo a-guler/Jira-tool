@@ -390,7 +390,14 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 - **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
   and your answer are also added as a comment on the stories it concerns (not in dry run).
 
-What is re-analysed: rules, out of scope, the environment and answers about the whole project change
+- **Learning from rejected test drafts**: *Reject* on a test draft asks why in one click (duplicate,
+  out of scope, misunderstands the story, not worth a test, not testable like this, other) with an
+  optional note; *Skip* rejects without a reason. The next analysis of that story is told which tests
+  were rejected and why. After an analysis with 3 new reasons (or with *Learn now*) the AI proposes
+  general rules that would have avoided them; *Add to the rules* puts a rule in **How to write tests
+  here**, which every story follows. *Undo* on a rejected draft also forgets its reason.
+
+What is re-analysed: how to write tests, rules, out of scope, the environment and answers about the whole project change
 the analysis of every story; glossary terms and answers about a story only of the stories they
 concern. Knowledge is kept on this computer, also when you reset a project. **Export** saves it as a
 JSON file; **Import** adds what is new from such a file (or replaces everything), e.g. to give it to a

@@ -54,7 +54,55 @@ pub const BRIEF_FIELDS: &[&str] = &[
     "key_risks",
     "known_problems",
 ];
-pub const LISTS: &[&str] = &["rules", "out_of_scope", "environment"];
+pub const LISTS: &[&str] = &["test_rules", "rules", "out_of_scope", "environment"];
+
+pub const LESSON_SYSTEM: &str = "You are a senior QA lead. The test team rejected some test cases \
+an AI suggested for their Jira project, each with a reason. Find what the rejections have in common \
+and write general rules for suggesting test cases in this project that would have avoided them.
+For each: rule (one short instruction to the AI that writes the tests, e.g. \"Do not suggest separate \
+tests for message texts; check them in the functional test\"), why (one sentence: which rejections \
+show it), examples (titles of 2-4 rejected tests it covers).
+Only patterns seen in at least two rejections. Do not repeat a rule the team already has. At most 5, \
+the most useful first. None when there is no pattern.";
+
+/// Bump when the lesson prompt or answer format changes.
+const LESSONS_VERSION: &str = "lessons-1";
+/// Rejections kept per project, and new ones with a reason that start learning after an analysis.
+const MAX_REJECTIONS: usize = 500;
+const LEARN_AFTER: usize = 3;
+
+/// Why a test draft was rejected: code → what the AI is told.
+pub const REJECT_REASONS: &[(&str, &str)] = &[
+    ("duplicate", "duplicates an existing test"),
+    ("out_of_scope", "out of scope for this team"),
+    (
+        "wrong",
+        "misunderstands the story (wrong steps or expected result)",
+    ),
+    ("trivial", "too small or not worth a separate test"),
+    ("not_testable", "cannot be tested like this"),
+    ("other", "other"),
+];
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Lessons {
+    pub lessons: Vec<Lesson>,
+}
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Lesson {
+    pub rule: String,
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub examples: Vec<String>,
+}
+
+fn reason_text(code: &str) -> &'static str {
+    REJECT_REASONS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or("other", |(_, t)| t)
+}
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct Questions {
@@ -85,6 +133,10 @@ pub struct Knowledge {
     pub environment: Vec<String>,
     /// (question, answer, stories)
     pub answers: Vec<(String, String, Vec<String>)>,
+    /// How the team wants test cases written (learned from rejections or added by hand).
+    pub test_rules: Vec<String>,
+    /// Rejected test drafts: (story, title, why).
+    pub rejected: Vec<(String, String, String)>,
 }
 
 fn setting_key(project: &str) -> String {
@@ -151,6 +203,10 @@ impl Knowledge {
                 )
             })
         };
+        out.extend(list(
+            "How the team wants test cases (follow it)",
+            &self.test_rules,
+        ));
         out.extend(list("Business rules", &self.rules));
         out.extend(list(
             "Out of scope (do not suggest tests for it)",
@@ -201,6 +257,18 @@ impl Knowledge {
                 answers.join("\n")
             ));
         }
+        let rejected: Vec<String> = self
+            .rejected
+            .iter()
+            .filter(|(k, _, _)| k == key)
+            .map(|(_, t, why)| format!("- {t} ({why})"))
+            .collect();
+        if !rejected.is_empty() {
+            out.push(format!(
+                "Tests the team rejected for it (do not suggest them, or anything like them, again):\n{}",
+                rejected.join("\n")
+            ));
+        }
         out.join("\n")
     }
 
@@ -238,6 +306,8 @@ impl Knowledge {
             && self.out_of_scope.is_empty()
             && self.environment.is_empty()
             && self.answers.is_empty()
+            && self.test_rules.is_empty()
+            && self.rejected.is_empty()
     }
 }
 
@@ -314,6 +384,25 @@ impl Analyzer {
             rules: texts(&v["rules"]),
             out_of_scope: texts(&v["out_of_scope"]),
             environment: texts(&v["environment"]),
+            test_rules: texts(&v["test_rules"]),
+            rejected: v["rejections"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| {
+                    let note = r["note"].as_str().unwrap_or("").trim();
+                    let why = reason_text(r["reason"].as_str().unwrap_or("other"));
+                    Some((
+                        r["covers"].as_str()?.to_string(),
+                        r["title"].as_str()?.to_string(),
+                        if note.is_empty() {
+                            why.to_string()
+                        } else {
+                            format!("{why}: {note}")
+                        },
+                    ))
+                })
+                .collect(),
             answers: v["answers"]
                 .as_array()
                 .into_iter()
@@ -412,6 +501,10 @@ impl Analyzer {
             "rules": v["rules"].as_array().cloned().unwrap_or_default(),
             "out_of_scope": v["out_of_scope"].as_array().cloned().unwrap_or_default(),
             "environment": v["environment"].as_array().cloned().unwrap_or_default(),
+            "test_rules": v["test_rules"].as_array().cloned().unwrap_or_default(),
+            "rejections": Self::rejection_summary(&v),
+            "lessons": v["lessons"].as_array().map(|a| a.iter().filter(|l| l["status"] == "open").cloned().collect::<Vec<_>>()).unwrap_or_default(),
+            "lessons_at": v["lessons_at"],
             "answers": v["answers"].as_array().cloned().unwrap_or_default(),
             "questions": questions,
             "questions_at": v["questions_at"],
@@ -487,7 +580,8 @@ impl Analyzer {
                     .into_iter()
                     .map(|t| {
                         let same = old.iter().find(|o| o["text"] == t.as_str());
-                        json!({"text": t, "at": same.map_or_else(|| json!(now()), |o| o["at"].clone())})
+                        same.cloned()
+                            .unwrap_or_else(|| json!({"text": t, "at": now()}))
                     })
                     .collect::<Vec<_>>());
             }
@@ -852,13 +946,208 @@ impl Analyzer {
         self.knowledge_view(project)
     }
 
+    /// Rejections per reason and the latest ones, for the page.
+    fn rejection_summary(v: &Value) -> Value {
+        let all = v["rejections"].as_array().cloned().unwrap_or_default();
+        let mut by: serde_json::Map<String, Value> = serde_json::Map::new();
+        for r in &all {
+            let k = r["reason"].as_str().unwrap_or("other").to_string();
+            let n = by.get(&k).and_then(Value::as_u64).unwrap_or(0);
+            by.insert(k, json!(n + 1));
+        }
+        let since = v["lessons_at"].as_str().unwrap_or("");
+        json!({
+            "total": all.len(),
+            "by_reason": by,
+            "new": all.iter().filter(|r| r["at"].as_str().unwrap_or("") > since).count(),
+            "latest": all.iter().rev().take(20).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Remember why a test draft was rejected: its story is told at the next analysis, and the
+    /// reasons are what the AI learns rules from.
+    pub fn note_rejection(
+        &self,
+        project: &str,
+        draft: i64,
+        covers: &str,
+        title: &str,
+        reason: &str,
+        note: &str,
+    ) -> Result<()> {
+        if !REJECT_REASONS.iter().any(|(c, _)| *c == reason) {
+            bail!("unknown reason {reason}");
+        }
+        if note.chars().count() > MAX_TEXT {
+            bail!("the note is too long (at most {MAX_TEXT} characters)");
+        }
+        let mut v = self.knowledge_raw(project)?;
+        let mut all = v["rejections"].as_array().cloned().unwrap_or_default();
+        all.retain(|r| r["draft"] != draft);
+        all.push(
+            json!({"draft": draft, "covers": covers, "title": title, "reason": reason,
+            "note": note.trim(), "at": now()}),
+        );
+        if all.len() > MAX_REJECTIONS {
+            all.drain(..all.len() - MAX_REJECTIONS);
+        }
+        v["rejections"] = json!(all);
+        self.put_knowledge(project, v)
+    }
+
+    /// A rejection was undone.
+    pub fn forget_rejection(&self, project: &str, draft: i64) -> Result<()> {
+        let mut v = self.knowledge_raw(project)?;
+        let Some(all) = v["rejections"].as_array_mut() else {
+            return Ok(());
+        };
+        let before = all.len();
+        all.retain(|r| r["draft"] != draft);
+        if all.len() != before {
+            self.put_knowledge(project, v)?;
+        }
+        Ok(())
+    }
+
+    /// Ask the AI which rules would have avoided the rejected tests. The rules are proposals:
+    /// accepted ones go to "How to write tests here".
+    pub async fn learn_lessons(&self, project: &str) -> Result<Value> {
+        let v = self.knowledge_raw(project)?;
+        let all = v["rejections"].as_array().cloned().unwrap_or_default();
+        let usable: Vec<&Value> = all
+            .iter()
+            .filter(|r| r["reason"] != "duplicate" || !r["note"].as_str().unwrap_or("").is_empty())
+            .collect();
+        if usable.len() < 2 {
+            bail!("reject at least 2 test drafts with a reason first");
+        }
+        let k = self.knowledge(project);
+        let old: Vec<Value> = v["lessons"].as_array().cloned().unwrap_or_default();
+        let mut user = format!("Project {project}.\n");
+        let known: Vec<String> = k
+            .test_rules
+            .iter()
+            .cloned()
+            .chain(
+                old.iter()
+                    .filter(|l| l["status"] == "dismissed")
+                    .filter_map(|l| l["rule"].as_str().map(String::from)),
+            )
+            .collect();
+        if !known.is_empty() {
+            user.push_str("RULES THE TEAM HAS OR TURNED DOWN (do not repeat):\n");
+            for r in &known {
+                user.push_str(&format!("- {r}\n"));
+            }
+        }
+        user.push_str("REJECTED TEST CASES\n");
+        for r in usable.iter().rev().take(150) {
+            let note = r["note"].as_str().unwrap_or("");
+            user.push_str(&format!(
+                "- [{}] {} | reason: {}{}\n",
+                r["covers"].as_str().unwrap_or(""),
+                clip(r["title"].as_str().unwrap_or(""), 200),
+                reason_text(r["reason"].as_str().unwrap_or("other")),
+                if note.is_empty() {
+                    String::new()
+                } else {
+                    format!(" | note: {}", clip(note, 300))
+                }
+            ));
+        }
+        let system = format!("{LESSON_SYSTEM}{}", language_rule(&self.s.output_language));
+        let fp = self.fingerprint(Tier::Main, &format!("{LESSONS_VERSION}{system}"), &user);
+        let item = format!("lessons:{}", &fp[..16]);
+        let got: Lessons = match self.store.cached_result(project, &item, &fp) {
+            Ok(Some(c)) => serde_json::from_value(c).unwrap_or_default(),
+            _ => {
+                let l: Lessons =
+                    complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+                let _ = self.store.put_cached_result(project, &item, &fp, &json!(l));
+                l
+            }
+        };
+        let mut v = self.knowledge_raw(project)?;
+        let mut out: Vec<Value> = old.into_iter().filter(|l| l["status"] != "open").collect();
+        let mut added = 0;
+        for l in got.lessons.into_iter().take(5) {
+            let rule = l.rule.trim();
+            if rule.is_empty()
+                || known.iter().any(|r| similar(r, rule) >= 0.6)
+                || out
+                    .iter()
+                    .any(|o| similar(o["rule"].as_str().unwrap_or(""), rule) >= 0.6)
+            {
+                continue;
+            }
+            out.push(json!({
+                "id": format!("l{}", &fingerprint(&[&rule.to_lowercase()])[..10]),
+                "rule": clip(rule, 400), "why": clip(l.why.trim(), 400),
+                "examples": l.examples.iter().take(4).map(|e| clip(e, 200)).collect::<Vec<_>>(),
+                "status": "open", "at": now(),
+            }));
+            added += 1;
+        }
+        v["lessons"] = json!(out);
+        v["lessons_at"] = json!(now());
+        self.put_knowledge(project, v)?;
+        let mut view = self.knowledge_view(project)?;
+        view["learned"] = json!(added);
+        Ok(view)
+    }
+
+    /// After an analysis: learn when enough new rejections with a reason came in.
+    pub async fn learn_if_due(&self, project: &str) {
+        let v = match self.knowledge_raw(project) {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let since = v["lessons_at"].as_str().unwrap_or("").to_string();
+        let new = v["rejections"].as_array().map_or(0, |a| {
+            a.iter()
+                .filter(|r| {
+                    r["at"].as_str().unwrap_or("") > since.as_str() && r["reason"] != "duplicate"
+                })
+                .count()
+        });
+        if new >= LEARN_AFTER {
+            if let Err(e) = self.learn_lessons(project).await {
+                tracing::warn!("lessons not learned: {e:#}");
+            }
+        }
+    }
+
+    /// Take a proposed rule into "How to write tests here", or turn it down.
+    pub fn lesson(&self, project: &str, id: &str, accept: bool) -> Result<Value> {
+        let mut v = self.knowledge_raw(project)?;
+        let l = v["lessons"]
+            .as_array_mut()
+            .and_then(|a| a.iter_mut().find(|l| l["id"] == id))
+            .ok_or_else(|| anyhow!("no lesson {id}"))?;
+        l["status"] = json!(if accept { "accepted" } else { "dismissed" });
+        let rule = l["rule"].as_str().unwrap_or("").to_string();
+        if accept {
+            let mut rules = v["test_rules"].as_array().cloned().unwrap_or_default();
+            if !rules.iter().any(|r| {
+                r["text"]
+                    .as_str()
+                    .is_some_and(|t| t.eq_ignore_ascii_case(&rule))
+            }) {
+                rules.push(json!({"text": rule, "at": now(), "learned": true}));
+            }
+            v["test_rules"] = json!(rules);
+        }
+        self.put_knowledge(project, v)?;
+        self.knowledge_view(project)
+    }
+
     /// The knowledge as a file, to keep or to give to a colleague.
     pub fn export_knowledge(&self, project: &str) -> Result<Value> {
         let v = self.knowledge_raw(project)?;
         Ok(json!({
             "format": "jira-test-assistant-knowledge", "version": 1, "project": project,
             "exported_at": now(),
-            "brief": v["brief"], "glossary": v["glossary"], "rules": v["rules"],
+            "brief": v["brief"], "glossary": v["glossary"], "rules": v["rules"], "test_rules": v["test_rules"],
             "out_of_scope": v["out_of_scope"], "environment": v["environment"], "answers": v["answers"],
         }))
     }
@@ -891,6 +1180,7 @@ impl Analyzer {
         };
         for list in [
             "glossary",
+            "test_rules",
             "rules",
             "out_of_scope",
             "environment",

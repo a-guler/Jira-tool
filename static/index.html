@@ -377,7 +377,8 @@
   .kn-list { margin:4px 0; padding-left:20px; } .kn-list li { margin:2px 0; }
   .kn-prop { margin-top:8px; padding:8px 10px; border-radius:6px; background:var(--accent-soft); border:1px solid var(--accent-line); }
   .kn-q { padding:10px 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
-  .kn-qt { font-weight:600; } .kn-opt { font-size:13px; }
+  .kn-qt { font-weight:600; }
+  .rej-ask { display:flex; flex-direction:column; gap:6px; align-items:flex-start; max-width:520px; } .kn-opt { font-size:13px; }
   .kn-gl { border-collapse:collapse; margin:4px 0 8px; } .kn-gl td { padding:3px 12px 3px 0; vertical-align:top; }
   .chip { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:2px 4px 2px 8px; border-radius:10px; background:var(--neutral-soft); }
   .chip button { border:none; background:none; padding:0 4px; color:var(--muted); cursor:pointer; line-height:1; }
@@ -3348,6 +3349,7 @@ async function loadReport() {
 const knState = { data: null, edit: null, busy: null, answers: {} };
 const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
 const KN_LISTS = [
+  ["test_rules", "How to write tests here", "How the team wants test cases, e.g. “Check messages as a step of the functional test, not as a separate test”. Rules learned from rejected drafts are added here."],
   ["rules", "Business rules", "Rules the stories take for granted, e.g. “Orders over 500 EUR need a manager's approval”."],
   ["out_of_scope", "Out of scope", "What not to suggest tests for, e.g. “Payment provider pages are tested by the provider”."],
   ["environment", "Test environment and data", "Where and with what to test, e.g. “Test users: buyer1…buyer5 on the staging server”."]];
@@ -3453,6 +3455,31 @@ function knAnswer(a) {
         renderKnowledge(); } }, "Delete")));
 }
 
+// Rejected test drafts: what the AI learned from them.
+function knLessons() {
+  const d = knState.data, r = d.rejections || { total: 0, by_reason: {}, latest: [] }, ls = d.lessons || [];
+  const label = c => (REJ.find(x => x[0] === c) || [c, c])[1];
+  return el("div", { class: "card" },
+    el("div", { class: "row", style: "display:flex; gap:8px; align-items:center" }, el("h3", { style: "margin:0" }, "Learning from rejected test drafts"), el("span", { class: "grow" }),
+      el("button", { ...(knState.busy === "learn" || r.total < 2 ? { disabled: "" } : {}), title: r.total < 2 ? "Reject at least 2 test drafts with a reason first" : "Ask the AI now which rules would have avoided the rejected drafts",
+        onclick: () => { knState.busy = "learn"; renderKnowledge(); knCall("/lessons/learn", {}, x => x.learned ? plural(x.learned, "rule") + " to look at." : "No new rules."); } },
+        knState.busy === "learn" ? "Learning…" : "Learn now")),
+    el("p", { class: "muted", style: "font-size:13px" }, "When you reject a test draft, say why. The next analysis of that story is told which tests were rejected, and after an analysis with 3 new reasons the AI proposes rules for writing tests here. A rule you add is used for every story."),
+    r.total ? el("div", { class: "fbar" }, el("span", { class: "muted" }, plural(r.total, "rejected draft") + ":"),
+      Object.entries(r.by_reason).sort((a, b) => b[1] - a[1]).map(([c, n]) => el("span", { class: "chip", style: "padding-right:8px" }, label(c), " ", el("b", {}, n)))) :
+      el("div", { class: "muted" }, "No rejections with a reason yet."),
+    ls.map(l => el("div", { class: "kn-q" },
+      el("div", { class: "kn-qt", translate: "no" }, l.rule),
+      l.why ? el("div", { class: "muted", style: "font-size:13px", translate: "no" }, l.why) : null,
+      l.examples?.length ? el("ul", { class: "kn-list muted", style: "font-size:13px", translate: "no" }, l.examples.map(e => el("li", {}, e))) : null,
+      el("div", { class: "fbar" },
+        el("button", { class: "primary", onclick: () => knCall(`/lessons/${l.id}/accept`, {}, "Added to How to write tests here. Every story is analysed again at the next analysis.") }, "Add to the rules"),
+        el("button", { class: "linkish", onclick: () => knCall(`/lessons/${l.id}/dismiss`, {}, "Not proposed again.") }, "Not this")))),
+    r.latest?.length ? el("details", { style: "margin-top:8px" }, el("summary", { class: "muted" }, "Latest rejections"),
+      el("ul", { class: "kn-list" }, r.latest.map(x => el("li", {}, el("span", { translate: "no" }, x.title), " ",
+        el("span", { class: "muted" }, "— ", label(x.reason), x.note ? [": ", el("span", { translate: "no" }, x.note)] : "", " · ", ago(x.at)))))) : null);
+}
+
 function knListCard([k, title, help]) {
   const items = knState.data[k] || [];
   const input = el("input", { type: "text", placeholder: "Add…", style: "flex:1; min-width:240px", onkeydown: e => { if (e.key === "Enter") add(); } });
@@ -3514,6 +3541,7 @@ function renderKnowledge() {
     el("div", { class: "card" }, el("h3", {}, "Project brief"),
       d.has_brief ? el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, "The AI writes it from the stories at each analysis. What you edit is kept; when the AI later writes something else, you choose.") : null,
       d.has_brief ? KN_FIELDS.map(knField) : el("div", { class: "muted" }, "Analyse the project first: the AI writes the brief then.")),
+    knLessons(),
     knGlossary(),
     KN_LISTS.map(knListCard),
     d.answers?.length ? el("div", { class: "card" }, el("h3", {}, `Your answers (${d.answers.length})`), d.answers.map(knAnswer)) : null);
@@ -3930,7 +3958,7 @@ function draftCard(d, cat, compact) {
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),
         d.status === "draft" ? [
-          el("button", { onclick: () => review(d.id, "reject") }, "Reject"),
+          el("button", { onclick: e => askReject(d, e.target.closest(".actions")) }, "Reject"),
           el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve")]
         : [el("span", { class: "s-" + (d.status === "approved" ? "ok" : "bad"), style: "align-self:center; font-weight:600" }, d.status === "approved" ? "✓ Approved" : "✗ Rejected"),
           el("button", { title: "Back to review", onclick: () => review(d.id, "reopen") }, "Undo")])),
@@ -3995,6 +4023,24 @@ function edit(d, card) {
   title.focus();
 }
 
+// Rejecting asks why (one click): the AI is told which tests were rejected for a story and
+// learns rules from the reasons (Project knowledge).
+const REJ = [["duplicate", "Duplicate"], ["out_of_scope", "Out of scope"], ["wrong", "Misunderstands the story"], ["trivial", "Not worth a test"], ["not_testable", "Not testable like this"], ["other", "Other"]];
+function askReject(d, box) {
+  const note = el("input", { type: "text", placeholder: "Note for the AI (optional)", style: "min-width:220px; flex:1" });
+  const go = async reason => {
+    try { await api(`/api/drafts/${d.id}/reject`, { method: "POST", body: JSON.stringify(reason ? { reason, note: note.value } : {}) }); }
+    catch (e) { return msg("Error: " + e.message); }
+    loadDrafts();
+  };
+  fill(box, el("div", { class: "rej-ask" },
+    el("b", {}, "Why reject it?"),
+    el("div", { class: "fbar" }, REJ.map(([c, l]) => el("button", { class: "small", onclick: () => go(c) }, l))),
+    el("div", { class: "fbar" }, note,
+      el("button", { class: "linkish", title: "Reject without telling the AI why", onclick: () => go(null) }, "Skip"),
+      el("button", { class: "linkish", onclick: () => loadDrafts() }, "Cancel"))));
+  box.querySelector("button")?.focus();
+}
 async function review(id, action) { await api(`/api/drafts/${id}/${action}`, { method: "POST", body: "{}" }); loadDrafts(); }
 async function bulk(ds, action) {
   for (const d of ds.filter(d => d.status === "draft")) await api(`/api/drafts/${d.id}/${action}`, { method: "POST", body: "{}" });

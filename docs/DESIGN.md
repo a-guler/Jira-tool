@@ -294,6 +294,14 @@ a project reset.
   normalised text. Failures only log.
 - Answer with `comment`: `JiraApi::add_comment` on the question's stories (labels in Turkish when the
   output language is Turkish), skipped in dry run; Jira errors become warnings, the answer is kept.
+- Rejections: `POST /api/drafts/{id}/reject {reason, note}` (codes in `REJECT_REASONS`) stores
+  `{draft, covers, title, reason, note, at}` in `rejections` (at most 500) and writes the reason as
+  the draft's note; reopening removes it. `story_text` lists the story's rejected tests, so only that
+  story's fingerprint changes. `LESSON_SYSTEM` gets the rejections (duplicates only with a note) and
+  the rules the team has or turned down; proposals are kept in `lessons` (open, accepted, dismissed),
+  learned after an analysis when 3 new non-duplicate reasons came in, or via
+  `POST …/knowledge/lessons/learn`. Accepted rules go to the list `test_rules`, part of the system
+  text.
 - Export/import: `{format: "jira-test-assistant-knowledge", version: 1, …}`; import adds entries not
   there yet (terms by name, list entries by text, answers by id) or replaces.
 
@@ -462,7 +470,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
-| `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}` | Project knowledge and the AI's questions |
+| `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}`, `POST …/knowledge/lessons/learn`, `POST …/knowledge/lessons/{id}/{accept\|dismiss}` | Project knowledge and the AI's questions |
 | `GET/POST …/specs` (raw file body, `?name=`), `POST …/specs/{doc}/check`, `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |

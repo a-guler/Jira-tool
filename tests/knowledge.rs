@@ -213,3 +213,88 @@ async fn glossary_terms_go_to_the_stories_that_use_them() {
     let (_, log) = send(c.get(format!("{base}/api/jira-log?project=SHOP"))).await;
     assert_eq!(comments(&log), 0);
 }
+
+#[tokio::test]
+async fn rejected_drafts_teach_rules() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let k = format!("{base}/api/projects/SHOP/knowledge");
+    let first = analyse(&c, &base).await;
+    let stories = first["totals"]["requirements"].as_u64().unwrap();
+    let (_, drafts) = send(c.get(format!("{base}/api/projects/SHOP/drafts"))).await;
+    let drafts = drafts.as_array().unwrap().clone();
+    let id = |i: usize| drafts[i]["id"].as_i64().unwrap();
+    let reject = |i: i64, body: Value| c.post(format!("{base}/api/drafts/{i}/reject")).json(&body);
+
+    // a reason the app does not know is refused; a reason becomes the draft's note
+    let (st, _) = send(reject(id(0), json!({"reason": "nonsense"}))).await;
+    assert_eq!(st, 400);
+    let (st, d) = send(reject(
+        id(0),
+        json!({"reason": "trivial", "note": "checked in another test"}),
+    ))
+    .await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(d["status"], "rejected");
+    assert_eq!(d["note"], "Not worth a test: checked in another test");
+
+    // only that story is analysed again: it is told the test was rejected
+    let r = analyse(&c, &base).await;
+    assert_eq!(r["totals"]["reused_from_last_run"], stories - 1);
+
+    // one reason is not enough to learn from
+    let (st, _) = send(c.post(format!("{k}/lessons/learn"))).await;
+    assert_eq!(st, 400);
+
+    // undo forgets the reason
+    let (_, d) = send(
+        c.post(format!("{base}/api/drafts/{}/reopen", id(0)))
+            .json(&json!({})),
+    )
+    .await;
+    assert_eq!(d["status"], "draft");
+    assert_eq!(d["note"], "");
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["rejections"]["total"], 0);
+
+    // three with a reason: the next analysis proposes a rule
+    for i in 0..3 {
+        let (st, _) = send(reject(id(i), json!({"reason": "trivial"}))).await;
+        assert_eq!(st, 200);
+    }
+    // without a reason: rejected, but nothing to learn from
+    let (_, d) = send(reject(id(3), json!({}))).await;
+    assert_eq!(d["status"], "rejected");
+    analyse(&c, &base).await;
+    let (_, v) = send(c.get(&k)).await;
+    assert_eq!(v["rejections"]["total"], 3);
+    assert_eq!(v["rejections"]["new"], 0);
+    let lessons = v["lessons"].as_array().unwrap();
+    assert_eq!(lessons.len(), 1, "{v}");
+    let lesson = lessons[0]["id"].as_str().unwrap().to_string();
+    let rule = lessons[0]["rule"].as_str().unwrap().to_string();
+
+    // accepted: a rule for every story, so all are analysed again
+    let (_, v) = send(c.post(format!("{k}/lessons/{lesson}/accept"))).await;
+    assert_eq!(v["test_rules"][0]["text"], rule.as_str());
+    assert!(v["lessons"].as_array().unwrap().is_empty());
+    let r = analyse(&c, &base).await;
+    assert_eq!(r["totals"]["reused_from_last_run"], 0);
+
+    // a rule the team has is not proposed again
+    let (_, v) = send(c.post(format!("{k}/lessons/learn"))).await;
+    assert_eq!(v["learned"], 0);
+    let (st, _) = send(c.post(format!("{k}/lessons/lnope/accept"))).await;
+    assert_eq!(st, 404);
+
+    // the rules travel with an export
+    let file: Value = c
+        .get(format!("{k}/export"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(file["test_rules"][0]["text"], rule.as_str());
+}
