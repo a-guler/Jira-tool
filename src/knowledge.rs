@@ -54,7 +54,13 @@ pub const BRIEF_FIELDS: &[&str] = &[
     "key_risks",
     "known_problems",
 ];
-pub const LISTS: &[&str] = &["test_rules", "rules", "out_of_scope", "environment"];
+pub const LISTS: &[&str] = &[
+    "test_rules",
+    "story_rules",
+    "rules",
+    "out_of_scope",
+    "environment",
+];
 
 pub const LESSON_SYSTEM: &str = "You are a senior QA lead. The test team rejected some test cases \
 an AI suggested for their Jira project, each with a reason, and corrected others before accepting \
@@ -163,6 +169,8 @@ pub struct Knowledge {
     pub answers: Vec<(String, String, Vec<String>)>,
     /// How the team wants test cases written (learned from rejections or added by hand).
     pub test_rules: Vec<String>,
+    /// How the team wants user stories written and cut (missing stories only).
+    pub story_rules: Vec<String>,
     /// Rejected test drafts: (story, title, why).
     pub rejected: Vec<(String, String, String)>,
 }
@@ -304,6 +312,7 @@ impl Knowledge {
     /// global, and the glossary terms and story answers that `text` concerns.
     pub fn text_for(&self, text: &str) -> String {
         let mut s = self.system_text();
+        s.push_str(&self.story_rules_text());
         let terms: Vec<String> = self
             .glossary
             .iter()
@@ -328,6 +337,21 @@ impl Knowledge {
         s
     }
 
+    /// For prompts that find, cut or write user stories: how the team wants them.
+    pub fn story_rules_text(&self) -> String {
+        if self.story_rules.is_empty() {
+            return String::new();
+        }
+        format!(
+            "\n\nHOW THE TEAM WANTS USER STORIES (follow it over the general rules above):\n{}",
+            self.story_rules
+                .iter()
+                .map(|r| format!("- {r}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    }
+
     pub fn is_empty(&self) -> bool {
         self.glossary.is_empty()
             && self.rules.is_empty()
@@ -335,6 +359,7 @@ impl Knowledge {
             && self.environment.is_empty()
             && self.answers.is_empty()
             && self.test_rules.is_empty()
+            && self.story_rules.is_empty()
             && self.rejected.is_empty()
     }
 }
@@ -413,6 +438,7 @@ impl Analyzer {
             out_of_scope: texts(&v["out_of_scope"]),
             environment: texts(&v["environment"]),
             test_rules: texts(&v["test_rules"]),
+            story_rules: texts(&v["story_rules"]),
             rejected: v["rejections"]
                 .as_array()
                 .into_iter()
@@ -530,6 +556,7 @@ impl Analyzer {
             "out_of_scope": v["out_of_scope"].as_array().cloned().unwrap_or_default(),
             "environment": v["environment"].as_array().cloned().unwrap_or_default(),
             "test_rules": v["test_rules"].as_array().cloned().unwrap_or_default(),
+            "story_rules": v["story_rules"].as_array().cloned().unwrap_or_default(),
             "rejections": Self::rejection_summary(&v),
             "lessons": v["lessons"].as_array().map(|a| a.iter().filter(|l| l["status"] == "open").cloned().collect::<Vec<_>>()).unwrap_or_default(),
             "lessons_at": v["lessons_at"],
@@ -1229,7 +1256,7 @@ impl Analyzer {
         Ok(json!({
             "format": "jira-test-assistant-knowledge", "version": 1, "project": project,
             "exported_at": now(),
-            "brief": v["brief"], "glossary": v["glossary"], "rules": v["rules"], "test_rules": v["test_rules"],
+            "brief": v["brief"], "glossary": v["glossary"], "rules": v["rules"], "test_rules": v["test_rules"], "story_rules": v["story_rules"],
             "out_of_scope": v["out_of_scope"], "environment": v["environment"], "answers": v["answers"],
         }))
     }
@@ -1263,6 +1290,7 @@ impl Analyzer {
         for list in [
             "glossary",
             "test_rules",
+            "story_rules",
             "rules",
             "out_of_scope",
             "environment",

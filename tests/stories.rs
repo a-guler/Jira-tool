@@ -339,3 +339,112 @@ async fn english_template_words_in_a_turkish_draft_are_flagged() {
         "{checks}"
     );
 }
+
+async fn post(c: &reqwest::Client, url: String, body: Option<Value>) -> (u16, Value) {
+    let mut r = c.post(url);
+    if let Some(b) = body {
+        r = r.json(&b);
+    }
+    let r = r.send().await.unwrap();
+    let s = r.status().as_u16();
+    (s, r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn big_gaps_are_split_into_stories() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let v = find(&c, &base).await;
+    let g = gap(&v, "Wishlist").clone();
+    assert_eq!(g["parts"].as_array().unwrap().len(), 2, "{g}");
+    let id = g["id"].as_str().unwrap().to_string();
+    let mut all = keys(&g);
+    all.sort();
+
+    // the AI proposes stories and every piece of evidence lands in exactly one of them
+    let (s, p) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "{p}");
+    let parts = p["stories"].as_array().unwrap();
+    assert!(parts.len() >= 2, "{p}");
+    let mut got: Vec<&str> = parts
+        .iter()
+        .flat_map(|s| s["evidence"].as_array().unwrap().iter())
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    got.sort();
+    assert_eq!(got, all, "{p}");
+
+    // one story is not a split
+    let one = json!({"group": "x", "stories": [parts[0]]});
+    let (s, _) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split/apply"),
+        Some(one),
+    )
+    .await;
+    assert_eq!(s, 400);
+
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/split/apply"),
+        Some(p.clone()),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let gaps = v["gaps"].as_array().unwrap();
+    let kids: Vec<&Value> = gaps.iter().filter(|x| x["split_from"] == id).collect();
+    assert_eq!(kids.len(), parts.len(), "{v}");
+    assert!(kids
+        .iter()
+        .all(|k| k["status"] == "open" && k["group"].is_string()));
+    let parent = gaps.iter().find(|x| x["id"] == id).unwrap();
+    assert_eq!(parent["status"], "split");
+
+    // finding again keeps the split
+    let v = find(&c, &base).await;
+    let gaps = v["gaps"].as_array().unwrap();
+    assert_eq!(
+        gaps.iter().filter(|x| x["split_from"] == id).count(),
+        parts.len()
+    );
+    assert_eq!(
+        gaps.iter().find(|x| x["id"] == id).unwrap()["status"],
+        "split"
+    );
+
+    // undo brings the story back as it was
+    let (s, v) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/stories/{id}/unsplit"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let v = get(&c, format!("{base}/api/projects/SHOP/stories")).await;
+    let gaps = v["gaps"].as_array().unwrap();
+    assert!(gaps.iter().all(|x| x["split_from"] != id), "{v}");
+    assert_eq!(
+        gaps.iter().find(|x| x["id"] == id).unwrap()["status"],
+        "open"
+    );
+
+    // a gap with one piece of evidence has nothing to divide
+    if let Some(small) = gaps
+        .iter()
+        .find(|x| x["evidence"].as_array().map_or(0, |e| e.len()) == 1)
+    {
+        let sid = small["id"].as_str().unwrap();
+        let (s, _) = post(
+            &c,
+            format!("{base}/api/projects/SHOP/stories/{sid}/split"),
+            None,
+        )
+        .await;
+        assert_eq!(s, 400);
+    }
+}

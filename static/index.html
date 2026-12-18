@@ -378,6 +378,10 @@
   .kn-prop { margin-top:8px; padding:8px 10px; border-radius:6px; background:var(--accent-soft); border:1px solid var(--accent-line); }
   .kn-q { padding:10px 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
   .kn-qt { font-weight:600; }
+  .split-ed { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:8px; padding:10px 12px; margin:8px 0; display:flex; flex-direction:column; gap:6px; }
+  .split-part { display:flex; gap:8px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .split-n { font-weight:700; color:var(--accent); min-width:16px; padding-top:4px; }
+  .split-ev { border-collapse:collapse; font-size:13px; background:var(--card); } .split-ev td, .split-ev th { padding:3px 8px; text-align:left; vertical-align:top; } .split-ev select { max-width:280px; }
   .rej-ask { display:flex; flex-direction:column; gap:6px; align-items:flex-start; max-width:520px; } .kn-opt { font-size:13px; }
   .kn-gl { border-collapse:collapse; margin:4px 0 8px; } .kn-gl td { padding:3px 12px 3px 0; vertical-align:top; }
   .chip { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:2px 4px 2px 8px; border-radius:10px; background:var(--neutral-soft); }
@@ -2315,7 +2319,7 @@ function ncrView(d) {
 // Behaviour that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
 // promised by an epic, but written down in no story. The AI drafts a story from the evidence only;
 // nothing goes to Jira before "Create in Jira".
-const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {} };
+const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {} };
 
 async function loadStories() {
   const key = project();
@@ -2360,6 +2364,62 @@ async function watchStories() {
     renderStories(); watchStories();
   }
 }
+
+// ---- splitting a gap that covers several capabilities into stories that can each be accepted
+async function askSplit(g) {
+  stState.busy[g.id] = "split"; renderStories();
+  try { stState.split[g.id] = await api(`/api/projects/${project()}/stories/${g.id}/split`, { method: "POST" }); }
+  catch (e) { msg("Error: " + e.message); }
+  delete stState.busy[g.id]; renderStories();
+  document.getElementById("gap-" + g.id)?.scrollIntoView({ block: "start" });
+}
+async function applySplit(g, p) {
+  const stories = p.stories.map((x, i) => ({ title: x.title, behaviour: x.behaviour, evidence: g.evidence.filter(e => p.owner[e.key] === i).map(e => e.key) }));
+  if (stories.some(x => !x.title.trim())) return msg("Every story needs a title.");
+  const empty = stories.find(x => !x.evidence.length);
+  if (empty) return msg(`"${empty.title}" has no evidence: give it some or remove it.`);
+  try {
+    stState.data = await api(`/api/projects/${project()}/stories/${g.id}/split/apply`, { method: "POST", body: JSON.stringify({ stories, group: p.group, epic: p.epic || "" }) });
+    delete stState.split[g.id]; msg(`Split into ${plural(stories.length, "story", "stories")}.`);
+  } catch (e) { msg("Error: " + e.message); }
+  renderStories();
+}
+async function undoSplit(id) {
+  try { stState.data = await api(`/api/projects/${project()}/stories/${id}/unsplit`, { method: "POST" }); msg("Put back together."); }
+  catch (e) { msg("Error: " + e.message); }
+  renderStories();
+}
+function splitEditor(g) {
+  const p = stState.split[g.id];
+  // which story each piece of evidence goes to
+  p.owner ||= Object.fromEntries(g.evidence.map(e => [e.key, Math.max(0, p.stories.findIndex(x => (x.evidence || []).includes(e.key)))]));
+  const rerender = () => renderStories();
+  const remove = i => { p.stories.splice(i, 1); for (const k in p.owner) p.owner[k] = p.owner[k] === i ? 0 : p.owner[k] > i ? p.owner[k] - 1 : p.owner[k]; rerender(); };
+  return el("div", { class: "split-ed" },
+    el("b", {}, "Split into stories"),
+    el("p", { class: "muted", style: "font-size:13px; margin:2px 0 8px" }, "One story per capability a user notices and that can be accepted on its own. Things that behave the same way (e.g. several shapes drawn the same way) can stay in one story. Nothing changes in Jira."),
+    el("div", { class: "fbar" },
+      el("label", {}, el("span", { class: "muted" }, "Group (epic) "), el("input", { value: p.group || "", style: "min-width:260px", oninput: e => { p.group = e.target.value; } })),
+      el("label", { title: "The key of the epic to put the stories under; empty = none" }, el("span", { class: "muted" }, "Epic key "), el("input", { value: p.epic || "", placeholder: "e.g. PRJ-12", style: "width:120px", oninput: e => { p.epic = e.target.value; } }))),
+    p.stories.map((x, i) => el("div", { class: "split-part" },
+      el("span", { class: "split-n" }, i + 1),
+      el("div", { class: "grow" },
+        el("input", { value: x.title, "aria-label": "Title", style: "width:100%; font-weight:600", oninput: e => { x.title = e.target.value; } }),
+        el("input", { value: x.behaviour || "", "aria-label": "What it does", placeholder: "What it does", style: "width:100%; margin-top:4px", oninput: e => { x.behaviour = e.target.value; } }),
+        el("div", { class: "muted", style: "font-size:12px; margin-top:2px" }, g.evidence.filter(e => p.owner[e.key] === i).map(e => e.key).join(", ") || "no evidence yet")),
+      p.stories.length > 1 ? el("button", { class: "icon-btn", title: "Remove this story (its evidence goes to story 1)", "aria-label": "Remove story", onclick: () => remove(i) }, "×") : null)),
+    p.stories.length < 6 ? el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story") : null,
+    el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Goes to story"))),
+      el("tbody", {}, g.evidence.map(e => el("tr", {},
+        el("td", {}, e.kind === "spec" ? el("b", { translate: "no" }, e.key) : jk(e.key), " ", el("span", { translate: "no" }, e.summary)),
+        el("td", {}, el("select", { "aria-label": "Story", onchange: ev => { p.owner[e.key] = +ev.target.value; rerender(); } },
+          p.stories.map((x, i) => el("option", { value: i, translate: "no", ...(p.owner[e.key] === i ? { selected: "" } : {}) }, `${i + 1}. ${x.title || "–"}`)))))))),
+    el("div", { class: "fbar" },
+      el("button", { class: "primary", ...(p.stories.length < 2 ? { disabled: "" } : {}), onclick: () => applySplit(g, p) }, `Split into ${plural(p.stories.length, "story", "stories")}`),
+      el("button", { onclick: () => { delete stState.split[g.id]; rerender(); } }, "Cancel"),
+      p.stories.length < 2 ? el("span", { class: "muted", style: "font-size:13px" }, "The AI sees one capability here: it can stay one story.") : null));
+}
+const canSplit = g => (g.status === "open" || g.status === "drafted") && (g.evidence || []).length >= 2;
 
 function putGap(g) {
   const list = stState.data?.gaps || [], i = list.findIndex(x => x.id === g.id);
@@ -2439,7 +2499,8 @@ function draftEditor(g) {
     crits,
     el("button", { class: "small", type: "button", onclick: () => crits.append(critRow({ text: "", evidence: [] })) }, "＋ Add criterion"),
     el("label", {}, el("span", {}, "Open questions (one per line)"), el("textarea", { class: "sd-q", rows: 2 }, (d.questions || []).join("\n"))),
-    d.split?.length ? el("div", { class: "banner" }, el("b", {}, "The AI suggests splitting it: "), d.split.join(" · ")) : null,
+    d.split?.length ? el("div", { class: "banner" }, el("b", {}, "The AI suggests splitting it: "), el("span", { translate: "no" }, d.split.join(" · ")),
+      canSplit(g) ? [" ", el("button", { class: "small", onclick: () => askSplit(g) }, "Split…")] : null) : null,
     d.checks?.length ? el("div", { class: "sd-checks" }, el("b", {}, "Check before creating:"), el("ul", {}, d.checks.map(c => el("li", {}, c))))
       : el("div", { class: "s-ok", style: "font-size:13px" }, "✓ The checks found nothing to fix."),
     el("div", { class: "fbar" },
@@ -2464,6 +2525,8 @@ function gapCard(g) {
       g.category ? el("span", { class: "bchip" }, CAT_LABEL[g.category] || g.category) : null,
       g.status === "open" || g.status === "drafted" ? el("span", { class: "bchip " + cc }, cl) : null,
       g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
+      g.split_from ? el("span", { class: "ver-pill", title: "Split from a larger gap" }, "🧩 ", el("span", { translate: "no" }, g.group || "Split"),
+        " ", el("button", { class: "linkish", style: "font-size:12px", title: "Put the stories of this split back together (while none of them is drafted)", onclick: () => undoSplit(g.split_from) }, "Undo split")) : null,
       (g.components || []).map(c => el("span", { class: "ver-pill", translate: "no" }, c)),
       el("span", { class: "grow" }),
       el("span", { class: "muted", style: "font-size:12px" }, { open: "", drafted: "Draft to review", published: "Created in Jira", dismissed: "Dismissed" }[g.status] || "")),
@@ -2471,6 +2534,9 @@ function gapCard(g) {
     g.behaviour ? el("p", { style: "margin:4px 0" }, g.source === "spec" ? el("span", { class: "muted" }, "Not described yet: ") : null, el("span", { translate: "no" }, g.behaviour)) : null,
     g.quote && g.source === "epic" ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
     gapWhy(g),
+    g.parts?.length > 1 && canSplit(g) && !stState.split[g.id] ? el("div", { class: "banner" }, el("b", {}, `Looks like ${plural(g.parts.length, "story", "stories")}: `),
+      el("span", { translate: "no" }, g.parts.join(" · ")), " ", el("button", { class: "small", onclick: () => askSplit(g) }, "Split…")) : null,
+    stState.split[g.id] ? splitEditor(g) : null,
     el("details", { class: "gap-ev", ...(g.status === "open" ? { open: "" } : {}) },
       el("summary", {}, g.evidence.length ? (g.source === "spec" ? plural(g.evidence.length, "requirement") : plural(g.evidence.length, "piece of evidence", "pieces of evidence")) : "No evidence: a checklist question"),
       g.evidence.length ? el("ul", {}, g.evidence.map(evItem)) : el("p", { class: "muted", style: "font-size:13px; margin:4px 0" }, "No test, NCR or bug shows it. Ask the product owner before you write it; the draft lists open questions."),
@@ -2478,6 +2544,7 @@ function gapCard(g) {
         { spec: "Stories that describe part of it: ", category: "The component's stories: " }[g.source] || "Nearest stories (checked, they do not describe it): ", g.near.map((n, i) => [i ? ", " : "", jk(n.key)])) : null),
     g.status === "open" ? el("div", { class: "fbar" },
       el("button", { class: "primary", ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "draft") }, busy === "draft" ? "Drafting…" : "Draft story with AI"),
+      canSplit(g) && !stState.split[g.id] ? el("button", { ...(busy ? { disabled: "" } : {}), title: "It covers several capabilities: let the AI propose how to split it", onclick: () => askSplit(g) }, busy === "split" ? "Splitting…" : "Split…") : null,
       el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "dismiss") }, "Not a missing story")) : null,
     g.status === "drafted" ? (busy ? el("p", { class: "muted" }, busy === "publish" ? "Creating in Jira…" : "Drafting…") : draftEditor(g)) : null,
     g.status === "published" ? el("div", { class: "gap-done" }, "✓ Created ", jk(g.jira_key), g.linked?.length ? [" · linked to ", g.linked.map((k, i) => [i ? ", " : "", jk(k)])] : null,
@@ -3352,6 +3419,7 @@ async function loadReport() {
 const knState = { data: null, edit: null, busy: null, answers: {} };
 const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
 const KN_LISTS = [
+  ["story_rules", "How to write stories here", "How the team wants user stories cut and written, used by Missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
   ["test_rules", "How to write tests here", "How the team wants test cases, e.g. “Check messages as a step of the functional test, not as a separate test”. Rules learned from rejected drafts are added here."],
   ["rules", "Business rules", "Rules the stories take for granted, e.g. “Orders over 500 EUR need a manager's approval”."],
   ["out_of_scope", "Out of scope", "What not to suggest tests for, e.g. “Payment provider pages are tested by the provider”."],

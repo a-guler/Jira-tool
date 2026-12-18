@@ -40,7 +40,23 @@ For each group answer:
 - confidence: high (several items or one clear test of a distinct function), medium, or low (vague \
   or the items may not belong together).
 - epic: the key of the epic it clearly belongs to, or empty.
+- parts: a story is one capability a user notices and that can be accepted on its own. When the \
+  group's items describe several such capabilities (e.g. drawing shapes and measuring distances), the \
+  short titles of the stories it should be (2-6); otherwise empty. Items that behave the same way \
+  (e.g. several shapes drawn the same way) are one capability.
 Answer for every group, using its number.";
+
+pub const SPLIT_SYSTEM: &str = "You are a requirements engineer. A candidate user story, found from \
+test cases, non-conformance reports, bugs or specification requirements that no story describes, \
+covers several capabilities. Split it into stories that can each be accepted on their own: one \
+capability a user notices per story, with its own acceptance criteria. Keep together items that \
+behave the same way (e.g. several shapes drawn, selected, moved and deleted the same way): one story \
+with a list of them, not one story each. Do not split by test type or by error case: the errors of a \
+capability belong to its story.
+For each story: title (max 80 characters, in the style of the given title), behaviour (one sentence, \
+from the evidence only), evidence (the keys of its items; every item in exactly one story).
+group: a short name for all of them together, as an epic would be named.
+2 to 6 stories; when it is really one capability, return one.";
 
 pub const EPIC_SYSTEM: &str = "You are a requirements engineer checking whether each epic is fully \
 broken down into stories. You get epics with their description and the stories under them.
@@ -53,7 +69,8 @@ pub const STORY_SYSTEM: &str = "You are a requirements engineer documenting beha
 exists in a system but was never written down as a user story. You get the evidence (test cases, \
 non-conformance reports, bugs, an epic's description and/or requirements from a specification \
 document) and examples of the project's stories.
-Write ONE user story that describes this existing behaviour.
+Write ONE user story that describes this existing behaviour. A story is one capability a user \
+notices and that can be accepted on its own; items that behave the same way may share it.
 - Describe only what the evidence shows. Do not invent features, limits, numbers, roles, messages or \
   time-outs that are not in the evidence. When something a story needs is unclear, add an open question.
 - summary: short, in the style of the project's stories (max 100 characters).
@@ -165,6 +182,23 @@ pub struct NamedGap {
     pub confidence: String,
     #[serde(default)]
     pub epic: String,
+    #[serde(default)]
+    pub parts: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Split {
+    #[serde(default)]
+    pub group: String,
+    pub stories: Vec<SplitPart>,
+}
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct SplitPart {
+    pub title: String,
+    #[serde(default)]
+    pub behaviour: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -415,7 +449,10 @@ impl Analyzer {
 
         // the AI names the groups and checks them against the nearest stories; epics are checked
         let lang = language_rule(&self.s.output_language);
-        let name_system = format!("{NAME_SYSTEM}{lang}");
+        let name_system = format!(
+            "{NAME_SYSTEM}{}{lang}",
+            self.knowledge(project).story_rules_text()
+        );
         let epic_system = format!("{EPIC_SYSTEM}{lang}");
         let epics_text = if epics.is_empty() {
             "(none)".to_string()
@@ -678,6 +715,7 @@ impl Analyzer {
                 "near": near,
                 "status": "open",
                 "found_at": today,
+                "parts": ng.parts.iter().map(|p| shorten(p, 100)).filter(|p| !p.is_empty()).take(6).collect::<Vec<_>>(),
             }));
         }
         // epic gaps: only with a quote that is really in the epic, and not already a story
@@ -825,8 +863,9 @@ impl Analyzer {
             ids.insert(id);
         }
         // gaps from specification documents are not found here: they always stay
+        // nor are the stories a gap was split into
         out.extend(old.into_iter().filter(|o| {
-            (o["status"] != "open" || o["source"] == "spec")
+            (o["status"] != "open" || o["source"] == "spec" || !o["split_from"].is_null())
                 && !ids.contains(o["id"].as_str().unwrap_or_default())
         }));
         let rank = |g: &Value| {
@@ -913,6 +952,217 @@ impl Analyzer {
         })
     }
 
+    /// Ask the AI how to split a gap that covers several capabilities. Nothing is changed: the
+    /// answer is a proposal for [`Self::apply_split`]. Every evidence item is in exactly one part.
+    pub async fn propose_split(&self, project: &str, id: &str) -> Result<Value> {
+        let gap = self.gap(project, id)?;
+        if !matches!(gap["status"].as_str(), Some("open" | "drafted")) {
+            bail!("only an open or drafted gap can be split");
+        }
+        let ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
+        if ev.len() < 2 {
+            bail!("a gap with fewer than 2 pieces of evidence cannot be split");
+        }
+        let mut user = format!(
+            "Project {project}.\nCANDIDATE STORY: {}\n{}\n",
+            gap["title"].as_str().unwrap_or(""),
+            gap["behaviour"].as_str().unwrap_or("")
+        );
+        let hints: Vec<&str> = gap["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(gap["draft"]["split"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        if !hints.is_empty() {
+            user.push_str(&format!("Suggested before: {}\n", hints.join(" · ")));
+        }
+        user.push_str("ITEMS\n");
+        for e in &ev {
+            user.push_str(&format!(
+                "- {} [{}] {}\n",
+                e["key"].as_str().unwrap_or(""),
+                e["type"].as_str().unwrap_or(""),
+                clip(e["summary"].as_str().unwrap_or(""), 300)
+            ));
+        }
+        let told = self.knowledge(project).text_for(&user);
+        let system = format!(
+            "{SPLIT_SYSTEM}{told}{}",
+            language_rule(&self.s.output_language)
+        );
+        let s: Split = complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        // every item in exactly one part: unknown keys dropped, items left out go to the part
+        // whose text shares the most words with them
+        let keys: Vec<String> = ev
+            .iter()
+            .filter_map(|e| e["key"].as_str().map(String::from))
+            .collect();
+        let mut parts: Vec<SplitPart> = Vec::new();
+        let mut used: HashSet<String> = HashSet::new();
+        for mut p in s.stories.into_iter().take(6) {
+            if p.title.trim().is_empty() {
+                continue;
+            }
+            p.title = shorten(&p.title, 100);
+            p.behaviour = clip(p.behaviour.trim(), 400);
+            p.evidence = p
+                .evidence
+                .iter()
+                .filter_map(|k| {
+                    keys.iter()
+                        .find(|x| x.eq_ignore_ascii_case(k.trim()))
+                        .cloned()
+                })
+                .filter(|k| used.insert(k.clone()))
+                .collect();
+            parts.push(p);
+        }
+        if parts.is_empty() {
+            bail!("the AI did not propose a split");
+        }
+        for e in &ev {
+            let k = e["key"].as_str().unwrap_or("").to_string();
+            if used.contains(&k) {
+                continue;
+            }
+            let w = words(e["summary"].as_str().unwrap_or(""));
+            let best = (0..parts.len())
+                .max_by_key(|i| {
+                    let pw = words(&format!("{} {}", parts[*i].title, parts[*i].behaviour));
+                    w.intersection(&pw).count()
+                })
+                .unwrap_or(0);
+            parts[best].evidence.push(k.clone());
+            used.insert(k);
+        }
+        parts.retain(|p| !p.evidence.is_empty());
+        Ok(
+            json!({"gap": id, "group": clip(s.group.trim(), 120), "epic": gap["epic"], "stories": parts}),
+        )
+    }
+
+    /// Replace a gap by the stories it was split into (as the user confirmed them). The gap stays,
+    /// marked split, so it is not found again; [`Self::undo_split`] brings it back.
+    pub fn apply_split(&self, project: &str, id: &str, split: &Value) -> Result<Value> {
+        let gap = self.gap(project, id)?;
+        if !matches!(gap["status"].as_str(), Some("open" | "drafted")) {
+            bail!("only an open or drafted gap can be split");
+        }
+        let parts: Vec<SplitPart> = serde_json::from_value(split["stories"].clone())
+            .map_err(|_| anyhow!("give the stories to split into"))?;
+        if parts.len() < 2 || parts.len() > 6 {
+            bail!("split into 2 to 6 stories");
+        }
+        let ev: Vec<Value> = gap["evidence"].as_array().cloned().unwrap_or_default();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut children: Vec<Value> = Vec::new();
+        let epic = split["epic"]
+            .as_str()
+            .map(|e| e.trim().to_uppercase())
+            .filter(|e| !e.is_empty())
+            .map_or(gap["epic"].clone(), |e| json!(e));
+        let group = clip(split["group"].as_str().unwrap_or("").trim(), 120);
+        for p in &parts {
+            if p.title.trim().is_empty() {
+                bail!("every story needs a title");
+            }
+            let items: Vec<Value> = p
+                .evidence
+                .iter()
+                .filter_map(|k| ev.iter().find(|e| e["key"].as_str() == Some(k.trim())))
+                .filter(|e| seen.insert(e["key"].as_str().unwrap_or("").to_string()))
+                .cloned()
+                .collect();
+            if items.is_empty() {
+                bail!("\"{}\" has no evidence", p.title.trim());
+            }
+            let keys: Vec<String> = items
+                .iter()
+                .filter_map(|e| e["key"].as_str().map(String::from))
+                .collect();
+            let mut child = gap.clone();
+            for f in ["draft", "parts", "jira_key", "linked", "warnings"] {
+                child.as_object_mut().map(|o| o.remove(f));
+            }
+            child["id"] = json!(gap_id(&keys, &format!("split:{id}")));
+            child["title"] = json!(shorten(&p.title, 100));
+            child["behaviour"] = json!(clip(p.behaviour.trim(), 400));
+            child["evidence"] = json!(items);
+            child["status"] = json!("open");
+            child["split_from"] = json!(id);
+            child["group"] = json!(group);
+            child["epic"] = epic.clone();
+            child["confidence"] = gap["confidence"].clone();
+            // the parent's reason counted all its evidence
+            child["why"] = json!("");
+            children.push(child);
+        }
+        let key = setting_key(project);
+        let mut v = self
+            .store
+            .get_setting(&key)?
+            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+        let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
+        let at = gaps
+            .iter()
+            .position(|g| g["id"] == id)
+            .ok_or_else(|| anyhow!("no gap {id}"))?;
+        gaps[at]["status"] = json!("split");
+        gaps[at]["split_into"] =
+            json!(children.iter().map(|c| c["id"].clone()).collect::<Vec<_>>());
+        gaps[at]["group"] = json!(group);
+        let ids: HashSet<String> = children
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(String::from))
+            .collect();
+        gaps.retain(|g| !ids.contains(g["id"].as_str().unwrap_or("")));
+        let at = gaps.iter().position(|g| g["id"] == id).unwrap_or(0);
+        for (i, c) in children.into_iter().enumerate() {
+            gaps.insert(at + 1 + i, c);
+        }
+        let open = gaps.iter().filter(|g| g["status"] == "open").count();
+        v["counts"]["open"] = json!(open);
+        self.store.put_setting(&key, &v)?;
+        Ok(v)
+    }
+
+    /// Put a split gap back together, while none of its stories was drafted or created.
+    pub fn undo_split(&self, project: &str, id: &str) -> Result<Value> {
+        let key = setting_key(project);
+        let mut v = self
+            .store
+            .get_setting(&key)?
+            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+        let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
+        let parent = gaps
+            .iter()
+            .find(|g| g["id"] == id)
+            .ok_or_else(|| anyhow!("no gap {id}"))?;
+        if parent["status"] != "split" {
+            bail!("this gap is not split");
+        }
+        if gaps.iter().any(|g| {
+            g["split_from"] == id && matches!(g["status"].as_str(), Some("drafted" | "published"))
+        }) {
+            bail!("a story of this split is already drafted or created");
+        }
+        gaps.retain(|g| g["split_from"] != id);
+        if let Some(p) = gaps.iter_mut().find(|g| g["id"] == id) {
+            p["status"] = json!(if p["draft"].is_object() {
+                "drafted"
+            } else {
+                "open"
+            });
+            p.as_object_mut().map(|o| o.remove("split_into"));
+        }
+        let open = gaps.iter().filter(|g| g["status"] == "open").count();
+        v["counts"]["open"] = json!(open);
+        self.store.put_setting(&key, &v)?;
+        Ok(v)
+    }
+
     /// Rule checks of a draft, plus the most similar existing story when it is very close.
     async fn check_draft(
         &self,
@@ -931,6 +1181,23 @@ impl Analyzer {
             out.push(format!(
                 "{} acceptance criteria: consider splitting the story.",
                 d.acceptance_criteria.len()
+            ));
+        }
+        // a summary that lists features: "lines, curves, rings and measurements"
+        let listed = d.summary.matches([',', ';', '/']).count()
+            + [" and ", " ve ", " ile ", " & "]
+                .iter()
+                .map(|w| format!(" {} ", d.summary.to_lowercase()).matches(w).count())
+                .sum::<usize>();
+        if listed >= 2 {
+            out.push(
+                "The summary lists several features: consider splitting the story.".to_string(),
+            );
+        }
+        if d.split.len() >= 2 {
+            out.push(format!(
+                "The AI sees {} stories in it: consider splitting.",
+                d.split.len()
             ));
         }
         let english = language_rule(&self.s.output_language).is_empty();

@@ -961,9 +961,38 @@ fn demo_name_gaps(user: &str) -> String {
             "why": format!("{items} item{} show{} it, but no story describes it.", if items == 1 { "" } else { "s" }, if items == 1 { "s" } else { "" }),
             "confidence": if items >= 2 { "high" } else { "medium" },
             "epic": epic,
+            // keeping products and removing them are accepted separately
+            "parts": if evidence.contains("wishlist") && evidence.contains("remove") {
+                json!(["Wishlist keeps saved products", "Remove a product from the wishlist"])
+            } else {
+                json!([])
+            },
         }));
     }
     json!({ "gaps": gaps }).to_string()
+}
+
+/// Demo split: one story per item, named after it.
+fn demo_split(user: &str) -> String {
+    let title = user
+        .lines()
+        .find_map(|l| l.strip_prefix("CANDIDATE STORY: "))
+        .unwrap_or("")
+        .to_string();
+    let stories: Vec<serde_json::Value> = user
+        .split("ITEMS\n")
+        .nth(1)
+        .unwrap_or("")
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .take(6)
+        .map(|l| {
+            let key = l.split_whitespace().next().unwrap_or("");
+            let name = l.split("] ").nth(1).unwrap_or(l);
+            json!({"title": name, "behaviour": name, "evidence": [key]})
+        })
+        .collect();
+    json!({"group": title, "stories": stories}).to_string()
 }
 
 /// Demo epic check: functions in the epic's description that no story under it mentions.
@@ -1231,6 +1260,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::stories::CATEGORY_SYSTEM) {
             return Ok(demo_categories(user));
+        }
+        if system.starts_with(crate::stories::SPLIT_SYSTEM) {
+            return Ok(demo_split(user));
         }
         if system.starts_with(crate::knowledge::LESSON_SYSTEM) {
             return Ok(demo_lessons(user));

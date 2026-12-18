@@ -382,6 +382,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/stories/cancel", post(cancel_stories))
         .route("/api/projects/{key}/stories/{id}", put(edit_story))
         .route(
+            "/api/projects/{key}/stories/{id}/split/apply",
+            post(apply_split),
+        )
+        .route(
             "/api/projects/{key}/stories/{id}/{action}",
             post(story_action),
         )
@@ -2280,6 +2284,13 @@ fn story_error(e: anyhow::Error) -> ApiError {
         "needs a summary",
         "look for missing stories first",
         "has no evidence",
+        "can be split",
+        "cannot be split",
+        "split into 2 to 6",
+        "needs a title",
+        "give the stories",
+        "is not split",
+        "already drafted or created",
     ];
     if m.starts_with("no gap") {
         ApiError(StatusCode::NOT_FOUND, m)
@@ -2358,14 +2369,29 @@ async fn story_action(
         "publish" => a.publish_missing_story(&key, &id).await,
         "dismiss" => a.set_gap_status(&key, &id, true),
         "reopen" => a.set_gap_status(&key, &id, false),
+        // a proposal only: nothing changes until it is applied
+        "split" => a.propose_split(&key, &id).await,
+        "unsplit" => a.undo_split(&key, &id),
         _ => {
             return Err(ApiError(
                 StatusCode::NOT_FOUND,
-                "use draft, publish, dismiss or reopen".into(),
+                "use draft, publish, dismiss, reopen, split or unsplit".into(),
             ))
         }
     };
     Ok(Json(r.map_err(story_error)?))
+}
+
+/// Split a gap into the stories the user confirmed: `{stories: [{title, behaviour, evidence}],
+/// group, epic}`. Returns all missing stories.
+async fn apply_split(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get().apply_split(&key, &id, &b).map_err(story_error)?,
+    ))
 }
 
 async fn edit_story(

@@ -346,6 +346,18 @@ Edit it, then **Create in Jira**: the story gets the `documented-behaviour` labe
 link to each test (*Link type*) and NCR or bug (*Relates*), and an *Evidence* section. Nothing is
 written in Jira before that click, and dry run writes nothing at all. *Dismiss* hides a gap for good.
 
+**One story per capability.** A story should be one thing a user notices and that can be accepted on
+its own; items that behave the same way (three shapes drawn the same way) may share it. When a gap
+covers several, its card says *Looks like N stories*. **Split…** (on any open gap with 2 or more
+pieces of evidence, and on drafts) asks the AI for 2–6 stories, each with its behaviour and its share
+of the evidence – every test, NCR or bug goes to exactly one of them – and a group name (and the epic)
+to keep them together. Change titles, move evidence or remove a story, then **Split into N stories**:
+nothing changes before that click, and nothing is written in Jira. The new gaps are drafted and
+created one by one; *Undo split* brings the original back while none of them is drafted. A draft
+whose summary lists several features (*line, curve, arrow and ring*) or that the AI sees as several
+stories gets a *consider splitting* check. Project knowledge → **How to write stories here** holds
+your own rules (*one screen per story*, *name the role*…), used when gaps are named, split and drafted.
+
 ## Specifications: requirements → stories → tests
 
 Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /
@@ -389,6 +401,9 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
   of open questions (❓).
 - **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
   and your answer are also added as a comment on the stories it concerns (not in dry run).
+
+- **How to write stories here**: rules for *Missing stories* (naming, splitting, drafting); they do
+  not change the analysis.
 
 - **Learning from rejected and corrected test drafts**: *Reject* on a test draft asks why in one click (duplicate,
   out of scope, misunderstands the story, not worth a test, not testable like this, other) with an
