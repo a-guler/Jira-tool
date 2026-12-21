@@ -269,6 +269,13 @@ impl Analyzer {
                     .is_some_and(|f| f.iter().any(|x| x == v))
             });
         }
+        // results recorded in the app that still have to be sent
+        let unsent: HashMap<String, i64> = self.store.unsent_runs(project)?.into_iter().collect();
+        for i in items.iter_mut() {
+            if let Some(n) = i["key"].as_str().and_then(|k| unsent.get(k)) {
+                i["unsent"] = json!(n);
+            }
+        }
         let mut exec = execution_stats(&items);
         // names of the failing tests
         let keys: Vec<String> = exec["failing"]
@@ -506,6 +513,12 @@ impl Analyzer {
         let due = target
             .as_ref()
             .and_then(|t| crate::lead::days_until(&t.0, today));
+        let unsent = self
+            .store
+            .unsent_runs(project)?
+            .into_iter()
+            .find(|(k, _)| k == &exec.key)
+            .map_or(0, |(_, n)| n);
         let counts = run_counts(&runs);
         let (pass, fail, total) = (
             counts["pass"].as_u64().unwrap_or(0),
@@ -535,6 +548,7 @@ impl Analyzer {
             "overdue": !exec.done && due.is_some_and(|d| d < 0),
             "fix_versions": exec.release_versions(),
             "results": results,
+            "unsent": unsent,
             "note": note,
             "runs": counts,
             "pass_rate": pct(pass, pass + fail),

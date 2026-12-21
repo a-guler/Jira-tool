@@ -97,6 +97,66 @@ pub struct TestRun {
     pub status: String,
 }
 
+/// A test's run in a test execution, with its steps: what results are recorded in.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct RunDetail {
+    /// The test tool's id of the run
+    pub id: String,
+    pub status: String,
+    pub comment: String,
+    /// Empty: a test without steps (a scenario, a generic test), or one with several iterations
+    pub steps: Vec<RunStep>,
+    /// Rounds of a data-driven test (0 or 1: run once)
+    pub iterations: usize,
+    /// The scenario of a Cucumber test
+    pub scenario: String,
+}
+
+/// A step of a test run.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct RunStep {
+    pub id: String,
+    pub action: String,
+    pub data: String,
+    pub expected: String,
+    pub status: String,
+    pub comment: String,
+}
+
+/// The results the test tool offers, by their names there (PASS, FAIL, BLOCKED …).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct RunStatuses {
+    pub run: Vec<String>,
+    pub step: Vec<String>,
+    /// The name of "to do" for a step that was not run
+    pub todo: String,
+}
+
+/// A result to write to a test run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RunUpdate {
+    pub status: String,
+    /// The run's new comment (None: it stays as it is)
+    pub comment: Option<String>,
+    pub steps: Vec<StepUpdate>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StepUpdate {
+    pub id: String,
+    pub status: String,
+    /// The step's new comment (None: it stays as it is)
+    pub comment: Option<String>,
+}
+
+/// A file to attach to an issue or a test run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NewFile {
+    pub name: String,
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct TestStep {
     pub action: String,

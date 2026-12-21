@@ -438,6 +438,7 @@ Cloud the app:
 - reads and changes test set members,
 - reads run results (pass / fail) for the tracking tab, the Portfolio and the regression set,
 - adds tests to test executions.
+- writes the results, notes and files recorded with *Run tests*.
 
 On Jira Data Center / Server none of this is needed: Xray's REST API there uses the Jira token.
 
@@ -496,6 +497,9 @@ views, switched at the top. No AI is used, except to draft a bug report.
     Affects Version), else from the story's Fix Version; add or remove versions from the project's
     list (unreleased first).
 
+  **Screenshots and logs**: add files, drop them on the dialog or paste a screenshot with Ctrl+V. They
+  are attached to the issue after it is created.
+
   Then **Create … in Jira…** shows what will be created and asks first: the issue is linked to the
   test and its story, gets the labels, versions, severity and components, and is added to the test's
   run in the execution on Xray Data Center / Server. Nothing is written before you confirm; dry run
@@ -504,12 +508,31 @@ views, switched at the top. No AI is used, except to draft a bug report.
   the same fix version (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
   **← All executions** goes back; the drop-down switches to another execution.
 
+**▶ Run tests** (on an execution) opens its tests to run them, one after the other:
+
+- The list on the left shows every test with its result; filter by *To run* and *Not sent*, or search.
+- A test shows its preconditions and steps. Mark each step **Pass**, **Fail** or **Blocked** and note
+  what happened; the test's own result follows from the steps, and you can set it yourself. Add a
+  comment, and **screenshots and logs** (choose, drop, or paste with Ctrl+V; a file added while you
+  are on a failed step belongs to that step).
+- **Everything is kept on this computer until you send it**, also when you close the app. The execution
+  says how many results are not sent yet.
+- **Report a bug or NCR…** starts from the failed step: the step, your note and the files are filled in.
+- **Send N results to Xray…** lists what will be written and asks first. The result, step results, notes
+  and files go to the test's run in Xray. A test is **not** sent, and you are told so, when its steps were
+  changed in Jira since you ran it, or when somebody else recorded another result meanwhile (you can
+  then replace theirs or keep it). Where Xray does not take results per step (tests with several
+  iterations, tests without Xray steps), they are written to the run's comment.
+- It needs Xray (Data Center / Server, or Cloud with its API key). The results offered are the ones
+  set up in your Xray. Dry run is respected.
+
 **⚠ NCRs**
 
 - **To verify**: resolved NCRs not marked verified yet, newest first, with the severity, when it
   was resolved and what the last verification check found. The button opens NCR verification.
 - **Open NCRs**: all of them, oldest first, with severity, status, assignee and how long they have
   been open (over 30 days in red); filter by severity or search. NCRs opened in the period are marked *new*.
+  **Attach files…** adds screenshots or logs to an NCR, after you confirm.
 - Figures: open, waiting for verification, opened and resolved in the period. The weekly
   opened-vs-resolved chart and open NCRs by severity are under **Trend**.
 
@@ -1112,6 +1135,12 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
 | GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / a sprint from the tester's side |
 | POST | `/api/projects/{key}/readiness/{story}?force=true` · `/readiness/{story}/comment` | the AI's readiness check of a story / post the questions in Jira |
+| GET | `/api/projects/{key}/executions/{exec}/run` | what is recorded in the app for the execution, the results to choose from, the largest file Jira takes |
+| GET / PUT / DELETE | `/api/projects/{key}/executions/{exec}/run/{test}` | one test to run (steps, preconditions, result in Xray) / keep a result in the app / discard it |
+| POST | `/api/projects/{key}/executions/{exec}/run/{test}/files?name=&step=` | keep a file for the test (the body is the file) |
+| GET / DELETE | `/api/projects/{key}/run-files/{id}` | a kept file |
+| POST | `/api/projects/{key}/executions/{exec}/send` | `{"tests": [...], "replace": [...]}`: write recorded results to Xray (at most 50 tests) |
+| POST | `/api/projects/{key}/attachments/{issue}?name=` · `?file=` | attach the body, or a kept file, to an issue |
 | GET / POST | `/api/projects/{key}/bugs/steps?test=` · `/bugs/draft` · `/bugs` | a failed test's steps / draft a bug report / create it |
 | POST | `/api/jira-log/{id}/undo` | undo a change the app made in Jira |
 | GET | `/api/projects/{key}/traceability.xlsx` | traceability matrix |

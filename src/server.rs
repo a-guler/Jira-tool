@@ -499,6 +499,34 @@ pub fn router(state: AppState) -> Router {
             post(execution_retest),
         )
         .route(
+            "/api/projects/{key}/executions/{exec}/run",
+            get(run_overview),
+        )
+        .route(
+            "/api/projects/{key}/executions/{exec}/run/{test}",
+            get(run_test).put(record_result).delete(drop_result),
+        )
+        .route(
+            "/api/projects/{key}/executions/{exec}/run/{test}/files",
+            post(add_run_file).layer(axum::extract::DefaultBodyLimit::max(
+                crate::runs::MAX_FILE + 4096,
+            )),
+        )
+        .route(
+            "/api/projects/{key}/executions/{exec}/send",
+            post(send_results),
+        )
+        .route(
+            "/api/projects/{key}/run-files/{id}",
+            get(run_file).delete(drop_run_file),
+        )
+        .route(
+            "/api/projects/{key}/attachments/{issue}",
+            post(attach_file).layer(axum::extract::DefaultBodyLimit::max(
+                crate::runs::MAX_FILE + 4096,
+            )),
+        )
+        .route(
             "/api/projects/{key}/reset",
             get(stored_data).post(reset_project),
         )
@@ -3730,6 +3758,196 @@ async fn execution(
     }
 }
 
+/// What is recorded in the app for an execution, and the results to choose from.
+async fn run_overview(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    Ok(Json(app.get().run_overview(&key, &exec).await?))
+}
+
+/// One test of an execution, to run it.
+async fn run_test(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    Ok(Json(app.get().run_test(&key, &exec, &test).await?))
+}
+
+/// Keep what the tester recorded for a test; nothing goes to Jira.
+async fn record_result(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+    Json(r): Json<crate::runs::Recorded>,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    let long = |t: &String, n: usize| t.chars().count() > n;
+    if r.steps.len() > 500
+        || long(&r.comment, 20_000)
+        || long(&r.status, 60)
+        || r.steps
+            .iter()
+            .any(|s| long(&s.note, 10_000) || long(&s.status, 60))
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "the text is too long".into(),
+        ));
+    }
+    let v = serde_json::to_value(&r).map_err(anyhow::Error::from)?;
+    app.store.put_run_result(&key, &exec, &test, &v)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Forget what was recorded for a test; nothing changes in Jira.
+async fn drop_result(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    app.store.drop_run_result(&key, &exec, &test)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    name: String,
+    #[serde(default)]
+    step: i64,
+}
+
+/// Keep a screenshot or log taken while running a test (the request's body is the file).
+async fn add_run_file(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+    Query(q): Query<FileQuery>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    let limit = app.get().file_limit().await;
+    let bad = |e: anyhow::Error| ApiError(StatusCode::BAD_REQUEST, e.to_string());
+    let f = crate::runs::new_file(&q.name, body.to_vec(), Some(limit)).map_err(bad)?;
+    if app.store.run_files(&key, &exec, &test)?.len() >= 30 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "a test can have 30 files at most".into(),
+        ));
+    }
+    let id = app
+        .store
+        .add_run_file(&key, &exec, &test, q.step.clamp(0, 500), &f)?;
+    Ok(Json(json!({
+        "id": id, "test": test, "step": q.step, "name": f.name, "mime": f.mime, "size": f.data.len(),
+    })))
+}
+
+/// A file taken while running a test. Pictures are shown; everything else is only downloaded, so
+/// a file can never run as a page of this app.
+async fn run_file(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, i64)>,
+) -> ApiResult<Response> {
+    let Some(f) = app.store.run_file(&key, id)? else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "file not found".into()));
+    };
+    let picture = ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(&f.mime.as_str());
+    let (mime, how) = if picture {
+        (f.mime.as_str(), "inline")
+    } else {
+        ("application/octet-stream", "attachment")
+    };
+    let name: String = f
+        .name
+        .chars()
+        .map(|c| if c.is_ascii() && c != '"' { c } else { '_' })
+        .collect();
+    let headers = [
+        (header::CONTENT_TYPE, mime.to_string()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("{how}; filename=\"{name}\""),
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+    ];
+    Ok((headers, f.data).into_response())
+}
+
+async fn drop_run_file(
+    State(app): State<AppState>,
+    Path((key, id)): Path<(String, i64)>,
+) -> ApiResult<Json<Value>> {
+    app.store.drop_run_file(&key, id)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+struct SendBody {
+    tests: Vec<String>,
+    /// Tests whose result is written although Xray has another one since they were opened
+    #[serde(default)]
+    replace: Vec<String>,
+}
+
+/// Write recorded results to the test runs in Xray.
+async fn send_results(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+    Json(b): Json<SendBody>,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    let keys = |v: &[String]| {
+        v.iter()
+            .map(|t| issue_key(t))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let (tests, replace) = (keys(&b.tests)?, keys(&b.replace)?);
+    if tests.is_empty() || tests.len() > crate::runs::MAX_SEND {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!("choose 1 to {} tests", crate::runs::MAX_SEND),
+        ));
+    }
+    Ok(Json(
+        app.get()
+            .send_results(&key, &exec, &tests, &replace)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct AttachQuery {
+    #[serde(default)]
+    name: String,
+    /// A file taken while running a test, in place of the request's body
+    #[serde(default)]
+    file: Option<i64>,
+}
+
+/// Attach a file to an issue in Jira.
+async fn attach_file(
+    State(app): State<AppState>,
+    Path((key, issue)): Path<(String, String)>,
+    Query(q): Query<AttachQuery>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    let issue = issue_key(&issue)?;
+    let a = app.get();
+    let f = match q.file {
+        Some(id) => app
+            .store
+            .run_file(&key, id)?
+            .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "file not found".into()))?,
+        None => {
+            let limit = a.file_limit().await;
+            crate::runs::new_file(&q.name, body.to_vec(), Some(limit))
+                .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?
+        }
+    };
+    Ok(Json(a.attach_file(&key, &issue, &f).await?))
+}
+
 #[derive(Deserialize)]
 struct RetestBody {
     tests: Vec<String>,
@@ -4208,9 +4426,11 @@ async fn bug_steps(
     Query(q): Query<StepsQuery>,
 ) -> ApiResult<Json<Value>> {
     let test = issue_key(&q.test)?;
-    let (t, steps) = app.get().steps_of(&test).await?;
+    let a = app.get();
+    let (found, limit) = tokio::join!(a.steps_of(&test), a.file_limit());
+    let (t, steps) = found?;
     Ok(Json(
-        json!({"test": t.key, "summary": t.summary, "steps": steps}),
+        json!({"test": t.key, "summary": t.summary, "steps": steps, "file_limit": limit}),
     ))
 }
 

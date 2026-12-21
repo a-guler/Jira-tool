@@ -5,7 +5,7 @@ default-members = ["."]
 
 [workspace.package]
 # The single place to set the version (used by the server, the desktop app and the updater).
-version = "0.58.0"
+version = "0.59.0"
 
 [package]
 name = "jira-test-assistant"
@@ -18,13 +18,14 @@ license = "MIT"
 anyhow = "1"
 async-trait = "0.1"
 axum = "0.8"
+base64 = "0.22"
 calamine = "0.40"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dotenvy = "0.15"
 futures = "0.3"
 pdf-extract = "0.12"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 rust_xlsxwriter = { version = "0.105.0", default-features = false }
 schemars = "0.8"

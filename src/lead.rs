@@ -295,7 +295,7 @@ pub fn run_kind(status: &str) -> &'static str {
     match status {
         "PASS" | "PASSED" => "pass",
         "FAIL" | "FAILED" => "fail",
-        "TODO" | "NOT_EXECUTED" | "UNEXECUTED" => "todo",
+        "TODO" | "TO DO" | "NOT_EXECUTED" | "UNEXECUTED" => "todo",
         "EXECUTING" | "IN_PROGRESS" => "executing",
         _ => "other",
     }

@@ -22,7 +22,10 @@ use anyhow::Result;
 use async_trait::async_trait;
 
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, JiraUser, Project, Sprint, TestRun, TestStep, Version};
+use crate::models::{
+    Issue, JiraUser, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun,
+    TestStep, Version,
+};
 use crate::sync::Locked;
 
 /// How long what rarely changes is kept.
@@ -233,6 +236,57 @@ impl JiraApi for Cached {
         let r = self.inner.add_run_defect(execution, test, defect).await;
         self.changed();
         r
+    }
+    async fn run_detail(&self, execution: &str, test: &str) -> Result<Option<RunDetail>> {
+        // read each time: a result is about to be recorded in it
+        self.inner.run_detail(execution, test).await
+    }
+    async fn run_statuses(&self) -> Result<RunStatuses> {
+        let inner = self.inner.clone();
+        self.meta(
+            "run-statuses".into(),
+            async move { inner.run_statuses().await },
+        )
+        .await
+    }
+    async fn save_run(
+        &self,
+        execution: &str,
+        test: &str,
+        run: &RunDetail,
+        result: &RunUpdate,
+    ) -> Result<()> {
+        let r = self.inner.save_run(execution, test, run, result).await;
+        self.changed();
+        r
+    }
+    async fn add_evidence(
+        &self,
+        execution: &str,
+        test: &str,
+        run: &RunDetail,
+        file: &NewFile,
+    ) -> Result<()> {
+        // files change no list or result
+        self.inner.add_evidence(execution, test, run, file).await
+    }
+    async fn test_preconditions(&self, test: &str) -> Result<Vec<String>> {
+        self.get(
+            format!("preconditions:{test}"),
+            READ_TTL,
+            self.inner.test_preconditions(test),
+        )
+        .await
+    }
+    async fn attach(&self, key: &str, file: &NewFile) -> Result<()> {
+        self.inner.attach(key, file).await
+    }
+    async fn attachment_limit(&self) -> Result<Option<u64>> {
+        let inner = self.inner.clone();
+        self.meta("attachment-limit".into(), async move {
+            inner.attachment_limit().await
+        })
+        .await
     }
     async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
         let (inner, p) = (self.inner.clone(), project.to_string());

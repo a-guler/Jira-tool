@@ -123,6 +123,31 @@ CREATE TABLE IF NOT EXISTS readiness (
     checked_at TEXT NOT NULL,
     PRIMARY KEY (project, key)
 );
+-- Results recorded in the app while running an execution's tests (`data`: runs::Recorded), sent to
+-- the test tool on request (`sent_at`: when).
+CREATE TABLE IF NOT EXISTS run_results (
+    project TEXT NOT NULL,
+    execution TEXT NOT NULL,
+    test TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sent_at TEXT,
+    PRIMARY KEY (project, execution, test)
+);
+-- Screenshots and logs taken while running a test (`step`: 0 = the whole test).
+CREATE TABLE IF NOT EXISTS run_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    execution TEXT NOT NULL,
+    test TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    added_at TEXT NOT NULL,
+    sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS run_files_test ON run_files(project, execution, test);
 -- A test execution's results as read on a day: the burndown when runs carry no dates.
 CREATE TABLE IF NOT EXISTS run_days (
     project TEXT NOT NULL,
@@ -167,7 +192,28 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("readiness", "readiness WHERE project = ?1"),
     ("run_days", "run_days WHERE project = ?1"),
     ("signoffs", "signoffs WHERE project = ?1"),
+    ("run_results", "run_results WHERE project = ?1"),
+    ("run_files", "run_files WHERE project = ?1"),
 ];
+
+/// A result recorded in the app: what was recorded, when, and when it was sent.
+pub type RecordedRow = (Value, String, Option<String>);
+
+/// A file taken while running a test, without its content.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct RunFile {
+    pub id: i64,
+    pub test: String,
+    pub step: i64,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+    pub added_at: String,
+    pub sent_at: Option<String>,
+}
+
+/// Days a file is kept after it was sent.
+const KEEP_SENT_FILES: i64 = 30;
 
 /// One day of an execution's results: (day, total, to do, passed, failed).
 pub type RunDay = (String, usize, usize, usize, usize);
@@ -691,6 +737,171 @@ impl Store {
             ))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Keep the result recorded for a test of an execution. It counts as not sent.
+    pub fn put_run_result(
+        &self,
+        project: &str,
+        execution: &str,
+        test: &str,
+        data: &Value,
+    ) -> Result<()> {
+        self.db.locked().execute(
+            "INSERT OR REPLACE INTO run_results(project, execution, test, data, updated_at, sent_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![project, execution, test, data.to_string(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// The results recorded for an execution, by test.
+    pub fn run_results(
+        &self,
+        project: &str,
+        execution: &str,
+    ) -> Result<std::collections::BTreeMap<String, RecordedRow>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT test, data, updated_at, sent_at FROM run_results WHERE project = ?1 AND execution = ?2",
+        )?;
+        let rows = st.query_map(params![project, execution], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut out = std::collections::BTreeMap::new();
+        for r in rows {
+            let (test, data, at, sent) = r?;
+            out.insert(
+                test,
+                (serde_json::from_str(&data).unwrap_or_default(), at, sent),
+            );
+        }
+        Ok(out)
+    }
+
+    /// The executions of a project with results that were not sent: (execution, how many).
+    pub fn unsent_runs(&self, project: &str) -> Result<Vec<(String, i64)>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT execution, COUNT(*) FROM run_results WHERE project = ?1 AND sent_at IS NULL GROUP BY execution ORDER BY MAX(updated_at) DESC",
+        )?;
+        let rows = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Mark a recorded result as sent. `was`: what was sent; a result changed since stays unsent.
+    /// `data`: what to keep of it.
+    pub fn run_result_sent(
+        &self,
+        project: &str,
+        execution: &str,
+        test: &str,
+        was: &Value,
+        data: &Value,
+    ) -> Result<()> {
+        self.db.locked().execute(
+            "UPDATE run_results SET sent_at = ?5, data = ?6 WHERE project = ?1 AND execution = ?2 AND test = ?3 AND data = ?4",
+            params![project, execution, test, was.to_string(), now(), data.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Forget a recorded result with its files that were not sent.
+    pub fn drop_run_result(&self, project: &str, execution: &str, test: &str) -> Result<()> {
+        let db = self.db.locked();
+        let key = params![project, execution, test];
+        db.execute(
+            "DELETE FROM run_results WHERE project = ?1 AND execution = ?2 AND test = ?3",
+            key,
+        )?;
+        db.execute(
+            "DELETE FROM run_files WHERE project = ?1 AND execution = ?2 AND test = ?3 AND sent_at IS NULL",
+            key,
+        )?;
+        Ok(())
+    }
+
+    /// Keep a file taken while running a test; returns its id.
+    pub fn add_run_file(
+        &self,
+        project: &str,
+        execution: &str,
+        test: &str,
+        step: i64,
+        f: &crate::models::NewFile,
+    ) -> Result<i64> {
+        let db = self.db.locked();
+        // files that were sent long ago are in the test tool
+        let old = (chrono::Utc::now() - chrono::Duration::days(KEEP_SENT_FILES))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+        db.execute("DELETE FROM run_files WHERE sent_at < ?1", [old])?;
+        db.execute(
+            "INSERT INTO run_files(project, execution, test, step, name, mime, data, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![project, execution, test, step, f.name, f.mime, f.data, now()],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    /// The files taken while running an execution's tests (`test` "": of every test).
+    pub fn run_files(&self, project: &str, execution: &str, test: &str) -> Result<Vec<RunFile>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT id, test, step, name, mime, LENGTH(data), added_at, sent_at FROM run_files \
+             WHERE project = ?1 AND execution = ?2 AND (?3 = '' OR test = ?3) ORDER BY id",
+        )?;
+        let rows = st.query_map(params![project, execution, test], |r| {
+            Ok(RunFile {
+                id: r.get(0)?,
+                test: r.get(1)?,
+                step: r.get(2)?,
+                name: r.get(3)?,
+                mime: r.get(4)?,
+                size: r.get(5)?,
+                added_at: r.get(6)?,
+                sent_at: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A file with its content.
+    pub fn run_file(&self, project: &str, id: i64) -> Result<Option<crate::models::NewFile>> {
+        Ok(self
+            .db
+            .locked()
+            .query_row(
+                "SELECT name, mime, data FROM run_files WHERE project = ?1 AND id = ?2",
+                params![project, id],
+                |r| {
+                    Ok(crate::models::NewFile {
+                        name: r.get(0)?,
+                        mime: r.get(1)?,
+                        data: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn run_file_sent(&self, id: i64) -> Result<()> {
+        self.db.locked().execute(
+            "UPDATE run_files SET sent_at = ?2 WHERE id = ?1",
+            params![id, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn drop_run_file(&self, project: &str, id: i64) -> Result<()> {
+        self.db.locked().execute(
+            "DELETE FROM run_files WHERE project = ?1 AND id = ?2",
+            params![project, id],
+        )?;
+        Ok(())
     }
 
     /// Save a release sign-off; returns its id.

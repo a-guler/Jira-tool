@@ -9,7 +9,7 @@ use anyhow::{bail, Context, Result};
 use reqwest::Client;
 use serde_json::{json, Value};
 
-use crate::models::{TestRun, TestStep};
+use crate::models::{RunDetail, RunStatuses, RunStep, RunUpdate, TestRun, TestStep};
 use crate::polite::SendVia;
 
 pub struct XrayCloud {
@@ -122,6 +122,110 @@ impl XrayCloud {
             }
         }
         Ok(runs)
+    }
+
+    /// A test's run in an execution, with its steps.
+    pub async fn run_detail(&self, execution_id: &str, test_id: &str) -> Result<RunDetail> {
+        let q = "query($exec: String, $test: String) { getTestRun(testExecIssueId: $exec, testIssueId: $test) { \
+                 id comment gherkin status { name } steps { id action data result comment status { name } } } }";
+        let d = self
+            .gql(q, json!({"exec": execution_id, "test": test_id}))
+            .await?;
+        let r = &d["getTestRun"];
+        let s = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+        let status = |v: &Value| v["name"].as_str().unwrap_or("TODO").to_uppercase();
+        let id = s(&r["id"]);
+        if id.is_empty() {
+            bail!("Xray Cloud has no run of this test in the execution");
+        }
+        Ok(RunDetail {
+            id,
+            status: status(&r["status"]),
+            comment: s(&r["comment"]),
+            steps: r["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|x| RunStep {
+                    id: s(&x["id"]),
+                    action: s(&x["action"]),
+                    data: s(&x["data"]),
+                    expected: s(&x["result"]),
+                    status: status(&x["status"]),
+                    comment: s(&x["comment"]),
+                })
+                .collect(),
+            iterations: 0,
+            scenario: s(&r["gherkin"]),
+        })
+    }
+
+    /// The results a run and a step can get.
+    pub async fn run_statuses(&self) -> Result<RunStatuses> {
+        let d = self
+            .gql(
+                "query { getStatuses { name } getStepStatuses { name } }",
+                json!({}),
+            )
+            .await?;
+        let own = || vec!["PASSED".to_string(), "FAILED".to_string()];
+        let names = |k: &str| crate::jira::result_names(&d[k]).unwrap_or_else(own);
+        let todo = d["getStepStatuses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["name"].as_str())
+            .find(|n| crate::lead::run_kind(&n.to_uppercase()) == "todo")
+            .unwrap_or("TODO");
+        Ok(RunStatuses {
+            run: names("getStatuses"),
+            step: names("getStepStatuses"),
+            todo: todo.to_string(),
+        })
+    }
+
+    /// Write a result: the steps first, as Xray works out the run's own result from them.
+    pub async fn save_run(&self, run: &RunDetail, r: &RunUpdate) -> Result<()> {
+        for st in &r.steps {
+            let mut data = json!({"status": st.status});
+            if let Some(c) = &st.comment {
+                data["comment"] = json!(c);
+            }
+            self.gql(
+                "mutation($run: String!, $step: String!, $data: UpdateTestRunStepInput!) { updateTestRunStep(testRunId: $run, stepId: $step, updateData: $data) { warnings } }",
+                json!({"run": run.id, "step": st.id, "data": data}),
+            )
+            .await?;
+        }
+        if let Some(c) = &r.comment {
+            self.gql(
+                "mutation($run: String!, $text: String!) { updateTestRunComment(id: $run, comment: $text) }",
+                json!({"run": run.id, "text": c}),
+            )
+            .await?;
+        }
+        self.gql(
+            "mutation($run: String!, $status: String!) { updateTestRunStatus(id: $run, status: $status) }",
+            json!({"run": run.id, "status": r.status}),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Add a file (`data`: base64) to a run as evidence.
+    pub async fn add_evidence(
+        &self,
+        run_id: &str,
+        name: &str,
+        mime: &str,
+        data: &str,
+    ) -> Result<()> {
+        self.gql(
+            "mutation($run: String!, $files: [AttachmentDataInput]!) { addEvidenceToTestRun(id: $run, evidence: $files) { addedEvidence warnings } }",
+            json!({"run": run_id, "files": [{"filename": name, "mimeType": mime, "data": data}]}),
+        )
+        .await?;
+        Ok(())
     }
 
     /// When each test of the execution was run: (test key, day) for runs with a finish time.

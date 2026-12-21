@@ -9,7 +9,10 @@ use serde_json::json;
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
-use crate::models::{Issue, Link, Project, Sprint, TestRun, TestStep, Version};
+use crate::models::{
+    Issue, Link, NewFile, Project, RunDetail, RunStatuses, RunStep, RunUpdate, Sprint, TestRun,
+    TestStep, Version,
+};
 use crate::review::REVIEW_SYSTEM;
 use crate::stories::{EPIC_SYSTEM, NAME_SYSTEM, STORY_SYSTEM};
 use crate::sync::Locked;
@@ -70,6 +73,10 @@ pub struct DemoJira {
     pub precondition_field: Mutex<Option<(String, String)>>,
     /// Text fields written: (issue, field, text).
     pub texts: Mutex<Vec<(String, String, String)>>,
+    /// Results written to test runs: (execution, test, result), the last one counts.
+    pub results: Mutex<Vec<(String, String, RunUpdate)>>,
+    /// Files attached: (issue key or "execution/test", file).
+    pub files: Mutex<Vec<(String, NewFile)>>,
     next: Mutex<u32>,
 }
 
@@ -415,6 +422,8 @@ impl Default for DemoJira {
             preconditions: Mutex::new(vec![]),
             precondition_field: Mutex::new(None),
             texts: Mutex::new(vec![]),
+            results: Mutex::new(vec![]),
+            files: Mutex::new(vec![]),
             next: Mutex::new(200),
         }
     }
@@ -527,15 +536,23 @@ impl JiraApi for DemoJira {
     }
     async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
         // the 2.4 regression run: SHOP-101 and SHOP-102 passed last week, SHOP-103 failed since
-        Ok(match execution_key {
-            "SHOP-401" => Some(vec![
-                ("SHOP-101".into(), demo_day(-6)),
-                ("SHOP-102".into(), demo_day(-4)),
-                ("SHOP-103".into(), demo_day(-2)),
-            ]),
-            "SHOP-402" => Some(vec![]),
-            _ => None,
-        })
+        let mut dates = match execution_key {
+            "SHOP-401" => vec![
+                ("SHOP-101".to_string(), demo_day(-6)),
+                ("SHOP-102".to_string(), demo_day(-4)),
+                ("SHOP-103".to_string(), demo_day(-2)),
+            ],
+            "SHOP-402" => vec![],
+            _ => return Ok(None),
+        };
+        // results written in the demo are of today
+        for (e, t, _) in self.results.locked().iter() {
+            if e == execution_key {
+                dates.retain(|(k, _)| k != t);
+                dates.push((t.clone(), demo_day(0)));
+            }
+        }
+        Ok(Some(dates))
     }
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         // the tests linked to the execution, with demo results for the 2.4 regression run
@@ -559,13 +576,21 @@ impl JiraApi for DemoJira {
             _ if is_exec => &[],
             _ => return Ok(None),
         };
+        let written = self.results.locked();
+        let last = |test: &str| {
+            let r = written.iter().rev();
+            r.into_iter()
+                .find(|(e, t, _)| e == execution_key && t == test)
+                .map(|(_, _, r)| r.status.clone())
+        };
         Ok(Some(
             tests
                 .into_iter()
                 .enumerate()
                 .map(|(n, test)| TestRun {
+                    status: last(&test)
+                        .unwrap_or_else(|| results.get(n).unwrap_or(&"TODO").to_string()),
                     test,
-                    status: results.get(n).unwrap_or(&"TODO").to_string(),
                 })
                 .collect(),
         ))
@@ -714,6 +739,113 @@ impl JiraApi for DemoJira {
             .find(|(k, _)| k == key)
             .map(|(_, s)| s.clone())
             .unwrap_or_default())
+    }
+    async fn run_detail(&self, execution: &str, test: &str) -> Result<Option<RunDetail>> {
+        let runs = self.execution_runs(execution).await?.unwrap_or_default();
+        let Some(run) = runs.into_iter().find(|r| r.test == test) else {
+            anyhow::bail!("Xray returned no test run for {test} in {execution}");
+        };
+        // like Xray: the run has the test's own steps
+        let mut steps = self.test_steps(test).await?;
+        if steps.is_empty() {
+            let issues = self.issues.locked();
+            let d = issues.iter().find(|i| i.key == test);
+            steps = crate::bugs::steps_from_description(d.map_or("", |i| i.description.as_str()));
+        }
+        // every write changes only what it holds
+        let results = self.results.locked();
+        let written: Vec<&RunUpdate> = results
+            .iter()
+            .rev()
+            .filter(|(e, t, _)| e == execution && t == test)
+            .map(|(_, _, r)| r)
+            .collect();
+        let untouched = if run.status == "PASS" { "PASS" } else { "TODO" };
+        Ok(Some(RunDetail {
+            id: format!("{execution}/{test}"),
+            comment: written
+                .iter()
+                .find_map(|r| r.comment.clone())
+                .unwrap_or_default(),
+            steps: steps
+                .into_iter()
+                .enumerate()
+                .map(|(n, s)| {
+                    let id = (n + 1).to_string();
+                    let of = || {
+                        let all = written.iter().flat_map(|r| &r.steps);
+                        all.filter(|w| w.id == id)
+                    };
+                    RunStep {
+                        action: s.action,
+                        data: s.data,
+                        expected: s.expected,
+                        status: of()
+                            .next()
+                            .map_or(untouched.to_string(), |w| w.status.clone()),
+                        comment: of().find_map(|w| w.comment.clone()).unwrap_or_default(),
+                        id,
+                    }
+                })
+                .collect(),
+            status: run.status,
+            ..Default::default()
+        }))
+    }
+    async fn run_statuses(&self) -> Result<RunStatuses> {
+        let v: Vec<String> = ["PASS", "FAIL", "BLOCKED"].map(String::from).into();
+        Ok(RunStatuses {
+            run: v.clone(),
+            step: v,
+            todo: "TODO".into(),
+        })
+    }
+    async fn save_run(
+        &self,
+        execution: &str,
+        test: &str,
+        _run: &RunDetail,
+        result: &RunUpdate,
+    ) -> Result<()> {
+        let row = (execution.to_string(), test.to_string(), result.clone());
+        self.results.locked().push(row);
+        Ok(())
+    }
+    async fn add_evidence(
+        &self,
+        _execution: &str,
+        _test: &str,
+        run: &RunDetail,
+        file: &NewFile,
+    ) -> Result<()> {
+        self.files.locked().push((run.id.clone(), file.clone()));
+        Ok(())
+    }
+    async fn test_preconditions(&self, test: &str) -> Result<Vec<String>> {
+        let mine: Vec<String> = self
+            .preconditions
+            .locked()
+            .iter()
+            .filter(|(_, t)| t == test)
+            .map(|(p, _)| p.clone())
+            .collect();
+        let issues = self.issues.locked();
+        Ok(mine
+            .iter()
+            .filter_map(|k| issues.iter().find(|i| &i.key == k))
+            .map(|i| format!("{}: {}", i.key, i.description))
+            .collect())
+    }
+    async fn attach(&self, key: &str, file: &NewFile) -> Result<()> {
+        if !self.issues.locked().iter().any(|i| i.key == key) {
+            anyhow::bail!("{key} was not found in Jira");
+        }
+        self.files.locked().push((key.to_string(), file.clone()));
+        Ok(())
+    }
+    async fn attachment_limit(&self) -> Result<Option<u64>> {
+        // Jira's own default
+        Ok(Some(10 * 1024 * 1024))
     }
     async fn add_run_defect(&self, execution: &str, _test: &str, _defect: &str) -> Result<bool> {
         // like Xray: only a test execution has runs

@@ -12,7 +12,9 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use crate::jira::{AnswerLost, FieldChange, JiraApi};
-use crate::models::{Issue, Project, Sprint, TestRun, TestStep, Version};
+use crate::models::{
+    Issue, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun, TestStep, Version,
+};
 use crate::store::Store;
 
 /// Issues the app created more than once (e.g. a double click before 0.38): the same type and
@@ -589,6 +591,58 @@ impl JiraApi for Audited {
     }
     async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
         self.inner.sprints(project).await
+    }
+    async fn run_detail(&self, execution: &str, test: &str) -> Result<Option<RunDetail>> {
+        self.inner.run_detail(execution, test).await
+    }
+    async fn run_statuses(&self) -> Result<RunStatuses> {
+        self.inner.run_statuses().await
+    }
+    async fn save_run(
+        &self,
+        execution: &str,
+        test: &str,
+        run: &RunDetail,
+        result: &RunUpdate,
+    ) -> Result<()> {
+        self.inner.save_run(execution, test, run, result).await?;
+        let was = if run.status == result.status {
+            String::new()
+        } else {
+            format!(" (was {})", run.status)
+        };
+        self.log(
+            "result saved",
+            execution,
+            format!("{test}: {}{was}", result.status),
+        );
+        Ok(())
+    }
+    async fn add_evidence(
+        &self,
+        execution: &str,
+        test: &str,
+        run: &RunDetail,
+        file: &NewFile,
+    ) -> Result<()> {
+        self.inner.add_evidence(execution, test, run, file).await?;
+        self.log(
+            "file attached",
+            execution,
+            format!("{} to the run of {test}", short(&file.name, 160)),
+        );
+        Ok(())
+    }
+    async fn test_preconditions(&self, test: &str) -> Result<Vec<String>> {
+        self.inner.test_preconditions(test).await
+    }
+    async fn attach(&self, key: &str, file: &NewFile) -> Result<()> {
+        self.inner.attach(key, file).await?;
+        self.log("file attached", key, short(&file.name, 160));
+        Ok(())
+    }
+    async fn attachment_limit(&self) -> Result<Option<u64>> {
+        self.inner.attachment_limit().await
     }
     async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
         let done = self.inner.add_run_defect(execution, test, defect).await?;

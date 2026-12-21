@@ -629,6 +629,32 @@ from the total at the start to 0 at the end date (the release date; for one exec
 `GET/POST /api/projects/{key}/signoff`, `GET …/signoff/{id}?format=md|wiki`,
 `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown`.
 
+### Running tests and sending results (`runs.rs`)
+The tester's results (`Recorded`: status, comment, a result and a note per step) are kept per project,
+execution and test in `run_results`, their files in `run_files`; `sent_at` is empty until they are in
+the test tool. `run_test` reads the run (`JiraApi::run_detail`; the test's own steps when the run has
+none) and gives it as the starting point, with a fingerprint of the steps (`steps_id`) and the result in
+Xray at that moment (`base`). `send_results` takes the write guard and goes through the tests one by one:
+it reads the run again, refuses when the steps differ from `steps_id`, returns `changed` when the result
+is neither `base` nor the one to write (somebody else's; written only when the test is in `replace`),
+writes what differs (`update_for`), reads it back, then adds the files as evidence. A file is marked sent
+on its own, so sending again after an error adds only what is missing. Sent files are dropped after 30
+days.
+Xray Server / DC: `GET /rest/raven/1.0/api/testrun?testExecIssueKey&testIssueKey`, `PUT …/testrun/{id}`
+with `status`, `comment`, `steps[{id, status, comment}]` and `evidences.add` (base64), the result names
+from `…/settings/teststatuses` and `teststepstatuses`, preconditions from `…/test/{key}/preconditions`.
+Xray takes no step results for a run with several iterations: there, and for tests without Xray steps, the
+step results become lines of the run's comment. Xray Cloud: `getTestRun`, `updateTestRunStep`,
+`updateTestRunComment`, `updateTestRunStatus` (last, as Xray works out a result from the steps),
+`addEvidenceToTestRun`.
+Files (`new_file`): at most 50 MB and at most Jira's own limit (`/rest/api/2/attachment/meta`). Only PNG,
+JPEG, GIF and WebP are shown by the app; every other type is sent as a download with `nosniff`, so an
+SVG or HTML file never runs as a page of the app. `JiraApi::attach` posts multipart with
+`X-Atlassian-Token: no-check`; when the answer is lost it looks for the file on the issue instead of
+sending it twice.
+Routes: `GET …/executions/{exec}/run`, `GET / PUT / DELETE …/run/{test}`, `POST …/run/{test}/files`,
+`POST …/executions/{exec}/send`, `GET / DELETE …/run-files/{id}`, `POST …/attachments/{issue}`.
+
 ### Bug from a failed test (`bugs.rs`)
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
 `/rest/raven/1.0/api/test/{key}/step`, both the old `step/data/result` and the newer `fields`

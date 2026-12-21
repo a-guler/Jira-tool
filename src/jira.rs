@@ -7,7 +7,10 @@ use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
 use crate::kept::Kept;
-use crate::models::{Issue, JiraUser, Link, Project, Sprint, TestRun, TestStep, Version};
+use crate::models::{
+    Issue, JiraUser, Link, NewFile, Project, RunDetail, RunStatuses, RunStep, RunUpdate, Sprint,
+    TestRun, TestStep, Version,
+};
 use crate::polite::{Gate, SendVia};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
@@ -89,6 +92,52 @@ pub trait JiraApi: Send + Sync {
     /// false: the connection cannot.
     async fn add_run_defect(&self, _execution: &str, _test: &str, _defect: &str) -> Result<bool> {
         Ok(false)
+    }
+    /// The run of `test` in `execution` with its steps, read now, to record a result in.
+    /// None: the connection cannot.
+    async fn run_detail(&self, _execution: &str, _test: &str) -> Result<Option<RunDetail>> {
+        Ok(None)
+    }
+    /// The results a run and a step can get, without "to do" and "executing".
+    async fn run_statuses(&self) -> Result<RunStatuses> {
+        let v = vec!["PASS".to_string(), "FAIL".to_string()];
+        Ok(RunStatuses {
+            run: v.clone(),
+            step: v,
+            todo: "TODO".into(),
+        })
+    }
+    /// Write a result to the run `run` of `test` in `execution`.
+    async fn save_run(
+        &self,
+        _execution: &str,
+        _test: &str,
+        _run: &RunDetail,
+        _result: &RunUpdate,
+    ) -> Result<()> {
+        anyhow::bail!("test results cannot be written through this Jira connection")
+    }
+    /// Add a file to a test run as evidence.
+    async fn add_evidence(
+        &self,
+        _execution: &str,
+        _test: &str,
+        _run: &RunDetail,
+        _file: &NewFile,
+    ) -> Result<()> {
+        anyhow::bail!("evidence cannot be added through this Jira connection")
+    }
+    /// What must be true before the test is run: its preconditions in the test tool.
+    async fn test_preconditions(&self, _test: &str) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+    /// Attach a file to an issue.
+    async fn attach(&self, _key: &str, _file: &NewFile) -> Result<()> {
+        anyhow::bail!("files cannot be attached through this Jira connection")
+    }
+    /// The largest file Jira takes, in bytes (0: attachments are turned off; None: unknown).
+    async fn attachment_limit(&self) -> Result<Option<u64>> {
+        Ok(None)
     }
     /// Remove the `link_type` link between two issues, whichever way it points.
     async fn unlink(&self, _a: &str, _b: &str, _link_type: &str) -> Result<()> {
@@ -344,6 +393,115 @@ pub fn parse_steps(v: &Value) -> Vec<TestStep> {
         })
         .filter(|s| !s.action.is_empty() || !s.expected.is_empty())
         .collect()
+}
+
+/// A run's or step's comment: its text, or its rendered form without the HTML.
+fn comment_text(v: &Value) -> String {
+    let raw = step_text(v);
+    if !raw.is_empty() {
+        return raw;
+    }
+    let html = regex::Regex::new(r"<[^>]*>").unwrap();
+    html.replace_all(str_at(v, &["rendered"]), " ")
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A test run of Xray Server / DC with its steps. The texts of a step are read like a test's own
+/// ([`parse_steps`]); a comment comes as text or as `{raw, rendered}`.
+pub fn parse_run(v: &Value) -> RunDetail {
+    let id = |x: &Value| match x {
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        _ => String::new(),
+    };
+    let status = |x: &Value| {
+        x.as_str()
+            .or_else(|| x["name"].as_str())
+            .unwrap_or("TODO")
+            .to_uppercase()
+    };
+    let iterations = v["iterations"].as_array().map_or(0, Vec::len);
+    let steps = v["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let text = parse_steps(&json!([s])).pop();
+            let text = text.unwrap_or(TestStep {
+                action: String::new(),
+                expected: String::new(),
+                data: String::new(),
+            });
+            RunStep {
+                id: id(&s["id"]),
+                action: text.action,
+                data: text.data,
+                expected: text.expected,
+                status: status(&s["status"]),
+                comment: comment_text(&s["comment"]),
+            }
+        })
+        .collect();
+    RunDetail {
+        id: id(&v["id"]),
+        status: status(&v["status"]),
+        comment: comment_text(&v["comment"]),
+        steps,
+        iterations,
+        scenario: ["scenario", "scenarioOutline", "gherkin"]
+            .iter()
+            .map(|k| str_at(v, &[k]).trim().to_string())
+            .find(|t| !t.is_empty())
+            .unwrap_or_default(),
+    }
+}
+
+/// What Xray Server / DC takes to update a run (`PUT /api/testrun/{id}`).
+pub fn run_body(r: &RunUpdate) -> Value {
+    let mut b = json!({"status": r.status});
+    if let Some(c) = &r.comment {
+        b["comment"] = json!(c);
+    }
+    if !r.steps.is_empty() {
+        b["steps"] = r
+            .steps
+            .iter()
+            .map(|s| {
+                let mut x = json!({"id": s.id, "status": s.status});
+                if let Some(c) = &s.comment {
+                    x["comment"] = json!(c);
+                }
+                x
+            })
+            .collect();
+    }
+    b
+}
+
+/// The names of the results in an Xray status list, without "to do" and "executing"; pass and
+/// fail first. None: the list has no pass and fail, so it is not usable.
+pub fn result_names(v: &Value) -> Option<Vec<String>> {
+    let kind = |n: &String| crate::lead::run_kind(n);
+    let mut out: Vec<String> = v
+        .as_array()?
+        .iter()
+        .filter_map(|s| s["name"].as_str())
+        .map(str::to_uppercase)
+        .filter(|n| !matches!(kind(n), "todo" | "executing"))
+        .collect();
+    out.sort_by_key(|n| match kind(n) {
+        "pass" => 0,
+        "fail" => 1,
+        _ => 2,
+    });
+    (out.iter().any(|n| kind(n) == "pass") && out.iter().any(|n| kind(n) == "fail")).then_some(out)
 }
 
 const BASE_FIELDS: &[&str] = &[
@@ -933,6 +1091,22 @@ impl JiraClient {
         }
     }
 
+    /// The run of `test` in `execution` (Xray Server / Data Center).
+    async fn server_run(&self, execution: &str, test: &str) -> Result<RunDetail> {
+        let v = self
+            .send(
+                self.req(reqwest::Method::GET, "/rest/raven/1.0/api/testrun")
+                    .query(&[("testExecIssueKey", execution), ("testIssueKey", test)]),
+            )
+            .await
+            .context("finding the test run in Xray")?;
+        let run = parse_run(&v);
+        if run.id.is_empty() {
+            bail!("Xray returned no test run for {test} in {execution}");
+        }
+        Ok(run)
+    }
+
     async fn send(&self, rb: RequestBuilder) -> Result<Value> {
         json_of(rb.send_via(&self.gate).await?).await
     }
@@ -963,6 +1137,9 @@ fn new_key(status: StatusCode, v: &Value) -> Result<String> {
     }
     Ok(str_at(v, &["key"]).to_string())
 }
+
+/// How long sending one file may take.
+const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Items asked per page of an Xray list, and the most pages read.
 const XRAY_PAGE: usize = 200;
@@ -1702,22 +1879,197 @@ impl JiraApi for JiraClient {
         Ok(parse_steps(&v))
     }
 
+    async fn run_detail(&self, execution: &str, test: &str) -> Result<Option<RunDetail>> {
+        if let Some(x) = &self.xray {
+            let (e, t) = tokio::try_join!(self.issue_id(execution), self.issue_id(test))?;
+            return Ok(Some(x.run_detail(&e, &t).await?));
+        }
+        if self.s.jira_deployment != JiraDeployment::Server || !self.xray_here().await? {
+            return Ok(None);
+        }
+        Ok(Some(self.server_run(execution, test).await?))
+    }
+
+    async fn run_statuses(&self) -> Result<RunStatuses> {
+        if let Some(x) = &self.xray {
+            return x.run_statuses().await;
+        }
+        let list = |what: &'static str| async move {
+            let path = format!("/rest/raven/1.0/api/settings/{what}");
+            match self.send(self.req(reqwest::Method::GET, &path)).await {
+                Ok(v) => result_names(&v),
+                Err(e) => {
+                    // an account without the right to read them: Xray's own two always exist
+                    tracing::warn!("{what} not read: {e:#}");
+                    None
+                }
+            }
+        };
+        let (run, step) = tokio::join!(list("teststatuses"), list("teststepstatuses"));
+        let own = || vec!["PASS".to_string(), "FAIL".to_string()];
+        Ok(RunStatuses {
+            run: run.unwrap_or_else(own),
+            step: step.unwrap_or_else(own),
+            todo: "TODO".into(),
+        })
+    }
+
+    async fn save_run(
+        &self,
+        execution: &str,
+        test: &str,
+        run: &RunDetail,
+        result: &RunUpdate,
+    ) -> Result<()> {
+        if let Some(x) = &self.xray {
+            return x.save_run(run, result).await;
+        }
+        self.send(
+            self.req(
+                reqwest::Method::PUT,
+                &format!("/rest/raven/1.0/api/testrun/{}", run.id),
+            )
+            .json(&run_body(result)),
+        )
+        .await
+        .with_context(|| format!("writing the result of {test} in {execution}"))?;
+        Ok(())
+    }
+
+    async fn add_evidence(
+        &self,
+        _execution: &str,
+        _test: &str,
+        run: &RunDetail,
+        file: &NewFile,
+    ) -> Result<()> {
+        use base64::Engine;
+        let data = base64::engine::general_purpose::STANDARD.encode(&file.data);
+        if let Some(x) = &self.xray {
+            return x.add_evidence(&run.id, &file.name, &file.mime, &data).await;
+        }
+        self.send(
+            self.req(
+                reqwest::Method::PUT,
+                &format!("/rest/raven/1.0/api/testrun/{}", run.id),
+            )
+            .timeout(UPLOAD_TIME)
+            .json(&json!({"evidences": {"add": [
+                {"filename": file.name, "contentType": file.mime, "data": data}
+            ]}})),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn test_preconditions(&self, test: &str) -> Result<Vec<String>> {
+        let mut out = vec![];
+        // a text field of the test, then Xray's Pre-Condition issues
+        if let Some((id, _)) = self.precondition_field().await? {
+            let v = self
+                .send(
+                    self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{test}"))
+                        .query(&[("fields", id.as_str())]),
+                )
+                .await?;
+            out.push(adf_to_text(&v["fields"][id.as_str()]));
+        }
+        if self.s.jira_deployment == JiraDeployment::Server && self.xray_here().await? {
+            let path = format!("/rest/raven/1.0/api/test/{test}/preconditions");
+            let resp = self
+                .req(reqwest::Method::GET, &path)
+                .send_via(&self.gate)
+                .await?;
+            // older Xray versions do not have this list
+            if resp.status() != StatusCode::NOT_FOUND {
+                let v = json_of(resp).await?;
+                out.extend(v.as_array().into_iter().flatten().map(|p| {
+                    let (key, text) = (str_at(p, &["key"]), str_at(p, &["condition"]).trim());
+                    if text.is_empty() {
+                        key.to_string()
+                    } else {
+                        format!("{key}: {text}")
+                    }
+                }));
+            }
+        }
+        out.retain(|t| !t.trim().is_empty());
+        Ok(out)
+    }
+
+    async fn attach(&self, key: &str, file: &NewFile) -> Result<()> {
+        let part = reqwest::multipart::Part::bytes(file.data.clone())
+            .file_name(file.name.clone())
+            .mime_str(&file.mime)
+            .or_else(|_| {
+                reqwest::multipart::Part::bytes(file.data.clone())
+                    .file_name(file.name.clone())
+                    .mime_str("application/octet-stream")
+            })?;
+        let sent = self
+            .req(
+                reqwest::Method::POST,
+                &format!("/rest/api/2/issue/{key}/attachments"),
+            )
+            // Jira refuses uploads without it (its protection against other web sites)
+            .header("X-Atlassian-Token", "no-check")
+            .timeout(UPLOAD_TIME)
+            .multipart(reqwest::multipart::Form::new().part("file", part))
+            .send_via(&self.gate)
+            .await;
+        match sent {
+            Ok(r) if r.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                bail!("the file is larger than Jira allows")
+            }
+            Ok(r) if matches!(r.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => {
+                bail!(
+                    "Jira refused the file ({}): attachments are turned off, or your account may not add them to {key}",
+                    r.status()
+                )
+            }
+            Ok(r) => json_of(r).await.map(|_| ()),
+            // the answer got lost: it may be there all the same
+            Err(e) => {
+                let there = self
+                    .send(
+                        self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{key}"))
+                            .query(&[("fields", "attachment")]),
+                    )
+                    .await
+                    .is_ok_and(|v| {
+                        v["fields"]["attachment"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|a| {
+                                a["filename"] == file.name.as_str()
+                                    && a["size"].as_u64() == Some(file.data.len() as u64)
+                            })
+                    });
+                if there {
+                    return Ok(());
+                }
+                Err(e).context("the file did not reach Jira")
+            }
+        }
+    }
+
+    async fn attachment_limit(&self) -> Result<Option<u64>> {
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/attachment/meta"))
+            .await?;
+        Ok(if v["enabled"] == false {
+            Some(0)
+        } else {
+            v["uploadLimit"].as_u64()
+        })
+    }
+
     async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
         if self.xray.is_some() || self.s.jira_deployment != JiraDeployment::Server {
             return Ok(false);
         }
-        let run = self
-            .send(
-                self.req(reqwest::Method::GET, "/rest/raven/1.0/api/testrun")
-                    .query(&[("testExecIssueKey", execution), ("testIssueKey", test)]),
-            )
-            .await
-            .context("finding the test run in Xray")?;
-        let id = match &run["id"] {
-            Value::Number(n) => n.to_string(),
-            Value::String(s) => s.clone(),
-            _ => anyhow::bail!("Xray returned no test run for {test} in {execution}"),
-        };
+        let id = self.server_run(execution, test).await?.id;
         let path = format!("/rest/raven/1.0/api/testrun/{id}");
         let first = self
             .send(

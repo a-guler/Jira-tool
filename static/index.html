@@ -354,6 +354,26 @@
   .et-title { font-weight:600; } .et-meta { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
   .et-runs { display:flex; justify-content:space-between; gap:8px; font-size:12px; } .exec-tile .runs.big { margin:4px 0 0; height:10px; }
   .exec-open { display:flex; gap:6px; } .exec-open input { width:230px; }
+  .run-grid { display:grid; grid-template-columns:minmax(250px, 320px) minmax(0, 1fr); gap:14px; align-items:start; } .run-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .run-side { display:flex; flex-direction:column; gap:8px; position:sticky; top:12px; max-height:calc(100vh - 40px); margin:0; } .run-side .modes button { padding:4px 9px; font-size:12px; display:inline-flex; gap:5px; } .run-side input { width:100%; }
+  #run-list { overflow:auto; display:flex; flex-direction:column; gap:2px; min-height:60px; } #run-main { margin:0; display:flex; flex-direction:column; gap:12px; min-width:0; }
+  .run-item { display:flex; gap:8px; align-items:flex-start; text-align:left; border:1px solid transparent; background:none; border-radius:8px; padding:6px 8px; font-size:13px; width:100%; content-visibility:auto; contain-intrinsic-size:auto 52px; }
+  .run-item:hover { background:var(--subtle); } .run-item.on { background:var(--accent-soft); border-color:var(--accent); } .run-item[hidden] { display:none; }
+  .ri-t { flex:1; min-width:0; overflow-wrap:anywhere; } .ri-s { display:flex; flex-direction:column; align-items:flex-end; gap:2px; white-space:nowrap; } .ri-s small { font-size:11px; }
+  .run-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; } .run-h h3 { margin:0; font-size:16px; overflow-wrap:anywhere; }
+  .run-pre { background:var(--subtle); border-radius:8px; padding:8px 12px; font-size:13px; white-space:pre-wrap; } #run-main .banner { margin:0; } .ban-x { float:right; }
+  .rsteps { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:8px; } .rstep { display:grid; grid-template-columns:26px minmax(0, 1fr) auto; gap:10px; padding:10px 12px; border-left:3px solid transparent; }
+  .rstep + .rstep { border-top:1px solid var(--line); } .rstep.is-pass { border-left-color:var(--ok); } .rstep.is-fail { border-left-color:var(--bad); background:var(--bad-soft); } .rstep.is-other { border-left-color:var(--warn); background:var(--warn-soft); }
+  .rs-n { font-weight:600; color:var(--muted); font-variant-numeric:tabular-nums; } .rs-t { display:flex; flex-direction:column; gap:4px; min-width:0; } .rs-a, .rs-x { white-space:pre-wrap; overflow-wrap:anywhere; } .rs-x { font-size:13px; } .rs-x b { color:var(--muted); font-weight:600; font-size:12px; }
+  .rs-t textarea, #run-main .bug-f textarea { width:100%; box-sizing:border-box; } .rs-note { align-self:flex-start; font-size:12px; padding:0; }
+  .res-btns { display:inline-flex; gap:6px; align-items:flex-start; flex-wrap:wrap; } .res-btns button { padding:4px 12px; font-size:13px; }
+  .res-btns .res-pass.on { background:var(--ok-soft); color:var(--ok-ink); border-color:var(--ok); font-weight:600; } .res-btns .res-fail.on { background:var(--bad-soft); color:var(--bad-ink); border-color:var(--bad); font-weight:600; } .res-btns .res-other.on { background:var(--warn-soft); color:var(--warn-ink); border-color:var(--warn); font-weight:600; }
+  .run-acts .grow, .run-h .grow, .exec-head .grow { flex:1; } .run-res { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .run-acts { border-top:1px solid var(--line); padding-top:12px; }
+  .files { display:flex; flex-direction:column; gap:8px; } .file-list { display:flex; flex-wrap:wrap; gap:8px; } .file { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; max-width:280px; background:var(--card); }
+  .file-pic { padding:0; border:none; background:none; line-height:0; } .file-pic img { width:44px; height:34px; object-fit:cover; border-radius:4px; border:1px solid var(--line); } .file-ic { width:44px; height:34px; display:grid; place-items:center; border-radius:4px; background:var(--neutral-soft); color:var(--muted); font-size:11px; font-weight:700; }
+  .file-n { min-width:0; display:flex; flex-direction:column; font-size:12px; } .file-n > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; } .file-add { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .dropping { outline:2px dashed var(--accent); outline-offset:-4px; }
+  dialog.picdlg { max-width:94vw; max-height:94vh; border:1px solid var(--line); border-radius:12px; padding:10px; background:var(--card); color:var(--ink); } dialog.picdlg::backdrop { background:rgba(9,30,66,.6); } .picdlg img { display:block; max-width:90vw; max-height:80vh; object-fit:contain; margin:0 auto; } .pic-bar { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:8px; font-size:13px; }
+  @media (max-width:1000px) { .run-grid { grid-template-columns:1fr; } .run-side { position:static; max-height:260px; } } @media (max-width:640px) { .rstep { grid-template-columns:22px minmax(0, 1fr); } .rstep .res-btns { grid-column:2; } }
   .exec-head { display:flex; flex-direction:column; gap:8px; } .exec-desc summary { cursor:pointer; font-size:12px; } .exec-desc div { white-space:pre-wrap; font-size:13px; margin-top:4px; }
   #exec-tests tr.res-fail td:first-child { box-shadow:inset 3px 0 var(--bad); } #exec-tests tr.res-other td:first-child { box-shadow:inset 3px 0 var(--warn); }
   span.run { display:inline-block; } .run.other { color:var(--warn-ink); background:var(--warn-soft); } .run.executing { color:var(--accent); background:var(--accent-soft); }
@@ -1508,7 +1528,7 @@ function leadProblems(retry, ...datas) {
 }
 // Open one test execution of a project in Project mode.
 function openExec(projectKey, key) {
-  Object.assign(trkState, { project: projectKey, version: "", versions: null, data: null, exec: key, execData: null, view: "exec", who: "" });
+  Object.assign(trkState, { project: projectKey, version: "", versions: null, data: null, exec: key, execData: null, view: "exec", who: "", running: false });
   openProject(projectKey, "tracking");
 }
 const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["pass", "fail", "todo", "executing", "other", "total"]) a[k] += i.runs[k] || 0; return a; },
@@ -2444,7 +2464,7 @@ function execCard(key, s) {
 // ------------------------------------------------------------ changes in Jira (audit trail)
 const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", unlinked: "Link removed", "field changed": "Field changed",
   commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution", "defect added": "Defect added to run",
-  assigned: "Assigned", "precondition added": "Pre-Condition added", "epic set": "Put under epic", "knowledge shared": "Knowledge shared", "knowledge removed": "Shared knowledge removed" };
+  "result saved": "Result sent to Xray", "file attached": "File attached", assigned: "Assigned", "precondition added": "Pre-Condition added", "epic set": "Put under epic", "knowledge shared": "Knowledge shared", "knowledge removed": "Shared knowledge removed" };
 // Undo one change from the history (the undo is a change of its own, so it can be undone too).
 async function undoJira(r, btn) {
   if (!(await ask(`Undo this change in Jira?\n\n${r.issue}: ${JLOG_ACTIONS[r.action] || r.action}: ${r.detail}`, { title: "Undo in Jira", ok: "Undo" }))) return;
@@ -2524,7 +2544,7 @@ async function loadTracking(force) {
   const key = project();
   if (!key) return;
   const box = $("#tracking");
-  if (trkState.project !== key) Object.assign(trkState, { project: key, version: "", versions: null, data: null, exec: null, execData: null, who: "" });
+  if (trkState.project !== key) Object.assign(trkState, { project: key, version: "", versions: null, data: null, exec: null, execData: null, who: "", running: false });
   if (trkState.exec) return openExecution(trkState.exec, force);
   if (trkState.data && !force) return renderTracking();
   fill(box, el("div", { class: "empty" }, "Reading test executions and NCRs from Jira…"));
@@ -2544,6 +2564,7 @@ async function openExecution(execKey, force) {
   if (!execKey) return;
   if (/^\d+$/.test(execKey)) execKey = `${key}-${execKey}`;
   const prev = { exec: trkState.exec, execData: trkState.execData, execFilter: trkState.execFilter };
+  if (trkState.exec !== execKey) trkState.running = false;
   trkState.view = "exec"; trkState.exec = execKey;
   if (!force && trkState.execData?.key === execKey) return renderTracking();
   if (trkState.execData?.key !== execKey) trkState.execFilter = "all";
@@ -2567,7 +2588,7 @@ async function loadTrackingData(key) {
   const q = `days=${trkState.days}` + (trkState.version ? `&version=${encodeURIComponent(trkState.version)}` : "");
   try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`); trkState.data.read_at = new Date().toISOString(); } catch {}
 }
-function closeExecution() { trkState.exec = null; trkState.execData = null; renderTracking(); }
+function closeExecution() { trkState.running = false; trkState.exec = null; trkState.execData = null; renderTracking(); }
 
 // NCRs opened and closed per week: grouped bars, hover for the numbers, a table for reading.
 function ncrWeekChart(trend) {
@@ -2937,8 +2958,8 @@ function renderTracking() {
         el("b", {}, "Period"), trkSel(trkState.days, [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [180, "Last 6 months"], [365, "Last 12 months"]], val => { trkState.days = +val; loadTracking(true); }, "Period")],
       el("span", { class: "grow" }),
       el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(inExec ? trkState.execData.read_at : d.read_at)}`),
-      el("button", { onclick: () => inExec ? openExecution(trkState.exec, true) : loadTracking(true) }, "Read Jira again")),
-    trkState.view === "ncr" ? (d ? ncrView(d) : null) : inExec ? execView(trkState.execData, execs) : execList(d, execs));
+      inExec && trkState.running ? null : el("button", { onclick: () => inExec ? openExecution(trkState.exec, true) : loadTracking(true) }, "Read Jira again")),
+    trkState.view === "ncr" ? (d ? ncrView(d) : null) : inExec ? (trkState.running ? runView(trkState.execData) : execView(trkState.execData, execs)) : execList(d, execs));
 }
 
 // ---- all executions
@@ -2986,6 +3007,7 @@ function execTile(i) {
     el("div", { class: "et-head" }, jk(i.key), el("span", { class: "status" + (i.done ? " published" : "") }, i.status),
       (i.fix_versions || []).map(v => el("span", { class: "ver-pill" }, v)), el("span", { class: "grow" }), el("span", { class: "et-go", "aria-hidden": "true" }, "›")),
     el("div", { class: "et-title" }, i.summary),
+    i.unsent ? el("div", { class: "s-mid", style: "font-size:12px" }, `${plural(i.unsent, "test")} recorded in the app and not sent to Xray yet.`) : null,
     el("div", { class: "et-meta muted" },
       el("span", {}, "👤 ", i.assignee || "unassigned"),
       el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? [el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, i.done ? "done" : dueText(i.days_to_due)), " · ", el("span", { class: "muted" }, dueSource(i))] : "no date"),
@@ -3036,13 +3058,15 @@ function execView(x, execs) {
         el("input", { name: "k", placeholder: "Execution key", "aria-label": "Execution key", autocomplete: "off" }), el("button", { type: "submit" }, "Show"))),
     el("div", { class: "card exec-head" },
       el("div", { class: "et-head" }, el("h2", {}, jk(x.key), " ", x.summary), el("span", { class: "status" + (x.done ? " published" : "") }, x.status),
-        (x.fix_versions || []).map(v => el("span", { class: "ver-pill" }, v))),
+        (x.fix_versions || []).map(v => el("span", { class: "ver-pill" }, v)), el("span", { class: "grow" }),
+        x.results && x.tests.length ? el("button", { class: x.done ? "" : "primary", onclick: () => startRun(x), title: "Go through the tests step by step, note what happens and take screenshots. Results go to Xray when you send them." }, x.unsent ? "Continue running tests" : "Run tests") : null),
       el("div", { class: "et-meta muted" },
         el("span", {}, "👤 ", x.assignee || "unassigned"),
         el("span", { class: x.overdue ? "s-bad" : "" }, "📅 ", dateBlock(x, x.project || project(), () => { const t = trkState.data?.items?.find(i => i.key === x.key); if (t) retargetLocal(t, x.my_date); renderTracking(); }, true)),
         el("span", {}, plural(x.tests.length, "test"))),
       x.description ? el("details", { class: "exec-desc" }, el("summary", { class: "muted" }, "Description"), el("div", {}, x.description)) : null),
     x.note ? el("div", { class: "banner" }, x.note) : null,
+    x.unsent ? el("div", { class: "banner" }, `${plural(x.unsent, "test")} recorded in the app and not sent to Xray yet.`) : null,
     x.results ? [
       el("div", { class: "kpis" },
         trkKpi(x.executed_pct == null ? "–" : x.executed_pct + "%", `Run (${r.total - notRun} of ${r.total})`, "", `${notRun} not run yet`),
@@ -3078,6 +3102,415 @@ function execView(x, execs) {
             : t.defects.length ? null : el("span", { class: "muted" }, "–")))))) :
         el("div", { class: "empty" }, "No tests with this result."))
       : el("div", { class: "empty" }, "This execution has no tests yet.")];
+}
+
+// ------------------------------------------------------------ files for Jira
+// Screenshots and logs: chosen, dropped, or pasted (Ctrl+V). A file is { name, size, mime, blob } or,
+// when it was taken while running a test, { name, size, mime, id } (its content is on the server).
+let FILE_LIMIT = 50 * 1024 * 1024;
+const setFileLimit = n => { if (Number.isFinite(n)) FILE_LIMIT = n; };
+const fileSize = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const isPicture = f => /^image\/(png|jpe?g|gif|webp)$/.test(f.mime || "");
+const fileUrl = f => { const o = f.from || f; return o.id ? `/api/projects/${project()}/run-files/${o.id}` : (o.url ||= URL.createObjectURL(o.blob)); };
+const freeFiles = files => files.forEach(f => { if (f.url) { URL.revokeObjectURL(f.url); f.url = null; } });
+// The usable ones of `list` (File objects); `taken`: names in use. A pasted picture has no name of its own.
+function takeFiles(list, taken = [], pasted = false) {
+  const used = new Set(taken), out = [], no = [];
+  const n = new Date(), p = v => String(v).padStart(2, "0");
+  for (const b of list) {
+    if (!b.size) { no.push(`${b.name} is empty.`); continue; }
+    if (b.size > FILE_LIMIT) { no.push(FILE_LIMIT ? `${b.name} is too large: ${fileSize(b.size)}, at most ${fileSize(FILE_LIMIT)}.` : "Attachments are turned off in this Jira."); continue; }
+    let name = b.name || "file";
+    if (pasted && /^image\.\w+$/i.test(name)) name = `screenshot-${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}${name.slice(5)}`;
+    const dot = name.lastIndexOf("."), [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+    for (let i = 2; used.has(name); i++) name = `${stem}-${i}${ext}`;
+    used.add(name);
+    out.push({ name, size: b.size, mime: b.type, blob: b });
+  }
+  if (no.length) msg("Error: " + no.map(tr1).join(" "));
+  return out;
+}
+// Files in a paste; a copied table or text that also holds its picture is pasted as text.
+const pastedFiles = e => e.clipboardData?.files?.length && !e.clipboardData.types.includes("text/plain") ? [...e.clipboardData.files] : [];
+function showPicture(f) {
+  const dlg = el("dialog", { class: "picdlg", "aria-label": f.name }, el("img", { src: fileUrl(f), alt: f.name }),
+    el("div", { class: "pic-bar" }, el("span", { translate: "no" }, f.name), el("button", { onclick: () => dlg.close() }, "Close")));
+  dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+// The files with a way to add and remove some. `add` gets File objects, `remove` one of `files`.
+function filesBox(files, { add, remove, hint }) {
+  const input = el("input", { type: "file", multiple: "", hidden: "", onchange: e => { add([...e.target.files]); e.target.value = ""; } });
+  return el("div", { class: "files" },
+    files.length ? el("div", { class: "file-list" }, files.map(f => el("div", { class: "file" },
+      isPicture(f) ? el("button", { type: "button", class: "file-pic", title: "Show the picture", "aria-label": `Show ${f.name}`, onclick: () => showPicture(f) }, el("img", { src: fileUrl(f), alt: "" }))
+        : el("span", { class: "file-ic", "aria-hidden": "true", translate: "no" }, (f.name.split(".").pop() || "").slice(0, 4).toUpperCase()),
+      el("div", { class: "file-n" }, el("span", { translate: "no", title: f.name }, f.name),
+        el("small", { class: "muted" }, el("span", { translate: "no" }, fileSize(f.size)), f.step ? [" · ", el("span", {}, `Step ${f.step}`)] : null, f.sent_at ? [" · ", el("span", {}, "in Xray")] : null)),
+      f.sent_at ? null : el("button", { type: "button", class: "linkish", title: "Remove", "aria-label": "Remove " + f.name, onclick: () => remove(f) }, "×")))) : null,
+    el("div", { class: "file-add" }, input, el("button", { type: "button", class: "small", ...(FILE_LIMIT ? {} : { disabled: "" }), onclick: () => input.click() }, "Add files…"),
+      el("small", { class: "muted" }, FILE_LIMIT ? hint : "Attachments are turned off in this Jira.")));
+}
+// Files dropped on `node` (it is marked while they are over it).
+function dropFiles(node, add) {
+  const has = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  node.addEventListener("dragover", e => { if (has(e)) { e.preventDefault(); node.classList.add("dropping"); } });
+  node.addEventListener("dragleave", e => { if (!node.contains(e.relatedTarget)) node.classList.remove("dropping"); });
+  node.addEventListener("drop", e => { if (!has(e)) return; e.preventDefault(); node.classList.remove("dropping"); add([...e.dataTransfer.files]); });
+}
+// Attach files to an issue one after the other (asked for before). Returns those that failed.
+async function attachFiles(issue, files, progress) {
+  const failed = [], base = `/api/projects/${project()}/attachments/${issue}`;
+  for (const [i, f] of files.entries()) {
+    progress?.(i + 1, files.length);
+    try {
+      const r = f.id ? await api(`${base}?file=${f.id}`, { method: "POST" })
+        : await api(`${base}?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f.blob, headers: { "Content-Type": "application/octet-stream" } });
+      if (r.dry_run) return { failed, dry: true };
+    } catch (e) { failed.push({ f, error: e.message }); }
+  }
+  return { failed };
+}
+// The same, offering to try again those that failed. Resolves to the number attached.
+async function attachWithRetry(issue, files, progress) {
+  let left = files;
+  for (;;) {
+    const r = await attachFiles(issue, left, progress);
+    if (r.dry) return -1;
+    if (!r.failed.length) return files.length;
+    left = r.failed.map(x => x.f);
+    if (!(await ask(`Could not be attached to ${issue}:`, { title: "Files not attached", ok: "Try again", cancel: "Continue without them",
+      list: r.failed.map(x => el("span", { translate: "no" }, `${x.f.name}: ${tr1(x.error)}`)) }))) return files.length - left.length;
+  }
+}
+// Add screenshots or logs to an issue that exists, e.g. an open NCR.
+function attachDialog(issue, summary) {
+  let files = [], busy = false;
+  const body = el("div", { class: "bug-body" });
+  const dlg = el("dialog", { class: "bugdlg attachdlg", "aria-label": `Attach files to ${issue}` });
+  const add = (list, pasted) => { files.push(...takeFiles(list, files.map(f => f.name), pasted)); draw(); };
+  const go = el("button", { class: "primary", onclick: send }, "Attach in Jira…");
+  async function send() {
+    if (!(await ask(`Attach ${plural(files.length, "file")} to ${issue} in Jira?`, { title: "Attach files in Jira", ok: "Attach", list: files.map(f => el("span", { translate: "no" }, `${f.name} (${fileSize(f.size)})`)) }))) return;
+    busy = true; go.disabled = true;
+    const n = await attachWithRetry(issue, files, (i, all) => { go.textContent = `Attaching ${i} of ${all}…`; });
+    busy = false; files = []; dlg.close();
+    msg(n < 0 ? "Dry run: nothing was changed in Jira." : n ? `${plural(n, "file")} attached to ${issue}.` : `No files were attached to ${issue}.`);
+  }
+  function draw() {
+    go.disabled = !files.length;
+    fill(body, filesBox(files, { add, remove: f => { files = files.filter(x => x !== f); draw(); }, hint: "Paste a screenshot with Ctrl+V, drop files here, or choose them." }),
+      el("div", { class: "bug-actions" }, go, el("button", { onclick: () => dlg.close() }, "Cancel")));
+  }
+  dlg.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+  dlg.addEventListener("paste", e => { const l = pastedFiles(e); if (l.length) { e.preventDefault(); add(l, true); } });
+  dlg.addEventListener("close", () => { freeFiles(files); dlg.remove(); });
+  dropFiles(dlg, add);
+  dlg.append(el("div", { class: "bug-top" }, el("h2", {}, "Attach screenshots or logs"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: () => busy || dlg.close() }, "✕")),
+    el("p", { class: "muted bug-of" }, jk(issue), " ", el("span", { translate: "no" }, summary || "")), body);
+  draw();
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+// ------------------------------------------------------------ run the tests of an execution
+// The tester goes through the tests, marks each step and notes what happened. Everything is kept in
+// the app; "Send results to Xray…" writes it to the test runs, after asking.
+const runState = { exec: null, over: null, test: null, data: null, rec: null, error: "", filter: "all", report: null, sending: "", timer: null, pending: null, saved: "" };
+let runSaving = Promise.resolve();
+const runBase = () => `/api/projects/${project()}/executions/${runState.exec}/run`;
+const runRec = test => runState.over?.recorded.find(o => o.test === test);
+const runUnsent = () => (runState.over?.recorded || []).filter(o => !o.sent_at);
+const notRun = t => t.result === "todo" || t.result === "executing";
+const STATUS_WORDS = { BLOCKED: "Blocked", ABORTED: "Aborted" };
+const statusWord = s => s.kind === "pass" ? "Pass" : s.kind === "fail" ? "Fail" : STATUS_WORDS[s.name] || s.name;
+const statusKind = (list, name) => list.find(s => s.name === name)?.kind || (name ? "other" : "");
+
+async function startRun(x, test) {
+  trkState.running = true;
+  Object.assign(runState, { exec: x.key, over: null, test: null, data: null, rec: null, error: "", filter: "all", report: null, sending: "", saved: "" });
+  renderTracking();
+  try { runState.over = await api(runBase()); } catch (e) { runState.error = e.message; return renderTracking(); }
+  if (!trkState.running || runState.exec !== x.key) return;
+  setFileLimit(runState.over.file_limit);
+  const first = x.tests.find(t => { const r = runRec(t.test); return r && !r.sent_at && !r.status; }) || x.tests.find(t => !runRec(t.test) && notRun(t)) || x.tests[0];
+  pickRunTest(test || first?.test);
+}
+async function pickRunTest(test) {
+  await flushRun();
+  Object.assign(runState, { test, data: null, rec: null, error: "", saved: "" });
+  renderTracking();
+  document.querySelector(".run-item.on")?.scrollIntoView({ block: "nearest" });
+  try {
+    const d = await api(`${runBase()}/${test}`);
+    if (runState.test !== test) return;
+    runState.data = d;
+    // what was sent is shown as Xray has it now, unless Xray could not take the steps' results
+    const mine = d.recorded && (!d.sent_at || (d.recorded.status === d.status && !d.steps_writable));
+    if (!mine) d.outdated = false;
+    runState.rec = structuredClone(mine ? d.recorded : { ...d.start, defects: d.recorded?.defects || [] });
+    // steps that were added or removed since
+    if (runState.rec.steps.length !== d.steps.length) runState.rec.steps = d.steps.map((_, i) => runState.rec.steps[i] || { status: "", note: "" });
+  } catch (e) { if (runState.test !== test) return; runState.error = e.message; }
+  drawRunMain();
+}
+// Keep what is recorded: at once after a click, shortly after typing.
+function keepRun(now) {
+  const r = runState, test = r.test, url = `${runBase()}/${test}`, body = JSON.stringify(r.rec);
+  const statuses = r.over.statuses;
+  let o = runRec(test);
+  if (!o) r.over.recorded.push(o = { test, files: 0 });
+  Object.assign(o, { status: r.rec.status, kind: statusKind(statuses.run, r.rec.status), base: r.rec.base, base_kind: r.data.start.base === r.rec.base ? r.data.kind : o.base_kind,
+    steps: r.rec.steps.length, steps_done: r.rec.steps.filter(s => s.status).length, defects: r.rec.defects, sent_at: null });
+  r.data.recorded = r.rec; r.data.sent_at = null;
+  clearTimeout(r.timer);
+  r.url = url; r.body = body;
+  r.pending = () => {
+    r.timer = null; r.pending = null;
+    runSaving = runSaving.then(() => api(url, { method: "PUT", body })).then(() => runSavedNote("Kept in the app, not sent to Xray yet."), e => { runSavedNote(""); msg(`Error: ${test} was not saved: ${e.message}`); });
+    return runSaving;
+  };
+  if (now) return r.pending();
+  r.timer = setTimeout(r.pending, 500);
+}
+const flushRun = () => { clearTimeout(runState.timer); return runState.pending ? runState.pending() : runSaving; };
+window.addEventListener("pagehide", () => {
+  if (runState.pending) fetch(runState.url, { method: "PUT", keepalive: true, body: runState.body, headers: { "Content-Type": "application/json" } }).catch(() => {});
+});
+function runSavedNote(t) { runState.saved = t; const n = $("#run-saved"); if (n) n.textContent = t; }
+async function leaveRun() {
+  await flushRun();
+  trkState.running = false;
+  if (trkState.stale) { trkState.stale = false; return openExecution(runState.exec, true); }
+  const x = trkState.execData;
+  if (x) x.unsent = runUnsent().length;
+  renderTracking();
+}
+
+// The result that follows from the steps ("" = not clear yet).
+function resultOfSteps(steps) {
+  const st = runState.over.statuses, kinds = steps.map(s => statusKind(st.step, s.status));
+  const named = k => st.run.find(s => s.kind === k)?.name || "";
+  if (kinds.includes("fail")) return named("fail");
+  const other = steps.find((s, i) => kinds[i] === "other");
+  if (other) return st.run.find(s => s.name === other.status)?.name || "";
+  return kinds.length && kinds.every(k => k === "pass") ? named("pass") : "";
+}
+function setStep(i, status) {
+  const r = runState.rec, before = resultOfSteps(r.steps);
+  r.steps[i].status = status;
+  const now = resultOfSteps(r.steps);
+  // the result follows the steps unless the tester chose another one
+  if (now && (statusKind(runState.over.statuses.run, now) === "fail" || !r.status || r.status === before)) r.status = now;
+  else if (!now && r.status === before) r.status = "";
+  keepRun(true); drawRunMain(); drawRunList();
+  if (status && statusKind(runState.over.statuses.step, status) !== "pass") document.querySelector(`#run-main [data-step="${i}"] textarea`)?.focus();
+}
+const resultBtns = (list, cur, pick, label) => el("div", { class: "res-btns", role: "group", "aria-label": label }, list.map(s =>
+  el("button", { type: "button", class: `res-${s.kind}` + (cur === s.name ? " on" : ""), "aria-pressed": cur === s.name, onclick: () => pick(cur === s.name ? "" : s.name) }, statusWord(s))));
+
+function runView(x) {
+  const r = runState;
+  if (!r.over) return [el("div", { class: "toolbar exec-nav" }, el("button", { onclick: leaveRun }, `← ${x.key}`)),
+    r.error ? el("div", { class: "banner" }, r.error) : el("div", { class: "empty" }, "Reading the tests…")];
+  const main = el("div", { id: "run-main", class: "card" });
+  dropFiles(main, l => addRunFiles(l));
+  setTimeout(() => { drawRunList(); drawRunMain(); });
+  return [
+    el("div", { class: "toolbar exec-nav" },
+      el("button", { onclick: leaveRun }, `← ${x.key}`), el("b", { translate: "no", class: "run-title" }, x.summary),
+      el("span", { class: "grow" }), el("span", { id: "run-count", class: "muted" }),
+      el("button", { id: "run-send", class: "primary", onclick: () => sendRun(x), title: "Write the results you recorded to the test runs in Xray. You see what is sent first." })),
+    el("div", { id: "run-report" }),
+    el("div", { class: "run-grid" },
+      el("div", { class: "card run-side" },
+        el("div", { id: "run-filter" }),
+        searchBox("run-q", "Search tests…", "#run-list .run-item"),
+        el("div", { id: "run-list" })),
+      main)];
+}
+function drawRunList() {
+  const x = trkState.execData, r = runState, box = $("#run-list");
+  if (!box || !r.over || !x) return;
+  const todo = t => { const o = runRec(t.test); return o ? !o.sent_at && !o.status : notRun(t); };
+  const kept = t => { const o = runRec(t.test); return !!o && !o.sent_at; };
+  const views = [["all", "All", x.tests.length], ["todo", "To run", x.tests.filter(todo).length], ["kept", "Not sent", x.tests.filter(kept).length]];
+  fill($("#run-filter"), el("div", { class: "modes", role: "group", "aria-label": "Show" }, views.map(([k, l, n]) =>
+    el("button", { type: "button", class: r.filter === k ? "on" : "", "aria-pressed": r.filter === k, onclick: () => { r.filter = k; drawRunList(); } }, l, el("span", { class: "seg-n" }, n)))));
+  const shown = x.tests.filter(t => r.filter === "all" || t.test === r.test || (r.filter === "todo" ? todo(t) : kept(t)));
+  fill(box, shown.map(t => {
+    const o = runRec(t.test);
+    const state = !o ? runPill(t.status, t.result)
+      : [o.sent_at ? runPill(t.status, t.result) : o.status ? runPill(o.status, o.kind) : el("span", { class: "run executing" }, o.steps ? `${o.steps_done} of ${o.steps}` : "Started"),
+         el("small", { class: o.sent_at ? "s-ok" : "s-mid" }, o.sent_at ? "✓ sent" : "not sent")];
+    return el("button", { type: "button", class: "run-item" + (t.test === r.test ? " on" : ""), "aria-current": t.test === r.test ? "true" : null, "data-text": `${t.test} ${t.summary}`.toLowerCase(), onclick: () => pickRunTest(t.test) },
+      el("span", { class: "ri-t", translate: "no" }, el("b", {}, t.test), " ", t.summary), el("span", { class: "ri-s" }, state));
+  }));
+  // a search that is on stays on
+  $("#run-q")?.dispatchEvent(new Event("input"));
+  const ready = runUnsent().filter(o => o.status).length;
+  const done = x.tests.filter(t => !todo(t)).length;
+  $("#run-count").textContent = `${done} of ${plural(x.tests.length, "test")} have a result`;
+  const btn = $("#run-send");
+  btn.disabled = !ready || !!r.sending;
+  btn.textContent = r.sending || (ready ? `Send ${plural(ready, "result")} to Xray…` : "Send results to Xray…");
+  fill($("#run-report"), r.report ? runReport(r.report) : null);
+}
+const runReport = p => el("div", { class: "banner" + (p.errors.length ? " bad" : "") },
+  el("button", { class: "linkish ban-x", "aria-label": "Close", title: "Close", onclick: () => { runState.report = null; drawRunList(); } }, "✕"),
+  p.sent ? el("div", {}, `${plural(p.sent, "result")} sent to Xray.`) : null,
+  p.kept.length ? el("div", {}, `Left as they are in Xray: ${p.kept.join(", ")}.`) : null,
+  p.errors.map(e => el("div", {}, el("b", { translate: "no" }, e.test), " ", el("span", {}, "was not sent:"), " ", el("span", {}, e.error))),
+  p.warnings.map(w => el("div", {}, el("b", { translate: "no" }, w.test), ": ", el("span", {}, w.text))));
+
+function drawRunMain() {
+  const x = trkState.execData, r = runState, box = $("#run-main");
+  if (!box) return;
+  const d = r.data, rec = r.rec;
+  if (!d) return fill(box, r.error ? el("div", { class: "banner" }, r.error) : el("div", { class: "empty" }, "Reading the test and its steps…"));
+  const st = r.over.statuses, kind = statusKind(st.run, rec.status), unsent = d.recorded && !d.sent_at;
+  const at = x.tests.findIndex(t => t.test === r.test);
+  const after = [...x.tests.slice(at + 1), ...x.tests.slice(0, at)];
+  const next = after.find(t => { const o = runRec(t.test); return o ? !o.sent_at && !o.status : notRun(t); }) || x.tests[at + 1];
+  const failedStep = rec.steps.findIndex(s => ["fail", "other"].includes(statusKind(st.step, s.status)));
+  const note = (value, set, placeholder, label) => el("textarea", { rows: 2, maxlength: 10000, placeholder, "aria-label": label, oninput: e => { set(e.target.value); keepRun(); } }, value);
+  const again = async () => {
+    if (!(await ask("Your marks and notes for this test are removed. Files stay.", { title: "Start again?", ok: "Start again", danger: true }))) return;
+    r.rec = structuredClone(d.start); r.rec.defects = rec.defects; r.rec.steps.forEach(s => { s.status = ""; }); r.rec.status = "";
+    d.outdated = false; keepRun(true); drawRunMain(); drawRunList();
+  };
+  const discard = async () => {
+    if (!(await ask(`What you recorded for ${r.test} is removed from the app. Nothing changes in Xray.`, { title: "Discard this result?", ok: "Discard result", danger: true }))) return;
+    await flushRun();
+    try { await api(`${runBase()}/${r.test}`, { method: "DELETE" }); } catch (e) { return msg("Error: " + e.message); }
+    r.over.recorded = r.over.recorded.filter(o => o.test !== r.test);
+    drawRunList(); pickRunTest(r.test);
+  };
+  const report = () => bugDialog(x, { test: r.test, summary: d.summary }, {
+    step: failedStep + 1, actual: (failedStep >= 0 ? rec.steps[failedStep].note : "") || rec.comment, files: d.files,
+    done: key => { rec.defects = [...(rec.defects || []), key]; trkState.stale = true; keepRun(true); drawRunMain(); } });
+  const step = (s, i) => {
+    const m = rec.steps[i], k = statusKind(st.step, m.status);
+    return el("li", { class: "rstep" + (k ? " is-" + k : ""), "data-step": i },
+      el("div", { class: "rs-n" }, i + 1),
+      el("div", { class: "rs-t" },
+        el("div", { class: "rs-a", translate: "no" }, s.action),
+        s.data ? el("div", { class: "rs-x" }, el("b", {}, "Data"), " ", el("span", { translate: "no" }, s.data)) : null,
+        s.expected ? el("div", { class: "rs-x" }, el("b", {}, "Expected"), " ", el("span", { translate: "no" }, s.expected)) : null,
+        m.note || (k && k !== "pass") || m.open ? note(m.note, v => { m.note = v; }, k === "fail" ? "What happened instead?" : "Note", `Note for step ${i + 1}`)
+          : el("button", { type: "button", class: "linkish rs-note", onclick: () => { m.open = true; drawRunMain(); document.querySelector(`#run-main [data-step="${i}"] textarea`)?.focus(); } }, "+ note")),
+      resultBtns(st.step, m.status, v => setStep(i, v), `Result of step ${i + 1}`));
+  };
+  const open = rec.steps.filter(s => !s.status).length, pass = st.step.find(s => s.kind === "pass")?.name;
+  fill(box,
+    el("div", { class: "run-h" }, el("h3", {}, jk(r.test), " ", el("span", { translate: "no" }, d.summary)), el("span", { class: "grow" }),
+      el("span", { class: "muted" }, "In Xray:"), runPill(d.status, d.kind)),
+    d.outdated ? el("div", { class: "banner" }, "The steps of this test were changed since you recorded its result.", " ", el("button", { class: "small", onclick: again }, "Start again with the new steps")) : null,
+    unsent && d.start.base !== rec.base && d.status !== rec.status ? el("div", { class: "banner" }, "Someone else recorded a result in Xray since you opened this test. You are asked before it is replaced.") : null,
+    d.iterations > 1 ? el("div", { class: "banner" }, `This test runs with ${d.iterations} sets of data. Xray takes no results for its steps here: they are added to the comment of the run.`)
+      : d.steps.length && !d.steps_writable ? el("div", { class: "banner" }, "The steps come from the test's description, not from Xray: their results are added to the comment of the run.") : null,
+    d.preconditions?.length ? el("div", { class: "run-pre" }, el("b", {}, "Preconditions"), d.preconditions.map(p => el("div", { translate: "no" }, p))) : null,
+    d.preconditions_error ? el("p", { class: "muted" }, "The preconditions could not be read from Jira.") : null,
+    d.description ? el("details", { class: "exec-desc", ...(d.steps.length || d.scenario ? {} : { open: "" }) }, el("summary", { class: "muted" }, "Description"), el("div", { translate: "no" }, d.description)) : null,
+    d.scenario ? el("pre", { class: "sui-code", translate: "no" }, d.scenario) : null,
+    d.steps.length ? el("ol", { class: "rsteps" }, d.steps.map(step)) : d.scenario ? null : el("p", { class: "muted" }, "This test has no steps: record its result below."),
+    open && d.steps.length ? el("button", { class: "small", onclick: () => { rec.steps.forEach(s => { if (!s.status) s.status = pass; }); rec.status = resultOfSteps(rec.steps) || rec.status; keepRun(true); drawRunMain(); drawRunList(); } },
+      open === d.steps.length ? "All steps passed" : `Mark the other ${plural(open, "step")} as passed`) : null,
+    el("div", { class: "run-res" }, el("b", {}, "Result of the test"),
+      resultBtns(st.run, rec.status, v => { rec.status = v; keepRun(true); drawRunMain(); drawRunList(); }, "Result of the test"),
+      kind === "pass" && failedStep >= 0 ? el("span", { class: "s-mid" }, `Step ${failedStep + 1} did not pass.`) : null),
+    el("label", { class: "bug-f" }, el("span", {}, "Comment (optional)"), note(rec.comment, v => { rec.comment = v; }, "e.g. staging, build 2.4.1", "Comment")),
+    el("div", { class: "bug-f" }, el("span", {}, "Screenshots and logs"),
+      filesBox(d.files, { add: l => addRunFiles(l), remove: dropRunFile, hint: "Paste a screenshot with Ctrl+V, or drop files here. They are added to the test run when you send the result." })),
+    el("div", { class: "bug-actions run-acts" },
+      kind === "fail" || kind === "other" ? el("button", { onclick: report, title: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files" }, "Report a bug or NCR…") : null,
+      (rec.defects || []).length ? el("span", {}, el("span", { class: "muted" }, "Reported:"), " ", rec.defects.map((k, i) => [i ? ", " : "", jk(k)])) : null,
+      d.recorded ? el("button", { class: "linkish", onclick: unsent ? discard : again }, unsent ? "Discard result" : "Run again") : !notRun({ result: d.kind }) ? el("button", { class: "linkish", onclick: again }, "Run again") : null,
+      el("span", { class: "grow" }), el("span", { id: "run-saved", class: "muted" }, r.saved || (d.sent_at ? "Sent to Xray." : unsent ? "Kept in the app, not sent to Xray yet." : "")),
+      next && next.test !== r.test ? el("button", { class: rec.status ? "primary" : "", onclick: () => pickRunTest(next.test) }, "Next test →") : null));
+}
+async function addRunFiles(list, pasted) {
+  const r = runState, d = r.data, test = r.test;
+  if (!d || !list.length) return;
+  // the step being written about, else the one that failed
+  const st = r.over.statuses.step, here = document.activeElement?.closest("#run-main [data-step]")?.dataset.step;
+  const failed = r.rec.steps.findIndex(s => ["fail", "other"].includes(statusKind(st, s.status)));
+  const step = here !== undefined ? +here + 1 : failed + 1;
+  for (const f of takeFiles(list, d.files.map(f => f.name), pasted)) {
+    try {
+      const got = await api(`${runBase()}/${test}/files?name=${encodeURIComponent(f.name)}&step=${step}`, { method: "POST", body: f.blob, headers: { "Content-Type": "application/octet-stream" } });
+      d.files.push(got);
+    } catch (e) { msg(`Error: ${f.name}: ${e.message}`); }
+  }
+  // files of a result that was sent: the result goes again with them
+  if (r.test === test) { keepRun(true); runRec(test).files = d.files.filter(f => !f.sent_at).length; drawRunMain(); drawRunList(); }
+}
+async function dropRunFile(f) {
+  try { await api(`/api/projects/${project()}/run-files/${f.id}`, { method: "DELETE" }); } catch (e) { return msg("Error: " + e.message); }
+  const d = runState.data;
+  d.files = d.files.filter(x => x.id !== f.id);
+  const o = runRec(runState.test);
+  if (o) o.files = d.files.filter(x => !x.sent_at).length;
+  drawRunMain();
+}
+document.addEventListener("paste", e => {
+  if (!trkState.running || !$("#run-main")?.offsetParent || document.querySelector("dialog[open]")) return;
+  const l = pastedFiles(e);
+  if (l.length) { e.preventDefault(); addRunFiles(l, true); }
+});
+
+// Send the recorded results, after showing what is sent. A few tests per request, to show how far it is.
+async function sendRun(x) {
+  await flushRun();
+  const r = runState, ready = runUnsent().filter(o => o.status), rest = runUnsent().length - ready.length;
+  if (!ready.length || r.sending) return;
+  const name = k => x.tests.find(t => t.test === k)?.summary || "";
+  const line = (o, extra) => el("span", {}, el("b", { translate: "no" }, o.test), " ", el("span", { translate: "no" }, name(o.test)), " ", runPill(o.status, o.kind), extra ? [" ", el("span", { class: "muted" }, extra)] : null);
+  const replaced = ready.filter(o => ["pass", "fail", "other"].includes(o.base_kind)).length, files = ready.reduce((n, o) => n + (o.files || 0), 0);
+  const ok = await ask([`They are written to the test runs of ${x.key} in Xray.`,
+    replaced ? `${plural(replaced, "test")} already ${replaced === 1 ? "has" : "have"} a result in Xray, which is replaced.` : "",
+    files ? `${plural(files, "file")} ${files === 1 ? "is" : "are"} added to the test runs.` : "",
+    rest ? `${plural(rest, "started test")} without a result ${rest === 1 ? "is" : "are"} not sent.` : ""],
+    { title: `Send ${plural(ready.length, "result")} to Xray?`, ok: "Send to Xray", list: ready.map(o => line(o, o.files ? plural(o.files, "file") : "")) });
+  if (!ok) return;
+  const rep = { sent: 0, kept: [], errors: [], warnings: [] };
+  let changed = [], dry = 0;
+  const send = async (list, replace) => {
+    for (let i = 0; i < list.length; i += 5) {
+      r.sending = `Sending ${i} of ${list.length}…`; drawRunList();
+      const part = list.slice(i, i + 5).map(o => o.test);
+      const res = await api(`/api/projects/${project()}/executions/${x.key}/send`, { method: "POST", body: JSON.stringify({ tests: part, replace: replace ? part : [] }) });
+      if (res.dry_run) { dry += res.tests; continue; }
+      for (const o of res.results) {
+        if (o.error) rep.errors.push(o);
+        else if (o.changed) changed.push(o);
+        else {
+          rep.sent++;
+          rep.warnings.push(...o.warnings.map(text => ({ test: o.test, text })));
+          const t = x.tests.find(t => t.test === o.test);
+          if (t) Object.assign(t, { status: o.status, result: o.kind });
+        }
+      }
+    }
+  };
+  try {
+    await send(ready, false);
+    if (changed.length) {
+      const c = changed; changed = [];
+      const yes = await ask("Someone recorded these results in Xray since you opened the tests. Replace them with yours?", { title: `${plural(c.length, "result")} changed in Xray`, ok: "Replace with mine", cancel: "Keep Xray's",
+        list: c.map(o => el("span", {}, el("b", { translate: "no" }, o.test), " ", el("span", {}, "Xray:"), " ", runPill(o.changed, o.kind), " ", el("span", {}, "yours:"), " ", runPill(o.status, runRec(o.test)?.kind))) });
+      if (yes) await send(c, true); else rep.kept = c.map(o => o.test);
+    }
+  } catch (e) { rep.errors.push({ test: x.key, error: e.message }); }
+  r.sending = "";
+  if (dry) { drawRunList(); return msg(`Dry run: would send ${plural(dry, "result")} to Xray. Nothing was changed in Jira.`); }
+  if (rep.sent) trkState.stale = true;
+  r.report = rep.errors.length || rep.warnings.length || rep.kept.length ? rep : null;
+  if (!r.report) msg(`${plural(rep.sent, "result")} sent to Xray.`);
+  try { r.over = await api(runBase()); } catch (e) { msg("Error: " + e.message); }
+  drawRunList(); pickRunTest(r.test);
 }
 
 // ------------------------------------------------------------ test suite: health checks and automation
@@ -3399,27 +3832,38 @@ async function checkReadiness(list, btn) {
 
 // ---- A bug from a failed test: the tester says what happened, the AI drafts the report from the
 // test, its steps and story; the tester checks it against similar bugs, edits it and creates it.
-async function bugDialog(x, t) {
-  const key = project(), st = { step: 0, actual: "", environment: "" };
+// `pre`: what is known already (the failed step, what happened, files), and done(key) afterwards.
+async function bugDialog(x, t, pre = {}) {
+  const key = project(), st = { step: pre.step || 0, actual: pre.actual || "", environment: "", files: [...(pre.files || [])] };
   const body = el("div", { class: "bug-body" });
   const dlg = el("dialog", { class: "bugdlg", "aria-label": `Report a bug found by ${t.test}` });
-  const dirty = () => !!(st.actual || [...body.querySelectorAll("textarea")].some(a => a.value.trim()));
+  const dirty = () => !!(st.actual !== (pre.actual || "") || st.files.some(f => f.blob) || [...body.querySelectorAll("textarea")].some(a => a.value.trim()));
   const close = () => dlg.close();
   dlg.addEventListener("cancel", e => {
     if (!dirty()) return;
     e.preventDefault();
     ask("Your description and the draft are lost.", { title: "Discard this bug report?", ok: "Discard", danger: true }).then(y => y && dlg.close());
   });
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("close", () => { freeFiles(st.files); dlg.remove(); });
+  // screenshots and logs, in both steps of the dialog
+  const filesAt = el("div", { class: "bug-f" });
+  const addFiles = (l, pasted) => { st.files.push(...takeFiles(l, st.files.map(f => f.name), pasted)); drawFiles(); };
+  function drawFiles() {
+    fill(filesAt, el("span", {}, "Screenshots and logs (optional)"), filesBox(st.files.map(f => ({ ...f, sent_at: null, from: f })), { add: addFiles, remove: f => { st.files = st.files.filter(y => y !== f.from); drawFiles(); },
+      hint: "Paste a screenshot with Ctrl+V, or drop files here. They are attached when the issue is created." }));
+  }
+  drawFiles();
+  dropFiles(dlg, addFiles);
+  dlg.addEventListener("paste", e => { const l = pastedFiles(e); if (l.length) { e.preventDefault(); addFiles(l, true); } });
   dlg.append(
-    el("div", { class: "bug-top" }, el("h2", {}, "Report a bug"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
+    el("div", { class: "bug-top" }, el("h2", {}, "Report a bug or NCR"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
     el("p", { class: "muted bug-of" }, el("span", {}, "Failed test:"), " ", jk(t.test), " ", el("span", { translate: "no" }, t.summary || ""), " · ", el("span", {}, "Execution:"), " ", jk(x.key)),
     body);
   document.body.append(dlg);
   dlg.showModal();
   fill(body, el("div", { class: "empty" }, "Reading the test's steps…"));
   let steps = [];
-  try { steps = (await api(`/api/projects/${key}/bugs/steps?test=${encodeURIComponent(t.test)}`)).steps || []; } catch (e) { /* steps are optional */ }
+  try { const s = await api(`/api/projects/${key}/bugs/steps?test=${encodeURIComponent(t.test)}`); steps = s.steps || []; setFileLimit(s.file_limit); drawFiles(); } catch (e) { /* steps are optional */ }
   tell();
 
   // 1. what happened
@@ -3446,6 +3890,7 @@ async function bugDialog(x, t) {
         el("p", { class: "muted", style: "margin:0" }, "The test's steps could not be read: describe where it failed."),
       el("label", { class: "bug-f" }, el("span", {}, "What happened?"), what),
       el("label", { class: "bug-f" }, el("span", {}, "Environment (optional)"), env),
+      filesAt,
       el("div", { class: "bug-actions" }, go, el("button", { onclick: close }, "Cancel"),
         el("span", { class: "muted" }, "Nothing is written to Jira until you check the report and click Create.")));
     what.focus();
@@ -3521,18 +3966,21 @@ async function bugDialog(x, t) {
       const ok = await ask([`"${b.summary}"`,
         `Linked to the test ${t.test}${b.story ? ` and the story ${b.story}` : ""}, and added to the run of ${t.test} in ${x.key} where Xray allows it.`,
         b.labels.length ? `Labels: ${b.labels.join(", ")}.` : "No labels.",
-        b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s."],
+        b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s.",
+        st.files.length ? `Files attached: ${st.files.map(f => f.name).join(", ")}.` : ""],
         { title: `Create ${b.issue_type} in Jira?`, ok: "Create in Jira" });
       if (!ok) return;
       create.disabled = true; create.textContent = "Creating in Jira…";
       try {
         const r = await api(`/api/projects/${key}/bugs`, { method: "POST", body: JSON.stringify(b) });
         if (r.dry_run) { idle(); return msg(`Dry run: would create ${r.type} "${r.summary}" linked to ${r.links.join(", ")}. Nothing was changed in Jira.`); }
-        st.actual = ""; close();
+        const attached = st.files.length ? await attachWithRetry(r.key, st.files, (i, all) => { create.textContent = `Attaching ${i} of ${all}…`; }) : 0;
+        st.actual = pre.actual || ""; body.querySelectorAll("textarea").forEach(a => { a.value = ""; }); close();
         msg(`${r.key} created and linked to ${r.linked.join(", ")}.` +
           (r.in_run ? ` Added to the run of ${t.test} in ${x.key}.` : ` Add it to the test run in Xray if you need it there.`) +
+          (attached > 0 ? ` ${plural(attached, "file")} attached.` : "") +
           (r.warnings.length ? ` Not done: ${r.warnings.join("; ")}` : ""));
-        openExecution(x.key, true);
+        if (pre.done) pre.done(r.key); else openExecution(x.key, true);
       } catch (e) { msg("Error: " + e.message); idle(); }
     }
     const field = (label, input, hint) => el("label", { class: "bug-f" }, el("span", {}, label), input, hint ? el("small", { class: "muted", translate: "no" }, hint) : null);
@@ -3549,6 +3997,7 @@ async function bugDialog(x, t) {
         el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
           el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null,
       meta,
+      filesAt,
       el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", jk(t.test), " ", el("span", {}, "(test)"),
         d.story ? [", ", jk(d.story.key), " ", el("span", {}, "(story)")] : [" ", el("span", {}, "(no story found)")],
         " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
@@ -3597,14 +4046,15 @@ function ncrView(d) {
         sevs.length > 1 ? [el("b", {}, "Severity"), trkSel(trkState.ncrSev, [["", "All"], ...sevs.map(s => [s || "-", sevName(s, order)])], val => { trkState.ncrSev = val; renderTracking(); }, "Severity")] : null,
         searchBox("ncr-open-q", "Search open NCRs…", "#ncr-open tbody tr"),
         el("span", { class: "grow" }), el("span", { class: "muted", style: "font-size:12px" }, "Oldest first")),
-      openShown.length ? el("table", { class: "pf", id: "ncr-open" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Status", "Assignee", "Open for"].map(h => el("th", {}, h)))),
+      openShown.length ? el("table", { class: "pf", id: "ncr-open" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Status", "Assignee", "Open for", ""].map(h => el("th", {}, h)))),
         el("tbody", {}, openShown.map(o => el("tr", { "data-text": [o.key, o.summary, o.severity, o.status, o.assignee, o.components.join(" ")].join(" ").toLowerCase() },
           el("td", {}, jk(o.key), o.in_period ? el("span", { class: "ver-pill", title: `Opened in the ${period}` }, "new") : null, el("div", {}, o.summary),
             o.components.length ? el("div", { class: "muted", style: "font-size:12px" }, o.components.join(", ")) : null),
           el("td", {}, sevChip(o.severity, order)),
           el("td", {}, el("span", { class: "status" }, o.status)),
           el("td", {}, o.assignee || el("span", { class: "muted" }, "unassigned")),
-          el("td", { class: "num" + (o.age_days > 30 ? " s-bad" : "") }, o.age_days == null ? "–" : plural(o.age_days, "day")))))) :
+          el("td", { class: "num" + (o.age_days > 30 ? " s-bad" : "") }, o.age_days == null ? "–" : plural(o.age_days, "day")),
+          el("td", { class: "sui-act" }, el("button", { class: "small", title: "Attach screenshots or logs to this NCR in Jira", onclick: () => attachDialog(o.key, o.summary) }, "Attach files…")))))) :
         el("p", { class: "muted" }, open.length ? "No open NCRs with this severity." : "✓ No open NCRs.")),
     el("details", { class: "card trk-more" }, el("summary", {}, "Trend: NCRs opened and resolved per week"),
       el("div", { class: "trk-grid", style: "margin-top:10px" }, el("div", {}, ncrWeekChart(n.trend)),
@@ -4607,6 +5057,7 @@ const STORED_LABELS = {
   test_reviews: ["test checked after story changes", "tests checked after story changes"],
   ncr_marks: ["NCR marked verified", "NCRs marked verified"], check_results: ["saved check result"], readiness: ["saved readiness check"],
   run_days: ["daily execution count", "daily execution counts"], signoffs: ["release sign-off"],
+  run_results: ["test result recorded in the app", "test results recorded in the app"], run_files: ["file of a test run", "files of test runs"],
 };
 const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
 async function renderDataCard(headers) {

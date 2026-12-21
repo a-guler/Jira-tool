@@ -27,6 +27,7 @@ pub mod publish_fields;
 pub mod publisher;
 pub mod release;
 pub mod review;
+pub mod runs;
 pub mod schedule;
 pub mod secrets;
 pub mod server;
