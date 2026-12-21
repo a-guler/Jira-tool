@@ -3561,6 +3561,19 @@ fn exec_key(key: &str, exec: &str) -> Result<String, ApiError> {
     Ok(project_keys(key, &[exec.to_string()])?.remove(0))
 }
 
+/// A story of a sprint or a test of an execution: it may belong to another project, as a
+/// sprint or an execution can hold issues of several projects.
+fn issue_key(issue: &str) -> Result<String, ApiError> {
+    let k = any_key(issue)?;
+    if k.is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "an issue key is needed".into(),
+        ));
+    }
+    Ok(k)
+}
+
 /// One test execution with each test's result.
 async fn execution(
     State(app): State<AppState>,
@@ -3995,7 +4008,7 @@ async fn check_readiness(
             "connect Jira and the AI first".into(),
         ));
     }
-    let story = exec_key(&key, &story)?;
+    let story = issue_key(&story)?;
     Ok(Json(a.check_readiness(&key, &story, q.force).await?))
 }
 
@@ -4005,7 +4018,7 @@ async fn readiness_comment(
     Path((key, story)): Path<(String, String)>,
     Json(b): Json<CommentBody>,
 ) -> ApiResult<Json<Value>> {
-    let story = exec_key(&key, &story)?;
+    let story = issue_key(&story)?;
     let text = b.text.trim();
     if text.is_empty() || text.chars().count() > 10_000 {
         return Err(ApiError(
@@ -4047,10 +4060,10 @@ struct StepsQuery {
 /// The steps of a test, to say which one failed.
 async fn bug_steps(
     State(app): State<AppState>,
-    Path(key): Path<String>,
+    Path(_key): Path<String>,
     Query(q): Query<StepsQuery>,
 ) -> ApiResult<Json<Value>> {
-    let test = exec_key(&key, &q.test)?;
+    let test = issue_key(&q.test)?;
     let (t, steps) = app.get().steps_of(&test).await?;
     Ok(Json(
         json!({"test": t.key, "summary": t.summary, "steps": steps}),
@@ -4082,7 +4095,7 @@ async fn draft_bug(
             "the text is too long".into(),
         ));
     }
-    b.test = exec_key(&key, &b.test)?;
+    b.test = issue_key(&b.test)?;
     b.execution = any_key(&b.execution)?;
     Ok(Json(a.draft_bug(&key, &b).await?))
 }
@@ -4105,7 +4118,7 @@ async fn create_bug(
             "the summary is too long (250 characters at most)".into(),
         ));
     }
-    b.test = exec_key(&key, &b.test)?;
+    b.test = issue_key(&b.test)?;
     b.execution = any_key(&b.execution)?;
     b.story = any_key(&b.story)?;
     if b.draft.steps.len() > 50 || b.draft.components.len() > 20 {

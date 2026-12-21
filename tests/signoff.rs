@@ -73,6 +73,7 @@ async fn a_release_is_signed_off_from_its_report() {
     assert_eq!(keys(&r["failing"], "test"), ["SHOP-103"]);
     assert_eq!(r["failing"][0]["execution"], "SHOP-401");
     assert_eq!(keys(&r["not_run"], "test"), ["SHOP-104"]);
+    // SHOP-402 has 2.4 in Affects Version/s only, and is found all the same
     assert_eq!(keys(&r["executions"], "key"), ["SHOP-402", "SHOP-401"]);
     assert_eq!(keys(&r["plans"], "key"), ["SHOP-400"]);
     // the exit criteria and the suggestion: the pass rate is under 80%

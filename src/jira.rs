@@ -353,6 +353,7 @@ const BASE_FIELDS: &[&str] = &[
     "updated",
     "resolutiondate",
     "fixVersions",
+    "versions",
     "assignee",
     "duedate",
 ];
@@ -501,6 +502,7 @@ pub fn parse_issue_full(
         updated: str_at(f, &["updated"]).to_string(),
         resolved: str_at(f, &["resolutiondate"]).to_string(),
         fix_versions: names(&f["fixVersions"]),
+        affects_versions: names(&f["versions"]),
         assignee: str_at(f, &["assignee", "displayName"]).to_string(),
         assignee_id: ["accountId", "name", "key"]
             .iter()

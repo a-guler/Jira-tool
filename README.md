@@ -307,7 +307,8 @@ yet. Without Jira Software boards the open stories are shown.
     cases, conflicts, dependencies, a story too big. Each problem comes with a question for the
     product owner. Click the verdict for the details; **Ask in Jira…** posts the questions as a
     comment on the story (you can edit them first; dry run respected). A story's check is kept until
-    its text changes.
+    its text changes. Stories of other projects in the sprint (a board can span projects) are
+    checked the same way.
   - **Tests**: the linked tests and their last results in the project's test executions (none,
     not linked, not run yet, partly run, failing, passing), and the coverage score of the last analysis.
   - **Open bugs** linked to the story.
@@ -368,8 +369,12 @@ list as CSV. Stories in the release without any test are listed separately.
 
 ## Release sign-off: is the release ready?
 
-Tab **Release sign-off**: pick a fix version. The app reads its stories, tests, test executions and
-open bugs from Jira (no AI) and shows:
+Tab **Release sign-off**: pick a version. The app reads its stories, tests, test executions and
+open bugs from Jira (no AI) and shows the result below. What belongs to the release: stories with
+the version in **Fix Version/s**; test executions, test plans and bugs with it in **Fix Version/s or
+Affects Version/s** (many teams record the release under test, or the release a bug was found in,
+in Affects Version/s). The tests are those of these executions. The Portfolio's releases and the
+execution lists' version filter count executions the same way.
 
 - **Exit criteria**, each met (✓) or not (✗): every story has tests; every test has run; the pass
   rate reaches 95%; no open critical bug (severity in the top two of your scale, or priority

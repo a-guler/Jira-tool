@@ -476,7 +476,7 @@ impl Analyzer {
         // its date, as in the lists: Jira's due date, a planned end date, the lead's own, the release's
         let versions = self.jira.versions(project).await.unwrap_or_default();
         let release = exec
-            .fix_versions
+            .release_versions()
             .iter()
             .filter_map(|f| {
                 versions
@@ -522,7 +522,7 @@ impl Analyzer {
             "release_name": release.map(|r| r.1),
             "days_to_due": due,
             "overdue": !exec.done && due.is_some_and(|d| d < 0),
-            "fix_versions": exec.fix_versions,
+            "fix_versions": exec.release_versions(),
             "results": results,
             "note": note,
             "runs": counts,
@@ -548,7 +548,7 @@ impl Analyzer {
             .await
             .ok()
             .and_then(|f| f.into_iter().next())
-            .map(|e| e.fix_versions)
+            .map(|e| e.release_versions())
             .unwrap_or_default();
         let description = format!(
             "Re-test of {} test{} from {from}, created by Jira Test Assistant.",

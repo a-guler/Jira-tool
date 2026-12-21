@@ -829,7 +829,7 @@ impl Analyzer {
         let p = self.exec_progress(project, &exec, &runs).await;
         let versions = self.jira.versions(project).await.unwrap_or_default();
         let release = exec
-            .fix_versions
+            .release_versions()
             .iter()
             .filter_map(|f| {
                 versions
@@ -862,11 +862,11 @@ impl Analyzer {
         let Some(v) = versions.iter().find(|x| x.name == version) else {
             return Ok(None);
         };
-        let q = format!(
-            "project = \"{project}\" AND fixVersion = \"{}\" ORDER BY key",
-            version.replace('"', "\\\"")
-        );
-        let issues = self.jira.search(&q, 1000).await?;
+        // executions and plans often carry the release in Affects Version/s, bugs too
+        let issues = self
+            .jira
+            .search(&crate::models::release_jql(project, version), 1000)
+            .await?;
         let req_types = self.requirement_types_for(project).await;
         let (plan_types, exec_types) = self.plan_types_for(project).await;
         let (ncr_types, _) = self.ncr_types_for(project).await;
@@ -887,7 +887,11 @@ impl Analyzer {
                 execs.push(i);
             } else if is(&i.issue_type, &plan_types) {
                 plans.push(i);
-            } else if i.issue_type.to_lowercase() != test_type && is(&i.issue_type, &req_types) {
+            } else if i.issue_type.to_lowercase() != test_type
+                && is(&i.issue_type, &req_types)
+                && !i.affects_only(version)
+            {
+                // a story is the release's work by Fix Version/s only
                 stories.push(i);
             }
         }

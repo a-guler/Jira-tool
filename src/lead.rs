@@ -169,6 +169,8 @@ pub fn release_status(
     let test_n = norm(test_type);
     let mut stories = Vec::new();
     let (mut tests, mut plans, mut execs) = (0usize, vec![], vec![]);
+    let is_bug = |i: &Issue| ["bug", "defect", "hata"].contains(&norm(&i.issue_type).as_str());
+    let mut found = vec![];
     for i in issues {
         let n = norm(&i.issue_type);
         if n == test_n {
@@ -179,8 +181,11 @@ pub fn release_status(
             execs.push(brief(i));
         } else if !set_type.is_empty() && n == norm(set_type) {
             // test sets are not work to test
-        } else {
+        } else if !i.affects_only(&version.name) {
             stories.push(i);
+        } else if is_bug(i) && !i.done {
+            // found in the release (Affects Version/s), fixed in a later one or not yet planned
+            found.push(i);
         }
     }
     let mut without = vec![];
@@ -208,12 +213,18 @@ pub fn release_status(
             weak.push(json!({"key": s.key, "summary": s.summary,
                              "coverage_score": row.map(|r| r["coverage_score"].clone())}));
         }
-        if ["bug", "defect", "hata"].contains(&norm(&s.issue_type).as_str()) && !s.done {
+        if is_bug(s) && !s.done {
             open_bugs.push(
                 json!({"key": s.key, "summary": s.summary, "status": s.status,
                                   "priority": s.priority}),
             );
         }
+    }
+    for b in found {
+        open_bugs.push(
+            json!({"key": b.key, "summary": b.summary, "status": b.status,
+                              "priority": b.priority}),
+        );
     }
     let days_left = days_until(&version.release_date, today);
     let mut reasons = Vec::new();
@@ -365,11 +376,10 @@ impl Analyzer {
                 None if undated >= 3 => continue,
                 _ => {}
             }
-            let q = format!(
-                "project = \"{project}\" AND fixVersion = \"{}\" ORDER BY key",
-                v.name.replace('"', "\\\"")
-            );
-            let issues = self.jira.search(&q, 1000).await?;
+            let issues = self
+                .jira
+                .search(&crate::models::release_jql(project, &v.name), 1000)
+                .await?;
             if v.release_date.is_empty() {
                 if issues.is_empty() {
                     continue;
@@ -449,9 +459,9 @@ impl Analyzer {
         let mut items: Vec<Value> = issues
             .iter()
             .map(|i| {
-                // the earliest release date of its fix versions
+                // the earliest release date of its releases (Fix or Affects Version/s)
                 let release = i
-                    .fix_versions
+                    .release_versions()
                     .iter()
                     .filter_map(|v| release_dates.get(v).map(|d| (d.clone(), v.clone())))
                     .min();
@@ -470,7 +480,7 @@ impl Analyzer {
                     "release_date": release.as_ref().map(|r| r.0.clone()),
                     "release_name": release.as_ref().map(|r| r.1.clone()),
                     "created": i.created,
-                    "fix_versions": i.fix_versions,
+                    "fix_versions": i.release_versions(),
                     "tests": i.links.iter().filter(|l| norm(&l.issue_type) == test_n).count(),
                     "runs": runs.get(&i.key),
                 });
@@ -1144,5 +1154,61 @@ mod tests {
         assert_eq!(w[0]["open"], 2);
         assert_eq!(w[0]["overdue"], 1);
         assert_eq!(w[0]["due_soon"], 1);
+    }
+
+    #[test]
+    fn affects_version_alone() {
+        // in 1.0 by Affects Version/s only: the execution counts, the open bug found in it is
+        // listed, the story is not the release's work
+        let only = |key: &str, t: &str| Issue {
+            key: key.into(),
+            issue_type: t.into(),
+            affects_versions: vec!["1.0".into()],
+            ..Default::default()
+        };
+        let issues = vec![
+            Issue {
+                fix_versions: vec!["1.0".into()],
+                ..only("A-1", "Story")
+            },
+            only("A-2", "Story"),
+            only("A-3", "Bug"),
+            Issue {
+                done: true,
+                ..only("A-4", "Bug")
+            },
+            only("A-9", "Test Execution"),
+            only("A-8", "Test Plan"),
+        ];
+        let v = Version {
+            name: "1.0".into(),
+            released: false,
+            release_date: "2026-01-10".into(),
+        };
+        let r = release_status(
+            "A",
+            &v,
+            &issues,
+            "Test",
+            &["Test Plan".into()],
+            &["Test Execution".into()],
+            "",
+            None,
+            day("2025-12-01"),
+        );
+        assert_eq!(r["stories"], 1, "{r}");
+        let bugs: Vec<&str> = r["open_bugs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|b| b["key"].as_str())
+            .collect();
+        assert_eq!(bugs, ["A-3"]);
+        assert_eq!(r["executions"].as_array().unwrap().len(), 1);
+        assert_eq!(r["plans"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            crate::models::release_jql("A", "1.0"),
+            r#"project = "A" AND (fixVersion = "1.0" OR affectedVersion = "1.0") ORDER BY key"#
+        );
     }
 }

@@ -132,14 +132,23 @@ async fn readiness_is_checked_once_per_story_text() {
     assert_eq!(s6["ai"]["outdated"], false);
     assert_eq!(v["kpis"]["not_ready"], 1);
 
-    // an issue of another project is refused; the comment respects dry run
-    let (s, _) = post(
+    // a sprint can hold another project's stories: they are checked too
+    let (s, r) = post(
         &c,
         format!("{base}/api/projects/SHOP/readiness/PORTAL-1"),
         json!({}),
     )
     .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["key"], "PORTAL-1");
+    let (s, _) = post(
+        &c,
+        format!("{base}/api/projects/SHOP/readiness/not-a-key"),
+        json!({}),
+    )
+    .await;
     assert_eq!(s, 400);
+    // the comment respects dry run
     let (s, r) = post(
         &c,
         format!("{base}/api/projects/SHOP/readiness/SHOP-6/comment"),

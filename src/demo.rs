@@ -368,7 +368,10 @@ impl Default for DemoJira {
                 ),
                 _ => ("", "2026-06-01T09:00:00.000+0000", ""),
             };
-            if !version.is_empty() {
+            // SHOP-402 records its release in Affects Version/s, as many teams do
+            if i.key == "SHOP-402" {
+                i.affects_versions = vec![version.into()];
+            } else if !version.is_empty() {
                 i.fix_versions = vec![version.into()];
             }
             i.created = created.into();
@@ -442,17 +445,21 @@ impl DemoJira {
                 .filter_map(|k| issues.iter().find(|i| i.key == *k).cloned())
                 .collect());
         }
-        // `fixVersion = "X"`
+        // `fixVersion = "X"`, with `OR affectedVersion = "X"` for a release's executions
         if let Some(c) = Regex::new(r#"fixVersion = "([^"]*)""#)
             .unwrap()
             .captures(jql)
         {
+            let affects = jql.contains("affectedVersion");
             return Ok(self
                 .issues
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|i| i.fix_versions.iter().any(|v| v == &c[1]))
+                .filter(|i| {
+                    i.fix_versions.iter().any(|v| v == &c[1])
+                        || (affects && i.affects_versions.iter().any(|v| v == &c[1]))
+                })
                 .cloned()
                 .collect());
         }

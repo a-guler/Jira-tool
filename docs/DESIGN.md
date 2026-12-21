@@ -536,8 +536,12 @@ scenario from the description; elsewhere it returns false and the description ke
 not written as test steps then.
 
 ### Release sign-off and burndown (`signoff.rs`)
-`signoff_report` reads the issues with the fix version once and sorts them: bugs and NCRs (by type),
-executions and plans (`plan_types_for`), stories (`requirement_types_for`, tests left out). A story
+`signoff_report` reads the issues of the release once (`models::release_jql`: Fix Version/s or
+Affects Version/s) and sorts them: bugs and NCRs (by type), executions and plans
+(`plan_types_for`), stories (`requirement_types_for`, tests left out; by Fix Version/s only, as
+`Issue::affects_only` says). The Portfolio's releases (`lead::release_status`: an open bug in by
+Affects Version/s alone is listed as open, not counted as a story), the dates of plans and
+executions and the tracking version filter use `Issue::release_versions` (fix, then affects). A story
 has tests by the latest report's category (not `no_tests` or `unlinked`), or by a link to a test
 when the report does not cover it. The executions' runs are read
 newest first; each test keeps its newest result, an older one when the newer run has not started.

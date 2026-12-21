@@ -2511,7 +2511,7 @@ function renderSignoff(busy) {
     el("button", { onclick: () => loadSignoff(true), ...(busy || !sgnState.version ? { disabled: "" } : {}) }, "Read Jira again"));
   if (busy) return fill(box, bar, el("div", { class: "empty" }, busy));
   if (sgnState.error) return fill(box, bar, el("div", { class: "banner" }, sgnState.error));
-  if (!vers.length) return fill(box, bar, el("div", { class: "empty" }, "This project has no versions (releases) in Jira. A sign-off is for one release: its stories, tests and executions are the ones with that fix version."));
+  if (!vers.length) return fill(box, bar, el("div", { class: "empty" }, "This project has no versions (releases) in Jira. A sign-off is for one release: its stories are those with that Fix Version; its test executions, test plans and bugs are those with that Fix Version or Affects Version."));
   if (!d) return fill(box, bar);
   const t = d.tests, st = d.stories, without = st.without_tests || [];
   const critical = d.bugs.filter(b => b.critical && !b.ncr).length, ncrs = d.bugs.filter(b => b.ncr).length;
@@ -2541,7 +2541,7 @@ function renderSignoff(busy) {
       trkKpi(ncrs, "Open NCRs", ncrs ? "s-mid" : "")),
     el("div", { class: "sgn-grid" }, crit,
       burnChart(d.burndown, "Burndown: test runs still to do, per day", "Still to do", { extra: "Every test of every execution in the release counts, so a test in two executions counts twice; an execution counts from the day it was created." })
-        || el("div", { class: "card sgn-noburn" }, el("h3", {}, "Burndown"), el("p", { class: "muted" }, d.executions.length ? "Not enough days with results yet to draw it." : "No test execution has this fix version yet."))),
+        || el("div", { class: "card sgn-noburn" }, el("h3", {}, "Burndown"), el("p", { class: "muted" }, d.executions.length ? "Not enough days with results yet to draw it." : "No test execution has this version as its Fix Version or Affects Version yet."))),
     signedCard(d, last),
     signForm(d),
     sgnLists(d),

@@ -41,6 +41,10 @@ pub struct Issue {
     pub resolved: String,
     #[serde(default)]
     pub fix_versions: Vec<String>,
+    /// Affects Version/s: the releases a bug was found in; many teams also set the release
+    /// a test execution or test plan tests here instead of in Fix Version/s.
+    #[serde(default)]
+    pub affects_versions: Vec<String>,
     /// Display name of the assignee; empty = unassigned.
     #[serde(default)]
     pub assignee: String,
@@ -53,6 +57,37 @@ pub struct Issue {
     /// Planned end (YYYY-MM-DD) from a field such as Xray's "End Date" or "Target end"; empty = none.
     #[serde(default)]
     pub end_date: String,
+}
+
+impl Issue {
+    /// The releases a test execution or test plan belongs to: its Fix Version/s, then its
+    /// Affects Version/s, as teams record the release under test in either.
+    pub fn release_versions(&self) -> Vec<String> {
+        let mut out = self.fix_versions.clone();
+        for v in &self.affects_versions {
+            if !out.contains(v) {
+                out.push(v.clone());
+            }
+        }
+        out
+    }
+
+    /// Whether it is in release `version` by its Affects Version/s alone, not its Fix Version/s:
+    /// a bug found in the release, an execution or plan that records the release there.
+    pub fn affects_only(&self, version: &str) -> bool {
+        !self.fix_versions.iter().any(|v| v == version)
+            && self.affects_versions.iter().any(|v| v == version)
+    }
+}
+
+/// JQL for the issues of a release: those whose Fix Version/s or Affects Version/s is it.
+/// Stories count as the release's work only by Fix Version/s ([`Issue::affects_only`]); bugs,
+/// test executions and test plans by either.
+pub fn release_jql(project: &str, version: &str) -> String {
+    let v = version.replace('"', "\\\"");
+    format!(
+        "project = \"{project}\" AND (fixVersion = \"{v}\" OR affectedVersion = \"{v}\") ORDER BY key"
+    )
 }
 
 /// One test's run in a test execution: the test's key and its status (PASS, FAIL, TODO, ...).
