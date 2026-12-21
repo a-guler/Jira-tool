@@ -85,6 +85,11 @@ The same code ships two ways:
   - category counts;
   - change counts.
   Full reports are pruned to the latest 20 per project, in the same transaction as the insert.
+- `totals.tokens` counts the whole run: the report is saved before the questions for the team and
+  the lessons from rejected drafts, so `set_report_tokens` writes the final count into the latest
+  report and its history entry afterwards (the progress card and the report show the same total).
+- `GET /api/projects/{key}/report?optional=1` answers `null` for a project without a report (the
+  page asks before the first analysis; a 404 shows as an error in the browser console).
 - Each report has a `changes` block from `changes_since(previous, rows)`:
   - new and removed keys;
   - *worse* or *better*: a move to a more or less urgent group, or a score change of 10 or more
@@ -216,7 +221,11 @@ layout), written with the traceability sheet helper.
 Xray Server/DC steps (`PUT /rest/raven/1.0/api/test/{key}/step`) or Zephyr Squad steps
 (`POST /rest/zapi/latest/teststep/{issueId}`); in auto mode the API is probed once on the first new
 test. When steps were written, the description is replaced by one without the steps table. The
-story fix versions come from one `key in (…)` search. Results per test: fix_versions, steps,
+story fix versions come from one `key in (…)` search. The fix version choice (`publish_with`,
+`versions_for`) is `story-next` (default: the story's versions that Jira has not released; when all
+of them are released, `next_unreleased`: the unreleased version with the earliest release date, else
+the first unreleased one in Jira's order; the project's versions are read once per publish), `story`
+(the story's as they are), empty (none) or a version name. Results per test: fix_versions, steps,
 warnings; a note on the draft records them.
 
 ### Test sets (`testsets.rs`)

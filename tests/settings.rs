@@ -49,7 +49,7 @@ fn patch_validation_and_secrets() {
     assert_eq!(s2.jira_api_token, "");
 
     for bad in [
-        json!({"jira_base_url": "acme.atlassian.net"}),
+        json!({"jira_base_url": "ftp://acme.atlassian.net"}),
         json!({"coverage_weak_below": 90, "coverage_good_from": 50}),
         json!({"ai_batch_size": 0}),
         json!({"jira_deployment": "cluod"}),
@@ -60,6 +60,15 @@ fn patch_validation_and_secrets() {
             "{bad} should be rejected"
         );
     }
+    // an address typed without a scheme gets https:// (http:// for this computer)
+    let mut s3 = unconfigured();
+    let typed: SettingsPatch = serde_json::from_value(
+        json!({"jira_base_url": "acme.atlassian.net/", "ai_base_url": "localhost:11434/v1"}),
+    )
+    .unwrap();
+    typed.apply(&mut s3).unwrap();
+    assert_eq!(s3.jira_base_url, "https://acme.atlassian.net");
+    assert_eq!(s3.ai_base_url, "http://localhost:11434/v1");
     // unknown fields are rejected, not silently ignored
     assert!(serde_json::from_value::<SettingsPatch>(json!({"jira_url": "x"})).is_err());
 }
@@ -90,7 +99,7 @@ async fn settings_api_save_apply_persist() {
     // invalid values are refused with 400 and nothing is saved
     let r = c
         .put(format!("{base}/api/settings"))
-        .json(&json!({"jira_base_url": "nope"}))
+        .json(&json!({"jira_base_url": "ftp://nope"}))
         .send()
         .await
         .unwrap();

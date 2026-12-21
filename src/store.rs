@@ -976,6 +976,35 @@ impl Store {
         Ok(())
     }
 
+    /// Set the AI token totals of the project's latest report (and its history entry): the steps
+    /// after the report is saved, such as the questions for the team, use tokens too.
+    pub fn set_report_tokens(&self, project: &str, tokens: &Value) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let id: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM reports WHERE project = ?1 ORDER BY id DESC LIMIT 1",
+                [project],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = id {
+            tx.execute(
+                "UPDATE reports SET body = json_set(body, '$.totals.tokens', json(?2)) WHERE id = ?1",
+                params![id, tokens.to_string()],
+            )?;
+            tx.execute(
+                &format!(
+                    "UPDATE report_history SET summary = (SELECT {SUMMARY_SQL} FROM reports WHERE id = ?1) \
+                     WHERE report_id = ?1"
+                ),
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn latest_report(&self, project: &str) -> Result<Option<Value>> {
         let body: Option<String> = self
             .db

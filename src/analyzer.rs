@@ -1033,6 +1033,14 @@ impl Analyzer {
             // and rules from the test drafts rejected since the last time
             self.learn_if_due(project).await;
         }
+        // the report counts every token of the run, the questions and lessons included,
+        // so it shows the same total as the progress card
+        let mut report = report;
+        let tokens = serde_json::to_value(tracker.tokens())?;
+        if report["totals"]["tokens"] != tokens {
+            self.store.set_report_tokens(project, &tokens)?;
+            report["totals"]["tokens"] = tokens;
+        }
         Ok(report)
     }
 }

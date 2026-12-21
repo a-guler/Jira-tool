@@ -192,6 +192,7 @@
   dialog.bugdlg::backdrop { background:rgba(9,30,66,.45); }
   dialog.askdlg { width:min(460px, 92vw); border:1px solid var(--line); border-radius:12px; padding:20px 22px 16px; background:var(--card); color:var(--ink); box-shadow:0 12px 40px var(--shadow); }
   dialog.askdlg::backdrop { background:rgba(9,30,66,.45); }
+  dialog.askdlg.wide { width:min(640px, 92vw); } .ask-list { max-height:min(320px, 45vh); overflow:auto; margin:0 0 12px; padding:8px 10px 8px 28px; font-size:13px; background:var(--bg); border-radius:8px; } .ask-list li { margin:2px 0; } .ask-list .arrow { color:var(--muted); margin:0 4px; }
   dialog.askdlg[open] { animation:ask-in .14s ease-out; }
   @keyframes ask-in { from { opacity:0; transform:translateY(6px) scale(.98); } }
   @media (prefers-reduced-motion: reduce) { dialog.askdlg[open] { animation:none; } }
@@ -295,6 +296,7 @@
   .dg-count { font-size:13px; } .dgroup > summary button { margin-left:auto; }
   .step-edit th.col-data, .step-edit td.col-data { width:24%; } .steps td.step-data { color:var(--muted); font-family:ui-monospace, monospace; font-size:12px; }
   .ver-pill { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:12px; color:var(--accent); background:var(--accent-soft); border:1px solid var(--accent-line); }
+  .ver-pill.rel { color:var(--warn-ink); background:var(--warn-soft); border-color:transparent; } .pub-warn { font-size:13px; background:var(--warn-soft); color:var(--warn-ink); border-radius:8px; padding:6px 10px; margin:8px 0 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   .ltests > * { margin-bottom:3px; font-size:13px; } .ltests summary { cursor:pointer; } .ltest-desc { white-space:pre-wrap; font-size:12px; margin:4px 0 6px 12px; max-width:420px; }
   ul.dups li { margin-bottom:8px; } ul.dups button { margin-top:3px; }
   @media (max-width:1480px) { #theme-btn .tw { display:none; } #theme-btn { min-width:36px; } }
@@ -435,13 +437,14 @@
   .date-note .linkish { color:var(--accent); margin-left:4px; } .date-note p { margin:6px 0 0; } .dash-hint { font-size:12px; font-weight:400; }
   .date-edit { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; white-space:normal; max-width:100%; } .date-edit input[type=date] { font-size:13px; padding:3px 4px; width:100%; max-width:150px; min-width:0; box-sizing:border-box; }
   table.pg th:nth-child(1) { width:136px; } table.pg td.num .date-edit input[type=date] { flex:1 1 100%; }
+  .pg-wrap { overflow-x:auto; } .pg-wrap > table.pg { min-width:900px; }
   .date-block .icon-btn { font-size:12px; } td.num .date-block { white-space:nowrap; }
   .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
   .job-btns { display:flex; gap:8px; flex:none; }
   /* header messages show as a toast at the bottom, so they never push the header around */
   #msg { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:50; max-width:min(720px, 90vw);
     padding:9px 16px; border-radius:8px; background:var(--ink); color:var(--card); font-size:14px; box-shadow:0 4px 16px rgba(0,0,0,.18);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
   #msg:empty { display:none; }
   .empty { padding:40px; text-align:center; color:var(--muted); }
   .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:0 0 14px; }
@@ -750,13 +753,15 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
-// Header message: shown for a while, then cleared (errors stay longer); full text on hover.
+// Message at the bottom: shown for a while, then cleared. A short confirmation ("Draft saved.")
+// goes quickly, a longer message stays longer and an error longest; a click closes it.
 let msgTimer = null;
 const msg = t => {
   const m = $("#msg"); clearTimeout(msgTimer);
   m.textContent = t || ""; m.title = t || "";
-  if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(t) ? 20000 : 8000);
+  if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(t) ? 20000 : t.length <= 40 ? 3500 : 8000);
 };
+document.addEventListener("click", e => { if (e.target.id === "msg") msg(""); });
 // ---- downloads: every file link says that it is working, what went wrong, and where the
 // file went (the desktop app saves to the Downloads folder and tells the page the path)
 const DL_TYPES = /[?&]format=(xlsx|csv|md|feature)\b/;
@@ -955,7 +960,7 @@ function dialogBox(o) {
       field.addEventListener("input", () => field.classList.remove("invalid"));
     }
     let answer = inp ? null : false;
-    const dlg = el("dialog", { class: "askdlg", role: o.danger ? "alertdialog" : "dialog", "aria-label": o.title || parts[0] || "" });
+    const dlg = el("dialog", { class: "askdlg" + (o.list?.length ? " wide" : ""), role: o.danger ? "alertdialog" : "dialog", "aria-label": o.title || parts[0] || "" });
     const accept = () => {
       if (field && inp.required && !field.value.trim()) { field.classList.add("invalid"); return field.focus(); }
       answer = field ? field.value : true;
@@ -974,6 +979,8 @@ function dialogBox(o) {
     dlg.append(...[
       o.title ? el("h2", {}, o.title) : null,
       parts.length ? el("div", { class: "ask-msg", translate: "no" }, parts.flatMap(t => t.split(/\n\s*\n/)).map(t => el("p", {}, t.trim()))) : null,
+      // what exactly changes, one line each (e.g. the issue fields of a bulk apply)
+      o.list?.length ? el("ul", { class: "ask-list" }, o.list.map(x => el("li", {}, x))) : null,
       field ? el("label", { class: "ask-label" }, inp.label ? el("span", {}, inp.label) : null, field) : null,
       inp?.multiline && !inp.readonly ? el("div", { class: "ask-hint muted" }, "Ctrl+Enter to confirm") : null,
       el("div", { class: "ask-acts" }, noBtn, okBtn)].filter(Boolean));
@@ -1844,8 +1851,8 @@ function renderPlans() {
       if (!list.length) return null;
       return el("details", { class: "card pgroup" + (label === "Overdue" ? " late" : ""), ...(open ? { open: "" } : {}) },
         el("summary", {}, el("span", {}, label), el("span", { class: "seg-n" }, list.length)),
-        el("table", { class: "pf pg" }, el("thead", {}, el("tr", {}, ["Due", "Plan / execution", "Status", "Assignee", "Release", anyRuns ? "Runs" : "Tests", ""].map(h => el("th", {}, h)))),
-          el("tbody", {}, list.map(rowOf))));
+        el("div", { class: "pg-wrap" }, el("table", { class: "pf pg" }, el("thead", {}, el("tr", {}, ["Due", "Plan / execution", "Status", "Assignee", "Release", anyRuns ? "Runs" : "Tests", ""].map(h => el("th", {}, h)))),
+          el("tbody", {}, list.map(rowOf)))));
     }),
     shown.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
     anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira)."));
@@ -2050,7 +2057,12 @@ async function loadFields() {
   const applySelected = async () => {
     const ids = [...st.sel];
     if (!ids.length) return;
-    if (!(await ask(`Change ${ids.length} issue field${ids.length === 1 ? "" : "s"} in Jira?`, { title: "Apply in Jira", ok: "Apply" }))) return;
+    const empty = v => !v || v === "-";
+    const line = x => [el("b", { translate: "no" }, x.issue_key), " · ", x.field === "link" ? "Link to" : FIELDS[x.field] || x.field, ": ",
+      x.field === "link" ? el("b", { translate: "no" }, x.suggested)
+        : [empty(x.current) ? el("span", { class: "muted" }, "empty") : el("span", { translate: "no" }, x.current), el("span", { class: "arrow" }, "→"), el("b", { translate: "no" }, x.suggested)]];
+    const list = openRows.filter(x => st.sel.has(x.id)).map(line);
+    if (!(await ask(`Change ${ids.length} issue field${ids.length === 1 ? "" : "s"} in Jira?`, { title: "Apply in Jira", ok: "Apply", list }))) return;
     try {
       const r = await api(`/api/projects/${key}/suggestions/apply`, { method: "POST", body: JSON.stringify({ ids }) });
       msg(`${r.applied} applied in Jira${r.failed ? `, ${r.failed} failed (see the rows)` : ""}.`);
@@ -2320,10 +2332,18 @@ const runLabel = st => ({ PASS: "Passed", PASSED: "Passed", FAIL: "Failed", FAIL
 function execCard(key, s) {
   const tiers = relState.execTiers || (relState.execTiers = new Set(["must", "should"]));
   const chosen = () => s.tests.filter(t => tiers.has(t.tier)).map(t => t.key);
-  const name = el("input", { value: relState.execName || `Regression ${s.version}`, style: "min-width:260px", oninput: e => relState.execName = e.target.value });
+  const name = el("input", { value: relState.execName || `Regression ${s.version}`, style: "min-width:260px", oninput: e => { relState.execName = e.target.value; update(); } });
   const count = el("b");
   const btn = el("button", { class: "primary" });
-  const update = () => { const n = chosen().length; count.textContent = plural(n, "test"); btn.textContent = `Create test execution with ${plural(n, "test")}`; n ? btn.removeAttribute("disabled") : btn.setAttribute("disabled", ""); };
+  // once created, the same set cannot be created twice by a second click: change the tiers or the name first
+  const sig = () => [key, s.version, name.value.trim(), ...chosen()].join("|");
+  const update = () => {
+    const n = chosen().length, done = relState.execDone?.sig === sig() ? relState.execDone.key : null;
+    count.textContent = plural(n, "test");
+    btn.textContent = done ? `✓ Created ${done}` : `Create test execution with ${plural(n, "test")}`;
+    btn.title = done ? "This set is already a test execution in Jira. Change the tiers or the name to create another one." : "";
+    n && !done ? btn.removeAttribute("disabled") : btn.setAttribute("disabled", "");
+  };
   const result = el("div");
   btn.onclick = async () => {
     const tests = chosen();
@@ -2332,6 +2352,7 @@ function execCard(key, s) {
     btn.setAttribute("disabled", "");
     try {
       const r = await api(`/api/projects/${key}/regression/execution`, { method: "POST", body: JSON.stringify({ version: s.version, tests, summary: name.value }) });
+      if (!r.dry_run && r.key) relState.execDone = { sig: sig(), key: r.key };
       fill(result, r.dry_run ? el("div", { class: "test-result ok" }, `Dry run: Jira was not changed (${plural(r.tests, "test")}).`)
         : r.error ? el("div", { class: "test-result bad" }, jk(r.key), " ", el("span", {}, "Created, but adding the tests failed: " + r.error))
         : el("div", { class: "test-result ok" }, "✓ ", jk(r.key), " ", el("span", {}, `Created (${r.issue_type}) with ${plural(r.tests, "test")}`
@@ -3140,7 +3161,7 @@ async function scriptDialog(c, fw) {
 // Are they ready to be tested (quick rules, and the AI on request), do they have tests, did the tests
 // pass, and which bugs are open on them.
 const sprState = { project: null, list: null, id: "", data: null, filter: "all", open: new Set() };
-const VERDICT = { ready: ["Ready", "ok"], ok: ["No problems found", "ok"], needs_work: ["Needs work", "mid"], not_ready: ["Not ready", "bad"] };
+const VERDICT = { ready: ["Ready", "ok"], ok: ["Story text OK", "ok"], needs_work: ["Needs work", "mid"], not_ready: ["Not ready", "bad"] };
 const TSTATE = { none: ["No tests", "bad"], unlinked: ["Tests not linked", "mid"], not_run: ["Not run yet", ""], partly: ["Partly run", "mid"], failing: ["Failing", "bad"], passing: ["Passing", "ok"] };
 const PKIND = { missing_criteria: "Missing criteria", vague: "Vague", missing_limit: "Missing limit", missing_error: "Error case missing", conflict: "Conflict", dependency: "Dependency", too_big: "Too large" };
 const SPSTATE = { active: "Active", future: "Upcoming", closed: "Closed" };
@@ -3214,7 +3235,8 @@ function renderSprint() {
           .filter(([v]) => v === "all" || counts[v]).map(([v, l]) => el("button", { type: "button", class: f === v ? "on" : "", "aria-pressed": f === v, onclick: () => { sprState.filter = v; renderSprint(); } }, l, el("span", { class: "seg-n" }, counts[v])))),
         f !== "bugs" ? [searchBox("spr-q", "Search stories…", "#spr-stories tbody tr.spr-row", "#spr-hits"), el("span", { id: "spr-hits", class: "muted", style: "font-size:12px" })] : null),
       f === "bugs" ? sprBugs(d.bugs) : shown.length ? el("table", { class: "pf spr-tbl", id: "spr-stories" },
-        el("thead", {}, el("tr", {}, ["Story", "Status", "Ready to test?", "Tests", "Open bugs"].map(h => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ["Story", "Status", "Ready to test?", "Tests", "Open bugs"].map(h => el("th",
+          h === "Ready to test?" ? { title: "Judged from the story's text only: acceptance criteria, limits, error cases. Whether it has tests is in the next column." } : {}, h)))),
         el("tbody", {}, shown.map(s => sprRow(s, key))))
         : el("div", { class: "empty" }, st.length ? "No stories match." : sp ? "No stories in this sprint." : "No open stories.")),
     f !== "bugs" && d.bugs.length ? el("div", { class: "card" }, el("h3", { style: "margin-top:0" }, `Bugs in this sprint (${d.bugs.length})`), sprBugs(d.bugs)) : null,
@@ -3243,7 +3265,7 @@ function sprRow(s, key) {
     el("td", {}, el("span", { class: "bchip" + (s.done ? " ok" : ""), translate: "no" }, s.status)),
     el("td", {}, el("button", { class: "linkish spr-v", "aria-expanded": open, onclick: toggle, title: fromAi ? "The AI's check: click for the problems and questions" : "Quick check without AI: click for details" },
       el("span", { class: "bchip " + vc }, vl), " ", problems.length ? el("span", { class: "muted" }, plural(problems.length, "problem")) : null, " ", el("span", { class: "muted", "aria-hidden": "true" }, open ? "▴" : "▾")),
-      el("div", { class: "muted", style: "font-size:12px" }, fromAi ? `AI · ${ago(s.ai.checked_at)}` : s.ai?.outdated ? "Story changed since the AI's check" : "Quick check")),
+      el("div", { class: "muted", style: "font-size:12px" }, fromAi ? `AI check of the text · ${ago(s.ai.checked_at)}` : s.ai?.outdated ? "Story changed since the AI's check" : "Quick check of the text")),
     el("td", {}, el("span", { class: "bchip " + tc }, tl), run ? el("div", { class: "muted", style: "font-size:12px" }, run) : null,
       s.coverage_score != null ? el("div", { class: "muted", style: "font-size:12px" }, `Coverage ${s.coverage_score}`) : null),
     el("td", {}, s.bugs.length ? s.bugs.map(b => el("div", { title: `${b.type}: ${b.summary}` }, jk(b.key), " ", el("span", { class: "muted", style: "font-size:12px", translate: "no" }, b.status))) : el("span", { class: "muted" }, "–")))];
@@ -4684,16 +4706,26 @@ async function suDemo() {
   } catch (e) { msg("Error: " + e.message); }
 }
 
+// An address without http:// or https:// gets https://, or http:// for this computer (as the server does).
+function withScheme(u) {
+  u = (u || "").trim().replace(/\/+$/, "");
+  if (!u || u.includes("://")) return u;
+  const host = u.split(/[/:]/)[0].toLowerCase();
+  return (host === "localhost" || host.startsWith("127.") || host === "0.0.0.0" || u.startsWith("[") ? "http://" : "https://") + u;
+}
 function suJira() {
   const p = SU.p, cloud = p.jira_deployment === "cloud";
   const res = el("div", {}, SU.note.jira || null);
   const url = el("input", { type: "url", value: p.jira_base_url, placeholder: "https://jira.yourcompany.com", autocomplete: "url",
     oninput: e => { p.jira_base_url = e.target.value.trim().replace(/\/+$/, ""); SU.ok.jira = false; const d = suIsCloud(p.jira_base_url) ? "cloud" : "server"; if (d !== p.jira_deployment && p.jira_base_url.includes(".")) { p.jira_deployment = d; renderSetup(); $("#su-url").focus(); $("#su-url").setSelectionRange(99999, 99999); } } });
   url.id = "su-url";
+  // "jira.yourcompany.com" is taken as https://jira.yourcompany.com
+  url.addEventListener("blur", () => { const v = withScheme(url.value); if (v !== url.value.trim()) { url.value = v; url.dispatchEvent(new Event("input")); } });
   const tokenLink = cloud ? "https://id.atlassian.com/manage-profile/security/api-tokens"
     : p.jira_base_url ? `${p.jira_base_url}/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens` : null;
   const connect = async ev => {
     if (!p.jira_base_url) return fill(res, suResult(false, "Enter the Jira address first."));
+    if (withScheme(p.jira_base_url) !== p.jira_base_url) { url.value = withScheme(p.jira_base_url); url.dispatchEvent(new Event("input")); }
     ev.target.disabled = true; fill(res, suResult(true, "Connecting…"));
     try {
       const r = await suPost("/api/settings/test-jira");
@@ -4936,7 +4968,7 @@ const SETTINGS_FORM = [
     { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud they become Xray test steps when the Xray API key below is set, otherwise they go in the description. If writing steps fails, they stay in the description." },
     { k: "test_preconditions", type: "select", label: "Preconditions", opts: [["auto", "Automatic (a precondition field of the test, else Xray Pre-Conditions, else the description)"], ["field", "The test's precondition field"], ["xray", "Xray Pre-Condition issues (Server / Data Center)"], ["description", "In the description"]], help: "Where the preconditions of new test cases go. Automatic uses a text field of the test named like \"Pre-Condition\" (or the one below); without one, on Xray Data Center / Server, each precondition becomes a Pre-Condition issue associated with the test, and one with the same text is reused (also one your team made). In Gherkin format they stay Given steps of the scenario." },
     { k: "test_precondition_field", label: "Precondition field", ph: "Pre-Condition or customfield_10500", help: "Optional: the name or id of the test's text field for preconditions. Empty = a field named like \"Pre-Condition\" or \"Ön koşul\"." },
-    { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", ph: "empty = no fix version", opts: ["story"], help: "\"story\" = the fix version of the story the test covers; empty = none; or a version name, e.g. 2.4. You can also pick one on the drafts page before adding tests to Jira. A version Jira does not know is left out." },
+    { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", ph: "empty = no fix version", opts: ["story-next", "story"], help: "\"story-next\" = the fix version of the story the test covers, or the next unreleased version where the story's is already released; \"story\" = the story's fix version as it is; empty = none; or a version name, e.g. 2.4. You can also pick one on the drafts page before adding tests to Jira. A version Jira does not know is left out." },
     { k: "test_set_type", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, the app looks for one named like a test set." },
     { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. On Jira Cloud, Xray's API is used when the Xray API key below is set; otherwise links." },
     { k: "xray_client_id", label: "Xray Cloud client id", ph: "from Xray → Settings → API Keys", help: "Jira Cloud with Xray only. With an Xray API key (client id and secret, created by a Jira admin in Xray's global settings → API Keys) the app writes real Xray test steps, reads and changes test set members, reads run results (pass / fail) and adds tests to test executions. Not needed on Jira Data Center / Server." },
@@ -5171,8 +5203,11 @@ async function loadSettings() {
 }
 
 async function loadReport() {
-  try { renderReport(await api(`/api/projects/${project()}/report`)); }
-  catch { fill($("#report"), el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), ".")); }
+  let r;
+  try { r = await api(`/api/projects/${project()}/report?optional=1`); }
+  catch (e) { return fill($("#report"), el("div", { class: "test-result bad" }, e.message)); }
+  if (r) renderReport(r);
+  else fill($("#report"), el("div", { class: "empty" }, "No report yet. Click ", el("b", {}, "Analyze project"), "."));
 }
 
 // ------------------------------------------------------------ project knowledge
@@ -5733,18 +5768,37 @@ let draftFilter = { cat: "", story: "" };
 const pubVersion = { project: null, choice: "story", versions: [] };
 let verOf = {}, approvedCount = () => 0;
 function versionSelect() {
-  const opts = [["story", "Same as story"], ["", "None"],
+  const opts = [["story-next", "Same as story (next version if released)"], ["story", "Same as story"], ["", "None"],
     ...[...pubVersion.versions].filter(v => !v.released).reverse().map(v => [v.name, v.name]),
     ...pubVersion.versions.filter(v => v.released).reverse().map(v => [v.name, `${v.name} (released)`])];
   if (pubVersion.choice && !opts.some(([v]) => v === pubVersion.choice)) opts.push([pubVersion.choice, pubVersion.choice]);
   return el("select", { onchange: e => { pubVersion.choice = e.target.value; loadDrafts(); } },
     opts.map(([v, l]) => el("option", { value: v, ...(pubVersion.choice === v ? { selected: "" } : {}) }, l)));
 }
+// released versions, and the next one (as the server picks it for "story-next")
+const releasedVer = n => pubVersion.versions.some(v => v.name === n && v.released);
+function nextVer() {
+  const open = pubVersion.versions.filter(v => !v.released);
+  return ([...open].filter(v => v.release_date).sort((a, b) => a.release_date.localeCompare(b.release_date))[0] || open[0])?.name;
+}
 // the fix versions a draft's test will get
 function versionsOf(d) {
   if (d.status === "published") return null;
-  const c = pubVersion.choice;
-  return c === "story" ? (verOf[d.test.covers] || []) : c ? [c] : [];
+  const c = pubVersion.choice, mine = verOf[d.test.covers] || [];
+  if (c === "story-next") {
+    const open = mine.filter(n => !releasedVer(n));
+    return open.length || !mine.length ? open : nextVer() ? [nextVer()] : mine;
+  }
+  return c === "story" ? mine : c ? [c] : [];
+}
+// the fix version badge of a draft: amber when Jira already released the version
+function verPill(d) {
+  const vs = versionsOf(d);
+  if (!vs?.length) return "";
+  const old = vs.filter(releasedVer);
+  return el("span", { class: "ver-pill" + (old.length ? " rel" : ""),
+    title: old.length ? `${old.join(", ")} is already released. When you add the tests to Jira, choose the fix version “Same as story (next version if released)” or another version.` : "Fix version the test gets in Jira" },
+    "Fix version ", el("b", { translate: "no" }, vs.join(", ")), old.length ? " (released)" : "");
 }
 function openDrafts(story) {
   draftFilter = { cat: "", story, view: draftFilter.view };
@@ -5752,13 +5806,13 @@ function openDrafts(story) {
 }
 
 async function loadDrafts() {
-  if (!lastReport) { try { lastReport = await api(`/api/projects/${project()}/report`); } catch {} }
+  if (!lastReport) { try { lastReport = await api(`/api/projects/${project()}/report?optional=1`); } catch {} }
   const catOf = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.category]));
   verOf = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.fix_versions || []]));
   const all = await api(`/api/projects/${project()}/drafts`);
   if (pubVersion.project !== project()) {
     Object.assign(pubVersion, { project: project(), choice: CFG.test_fix_version ?? "story", versions: [] });
-    api(`/api/projects/${project()}/versions`).then(v => { pubVersion.versions = v; if (!$("#drafts").hidden && approvedCount()) loadDrafts(); }).catch(() => {});
+    api(`/api/projects/${project()}/versions`).then(v => { pubVersion.versions = v; if (!$("#drafts").hidden) loadDrafts(); }).catch(() => {});
   }
   const st = draftFilter.status || "open";
   const inStatus = d => st === "all" || (st === "open" ? ["draft", "approved"].includes(d.status) : d.status === st);
@@ -5975,6 +6029,7 @@ function renderPubPanel() {
       el("label", {}, el("span", { class: "muted" }, "Assign to"), personSelect(def.assignee?.id ? { mode: "set", id: def.assignee.id, name: def.assignee.name } : { mode: "none" }, null, "Assign every test to", c => saveNewTestDefaults({ assignee: c }))),
       sets ? el("label", {}, el("span", { class: "muted" }, "Test set"), setSelect(def.test_set?.key ? { mode: "set", id: def.test_set.key, name: def.test_set.name } : { mode: "none" }, null, "Test set of every test", c => saveNewTestDefaults({ test_set: c }))) : null,
       el("label", {}, el("span", { class: "muted" }, "Add a label"), allLabel)),
+    releasedWarning(rows),
     el("div", { class: "muted pub-note" }, "The assignee and test set for every test are kept for the next tests of this project.",
       conf.length ? [" ", `Every test also gets the label ${conf.join(", ")} (Settings → Labels for new tests).`] : ""),
     el("div", { class: "pub-list-h" },
@@ -5992,9 +6047,19 @@ function renderPubPanel() {
       el("button", { onclick: () => { pubPanel.open = false; loadDrafts(); } }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
         const v = pubVersion.choice;
-        if (await ask([`Each test is linked to its story${v === "story" ? " and gets the story's Fix Version" : v ? ` and gets the Fix Version ${v}` : ""}, with the assignee, labels and test set chosen above.`],
+        const how = v === "story" ? " and gets the story's Fix Version" : v === "story-next" ? " and gets the story's Fix Version, or the next version where that is released" : v ? ` and gets the Fix Version ${v}` : "";
+        if (await ask([`Each test is linked to its story${how}, with the assignee, labels and test set chosen above.`],
           { title: `Create ${plural(rows.length, "test")} in Jira?`, ok: "Create in Jira" })) publishApproved(true);
       } }, `Create ${plural(rows.length, "test")} in Jira…`))));
+}
+// Tests that would get a version Jira already released, with the switch to the next version.
+function releasedWarning(rows) {
+  const hit = rows.filter(d => (versionsOf(d) || []).some(releasedVer));
+  if (!hit.length) return null;
+  const names = [...new Set(hit.flatMap(d => versionsOf(d).filter(releasedVer)))].join(", "), next = nextVer();
+  return el("div", { class: "pub-warn" },
+    el("span", {}, `${plural(hit.length, "test")} would get a released fix version (${names}).`),
+    next && pubVersion.choice === "story" ? el("button", { type: "button", class: "small", onclick: () => { pubVersion.choice = "story-next"; loadDrafts(); } }, `Use the next version (${next}) for them`) : null);
 }
 // Drafts grouped by the story they cover; a group can be folded and approved at once.
 const draftClosed = new Set();
@@ -6091,7 +6156,7 @@ function draftCard(d, cat, compact) {
           (t.labels || []).map(l => el("span", { class: "ftype", title: "Label" }, "# " + l))) : null,
         el("div", { class: "muted" }, `Covers ${t.covers} `, cat ? badge(cat) : "", ` · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
           d.jira_key ? [" → ", jk(d.jira_key)] : "",
-          versionsOf(d)?.length ? el("span", { class: "ver-pill", title: "Fix version the test gets in Jira" }, "Fix version ", el("b", { translate: "no" }, versionsOf(d).join(", "))) : "", d.note ? ` · ${d.note}` : ""),
+          verPill(d), d.note ? ` · ${d.note}` : ""),
         t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),

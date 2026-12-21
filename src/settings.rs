@@ -130,6 +130,23 @@ fn url_ok(u: &str) -> bool {
     u.is_empty() || u.starts_with("http://") || u.starts_with("https://")
 }
 
+/// An address typed without a scheme gets one: https://, or http:// for this computer
+/// (local AI servers such as Ollama answer on plain http). Trailing slashes are dropped.
+pub fn with_scheme(u: &str) -> String {
+    let u = u.trim().trim_end_matches('/');
+    if u.is_empty() || u.contains("://") {
+        return u.to_string();
+    }
+    let host = u
+        .split(['/', ':'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let local =
+        host == "localhost" || host.starts_with("127.") || host == "0.0.0.0" || u.starts_with('[');
+    format!("{}://{u}", if local { "http" } else { "https" })
+}
+
 impl SettingsPatch {
     /// Drop empty secrets (= "keep current") and apply `clear`.
     fn normalise(mut self) -> Self {
@@ -233,7 +250,8 @@ impl SettingsPatch {
             s.xray_client_id = v.trim().to_string();
         }
         if let Some(u) = &p.xray_cloud_url {
-            let u = u.trim();
+            let u = with_scheme(u);
+            let u = u.as_str();
             if !url_ok(u) {
                 bail!("Xray Cloud address must start with http:// or https://");
             }
@@ -251,16 +269,18 @@ impl SettingsPatch {
             s.update_channel = c;
         }
         if let Some(u) = &p.jira_base_url {
-            if !url_ok(u.trim()) {
+            let u = with_scheme(u);
+            if !url_ok(&u) {
                 bail!("Jira address must start with http:// or https://");
             }
-            s.jira_base_url = u.trim().trim_end_matches('/').to_string();
+            s.jira_base_url = u;
         }
         if let Some(u) = &p.ai_base_url {
-            if !url_ok(u.trim()) {
+            let u = with_scheme(u);
+            if !url_ok(&u) {
                 bail!("AI server address must start with http:// or https://");
             }
-            s.ai_base_url = u.trim().trim_end_matches('/').to_string();
+            s.ai_base_url = u;
         }
         if let Some(d) = &p.jira_deployment {
             s.jira_deployment = match d.as_str() {
@@ -399,10 +419,11 @@ impl SettingsPatch {
             s.emb_model = m.trim().to_string();
         }
         if let Some(u) = &p.emb_base_url {
-            if !url_ok(u.trim()) {
+            let u = with_scheme(u);
+            if !url_ok(&u) {
                 bail!("Embedding server address must start with http:// or https://");
             }
-            s.emb_base_url = u.trim().trim_end_matches('/').to_string();
+            s.emb_base_url = u;
         }
         for (v, target, name) in [
             (
@@ -604,4 +625,28 @@ pub fn build_backends(
         ))
     };
     Ok((jira, ai))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_scheme;
+
+    #[test]
+    fn addresses_get_a_scheme() {
+        assert_eq!(with_scheme("jira.example.com"), "https://jira.example.com");
+        assert_eq!(
+            with_scheme(" jira.example.com/jira/ "),
+            "https://jira.example.com/jira"
+        );
+        assert_eq!(
+            with_scheme("http://jira.local:8080/"),
+            "http://jira.local:8080"
+        );
+        assert_eq!(
+            with_scheme("localhost:11434/v1"),
+            "http://localhost:11434/v1"
+        );
+        assert_eq!(with_scheme("127.0.0.1:8080"), "http://127.0.0.1:8080");
+        assert_eq!(with_scheme(""), "");
+    }
 }

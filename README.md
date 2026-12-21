@@ -50,7 +50,8 @@ The first time the app opens without Jira and an AI connected, a setup assistant
 
 1. **Welcome**: interface language (English / Türkçe) and the view you use most (*Project* or *Portfolio*);
    or *Explore with demo data*, or *Set up in Settings instead* (then it does not open again by itself).
-2. **Jira**: the address (Cloud or Data Center / Server is recognised from it), and a token, with a link
+2. **Jira**: the address (Cloud or Data Center / Server is recognised from it; `jira.yourcompany.com`
+   is taken as `https://jira.yourcompany.com`, here and in Settings), and a token, with a link
    to the page where you create it (Data Center / Server: *Personal Access Token*). *Connect* checks it
    and lists the projects you can see.
 3. **Projects**: tick yours (they become ★ My projects). The assistant reads the first one's issue
@@ -200,9 +201,13 @@ Each test is then created as a test issue, linked to its story, and:
   Jira Data Center / Server with Xray the test becomes a **Cucumber test** (*Test Type* Cucumber, the
   steps in *Cucumber Scenario*); elsewhere the scenario goes in the description as a `gherkin` code
   block.
-- sets the **Fix Version**: by default the fix version of the story the test covers. Select another
-  (or none) in the panel, or change the default in *Settings → Jira → Fix version of new
-  tests*. A version Jira refuses is left out and the test is still created.
+- sets the **Fix Version**: by default *Same as story (next version if released)*: the fix version of
+  the story the test covers, or, when Jira has already released that version, the project's next
+  unreleased one (the earliest release date). *Same as story* keeps the story's version as it is;
+  the panel then warns how many tests would get a released version and offers *Use the next version
+  for them*, and those drafts show their version in amber. Select another version (or none) in the
+  panel, or change the default in *Settings → Jira → Fix version of new tests* (`story-next`,
+  `story`, empty or a version name). A version Jira refuses is left out and the test is still created.
 - is **assigned** to the person chosen, and joins the **test set** chosen (one change per set, through
   Xray where it keeps the set's tests, else as issue links). If either fails, the test is still
   created and the problem is shown. Both are in *Changes in Jira*, where they can be undone.
@@ -296,7 +301,8 @@ recurred, whose corrective action is weak or that has no test, the button is not
 asks you to confirm first.
 
 In **Field suggestions**, *Apply…* shows the issue, the field and the value before and after, and
-writes to Jira once you confirm. **Jira changes** can still undo it later.
+writes to Jira once you confirm. *Apply N selected in Jira* lists every change the same way (issue,
+field, old → new value) before anything is written. **Jira changes** can still undo them later.
 
 ## Sprint: is the sprint ready to test?
 
@@ -308,7 +314,8 @@ yet. Without Jira Software boards the open stories are shown.
 - Figures: stories, **not ready to test**, **without tests**, **tests failing**, all tests passed, open
   bugs in the sprint.
 - Every story with its status, assignee and priority, and:
-  - **Ready to test?** A quick check without AI runs at once: no acceptance criteria, very little
+  - **Ready to test?** Judged from the story's text only (whether it has tests is the next column);
+    a story with nothing to fix shows *Story text OK*. A quick check without AI runs at once: no acceptance criteria, very little
     written, words a test cannot check (*fast*, *easy*, *user-friendly*, *uygun*, *hızlı* …), more
     than 12 criteria. **Check readiness with AI** reads each story not checked yet (or changed since)
     and says what stops writing tests: missing criteria, vague words, missing limits, missing error
@@ -372,7 +379,9 @@ A test that **failed or was blocked in its last run is a must**, whatever it cov
 **Create test execution**: tick the tiers (must, should, could), name it and click
 *Create test execution with N tests*. The app creates a Test Execution issue with the release as
 fix version and adds the tests: as Xray test runs (Xray on Data Center / Server, or Xray Cloud with
-its API key), otherwise as issue links. You can still copy the JQL (`key in (…)`) or download the
+its API key), otherwise as issue links. The button then shows *✓ Created KEY* and stays off for the
+same tests and name, so a second click cannot create the execution twice; change the tiers or the
+name to create another. You can still copy the JQL (`key in (…)`) or download the
 list as CSV. Stories in the release without any test are listed separately.
 
 ## Release sign-off: is the release ready?
@@ -1046,7 +1055,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |
 | GET | `/api/projects/{key}/progress` | progress of the current or last run: stage, done/total, re-used, elapsed, estimated time left |
 | POST | `/api/projects/{key}/analyze/cancel` | stop a running analysis (finished stories are kept) |
-| GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`) |
+| GET | `/api/projects/{key}/report?format=md&category=no_tests,weak` | latest report (JSON or Markdown), optionally only some groups (`no_tests`, `weak`, `improvable`, `good`, `not_analysed`); `optional=1` answers `null` instead of 404 before the first analysis |
 | GET | `/api/projects/{key}/drafts?status=draft` | list drafts |
 | PUT | `/api/drafts/{id}` | edit a draft |
 | POST | `/api/drafts/{id}/approve` · `/reject` · `/reopen` | review (reopen = back to pending) |

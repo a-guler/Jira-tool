@@ -1449,6 +1449,9 @@ async fn cancel_analysis(
 #[derive(Deserialize)]
 struct ReportQuery {
     format: Option<String>,
+    /// With `optional=1`, a project without a report answers `null` instead of 404 Not Found
+    /// (the page asks before the first analysis; a 404 shows as an error in the browser console).
+    optional: Option<String>,
     /// no_tests | weak | improvable | good | not_analysed (comma-separated for several)
     category: Option<String>,
 }
@@ -1459,7 +1462,15 @@ async fn report(
     Query(q): Query<ReportQuery>,
 ) -> ApiResult<Response> {
     let a = app.get();
-    let mut rep = a.store.latest_report(&key)?.ok_or_else(|| {
+    let latest = a.store.latest_report(&key)?;
+    if latest.is_none()
+        && q.optional
+            .as_deref()
+            .is_some_and(|v| v == "1" || v == "true")
+    {
+        return Ok(Json(Value::Null).into_response());
+    }
+    let mut rep = latest.ok_or_else(|| {
         ApiError(
             StatusCode::NOT_FOUND,
             "No report yet - run an analysis first".into(),

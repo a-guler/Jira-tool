@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::config::Settings;
 use crate::jira::JiraApi;
-use crate::models::SuggestedTest;
+use crate::models::{SuggestedTest, Version};
 use crate::store::Store;
 
 #[derive(Debug, Serialize, Default)]
@@ -137,12 +137,35 @@ fn versions_for(
     choice: &str,
     covers: &str,
     of_story: &HashMap<String, Vec<String>>,
+    project_versions: &[Version],
 ) -> Vec<String> {
     match choice.trim() {
         "" => vec![],
         "story" => of_story.get(covers).cloned().unwrap_or_default(),
+        // the story's versions that are not released yet; when all of them are, the next one
+        "story-next" => {
+            let mine = of_story.get(covers).cloned().unwrap_or_default();
+            let released = |n: &str| project_versions.iter().any(|v| v.name == n && v.released);
+            let open: Vec<String> = mine.iter().filter(|n| !released(n)).cloned().collect();
+            if !open.is_empty() || mine.is_empty() {
+                return open;
+            }
+            next_unreleased(project_versions)
+                .map(|v| vec![v.name.clone()])
+                .unwrap_or(mine)
+        }
         v => vec![v.to_string()],
     }
+}
+
+/// The project's next version: the unreleased one with the earliest release date, else the
+/// first unreleased one in Jira's order.
+pub fn next_unreleased(versions: &[Version]) -> Option<&Version> {
+    let open = versions.iter().filter(|v| !v.released);
+    open.clone()
+        .filter(|v| !v.release_date.is_empty())
+        .min_by(|a, b| a.release_date.cmp(&b.release_date))
+        .or_else(|| open.clone().next())
 }
 
 /// [`publish`] with a fix version choice (None: the setting `test_fix_version`).
@@ -165,7 +188,8 @@ pub async fn publish_with(
     let choice = fix_version.unwrap_or(&s.test_fix_version).to_string();
     // the covered stories' fix versions, in one search
     let mut of_story: HashMap<String, Vec<String>> = HashMap::new();
-    if choice.trim() == "story" && !candidates.is_empty() && !s.dry_run {
+    let by_story = matches!(choice.trim(), "story" | "story-next");
+    if by_story && !candidates.is_empty() && !s.dry_run {
         let keys: BTreeSet<&str> = candidates.iter().map(|d| d.test.covers.as_str()).collect();
         let jql = format!(
             "key in ({})",
@@ -174,6 +198,14 @@ pub async fn publish_with(
         match jira.search(&jql, keys.len()).await {
             Ok(found) => of_story.extend(found.into_iter().map(|i| (i.key, i.fix_versions))),
             Err(e) => tracing::warn!("reading the stories' fix versions failed: {e:#}"),
+        }
+    }
+    // which versions are released, for "story-next"
+    let mut project_versions: Vec<Version> = vec![];
+    if choice.trim() == "story-next" && !of_story.is_empty() {
+        match jira.versions(project).await {
+            Ok(v) => project_versions = v,
+            Err(e) => tracing::warn!("reading the project's versions failed: {e:#}"),
         }
     }
 
@@ -201,7 +233,7 @@ pub async fn publish_with(
             res.created.push(Created {
                 draft: d.id,
                 jira_key: None,
-                fix_versions: versions_for(&choice, &t.covers, &of_story),
+                fix_versions: versions_for(&choice, &t.covers, &of_story, &project_versions),
                 steps: String::new(),
                 assignee: assignee.map(|u| u.name.clone()).unwrap_or_default(),
                 test_set: set.map(|x| x.key.clone()).unwrap_or_default(),
@@ -210,7 +242,7 @@ pub async fn publish_with(
             });
             continue;
         }
-        let mut versions = versions_for(&choice, &t.covers, &of_story);
+        let mut versions = versions_for(&choice, &t.covers, &of_story, &project_versions);
         let gherkin = s.test_format == "gherkin";
         let text = if gherkin {
             gherkin_description(t)
@@ -396,4 +428,51 @@ pub async fn publish_with(
         }
     }
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(name: &str, released: bool, date: &str) -> Version {
+        Version {
+            name: name.into(),
+            released,
+            release_date: date.into(),
+        }
+    }
+
+    #[test]
+    fn story_next_skips_released_versions() {
+        let versions = [
+            v("2.3", true, "2026-09-30"),
+            v("2.5", false, "2027-02-01"),
+            v("2.4", false, "2026-12-24"),
+        ];
+        let of_story: HashMap<String, Vec<String>> = [
+            ("S-1".to_string(), vec!["2.3".to_string()]),
+            (
+                "S-2".to_string(),
+                vec!["2.3".to_string(), "2.5".to_string()],
+            ),
+            ("S-3".to_string(), vec![]),
+        ]
+        .into();
+        let next = |k: &str| versions_for("story-next", k, &of_story, &versions);
+        // all released: the next one by date
+        assert_eq!(next("S-1"), ["2.4"]);
+        // the unreleased ones are kept
+        assert_eq!(next("S-2"), ["2.5"]);
+        // a story without a version gives none
+        assert!(next("S-3").is_empty());
+        // "story" keeps them as they are
+        assert_eq!(versions_for("story", "S-1", &of_story, &versions), ["2.3"]);
+        // without dates: the first unreleased one in Jira's order
+        let undated = [v("1.0", true, ""), v("1.1", false, ""), v("1.2", false, "")];
+        assert_eq!(
+            next_unreleased(&undated).map(|v| v.name.as_str()),
+            Some("1.1")
+        );
+        assert!(next_unreleased(&[v("1.0", true, "")]).is_none());
+    }
 }

@@ -125,7 +125,8 @@ pub struct Settings {
     /// How new tests are written: "steps" (action / expected result) or "gherkin" (Given / When /
     /// Then; Xray Cucumber tests where the fields exist).
     pub test_format: String,
-    /// Fix version of new tests: "story" (the story's fix versions), "" (none) or a version name.
+    /// Fix version of new tests: "story-next" (the story's fix versions, the next unreleased one
+    /// instead of released ones), "story" (the story's, as they are), "" (none) or a version name.
     pub test_fix_version: String,
     /// House style for test drafts: free-text rules the AI follows.
     pub style_guide: String,
@@ -247,7 +248,7 @@ impl Settings {
             test_plan_types: list("JIRA_TEST_PLAN_TYPES", "Test Plan"),
             test_execution_types: list("JIRA_TEST_EXECUTION_TYPES", "Test Execution"),
             lead_release_days: s("LEAD_RELEASE_DAYS", "60").parse().unwrap_or(60),
-            test_fix_version: s("TEST_FIX_VERSION", "story"),
+            test_fix_version: s("TEST_FIX_VERSION", "story-next"),
             style_example_tests: list("TEST_STYLE_EXAMPLES", ""),
             severity_field: s("JIRA_SEVERITY_FIELD", ""),
             severity_values: list("JIRA_SEVERITY_VALUES", ""),
