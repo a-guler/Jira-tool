@@ -48,6 +48,8 @@ pub struct SettingsPatch {
     pub xray_client_secret: Option<String>,
     pub xray_cloud_url: Option<String>,
     pub test_steps_mode: Option<String>,
+    pub test_preconditions: Option<String>,
+    pub test_precondition_field: Option<String>,
     pub test_format: Option<String>,
     pub test_plan_types: Option<Vec<String>>,
     pub test_execution_types: Option<Vec<String>>,
@@ -288,6 +290,16 @@ impl SettingsPatch {
             }
             s.test_steps_mode = m;
         }
+        if let Some(m) = &p.test_preconditions {
+            let m = m.trim().to_lowercase();
+            if !["auto", "field", "xray", "description"].contains(&m.as_str()) {
+                bail!("Preconditions must be 'auto', 'field', 'xray' or 'description'");
+            }
+            s.test_preconditions = m;
+        }
+        if let Some(f) = &p.test_precondition_field {
+            s.test_precondition_field = f.trim().to_string();
+        }
         if let Some(m) = &p.test_format {
             let m = m.trim().to_lowercase();
             if !["steps", "gherkin"].contains(&m.as_str()) {
@@ -483,6 +495,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["test_set_type"] = json!(s.test_set_type);
     v["test_set_mode"] = json!(s.test_set_mode);
     v["test_steps_mode"] = json!(s.test_steps_mode);
+    v["test_preconditions"] = json!(s.test_preconditions);
+    v["test_precondition_field"] = json!(s.test_precondition_field);
     v["test_format"] = json!(s.test_format);
     v["xray_client_id"] = json!(s.xray_client_id);
     v["xray_client_secret_set"] = json!(!s.xray_client_secret.is_empty());

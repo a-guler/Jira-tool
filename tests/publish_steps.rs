@@ -63,7 +63,18 @@ async fn steps_become_test_steps_and_the_story_version_is_kept() {
         "the table left the description"
     );
     assert!(t.description.contains("*Covers:* SHOP-2"));
-    assert_eq!(draft.note.as_deref(), Some("fix version 2.4 · Xray steps"));
+    // the demo drafts' preconditions became an Xray Pre-Condition, left out of the description
+    let pc = &c.preconditions;
+    assert!(pc.starts_with("SHOP-"), "{pc}");
+    assert!(
+        !t.description.contains("Preconditions"),
+        "{}",
+        t.description
+    );
+    assert_eq!(
+        draft.note.as_deref(),
+        Some(format!("fix version 2.4 · Xray steps · Pre-Condition {pc}").as_str())
+    );
 }
 
 #[tokio::test]

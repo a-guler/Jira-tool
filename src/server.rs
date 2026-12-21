@@ -6,7 +6,7 @@ use std::time::Instant;
 use anyhow::Context;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -243,6 +243,9 @@ fn busy(e: &anyhow::Error) -> Option<ApiError> {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(|| async { Html(INDEX_HTML) }))
+        // the desktop app shows a downloaded file in its folder on this address and never loads
+        // it; anywhere else it leads back to the page
+        .route("/__reveal", get(|| async { Redirect::to("/") }))
         .route(
             "/i18n/tr.js",
             get(|| async {

@@ -63,6 +63,12 @@ pub struct DemoJira {
     pub comments: Mutex<Vec<(String, String)>>,
     /// Test steps added through the (pretend) Xray API: (test key, steps).
     pub steps: Mutex<Vec<(String, Vec<TestStep>)>>,
+    /// Xray Pre-Conditions associated with tests: (pre-condition, test).
+    pub preconditions: Mutex<Vec<(String, String)>>,
+    /// A text field for preconditions, as (id, name) (none in the demo unless set).
+    pub precondition_field: Mutex<Option<(String, String)>>,
+    /// Text fields written: (issue, field, text).
+    pub texts: Mutex<Vec<(String, String, String)>>,
     next: Mutex<u32>,
 }
 
@@ -221,6 +227,9 @@ impl Default for DemoJira {
                 ..issue("SHOP-300", "Test Set", "Login and account tests",
                     "Tests for registration, login and logout.", "", &[], "", &[])
             },
+            // a Pre-Condition the team wrote by hand (Xray)
+            issue("SHOP-310", "Pre-Condition", "User is logged in",
+                  "A registered customer is signed in to the shop.", "", &[], "", &[]),
             issue("SHOP-103", "Test", "Logout clears session",
                   "1. Login 2. Click logout -> login page; back button does not restore session", "", &[], "", &[]),
             // behaviour that is tested but written down in no story: a wishlist, the order email
@@ -393,6 +402,9 @@ impl Default for DemoJira {
             issues: Mutex::new(issues),
             comments: Mutex::new(vec![]),
             steps: Mutex::new(vec![]),
+            preconditions: Mutex::new(vec![]),
+            precondition_field: Mutex::new(None),
+            texts: Mutex::new(vec![]),
             next: Mutex::new(200),
         }
     }
@@ -737,6 +749,7 @@ impl JiraApi for DemoJira {
                 "Test Set",
                 "Test Plan",
                 "Test Execution",
+                "Pre-Condition",
             ]
         }
         .into_iter()
@@ -792,6 +805,29 @@ impl JiraApi for DemoJira {
     }
     async fn me(&self) -> Result<String> {
         Ok("Demo Tester".into())
+    }
+    async fn create_precondition(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        conditions: &str,
+    ) -> Result<Option<String>> {
+        Ok(Some(
+            self.create_issue(project, issue_type, summary, conditions, &[], None)
+                .await?,
+        ))
+    }
+    async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
+        let known = |k: &str| self.issues.lock().unwrap().iter().any(|i| i.key == k);
+        if !known(precondition) || !known(test) {
+            anyhow::bail!("{precondition} or {test} not found");
+        }
+        self.preconditions
+            .lock()
+            .unwrap()
+            .push((precondition.to_string(), test.to_string()));
+        Ok(())
     }
     async fn myself(&self) -> Result<Option<crate::models::JiraUser>> {
         Ok(Some(crate::models::JiraUser {
@@ -873,14 +909,30 @@ impl JiraApi for DemoJira {
         i.parent = epic.to_string();
         Ok(())
     }
-    async fn set_text(&self, key: &str, _field: &str, text: &str) -> Result<()> {
+    async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
         let mut issues = self.issues.lock().unwrap();
         let i = issues
             .iter_mut()
             .find(|i| i.key == key)
             .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
-        i.acceptance_criteria = text.to_string();
+        self.texts
+            .lock()
+            .unwrap()
+            .push((key.to_string(), field.to_string(), text.to_string()));
+        if self
+            .precondition_field
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|f| &f.0)
+            != Some(&field.to_string())
+        {
+            i.acceptance_criteria = text.to_string();
+        }
         Ok(())
+    }
+    async fn precondition_field(&self) -> Result<Option<(String, String)>> {
+        Ok(self.precondition_field.lock().unwrap().clone())
     }
     async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
         let mut issues = self.issues.lock().unwrap();

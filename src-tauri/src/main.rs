@@ -165,6 +165,71 @@ impl Updater for TauriUpdater {
     }
 }
 
+/// Files saved by downloads in this session, in order: "Show in folder" reveals only these.
+#[derive(Default)]
+struct Saved(std::sync::Mutex<Vec<std::path::PathBuf>>);
+
+/// `dir/name`, or `dir/name (2).ext`, … when that file exists: a download never overwrites.
+fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = std::path::Path::new(name);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("download");
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{e}"))
+        .unwrap_or_default();
+    (2..1000)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
+}
+
+/// Downloads go to the Downloads folder; the page is told where each file went.
+fn on_download(webview: tauri::Webview, event: tauri::webview::DownloadEvent<'_>) -> bool {
+    use tauri::webview::DownloadEvent;
+    match event {
+        DownloadEvent::Requested { destination, .. } => {
+            let name = destination
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or("download")
+                .to_string();
+            if let Ok(dir) = webview.app_handle().path().download_dir() {
+                *destination = free_path(&dir, &name);
+            }
+            true
+        }
+        DownloadEvent::Finished { path, success, .. } => {
+            let mut n = None;
+            if let (true, Some(p)) = (success, &path) {
+                if let Some(saved) = webview.app_handle().try_state::<Saved>() {
+                    let mut list = saved.0.lock().unwrap();
+                    list.push(p.clone());
+                    n = Some(list.len() - 1);
+                }
+            }
+            let info = serde_json::json!({
+                "ok": success,
+                "path": path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                "file": path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned()),
+                "n": n,
+            });
+            if let Err(e) = webview.eval(format!(
+                "window.appDownloaded && window.appDownloaded({info})"
+            )) {
+                tracing::warn!("could not tell the page about a download: {e}");
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -218,7 +283,36 @@ fn main() {
 
             let url = format!("http://127.0.0.1:{port}/").parse()?;
             let opener = app.handle().clone();
+            let revealer = app.handle().clone();
+            app.manage(Saved::default());
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .on_download(on_download)
+                // "Show in folder" after a download: /__reveal?n=<its number>, never loaded
+                .on_navigation(move |url| {
+                    if url.path() != "/__reveal" {
+                        return true;
+                    }
+                    let n: Option<usize> = url
+                        .query_pairs()
+                        .find(|(k, _)| k == "n")
+                        .and_then(|(_, v)| v.parse().ok());
+                    let path = n.and_then(|n| {
+                        revealer
+                            .try_state::<Saved>()?
+                            .0
+                            .lock()
+                            .unwrap()
+                            .get(n)
+                            .cloned()
+                    });
+                    if let Some(p) = path {
+                        use tauri_plugin_opener::OpenerExt;
+                        if let Err(e) = revealer.opener().reveal_item_in_dir(&p) {
+                            tracing::warn!("could not show {}: {e}", p.display());
+                        }
+                    }
+                    false
+                })
                 // links that open a new tab (Jira issues, help pages) go to the system browser
                 .on_new_window(move |url, _| {
                     use tauri_plugin_opener::OpenerExt;

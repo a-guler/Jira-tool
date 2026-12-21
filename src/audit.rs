@@ -510,6 +510,34 @@ impl JiraApi for Audited {
     async fn myself(&self) -> Result<Option<crate::models::JiraUser>> {
         self.inner.myself().await
     }
+    async fn precondition_field(&self) -> Result<Option<(String, String)>> {
+        self.inner.precondition_field().await
+    }
+    async fn create_precondition(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        conditions: &str,
+    ) -> Result<Option<String>> {
+        let key = self
+            .inner
+            .create_precondition(project, issue_type, summary, conditions)
+            .await?;
+        if let Some(k) = &key {
+            self.log(
+                "created",
+                k,
+                format!("{issue_type}: {}", short(summary, 160)),
+            );
+        }
+        Ok(key)
+    }
+    async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
+        self.inner.add_precondition(precondition, test).await?;
+        self.log("precondition added", test, precondition);
+        Ok(())
+    }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.inner.add_comment(key, body).await?;
         self.log("commented", key, short(body.trim(), 200));

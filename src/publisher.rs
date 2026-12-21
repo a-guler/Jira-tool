@@ -27,6 +27,9 @@ pub struct Created {
     pub assignee: String,
     /// The test set it joined (empty: none)
     pub test_set: String,
+    /// Where the preconditions went: the field's name or the Xray Pre-Condition's key (empty:
+    /// the description, or none)
+    pub preconditions: String,
     /// Problems that did not stop the test from being created
     pub warnings: Vec<String>,
 }
@@ -54,13 +57,18 @@ pub fn gherkin_description(t: &SuggestedTest) -> String {
 
 /// The description; `steps`: with the steps table (when they are not written as test steps).
 pub fn description(t: &SuggestedTest, steps: bool) -> String {
+    description_with(t, steps, true)
+}
+
+/// [`description`]; `preconditions` false: without them (they are in a field of their own).
+pub fn description_with(t: &SuggestedTest, steps: bool, preconditions: bool) -> String {
     let cell = |s: &str| s.replace('|', "/").replace('\n', " ");
     let mut l = vec![
         format!("*Covers:* {}", t.covers),
         format!("*Type:* {}    *Scenario:* {}", t.test_type, t.scenario),
         String::new(),
     ];
-    if !t.preconditions.is_empty() {
+    if preconditions && !t.preconditions.is_empty() {
         l.extend([
             "h3. Preconditions".into(),
             t.preconditions.clone(),
@@ -170,6 +178,8 @@ pub async fn publish_with(
     }
 
     let defaults = crate::publish_fields::defaults(store, project)?;
+    let mut pre =
+        crate::preconditions::Preconditions::new(&s.test_preconditions, project, jira, store);
     let mut res = PublishResult {
         dry_run: s.dry_run,
         ..Default::default()
@@ -195,6 +205,7 @@ pub async fn publish_with(
                 steps: String::new(),
                 assignee: assignee.map(|u| u.name.clone()).unwrap_or_default(),
                 test_set: set.map(|x| x.key.clone()).unwrap_or_default(),
+                preconditions: String::new(),
                 warnings: vec![],
             });
             continue;
@@ -229,6 +240,7 @@ pub async fn publish_with(
                     versions.clear();
                 }
                 // The issue exists even if a later step fails: keep the key, record the problem.
+                let mut placed: Option<crate::preconditions::Placed> = None;
                 let steps = if gherkin {
                     let body = crate::gherkin::steps_body(&t.preconditions, &t.steps);
                     match jira.set_cucumber(&key, &body).await {
@@ -248,22 +260,32 @@ pub async fn publish_with(
                         }
                     }
                 } else {
-                    match jira.add_test_steps(&key, &t.steps).await {
-                        Ok(Some(api)) => {
-                            // the steps are test steps now: take the table out of the description
-                            if let Err(e) = jira.set_description(&key, &description(t, false)).await
-                            {
-                                tracing::warn!("{key}: removing the steps table from the description failed: {e:#}");
-                            }
-                            api.to_string()
-                        }
+                    let steps = match jira.add_test_steps(&key, &t.steps).await {
+                        Ok(Some(api)) => api.to_string(),
                         Ok(None) => "description".to_string(),
                         Err(e) => {
                             tracing::warn!("{key}: adding test steps failed: {e:#}");
                             warnings.push(format!("steps kept in the description: {e}"));
                             "description".to_string()
                         }
+                    };
+                    // the preconditions in their own field or Xray Pre-Condition
+                    match pre.place(&key, &t.preconditions).await {
+                        Ok(p) => placed = p,
+                        Err(e) => {
+                            tracing::warn!("{key}: writing the preconditions failed: {e:#}");
+                            warnings.push(format!("preconditions kept in the description: {e}"));
+                        }
                     }
+                    // what is kept elsewhere now comes out of the description
+                    let table = steps == "description";
+                    if !table || placed.is_some() {
+                        let d = description_with(t, table, placed.is_none());
+                        if let Err(e) = jira.set_description(&key, &d).await {
+                            tracing::warn!("{key}: shortening the description failed: {e:#}");
+                        }
+                    }
+                    steps
                 };
                 if !t.components.is_empty() {
                     let change = crate::jira::FieldChange::Components(t.components.clone());
@@ -302,6 +324,9 @@ pub async fn publish_with(
                         if api == "xray" { "Xray" } else { "Zephyr" }
                     )),
                 }
+                if let Some(p) = &placed {
+                    note.push(p.note());
+                }
                 note.extend(warnings.iter().cloned());
                 if let Some(x) = set {
                     joins
@@ -317,6 +342,7 @@ pub async fn publish_with(
                     steps,
                     assignee: assigned,
                     test_set: String::new(),
+                    preconditions: placed.map(|p| p.short()).unwrap_or_default(),
                     warnings,
                 });
             }

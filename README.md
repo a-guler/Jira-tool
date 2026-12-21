@@ -139,13 +139,17 @@ instead of hiding buttons.
 - **Export** the shown drafts as **Excel** (a sheet with a row per test, and one with a row per step),
   **CSV** with one row per step grouped by *TCID*, the layout the Xray and Zephyr test case
   importers read, or a Cucumber **.feature** file (one scenario per test, tagged with its story).
+- Every download (Excel, CSV, .feature, Markdown, the knowledge file) shows a notice at the bottom
+  right: *Preparing the Excel file…*, then *test-cases-SHOP-2026-12-21.xlsx downloaded.*, or why it
+  failed. The desktop app saves files to the **Downloads** folder (a second copy gets ` (1)`) and
+  says *Saved to C:\Users\…\Downloads\…* with **Show in folder**.
 - **Steps / Gherkin** shows each draft's steps as a table or as a Gherkin scenario: preconditions
   become *Given*, actions *When*, expected results *Then* (test data is added as *using "…"*). The
   default follows *Settings → Jira → Test case format*.
 - In **Field suggestions**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
   about, to apply them together.
 
-## Adding test cases to Jira: steps, fix version, assignee, test set and labels
+## Adding test cases to Jira: steps, preconditions, fix version, assignee, test set and labels
 
 **Add N approved to Jira…** opens a panel with the approved tests. Choose there, then click
 **Create N tests in Jira**:
@@ -172,6 +176,19 @@ Each test is then created as a test issue, linked to its story, and:
   description then keeps the covered story, type, scenario and preconditions. Without a step API
   (Jira Cloud, or *Test steps* set to *A table in the description*) the steps are a table in the
   description, as before. If writing the steps fails, they stay in the description.
+- writes the **preconditions** where Jira keeps them (*Settings → Jira → Preconditions*):
+  - **Automatic** (the default): in the test's own precondition field, a text field named like
+    *Pre-Condition*, *Preconditions* or *Ön koşul* (or the one named in *Precondition field*). Without
+    one, on Jira Data Center / Server with Xray, as an Xray **Pre-Condition** issue associated with
+    the test: one with the same text (case, spacing and the final full stop do not matter) is reused,
+    also one your team made, so the project does not fill up with copies. Its summary is the first
+    line of the preconditions. Otherwise they stay in the description.
+  - **The test's precondition field**, **Xray Pre-Condition issues** or **In the description** use
+    only that place. If the field or Xray refuses, the preconditions stay in the description and the
+    draft says why.
+  Preconditions written elsewhere are left out of the description. The draft shows where they went
+  (*Pre-Condition SHOP-310 (existing)*, *preconditions in Pre-Condition*), and *Changes in Jira*
+  lists the Pre-Condition created and the association. In Gherkin they stay the *Given* steps.
 - in **Gherkin** (*Settings → Jira → Test case format*), writes the test as a scenario instead: on
   Jira Data Center / Server with Xray the test becomes a **Cucumber test** (*Test Type* Cucumber, the
   steps in *Cucumber Scenario*); elsewhere the scenario goes in the description as a `gherkin` code
@@ -185,7 +202,7 @@ Each test is then created as a test issue, linked to its story, and:
 
 Each draft shows the version it will get (*Fix version 2.4*), and its own assignee and test set;
 after publishing it shows the Jira key, the fix version, who it is assigned to, its test set and
-where the steps went.
+where the steps and the preconditions went.
 
 The tests are created a few at a time with a progress bar (*Creating test cases in Jira: 10 of 25*);
 the button is disabled meanwhile. At most *Settings → Max issues per publish* (25) are created per
@@ -662,8 +679,8 @@ is copied and downloaded as Markdown in the interface language; its Excel file s
 
 ## Output language
 
-Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): pick or type a language, e.g. **Türkçe**,
-Deutsch or Español. It applies to the test drafts (titles, steps, expected results), the missing
+Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): choose **English** or **Türkçe**, or
+**Other…** and type a language, e.g. Deutsch or Español (the setup wizard asks the same). It applies to the test drafts (titles, steps, expected results), the missing
 scenarios, the project summary, the reasons for field suggestions and the stories drafted in
 *Missing stories*. Story templates are written in that language too: in Turkish *"… olarak, …
 istiyorum; böylece …"* and *"Diyelim ki …, … olduğunda, o zaman …"* instead of *As a / so that* and
@@ -822,6 +839,7 @@ cargo run --release
 | Jira Data Center / Server | `JIRA_DEPLOYMENT=server`, `JIRA_API_TOKEN` = Personal Access Token |
 | Where tests live | `JIRA_TEST_ISSUE_TYPE` (default `Test`), `JIRA_TEST_LINK_TYPE` (`Tests` for Xray, else `Relates`) |
 | Acceptance criteria field | `JIRA_AC_FIELD=customfield_XXXXX` if your project keeps them in a custom field |
+| Preconditions of new tests | `JIRA_TEST_PRECONDITIONS=auto\|field\|xray\|description` (default `auto`), `JIRA_TEST_PRECONDITION_FIELD` = the field's name or id (empty = found by its name) |
 | OpenAI-compatible gateway | `AI_API_STYLE=openai`, `AI_BASE_URL=https://gateway/v1`, `AI_API_KEY`, `AI_MODEL` |
 | Anthropic-format gateway | `AI_API_STYLE=anthropic`, `AI_AUTH_HEADER=x-api-key`, `AI_AUTH_PREFIX=`, `AI_MODEL=claude-opus-5-5` |
 | Custom gateway auth | `AI_AUTH_HEADER` / `AI_AUTH_PREFIX` / `AI_EXTRA_HEADERS='{"x-cost-center":"qa"}'` |

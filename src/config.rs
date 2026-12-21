@@ -117,6 +117,11 @@ pub struct Settings {
     pub lead_release_days: u32,
     /// Where the steps of new tests go: auto | xray | zephyr | description.
     pub test_steps_mode: String,
+    /// Where the preconditions of new tests go: auto (a precondition field, else Xray
+    /// Pre-Conditions, else the description) | field | xray | description.
+    pub test_preconditions: String,
+    /// The text field for preconditions (name or id); empty: one named like "Pre-Condition".
+    pub test_precondition_field: String,
     /// How new tests are written: "steps" (action / expected result) or "gherkin" (Given / When /
     /// Then; Xray Cucumber tests where the fields exist).
     pub test_format: String,
@@ -236,6 +241,8 @@ impl Settings {
             xray_client_secret: s("XRAY_CLIENT_SECRET", ""),
             xray_cloud_url: s("XRAY_CLOUD_URL", "https://xray.cloud.getxray.app"),
             test_steps_mode: s("JIRA_TEST_STEPS", "auto").to_lowercase(),
+            test_preconditions: s("JIRA_TEST_PRECONDITIONS", "auto").to_lowercase(),
+            test_precondition_field: s("JIRA_TEST_PRECONDITION_FIELD", ""),
             test_format: s("JIRA_TEST_FORMAT", "steps").to_lowercase(),
             test_plan_types: list("JIRA_TEST_PLAN_TYPES", "Test Plan"),
             test_execution_types: list("JIRA_TEST_EXECUTION_TYPES", "Test Execution"),

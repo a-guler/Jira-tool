@@ -144,6 +144,29 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The text field that holds a test's preconditions, as (id, name): the setting
+    /// `test_precondition_field`, else a text field named like "Pre-Condition". None: none.
+    async fn precondition_field(&self) -> Result<Option<(String, String)>> {
+        Ok(None)
+    }
+
+    /// Create an Xray Pre-Condition issue of `issue_type` (Server / Data Center) and return its
+    /// key. None: the connection cannot.
+    async fn create_precondition(
+        &self,
+        _project: &str,
+        _issue_type: &str,
+        _summary: &str,
+        _conditions: &str,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// Associate an Xray Pre-Condition with a test.
+    async fn add_precondition(&self, _precondition: &str, _test: &str) -> Result<()> {
+        anyhow::bail!("Pre-Conditions are not supported by this Jira connection")
+    }
+
     /// Your name in Jira (empty when unknown).
     async fn me(&self) -> Result<String> {
         Ok(String::new())
@@ -209,6 +232,27 @@ pub trait JiraApi: Send + Sync {
     async fn set_text(&self, _key: &str, _field: &str, _text: &str) -> Result<()> {
         anyhow::bail!("writing this field is not supported by this Jira connection")
     }
+}
+
+/// A field or issue type named like "Pre-Condition", "Preconditions" or "Ön koşul".
+pub fn is_precondition_name(name: &str) -> bool {
+    let n: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    [
+        "precondition",
+        "preconditions",
+        "önkoşul",
+        "önkoşullar",
+        "önkoşulu",
+        "önşart",
+        "önşartlar",
+        "onkosul",
+        "onkosullar",
+    ]
+    .contains(&n.as_str())
 }
 
 /// A change to an issue field, from an accepted suggestion.
@@ -472,8 +516,8 @@ pub fn parse_issue_full(
 pub struct JiraClient {
     http: Client,
     s: Settings,
-    /// All Jira fields as (id, name), fetched once to resolve field names to ids.
-    all_fields: tokio::sync::OnceCell<Vec<(String, String)>>,
+    /// All Jira fields as (id, name, type, custom type), fetched once to resolve field names.
+    all_fields: tokio::sync::OnceCell<Vec<[String; 4]>>,
     /// Test sets are kept by Xray's REST API (true) or as issue links (false); decided once.
     xray_sets: tokio::sync::OnceCell<bool>,
     /// The test step API found in auto mode (None: none)
@@ -531,8 +575,23 @@ impl JiraClient {
         {
             return want.to_string();
         }
-        let all = self
-            .all_fields
+        match self
+            .field_list()
+            .await
+            .iter()
+            .find(|[_, n, ..]| n.eq_ignore_ascii_case(want))
+        {
+            Some([id, ..]) => id.clone(),
+            None => {
+                tracing::warn!("field \"{want}\" not found in Jira");
+                String::new()
+            }
+        }
+    }
+
+    /// Every field as [id, name, type, custom type], read once.
+    async fn field_list(&self) -> &Vec<[String; 4]> {
+        self.all_fields
             .get_or_init(|| async {
                 let fields = self
                     .send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
@@ -543,21 +602,16 @@ impl JiraClient {
                     .into_iter()
                     .flatten()
                     .map(|f| {
-                        (
+                        [
                             str_at(f, &["id"]).to_string(),
                             str_at(f, &["name"]).to_string(),
-                        )
+                            str_at(f, &["schema", "type"]).to_string(),
+                            str_at(f, &["schema", "custom"]).to_string(),
+                        ]
                     })
                     .collect()
             })
-            .await;
-        match all.iter().find(|(_, n)| n.eq_ignore_ascii_case(want)) {
-            Some((id, _)) => id.clone(),
-            None => {
-                tracing::warn!("field \"{want}\" not found in Jira");
-                String::new()
-            }
-        }
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1063,6 +1117,108 @@ impl JiraApi for JiraClient {
         )
         .await?;
         Ok(true)
+    }
+
+    async fn precondition_field(&self) -> Result<Option<(String, String)>> {
+        let want = self.s.test_precondition_field.trim();
+        let all = self.field_list().await;
+        if !want.is_empty() {
+            return Ok(all
+                .iter()
+                .find(|[id, n, ..]| id == want || n.eq_ignore_ascii_case(want))
+                .map(|[id, n, ..]| (id.clone(), n.clone()))
+                .or_else(|| {
+                    want.starts_with("customfield_")
+                        .then(|| (want.to_string(), want.to_string()))
+                }));
+        }
+        // a text field of its own (Xray's fields, e.g. its Pre-Condition association, are not)
+        Ok(all
+            .iter()
+            .find(|[_, n, kind, custom]| {
+                kind == "string" && !custom.starts_with("com.xpandit") && is_precondition_name(n)
+            })
+            .map(|[id, n, ..]| (id.clone(), n.clone())))
+    }
+
+    async fn create_precondition(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        conditions: &str,
+    ) -> Result<Option<String>> {
+        // Xray Server / Data Center keeps the conditions in its own field
+        if self.s.jira_deployment != JiraDeployment::Server || self.xray.is_some() {
+            return Ok(None);
+        }
+        let (cond, kind) = (
+            self.field_id("Conditions").await,
+            self.field_id("Pre-Condition Type").await,
+        );
+        let summary: String = summary.chars().take(250).collect();
+        let mut fields = json!({
+            "project": {"key": project},
+            "issuetype": {"name": issue_type},
+            "summary": summary,
+        });
+        if cond.is_empty() {
+            fields["description"] = json!(conditions);
+        } else {
+            fields[&cond] = json!(conditions);
+        }
+        let post = |f: &Value| {
+            self.req(reqwest::Method::POST, "/rest/api/2/issue")
+                .json(&json!({ "fields": f }))
+        };
+        let mut manual = fields.clone();
+        if !kind.is_empty() {
+            manual[&kind] = json!({"value": "Manual"});
+        }
+        let v = match self.send(post(&manual)).await {
+            Ok(v) => v,
+            // without the type, if Jira refused it
+            Err(e) if !kind.is_empty() => {
+                tracing::warn!("creating a Pre-Condition with its type failed: {e:#}");
+                self.send(post(&fields)).await?
+            }
+            Err(e) => return Err(e),
+        };
+        let key = str_at(&v, &["key"]).to_string();
+        if key.is_empty() {
+            anyhow::bail!("Jira did not return the new Pre-Condition's key");
+        }
+        Ok(Some(key))
+    }
+
+    async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
+        let api = self
+            .send(
+                self.req(
+                    reqwest::Method::POST,
+                    &format!("/rest/raven/1.0/api/precondition/{precondition}/test"),
+                )
+                .json(&json!({ "add": [test], "remove": [] })),
+            )
+            .await;
+        let Err(first) = api else {
+            return Ok(());
+        };
+        // else through the test's association field
+        let id = self
+            .field_id("Pre-Conditions association with a Test")
+            .await;
+        if id.is_empty() {
+            return Err(first);
+        }
+        tracing::warn!("Xray's Pre-Condition API failed ({first:#}); using the field");
+        self.send(
+            self.req(reqwest::Method::PUT, &format!("/rest/api/2/issue/{test}"))
+                .json(&json!({ "fields": { id: [precondition] } })),
+        )
+        .await
+        .map_err(|_| first)?;
+        Ok(())
     }
 
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {

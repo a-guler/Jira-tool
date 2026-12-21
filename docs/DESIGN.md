@@ -610,6 +610,36 @@ most of the story's tests, else of 40% of the near weight. `test_labels` are nev
 `GET …/new-tests/suggestions` also lists the sets, the people the tests are assigned to (top 15)
 and `JiraApi::myself` (5 s timeout) for the pickers.
 
+### Preconditions of new tests (`preconditions.rs`)
+In steps mode the publisher hands each test's preconditions to one `Preconditions` per run, after the
+steps are written. `test_preconditions` picks the place: `auto` tries the field, then Xray, then
+leaves them in the description; `field`, `xray` and `description` use only that place, and an error
+in `field` or `xray` mode is a warning that keeps them in the description.
+
+- The field is `JiraApi::precondition_field`: `test_precondition_field` (a `customfield_` id as it
+  is, else a name), else the first string field whose name normalises to *precondition(s)* /
+  *önkoşul(lar)* / *önşart(lar)*, never an Xray field (`com.xpandit…`). It is looked up once per run
+  (`JiraClient::field_list`, cached with the other field ids) and written with `set_text`.
+- Xray: the Pre-Condition issue type is the project's type with such a name. Known Pre-Conditions are
+  read once per run (`issuetype = "<type>"`, up to 1000, by normalised summary) and joined with the
+  stored map `preconditions:{project}` (normalised text → key, at most 500), so a precondition is
+  found again even when the summary was cut. Normalised = whitespace collapsed, final `.;:` dropped,
+  lower case. A new one gets the first line as summary (120 characters), the full text in
+  *Conditions* (or the description) and *Pre-Condition Type* Manual when Jira accepts it
+  (`create_precondition`, Data Center / Server only). The association is
+  `POST /rest/raven/1.0/api/precondition/{pc}/test`, falling back to the test's *Pre-Conditions
+  association with a Test* field; when it fails for a reused key the key is forgotten and a new
+  Pre-Condition is created once.
+- When the steps or the preconditions moved, the description is written once more without them
+  (`description_with`). Creating and associating are in the audit log; the association is not undoable.
+
+Downloads: the page intercepts clicks on export links (a `download` attribute, `blob:` links, `/api/`
+paths ending in `.xlsx/.csv/.md` or with `format=`), fetches the file to show progress and the
+server's `{"detail"}` on error, then saves it through a `blob:` link. In the desktop app
+`on_download` sends every download to the Downloads folder under a free name and calls
+`window.appDownloaded({ok, path, file, n})`; *Show in folder* navigates to `/__reveal?n=…`, which
+`on_navigation` turns into `reveal_item_in_dir` (only paths the app itself saved) and cancels.
+
 ### Stored data and project reset (`store.rs`)
 `Store::project_counts` / `reset_project` list and delete, in one transaction, what is kept per project: reports,
 history, cached AI answers (`analysis_cache`), unpublished drafts, field suggestions, story snapshots, test reviews,

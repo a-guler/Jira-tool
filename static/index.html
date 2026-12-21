@@ -311,6 +311,15 @@
   .pp-results:empty { display:none; } .pp-results > div { padding:6px 10px; font-size:13px; }
   button.pp-hit { display:flex; gap:8px; align-items:baseline; width:100%; text-align:left; border:none; background:none; border-radius:0; padding:6px 10px; font-size:13px; cursor:pointer; min-height:0; }
   button.pp-hit:hover, button.pp-hit:focus { background:var(--neutral-soft); }
+  .lang-pick { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .lang-pick select { width:auto; min-width:140px; } .lang-pick input { flex:1; min-width:160px; } .lang-pick input[hidden] { display:none; }
+  #dl-toast { position:fixed; right:16px; bottom:16px; z-index:200; display:flex; gap:10px; align-items:center; max-width:min(560px, calc(100vw - 32px));
+    background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:8px; box-shadow:0 6px 20px var(--shadow); padding:10px 12px; font-size:13px; }
+  #dl-toast.dl-ok { border-left-color:var(--ok); } #dl-toast.dl-bad { border-left-color:var(--bad); }
+  #dl-toast .dl-icon { font-weight:700; } #dl-toast.dl-ok .dl-icon { color:var(--ok); } #dl-toast.dl-bad .dl-icon { color:var(--bad); }
+  #dl-toast .dl-text { flex:1; min-width:0; overflow-wrap:anywhere; } #dl-toast .dl-path { font-family:ui-monospace, Consolas, monospace; font-size:12px; }
+  #dl-toast .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:dlspin .8s linear infinite; flex:none; }
+  @keyframes dlspin { to { transform:rotate(360deg); } }
+  a.dl-busy { opacity:.6; cursor:progress; }
   .dsel { margin-right:8px; } .dmeta { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 4px; }
   .trk-bar .modes button { display:inline-flex; gap:6px; align-items:center; font-size:14px; padding:6px 14px; }
   .seg-n { font-size:11px; font-weight:600; min-width:18px; padding:0 5px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); text-align:center; }
@@ -692,6 +701,83 @@ const msg = t => {
   const m = $("#msg"); clearTimeout(msgTimer);
   m.textContent = t || ""; m.title = t || "";
   if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(t) ? 20000 : 8000);
+};
+// ---- downloads: every file link says that it is working, what went wrong, and where the
+// file went (the desktop app saves to the Downloads folder and tells the page the path)
+const DL_TYPES = /[?&]format=(xlsx|csv|md|feature)\b/;
+const isDownload = a => !a.dataset.raw && (a.hasAttribute("download") || a.protocol === "blob:" ||
+  (a.origin === location.origin && a.pathname.startsWith("/api/") && (/\.(xlsx|csv|md)$/.test(a.pathname) || DL_TYPES.test(a.search))));
+document.addEventListener("click", e => {
+  const a = e.target.closest?.("a[href]");
+  if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || !isDownload(a)) return;
+  e.preventDefault();
+  downloadFile(a.href, a.getAttribute("download") || "", a);
+});
+// the file name from Content-Disposition (filename*=UTF-8''… or filename="…")
+function dispositionName(h) {
+  if (!h) return "";
+  let m = h.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (m) { try { return decodeURIComponent(m[1].trim()); } catch {} }
+  m = h.match(/filename\s*=\s*"?([^";]+)"?/i);
+  return m ? m[1].trim() : "";
+}
+// what the notice calls the file before the server names it: its name, or "Excel file" etc.
+const DL_KINDS = { xlsx: "Excel file", csv: "CSV file", feature: ".feature file", md: "Markdown file" };
+const dlGuess = url => {
+  try {
+    const u = new URL(url, location.href), last = u.pathname.split("/").filter(Boolean).pop() || "";
+    if (u.protocol !== "blob:" && /\.\w{2,5}$/.test(last)) return { name: decodeURIComponent(last) };
+    return { kind: DL_KINDS[u.searchParams.get("format")] || "file" };
+  } catch { return { kind: "file" }; }
+};
+let dlToastTimer = null;
+// the small notice at the bottom right: preparing…, saved (with "Show in folder"), or the error
+function dlToast(kind, text, extra) {
+  let t = $("#dl-toast");
+  if (!t) { t = el("div", { id: "dl-toast", role: "status", "aria-live": "polite" }); document.body.append(t); }
+  clearTimeout(dlToastTimer);
+  t.className = "dl-" + kind;
+  fill(t, kind === "busy" ? el("span", { class: "spin", "aria-hidden": "true" }) : el("span", { class: "dl-icon", "aria-hidden": "true" }, kind === "ok" ? "✓" : "✗"),
+    el("span", { class: "dl-text" }, text), extra || null,
+    kind === "busy" ? null : el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: () => t.remove() }, "×"));
+  if (kind !== "busy") dlToastTimer = setTimeout(() => t.remove(), kind === "ok" ? 12000 : 30000);
+}
+let dlLast = "";
+async function downloadFile(url, name, a) {
+  if (a?.dataset.busy) return;
+  const g = name ? { name } : dlGuess(url);
+  if (a) { a.dataset.busy = "1"; a.setAttribute("aria-busy", "true"); a.classList.add("dl-busy"); }
+  dlToast("busy", g.name ? `Preparing ${g.name}…` : `Preparing the ${g.kind}…`);
+  try {
+    const r = await fetch(url);
+    if (!r.ok) {
+      let m = ""; try { const j = await r.json(); m = j.detail || j.error || ""; } catch {}
+      throw new Error(m || `${r.status} ${r.statusText}`);
+    }
+    const blob = await r.blob();
+    saveBlob(blob, name || dispositionName(r.headers.get("content-disposition")) || g.name || "download");
+  } catch (e) {
+    dlToast("bad", g.name ? `${g.name} could not be downloaded: ${e.message}` : `The ${g.kind} could not be downloaded: ${e.message}`);
+  } finally {
+    if (a) { delete a.dataset.busy; a.removeAttribute("aria-busy"); a.classList.remove("dl-busy"); }
+  }
+}
+// save a file: the browser's own download (the desktop app then says where it went)
+function saveBlob(blob, file) {
+  const u = URL.createObjectURL(blob);
+  const x = el("a", { href: u, download: file, hidden: "" });
+  x.dataset.raw = "1";
+  document.body.append(x); x.click(); x.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+  dlLast = file;
+  dlToast("ok", `${file} downloaded.`);
+}
+// called by the desktop app when a download has finished
+window.appDownloaded = d => {
+  if (!d) return;
+  if (!d.ok) return dlToast("bad", `${d.file || dlLast || "The file"} could not be saved.`);
+  dlToast("ok", el("span", {}, "Saved to ", el("span", { class: "dl-path", translate: "no" }, d.path || d.file || dlLast)),
+    d.n != null ? el("button", { type: "button", class: "small", onclick: () => { location.href = `/__reveal?n=${d.n}`; } }, "Show in folder") : null);
 };
 const project = () => $("#project").value;
 const scoreClass = s => s < 40 ? "s-bad" : s < 75 ? "s-mid" : "s-ok";
@@ -2095,7 +2181,7 @@ function execCard(key, s) {
 // ------------------------------------------------------------ changes in Jira (audit trail)
 const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", unlinked: "Link removed", "field changed": "Field changed",
   commented: "Commented", "test set changed": "Test set changed", "tests added": "Tests added to execution", "defect added": "Defect added to run",
-  assigned: "Assigned", "epic set": "Put under epic", "knowledge shared": "Knowledge shared", "knowledge removed": "Shared knowledge removed" };
+  assigned: "Assigned", "precondition added": "Pre-Condition added", "epic set": "Put under epic", "knowledge shared": "Knowledge shared", "knowledge removed": "Shared knowledge removed" };
 // Undo one change from the history (the undo is a change of its own, so it can be undone too).
 async function undoJira(r, btn) {
   if (!confirm(`Undo this change in Jira?\n\n${r.issue}: ${JLOG_ACTIONS[r.action] || r.action}: ${r.detail}`)) return;
@@ -2124,8 +2210,7 @@ async function loadJiraLog() {
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
     const text = "\ufeff" + [["When", "Project", "Issue", "Change", "Details"], ...shown.map(r => [r.at, r.project, r.issue, JLOG_ACTIONS[r.action] || r.action, r.detail])]
       .map(r => r.map(q).join(",")).join("\r\n");
-    const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: `jira-changes${scoped ? "-" + project() : ""}.csv` });
-    a.click(); URL.revokeObjectURL(a.href);
+    saveBlob(new Blob([text], { type: "text/csv" }), `jira-changes${scoped ? "-" + project() : ""}.csv`);
   };
   const pick = (k, opts) => el("select", { onchange: e => { jlogState[k] = e.target.value; loadJiraLog(); } },
     opts.map(([v, l]) => el("option", { value: v, ...(jlogState[k] === v ? { selected: "" } : {}) }, l)));
@@ -2663,8 +2748,7 @@ function execView(x, execs) {
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [["Test", "Summary", "Result", "Last time", "Last execution", "Components", "Priority", "Defects / NCRs"].map(q).join(",")]
       .concat(rows.map(t => [t.test, t.summary, t.status, t.previous?.status || "", t.previous?.execution || "", t.components.join("; "), t.priority, t.defects.map(d => d.key).join("; ")].map(q).join(",")));
-    const a = el("a", { href: URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" })), download: `${x.key}-results.csv` });
-    document.body.append(a); a.click(); a.remove();
+    saveBlob(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" }), `${x.key}-results.csv`);
   };
   const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => prompt("Copy:", t)); };
   const retest = async () => {
@@ -4512,8 +4596,7 @@ function suFinish() {
     el("h2", {}, "Last choices"),
     el("div", { class: "form" },
       el("label", { class: "k" }, "Write tests in"),
-      el("div", {}, el("input", { type: "text", list: "su-langs", value: p.output_language, placeholder: "English", oninput: e => { p.output_language = e.target.value.trim(); } }),
-        el("datalist", { id: "su-langs" }, ["English", "Türkçe", "Deutsch", "Français", "Español"].map(o => el("option", { value: o }))),
+      el("div", {}, langPicker(p.output_language, v => { p.output_language = v; }).box,
         el("div", { class: "help" }, "The language of test drafts, stories and the AI's notes. Usually the language of your Jira.")),
       el("label", { class: "k" }, "Keep my projects up to date"),
       el("div", {}, el("select", { onchange: e => { const h = +e.target.value; p.auto_analyze_hours = h; if (h && !p.auto_analyze_from) { p.auto_analyze_from = "22:00"; p.auto_analyze_to = "06:00"; } if (!h) { p.auto_analyze_from = ""; p.auto_analyze_to = ""; } } },
@@ -4540,9 +4623,8 @@ const SETTINGS_FORM = [
   { title: "Language", fields: [
     { k: "ui_lang", type: "uilang", label: "Interface language",
       help: "Language of the menus, buttons and messages of this app. The test drafts have their own language below." },
-    { k: "output_language", type: "suggest", label: "Write tests in", ph: "English",
-      opts: ["English", "Türkçe", "Deutsch", "Français", "Español", "Italiano", "Português", "Nederlands", "Polski", "Русский", "العربية", "中文", "日本語", "한국어"],
-      help: "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons. Pick one or type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English. Release sign-off documents are written in Turkish when this is Turkish, else in English." } ] },
+    { k: "output_language", type: "langpick", label: "Write tests in",
+      help: "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons: English, Türkçe, or Other… to type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English. Release sign-off documents are written in Turkish when this is Turkish, else in English." } ] },
   { title: "Test style", fields: [
     { k: "style_guide", type: "text", label: "Team rules", ph: "Titles start with \"Verify that\". One check per step. Expected results name the exact message or value. Preconditions list the test data.", help: "How your team writes test cases. The AI follows these rules in every draft." },
     { k: "style_example_tests", type: "list", label: "Example tests", ph: "PROJ-1234, PROJ-1301", help: "Keys of up to 3 good existing tests. The AI copies their wording, level of detail and step format (not their content). Changing the style re-writes drafts on the next analysis." } ] },
@@ -4559,6 +4641,8 @@ const SETTINGS_FORM = [
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
     { k: "test_format", type: "select", label: "Test case format", opts: [["steps", "Steps: action and expected result"], ["gherkin", "Gherkin: Given / When / Then (Cucumber)"]], help: "How new test cases are written in Jira. With Gherkin, a test becomes an Xray Cucumber test on Data Center / Server when the Cucumber fields exist; otherwise the scenario goes in the description. Drafts can be viewed either way." },
     { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud they become Xray test steps when the Xray API key below is set, otherwise they go in the description. If writing steps fails, they stay in the description." },
+    { k: "test_preconditions", type: "select", label: "Preconditions", opts: [["auto", "Automatic (a precondition field of the test, else Xray Pre-Conditions, else the description)"], ["field", "The test's precondition field"], ["xray", "Xray Pre-Condition issues (Server / Data Center)"], ["description", "In the description"]], help: "Where the preconditions of new test cases go. Automatic uses a text field of the test named like \"Pre-Condition\" (or the one below); without one, on Xray Data Center / Server, each precondition becomes a Pre-Condition issue associated with the test, and one with the same text is reused (also one your team made). In Gherkin format they stay Given steps of the scenario." },
+    { k: "test_precondition_field", label: "Precondition field", ph: "Pre-Condition or customfield_10500", help: "Optional: the name or id of the test's text field for preconditions. Empty = a field named like \"Pre-Condition\" or \"Ön koşul\"." },
     { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", ph: "empty = no fix version", opts: ["story"], help: "\"story\" = the fix version of the story the test covers; empty = none; or a version name, e.g. 2.4. You can also pick one on the drafts page before adding tests to Jira. A version Jira does not know is left out." },
     { k: "test_set_type", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, the app looks for one named like a test set." },
     { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. On Jira Cloud, Xray's API is used when the Xray API key below is set; otherwise links." },
@@ -4643,6 +4727,23 @@ function filterSettings() {
   const upd = $("#update-card"); if (upd) upd.style.display = words.length ? "none" : "";
   if ($("#settings-none")) $("#settings-none").style.display = any ? "none" : "";
 }
+// "Write tests in": English, Türkçe, or any other language typed in
+function langPicker(value, onChange) {
+  const cur = (value || "").trim();
+  const known = x => !x || /^english$/i.test(x) ? "English" : /^(türkçe|turkce|turkish)$/i.test(x) ? "Türkçe" : "";
+  const input = el("input", { type: "text", value: cur, placeholder: "e.g. Deutsch", "aria-label": "Language of the tests", oninput: e => onChange?.(e.target.value.trim()) });
+  input.hidden = !!known(cur);
+  const sel = el("select", { "aria-label": "Write tests in", onchange: e => {
+      const x = e.target.value;
+      input.hidden = x !== "@other";
+      if (x === "@other") { if (known(input.value)) input.value = ""; input.focus(); }
+      else input.value = known(cur) === x ? cur : x;
+      onChange?.(input.value.trim());
+    } },
+    ["English", "Türkçe"].map(o => el("option", { value: o, translate: "no", ...(known(cur) === o ? { selected: "" } : {}) }, o)),
+    el("option", { value: "@other", ...(known(cur) ? {} : { selected: "" }) }, "Other…"));
+  return { box: el("div", { class: "lang-pick" }, sel, input), input };
+}
 async function loadSettings() {
   const cur = await api("/api/settings");
   clearSecrets = new Set();
@@ -4656,6 +4757,7 @@ async function loadSettings() {
     else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "json") input = el("textarea", { class: "code", placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
     else if (f.type === "text") input = el("textarea", { placeholder: f.ph || "", rows: 3 }, v ?? "");
+    else if (f.type === "langpick") { const lp = langPicker(v); input = lp.input; input._wrap = lp.box; }
     else if (f.type === "suggest") {
       const id = "dl-" + f.k;
       input = el("input", { type: "text", list: id, value: v ?? "", placeholder: f.ph || "" });
@@ -4664,7 +4766,7 @@ async function loadSettings() {
     else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
     else input = el("input", { type: f.type === "number" ? "number" : f.type === "time" ? "time" : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : typeof v === "number" ? +v.toFixed(4) : (v ?? ""), placeholder: f.ph || "" });
     if (f.type !== "uilang") inputs[f.k] = { f, input };
-    let control = input._list ? el("div", {}, input, input._list) : input;
+    let control = input._wrap || (input._list ? el("div", {}, input, input._list) : input);
     if (f.type === "secret") {
       const isSet = cur[f.k + "_set"];
       const state = el("span", { class: isSet ? "set" : "unset", title: "Stored in " + cur.secret_storage }, isSet ? "set" : "not set");
@@ -5807,6 +5909,7 @@ async function publishApproved() {
     const steps = [...new Set(c.map(x => x.steps).filter(Boolean))];
     const vers = [...new Set(c.flatMap(x => x.fix_versions))];
     const who = [...new Set(c.map(x => x.assignee).filter(Boolean))], sets = [...new Set(c.map(x => x.test_set).filter(Boolean))];
+    const pre = [...new Set(c.map(x => x.preconditions).filter(Boolean))];
     const warn = c.flatMap(x => x.warnings.map(w => `${x.jira_key}: ${w}`));
     msg(pubRun.dry ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
       : [`Created ${c.length}${failed.length ? `, failed ${failed.length}` : ""}.`,
@@ -5814,6 +5917,7 @@ async function publishApproved() {
          vers.length ? `Fix version: ${vers.join(", ")}.` : "",
          who.length ? `Assigned to ${who.join(", ")}.` : "",
          sets.length ? `Test set: ${sets.join(", ")}.` : "",
+         pre.length ? `Preconditions: ${pre.join(", ")}.` : "",
          failed.length ? "Failed: " + failed.map(f => f.error).join("; ") : "",
          left ? `${left} more approved are waiting: click Add again.` : ""].filter(Boolean).map(x => tr1(x))
         .concat(warn.length ? ["⚠ " + warn.map(w => tr1(w)).join("; ")] : []).join(" "));
