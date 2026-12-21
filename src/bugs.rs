@@ -654,6 +654,11 @@ impl Analyzer {
             }));
         }
         let priority = (!d.priority.trim().is_empty()).then_some(d.priority.trim());
+        let what = format!(
+            "{project} {issue_type} {summary} {} {}",
+            b.test, b.execution
+        );
+        self.store.not_just_made(&what)?;
         let key = self
             .jira
             .create_issue(
@@ -665,6 +670,7 @@ impl Analyzer {
                 priority,
             )
             .await?;
+        self.store.just_made(&what, &key);
         // the bug exists now: later steps only add warnings
         let mut warnings: Vec<String> = vec![];
         let severity_on = !self.s.severity_field.trim().is_empty()

@@ -12,6 +12,7 @@ use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, Link, Project, Sprint, TestRun, TestStep, Version};
 use crate::review::REVIEW_SYSTEM;
 use crate::stories::{EPIC_SYSTEM, NAME_SYSTEM, STORY_SYSTEM};
+use crate::sync::Locked;
 
 /// People in the demo Jira: (id, name).
 const DEMO_PEOPLE: &[(&str, &str)] = &[
@@ -445,7 +446,7 @@ impl DemoJira {
                 .iter()
                 .find(|s| s.0.to_string() == c[1])
                 .map_or(&[][..], |s| s.4);
-            let issues = self.issues.lock().unwrap();
+            let issues = self.issues.locked();
             return Ok(keys
                 .iter()
                 .filter_map(|k| issues.iter().find(|i| i.key == *k).cloned())
@@ -459,8 +460,7 @@ impl DemoJira {
             let affects = jql.contains("affectedVersion");
             return Ok(self
                 .issues
-                .lock()
-                .unwrap()
+                .locked()
                 .iter()
                 .filter(|i| {
                     i.fix_versions.iter().any(|v| v == &c[1])
@@ -474,8 +474,7 @@ impl DemoJira {
             let keys: Vec<String> = c[1].split(',').map(|k| k.trim().to_uppercase()).collect();
             return Ok(self
                 .issues
-                .lock()
-                .unwrap()
+                .locked()
                 .iter()
                 .filter(|i| keys.contains(&i.key))
                 .cloned()
@@ -494,8 +493,7 @@ impl DemoJira {
                 .unwrap_or_default();
         Ok(self
             .issues
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .filter(|i| types.is_empty() || types.contains(&i.issue_type))
             .cloned()
@@ -543,8 +541,7 @@ impl JiraApi for DemoJira {
         // the tests linked to the execution, with demo results for the 2.4 regression run
         let Some((tests, is_exec)) = self
             .issues
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .find(|i| i.key == execution_key)
             .map(|i| {
@@ -582,10 +579,10 @@ impl JiraApi for DemoJira {
         labels: &[String],
         _priority: Option<&str>,
     ) -> Result<String> {
-        let mut n = self.next.lock().unwrap();
+        let mut n = self.next.locked();
         *n += 1;
         let key = format!("{project}-{n}");
-        self.issues.lock().unwrap().push(Issue {
+        self.issues.locked().push(Issue {
             key: key.clone(),
             issue_type: issue_type.into(),
             summary: summary.into(),
@@ -612,13 +609,7 @@ impl JiraApi for DemoJira {
         let known = ["2.3", "2.4"];
         let ok = fix_versions.iter().all(|v| known.contains(&v.as_str()));
         if ok {
-            if let Some(i) = self
-                .issues
-                .lock()
-                .unwrap()
-                .iter_mut()
-                .find(|i| i.key == key)
-            {
+            if let Some(i) = self.issues.locked().iter_mut().find(|i| i.key == key) {
                 i.fix_versions = fix_versions.to_vec();
             }
         }
@@ -632,10 +623,7 @@ impl JiraApi for DemoJira {
         ))
     }
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
-        self.steps
-            .lock()
-            .unwrap()
-            .push((key.to_string(), steps.to_vec()));
+        self.steps.locked().push((key.to_string(), steps.to_vec()));
         Ok(Some("xray"))
     }
     async fn add_tests_to_execution(
@@ -651,26 +639,14 @@ impl JiraApi for DemoJira {
         Ok("xray")
     }
     async fn set_description(&self, key: &str, description: &str) -> Result<()> {
-        if let Some(i) = self
-            .issues
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|i| i.key == key)
-        {
+        if let Some(i) = self.issues.locked().iter_mut().find(|i| i.key == key) {
             i.description = description.to_string();
         }
         Ok(())
     }
     async fn set_cucumber(&self, key: &str, steps: &str) -> Result<bool> {
         // like Xray Server: a Cucumber test keeps its scenario in a field of its own
-        if let Some(i) = self
-            .issues
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|i| i.key == key)
-        {
+        if let Some(i) = self.issues.locked().iter_mut().find(|i| i.key == key) {
             i.details.retain(|(f, _)| f != "Cucumber Scenario");
             i.details
                 .push(("Cucumber Scenario".into(), steps.to_string()));
@@ -678,7 +654,7 @@ impl JiraApi for DemoJira {
         Ok(true)
     }
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let ty = issues
             .iter()
             .find(|i| i.key == test_key)
@@ -695,7 +671,7 @@ impl JiraApi for DemoJira {
         Ok(())
     }
     async fn unlink(&self, a: &str, b: &str, link_type: &str) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let mut found = false;
         for (me, other) in [(a, b), (b, a)] {
             if let Some(i) = issues.iter_mut().find(|i| i.key == me) {
@@ -732,8 +708,7 @@ impl JiraApi for DemoJira {
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         Ok(self
             .steps
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .rev()
             .find(|(k, _)| k == key)
@@ -744,8 +719,7 @@ impl JiraApi for DemoJira {
         // like Xray: only a test execution has runs
         Ok(self
             .issues
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .any(|i| i.key == execution && i.issue_type == "Test Execution"))
     }
@@ -775,7 +749,7 @@ impl JiraApi for DemoJira {
         add: &[String],
         remove: &[String],
     ) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let set = issues
             .iter_mut()
             .find(|i| i.key == set_key)
@@ -832,13 +806,12 @@ impl JiraApi for DemoJira {
         ))
     }
     async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
-        let known = |k: &str| self.issues.lock().unwrap().iter().any(|i| i.key == k);
+        let known = |k: &str| self.issues.locked().iter().any(|i| i.key == k);
         if !known(precondition) || !known(test) {
             anyhow::bail!("{precondition} or {test} not found");
         }
         self.preconditions
-            .lock()
-            .unwrap()
+            .locked()
             .push((precondition.to_string(), test.to_string()));
         Ok(())
     }
@@ -851,8 +824,7 @@ impl JiraApi for DemoJira {
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.comments
-            .lock()
-            .unwrap()
+            .locked()
             .push((key.to_string(), body.to_string()));
         Ok(())
     }
@@ -888,7 +860,7 @@ impl JiraApi for DemoJira {
         .to_vec())
     }
     async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let i = issues
             .iter_mut()
             .find(|i| i.key == key)
@@ -915,7 +887,7 @@ impl JiraApi for DemoJira {
             .collect())
     }
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let i = issues
             .iter_mut()
             .find(|i| i.key == key)
@@ -924,32 +896,24 @@ impl JiraApi for DemoJira {
         Ok(())
     }
     async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let i = issues
             .iter_mut()
             .find(|i| i.key == key)
             .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
         self.texts
-            .lock()
-            .unwrap()
+            .locked()
             .push((key.to_string(), field.to_string(), text.to_string()));
-        if self
-            .precondition_field
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|f| &f.0)
-            != Some(&field.to_string())
-        {
+        if self.precondition_field.locked().as_ref().map(|f| &f.0) != Some(&field.to_string()) {
             i.acceptance_criteria = text.to_string();
         }
         Ok(())
     }
     async fn precondition_field(&self) -> Result<Option<(String, String)>> {
-        Ok(self.precondition_field.lock().unwrap().clone())
+        Ok(self.precondition_field.locked().clone())
     }
     async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
-        let mut issues = self.issues.lock().unwrap();
+        let mut issues = self.issues.locked();
         let i = issues
             .iter_mut()
             .find(|i| i.key == key)

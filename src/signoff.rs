@@ -133,6 +133,8 @@ pub struct Counts {
     pub critical: usize,
     pub ncrs: usize,
     pub stale: usize,
+    /// Test executions whose results could not be read.
+    pub unread: usize,
 }
 
 impl Counts {
@@ -158,6 +160,9 @@ impl Counts {
             critical: bugs("critical"),
             ncrs: bugs("ncr"),
             stale: len(&r["stale"]),
+            unread: r["executions"]
+                .as_array()
+                .map_or(0, |a| a.iter().filter(|e| e["unread"] == true).count()),
         }
     }
 }
@@ -191,6 +196,7 @@ pub fn criteria(
             critical,
             ncrs,
             stale,
+            unread: 0,
         },
     )
 }
@@ -202,7 +208,23 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
     let s = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let has = |n: usize| if n == 1 { "has" } else { "have" };
     let rate = (k.ran > 0).then(|| 100.0 * k.passed as f64 / k.ran as f64);
-    vec![
+    // only when it happened: a test may have failed in an execution that could not be read
+    let unread = (k.unread > 0).then(|| {
+        c(
+            "results",
+            false,
+            false,
+            if tr {
+                format!("{} test koşumunun sonuçları okunamadı", k.unread)
+            } else {
+                format!(
+                    "The results of {} could not be read",
+                    s(k.unread, "test execution", "test executions")
+                )
+            },
+        )
+    });
+    let mut out = vec![
         c(
             "coverage",
             k.without_tests == 0,
@@ -341,15 +363,23 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
                 )
             },
         ),
-    ]
+    ];
+    out.extend(unread);
+    out
 }
 
-/// The suggested decision: no go with open critical bugs, without results or below the floor;
+/// The suggested decision: no go with open critical bugs, without results (or when an execution's
+/// results could not be read) or below the floor;
 /// go when every (not advisory) criterion is met; else go with known risks.
 pub fn decide(criteria: &[Value], passed: usize, ran: usize, executions: usize) -> &'static str {
     let met = |id: &str| criteria.iter().any(|c| c["id"] == id && c["ok"] == true);
     let rate = (ran > 0).then(|| 100.0 * passed as f64 / ran as f64);
-    if !met("critical_bugs") || executions == 0 || rate.is_none_or(|r| r < PASS_RATE_FLOOR) {
+    let unread = criteria.iter().any(|c| c["id"] == "results");
+    if unread
+        || !met("critical_bugs")
+        || executions == 0
+        || rate.is_none_or(|r| r < PASS_RATE_FLOOR)
+    {
         "no_go"
     } else if criteria
         .iter()
@@ -701,12 +731,17 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
         let rows: Vec<Vec<String>> = execs
             .iter()
             .map(|x| {
+                let unread = x["unread"] == true;
+                let count = |k: &str| match unread {
+                    true => t("not read", "okunamadı").to_string(),
+                    false => n(&x[k]).to_string(),
+                };
                 vec![
                     s(&x["key"]),
                     s(&x["summary"]),
-                    n(&x["pass"]).to_string(),
-                    n(&x["fail"]).to_string(),
-                    n(&x["todo"]).to_string(),
+                    count("pass"),
+                    count("fail"),
+                    count("todo"),
                 ]
             })
             .collect();
@@ -939,6 +974,7 @@ impl Analyzer {
         let mut latest: BTreeMap<String, (String, String)> = BTreeMap::new();
         let mut progress = vec![];
         let mut results = true;
+        let mut unread: Vec<String> = vec![];
         // read side by side (Jira answers each in its own time), used in the executions' order
         let read: Vec<Result<Option<Vec<TestRun>>>> = {
             use futures::StreamExt;
@@ -965,9 +1001,14 @@ impl Analyzer {
                         .collect()
                 }
                 Err(err) => {
+                    // an older execution's result must not stand in for these unnoticed
                     tracing::warn!("runs of {} not read: {err:#}", e.key);
-                    results = false;
-                    vec![]
+                    unread.push(e.key.clone());
+                    exec_rows.push(json!({
+                        "key": e.key, "summary": e.summary, "status": e.status, "done": e.done,
+                        "total": 0, "pass": 0, "fail": 0, "todo": 0, "other": 0, "unread": true,
+                    }));
+                    continue;
                 }
             };
             let k = |kind: &str| runs.iter().filter(|r| run_kind(&r.status) == kind).count();
@@ -1002,13 +1043,11 @@ impl Analyzer {
         let test_keys: Vec<String> = latest.keys().take(1000).cloned().collect();
         let mut tests: HashMap<String, Issue> = HashMap::new();
         for chunk in test_keys.chunks(100) {
-            if let Ok(found) = self
+            let found = self
                 .jira
                 .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
-                .await
-            {
-                tests.extend(found.into_iter().map(|i| (i.key.clone(), i)));
-            }
+                .await?;
+            tests.extend(found.into_iter().map(|i| (i.key.clone(), i)));
         }
         // open bugs and NCRs: in the release, linked to its stories, or to its failing tests
         let mut linked: BTreeSet<String> = BTreeSet::new();
@@ -1034,13 +1073,11 @@ impl Analyzer {
         }
         let keys: Vec<String> = linked.into_iter().take(500).collect();
         for chunk in keys.chunks(100) {
-            if let Ok(found) = self
-                .jira
-                .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
-                .await
-            {
-                bugs.extend(found);
-            }
+            bugs.extend(
+                self.jira
+                    .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
+                    .await?,
+            );
         }
         let scale = self.severity_scale().await;
         let critical = |b: &Issue| {
@@ -1105,21 +1142,30 @@ impl Analyzer {
             .collect();
 
         let done = stories.iter().filter(|s| s.done).count();
-        let crit = criteria(
-            stories.len(),
-            without.len(),
-            stories.len() - done,
-            execs.len(),
-            latest.len(),
-            not_run,
-            passed,
-            ran,
-            n_critical,
-            n_ncrs,
-            stale.len(),
+        let crit = criteria_in(
+            Lang::En,
+            &Counts {
+                stories: stories.len(),
+                without_tests: without.len(),
+                not_done: stories.len() - done,
+                executions: execs.len(),
+                tests: latest.len(),
+                not_run,
+                passed,
+                ran,
+                critical: n_critical,
+                ncrs: n_ncrs,
+                stale: stale.len(),
+                unread: unread.len(),
+            },
         );
         let suggested = decide(&crit, passed, ran, execs.len());
         let mut notes = vec![];
+        if let Some(n) = crate::release::unread_note(&unread) {
+            notes.push(format!(
+                "{n} A test may have failed there: read Jira again before you decide."
+            ));
+        }
         if !results && !execs.is_empty() {
             notes.push("Results are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira): without them every test counts as not run.".to_string());
         }

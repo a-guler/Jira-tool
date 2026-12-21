@@ -622,6 +622,8 @@ impl Analyzer {
         let Some(set_type) = set_type else {
             anyhow::bail!("this project has no test set issue type; set it in Settings → Jira → Test set issue type");
         };
+        let what = format!("{project} {set_type} {name} {tests:?}");
+        self.store.not_just_made(&what)?;
         let key = self
             .jira
             .create_issue(
@@ -633,6 +635,7 @@ impl Analyzer {
                 None,
             )
             .await?;
+        self.store.just_made(&what, &key);
         if !tests.is_empty() {
             self.jira.change_test_set(&key, tests, &[]).await?;
         }

@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::models::SuggestedTest;
+use crate::sync::Locked;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS reports (
@@ -235,7 +236,12 @@ pub struct Store {
     /// Projects with a Jira write running (what it is), so a double click or a second window
     /// cannot create the same issues twice.
     writing: Mutex<std::collections::HashMap<String, String>>,
+    /// What was created in Jira a moment ago: the request -> (when, the new issue).
+    made: Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>,
 }
+
+/// The same request within this time is a repeated click, not a second wish.
+const REPEAT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Another Jira write of the project is running (the API answers 409).
 #[derive(Debug)]
@@ -254,9 +260,7 @@ pub struct WriteGuard<'a> {
 }
 impl Drop for WriteGuard<'_> {
     fn drop(&mut self) {
-        if let Ok(mut w) = self.store.writing.lock() {
-            w.remove(&self.project);
-        }
+        self.store.writing.locked().remove(&self.project);
     }
 }
 
@@ -301,13 +305,38 @@ impl Store {
         Ok(Self {
             db: Mutex::new(conn),
             writing: Mutex::new(Default::default()),
+            made: Mutex::new(Default::default()),
         })
+    }
+
+    /// Fail with [`Busy`] when the same request (`what`: everything the user chose) created an
+    /// issue less than a minute ago: a double click must not create it twice. Call it after
+    /// [`Self::begin_write`].
+    pub fn not_just_made(&self, what: &str) -> Result<()> {
+        let mut m = self.made.locked();
+        m.retain(|_, (at, _)| at.elapsed() < REPEAT);
+        match m.get(what) {
+            Some((_, key)) => Err(Busy(format!(
+                "{key} was created from the same choice a moment ago, so nothing was created now. \
+                 To create another one, wait a minute and try again."
+            ))
+            .into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Remember that the request `what` created `key` (see [`Self::not_just_made`]).
+    pub fn just_made(&self, what: &str, key: &str) {
+        self.made.locked().insert(
+            what.to_string(),
+            (std::time::Instant::now(), key.to_string()),
+        );
     }
 
     /// Start a Jira write of `project` (`what`: shown to whoever has to wait), or fail with
     /// [`Busy`] while another one runs. Check what was already done after this, not before.
     pub fn begin_write(&self, project: &str, what: &str) -> Result<WriteGuard<'_>> {
-        let mut w = self.writing.lock().unwrap();
+        let mut w = self.writing.locked();
         if let Some(running) = w.get(project) {
             return Err(Busy(format!(
                 "Still busy in Jira for {project} ({running}). Try again when it has finished."
@@ -324,8 +353,7 @@ impl Store {
     pub fn get_setting(&self, key: &str) -> Result<Option<Value>> {
         let v: Option<String> = self
             .db
-            .lock()
-            .unwrap()
+            .locked()
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
                 r.get(0)
             })
@@ -334,7 +362,7 @@ impl Store {
     }
 
     pub fn put_setting(&self, key: &str, value: &Value) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "INSERT INTO settings(key, value, updated_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             params![key, value.to_string(), now()],
@@ -342,12 +370,36 @@ impl Store {
         Ok(())
     }
 
+    /// Change a setting from the value it has now, in one step: two changes at the same time are
+    /// both kept. `change` must not use the store. Returns the new value.
+    pub fn change_setting(
+        &self,
+        key: &str,
+        change: impl FnOnce(Option<Value>) -> Result<Value>,
+    ) -> Result<Value> {
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        let old: Option<String> = tx
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let new = change(old.map(|v| serde_json::from_str(&v)).transpose()?)?;
+        tx.execute(
+            "INSERT INTO settings(key, value, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![key, new.to_string(), now()],
+        )?;
+        tx.commit()?;
+        Ok(new)
+    }
+
     pub fn get_embeddings(
         &self,
         model: &str,
         keys: &[String],
     ) -> Result<std::collections::HashMap<String, Vec<f32>>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st =
             db.prepare("SELECT vector FROM embeddings WHERE model = ?1 AND text_key = ?2")?;
         let mut out = std::collections::HashMap::new();
@@ -368,7 +420,7 @@ impl Store {
     }
 
     pub fn put_embeddings(&self, model: &str, rows: &[(String, Vec<f32>)]) -> Result<()> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.locked();
         let tx = db.transaction()?;
         for (k, v) in rows {
             let blob: Vec<u8> = v.iter().flat_map(|f| f.to_le_bytes()).collect();
@@ -390,8 +442,7 @@ impl Store {
     ) -> Result<Option<Value>> {
         let body: Option<String> = self
             .db
-            .lock()
-            .unwrap()
+            .locked()
             .query_row(
                 "SELECT body FROM analysis_cache WHERE project = ?1 AND item = ?2 AND fingerprint = ?3",
                 params![project, item, fingerprint],
@@ -408,11 +459,25 @@ impl Store {
         fingerprint: &str,
         body: &Value,
     ) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "INSERT OR REPLACE INTO analysis_cache(project, item, fingerprint, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![project, item, fingerprint, body.to_string(), now()],
         )?;
         Ok(())
+    }
+
+    /// The last AI result for `item`, whatever it was made from.
+    pub fn last_result(&self, project: &str, item: &str) -> Result<Option<Value>> {
+        let body: Option<String> = self
+            .db
+            .locked()
+            .query_row(
+                "SELECT body FROM analysis_cache WHERE project = ?1 AND item = ?2",
+                params![project, item],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(body.and_then(|b| serde_json::from_str(&b).ok()))
     }
 
     /// Record the story text seen now. Returns its last change, if it changed since it was first
@@ -425,7 +490,7 @@ impl Store {
         updated: &str,
     ) -> Result<Option<StoryChange>> {
         let hash = crate::analyzer::fingerprint(&[body]);
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let row: Option<(String, String, Option<String>, Option<String>)> = db
             .query_row(
                 "SELECT hash, body, prev_body, changed_at FROM story_text WHERE project = ?1 AND key = ?2",
@@ -474,7 +539,7 @@ impl Store {
         &self,
         project: &str,
     ) -> Result<std::collections::HashSet<(String, String, String)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare("SELECT test, story, hash FROM test_reviews WHERE project = ?1")?;
         let rows = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -487,7 +552,7 @@ impl Store {
         story: &str,
         hash: &str,
     ) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "INSERT OR REPLACE INTO test_reviews(project, test, story, hash, reviewed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![project, test, story, hash, now()],
         )?;
@@ -499,7 +564,7 @@ impl Store {
         &self,
         project: &str,
     ) -> Result<std::collections::HashMap<String, (String, String)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare("SELECT key, note, marked_at FROM ncr_marks WHERE project = ?1")?;
         let rows = st.query_map([project], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -525,7 +590,7 @@ impl Store {
         detail: &str,
         undo: Option<&serde_json::Value>,
     ) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         db.execute(
             "INSERT INTO jira_log(at, project, action, issue, detail, undo) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![now(), project, action, issue, detail, undo.map(|u| u.to_string())],
@@ -533,9 +598,18 @@ impl Store {
         Ok(())
     }
 
+    /// The app itself created this issue.
+    pub fn created_by_app(&self, issue: &str) -> Result<bool> {
+        Ok(self.db.locked().query_row(
+            "SELECT EXISTS(SELECT 1 FROM jira_log WHERE issue = ?1 AND action = 'created')",
+            [issue],
+            |r| r.get(0),
+        )?)
+    }
+
     /// One change in the Jira history with its undo data.
     pub fn jira_change(&self, id: i64) -> Result<Option<JiraChange>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let row = db
             .query_row(
                 "SELECT project, undo, undone_at FROM jira_log WHERE id = ?1",
@@ -554,7 +628,7 @@ impl Store {
 
     /// Save the readiness check of a story.
     pub fn put_readiness(&self, project: &str, key: &str, fp: &str, result: &Value) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "INSERT OR REPLACE INTO readiness(project, key, fp, result, checked_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![project, key, fp, result.to_string(), now()],
         )?;
@@ -563,7 +637,7 @@ impl Store {
 
     /// The saved readiness checks of a project: key -> (fp, result with `checked_at`).
     pub fn readiness(&self, project: &str) -> Result<HashMap<String, (String, Value)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st =
             db.prepare("SELECT key, fp, result, checked_at FROM readiness WHERE project = ?1")?;
         let rows = st.query_map([project], |r| {
@@ -594,7 +668,7 @@ impl Store {
         counts: (usize, usize, usize, usize),
     ) -> Result<()> {
         let (total, todo, pass, fail) = counts;
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "INSERT OR REPLACE INTO run_days(project, execution, day, total, todo, pass, fail) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![project, execution, day, total as i64, todo as i64, pass as i64, fail as i64],
         )?;
@@ -603,7 +677,7 @@ impl Store {
 
     /// An execution's recorded days, oldest first: (day, total, to do, passed, failed).
     pub fn run_days(&self, project: &str, execution: &str) -> Result<Vec<RunDay>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare(
             "SELECT day, total, todo, pass, fail FROM run_days WHERE project = ?1 AND execution = ?2 ORDER BY day",
         )?;
@@ -629,7 +703,7 @@ impl Store {
         signed_by: &str,
         report: &Value,
     ) -> Result<i64> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         db.execute(
             "INSERT INTO signoffs(project, version, decision, notes, signed_by, signed_at, report) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![project, version, decision, notes, signed_by, now(), report.to_string()],
@@ -639,7 +713,7 @@ impl Store {
 
     /// A release's sign-offs, newest first (`with_report`: with the report as it was then).
     pub fn signoffs(&self, project: &str, version: &str, with_report: bool) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare(
             "SELECT id, decision, notes, signed_by, signed_at, report FROM signoffs WHERE project = ?1 AND version = ?2 ORDER BY id DESC",
         )?;
@@ -669,8 +743,7 @@ impl Store {
     pub fn signoff(&self, project: &str, id: i64) -> Result<Option<Value>> {
         let version: Option<String> = self
             .db
-            .lock()
-            .unwrap()
+            .locked()
             .query_row(
                 "SELECT version FROM signoffs WHERE project = ?1 AND id = ?2",
                 params![project, id],
@@ -688,7 +761,7 @@ impl Store {
 
     /// Mark a change as undone.
     pub fn mark_undone(&self, id: i64) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         db.execute(
             "UPDATE jira_log SET undone_at = ?2 WHERE id = ?1",
             params![id, now()],
@@ -698,7 +771,7 @@ impl Store {
 
     /// The changes the app made in Jira, newest first; `project` "" = all projects.
     pub fn jira_log(&self, project: &str, limit: usize) -> Result<Vec<serde_json::Value>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare(
             // knowledge shared in Jira (0.43, 0.44) cannot be undone any more: sharing is by file now
             "SELECT id, at, project, action, issue, detail, \
@@ -717,7 +790,7 @@ impl Store {
 
     /// Mark an NCR as verified (`note`: e.g. which test passed), or clear the mark (None).
     pub fn set_ncr_mark(&self, project: &str, key: &str, note: Option<&str>) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         match note {
             Some(n) => db.execute(
                 "INSERT OR REPLACE INTO ncr_marks(project, key, note, marked_at) VALUES (?1, ?2, ?3, ?4)",
@@ -733,7 +806,7 @@ impl Store {
 
     /// Stored embedding vectors: how many, their size in bytes, and the models they belong to.
     pub fn embedding_stats(&self) -> Result<(u64, u64, Vec<String>)> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let (n, bytes) = db.query_row(
             "SELECT COUNT(*), COALESCE(SUM(LENGTH(vector)), 0) FROM embeddings",
             [],
@@ -749,11 +822,7 @@ impl Store {
     /// Delete every stored embedding vector (they are computed again when needed). Returns how
     /// many were deleted.
     pub fn clear_embeddings(&self) -> Result<usize> {
-        Ok(self
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM embeddings", [])?)
+        Ok(self.db.locked().execute("DELETE FROM embeddings", [])?)
     }
 
     /// What is stored for a project, per kind (see [`Store::reset_project`]).
@@ -761,7 +830,7 @@ impl Store {
         &self,
         project: &str,
     ) -> Result<std::collections::BTreeMap<&'static str, u64>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut out = std::collections::BTreeMap::new();
         for (name, sql) in PROJECT_DATA {
             let n: i64 = db.query_row(&format!("SELECT COUNT(*) FROM {sql}"), [project], |r| {
@@ -787,7 +856,7 @@ impl Store {
         project: &str,
         keep: &[&str],
     ) -> Result<std::collections::BTreeMap<&'static str, u64>> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.locked();
         let tx = db.transaction()?;
         let mut out = std::collections::BTreeMap::new();
         for (name, sql) in PROJECT_DATA {
@@ -806,10 +875,11 @@ impl Store {
         Ok(out)
     }
 
-    /// Forget earlier AI results for a project, so the next run analyses everything again.
-    pub fn clear_cached_results(&self, project: &str) -> Result<()> {
-        self.db.lock().unwrap().execute(
-            "DELETE FROM analysis_cache WHERE project = ?1",
+    /// Do not re-use earlier AI results of a project, so the next run analyses everything again.
+    /// They are kept as [`Self::last_result`], for stories the AI then fails to analyse.
+    pub fn outdate_results(&self, project: &str) -> Result<()> {
+        self.db.locked().execute(
+            "UPDATE analysis_cache SET fingerprint = 'outdated' WHERE project = ?1",
             params![project],
         )?;
         Ok(())
@@ -818,7 +888,7 @@ impl Store {
     /// Save a report, add its summary to the project's history, and keep only the latest
     /// `KEEP_FULL_REPORTS` full reports (the history keeps every run).
     pub fn save_report(&self, project: &str, report: &Value) -> Result<()> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.locked();
         let tx = db.transaction()?;
         let created = now();
         tx.execute(
@@ -844,7 +914,7 @@ impl Store {
 
     /// Summaries of a project's analyses, oldest first (at most `limit`, the most recent).
     pub fn history(&self, project: &str, limit: usize) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare(
             "SELECT created_at, summary FROM report_history WHERE project = ?1 ORDER BY id DESC LIMIT ?2",
         )?;
@@ -867,7 +937,7 @@ impl Store {
 
     /// When each project was last analysed.
     pub fn last_analysed(&self) -> Result<std::collections::HashMap<String, String>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st =
             db.prepare("SELECT project, MAX(created_at) FROM report_history GROUP BY project")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
@@ -876,7 +946,7 @@ impl Store {
 
     /// Number of drafts per status for a project.
     pub fn draft_counts(&self, project: &str) -> Result<std::collections::BTreeMap<String, i64>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st =
             db.prepare("SELECT status, COUNT(*) FROM drafts WHERE project = ?1 GROUP BY status")?;
         let rows = st.query_map([project], |r| {
@@ -889,7 +959,7 @@ impl Store {
     /// applied before (same issue, field and value) are not offered again. Returns how many were
     /// saved.
     pub fn replace_suggestions(&self, project: &str, new: &[FieldSuggestion]) -> Result<usize> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.locked();
         let tx = db.transaction()?;
         tx.execute(
             "DELETE FROM field_suggestions WHERE project = ?1 AND status IN ('open', 'failed')",
@@ -923,7 +993,7 @@ impl Store {
 
     /// Suggestions of a project, optionally only those with `status`; most confident first.
     pub fn suggestions(&self, project: &str, status: Option<&str>) -> Result<Vec<FieldSuggestion>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare(
             "SELECT id, issue_key, issue_type, summary, field, current, suggested, reason, confidence, \
              status, note FROM field_suggestions WHERE project = ?1 AND (?2 IS NULL OR status = ?2) \
@@ -950,8 +1020,7 @@ impl Store {
     pub fn suggestion(&self, id: i64) -> Result<Option<(String, FieldSuggestion)>> {
         let project: Option<String> = self
             .db
-            .lock()
-            .unwrap()
+            .locked()
             .query_row(
                 "SELECT project FROM field_suggestions WHERE id = ?1",
                 [id],
@@ -969,9 +1038,18 @@ impl Store {
     }
 
     pub fn set_suggestion_status(&self, id: i64, status: &str, note: Option<&str>) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "UPDATE field_suggestions SET status = ?2, note = ?3, updated_at = ?4 WHERE id = ?1",
             params![id, status, note, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Jira has another value now than when the suggestion was made: show that one and ask again.
+    pub fn refresh_suggestion(&self, id: i64, current: &str, note: &str) -> Result<()> {
+        self.db.locked().execute(
+            "UPDATE field_suggestions SET status = 'open', current = ?2, note = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, current, note, now()],
         )?;
         Ok(())
     }
@@ -980,7 +1058,7 @@ impl Store {
     /// after the report is saved, such as the questions for the team, use tokens too.
     /// The run's totals at its very end (tokens, step times) in the latest report.
     pub fn set_report_run(&self, project: &str, tokens: &Value, timings: &Value) -> Result<()> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.locked();
         let tx = db.transaction()?;
         let id: Option<i64> = tx
             .query_row(
@@ -1010,8 +1088,7 @@ impl Store {
     pub fn latest_report(&self, project: &str) -> Result<Option<Value>> {
         let body: Option<String> = self
             .db
-            .lock()
-            .unwrap()
+            .locked()
             .query_row(
                 "SELECT body FROM reports WHERE project = ?1 ORDER BY id DESC LIMIT 1",
                 [project],
@@ -1023,7 +1100,7 @@ impl Store {
 
     /// Overwrite the latest report of a project (small corrections such as a reviewed test).
     pub fn replace_latest_report(&self, project: &str, report: &Value) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "UPDATE reports SET body = ?2 WHERE id = (SELECT MAX(id) FROM reports WHERE project = ?1)",
             params![project, report.to_string()],
         )?;
@@ -1032,7 +1109,7 @@ impl Store {
 
     /// Insert a draft. Returns `None` if the same test (project, requirement, title) already exists.
     pub fn add_draft(&self, project: &str, t: &SuggestedTest) -> Result<Option<i64>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let n = db.execute(
             "INSERT OR IGNORE INTO drafts(project, covers, title, body, created_at, updated_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
@@ -1064,7 +1141,7 @@ impl Store {
     }
 
     pub fn list_drafts(&self, project: &str, status: Option<&str>) -> Result<Vec<Draft>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.locked();
         let mut st = db.prepare(
             "SELECT * FROM drafts WHERE project = ?1 AND (?2 IS NULL OR status = ?2) ORDER BY covers, id")?;
         let rows = st.query_map(params![project, status], Self::row)?;
@@ -1074,14 +1151,13 @@ impl Store {
     pub fn get_draft(&self, id: i64) -> Result<Option<Draft>> {
         Ok(self
             .db
-            .lock()
-            .unwrap()
+            .locked()
             .query_row("SELECT * FROM drafts WHERE id = ?1", [id], Self::row)
             .optional()?)
     }
 
     pub fn update_test(&self, id: i64, t: &SuggestedTest) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "UPDATE drafts SET title = ?1, body = ?2, updated_at = ?3 WHERE id = ?4",
             params![t.title, serde_json::to_string(t)?, now(), id],
         )?;
@@ -1095,7 +1171,7 @@ impl Store {
         reviewer: Option<&str>,
         note: Option<&str>,
     ) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "UPDATE drafts SET status = ?1, reviewer = COALESCE(?2, reviewer), note = COALESCE(?3, note), \
              updated_at = ?4 WHERE id = ?5",
             params![status, reviewer, note, now(), id])?;
@@ -1103,7 +1179,7 @@ impl Store {
     }
 
     pub fn mark_published(&self, id: i64, jira_key: &str) -> Result<()> {
-        self.db.lock().unwrap().execute(
+        self.db.locked().execute(
             "UPDATE drafts SET status = 'published', jira_key = ?1, updated_at = ?2 WHERE id = ?3",
             params![jira_key, now(), id],
         )?;

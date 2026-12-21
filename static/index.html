@@ -1108,7 +1108,7 @@ async function init() {
   CFG = await api("/api/config");
   fill($("#mode"), 
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
-    " ", CFG.auto_publish ? el("span", { class: "pill demo" }, "Auto-publish ON") : "",
+    " ", CFG.auto_publish ? el("span", { class: "pill demo", title: "New test drafts are approved without a review (Settings → Publishing to Jira). Creating them in Jira still asks first." }, "Drafts approved automatically") : "",
     " ", CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : "");
   $("#project").onchange = () => { lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view }; updatePinBtn(); loadReport(); resumeJob(); if (!$("#drafts").hidden) loadDrafts(); fieldsState.sel.clear(); countFields(); if (!$("#fields").hidden) loadFields(); countVerify(); if (!$("#ncr").hidden) loadVerify(); relState.set = null; if (!$("#release").hidden) loadRelease(); if (!$("#tracking").hidden) loadTracking(); setState.view = null; if (!$("#sets").hidden) loadSets(); if (!$("#stories").hidden) loadStories(); if (!$("#specs").hidden) loadSpecs(); countKnowledge(); if (!$("#knowledge").hidden) loadKnowledge(); if (!$("#jlog").hidden) loadJiraLog(); if (!$("#sprint").hidden) loadSprint(); if (!$("#suite").hidden) loadSuite(); if (!$("#signoff").hidden) loadSignoff(); };
   if (!CFG.jira_configured || !CFG.ai_configured) {
@@ -1690,6 +1690,8 @@ async function loadReleases(fresh) {
   renderReleases();
 }
 // Test runs as one bar (passed, failed, running, not run), with the failures named.
+// Xray did not give an execution's results: said, so that "no results" is not taken for "nothing ran".
+const notRead = () => el("span", { class: "s-mid", style: "font-size:12px", title: "Xray gave no answer for this execution. Read Jira again to try once more." }, "Results could not be read");
 function runsLine(r) {
   const parts = ["pass", "fail", "executing", "todo", "other"].filter(k => r[k]);
   return el("div", { class: "rel-runs", title: `${r.pass} passed, ${r.fail} failed, ${r.executing} running, ${r.todo} not run, of ${r.total}` },
@@ -1726,7 +1728,7 @@ function renderReleases() {
           : el("div", { class: "rel-why s-ok" }, "✓ Every story has a test, no open bugs, no failed test runs"),
         el("div", { class: "rel-bars" }, bar("Stories done", x.done, x.stories), bar("Stories with a test", x.with_tests, x.stories),
           el("div", { class: "rel-bar" }, el("div", { class: "rel-bar-l" }, el("span", {}, "Test runs"), x.runs ? el("b", {}, `${ran} of ${x.runs.total} run`) : null),
-            x.runs ? runsLine(x.runs) : el("div", { class: "muted", style: "font-size:12px" }, x.executions.length ? "No results read from the test tool" : "No test execution yet"))),
+            x.runs ? runsLine(x.runs) : el("div", { class: "muted", style: "font-size:12px" }, x.runs_error ? "Results could not be read" : x.executions.length ? "No results read from the test tool" : "No test execution yet"))),
         counts.length ? el("details", { class: "rel-more", ...(focus ? { open: "" } : {}) },
           el("summary", {}, el("span", {}, "Details"), " ", el("span", { class: "muted" }, counts.join(" · "))),
           el("div", { class: "rel-lists" },
@@ -1735,7 +1737,7 @@ function renderReleases() {
             list("Open bugs", x.open_bugs, i => issue(i, i.priority ? el("span", { class: "muted" }, i.priority) : null, el("span", { class: "status" }, i.status))),
             list("Test executions", x.executions, e => el("li", { class: "rel-exec" },
               el("a", { href: "#", title: "Open the execution in Project mode", onclick: ev => { ev.preventDefault(); openExec(x.project, e.key); } }, e.key), " ",
-              el("span", { translate: "no" }, e.summary || ""), " ", el("span", { class: "status" }, e.status), e.runs?.total ? runsBar(e.runs) : null)),
+              el("span", { translate: "no" }, e.summary || ""), " ", el("span", { class: "status" }, e.status), e.runs_error ? notRead() : e.runs?.total ? runsBar(e.runs) : null)),
             list("Test plans", x.plans, i => issue(i, el("span", { class: "status" }, i.status))))) : null),
       el("div", { class: "rel-acts" },
         el("button", { class: "small", title: "Exit criteria, what is still open, and a sign-off decision for this release", onclick: () => { Object.assign(sgnState, { project: x.project, versions: null, version: x.version, data: null, error: "" }); openProject(x.project, "signoff"); } }, "Sign-off"),
@@ -1872,7 +1874,7 @@ function renderPlans() {
     el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
     el("td", {}, assigneeCell(i)),
     el("td", { translate: "no" }, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
-    el("td", {}, i.runs?.total ? runsBar(i.runs) : el("span", { class: "muted", style: "font-size:12px" }, plural(i.tests, "test"))),
+    el("td", {}, i.runs_error ? notRead() : i.runs?.total ? runsBar(i.runs) : el("span", { class: "muted", style: "font-size:12px" }, plural(i.tests, "test"))),
     el("td", {}, i.kind === "execution" ? el("button", { class: "small", onclick: () => openExec(i.project, i.key) }, "Open ›") : null));
   const anyRuns = r.items.some(i => i.runs);
   fill(box,
@@ -2107,7 +2109,7 @@ async function loadFields() {
   const act = async (s, what) => {
     try {
       const r = await api(`/api/suggestions/${s.id}/${what}`, { method: "POST" });
-      if (what === "apply" && r.status === "failed") msg(`${s.issue_key}: ${r.note}`);
+      if (what === "apply" && r.status !== "applied") msg(`${s.issue_key}: ${r.note}`);
     } catch (e) { msg(e.message); }
     st.sel.delete(s.id); loadFields(); countFields();
   };
@@ -2122,7 +2124,7 @@ async function loadFields() {
     if (!(await ask(`Change ${ids.length} issue field${ids.length === 1 ? "" : "s"} in Jira?`, { title: "Apply in Jira", ok: "Apply", list }))) return;
     try {
       const r = await api(`/api/projects/${key}/suggestions/apply`, { method: "POST", body: JSON.stringify({ ids }) });
-      msg(`${r.applied} applied in Jira${r.failed ? `, ${r.failed} failed (see the rows)` : ""}.`);
+      msg([`${r.applied} applied in Jira`, r.failed ? `${r.failed} failed (see the rows)` : "", r.changed ? `${r.changed} changed in Jira since the check (see the rows)` : ""].filter(Boolean).join(", ") + ".");
     } catch (e) { msg(e.message); }
     st.sel.clear(); loadFields(); countFields();
   };
@@ -2134,18 +2136,21 @@ async function loadFields() {
       el("span", { class: "old" + (none ? " none" : "") }, none ? (s.field === "link" ? "not linked" : "empty") : s.current),
       el("span", { class: "new" }, (s.field === "link" ? "→ link to " : "→ ") + s.suggested));
   };
+  // also for another try after a failure: every change in Jira asks first
+  const askApply = async s => {
+    const link = s.field === "link", none = !s.current || s.current === "-";
+    const ok = await ask(link ? `Link ${s.issue_key} to ${s.suggested} in Jira?`
+      : [`${FIELDS[s.field]} of ${s.issue_key}: ${none ? "empty" : s.current} → ${s.suggested}.`],
+      { title: link ? "Link in Jira" : `Change ${FIELDS[s.field]} in Jira?`, ok: link ? "Link" : "Apply in Jira" });
+    if (ok) act(s, "apply");
+  };
   const statusCell = s => s.status === "open" ? el("div", { class: "actions" },
-      el("button", { class: "small", onclick: async () => {
-        const link = s.field === "link", none = !s.current || s.current === "-";
-        const ok = await ask(link ? `Link ${s.issue_key} to ${s.suggested} in Jira?`
-          : [`${FIELDS[s.field]} of ${s.issue_key}: ${none ? "empty" : s.current} → ${s.suggested}.`],
-          { title: link ? "Link in Jira" : `Change ${FIELDS[s.field]} in Jira?`, ok: link ? "Link" : "Apply in Jira" });
-        if (ok) act(s, "apply");
-      }, title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply…"),
+      s.note ? el("div", { class: "s-mid", style: "font-size:12px; flex-basis:100%" }, s.note) : null,
+      el("button", { class: "small", onclick: () => askApply(s), title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply…"),
       el("button", { class: "small", onclick: () => act(s, "dismiss"), title: "Incorrect: do not suggest this again" }, "Dismiss"))
     : el("div", {}, el("span", { class: "status " + (s.status === "applied" ? "approved" : s.status === "dismissed" ? "rejected" : "failed") }, s.status),
         s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
-        s.status !== "applied" ? el("button", { class: "small", style: "margin-top:4px", onclick: () => act(s, s.status === "failed" ? "apply" : "reopen") }, s.status === "failed" ? "Retry" : "Undo") : null);
+        s.status !== "applied" ? el("button", { class: "small", style: "margin-top:4px", onclick: () => s.status === "failed" ? askApply(s) : act(s, "reopen") }, s.status === "failed" ? "Retry…" : "Undo") : null);
   // drawn a page at a time; a redraw after a click keeps what was shown
   const fsRow = s => el("tr", {},
         el("td", {}, s.status === "open" || s.status === "failed" ? el("input", { type: "checkbox", ...(st.sel.has(s.id) ? { checked: "" } : {}),
@@ -2363,13 +2368,14 @@ function renderRelease(busy) {
     busy ? el("div", { class: "empty" }, busy) :
     !s ? el("div", { class: "empty" }, "Select a release and click ", el("b", {}, "Build regression set"), ". The tool lists which existing tests to run: the tests of the stories in the release (must), tests of other stories in the same components, ordered by priority and NCR history (should / could), and regression tests written for NCRs in those components. Nothing is sent to the AI.")
     : el("div", {},
+      s.results_note ? el("div", { class: "banner" }, s.results_note) : null,
       el("div", { class: "kpis" },
         el("div", { class: "kpi" }, el("div", { class: "v" }, s.stories.length), el("div", { class: "l" }, `Stories in ${s.version}`)),
         ...["must", "should", "could"].map(k => el("div", { class: "kpi" }, el("div", { class: "v" }, s.counts[k]), el("div", { class: "l" }, { must: "Must run", should: "Should run", could: "Could run" }[k]))),
         el("div", { class: "kpi" }, el("div", { class: `v ${s.untested_stories.length ? "s-bad" : ""}` }, s.untested_stories.length), el("div", { class: "l" }, "Stories in the release without tests")),
         s.runs_read ? el("div", { class: "kpi" }, el("div", { class: `v ${s.failed_last_time ? "s-bad" : ""}` }, s.failed_last_time), el("div", { class: "l" }, "Failed in their last run")) : null),
       el("div", { class: "muted" }, `Components: ${s.components.join(", ") || "none"}`,
-        s.runs_read ? "" : " · Last run results not available (they come from Xray: on Jira Cloud add the Xray API key in Settings → Jira)."),
+        s.runs_read || s.results_note ? "" : " · Last run results not available (they come from Xray: on Jira Cloud add the Xray API key in Settings → Jira)."),
       s.tests.length ? execCard(key, s) : null,
       jqlRow("Must:", s.jql_must), jqlRow("Must + should:", s.jql_must_should), jqlRow("All:", s.jql_all),
       s.untested_stories.length ? (() => {
@@ -2756,7 +2762,7 @@ function renderSignoff(busy) {
     el("ul", {}, d.criteria.map(c => el("li", { class: c.ok ? "ok" : c.advisory ? "adv" : "bad" },
       el("span", { class: "ci", "aria-hidden": "true" }, c.ok ? "✓" : c.advisory ? "!" : "✗"),
       el("span", {}, c.text), c.advisory && !c.ok ? el("span", { class: "muted" }, " · advisory") : null))),
-    el("p", { class: "muted sgn-rule" }, "The suggestion: no go while a critical bug is open, nothing ran, or fewer than 80% of the tests run pass; go when every criterion that is not advisory is met; otherwise go with known risks."));
+    el("p", { class: "muted sgn-rule" }, "The suggestion: no go while a critical bug is open, nothing ran, results could not be read, or fewer than 80% of the tests run pass; go when every criterion that is not advisory is met; otherwise go with known risks."));
   const last = d.signoffs[0];
   return fill(box, bar,
     el("div", { class: "card sgn-head" },
@@ -2812,8 +2818,8 @@ function sgnLists(d) {
       const r = { pass: x.pass, fail: x.fail, other: x.other, executing: 0, todo: x.todo, total: x.total };
       return el("tr", {},
         el("td", {}, el("a", { href: "#", title: `Open ${x.key} in Execution & NCRs`, onclick: e => { e.preventDefault(); showTab("tracking"); openExecution(x.key); } }, x.key), el("div", {}, x.summary)),
-        el("td", {}, x.status), el("td", { style: "white-space:nowrap" }, `${x.total - x.todo} of ${x.total}`),
-        el("td", { style: "min-width:160px" }, x.total ? [bigBar(r), runKeys(r)] : el("span", { class: "muted" }, "no tests")));
+        el("td", {}, x.status), el("td", { style: "white-space:nowrap" }, x.unread ? "–" : `${x.total - x.todo} of ${x.total}`),
+        el("td", { style: "min-width:160px" }, x.unread ? notRead() : x.total ? [bigBar(r), runKeys(r)] : el("span", { class: "muted" }, "no tests")));
     }))),
   ];
 }
@@ -2986,6 +2992,7 @@ function execTile(i) {
       i.created ? el("span", { title: i.created.slice(0, 10) }, createdText(i.created)) : null),
     r?.total ? [bigBar(r), el("div", { class: "et-runs" }, el("span", {}, runWords(r)),
         r.pass + r.fail ? el("span", { class: rateCls(Math.round(100 * r.pass / (r.pass + r.fail))) }, `${Math.round(100 * r.pass / (r.pass + r.fail))}% passed`) : null)]
+      : i.runs_error ? el("div", { class: "et-runs" }, notRead())
       : el("div", { class: "et-runs muted" }, i.tests ? `${plural(i.tests, "linked test")}, no results` : "No results read"));
 }
 
@@ -3290,9 +3297,10 @@ function renderSprint() {
       trkKpi(k.failing, "Tests failing", k.failing ? "s-bad" : "s-ok", "A linked test failed or was blocked in its last run"),
       trkKpi(k.passing, "All tests passed", k.passing ? "s-ok" : ""),
       trkKpi(k.open_bugs, "Open bugs in the sprint", k.open_bugs ? "s-mid" : "")),
-    !d.analysed || !d.results ? el("p", { class: "muted spr-hint" },
+    d.results_note ? el("div", { class: "banner" }, d.results_note) : null,
+    !d.analysed || (!d.results && !d.results_note) ? el("p", { class: "muted spr-hint" },
       !d.analysed ? el("span", {}, "Analyse the project to see how well each story's tests cover it.") : null, " ",
-      !d.results ? el("span", {}, "Test results come from the project's test executions (Xray).") : null) : null,
+      !d.results && !d.results_note ? el("span", {}, "Test results come from the project's test executions (Xray).") : null) : null,
     el("div", { class: "card" },
       el("div", { class: "toolbar", style: "margin-bottom:8px" },
         el("div", { class: "modes", role: "group", "aria-label": "Show" }, [["all", "All"], ["not_ready", "Not ready"], ["no_tests", "Without tests"], ["failing", "Failing"], ["bugs", "Bugs"]]
@@ -5092,7 +5100,7 @@ const SETTINGS_FORM = [
     { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
     { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
   { title: "Publishing to Jira", fields: [
-    { k: "auto_publish", type: "bool", label: "Auto-publish", help: "Create all drafts in Jira without review. Off = only approved drafts." },
+    { k: "auto_publish", type: "bool", label: "Approve new test drafts automatically", help: "New drafts from an analysis are approved without a review. Creating them in Jira still asks for your confirmation. Off = you approve each draft." },
     { k: "dry_run", type: "bool", label: "Dry run", help: "Only log what would be created; write nothing to Jira." },
     { k: "max_publish_per_run", type: "number", label: "Max issues per publish" } ] },
 ];
@@ -5245,7 +5253,11 @@ async function loadSettings() {
     el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)));
   const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
-  fill($("#settings"), el("div", { class: "set-layout" }, nav, el("div", { class: "set-main" },
+  // saved settings this version could not use: named, so they can be entered again
+  const labelOf = k => SETTINGS_FORM.flatMap(x => x.fields).find(f => f.k === k)?.label || k;
+  const leftOut = (cur.left_out || []).length ? el("div", { class: "banner" }, el("b", {}, "Some saved settings could not be used and have their default value: "),
+    cur.left_out.map((k, i) => [i ? ", " : "", el("span", {}, labelOf(k))]), ". ", el("span", {}, "Check them below and save.")) : null;
+  fill($("#settings"), el("div", { class: "set-layout" }, nav, el("div", { class: "set-main" }, leftOut,
     el("div", { class: "card", id: "update-card" }),
     el("div", { class: "card", id: "data-card" }),
     el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
@@ -5717,7 +5729,7 @@ function renderReport(r) {
           (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
             q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
               jk(n.key, "ncr-tag" + (n.open ? " open" : "")), el("span", { class: "muted" }, n.status)))) : null),
-        el("td", {}, badge(q.category)),
+        el("td", {}, badge(q.category), q.earlier_result ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The AI failed on this story in the last analysis, so the result before it is shown. Analyze the project again to update it." }, "Earlier result") : null),
         el("td", {}, q.linked_tests.length ? linkedTests(q) : el("span", { class: "s-bad" }, "none"),
           (q.tests_to_review || []).length ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + q.tests_to_review.join(", ")) : null,
           (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),

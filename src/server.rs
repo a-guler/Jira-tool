@@ -19,10 +19,12 @@ use crate::config::Settings;
 use crate::demo::DemoJira;
 use crate::models::{Category, SuggestedTest};
 use crate::progress::{State as JobState, Tracker};
-use crate::publisher::publish;
+use crate::review::Accept;
+use crate::schedule::Ended;
 use crate::secrets::{SecretStore, SECRET_KEYS};
-use crate::settings::{build_backends, public_view, SettingsPatch};
+use crate::settings::{build_backends, public_view, usable, SettingsPatch};
 use crate::store::{Draft, Store};
+use crate::sync::Locked;
 use crate::updates::{Phase, Updater};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
@@ -50,6 +52,8 @@ pub struct App {
     jobs: std::sync::Mutex<std::collections::HashMap<String, Arc<Tracker>>>,
     /// Lead view: releases and test plans read from Jira, with when (kept a few minutes).
     lead_cache: std::sync::Mutex<std::collections::HashMap<String, (Instant, Value)>>,
+    /// Saved settings this version could not use (names), until settings are saved again.
+    left_out: std::sync::Mutex<Vec<String>>,
 }
 
 impl App {
@@ -61,8 +65,15 @@ impl App {
     ) -> anyhow::Result<Self> {
         let demo_jira = Arc::new(DemoJira::default());
         let mut s = env_settings.clone();
+        let mut left_out = vec![];
         if let Some(saved) = store.get_setting(SETTINGS_KEY)? {
-            let patch: SettingsPatch = serde_json::from_value(saved).unwrap_or_default();
+            let (patch, bad) = usable(saved.clone(), &env_settings);
+            if !bad.is_empty() {
+                // the next save writes only what is usable: keep the settings as they were
+                tracing::warn!("saved settings not used: {}", bad.join(", "));
+                store.put_setting(UNUSED_SETTINGS_KEY, &saved)?;
+                left_out = bad;
+            }
             if let Err(e) = patch.apply(&mut s) {
                 tracing::warn!("ignoring saved settings that are no longer valid: {e:#}");
                 s = env_settings.clone();
@@ -89,6 +100,7 @@ impl App {
             secrets: None,
             jobs: Default::default(),
             lead_cache: Default::default(),
+            left_out: std::sync::Mutex::new(left_out),
         })
     }
 
@@ -146,7 +158,7 @@ impl App {
         Ok(self
             .store
             .get_setting(SETTINGS_KEY)?
-            .and_then(|v| serde_json::from_value(v).ok())
+            .map(|v| usable(v, &self.env_settings).0)
             .unwrap_or_default())
     }
 
@@ -208,6 +220,10 @@ impl App {
 }
 
 const SETTINGS_KEY: &str = "ui_settings";
+/// A copy of the saved settings from before this version left some of them out.
+const UNUSED_SETTINGS_KEY: &str = "ui_settings_unused";
+/// How each project's last analysis ended when it left no report: {project: {ended, at}}.
+const RUNS_ENDED_KEY: &str = "runs_ended";
 
 pub type AppState = Arc<App>;
 
@@ -608,26 +624,110 @@ struct AnalyzeQuery {
     fresh: Option<bool>,
 }
 
+/// Ends a job that its task left without a word: the task crashed, or the request it ran in was
+/// dropped. A job left "running" would block the project until the app is restarted.
+struct EndJob<'a>(&'a Tracker);
+impl Drop for EndJob<'_> {
+    fn drop(&mut self) {
+        if self.0.running() {
+            let why = if std::thread::panicking() {
+                "The app stopped this because of an internal error. What was finished is kept; \
+                 start it again. If it happens again, report it with the app's log."
+            } else {
+                "The connection was closed before this finished. Start it again."
+            };
+            self.0.finish(JobState::Failed, Some(why.into()));
+        }
+    }
+}
+
+/// How a job that returned an error ended.
+fn end_with(t: &Tracker, e: &anyhow::Error) {
+    if e.is::<crate::analyzer::Cancelled>() {
+        t.finish(JobState::Cancelled, None)
+    } else if e.is::<crate::analyzer::BudgetReached>() {
+        t.finish(JobState::LimitReached, Some(format!("{e:#}")))
+    } else {
+        t.finish(JobState::Failed, Some(format!("{e:#}")))
+    }
+}
+
+/// Run `work` in the background and record in `t` how it ended (Ok: the note to show). `what`:
+/// for the log.
+fn run_background<F>(t: Arc<Tracker>, what: String, work: F)
+where
+    F: std::future::Future<Output = anyhow::Result<String>> + Send + 'static,
+{
+    tokio::spawn(async move {
+        let end = EndJob(&t);
+        match work.await {
+            Ok(note) => {
+                t.set_note(&note);
+                t.finish(JobState::Done, None);
+            }
+            Err(e) => {
+                tracing::warn!("{what}: {e:#}");
+                end_with(&t, &e);
+            }
+        }
+        drop(end);
+    });
+}
+
+/// Remember that the project's analysis ended without a report (`None`: it left one, or it goes
+/// on later), so the scheduler does not start it again at once.
+fn note_run_ended(store: &Store, key: &str, ended: Option<Ended>) {
+    let r = store.change_setting(RUNS_ENDED_KEY, |old| {
+        let mut m = match old {
+            Some(Value::Object(m)) => m,
+            _ => Default::default(),
+        };
+        match ended {
+            Some(e) => m.insert(key.into(), json!({"ended": e, "at": crate::store::now()})),
+            None => m.remove(key),
+        };
+        Ok(Value::Object(m))
+    });
+    if let Err(e) = r {
+        tracing::warn!("could not record how the analysis of {key} ended: {e:#}");
+    }
+}
+
+/// How and when the project's last analysis ended, if it left no report.
+fn run_ended(store: &Store, key: &str) -> Option<(Ended, chrono::DateTime<chrono::Local>)> {
+    let v = store.get_setting(RUNS_ENDED_KEY).ok().flatten()?;
+    let r = v.get(key)?;
+    Some((
+        serde_json::from_value(r["ended"].clone()).ok()?,
+        chrono::DateTime::parse_from_rfc3339(r["at"].as_str()?)
+            .ok()?
+            .with_timezone(&chrono::Local),
+    ))
+}
+
 /// Run an analysis and record its outcome in `t`.
 async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyhow::Result<Value> {
+    let _end = EndJob(t);
+    // until it ends otherwise: a crash counts as a failed run
+    note_run_ended(&a.store, key, Some(Ended::Failed));
     // an analysis reads Jira as it is now
     a.jira.forget();
-    let result = async {
-        let mut rep = a.run_tracked(key, t, fresh).await?;
-        if a.s.auto_publish {
-            let r = publish(key, &a.s, a.jira.as_ref(), &a.store, None).await?;
-            rep["auto_publish"] = serde_json::to_value(r)?;
-        }
-        Ok::<_, anyhow::Error>(rep)
+    let result = a.run_tracked(key, t, fresh).await;
+    let ended = match &result {
+        Ok(_) => None,
+        Err(e) if e.is::<crate::analyzer::Cancelled>() => Some(Ended::Cancelled),
+        Err(e) if e.is::<crate::analyzer::BudgetReached>() => Some(Ended::LimitReached),
+        Err(_) => Some(Ended::Failed),
+    };
+    note_run_ended(&a.store, key, ended);
+    if ended == Some(Ended::LimitReached) && t.snapshot().automatic {
+        t.set_note(
+            "Finished stories are kept. The analysis continues at the next automatic run, or when you analyze the project.",
+        );
     }
-    .await;
     match &result {
         Ok(_) => t.finish(JobState::Done, None),
-        Err(e) if e.is::<crate::analyzer::Cancelled>() => t.finish(JobState::Cancelled, None),
-        Err(e) if e.is::<crate::analyzer::BudgetReached>() => {
-            t.finish(JobState::LimitReached, Some(format!("{e:#}")))
-        }
-        Err(e) => t.finish(JobState::Failed, Some(format!("{e:#}"))),
+        Err(e) => end_with(t, e),
     }
     result
 }
@@ -635,7 +735,7 @@ async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyho
 impl App {
     /// Register a new analysis of `key`, unless one is running (then that one is returned as Err).
     fn new_job(&self, key: &str) -> Result<Arc<Tracker>, Arc<Tracker>> {
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut jobs = self.jobs.locked();
         if let Some(running) = jobs.get(key).filter(|t| t.running()) {
             return Err(running.clone());
         }
@@ -657,17 +757,24 @@ impl App {
     }
 
     pub fn prefs(&self) -> Prefs {
-        self.store
-            .get_setting(PREFS_KEY)
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default()
+        read_prefs(self.store.get_setting(PREFS_KEY).ok().flatten())
     }
+}
 
-    fn save_prefs(&self, p: &Prefs) -> anyhow::Result<()> {
-        self.store.put_setting(PREFS_KEY, &serde_json::to_value(p)?)
+/// Saved preferences; a value this version cannot read costs that one preference.
+fn read_prefs(saved: Option<Value>) -> Prefs {
+    let Some(v) = saved else {
+        return Prefs::default();
+    };
+    if let Ok(p) = serde_json::from_value(v.clone()) {
+        return p;
     }
+    let fields = v.as_object().cloned().unwrap_or_default();
+    let good: serde_json::Map<String, Value> = fields
+        .into_iter()
+        .filter(|(k, v)| serde_json::from_value::<Prefs>(json!({ k: v })).is_ok())
+        .collect();
+    serde_json::from_value(Value::Object(good)).unwrap_or_default()
 }
 
 async fn analyze(
@@ -792,62 +899,61 @@ async fn put_prefs(
     State(app): State<AppState>,
     Json(p): Json<PrefsPatch>,
 ) -> ApiResult<Json<Prefs>> {
-    let mut prefs = app.prefs();
-    if let Some(c) = p.pin {
-        prefs.pinned.retain(|x| x.key != c.key);
-        if c.pinned {
-            prefs.pinned.push(PinnedProject {
-                key: c.key,
-                name: c.name,
-            });
+    for (v, allowed, what) in [
+        (
+            &p.theme,
+            &["system", "light", "dark"][..],
+            "theme must be system, light or dark",
+        ),
+        (
+            &p.mode,
+            &["engineer", "lead"][..],
+            "mode must be engineer or lead",
+        ),
+        (&p.lang, &["en", "tr"][..], "lang must be en or tr"),
+        (
+            &p.setup,
+            &["", "done", "skipped"][..],
+            "setup must be done, skipped or empty",
+        ),
+    ] {
+        if v.as_ref().is_some_and(|v| !allowed.contains(&v.as_str())) {
+            return Err(ApiError(StatusCode::BAD_REQUEST, what.into()));
         }
     }
-    if let Some(last) = p.last {
-        prefs.last = Some(last).filter(|k| !k.is_empty());
-    }
-    if let Some(order) = p.order {
-        prefs
-            .pinned
-            .sort_by_key(|x| order.iter().position(|k| *k == x.key).unwrap_or(usize::MAX));
-    }
-    if let Some(theme) = p.theme {
-        if !["system", "light", "dark"].contains(&theme.as_str()) {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "theme must be system, light or dark".into(),
-            ));
+    // in one step, so two changes at the same time are both kept
+    let saved = app.store.change_setting(PREFS_KEY, |old| {
+        let mut prefs = read_prefs(old);
+        if let Some(c) = p.pin {
+            prefs.pinned.retain(|x| x.key != c.key);
+            if c.pinned {
+                prefs.pinned.push(PinnedProject {
+                    key: c.key,
+                    name: c.name,
+                });
+            }
         }
-        prefs.theme = theme;
-    }
-    if let Some(mode) = p.mode {
-        if !["engineer", "lead"].contains(&mode.as_str()) {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "mode must be engineer or lead".into(),
-            ));
+        if let Some(last) = p.last {
+            prefs.last = Some(last).filter(|k| !k.is_empty());
         }
-        prefs.mode = mode;
-    }
-    if let Some(lang) = p.lang {
-        if !["en", "tr"].contains(&lang.as_str()) {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "lang must be en or tr".into(),
-            ));
+        if let Some(order) = p.order {
+            prefs
+                .pinned
+                .sort_by_key(|x| order.iter().position(|k| *k == x.key).unwrap_or(usize::MAX));
         }
-        prefs.lang = lang;
-    }
-    if let Some(setup) = p.setup {
-        if !["", "done", "skipped"].contains(&setup.as_str()) {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "setup must be done, skipped or empty".into(),
-            ));
+        for (new, field) in [
+            (p.theme, &mut prefs.theme),
+            (p.mode, &mut prefs.mode),
+            (p.lang, &mut prefs.lang),
+            (p.setup, &mut prefs.setup),
+        ] {
+            if let Some(v) = new {
+                *field = v;
+            }
         }
-        prefs.setup = setup;
-    }
-    app.save_prefs(&prefs)?;
-    Ok(Json(prefs))
+        Ok(serde_json::to_value(prefs)?)
+    })?;
+    Ok(Json(serde_json::from_value(saved)?))
 }
 
 /// One card per pinned project: latest numbers, what changed, drafts waiting, running analysis.
@@ -861,8 +967,7 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
         let drafts = app.store.draft_counts(&p.key)?;
         let job = app
             .jobs
-            .lock()
-            .unwrap()
+            .locked()
             .get(&p.key)
             .filter(|t| t.running())
             .map(|t| json!(t.snapshot()));
@@ -1008,8 +1113,7 @@ async fn assign_issue(
     a.jira.assign(&issue, id, name).await?;
     // the plans read before are out of date (the per-project copies stay as a fallback)
     app.lead_cache
-        .lock()
-        .unwrap()
+        .locked()
         .retain(|k, _| !(k.starts_with("plans:") && !k.contains(":project:")));
     Ok(Json(
         json!({"ok": true, "dry_run": false, "issue": issue, "assignee": if id.is_empty() { "" } else { name }}),
@@ -1040,22 +1144,30 @@ async fn set_plan_date(
             "the date must be YYYY-MM-DD".into(),
         ));
     }
-    let mut dates = crate::lead::plan_dates(&app.store);
-    if date.is_empty() {
-        dates.remove(&issue);
-    } else {
-        if !dates.contains_key(&issue) && dates.len() >= 5000 {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "too many dates saved".into(),
-            ));
+    let mut full = false;
+    app.store.change_setting("plan_dates", |old| {
+        let mut dates = match old {
+            Some(Value::Object(m)) => m,
+            _ => Default::default(),
+        };
+        if date.is_empty() {
+            dates.remove(&issue);
+        } else if !dates.contains_key(&issue) && dates.len() >= 5000 {
+            full = true;
+        } else {
+            dates.insert(issue.clone(), json!(date));
         }
-        dates.insert(issue.clone(), date.to_string());
+        Ok(Value::Object(dates))
+    })?;
+    if full {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "too many dates saved".into(),
+        ));
     }
-    app.store.put_setting("plan_dates", &json!(dates))?;
     let today = chrono::Local::now().date_naive();
     let mine = (!date.is_empty()).then_some(date);
-    for (k, (_, v)) in app.lead_cache.lock().unwrap().iter_mut() {
+    for (k, (_, v)) in app.lead_cache.locked().iter_mut() {
         if !k.starts_with("plans:") {
             continue;
         }
@@ -1101,8 +1213,7 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
         let drafts = app.store.draft_counts(&p.key)?;
         let running = app
             .jobs
-            .lock()
-            .unwrap()
+            .locked()
             .get(&p.key)
             .filter(|t| t.running())
             .map(|t| json!(t.snapshot()));
@@ -1174,7 +1285,7 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
     let cache_key = format!("{what}:{}:{}", keys.join(","), stamps.join(","));
     if fresh {
         app.get().jira.forget();
-    } else if let Some((at, v)) = app.lead_cache.lock().unwrap().get(&cache_key) {
+    } else if let Some((at, v)) = app.lead_cache.locked().get(&cache_key) {
         if at.elapsed().as_secs() < LEAD_CACHE_SECS {
             return v.clone();
         }
@@ -1209,14 +1320,14 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         match r {
             Ok(v) => {
                 items.extend(v.iter().cloned());
-                app.lead_cache.lock().unwrap().insert(
+                app.lead_cache.locked().insert(
                     keep,
                     (Instant::now(), json!({"items": v, "read_at": read_at})),
                 );
             }
             Err(e) => {
                 let error = jira_error_text(&e);
-                let old = app.lead_cache.lock().unwrap().get(&keep).cloned();
+                let old = app.lead_cache.locked().get(&keep).cloned();
                 match old {
                     Some((_, old)) => {
                         items.extend(old["items"].as_array().cloned().unwrap_or_default());
@@ -1238,8 +1349,7 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         json!({"items": items, "workload": workload, "errors": errors, "stale": stale, "read_at": read_at})
     };
     app.lead_cache
-        .lock()
-        .unwrap()
+        .locked()
         .insert(cache_key, (Instant::now(), v.clone()));
     v
 }
@@ -1399,11 +1509,19 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
         if !crate::schedule::due(last, &now, every, window().as_ref()) {
             continue;
         }
+        // the last run left no report: not again at once
+        if run_ended(&app.store, &p.key).is_some_and(|(ended, at)| {
+            crate::schedule::resting(ended, &at, &now, every, window().as_ref())
+        }) {
+            continue;
+        }
         tracing::info!("automatic analysis of {} (every {hours}h)", p.key);
         if let Ok(t) = app.start_job(&p.key, false) {
             t.set_automatic();
+            let mut paused = false;
             while t.running() {
                 if !in_window() {
+                    paused = true;
                     // the quiet hours are over: stop; finished stories are re-used next time
                     let w = window().map(|w| w.from.format("%H:%M").to_string());
                     t.set_note(&format!(
@@ -1413,7 +1531,11 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
                     t.cancel();
                     tracing::info!("automatic analysis of {} paused: window closed", p.key);
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+            if paused && t.snapshot().state == JobState::Cancelled {
+                // it goes on when the window opens again
+                note_run_ended(&app.store, &p.key, None);
             }
         }
     }
@@ -1421,7 +1543,7 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
 }
 
 async fn progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     Json(match jobs.get(&key) {
         Some(t) => json!(t.snapshot()),
         None => json!({"project": key, "state": "idle"}),
@@ -1433,7 +1555,7 @@ async fn cancel_analysis(
     State(app): State<AppState>,
     Path(key): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     match jobs.get(&key).filter(|t| t.running()) {
         Some(t) => {
             t.cancel();
@@ -1925,6 +2047,7 @@ async fn publish_drafts(
 async fn get_settings(State(app): State<AppState>) -> Json<Value> {
     let mut v = public_view(&app.get().s);
     v["secret_storage"] = json!(app.secret_storage());
+    v["left_out"] = json!(*app.left_out.locked());
     Json(v)
 }
 
@@ -1954,6 +2077,8 @@ async fn save_settings(
     Json(patch): Json<SettingsPatch>,
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
+    // held while the settings are read, merged and saved: two saves are both kept
+    let mut left_out = app.left_out.locked();
     let (mut merged, s) = app.preview(patch).map_err(bad_request)?;
     let (jira, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
     let jira = crate::audit::Audited::wrap(jira, app.store.clone());
@@ -1968,7 +2093,8 @@ async fn save_settings(
         store: app.store.clone(),
         embedder,
     });
-    app.lead_cache.lock().unwrap().clear();
+    app.lead_cache.locked().clear();
+    left_out.clear();
     tracing::info!("settings saved from the web UI");
     Ok(Json(view))
 }
@@ -2239,29 +2365,21 @@ async fn start_review(State(app): State<AppState>, Path(key): Path<String>) -> A
         }
     };
     let (a, job) = (app.get(), t.clone());
-    tokio::spawn(async move {
-        match a.review_fields(&key, &job).await {
-            Ok(r) => {
-                job.set_note(&format!(
-                    "Checked {} issues: {} suggestion{}.",
-                    r["issues_checked"],
-                    r["suggestions"],
-                    if r["suggestions"] == 1 { "" } else { "s" }
-                ));
-                job.finish(JobState::Done, None)
-            }
-            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
-            Err(e) => {
-                tracing::warn!("field review of {key}: {e:#}");
-                job.finish(JobState::Failed, Some(format!("{e:#}")))
-            }
-        }
+    let what = format!("field review of {key}");
+    run_background(t.clone(), what, async move {
+        let r = a.review_fields(&key, &job).await?;
+        Ok(format!(
+            "Checked {} issues: {} suggestion{}.",
+            r["issues_checked"],
+            r["suggestions"],
+            if r["suggestions"] == 1 { "" } else { "s" }
+        ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
 
 async fn review_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     Json(match jobs.get(&review_job(&key)) {
         Some(t) => json!(t.snapshot()),
         None => json!({"project": key, "state": "idle"}),
@@ -2269,7 +2387,7 @@ async fn review_progress(State(app): State<AppState>, Path(key): Path<String>) -
 }
 
 async fn cancel_review(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    if let Some(t) = app.jobs.lock().unwrap().get(&review_job(&key)) {
+    if let Some(t) = app.jobs.locked().get(&review_job(&key)) {
         t.cancel();
     }
     Json(json!({"ok": true}))
@@ -2290,6 +2408,13 @@ async fn list_suggestions(
         .suggestions(&key, q.status.as_deref())?)))
 }
 
+/// What came of accepting a suggestion.
+enum Accepted {
+    Done(Option<String>),
+    /// The field was changed in Jira since the check: its value now.
+    AskAgain(String),
+}
+
 /// Apply one suggestion to Jira. Returns the updated suggestion.
 async fn apply(
     a: &Analyzer,
@@ -2302,25 +2427,53 @@ async fn apply(
     if s.status == "applied" {
         return Ok(s);
     }
-    let result = if a.s.dry_run {
+    if a.s.dry_run {
         tracing::info!(
             "[dry-run] would set {} of {} to {}",
             s.field,
             s.issue_key,
             s.suggested
         );
-        Ok(Some("dry run: Jira was not changed"))
-    } else if let Some(change) = crate::review::field_change(&s) {
-        a.jira.set_field(&s.issue_key, &change).await.map(|_| None)
-    } else {
-        // link: the test should also cover this story
-        a.jira
-            .link(&s.issue_key, &s.suggested, &a.s.test_link_type)
-            .await
-            .map(|_| Some("linked; remove a wrong old link in Jira if there is one"))
+        store.set_suggestion_status(id, "applied", Some("dry run: Jira was not changed"))?;
+        return Ok(store.suggestion(id)?.map(|x| x.1).unwrap_or(s));
+    }
+    let work = async {
+        if s.field == "link" {
+            // the test should also cover this story
+            a.jira
+                .link(&s.issue_key, &s.suggested, &a.s.test_link_type)
+                .await?;
+            return Ok(Accepted::Done(Some(
+                "linked; remove a wrong old link in Jira if there is one".into(),
+            )));
+        }
+        // the suggestion was made some time ago: start from the issue as it is now
+        let issue = a
+            .jira
+            .search(&format!("key in ({})", s.issue_key), 1)
+            .await?
+            .into_iter()
+            .find(|i| i.key == s.issue_key)
+            .with_context(|| format!("{} was not found in Jira", s.issue_key))?;
+        anyhow::Ok(match crate::review::accept(&s, &issue) {
+            Some(Accept::Set(change, note)) => {
+                a.jira.set_field(&s.issue_key, &change).await?;
+                Accepted::Done(note)
+            }
+            Some(Accept::Already) => {
+                Accepted::Done(Some("Jira had this value already: nothing changed".into()))
+            }
+            Some(Accept::Changed(now)) => Accepted::AskAgain(now),
+            None => anyhow::bail!("unknown field {}", s.field),
+        })
     };
-    match result {
-        Ok(note) => store.set_suggestion_status(id, "applied", note)?,
+    match work.await {
+        Ok(Accepted::Done(note)) => store.set_suggestion_status(id, "applied", note.as_deref())?,
+        Ok(Accepted::AskAgain(now)) => store.refresh_suggestion(
+            id,
+            &now,
+            "Not applied: this field was changed in Jira since the check. The current value is shown now; accept again to change it.",
+        )?,
         Err(e) => store.set_suggestion_status(id, "failed", Some(&format!("{e:#}")))?,
     }
     Ok(store.suggestion(id)?.map(|x| x.1).unwrap_or(s))
@@ -2349,10 +2502,12 @@ async fn apply_suggestions(
             _ => {}
         }
     }
-    let failed = out.iter().filter(|s| s.status == "failed").count();
-    Ok(Json(
-        json!({"applied": out.len() - failed, "failed": failed, "suggestions": out}),
-    ))
+    let count = |status: &str| out.iter().filter(|s| s.status == status).count();
+    Ok(Json(json!({
+        "applied": count("applied"), "failed": count("failed"),
+        // changed in Jira since the check: they ask again
+        "changed": count("open"), "suggestions": out,
+    })))
 }
 
 async fn dismiss_one(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
@@ -2485,34 +2640,26 @@ async fn start_verify(State(app): State<AppState>, Path(key): Path<String>) -> A
         }
     };
     let (a, job) = (app.get(), t.clone());
-    tokio::spawn(async move {
-        match a.verify_ncrs(&key, &job).await {
-            Ok(r) => {
-                let c = &r["counts"];
-                let attention = ["recurred", "weak_action", "no_test"]
-                    .iter()
-                    .map(|k| c[*k].as_u64().unwrap_or(0))
-                    .sum::<u64>();
-                job.set_note(&format!(
-                    "Checked {} resolved NCRs: {attention} need attention, {} new verification test draft{}.",
-                    r["resolved"],
-                    r["new_drafts"],
-                    if r["new_drafts"] == 1 { "" } else { "s" }
-                ));
-                job.finish(JobState::Done, None)
-            }
-            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
-            Err(e) => {
-                tracing::warn!("NCR verification of {key}: {e:#}");
-                job.finish(JobState::Failed, Some(format!("{e:#}")))
-            }
-        }
+    let what = format!("NCR verification of {key}");
+    run_background(t.clone(), what, async move {
+        let r = a.verify_ncrs(&key, &job).await?;
+        let c = &r["counts"];
+        let attention = ["recurred", "weak_action", "no_test"]
+            .iter()
+            .map(|k| c[*k].as_u64().unwrap_or(0))
+            .sum::<u64>();
+        Ok(format!(
+            "Checked {} resolved NCRs: {attention} need attention, {} new verification test draft{}.",
+            r["resolved"],
+            r["new_drafts"],
+            if r["new_drafts"] == 1 { "" } else { "s" }
+        ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
 
 async fn verify_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     Json(match jobs.get(&verify_job(&key)) {
         Some(t) => json!(t.snapshot()),
         None => json!({"project": key, "state": "idle"}),
@@ -2520,7 +2667,7 @@ async fn verify_progress(State(app): State<AppState>, Path(key): Path<String>) -
 }
 
 async fn cancel_verify(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    if let Some(t) = app.jobs.lock().unwrap().get(&verify_job(&key)) {
+    if let Some(t) = app.jobs.locked().get(&verify_job(&key)) {
         t.cancel();
     }
     Json(json!({"ok": true}))
@@ -2652,28 +2799,20 @@ async fn start_stories(
         }
     };
     let (a, job) = (app.get(), t.clone());
-    tokio::spawn(async move {
-        match a.find_missing_stories(&key, &job).await {
-            Ok(r) => {
-                let n = r["counts"]["open"].as_u64().unwrap_or(0);
-                job.set_note(&format!(
-                    "{n} possible missing stor{}.",
-                    if n == 1 { "y" } else { "ies" }
-                ));
-                job.finish(JobState::Done, None)
-            }
-            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
-            Err(e) => {
-                tracing::warn!("missing stories for {key}: {e:#}");
-                job.finish(JobState::Failed, Some(format!("{e:#}")))
-            }
-        }
+    let what = format!("missing stories for {key}");
+    run_background(t.clone(), what, async move {
+        let r = a.find_missing_stories(&key, &job).await?;
+        let n = r["counts"]["open"].as_u64().unwrap_or(0);
+        Ok(format!(
+            "{n} possible missing stor{}.",
+            if n == 1 { "y" } else { "ies" }
+        ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
 
 async fn stories_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     Json(match jobs.get(&stories_job(&key)) {
         Some(t) => json!(t.snapshot()),
         None => json!({"project": key, "state": "idle"}),
@@ -2681,7 +2820,7 @@ async fn stories_progress(State(app): State<AppState>, Path(key): Path<String>) 
 }
 
 async fn cancel_stories(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    if let Some(t) = app.jobs.lock().unwrap().get(&stories_job(&key)) {
+    if let Some(t) = app.jobs.locked().get(&stories_job(&key)) {
         t.cancel();
     }
     Json(json!({"ok": true}))
@@ -3205,28 +3344,20 @@ async fn start_spec_check(
         }
     };
     let job = t.clone();
-    tokio::spawn(async move {
-        match a.check_spec(&key, &doc, &job).await {
-            Ok(d) => {
-                let c = &d["counts"];
-                job.set_note(&format!(
-                    "{} covered, {} partly, {} not covered.",
-                    c["covered"], c["partial"], c["missing"]
-                ));
-                job.finish(JobState::Done, None)
-            }
-            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
-            Err(e) => {
-                tracing::warn!("specification check for {key}: {e:#}");
-                job.finish(JobState::Failed, Some(format!("{e:#}")))
-            }
-        }
+    let what = format!("specification check for {key}");
+    run_background(t.clone(), what, async move {
+        let d = a.check_spec(&key, &doc, &job).await?;
+        let c = &d["counts"];
+        Ok(format!(
+            "{} covered, {} partly, {} not covered.",
+            c["covered"], c["partial"], c["missing"]
+        ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
 
 async fn specs_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     Json(match jobs.get(&specs_job(&key)) {
         Some(t) => json!(t.snapshot()),
         None => json!({"project": key, "state": "idle"}),
@@ -3234,7 +3365,7 @@ async fn specs_progress(State(app): State<AppState>, Path(key): Path<String>) ->
 }
 
 async fn cancel_specs(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    if let Some(t) = app.jobs.lock().unwrap().get(&specs_job(&key)) {
+    if let Some(t) = app.jobs.locked().get(&specs_job(&key)) {
         t.cancel();
     }
     Json(json!({"ok": true}))
@@ -3259,31 +3390,23 @@ async fn start_group(State(app): State<AppState>, Path(key): Path<String>) -> Ap
         }
     };
     let (a, job) = (app.get(), t.clone());
-    tokio::spawn(async move {
-        match a.suggest_test_sets(&key, &job).await {
-            Ok(r) => {
-                let n = r["suggestions"].as_array().map_or(0, Vec::len);
-                let sets = r["sets"].as_u64().unwrap_or(0);
-                job.set_note(&format!(
-                    "{n} suggestion{} for {} tests in {sets} set{}.",
-                    if n == 1 { "" } else { "s" },
-                    r["tests"],
-                    if sets == 1 { "" } else { "s" }
-                ));
-                job.finish(JobState::Done, None)
-            }
-            Err(e) if e.is::<crate::analyzer::Cancelled>() => job.finish(JobState::Cancelled, None),
-            Err(e) => {
-                tracing::warn!("test set suggestions for {key}: {e:#}");
-                job.finish(JobState::Failed, Some(format!("{e:#}")))
-            }
-        }
+    let what = format!("test set suggestions for {key}");
+    run_background(t.clone(), what, async move {
+        let r = a.suggest_test_sets(&key, &job).await?;
+        let n = r["suggestions"].as_array().map_or(0, Vec::len);
+        let sets = r["sets"].as_u64().unwrap_or(0);
+        Ok(format!(
+            "{n} suggestion{} for {} tests in {sets} set{}.",
+            if n == 1 { "" } else { "s" },
+            r["tests"],
+            if sets == 1 { "" } else { "s" }
+        ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
 
 async fn group_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    let jobs = app.jobs.lock().unwrap();
+    let jobs = app.jobs.locked();
     Json(match jobs.get(&group_job(&key)) {
         Some(t) => json!(t.snapshot()),
         None => json!({"project": key, "state": "idle"}),
@@ -3291,7 +3414,7 @@ async fn group_progress(State(app): State<AppState>, Path(key): Path<String>) ->
 }
 
 async fn cancel_group(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
-    if let Some(t) = app.jobs.lock().unwrap().get(&group_job(&key)) {
+    if let Some(t) = app.jobs.locked().get(&group_job(&key)) {
         t.cancel();
     }
     Json(json!({"ok": true}))
@@ -3504,7 +3627,7 @@ async fn reset_project(
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     let busy = {
-        let jobs = app.jobs.lock().unwrap();
+        let jobs = app.jobs.locked();
         [
             key.clone(),
             review_job(&key),
@@ -3530,7 +3653,7 @@ async fn reset_project(
     .filter_map(|(k, name)| k.then_some(name))
     .collect();
     let removed = app.store.reset_project(&key, &keep)?;
-    app.lead_cache.lock().unwrap().clear();
+    app.lead_cache.locked().clear();
     tracing::info!("reset {key}: {removed:?}");
     let progress = if b.analyze {
         match app.start_job(&key, true) {
@@ -3709,9 +3832,13 @@ async fn dismiss_duplicate(
     State(app): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let mut d = dismissed_duplicates(&app.store)?;
-    d.insert(id.chars().take(40).collect());
-    app.store.put_setting(DISMISSED_DUPLICATES, &json!(d))?;
+    app.store.change_setting(DISMISSED_DUPLICATES, |old| {
+        let mut d: HashSet<String> = old
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        d.insert(id.chars().take(40).collect());
+        Ok(json!(d))
+    })?;
     Ok(Json(json!({ "ok": true })))
 }
 

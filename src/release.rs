@@ -52,6 +52,26 @@ pub fn is_result(status: &str) -> bool {
     )
 }
 
+/// The results of the project's recent test executions, newest first.
+#[derive(Default)]
+pub struct RecentRuns {
+    pub runs: Vec<(String, Vec<crate::models::TestRun>)>,
+    /// What could not be read, for the page: results may be missing or older than they should be.
+    pub note: Option<String>,
+}
+
+/// "The results of P-20 and P-21 could not be read…", for a page that shows results.
+pub fn unread_note(keys: &[String]) -> Option<String> {
+    let list = match keys {
+        [] => return None,
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    Some(format!(
+        "The results of {list} could not be read from Xray, so they are missing here."
+    ))
+}
+
 pub fn failed(status: &str) -> bool {
     matches!(status, "FAIL" | "FAILED" | "BLOCKED" | "ABORTED")
 }
@@ -352,8 +372,10 @@ impl Analyzer {
             .flatten()
             .filter_map(|s| s["test"].as_str().map(String::from))
             .collect();
-        let last = self.recent_runs(project).await;
+        let recent = self.recent_execution_runs(project, "").await;
+        let last = last_runs(&recent.runs);
         let mut set = regression_set(version, &in_release, &reqs, &tests, &ncrs, &stale, &last);
+        set["results_note"] = json!(recent.note);
         // untested stories that already have test drafts waiting (to review or approved)
         let drafts = self.store.list_drafts(project, None)?;
         for u in set["untested_stories"].as_array_mut().into_iter().flatten() {
@@ -366,27 +388,12 @@ impl Analyzer {
         Ok(set)
     }
 
-    /// Each test's latest result in the project's recent test executions (the last 120 days,
-    /// at most 15 executions). Empty when the test tool gives no run results.
-    pub async fn recent_runs(&self, project: &str) -> BTreeMap<String, LastRun> {
-        self.recent_runs_except(project, "").await
-    }
-
-    /// [`Self::recent_runs`] leaving out the execution `skip` (the one being looked at).
-    pub async fn recent_runs_except(&self, project: &str, skip: &str) -> BTreeMap<String, LastRun> {
-        last_runs(&self.recent_execution_runs(project, skip).await)
-    }
-
     /// The runs of the project's recent test executions (the last 120 days, at most 15, newest
     /// first), leaving out `skip`. Empty when the test tool gives no run results.
-    pub async fn recent_execution_runs(
-        &self,
-        project: &str,
-        skip: &str,
-    ) -> Vec<(String, Vec<crate::models::TestRun>)> {
+    pub async fn recent_execution_runs(&self, project: &str, skip: &str) -> RecentRuns {
         let (_, execs) = self.plan_types_for(project).await;
         if execs.is_empty() {
-            return vec![];
+            return RecentRuns::default();
         }
         let q = format!(
             "project = \"{project}\" AND issuetype in ({}) AND updated >= -120d ORDER BY updated DESC",
@@ -400,22 +407,32 @@ impl Analyzer {
             }
             Err(e) => {
                 tracing::warn!("reading test executions of {project} failed: {e:#}");
-                return vec![];
+                return RecentRuns {
+                    runs: vec![],
+                    note: Some(
+                        "The project's test executions could not be read from Jira, so test results are missing here."
+                            .into(),
+                    ),
+                };
             }
         };
         let runs =
             futures::future::join_all(list.iter().map(|e| self.jira.execution_runs(&e.key))).await;
-        list.iter()
-            .zip(runs)
-            .filter_map(|(e, r)| match r {
-                Ok(Some(r)) => Some((e.key.clone(), r)),
-                Ok(None) => None,
+        let (mut out, mut unread) = (vec![], vec![]);
+        for (e, r) in list.iter().zip(runs) {
+            match r {
+                Ok(Some(r)) => out.push((e.key.clone(), r)),
+                Ok(None) => {}
                 Err(err) => {
                     tracing::warn!("run results of {} not read: {err:#}", e.key);
-                    None
+                    unread.push(e.key.clone());
                 }
-            })
-            .collect()
+            }
+        }
+        RecentRuns {
+            runs: out,
+            note: unread_note(&unread),
+        }
     }
 
     /// Create a test execution for `version` with `tests` in Jira.
@@ -461,6 +478,8 @@ impl Analyzer {
             );
             return Ok(json!({"dry_run": true, "tests": tests.len()}));
         }
+        let what = format!("{project} {summary} {versions:?} {tests:?}");
+        self.store.not_just_made(&what)?;
         let (key, dropped) = self
             .jira
             .create_test(
@@ -473,6 +492,7 @@ impl Analyzer {
                 versions,
             )
             .await?;
+        self.store.just_made(&what, &key);
         let how = match self
             .jira
             .add_tests_to_execution(&key, tests, &self.s.test_link_type)

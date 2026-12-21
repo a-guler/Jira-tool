@@ -100,6 +100,23 @@ struct Todo {
     tier: Tier,
 }
 
+/// The AI answered for none of the stories: there is nothing new to report.
+#[derive(Debug)]
+pub struct NothingAnalysed {
+    pub stories: usize,
+    pub why: String,
+}
+impl std::fmt::Display for NothingAnalysed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the AI could not analyse any of the {} stories, so the last report is kept. {}",
+            self.stories, self.why
+        )
+    }
+}
+impl std::error::Error for NothingAnalysed {}
+
 /// The run stopped at its token budget.
 #[derive(Debug)]
 pub struct BudgetReached(pub u64);
@@ -637,6 +654,7 @@ impl Analyzer {
                                     ],
                                     suggested_tests: vec![],
                                     failed: true,
+                                    earlier: false,
                                 }),
                             }
                         }
@@ -649,6 +667,7 @@ impl Analyzer {
                                 coverage_score: 0,
                                 missing_scenarios: vec![format!("(analysis failed: {e})")],
                                 failed: true,
+                                earlier: false,
                                 suggested_tests: vec![],
                             });
                         }
@@ -667,7 +686,27 @@ impl Analyzer {
         if tracker.over_budget() {
             anyhow::bail!(BudgetReached(self.s.ai_token_budget));
         }
-        out.extend(results.into_iter().flatten());
+        let mut new: Vec<StoryGap> = results.into_iter().flatten().collect();
+        if out.is_empty() && !new.is_empty() && new.iter().all(|g| g.failed) {
+            anyhow::bail!(NothingAnalysed {
+                stories: new.len(),
+                why: new[0].missing_scenarios.join(" "),
+            });
+        }
+        // a story the AI failed on keeps the result of the earlier analysis, if it has one
+        for g in new.iter_mut().filter(|g| g.failed) {
+            if let Some(last) = self
+                .store
+                .last_result(project, &g.key)?
+                .and_then(|v| serde_json::from_value::<StoryGap>(v).ok())
+            {
+                *g = StoryGap {
+                    earlier: true,
+                    ..last
+                };
+            }
+        }
+        out.extend(new);
         // Same order as the stories, whatever order the batches finished in.
         let order: BTreeMap<&str, usize> = reqs
             .iter()
@@ -738,7 +777,7 @@ impl Analyzer {
         fresh: bool,
     ) -> Result<Value> {
         if fresh {
-            self.store.clear_cached_results(project)?;
+            self.store.outdate_results(project)?;
         }
         tracker.uses_embeddings(self.embedder.is_some());
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
@@ -820,6 +859,25 @@ impl Analyzer {
             .await?;
         let (cov, possible, related) = (&ctx.cov, &ctx.possible, &ctx.related);
         tracker.stage(Stage::Drafts);
+        let (kept, none) = (
+            gaps.iter().filter(|g| g.earlier).count(),
+            gaps.iter().filter(|g| g.failed).count(),
+        );
+        if kept > 0 {
+            warnings.push(format!(
+                "The AI failed on {kept} stor{} in this run; the report shows {} earlier result. Analyze the project again to update {}.",
+                if kept == 1 { "y" } else { "ies" },
+                if kept == 1 { "its" } else { "their" },
+                if kept == 1 { "it" } else { "them" },
+            ));
+        }
+        if none > 0 {
+            warnings.push(format!(
+                "The AI failed on {none} stor{} without an earlier result (\"Not analysed\"). Analyze the project again to add {}.",
+                if none == 1 { "y" } else { "ies" },
+                if none == 1 { "it" } else { "them" },
+            ));
+        }
         let reused = tracker.snapshot().reused;
 
         // Save drafts, skipping exact and (with embeddings) near-duplicates of existing tests,
@@ -896,8 +954,16 @@ impl Analyzer {
         }
         let mut new_drafts = 0;
         for (t, k) in candidates.iter().zip(&keep) {
-            if *k && self.store.add_draft(project, t)?.is_some() {
+            if !*k {
+                continue;
+            }
+            if let Some(id) = self.store.add_draft(project, t)? {
                 new_drafts += 1;
+                if self.s.auto_publish {
+                    // approved without a review; creating it in Jira still asks
+                    self.store
+                        .set_status(id, "approved", None, Some("approved automatically"))?;
+                }
             }
         }
         let skipped_titles: HashSet<String> = skipped
@@ -947,6 +1013,7 @@ impl Analyzer {
                         "description": t.description.chars().take(400).collect::<String>(),
                     })).collect::<Vec<_>>()).unwrap_or_default(),
                     "coverage_score": g.coverage_score,
+                    "earlier_result": g.earlier,
                     "missing_scenarios": g.missing_scenarios,
                     "possible_tests": maybe.iter().map(|(t, sim)| json!({
                         "key": t.key, "summary": t.summary, "similarity": ((*sim as f64) * 100.0).round() / 100.0,

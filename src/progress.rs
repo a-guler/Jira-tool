@@ -6,6 +6,7 @@ use std::time::Instant;
 use serde::Serialize;
 
 use crate::limits::{Meter, Totals};
+use crate::sync::Locked;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,7 +175,7 @@ impl Tracker {
     /// Ends the running step (if any) and starts `next` (none: Finished).
     fn next_step(&self, next: Option<Stage>) {
         let now = self.tokens();
-        let mut st = self.steps.lock().unwrap();
+        let mut st = self.steps.locked();
         if let Some((stage, since, base)) = st.1.take() {
             if next == Some(stage) {
                 st.1 = Some((stage, since, base));
@@ -193,7 +194,7 @@ impl Tracker {
     /// The steps so far, the running one included.
     pub fn steps(&self) -> Vec<StepTime> {
         let now = self.tokens();
-        let st = self.steps.lock().unwrap();
+        let st = self.steps.locked();
         let mut out = st.0.clone();
         if let Some((stage, since, base)) = &st.1 {
             out.push(Self::step_time(*stage, *since, base, &now, false));
@@ -203,16 +204,16 @@ impl Tracker {
 
     /// Count this run's tokens from `meter`, against `budget` (0 = none).
     pub fn attach_meter(&self, meter: Option<std::sync::Arc<Meter>>, budget: u64) {
-        *self.meter.lock().unwrap() = meter.map(|m| {
+        *self.meter.locked() = meter.map(|m| {
             let base = m.totals();
             (m, base)
         });
-        self.snap.lock().unwrap().token_budget = budget;
+        self.snap.locked().token_budget = budget;
     }
 
     /// Tokens used by this run so far.
     pub fn tokens(&self) -> Totals {
-        match &*self.meter.lock().unwrap() {
+        match &*self.meter.locked() {
             Some((m, base)) => m.totals().since(base),
             None => Totals::default(),
         }
@@ -220,7 +221,7 @@ impl Tracker {
 
     /// True once the token budget is used up (and remembers it).
     pub fn over_budget(&self) -> bool {
-        let budget = self.snap.lock().unwrap().token_budget;
+        let budget = self.snap.locked().token_budget;
         if budget > 0 && self.tokens().total() >= budget {
             self.limit_hit.store(true, Ordering::Relaxed);
         }
@@ -228,15 +229,15 @@ impl Tracker {
     }
 
     pub fn set_estimate(&self, tokens: u64) {
-        self.snap.lock().unwrap().tokens_estimate = Some(tokens);
+        self.snap.locked().tokens_estimate = Some(tokens);
     }
 
     pub fn snapshot(&self) -> Snapshot {
         let tokens = self.tokens();
-        let mut s = self.snap.lock().unwrap().clone();
+        let mut s = self.snap.locked().clone();
         if s.state == State::Running {
             s.tokens = tokens;
-            if let Some((m, _)) = self.meter.lock().unwrap().as_ref() {
+            if let Some((m, _)) = self.meter.locked().as_ref() {
                 s.busy_wait_s = m.paused_for();
                 s.slowed_rpm = m.slowed_rpm();
             }
@@ -250,7 +251,7 @@ impl Tracker {
     }
 
     fn eta(&self, s: &Snapshot) -> Option<u64> {
-        let (t0, base) = (*self.analyse_start.lock().unwrap())?;
+        let (t0, base) = (*self.analyse_start.locked())?;
         let analysed = s.done.saturating_sub(base);
         if s.stage != Stage::Analyse || analysed == 0 {
             return None;
@@ -261,36 +262,36 @@ impl Tracker {
 
     pub fn stage(&self, stage: Stage) {
         self.next_step((stage != Stage::Finished).then_some(stage));
-        let mut s = self.snap.lock().unwrap();
+        let mut s = self.snap.locked();
         s.stage = stage;
         s.stage_label = stage.label();
         if stage == Stage::Analyse {
-            *self.analyse_start.lock().unwrap() = Some((Instant::now(), s.done));
+            *self.analyse_start.locked() = Some((Instant::now(), s.done));
         }
     }
 
     pub fn uses_embeddings(&self, yes: bool) {
-        self.snap.lock().unwrap().embeddings = yes;
+        self.snap.locked().embeddings = yes;
     }
 
     pub fn set_total(&self, total: usize) {
-        self.snap.lock().unwrap().total = total;
+        self.snap.locked().total = total;
     }
 
     /// Stories re-used from an earlier run (counted as done).
     pub fn light_stories(&self, n: usize) {
-        self.snap.lock().unwrap().light_stories = n;
+        self.snap.locked().light_stories = n;
     }
 
     pub fn reused(&self, n: usize) {
-        let mut s = self.snap.lock().unwrap();
+        let mut s = self.snap.locked();
         s.reused += n;
         s.done += n;
     }
 
     /// A batch came back: `ok` stories analysed, `failed` not.
     pub fn batch_done(&self, ok: usize, failed: usize) {
-        let mut s = self.snap.lock().unwrap();
+        let mut s = self.snap.locked();
         s.done += ok + failed;
         s.failed += failed;
     }
@@ -298,7 +299,7 @@ impl Tracker {
     pub fn finish(&self, state: State, error: Option<String>) {
         self.next_step(None);
         let steps = self.steps();
-        let mut s = self.snap.lock().unwrap();
+        let mut s = self.snap.locked();
         s.steps = steps;
         s.state = state;
         s.error = error;
@@ -306,7 +307,7 @@ impl Tracker {
         s.eta_s = None;
         drop(s);
         let tokens = self.tokens();
-        let mut s = self.snap.lock().unwrap();
+        let mut s = self.snap.locked();
         s.tokens = tokens;
         if state == State::Done {
             s.stage = Stage::Finished;
@@ -315,11 +316,11 @@ impl Tracker {
     }
 
     pub fn set_note(&self, note: &str) {
-        self.snap.lock().unwrap().note = Some(note.into());
+        self.snap.locked().note = Some(note.into());
     }
 
     pub fn set_automatic(&self) {
-        self.snap.lock().unwrap().automatic = true;
+        self.snap.locked().automatic = true;
     }
 
     pub fn cancel(&self) {
@@ -331,7 +332,7 @@ impl Tracker {
     }
 
     pub fn running(&self) -> bool {
-        self.snap.lock().unwrap().state == State::Running
+        self.snap.locked().state == State::Running
     }
 }
 

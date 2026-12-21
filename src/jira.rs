@@ -6,6 +6,7 @@ use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
+use crate::kept::Kept;
 use crate::models::{Issue, JiraUser, Link, Project, Sprint, TestRun, TestStep, Version};
 use crate::polite::{Gate, SendVia};
 
@@ -524,14 +525,13 @@ pub fn parse_issue_full(
 pub struct JiraClient {
     http: Client,
     s: Settings,
-    /// All Jira fields as (id, name, type, custom type), fetched once to resolve field names.
-    all_fields: tokio::sync::OnceCell<Vec<[String; 4]>>,
-    /// Test sets are kept by Xray's REST API (true) or as issue links (false); decided once.
-    xray_sets: tokio::sync::OnceCell<bool>,
+    /// All Jira fields as (id, name, type, custom type), kept to resolve field names. Like the
+    /// next two, an answer is kept only when Jira gave one, until "Read Jira again".
+    all_fields: Kept<std::sync::Arc<Vec<[String; 4]>>>,
+    /// Xray Server / Data Center is installed in this Jira.
+    xray_here: Kept<bool>,
     /// The test step API found in auto mode (None: none)
-    steps_api: tokio::sync::OnceCell<Option<&'static str>>,
-    /// Set once Xray's test execution API answered "not found": not asked again.
-    no_xray_exec: std::sync::atomic::AtomicBool,
+    steps_api: Kept<Option<&'static str>>,
     /// Xray Cloud's API, on Jira Cloud with an Xray API key.
     xray: Option<crate::xray_cloud::XrayCloud>,
     /// Few requests at a time; waits and retries when Jira says it is busy (429 / 503).
@@ -559,67 +559,137 @@ impl JiraClient {
             http,
             s: s.clone(),
             all_fields: Default::default(),
-            xray_sets: Default::default(),
+            xray_here: Default::default(),
             steps_api: Default::default(),
-            no_xray_exec: Default::default(),
             gate: Gate::default(),
         })
     }
 
     /// The severity field id: the setting itself (customfield_…), or the id of the field with
     /// that name. Empty when no severity field is set or found.
-    async fn severity_id(&self) -> String {
+    async fn severity_id(&self) -> Result<String> {
         self.field_id(&self.s.severity_field).await
     }
 
     /// A field's id: `want` itself when it already is one (customfield_…, priority, …), else
     /// the id of the field with that name. Empty when nothing is set or found.
-    async fn field_id(&self, want: &str) -> String {
+    async fn field_id(&self, want: &str) -> Result<String> {
         let want = want.trim();
         if want.is_empty()
             || want.starts_with("customfield_")
             || BASE_FIELDS.contains(&want)
             || want == "environment"
         {
-            return want.to_string();
+            return Ok(want.to_string());
         }
-        match self
-            .field_list()
-            .await
-            .iter()
-            .find(|[_, n, ..]| n.eq_ignore_ascii_case(want))
-        {
-            Some([id, ..]) => id.clone(),
-            None => {
-                tracing::warn!("field \"{want}\" not found in Jira");
-                String::new()
-            }
-        }
+        let all = self.field_list().await?;
+        Ok(
+            match all.iter().find(|[_, n, ..]| n.eq_ignore_ascii_case(want)) {
+                Some([id, ..]) => id.clone(),
+                None => {
+                    tracing::debug!("field \"{want}\" not found in Jira");
+                    String::new()
+                }
+            },
+        )
     }
 
-    /// Every field as [id, name, type, custom type], read once.
-    async fn field_list(&self) -> &Vec<[String; 4]> {
+    /// Every field as [id, name, type, custom type]. An error when Jira could not say: reading
+    /// issues without their severity or epic would look as if they had none.
+    async fn field_list(&self) -> Result<std::sync::Arc<Vec<[String; 4]>>> {
         self.all_fields
-            .get_or_init(|| async {
-                let fields = self
-                    .send(self.req(reqwest::Method::GET, "/rest/api/2/field"))
+            .get(async {
+                let resp = self
+                    .req(reqwest::Method::GET, "/rest/api/2/field")
+                    .send_via(&self.gate)
                     .await
-                    .unwrap_or_default();
-                fields
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|f| {
-                        [
-                            str_at(f, &["id"]).to_string(),
-                            str_at(f, &["name"]).to_string(),
-                            str_at(f, &["schema", "type"]).to_string(),
-                            str_at(f, &["schema", "custom"]).to_string(),
-                        ]
-                    })
-                    .collect()
+                    .context("reading Jira's fields")?;
+                if matches!(
+                    resp.status(),
+                    StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::METHOD_NOT_ALLOWED
+                ) {
+                    tracing::warn!("Jira does not list its fields ({})", resp.status());
+                    return Ok(Default::default());
+                }
+                let fields = json_of(resp).await.context("reading Jira's fields")?;
+                Ok(std::sync::Arc::new(
+                    fields
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|f| {
+                            [
+                                str_at(f, &["id"]).to_string(),
+                                str_at(f, &["name"]).to_string(),
+                                str_at(f, &["schema", "type"]).to_string(),
+                                str_at(f, &["schema", "custom"]).to_string(),
+                            ]
+                        })
+                        .collect(),
+                ))
             })
             .await
+    }
+
+    /// Whether Xray Server / Data Center is installed: its list of test statuses exists. An error
+    /// when it could not be asked (nothing is assumed then).
+    async fn xray_here(&self) -> Result<bool> {
+        self.xray_here
+            .get(async {
+                let r = self
+                    .req(
+                        reqwest::Method::GET,
+                        "/rest/raven/1.0/api/settings/teststatuses",
+                    )
+                    .send_via(&self.gate)
+                    .await
+                    .context("asking for Xray")?;
+                let here = match r.status() {
+                    c if c.is_success() => true,
+                    // it is there, this account may not read its settings
+                    StatusCode::FORBIDDEN => true,
+                    StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => false,
+                    c => bail!("Xray could not be asked ({c})"),
+                };
+                tracing::info!("Xray: {}", if here { "installed" } else { "not found" });
+                Ok(here)
+            })
+            .await
+    }
+
+    /// Every item of a paged Xray list (`page`, `limit`), each `id` once. None: Xray has no such
+    /// list ([`StatusCode::NOT_FOUND`]).
+    async fn xray_pages(&self, path: &str, id: &str) -> Result<Option<Vec<Value>>> {
+        let mut out: Vec<Value> = vec![];
+        let mut seen = std::collections::HashSet::new();
+        for page in 1..=XRAY_PAGES {
+            let resp = self
+                .req(reqwest::Method::GET, path)
+                .query(&[("page", page.to_string()), ("limit", XRAY_PAGE.to_string())])
+                .send_via(&self.gate)
+                .await
+                .context("reading from Xray")?;
+            if resp.status() == StatusCode::NOT_FOUND {
+                if page == 1 {
+                    return Ok(None);
+                }
+                break;
+            }
+            let v = json_of(resp).await.context("reading from Xray")?;
+            let got = v.as_array().cloned().unwrap_or_default();
+            let n = got.len();
+            let before = out.len();
+            out.extend(
+                got.into_iter()
+                    .filter(|x| seen.insert(str_at(x, &[id]).to_string())),
+            );
+            // the last page is short; a round number may be Xray's own, lower maximum. A server
+            // that does not page sends the same list again: nothing new, so it ends there too.
+            if n == 0 || out.len() == before || (n < XRAY_PAGE && !n.is_multiple_of(50)) {
+                break;
+            }
+        }
+        Ok(Some(out))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -650,16 +720,11 @@ impl JiraClient {
                 .map(|v| json!({"name": v}))
                 .collect::<Vec<_>>());
         }
-        let post = |f: &Value| {
-            self.req(reqwest::Method::POST, "/rest/api/2/issue")
-                .json(&json!({"fields": f}))
-        };
         let mut dropped = vec![];
-        let mut resp = post(&fields).send_via(&self.gate).await?;
-        if resp.status() == StatusCode::BAD_REQUEST {
+        let (mut status, mut v) = self.post_issue(&fields).await?;
+        if status == StatusCode::BAD_REQUEST {
             // Leave out the optional fields Jira refused (a priority the scheme lacks, a version
             // that does not exist or a field not on the create screen) and try once more.
-            let v: Value = resp.json().await.unwrap_or(Value::Null);
             let refused: Vec<String> = v["errors"]
                 .as_object()
                 .map(|e| e.keys().cloned().collect())
@@ -678,49 +743,87 @@ impl JiraClient {
                 anyhow::bail!("Creating issue failed (400 Bad Request): {v}");
             }
             tracing::warn!("creating issue: left out {} ({v})", dropped.join(", "));
-            resp = post(&fields).send_via(&self.gate).await?;
+            (status, v) = self.post_issue(&fields).await?;
         }
-        let status = resp.status();
-        let v: Value = resp.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            anyhow::bail!("Creating issue failed ({status}): {v}");
-        }
-        Ok((str_at(&v, &["key"]).to_string(), dropped))
+        Ok((new_key(status, &v)?, dropped))
     }
 
-    /// Which test step API the server has: Xray (Server/DC) or Zephyr Squad, tried on `key`.
-    async fn probe_steps_api(&self, key: &str) -> Option<&'static str> {
-        let ok = |r: reqwest::Result<reqwest::Response>| matches!(r, Ok(resp) if resp.status().is_success());
-        let found = if ok(self
-            .req(
-                reqwest::Method::GET,
-                &format!("/rest/raven/1.0/api/test/{key}/step"),
-            )
+    /// Ask Jira to create an issue. [`AnswerLost`] when Jira may have created it without saying
+    /// so: the connection was lost after the request went out, or the server failed (5xx).
+    async fn post_issue(&self, fields: &Value) -> Result<(StatusCode, Value)> {
+        let lost = |why: String| AnswerLost {
+            summary: str_at(fields, &["summary"]).to_string(),
+            why,
+        };
+        let sent = self
+            .req(reqwest::Method::POST, "/rest/api/2/issue")
+            .json(&json!({ "fields": fields }))
             .send_via(&self.gate)
-            .await)
-        {
-            Some("xray")
-        } else {
-            match self.issue_id(key).await {
-                Ok(id)
-                    if ok(self
-                        .req(
-                            reqwest::Method::GET,
-                            &format!("/rest/zapi/latest/teststep/{id}"),
-                        )
-                        .send_via(&self.gate)
-                        .await) =>
-                {
-                    Some("zephyr")
+            .await;
+        let resp = match sent {
+            Ok(r) => r,
+            // Jira was not reached, so nothing was created
+            Err(e) if e.is_connect() || e.is_builder() => return Err(e.into()),
+            Err(e) if e.is_timeout() => bail!(lost("it did not answer in time".into())),
+            Err(e) => bail!(lost(format!("the connection was lost: {e}"))),
+        };
+        let status = resp.status();
+        if status.is_server_error() {
+            let text: String = resp.text().await.unwrap_or_default();
+            let text: String = text.chars().take(300).collect();
+            bail!(lost(format!("it answered {status} {text}").trim().into()));
+        }
+        let v: Value = match resp.text().await {
+            Ok(t) => serde_json::from_str(&t).unwrap_or(Value::Null),
+            Err(_) => Value::Null,
+        };
+        if status.is_success() && str_at(&v, &["key"]).is_empty() {
+            bail!(lost("its answer did not name the new issue".into()));
+        }
+        Ok((status, v))
+    }
+
+    /// Which test step API the server has: Xray (Server/DC) or Zephyr Squad, tried on `key`. An
+    /// error when Jira could not say; "none" is kept only when neither tool is installed, as one
+    /// test may refuse for a reason of its own.
+    async fn find_steps_api(&self, key: &str) -> Result<Option<&'static str>> {
+        if let Some(known) = self.steps_api.now() {
+            return Ok(known);
+        }
+        let ask = |path: String| async move {
+            let r = self
+                .req(reqwest::Method::GET, &path)
+                .send_via(&self.gate)
+                .await
+                .context("looking for the test step API")?;
+            match r.status() {
+                c if c.is_success() => Ok(true),
+                c if c == StatusCode::UNAUTHORIZED || c.is_server_error() => {
+                    bail!("the test step API could not be asked ({c})")
                 }
-                _ => None,
+                _ => Ok(false),
             }
         };
-        tracing::info!(
-            "test steps: {}",
-            found.unwrap_or("in the description (no Xray or Zephyr step API)")
-        );
-        found
+        let found = if ask(format!("/rest/raven/1.0/api/test/{key}/step")).await? {
+            Some("xray")
+        } else if ask(format!(
+            "/rest/zapi/latest/teststep/{}",
+            self.issue_id(key).await?
+        ))
+        .await?
+        {
+            Some("zephyr")
+        } else {
+            None
+        };
+        if found.is_some() || !self.xray_here().await? {
+            tracing::info!(
+                "test steps: {}",
+                found.unwrap_or("in the description (no Xray or Zephyr step API)")
+            );
+            self.steps_api.set(found);
+        }
+        Ok(found)
     }
 
     async fn issue_id(&self, key: &str) -> Result<String> {
@@ -774,40 +877,22 @@ impl JiraClient {
     }
 
     /// Whether test sets are read and changed through Xray (Server / Data Center) rather than as
-    /// issue links. `probe`: a test set key to try the Xray API on, in auto mode.
-    async fn uses_xray_sets(&self, probe: &str) -> bool {
+    /// issue links. An error when it could not be asked: links would then be made by mistake.
+    async fn uses_xray_sets(&self) -> Result<bool> {
         match self.s.test_set_mode.as_str() {
-            "xray" => return true,
-            "links" => return false,
+            "xray" => return Ok(true),
+            "links" => return Ok(false),
             _ => {}
         }
         // Xray's REST API for test sets exists on Server / Data Center only
         if self.s.jira_deployment == JiraDeployment::Cloud {
-            return false;
+            return Ok(false);
         }
-        *self
-            .xray_sets
-            .get_or_init(|| async {
-                let r = self
-                    .req(
-                        reqwest::Method::GET,
-                        &format!("/rest/raven/1.0/api/testset/{probe}/test"),
-                    )
-                    .query(&[("limit", "1")])
-                    .send_via(&self.gate)
-                    .await;
-                let ok = matches!(&r, Ok(resp) if resp.status().is_success());
-                tracing::info!(
-                    "test sets: {}",
-                    if ok { "Xray REST API" } else { "issue links" }
-                );
-                ok
-            })
-            .await
+        self.xray_here().await
     }
 
     /// The configured NCR detail fields as (label, id), leaving out those not found.
-    async fn detail_fields(&self) -> Vec<(String, String)> {
+    async fn detail_fields(&self) -> Result<Vec<(String, String)>> {
         let mut out = Vec::new();
         for name in self
             .s
@@ -815,24 +900,24 @@ impl JiraClient {
             .iter()
             .chain(&self.s.ncr_verification_fields)
         {
-            let id = self.field_id(name).await;
+            let id = self.field_id(name).await?;
             if !id.is_empty() && !out.iter().any(|(_, i)| i == &id) {
                 out.push((name.trim().to_string(), id));
             }
         }
-        out
+        Ok(out)
     }
 
     /// Ids of the planned end date fields this Jira has (see [`END_DATE_FIELDS`]).
-    async fn end_date_fields(&self) -> Vec<String> {
+    async fn end_date_fields(&self) -> Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();
         for name in END_DATE_FIELDS {
-            let id = self.field_id(name).await;
+            let id = self.field_id(name).await?;
             if !id.is_empty() && !out.contains(&id) {
                 out.push(id);
             }
         }
-        out
+        Ok(out)
     }
 
     fn req(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
@@ -849,21 +934,55 @@ impl JiraClient {
     }
 
     async fn send(&self, rb: RequestBuilder) -> Result<Value> {
-        let resp = rb.send_via(&self.gate).await?;
-        let status = resp.status();
-        let text = resp.text().await?;
-        if !status.is_success() {
-            anyhow::bail!(
-                "Jira returned {status}: {}",
-                text.chars().take(500).collect::<String>()
-            );
-        }
-        Ok(if text.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_str(&text)?
-        })
+        json_of(rb.send_via(&self.gate).await?).await
     }
+}
+
+/// Jira may have created the issue, but its answer did not arrive. Creating it again could make
+/// a second one: look for it first (see [`crate::audit`]).
+#[derive(Debug)]
+pub struct AnswerLost {
+    pub summary: String,
+    pub why: String,
+}
+impl std::fmt::Display for AnswerLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Jira did not confirm that it created \"{}\": {}",
+            self.summary, self.why
+        )
+    }
+}
+impl std::error::Error for AnswerLost {}
+
+/// The key of the issue Jira created, or why it refused.
+fn new_key(status: StatusCode, v: &Value) -> Result<String> {
+    if !status.is_success() {
+        bail!("Creating issue failed ({status}): {v}");
+    }
+    Ok(str_at(v, &["key"]).to_string())
+}
+
+/// Items asked per page of an Xray list, and the most pages read.
+const XRAY_PAGE: usize = 200;
+const XRAY_PAGES: usize = 50;
+
+/// The JSON of an answer (Null when empty), or an error with its status and text.
+async fn json_of(resp: reqwest::Response) -> Result<Value> {
+    let status = resp.status();
+    let text = resp.text().await?;
+    if !status.is_success() {
+        anyhow::bail!(
+            "Jira returned {status}: {}",
+            text.chars().take(500).collect::<String>()
+        );
+    }
+    Ok(if text.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&text)?
+    })
 }
 
 /// The day of a run's time, from ISO 8601 or Xray Server's "21/Sep/20 10:40 AM".
@@ -884,6 +1003,12 @@ pub fn run_day(when: &str) -> Option<String> {
 
 #[async_trait]
 impl JiraApi for JiraClient {
+    fn forget(&self) {
+        self.all_fields.forget();
+        self.xray_here.forget();
+        self.steps_api.forget();
+    }
+
     async fn list_projects(&self) -> Result<Vec<Project>> {
         let v = self
             .send(self.req(reqwest::Method::GET, "/rest/api/2/project"))
@@ -899,8 +1024,8 @@ impl JiraApi for JiraClient {
     }
 
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
-        let severity = self.severity_id().await;
-        let details = self.detail_fields().await;
+        let severity = self.severity_id().await?;
+        let details = self.detail_fields().await?;
         let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
         if !self.s.acceptance_criteria_field.is_empty() {
             fields.push(&self.s.acceptance_criteria_field);
@@ -909,11 +1034,11 @@ impl JiraApi for JiraClient {
             fields.push(&severity);
         }
         fields.extend(details.iter().map(|(_, id)| id.as_str()));
-        let ends = self.end_date_fields().await;
+        let ends = self.end_date_fields().await?;
         fields.extend(ends.iter().map(String::as_str));
         // Server / DC keep the epic in the "Epic Link" field (Cloud: parent)
         let epic_link = match self.s.jira_deployment {
-            JiraDeployment::Server => self.field_id("Epic Link").await,
+            JiraDeployment::Server => self.field_id("Epic Link").await?,
             JiraDeployment::Cloud => String::new(),
         };
         if !epic_link.is_empty() {
@@ -1067,12 +1192,7 @@ impl JiraApi for JiraClient {
             "zephyr" => Some("zephyr"),
             // auto: the step APIs exist on Server / Data Center only
             _ if self.s.jira_deployment == JiraDeployment::Cloud => None,
-            _ => {
-                *self
-                    .steps_api
-                    .get_or_init(|| self.probe_steps_api(key))
-                    .await
-            }
+            _ => self.find_steps_api(key).await?,
         };
         match api {
             Some("xray") => {
@@ -1122,8 +1242,8 @@ impl JiraApi for JiraClient {
             return Ok(false);
         }
         let (kind, scenario) = (
-            self.field_id("Test Type").await,
-            self.field_id("Cucumber Scenario").await,
+            self.field_id("Test Type").await?,
+            self.field_id("Cucumber Scenario").await?,
         );
         if kind.is_empty() || scenario.is_empty() {
             return Ok(false);
@@ -1131,7 +1251,7 @@ impl JiraApi for JiraClient {
         let mut fields = json!({});
         fields[&kind] = json!({"value": "Cucumber"});
         fields[&scenario] = json!(steps);
-        let cucumber_kind = self.field_id("Cucumber Test Type").await;
+        let cucumber_kind = self.field_id("Cucumber Test Type").await?;
         if !cucumber_kind.is_empty() {
             fields[&cucumber_kind] = json!({"value": "Scenario"});
         }
@@ -1145,7 +1265,7 @@ impl JiraApi for JiraClient {
 
     async fn precondition_field(&self) -> Result<Option<(String, String)>> {
         let want = self.s.test_precondition_field.trim();
-        let all = self.field_list().await;
+        let all = self.field_list().await?;
         if !want.is_empty() {
             return Ok(all
                 .iter()
@@ -1177,8 +1297,8 @@ impl JiraApi for JiraClient {
             return Ok(None);
         }
         let (cond, kind) = (
-            self.field_id("Conditions").await,
-            self.field_id("Pre-Condition Type").await,
+            self.field_id("Conditions").await?,
+            self.field_id("Pre-Condition Type").await?,
         );
         let summary: String = summary.chars().take(250).collect();
         let mut fields = json!({
@@ -1191,28 +1311,17 @@ impl JiraApi for JiraClient {
         } else {
             fields[&cond] = json!(conditions);
         }
-        let post = |f: &Value| {
-            self.req(reqwest::Method::POST, "/rest/api/2/issue")
-                .json(&json!({ "fields": f }))
-        };
         let mut manual = fields.clone();
         if !kind.is_empty() {
             manual[&kind] = json!({"value": "Manual"});
         }
-        let v = match self.send(post(&manual)).await {
-            Ok(v) => v,
+        let (mut status, mut v) = self.post_issue(&manual).await?;
+        if !status.is_success() && !kind.is_empty() {
             // without the type, if Jira refused it
-            Err(e) if !kind.is_empty() => {
-                tracing::warn!("creating a Pre-Condition with its type failed: {e:#}");
-                self.send(post(&fields)).await?
-            }
-            Err(e) => return Err(e),
-        };
-        let key = str_at(&v, &["key"]).to_string();
-        if key.is_empty() {
-            anyhow::bail!("Jira did not return the new Pre-Condition's key");
+            tracing::warn!("creating a Pre-Condition with its type failed ({status}): {v}");
+            (status, v) = self.post_issue(&fields).await?;
         }
-        Ok(Some(key))
+        Ok(Some(new_key(status, &v)?))
     }
 
     async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
@@ -1231,7 +1340,7 @@ impl JiraApi for JiraClient {
         // else through the test's association field
         let id = self
             .field_id("Pre-Conditions association with a Test")
-            .await;
+            .await?;
         if id.is_empty() {
             return Err(first);
         }
@@ -1292,34 +1401,20 @@ impl JiraApi for JiraClient {
             let id = self.issue_id(set_key).await?;
             return Ok(Some(x.test_set_tests(&id).await?));
         }
-        if !self.uses_xray_sets(set_key).await {
+        if !self.uses_xray_sets().await? {
             return Ok(None);
         }
-        let mut keys = Vec::new();
-        for page in 1..=50 {
-            let v = self
-                .send(
-                    self.req(
-                        reqwest::Method::GET,
-                        &format!("/rest/raven/1.0/api/testset/{set_key}/test"),
-                    )
-                    .query(&[("page", page.to_string()), ("limit", "200".to_string())]),
-                )
-                .await?;
-            let got: Vec<String> = v
-                .as_array()
-                .into_iter()
-                .flatten()
+        let path = format!("/rest/raven/1.0/api/testset/{set_key}/test");
+        let Some(tests) = self.xray_pages(&path, "key").await? else {
+            bail!("Xray has no test set {set_key} (404)");
+        };
+        Ok(Some(
+            tests
+                .iter()
                 .map(|t| str_at(t, &["key"]).to_string())
                 .filter(|k| !k.is_empty())
-                .collect();
-            let n = got.len();
-            keys.extend(got);
-            if n < 200 {
-                break;
-            }
-        }
-        Ok(Some(keys))
+                .collect(),
+        ))
     }
 
     async fn change_test_set(
@@ -1340,7 +1435,7 @@ impl JiraApi for JiraClient {
                 .change_test_set(&ids[set_key], &id(add), &id(remove))
                 .await;
         }
-        if self.uses_xray_sets(set_key).await {
+        if self.uses_xray_sets().await? {
             self.send(
                 self.req(
                     reqwest::Method::POST,
@@ -1491,6 +1586,10 @@ impl JiraApi for JiraClient {
                     body.chars().take(300).collect::<String>()
                 );
             }
+            // links stand in for a missing Xray only
+            if self.xray_here().await? {
+                bail!("Xray has no test execution {execution_key} (404)");
+            }
         }
         // no Xray: link the tests to the execution
         for t in tests {
@@ -1500,40 +1599,31 @@ impl JiraApi for JiraClient {
     }
 
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
-        use std::sync::atomic::Ordering;
         if let Some(x) = &self.xray {
             let id = self.issue_id(execution_key).await?;
             return Ok(Some(x.execution_runs(&id).await?));
         }
         // Xray Server / Data Center; Xray Cloud has a separate API
-        if self.s.jira_deployment != JiraDeployment::Server
-            || self.no_xray_exec.load(Ordering::Relaxed)
-        {
+        if self.s.jira_deployment != JiraDeployment::Server {
             return Ok(None);
         }
-        let resp = self
-            .req(
-                reqwest::Method::GET,
-                &format!("/rest/raven/1.0/api/testexec/{execution_key}/test"),
-            )
-            .send_via(&self.gate)
-            .await?;
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            self.no_xray_exec.store(true, Ordering::Relaxed);
+        let path = format!("/rest/raven/1.0/api/testexec/{execution_key}/test");
+        let Some(runs) = self.xray_pages(&path, "key").await? else {
+            // no Xray in this Jira, or no such execution (the others may be fine)
+            if self.xray_here().await? {
+                bail!("Xray has no test execution {execution_key} (404)");
+            }
             return Ok(None);
-        }
-        if !resp.status().is_success() {
-            return Ok(None);
-        }
-        let v: Value = resp.json().await.unwrap_or_default();
-        Ok(v.as_array().map(|runs| {
+        };
+        self.xray_here.set(true);
+        Ok(Some(
             runs.iter()
                 .map(|r| TestRun {
                     test: r["key"].as_str().unwrap_or_default().to_string(),
                     status: r["status"].as_str().unwrap_or("TODO").to_uppercase(),
                 })
-                .collect()
-        }))
+                .collect(),
+        ))
     }
 
     async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
@@ -1589,12 +1679,7 @@ impl JiraApi for JiraClient {
         let api = match self.s.test_steps_mode.as_str() {
             "xray" => Some("xray"),
             "zephyr" => Some("zephyr"),
-            _ => {
-                *self
-                    .steps_api
-                    .get_or_init(|| self.probe_steps_api(key))
-                    .await
-            }
+            _ => self.find_steps_api(key).await?,
         };
         let v = match api {
             Some("xray") => {
@@ -1788,7 +1873,7 @@ impl JiraApi for JiraClient {
                 self.send(put(json!({"versions": names(v)}))).await?
             }
             FieldChange::Severity(s) => {
-                let id = self.severity_id().await;
+                let id = self.severity_id().await?;
                 if id.is_empty() {
                     anyhow::bail!("no severity field is set in Settings → Jira");
                 }
@@ -1852,19 +1937,13 @@ impl JiraApi for JiraClient {
         });
         // Data Center / Server: an epic must have an "Epic Name"
         if self.s.jira_deployment == JiraDeployment::Server {
-            let id = self.field_id("Epic Name").await;
+            let id = self.field_id("Epic Name").await?;
             if !id.is_empty() {
                 fields[id] = json!(name.chars().take(250).collect::<String>());
             }
         }
-        let v = self
-            .send(
-                self.req(reqwest::Method::POST, "/rest/api/2/issue")
-                    .json(&json!({ "fields": fields })),
-            )
-            .await
-            .with_context(|| format!("creating the epic \"{name}\" failed"))?;
-        Ok(str_at(&v, &["key"]).to_string())
+        let (status, v) = self.post_issue(&fields).await?;
+        new_key(status, &v).with_context(|| format!("creating the epic \"{name}\" failed"))
     }
 
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
@@ -1877,7 +1956,7 @@ impl JiraApi for JiraClient {
             JiraDeployment::Cloud if epic.is_empty() => json!({ "parent": null }),
             JiraDeployment::Cloud => json!({ "parent": { "key": epic } }),
             JiraDeployment::Server => {
-                let id = self.field_id("Epic Link").await;
+                let id = self.field_id("Epic Link").await?;
                 if id.is_empty() {
                     anyhow::bail!("this Jira has no \"Epic Link\" field");
                 }
@@ -1894,7 +1973,7 @@ impl JiraApi for JiraClient {
     }
 
     async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
-        let id = self.field_id(field).await;
+        let id = self.field_id(field).await?;
         if id.is_empty() {
             anyhow::bail!("no field named \"{field}\"");
         }

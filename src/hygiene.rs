@@ -246,7 +246,8 @@ impl Analyzer {
     /// The test suite's health checks and its automation candidates.
     pub async fn test_suite(&self, project: &str) -> Result<Value> {
         let d = self.load_test_sets(project).await?;
-        let execs = self.recent_execution_runs(project, "").await;
+        let recent = self.recent_execution_runs(project, "").await;
+        let execs = recent.runs;
         let hist = histories(&execs);
         let report = self.store.latest_report(project).ok().flatten();
         let today = chrono::Utc::now().date_naive();
@@ -290,7 +291,9 @@ impl Analyzer {
                 "Steps were read for the first {MAX_STEP_READS} tests with no description; {not_read} more were not checked for steps."
             ));
         }
-        if execs.is_empty() {
+        if let Some(n) = recent.note {
+            notes.push(n);
+        } else if execs.is_empty() {
             notes.push(
                 "No run results were found in the last 120 days, so runs were not checked.".into(),
             );

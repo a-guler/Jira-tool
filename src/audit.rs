@@ -3,13 +3,15 @@
 //! [`Audited`] wraps a Jira connection: reads pass through, and each write that succeeds is
 //! logged in the store with the issue, what was done and when.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::future::Future;
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
-use crate::jira::{FieldChange, JiraApi};
+use crate::jira::{AnswerLost, FieldChange, JiraApi};
 use crate::models::{Issue, Project, Sprint, TestRun, TestStep, Version};
 use crate::store::Store;
 
@@ -84,6 +86,38 @@ pub fn duplicates(rows: &[Value], dismissed: &HashSet<String>) -> Vec<Value> {
     out
 }
 
+/// Issues Jira did not confirm: what was wanted -> when.
+const UNCONFIRMED: &str = "unconfirmed_issues";
+/// How long an unconfirmed issue is looked for before it is created again.
+const FORGET_AFTER: chrono::Duration = chrono::Duration::days(7);
+
+/// An issue the app wants to create, as it is recognised in Jira.
+struct Wanted {
+    project: String,
+    issue_type: String,
+    summary: String,
+}
+
+impl Wanted {
+    fn new(project: &str, issue_type: &str, summary: &str) -> Self {
+        Self {
+            project: project.into(),
+            issue_type: issue_type.into(),
+            // Jira keeps 250 characters of it (see `JiraClient::create`)
+            summary: words(&summary.chars().take(250).collect::<String>()),
+        }
+    }
+
+    fn id(&self) -> String {
+        format!("{}|{}|{}", self.project, self.issue_type, self.summary)
+    }
+}
+
+/// `t` with single spaces: Jira trims summaries.
+fn words(t: &str) -> String {
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub struct Audited {
     inner: Arc<dyn JiraApi>,
     store: Arc<Store>,
@@ -107,6 +141,97 @@ impl Audited {
         {
             tracing::warn!("could not record the Jira change on {issue}: {e:#}");
         }
+    }
+
+    /// Create an issue with `make`, without making a second one when Jira's answer got lost: the
+    /// app then looks for the issue in Jira, now and before the next try of the same issue.
+    /// `found`: the result for an issue that turned out to be there.
+    async fn create_once<T>(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        found: impl Fn(String) -> T,
+        make: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let want = Wanted::new(project, issue_type, summary);
+        let there = |key: String| {
+            tracing::info!("{key} was created although Jira's answer was lost");
+            self.log(
+                "created",
+                &key,
+                format!("{issue_type}: {}", short(summary, 160)),
+            );
+            found(key)
+        };
+        if let Some(since) = self.unconfirmed(&want) {
+            let hit = self.look_for(&want, since).await.context(
+                "Jira did not confirm an earlier attempt, and checking whether the issue exists \
+                 failed. Nothing was created now; try again",
+            )?;
+            self.set_unconfirmed(&want, None);
+            if let Some(key) = hit {
+                return Ok(there(key));
+            }
+        }
+        let started = chrono::Utc::now();
+        let e = match make.await {
+            Err(e) if e.is::<AnswerLost>() => e,
+            r => return r,
+        };
+        self.set_unconfirmed(&want, Some(started));
+        for wait in [0, 2] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            if let Ok(Some(key)) = self.look_for(&want, started).await {
+                self.set_unconfirmed(&want, None);
+                return Ok(there(key));
+            }
+        }
+        Err(e.context(
+            "The issue was not found in Jira now. The next attempt looks for it first, so it is not created twice",
+        ))
+    }
+
+    /// When an attempt to create this issue ended without an answer (none after [`FORGET_AFTER`]).
+    fn unconfirmed(&self, want: &Wanted) -> Option<DateTime<Utc>> {
+        let v = self.store.get_setting(UNCONFIRMED).ok().flatten()?;
+        let at = DateTime::parse_from_rfc3339(v.get(want.id())?.as_str()?).ok()?;
+        let at = at.with_timezone(&Utc);
+        (Utc::now() - at < FORGET_AFTER).then_some(at)
+    }
+
+    fn set_unconfirmed(&self, want: &Wanted, at: Option<DateTime<Utc>>) {
+        let r = self.store.change_setting(UNCONFIRMED, |old| {
+            let mut m = match old {
+                Some(Value::Object(m)) => m,
+                _ => Default::default(),
+            };
+            m.retain(|_, at| {
+                at.as_str()
+                    .and_then(|a| DateTime::parse_from_rfc3339(a).ok())
+                    .is_some_and(|a| Utc::now() - a.with_timezone(&Utc) < FORGET_AFTER)
+            });
+            match at {
+                Some(at) => m.insert(want.id(), json!(at.to_rfc3339())),
+                None => m.remove(&want.id()),
+            };
+            Ok(Value::Object(m))
+        });
+        if let Err(e) = r {
+            tracing::warn!("could not remember an unconfirmed issue: {e:#}");
+        }
+    }
+
+    /// The issue as wanted, created in Jira since `since` and not known to the app yet.
+    async fn look_for(&self, want: &Wanted, since: DateTime<Utc>) -> Result<Option<String>> {
+        let minutes = (Utc::now() - since).num_minutes() + 2;
+        let jql = crate::jira_cache::created_lately(&want.project, &want.issue_type, minutes);
+        for i in self.inner.search(&jql, 200).await? {
+            if words(&i.summary) == want.summary && !self.store.created_by_app(&i.key)? {
+                return Ok(Some(i.key));
+            }
+        }
+        Ok(None)
     }
 
     /// The issue as it is now, to remember what a change replaces (None: could not read it).
@@ -337,16 +462,19 @@ impl JiraApi for Audited {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String> {
-        let key = self
-            .inner
-            .create_issue(project, issue_type, summary, description, labels, priority)
-            .await?;
-        self.log(
-            "created",
-            &key,
-            format!("{issue_type}: {}", short(summary, 160)),
-        );
-        Ok(key)
+        self.create_once(project, issue_type, summary, |key| key, async {
+            let key = self
+                .inner
+                .create_issue(project, issue_type, summary, description, labels, priority)
+                .await?;
+            self.log(
+                "created",
+                &key,
+                format!("{issue_type}: {}", short(summary, 160)),
+            );
+            Ok(key)
+        })
+        .await
     }
     async fn create_test(
         &self,
@@ -358,24 +486,27 @@ impl JiraApi for Audited {
         priority: Option<&str>,
         fix_versions: &[String],
     ) -> Result<(String, Vec<String>)> {
-        let (key, dropped) = self
-            .inner
-            .create_test(
-                project,
-                issue_type,
-                summary,
-                description,
-                labels,
-                priority,
-                fix_versions,
-            )
-            .await?;
-        let mut d = format!("{issue_type}: {}", short(summary, 160));
-        if !fix_versions.is_empty() && dropped.is_empty() {
-            d.push_str(&format!(" · fix version {}", fix_versions.join(", ")));
-        }
-        self.log("created", &key, d);
-        Ok((key, dropped))
+        self.create_once(project, issue_type, summary, |key| (key, vec![]), async {
+            let (key, dropped) = self
+                .inner
+                .create_test(
+                    project,
+                    issue_type,
+                    summary,
+                    description,
+                    labels,
+                    priority,
+                    fix_versions,
+                )
+                .await?;
+            let mut d = format!("{issue_type}: {}", short(summary, 160));
+            if !fix_versions.is_empty() && dropped.is_empty() {
+                d.push_str(&format!(" · fix version {}", fix_versions.join(", ")));
+            }
+            self.log("created", &key, d);
+            Ok((key, dropped))
+        })
+        .await
     }
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
         let r = self.inner.add_test_steps(key, steps).await?;
@@ -530,18 +661,21 @@ impl JiraApi for Audited {
         summary: &str,
         conditions: &str,
     ) -> Result<Option<String>> {
-        let key = self
-            .inner
-            .create_precondition(project, issue_type, summary, conditions)
-            .await?;
-        if let Some(k) = &key {
-            self.log(
-                "created",
-                k,
-                format!("{issue_type}: {}", short(summary, 160)),
-            );
-        }
-        Ok(key)
+        self.create_once(project, issue_type, summary, Some, async {
+            let key = self
+                .inner
+                .create_precondition(project, issue_type, summary, conditions)
+                .await?;
+            if let Some(k) = &key {
+                self.log(
+                    "created",
+                    k,
+                    format!("{issue_type}: {}", short(summary, 160)),
+                );
+            }
+            Ok(key)
+        })
+        .await
     }
     async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
         self.inner.add_precondition(precondition, test).await?;
@@ -603,16 +737,19 @@ impl JiraApi for Audited {
         name: &str,
         description: &str,
     ) -> Result<String> {
-        let key = self
-            .inner
-            .create_epic(project, issue_type, name, description)
-            .await?;
-        self.log(
-            "created",
-            &key,
-            format!("{issue_type}: {}", short(name, 160)),
-        );
-        Ok(key)
+        self.create_once(project, issue_type, name, |key| key, async {
+            let key = self
+                .inner
+                .create_epic(project, issue_type, name, description)
+                .await?;
+            self.log(
+                "created",
+                &key,
+                format!("{issue_type}: {}", short(name, 160)),
+            );
+            Ok(key)
+        })
+        .await
     }
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
         let before = self.before(key).await;

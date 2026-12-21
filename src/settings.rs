@@ -460,6 +460,55 @@ impl SettingsPatch {
     }
 }
 
+/// The saved settings this version can use, and the names of those it cannot: a setting of
+/// another version or an invalid value costs that one setting, not the Jira and AI connection.
+pub fn usable(saved: Value, base: &Settings) -> (SettingsPatch, Vec<String>) {
+    let Value::Object(all) = saved else {
+        return (SettingsPatch::default(), vec!["all saved settings".into()]);
+    };
+    let read = |m: &Map<String, Value>| {
+        serde_json::from_value::<SettingsPatch>(Value::Object(m.clone())).ok()
+    };
+    // when the environment itself is not valid, only what cannot be read is left out
+    let strict = SettingsPatch::default().apply(&mut base.clone()).is_ok();
+    let ok = |m: &Map<String, Value>| {
+        read(m).is_some_and(|p| !strict || p.apply(&mut base.clone()).is_ok())
+    };
+    let all: Map<String, Value> = all.into_iter().filter(|(_, v)| !v.is_null()).collect();
+    if ok(&all) {
+        return (read(&all).unwrap_or_default(), vec![]);
+    }
+    let mut good = Map::new();
+    let mut rest: Vec<(String, Value)> = all.into_iter().collect();
+    rest.retain(|(k, v)| {
+        good.insert(k.clone(), v.clone());
+        let fits = ok(&good);
+        if !fits {
+            good.remove(k);
+        }
+        !fits
+    });
+    // settings that are valid only together, e.g. the two times of a window
+    let mut i = 0;
+    while i < rest.len() {
+        let pair = (i + 1..rest.len()).find(|&j| {
+            let mut both = good.clone();
+            both.extend([rest[i].clone(), rest[j].clone()]);
+            ok(&both)
+        });
+        match pair {
+            Some(j) => {
+                good.extend([rest.remove(j), rest.remove(i)]);
+            }
+            None => i += 1,
+        }
+    }
+    (
+        read(&good).unwrap_or_default(),
+        rest.into_iter().map(|(k, _)| k).collect(),
+    )
+}
+
 /// Settings as shown in the UI: everything except secret values.
 pub fn public_view(s: &Settings) -> Value {
     let mut v = json!({

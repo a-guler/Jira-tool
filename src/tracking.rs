@@ -451,12 +451,15 @@ impl Analyzer {
         // each test's result in the executions before this one
         let previous = async {
             if results {
-                self.recent_runs_except(project, &exec.key).await
+                self.recent_execution_runs(project, &exec.key).await
             } else {
                 Default::default()
             }
         };
-        let ((tests, defect_keys, defects), previous) = tokio::join!(tests_and_defects, previous);
+        let ((tests, defect_keys, defects), recent) = tokio::join!(tests_and_defects, previous);
+        let previous = crate::release::last_runs(&recent.runs);
+        // the previous results may be older than they should be
+        let note = note.or(recent.note);
         let rows: Vec<Value> = runs
             .iter()
             .map(|r| {
@@ -550,6 +553,9 @@ impl Analyzer {
         summary: &str,
         tests: &[String],
     ) -> Result<Value> {
+        let _writing = self
+            .store
+            .begin_write(project, "creating a test execution")?;
         let versions = self
             .jira
             .search(&format!("key in ({from})"), 1)

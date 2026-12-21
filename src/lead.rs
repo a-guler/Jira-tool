@@ -5,7 +5,7 @@
 //! - test plans and executions across projects, with who has them, when they are due and (with
 //!   Xray Server / Data Center) how far the runs are;
 //! - a status report (Markdown / Excel) built from the three.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
 use chrono::NaiveDate;
@@ -384,7 +384,59 @@ pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
     });
 }
 
+/// Executions of a release whose results could not be read: each is marked (`runs_error`), and
+/// the release is worth a look even when everything that was read is fine.
+pub fn with_unread(release: &mut Value, unread: &BTreeSet<String>) {
+    let mut keys = vec![];
+    for e in release["executions"].as_array_mut().into_iter().flatten() {
+        let k = e["key"].as_str().unwrap_or_default().to_string();
+        if unread.contains(&k) {
+            e["runs_error"] = json!(true);
+            keys.push(k);
+        }
+    }
+    if keys.is_empty() {
+        return;
+    }
+    let reason = format!("Test results not read: {}", keys.join(", "));
+    match release["reasons"].as_array_mut() {
+        Some(list) => list.push(json!(reason)),
+        None => release["reasons"] = json!([reason]),
+    }
+    if release["level"] != "risk" {
+        release["level"] = json!("watch");
+    }
+    release["runs_error"] = json!(true);
+}
+
 impl Analyzer {
+    /// The run counts of executions, a few read at a time, and those whose results could not
+    /// be read (executions without a test tool are in neither).
+    async fn counts_of(&self, keys: Vec<String>) -> (BTreeMap<String, Value>, BTreeSet<String>) {
+        let read: Vec<(String, Result<Option<Vec<TestRun>>>)> = stream::iter(keys)
+            .map(|k| async move {
+                let r = self.jira.execution_runs(&k).await;
+                (k, r)
+            })
+            .buffer_unordered(6)
+            .collect()
+            .await;
+        let (mut runs, mut unread) = (BTreeMap::new(), BTreeSet::new());
+        for (k, r) in read {
+            match r {
+                Ok(Some(r)) => {
+                    runs.insert(k, run_counts(&r));
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!("run results of {k} not read: {e:#}");
+                    unread.insert(k);
+                }
+            }
+        }
+        (runs, unread)
+    }
+
     /// The project's test plan and test execution issue types: the settings where they exist,
     /// else types named like them.
     pub async fn plan_types_for(&self, project: &str) -> (Vec<String>, Vec<String>) {
@@ -466,21 +518,10 @@ impl Analyzer {
             .filter_map(|e| e["key"].as_str().map(String::from))
             .take(60)
             .collect();
-        let jira = self.jira.clone();
-        let runs: BTreeMap<String, Value> = stream::iter(keys)
-            .map(|k| {
-                let jira = jira.clone();
-                async move {
-                    let r = jira.execution_runs(&k).await.ok().flatten();
-                    (k, r)
-                }
-            })
-            .buffer_unordered(6)
-            .filter_map(|(k, r)| async move { r.map(|r| (k, run_counts(&r))) })
-            .collect()
-            .await;
+        let (runs, unread) = self.counts_of(keys).await;
         for r in &mut out {
             with_runs(r, &runs);
+            with_unread(r, &unread);
         }
         Ok(out)
     }
@@ -527,19 +568,7 @@ impl Analyzer {
             .take(60)
             .map(|i| i.key.clone())
             .collect();
-        let jira = self.jira.clone();
-        let runs: BTreeMap<String, Value> = stream::iter(keys)
-            .map(|k| {
-                let jira = jira.clone();
-                async move {
-                    let r = jira.execution_runs(&k).await.ok().flatten();
-                    (k, r)
-                }
-            })
-            .buffer_unordered(6)
-            .filter_map(|(k, r)| async move { r.map(|r| (k, run_counts(&r))) })
-            .collect()
-            .await;
+        let (runs, unread) = self.counts_of(keys).await;
         let mut items: Vec<Value> = issues
             .iter()
             .map(|i| {
@@ -567,6 +596,7 @@ impl Analyzer {
                     "fix_versions": i.release_versions(),
                     "tests": i.links.iter().filter(|l| norm(&l.issue_type) == test_n).count(),
                     "runs": runs.get(&i.key),
+                    "runs_error": unread.contains(&i.key),
                 });
                 retarget(&mut item, mine.get(&i.key).map(String::as_str), today);
                 item
@@ -728,7 +758,11 @@ pub fn release_runs_words(r: &Value) -> String {
             n("total") - n("todo") - n("executing"),
             n("total"),
             n("fail")
-        )
+        ) + if r["runs_error"] == true {
+            " (some results not read)"
+        } else {
+            ""
+        }
     } else if execs > 0 {
         format!(
             "{execs} execution{}, no results read",

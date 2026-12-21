@@ -4,6 +4,7 @@
 //! owner only). The desktop app plugs in the operating system's credential manager instead
 //! (Windows Credential Manager, macOS Keychain, Secret Service on Linux): the database then holds
 //! no secrets at all.
+use crate::sync::Locked;
 use anyhow::Result;
 
 /// Names of the secret settings. Each is stored under this name in the credential manager.
@@ -31,14 +32,14 @@ impl SecretStore for MemorySecrets {
         "memory".into()
     }
     fn get(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.0.lock().unwrap().get(key).cloned())
+        Ok(self.0.locked().get(key).cloned())
     }
     fn set(&self, key: &str, value: &str) -> Result<()> {
-        self.0.lock().unwrap().insert(key.into(), value.into());
+        self.0.locked().insert(key.into(), value.into());
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<()> {
-        self.0.lock().unwrap().remove(key);
+        self.0.locked().remove(key);
         Ok(())
     }
 }

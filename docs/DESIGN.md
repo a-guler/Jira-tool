@@ -117,7 +117,7 @@ The same code ships two ways:
 4. **Gap analysis** (AI, batched e.g. 8 stories per call, `AI_CONCURRENCY` calls at a time) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
    - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
    - `suggested_tests`: structured test cases for the missing scenarios.
-5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *possibly covered* (nothing linked, but similar tests found), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed.
+5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *possibly covered* (nothing linked, but similar tests found), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed and there is no earlier result. A story the AI failed on keeps the result of the earlier analysis (`earlier_result`, *Earlier result* in the table); when the AI answers for no story at all, the run fails and the last report stays.
    Results are cached per story under a fingerprint of the exact AI input (story, tests, similar tests, model, instructions;
    the AI-written brief is left out so it does not invalidate everything). Unchanged stories re-use the cached result; only new or
    changed stories go to the AI. Results are written after each batch, so cancelled or crashed runs resume. The run reports its
@@ -125,7 +125,7 @@ The same code ships two ways:
 6. **Report** – JSON + Markdown: totals, counts per group, stories ordered most urgent first, gaps per story and the test cases that could be added.
 7. **Drafts** – with embeddings, suggestions too similar to an existing test, an earlier draft or each other are skipped and listed in the report.
     every suggested test becomes a draft (`status = draft`) in SQLite, de-duplicated against existing test titles and earlier drafts.
-8. **Publish** – for approved drafts (or all, when `AUTO_PUBLISH=true`):
+8. **Publish** – for approved drafts, when the user confirms (with `AUTO_PUBLISH=true` new drafts are approved without a review; nothing is created by itself):
    - create an issue of type `Test` with description (preconditions + numbered steps/expected results), labels `ai-generated` plus the configured labels,
    - link it to the story with the configured link type (`Tests` for Xray, `Relates` otherwise),
    - store the new key on the draft (prevents double creation).
@@ -500,6 +500,24 @@ group's id is the fingerprint of its keys; *Handled* stores it under
 `jira-log:dismissed-duplicates`, so a new copy makes a new group. `GET /api/jira-log/duplicates`,
 `POST /api/jira-log/duplicates/{id}/dismiss`.
 
+### When Jira, Xray or the AI fails
+
+- **A failure is not remembered as an answer** (`kept.rs`). The field list, whether Xray is installed and which steps API the
+  server has are kept only when Jira answered; parallel callers share one read. "Read Jira again" forgets them.
+- **Xray is there or not**: asked at `/rest/raven/1.0/api/settings/teststatuses` (404 = not installed). With Xray installed, an
+  execution whose results cannot be read is an error of that execution: the pages name it, and nothing is written to the
+  description or linked as a stand-in. Lists are read in pages (`page`, `limit`), so large executions and test sets are complete.
+- **An issue whose answer was lost** (`audit.rs`, `create_once`): when the connection drops or Jira answers 5xx to a create, the
+  issue may exist. The app looks for one of the same type and summary created since then, and before the next try of the same
+  issue it looks again. Issues the app already knows are not taken for it.
+- **Accepting a suggestion** (`review::accept`) starts from the issue as it is now: a label or component added since the check
+  stays; a priority or severity somebody changed is shown with its new value and asks again.
+- **Automatic analysis** (`schedule::resting`): a run that was cancelled or used up its token budget is not repeated before the
+  interval has passed, a failed one not before an hour.
+- **A crash in a job** ends that job as failed (`EndJob`); locks go on working (`sync.rs`).
+- **Saved settings of another version** (`settings::usable`) cost only the settings that cannot be read: they are named in
+  Settings, and a copy is kept under `ui_settings_unused`.
+
 ### Read limits
 `analyzer::MAX_REQUIREMENTS` (2000) stories and `MAX_TESTS` (5000) tests are read per project;
 `limit_warnings` adds a warning to the analysis and a note to missing stories when a limit is
@@ -781,10 +799,10 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 - In the desktop app, tokens live in the OS credential manager (Windows Credential Manager, macOS Keychain, Secret Service), not in the database.
 - Updates are only installed when their signature matches the public key compiled into the app.
 
-- **Human in the loop by default**: `AUTO_PUBLISH=false`, so nothing is written to Jira until someone approves it.
+- **Human in the loop**: every change in Jira is confirmed by the user. `AUTO_PUBLISH=true` only skips the review of new drafts.
 - `DRY_RUN=true` makes publishing log the payload instead of calling Jira.
 - `MAX_PUBLISH_PER_RUN` caps how many issues can be created in one go (one click on *Add N approved to Jira*).
-- One Jira write per project at a time (`Store::begin_write`), so nothing is created twice by a double click.
+- One Jira write per project at a time (`Store::begin_write`), and the same choice creates an execution, a test set or a bug only once a minute (`Store::not_just_made`), so nothing is created twice by a double click.
 - Every created issue is labeled `ai-generated` and the description says it was AI-drafted, so the issues are easy to find, review or bulk-delete.
 - Least-privilege Jira account: read on the projects, plus *Create issues* and *Link issues* only.
 - Audit trail: each draft keeps who approved it and when, and the Jira key it produced.

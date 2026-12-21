@@ -246,6 +246,8 @@ Suggestions below 50% are not shown.
 
 You decide on each one:
 - **Apply** changes the field in Jira. For a test link, it adds the link; remove a wrong old link yourself.
+  Labels and components that somebody added in Jira since the check stay. If a priority or severity was
+  changed since, the new value is shown and you decide again.
 - **Dismiss** means it is not suggested again. **Undo** brings it back.
 - You can select several and apply them together.
 
@@ -1018,7 +1020,7 @@ Settings → **Limits** (or the `AI_*` variables in `.env.example`; 0 = no limit
 |---|---|
 | Context window (`AI_CONTEXT_TOKENS`) | The model's context size. Batches get fewer stories when they would not fit, and very long stories are cut. Set it for local models (Ollama `num_ctx`, often 8k–32k). |
 | Max answer tokens (`AI_MAX_TOKENS`) | Longest answer per request. Too low and answers for big batches are cut off (a warning is logged). |
-| Token budget per analysis (`AI_TOKEN_BUDGET`) | The analysis stops starting new requests once this many tokens are used. Finished stories are saved, so the next run continues. |
+| Token budget per analysis (`AI_TOKEN_BUDGET`) | The analysis stops starting new requests once this many tokens are used. Finished stories are saved, so the next run continues. An automatic analysis that reached its budget (or that you cancelled) continues after the automatic interval. |
 | Requests / tokens per minute (`AI_REQUESTS_PER_MINUTE`, `AI_TOKENS_PER_MINUTE`) | The gateway's quota: the app waits instead of running into 429 errors. |
 | Keep retrying when the gateway is busy (`AI_BUSY_WAIT_MINUTES`, default 30) | See below. |
 
@@ -1046,7 +1048,8 @@ does not wait; it reports a busy gateway at once. If this happens often, set *Re
 
 ### Safety switches
 
-- `AUTO_PUBLISH=false` (default): nothing is written to Jira until a reviewer approves the draft.
+- `AUTO_PUBLISH=false` (default): a reviewer approves each draft. `true`: new drafts are approved without a review.
+  Either way, the app writes to Jira only after you confirm.
 - `DRY_RUN=true`: publishing only logs what it would create.
 - `MAX_PUBLISH_PER_RUN=25`: upper limit per publish.
 - `REDACT_PII=true`: emails, tokens, IPs and card-like numbers are masked before text goes to the gateway.

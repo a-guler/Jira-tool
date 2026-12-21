@@ -171,6 +171,9 @@ pub struct StoryGap {
     /// Set by the analyzer when the AI call for this requirement failed (not part of the AI schema).
     #[serde(skip)]
     pub failed: bool,
+    /// Set by the analyzer: the AI call failed now, and this is the earlier analysis' result.
+    #[serde(skip)]
+    pub earlier: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

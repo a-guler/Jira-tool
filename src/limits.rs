@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::ai::{Ai, Busy, Tier};
+use crate::sync::Locked;
 
 /// Tokens of one request as reported by the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -180,13 +181,13 @@ impl RateLimiter {
     pub fn slow_down(&self) -> Option<u32> {
         let now = Instant::now();
         let recent = {
-            let mut r = self.recent.lock().unwrap();
+            let mut r = self.recent.locked();
             while r.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
                 r.pop_front();
             }
             r.len() as u32
         };
-        *self.slowed_at.lock().unwrap() = Some(now);
+        *self.slowed_at.locked() = Some(now);
         if recent < 3 {
             return self.slowed();
         }
@@ -212,7 +213,7 @@ impl RateLimiter {
         if !self.spaced.load(Ordering::Relaxed) {
             return;
         }
-        let mut at = self.slowed_at.lock().unwrap();
+        let mut at = self.slowed_at.locked();
         if at.is_some_and(|t| t.elapsed() >= RECOVER_AFTER) {
             *at = None;
             self.rpm.store(self.base_rpm, Ordering::Relaxed);
@@ -227,7 +228,7 @@ impl RateLimiter {
 
     /// Hold every request until `until` (the gateway asked us to wait).
     pub fn pause_until(&self, until: Instant) {
-        let mut p = self.paused_until.lock().unwrap();
+        let mut p = self.paused_until.locked();
         if p.is_none_or(|t| t < until) {
             *p = Some(until);
         }
@@ -235,7 +236,7 @@ impl RateLimiter {
 
     async fn wait_for_pause(&self) {
         loop {
-            let until = *self.paused_until.lock().unwrap();
+            let until = *self.paused_until.locked();
             match until {
                 Some(t) if t > Instant::now() => tokio::time::sleep_until(t).await,
                 _ => return,
@@ -252,7 +253,7 @@ impl RateLimiter {
             let gap = WINDOW / self.rpm();
             loop {
                 let wait = {
-                    let mut r = self.recent.lock().unwrap();
+                    let mut r = self.recent.locked();
                     let now = Instant::now();
                     match r.back() {
                         Some(last) if now.duration_since(*last) < gap => Some(*last + gap - now),
@@ -268,7 +269,7 @@ impl RateLimiter {
                 }
             }
         } else {
-            push_recent(&mut self.recent.lock().unwrap(), Instant::now());
+            push_recent(&mut self.recent.locked(), Instant::now());
         }
         if self.rpm() == 0 && self.tpm == 0 {
             return;

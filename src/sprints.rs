@@ -321,7 +321,9 @@ impl Analyzer {
             }
             bug_info
         };
-        let (last, mut bug_info) = tokio::join!(self.recent_runs(project), read_bugs);
+        let (recent, mut bug_info) =
+            tokio::join!(self.recent_execution_runs(project, ""), read_bugs);
+        let last = crate::release::last_runs(&recent.runs);
         for b in &bugs {
             bug_info.insert(b.key.clone(), b.clone());
         }
@@ -430,6 +432,7 @@ impl Analyzer {
                 "open_bugs": open_bugs,
             },
             "results": !last.is_empty(),
+            "results_note": recent.note,
             "analysed": !rows.is_empty(),
         }))
     }

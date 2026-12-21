@@ -106,10 +106,63 @@ pub fn due<Tz: TimeZone>(
     }
 }
 
+/// How a project's last run ended, when it left no report. The scheduler waits before it tries
+/// again: a cancelled run or one that used up its token budget waits the whole interval, a
+/// failed one [`RETRY_FAILED`].
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ended {
+    Cancelled,
+    LimitReached,
+    Failed,
+}
+
+/// Hours before a failed automatic analysis is tried again (less when the interval is shorter).
+pub const RETRY_FAILED: i64 = 1;
+
+/// Is it still too early for another automatic run after one that ended without a report?
+pub fn resting<Tz: TimeZone>(
+    ended: Ended,
+    at: &DateTime<Tz>,
+    now: &DateTime<Tz>,
+    every: Duration,
+    window: Option<&Window>,
+) -> bool {
+    match ended {
+        Ended::Failed => {
+            now.clone().signed_duration_since(at.clone()) < every.min(Duration::hours(RETRY_FAILED))
+        }
+        Ended::Cancelled | Ended::LimitReached => !due(Some(at.clone()), now, every, window),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::Utc;
+
+    #[test]
+    fn a_run_without_a_report_is_not_repeated_at_once() {
+        let every = Duration::hours(24);
+        let rest = |e, h, m| resting(e, &at(5, 10, 0), &at(5, h, m), every, None);
+        assert!(rest(Ended::Cancelled, 10, 5) && rest(Ended::LimitReached, 23, 0));
+        assert!(rest(Ended::Failed, 10, 5) && !rest(Ended::Failed, 11, 0));
+        assert!(!resting(
+            Ended::LimitReached,
+            &at(5, 10, 0),
+            &at(6, 10, 0),
+            every,
+            None
+        ));
+        // short intervals: a failed run does not wait longer than the interval
+        assert!(!resting(
+            Ended::Failed,
+            &at(5, 10, 0),
+            &at(5, 10, 30),
+            Duration::minutes(30),
+            None
+        ));
+    }
 
     fn t(h: u32, m: u32) -> NaiveTime {
         NaiveTime::from_hms_opt(h, m, 0).unwrap()

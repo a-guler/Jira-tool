@@ -120,7 +120,7 @@ pub fn labels_for(configured: &[String], extra: &[String]) -> Vec<String> {
     out
 }
 
-/// Publish approved drafts (only `ids` if given). With AUTO_PUBLISH, unreviewed drafts are included.
+/// Publish approved drafts (only `ids` if given).
 pub async fn publish(
     project: &str,
     s: &Settings,
@@ -179,10 +179,8 @@ pub async fn publish_with(
 ) -> Result<PublishResult> {
     let _writing = store.begin_write(project, "creating test cases")?;
     let mut candidates = store.list_drafts(project, Some("approved"))?;
-    match ids {
-        Some(ids) => candidates.retain(|d| ids.contains(&d.id)),
-        None if s.auto_publish => candidates.extend(store.list_drafts(project, Some("draft"))?),
-        None => {}
+    if let Some(ids) = ids {
+        candidates.retain(|d| ids.contains(&d.id));
     }
     candidates.truncate(s.max_publish_per_run);
     let choice = fix_version.unwrap_or(&s.test_fix_version).to_string();
@@ -380,7 +378,7 @@ pub async fn publish_with(
             }
             Err(e) => {
                 tracing::error!("publishing draft {} failed: {e:#}", d.id);
-                let msg: String = e.to_string().chars().take(500).collect();
+                let msg: String = format!("{e:#}").chars().take(500).collect();
                 store.set_status(d.id, "failed", None, Some(&msg))?;
                 res.failed.push(Failed {
                     draft: d.id,

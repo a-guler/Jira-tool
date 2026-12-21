@@ -23,6 +23,7 @@ use async_trait::async_trait;
 
 use crate::jira::{FieldChange, JiraApi};
 use crate::models::{Issue, JiraUser, Project, Sprint, TestRun, TestStep, Version};
+use crate::sync::Locked;
 
 /// How long what rarely changes is kept.
 pub const META_TTL: Duration = Duration::from_secs(10 * 60);
@@ -56,7 +57,7 @@ impl Cached {
         T: Clone + Send + Sync + 'static,
         F: Future<Output = Result<T>>,
     {
-        if let Some((at, ttl, v)) = self.entries.lock().unwrap().get(&key) {
+        if let Some((at, ttl, v)) = self.entries.locked().get(&key) {
             if at.elapsed() < *ttl {
                 if let Some(v) = v.downcast_ref::<T>() {
                     return Ok(v.clone());
@@ -64,7 +65,7 @@ impl Cached {
             }
         }
         let v = read.await?;
-        let mut m = self.entries.lock().unwrap();
+        let mut m = self.entries.locked();
         if m.len() >= MAX_ENTRIES {
             m.retain(|_, (at, ttl, _)| at.elapsed() < *ttl);
             if m.len() >= MAX_ENTRIES {
@@ -85,15 +86,12 @@ impl Cached {
 
     /// After a change in Jira: lists and test results are read again.
     fn changed(&self) {
-        self.entries
-            .lock()
-            .unwrap()
-            .retain(|k, _| k.starts_with("meta:"));
+        self.entries.locked().retain(|k, _| k.starts_with("meta:"));
     }
 
     /// Entries kept now (for tests).
     pub fn len(&self) -> usize {
-        self.entries.lock().unwrap().len()
+        self.entries.locked().len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -101,17 +99,29 @@ impl Cached {
     }
 }
 
-/// A search for given issues by key: read each time.
+/// A search for given issues by key, or for what was created in the last minutes
+/// ([`created_lately`]): read each time.
 fn by_key(jql: &str) -> bool {
     let j = jql.trim_start().to_lowercase();
-    j.starts_with("key in") || j.starts_with("key =") || j.starts_with("issuekey")
+    j.starts_with("key in")
+        || j.starts_with("key =")
+        || j.starts_with("issuekey")
+        || j.starts_with("created >= \"-")
+}
+
+/// The issues of a type created in a project in the last `minutes` (by Jira's clock).
+pub fn created_lately(project: &str, issue_type: &str, minutes: i64) -> String {
+    format!(
+        "created >= \"-{minutes}m\" AND project = \"{project}\" AND issuetype = \"{}\" ORDER BY created DESC",
+        issue_type.replace('"', "")
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
 #[async_trait]
 impl JiraApi for Cached {
     fn forget(&self) {
-        self.entries.lock().unwrap().clear();
+        self.entries.locked().clear();
         self.inner.forget();
     }
     async fn list_projects(&self) -> Result<Vec<Project>> {

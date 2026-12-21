@@ -199,15 +199,87 @@ fn check(
     })
 }
 
-/// The change in Jira for an accepted suggestion (None for a link, which is a new issue link).
-pub fn field_change(s: &FieldSuggestion) -> Option<FieldChange> {
-    match s.field.as_str() {
-        "component" => Some(FieldChange::Components(split(&s.suggested))),
-        "priority" => Some(FieldChange::Priority(s.suggested.clone())),
-        "severity" => Some(FieldChange::Severity(s.suggested.clone())),
-        "labels" => Some(FieldChange::Labels(split(&s.suggested))),
-        _ => None,
+/// What accepting a suggestion does to the issue as it is in Jira now.
+#[derive(Debug)]
+pub enum Accept {
+    /// Change the field; the note says what else was kept.
+    Set(FieldChange, Option<String>),
+    /// Jira has the suggested value already.
+    Already,
+    /// Somebody changed the field since the check: its value now. Ask again.
+    Changed(String),
+}
+
+/// A labels or components change made from the lists at the time of the check, applied to the
+/// list as it is now: only what the suggestion adds and takes out changes. Returns the new list
+/// and what was added in Jira since the check (which stays).
+fn merge_list(
+    checked: &[String],
+    suggested: &[String],
+    now: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let has = |v: &[String], x: &str| v.iter().any(|y| y.eq_ignore_ascii_case(x));
+    let mut out: Vec<String> = now
+        .iter()
+        .filter(|x| !has(checked, x) || has(suggested, x))
+        .cloned()
+        .collect();
+    for x in suggested {
+        if !has(checked, x) && !has(&out, x) {
+            out.push(x.clone());
+        }
     }
+    let since = now
+        .iter()
+        .filter(|x| !has(checked, x) && !has(suggested, x))
+        .cloned()
+        .collect();
+    (out, since)
+}
+
+/// Accept suggestion `s` on `issue`, read from Jira just now (None for a link, which is a new
+/// issue link).
+pub fn accept(s: &FieldSuggestion, issue: &Issue) -> Option<Accept> {
+    let lists = |now: &[String], change: fn(Vec<String>) -> FieldChange| {
+        // the suggestion keeps lists as text; a name with a comma in it is compared as text too
+        let as_text = |v: &[String]| split(&v.join(", "));
+        let (checked, suggested) = (split(&s.current), split(&s.suggested));
+        let (new, since) = if as_text(now) == now {
+            merge_list(&checked, &suggested, now)
+        } else {
+            // a name with a comma cannot be told apart in the text: only add what is missing
+            let has = |x: &String| as_text(now).iter().any(|y| y.eq_ignore_ascii_case(x));
+            let mut out = now.to_vec();
+            out.extend(suggested.iter().filter(|x| !has(x)).cloned());
+            (out, vec![])
+        };
+        if same_set(&new, now) {
+            return Accept::Already;
+        }
+        let note = (!since.is_empty()).then(|| {
+            format!(
+                "kept what was added in Jira since the check: {}",
+                since.join(", ")
+            )
+        });
+        Accept::Set(change(new), note)
+    };
+    let one = |now: &str, change: fn(String) -> FieldChange| {
+        if now.eq_ignore_ascii_case(&s.suggested) {
+            Accept::Already
+        } else if !now.eq_ignore_ascii_case(if s.current == "-" { "" } else { &s.current }) {
+            Accept::Changed(now.to_string())
+        } else {
+            Accept::Set(change(s.suggested.clone()), None)
+        }
+    };
+    Some(match s.field.as_str() {
+        "component" => lists(&issue.components, FieldChange::Components),
+        "labels" => lists(&issue.labels, FieldChange::Labels),
+        "priority" => one(&issue.priority, FieldChange::Priority),
+        "severity" => one(&issue.severity, FieldChange::Severity),
+        _ => return None,
+    })
 }
 
 impl Analyzer {
@@ -543,6 +615,65 @@ mod tests {
             reason: "r".into(),
             confidence: c,
         }
+    }
+
+    #[test]
+    fn accepting_keeps_what_changed_in_jira_since() {
+        let s = |field: &str, current: &str, suggested: &str| FieldSuggestion {
+            field: field.into(),
+            current: current.into(),
+            suggested: suggested.into(),
+            ..Default::default()
+        };
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let issue = Issue {
+            labels: v(&["web", "release-blocker"]),
+            components: v(&["Cart, checkout", "Search"]),
+            priority: "Low".into(),
+            ..Default::default()
+        };
+        // the label added since the check stays; what the suggestion takes out goes
+        match accept(&s("labels", "web", "web, login"), &issue) {
+            Some(Accept::Set(FieldChange::Labels(l), Some(note))) => {
+                assert_eq!(l, v(&["web", "release-blocker", "login"]));
+                assert!(note.contains("release-blocker"));
+            }
+            x => panic!("{x:?}"),
+        }
+        match accept(&s("labels", "web", "login"), &issue) {
+            Some(Accept::Set(FieldChange::Labels(l), _)) => {
+                assert_eq!(l, v(&["release-blocker", "login"]))
+            }
+            x => panic!("{x:?}"),
+        }
+        assert!(matches!(
+            accept(&s("labels", "web", "Web, release-blocker"), &issue),
+            Some(Accept::Already)
+        ));
+        // a component name with a comma is not taken apart
+        match accept(
+            &s(
+                "component",
+                "Cart, checkout, Search",
+                "Cart, checkout, Search, Payment",
+            ),
+            &issue,
+        ) {
+            Some(Accept::Set(FieldChange::Components(c), _)) => {
+                assert_eq!(c, v(&["Cart, checkout", "Search", "Payment"]))
+            }
+            x => panic!("{x:?}"),
+        }
+        // a single value changed since the check: ask again
+        assert!(matches!(
+            accept(&s("priority", "High", "Highest"), &issue),
+            Some(Accept::Changed(now)) if now == "Low"
+        ));
+        assert!(matches!(
+            accept(&s("priority", "Low", "Highest"), &issue),
+            Some(Accept::Set(FieldChange::Priority(_), None))
+        ));
+        assert!(accept(&s("link", "", "P-1"), &issue).is_none());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! In-app updates. The desktop build plugs in an [`Updater`] backed by the Tauri updater
 //! (signed releases on GitHub); the plain web server has none and the UI hides the feature.
+use crate::sync::Locked;
 use std::sync::Mutex;
 
 use anyhow::Result;
@@ -50,10 +51,10 @@ pub struct StatusCell(Mutex<UpdateStatus>);
 
 impl StatusCell {
     pub fn get(&self) -> UpdateStatus {
-        self.0.lock().unwrap().clone()
+        self.0.locked().clone()
     }
     pub fn update(&self, f: impl FnOnce(&mut UpdateStatus)) {
-        f(&mut self.0.lock().unwrap())
+        f(&mut self.0.locked())
     }
     pub fn fail(&self, e: &anyhow::Error) {
         self.update(|s| {

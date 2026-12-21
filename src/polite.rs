@@ -4,6 +4,7 @@
 //! is overloaded. A [`Gate`] keeps a few requests in flight at a time and, when one is told to
 //! slow down, pauses every request for as long as the server asks (`Retry-After`, else a growing
 //! back-off) and tries again, so a page that reads many projects still gets its answers.
+use crate::sync::Locked;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -64,7 +65,7 @@ impl Gate {
 
     async fn wait_if_paused(&self) {
         loop {
-            let until = *self.paused_until.lock().unwrap();
+            let until = *self.paused_until.locked();
             match until {
                 Some(t) if t > Instant::now() => tokio::time::sleep_until(t).await,
                 _ => return,
@@ -74,7 +75,7 @@ impl Gate {
 
     fn pause(&self, wait: Duration) {
         let until = Instant::now() + wait;
-        let mut p = self.paused_until.lock().unwrap();
+        let mut p = self.paused_until.locked();
         if p.is_none_or(|t| t < until) {
             *p = Some(until);
         }
