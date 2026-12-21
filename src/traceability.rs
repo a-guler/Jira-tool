@@ -241,7 +241,7 @@ impl Analyzer {
                 .unwrap_or(Value::Null)
         };
         let status_label = |s: &str| match s {
-            "recurred" => "Problem came back",
+            "recurred" => "Problem recurred",
             "verified" => "Verified",
             "weak_action" => "Weak corrective action",
             "no_test" => "No verification test",

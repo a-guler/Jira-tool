@@ -645,7 +645,7 @@
   <div id="update-banner"></div>
   <div id="job"></div>
   <section id="overview" hidden></section>
-  <section id="report"><div class="empty">Pick a project and click <b>Analyze project</b>.</div></section>
+  <section id="report"><div class="empty">Select a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
   <section id="stories" hidden></section>
   <section id="specs" hidden></section>
@@ -1106,7 +1106,7 @@ function todo(p, open) {
     [a.field_suggestions, "", n(a.field_suggestions, "field suggestion", "field suggestions"), "fields"],
     [a.test_set_suggestions, "", n(a.test_set_suggestions, "test set suggestion", "test set suggestions"), "sets"],
   ].filter(([v]) => v);
-  return el("div", { class: "todo" }, el("b", {}, "Waiting for you: "), items.length
+  return el("div", { class: "todo" }, el("b", {}, "Awaiting your action: "), items.length
     ? items.map(([, cls, text, tab]) => el("a", { href: "#", class: cls ? "s-" + cls : null, onclick: e => { e.preventDefault(); open(tab); } }, text))
     : el("span", { class: "muted" }, "nothing"));
 }
@@ -1146,7 +1146,7 @@ async function loadOverview() {
   const card = p => {
     const t = p.latest?.totals, pt = p.previous?.totals, cats = p.latest?.categories || {}, ch = p.latest?.changes || {};
     const waiting = p.drafts?.draft || 0, approved = p.drafts?.approved || 0;
-    const changes = [ch.new ? `${ch.new} new` : null, ch.worse ? `${ch.worse} got worse` : null, ch.better ? `${ch.better} improved` : null, ch.removed ? `${ch.removed} removed` : null].filter(Boolean);
+    const changes = [ch.new ? `${ch.new} new` : null, ch.worse ? `${ch.worse} declined` : null, ch.better ? `${ch.better} improved` : null, ch.removed ? `${ch.removed} removed` : null].filter(Boolean);
     const open = tab => { setProject(p.key); showTab(tab); };
     return el("div", { class: "ov" },
       el("h3", {}, el("button", { class: "star on", title: "Unpin", onclick: () => togglePin(p.key) }, "★"), p.key, el("span", { class: "muted", style: "font-weight:400" }, p.name)),
@@ -1156,7 +1156,7 @@ async function loadOverview() {
         stat(t.avg_coverage_score == null ? "–" : Math.round(t.avg_coverage_score), "avg. coverage score", fmtDelta(t.avg_coverage_score, pt?.avg_coverage_score)),
         stat(cats.no_tests?.count ?? 0, "stories without tests", fmtDelta(cats.no_tests?.count, p.previous?.categories?.no_tests?.count))) :
         el("div", { class: "muted" }, "Not analysed yet."),
-      t ? el("div", { style: "font-size:13px" }, el("b", {}, "Since the run before: "), changes.length ? changes.join(" · ") : "no changes") : null,
+      t ? el("div", { style: "font-size:13px" }, el("b", {}, "Since the previous analysis: "), changes.length ? changes.join(" · ") : "no changes") : null,
       (p.trend || []).length > 1 ? el("div", { class: "ov-trend" }, sparkline(p.trend),
         el("span", { class: "muted" }, trendWords(p.trend))) : null,
       todo(p, open),
@@ -1386,7 +1386,7 @@ function needsAttention(p, r, t) {
     add(3, "🚀", "Release at risk", [el("b", { translate: "no" }, `${x.project} ${x.version}`), " · ", el("span", { class: x.days_left < 0 ? "s-bad" : "" }, dueText(x.days_left)), x.reasons[0] ? [" · ", el("span", {}, x.reasons[0])] : null],
       ["See release", () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); }]);
   for (const x of p.projects.filter(x => x.ncrs_recurred))
-    add(3, "🔁", "NCRs came back", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.ncrs_recurred, "resolved NCR") + " came back")], ["Check NCRs", () => openProject(x.key, "ncr")]);
+    add(3, "🔁", "Recurring NCRs", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.ncrs_recurred, "resolved NCR") + " recurred")], ["Check NCRs", () => openProject(x.key, "ncr")]);
   const items = (t?.items || []).filter(i => !i.done);
   for (const i of items.filter(i => i.overdue))
     add(3, "⏰", "Overdue", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, dueText(i.days_to_due)), " · ", i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")],
@@ -1394,7 +1394,7 @@ function needsAttention(p, r, t) {
   for (const i of items.filter(i => i.kind === "execution" && i.runs?.fail))
     add(2, "✗", "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
   for (const i of items.filter(i => !i.assignee && !i.overdue && i.days_to_due != null && i.days_to_due <= 14))
-    add(2, "👤", "Nobody assigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["Assign", () => { LEAD.planFilter.who = ""; showTab("lead-plans"); }]);
+    add(2, "👤", "Unassigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["Assign", () => { LEAD.planFilter.who = ""; showTab("lead-plans"); }]);
   for (const x of p.projects.filter(x => x.health.level === "risk" && !x.ncrs_recurred))
     add(2, "📉", "Project at risk", [el("b", { translate: "no" }, x.key), x.health.reasons?.[0] ? [" · ", el("span", {}, x.health.reasons[0])] : null], ["Open ›", () => openProject(x.key)]);
   for (const x of p.projects.filter(x => !x.running && (!x.last_analysed || x.age_days > p.thresholds.stale_days)))
@@ -1467,12 +1467,12 @@ function renderDashboard() {
       el("button", { onclick: () => loadPortfolio(true), disabled: loadingJira ? "" : null }, loadingJira ? "Reading Jira…" : "Read Jira again")),
     LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : leadProblems(() => loadPortfolio(true), r, t),
     el("div", { class: "kpis dash-kpis" },
-      tile(`${count("good")} of ${ps.length}`, "projects on track", [count("risk") ? el("span", { class: "s-bad" }, `${count("risk")} at risk`) : null, count("risk") && count("watch") ? " · " : null, count("watch") ? `${count("watch")} to watch` : null, !count("risk") && !count("watch") ? "all fine" : null],
+      tile(`${count("good")} of ${ps.length}`, "projects on track", [count("risk") ? el("span", { class: "s-bad" }, `${count("risk")} at risk`) : null, count("risk") && count("watch") ? " · " : null, count("watch") ? `${count("watch")} to watch` : null, !count("risk") && !count("watch") ? "all on track" : null],
         count("risk") ? "s-bad" : count("watch") ? "s-mid" : "s-ok", () => $("#dash-projects")?.scrollIntoView({ behavior: "smooth" })),
       tile(reqs ? Math.round(100 * covered / reqs) + "%" : "–", "stories with a test", reqs ? `${covered} of ${reqs}` : "no analysis yet", reqs ? scoreClass(100 * covered / reqs) : ""),
       tile(loadingJira ? "…" : soon.length, "releases in the next 14 days", soon.filter(x => x.level === "risk").length ? el("span", { class: "s-bad" }, `${soon.filter(x => x.level === "risk").length} at risk`) : soon.length ? "none at risk" : "", soon.some(x => x.level === "risk") ? "s-bad" : "", () => showTab("lead-releases")),
       tile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", runPct != null ? `${runPct}% of runs done` : execs.length ? "no results read" : "no open test executions", passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", () => showTab("lead-plans")),
-      tile(ncrs, "open NCRs", recurred ? el("span", { class: "s-bad" }, `${recurred} came back`) : "", ncrs ? "s-mid" : "")),
+      tile(ncrs, "open NCRs", recurred ? el("span", { class: "s-bad" }, `${recurred} recurred`) : "", ncrs ? "s-mid" : "")),
     el("div", { class: "dash-grid" },
       el("div", { class: "card" },
         el("h3", { class: "dash-h" }, "Needs your attention", att.length ? el("span", { class: "seg-n" }, att.length) : null),
@@ -1480,7 +1480,7 @@ function renderDashboard() {
             el("span", { class: "att-icon", "aria-hidden": "true" }, a.icon),
             el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, a.what)),
             a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
-          : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ Nothing urgent. Releases, test runs and projects look fine."),
+          : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ No urgent items: releases, test runs and projects are on track."),
         att.length > 7 ? el("button", { class: "linkish", onclick: () => { LEAD.allAttention = !LEAD.allAttention; renderDashboard(); } }, LEAD.allAttention ? "Show fewer" : `Show all ${att.length}`) : null),
       el("div", { class: "card" },
         el("h3", { class: "dash-h" }, "Coming up in the next 14 days"),
@@ -1492,7 +1492,7 @@ function renderDashboard() {
     el("h2", { class: "trk-h", id: "dash-projects" }, "Projects"),
     el("div", { class: "pcards" }, [...ps].sort((a, b) => ({ risk: 0, watch: 1, unknown: 2, good: 3 }[a.health.level] ?? 2) - ({ risk: 0, watch: 1, unknown: 2, good: 3 }[b.health.level] ?? 2)).map(pcard)),
     el("p", { class: "muted", style: "font-size:12px" },
-      `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR came back; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days. `,
+      `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR recurred; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days. `,
       p.auto_analyze_hours ? `Projects are re-analysed automatically every ${p.auto_analyze_hours} h.` : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " so this page stays current.")),
     projectChooser(false));
 }
@@ -1596,7 +1596,7 @@ function teamPanel() {
           onchange: e => saveTeam(team.map((x, k) => k === n ? { ...x, role: e.target.value } : x)) })),
         el("td", { style: "text-align:right" }, el("button", { class: "small", title: "Remove from the team (nothing changes in Jira)", onclick: () => saveTeam(team.filter((_, k) => k !== n)) }, "Remove"))))))
       : el("p", { class: "muted" }, "Add the people you lead. You then see who has time, and you can assign test plans and executions to them."),
-    el("input", { type: "search", class: "search", placeholder: "Add someone: type a name or email from Jira…", "aria-label": "Find a Jira user",
+    el("input", { type: "search", class: "search", placeholder: "Add a team member: enter a name or email from Jira…", "aria-label": "Find a Jira user",
       oninput: e => { clearTimeout(userSearchTimer); userSearchTimer = setTimeout(() => search(e.target.value), 300); } }),
     results);
 }
@@ -1650,7 +1650,7 @@ function renderPlans() {
   const card = (key, name, role, mine, isMember) => {
     const overdue = mine.filter(i => i.overdue).length, soon = mine.filter(i => !i.overdue && i.days_to_due != null && i.days_to_due <= 7).length;
     const runs = runSum(mine.filter(i => i.kind === "execution")), on = f.who === key;
-    return el("button", { type: "button", class: "card person" + (on ? " on" : "") + (isMember ? "" : " outside"), "aria-pressed": on, title: on ? "Show everyone" : "Show only theirs",
+    return el("button", { type: "button", class: "card person" + (on ? " on" : "") + (isMember ? "" : " outside"), "aria-pressed": on, title: on ? "Show everyone" : "Show only their work",
         onclick: () => { f.who = on ? null : key; renderPlans(); } },
       el("div", { class: "pp-name" }, name),
       role ? el("div", { class: "muted pp-role", ...(isMember ? { translate: "no" } : {}) }, role) : null,
@@ -1699,7 +1699,7 @@ function renderPlans() {
       f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone") : null,
       el("span", { class: "grow" }),
       LEAD.teamEdit ? null : el("button", { class: "small", onclick: () => { LEAD.teamEdit = true; renderPlans(); } }, team.length ? "Manage team" : "＋ Add your team")),
-    people.length ? el("div", { class: "people" }, people) : el("p", { class: "muted" }, "Nothing is open."),
+    people.length ? el("div", { class: "people" }, people) : el("p", { class: "muted" }, "No open items."),
     groups.map(([label, test, open]) => {
       const list = shown.filter(test);
       if (!list.length) return null;
@@ -1708,7 +1708,7 @@ function renderPlans() {
         el("table", { class: "pf pg" }, el("thead", {}, el("tr", {}, ["Due", "Plan / execution", "Status", "Assignee", "Release", anyRuns ? "Runs" : "Tests", ""].map(h => el("th", {}, h)))),
           el("tbody", {}, list.map(rowOf))));
     }),
-    shown.length ? null : el("div", { class: "empty" }, r.items.length ? "Nothing matches the filters." : "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
+    shown.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The Portfolio looks for the issue types in Settings → Test plans & executions (by default \"Test Plan\" and \"Test Execution\"; types named like them are found too)."),
     anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira)."));
 }
 
@@ -1735,7 +1735,7 @@ async function loadLeadReport(fresh) {
   if (!(PREFS.pinned || []).length) return fill(box, el("div", { class: "empty" },
     "No projects in this view yet, so there is nothing to report. ",
     el("button", { onclick: () => document.querySelector('.tab[data-tab="lead-portfolio"]').click() }, "Choose projects")));
-  fill(box, el("div", { class: "empty" }, "Putting the report together…"));
+  fill(box, el("div", { class: "empty" }, "Preparing the report…"));
   let md;
   try {
     const r = await fetch("/api/lead/report" + (fresh ? "?fresh=1" : ""));
@@ -1745,7 +1745,7 @@ async function loadLeadReport(fresh) {
   const day = new Date().toISOString().slice(0, 10);
   fill(box,
     el("div", { class: "toolbar" },
-      el("span", { class: "grow muted" }, "For your manager or the team: paste it into an email, Confluence or Teams, or send the Excel file."),
+      el("span", { class: "grow muted" }, "To share with management or the team: paste it into an email, Confluence or Teams, or send the Excel file."),
       el("button", { class: "primary", onclick: async () => { try { await navigator.clipboard.writeText(md); msg("Report copied as Markdown."); } catch { msg("Could not copy: select the text below instead."); } } }, "Copy (Markdown)"),
       el("a", { href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `test-status-${day}.md` }, el("button", {}, "Download .md")),
       el("a", { href: "/api/lead/report?format=xlsx" }, el("button", {}, "Download Excel")),
@@ -1759,7 +1759,7 @@ function changesCard(r) {
   if (!c) return null;
   const n = k => (c[k] || []).length;
   if (!n("new") && !n("worse") && !n("better") && !n("removed"))
-    return el("div", { class: "card muted" }, `No changes since the analysis before (${ago(c.since)}).`);
+    return el("div", { class: "card muted" }, `No changes since the previous analysis (${ago(c.since)}).`);
   const lab = k => CATS[k]?.label || k;
   const item = (x, showFrom) => el("li", {}, jk(x.key), " ", x.summary || "",
     showFrom && x.from_category ? el("span", { class: "muted" }, x.from_category === x.category
@@ -1768,8 +1768,8 @@ function changesCard(r) {
   const list = (title, k, showFrom) => n(k) ? el("div", {}, el("h4", {}, `${title} (${n(k)})`),
     el("ul", {}, c[k].slice(0, 8).map(x => item(x, showFrom)), n(k) > 8 ? el("li", { class: "muted" }, `and ${n(k) - 8} more`) : null)) : null;
   return el("div", { class: "card" },
-    el("h3", {}, `Since the analysis before (${ago(c.since)})`),
-    el("div", { class: "chg" }, list("Got worse", "worse", true), list("New stories", "new"), list("Improved", "better", true), list("Removed or closed", "removed")));
+    el("h3", {}, `Since the previous analysis (${ago(c.since)})`),
+    el("div", { class: "chg" }, list("Declined", "worse", true), list("New stories", "new"), list("Improved", "better", true), list("Removed or closed", "removed")));
 }
 
 // Coverage over time. Palette slots 1-2 (blue, orange) of the validated categorical palette.
@@ -1925,7 +1925,7 @@ async function loadFields() {
       el("button", { class: "small", onclick: () => { clearTimeout(fieldsState.pending.get(s.id)); fieldsState.pending.delete(s.id); loadFields(); } }, "Undo"))
     : s.status === "open" ? el("div", { class: "actions" },
       el("button", { class: "small", onclick: () => { fieldsState.pending.set(s.id, setTimeout(() => { fieldsState.pending.delete(s.id); act(s, "apply"); }, 5000)); loadFields(); }, title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply"),
-      el("button", { class: "small", onclick: () => act(s, "dismiss"), title: "Not right: don't suggest this again" }, "Dismiss"))
+      el("button", { class: "small", onclick: () => act(s, "dismiss"), title: "Incorrect: do not suggest this again" }, "Dismiss"))
     : el("div", {}, el("span", { class: "status " + (s.status === "applied" ? "approved" : s.status === "dismissed" ? "rejected" : "failed") }, s.status),
         s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
         s.status !== "applied" ? el("button", { class: "small", style: "margin-top:4px", onclick: () => act(s, s.status === "failed" ? "apply" : "reopen") }, s.status === "failed" ? "Retry" : "Undo") : null);
@@ -1957,18 +1957,18 @@ async function loadFields() {
           el("span", { class: "conf" }, el("div", { style: `width:${s.confidence}%` })), `${s.confidence}% sure`)),
         el("td", {}, statusCell(s)))))) :
       el("div", { class: "empty" }, all.length || st.status !== "open"
-        ? "Nothing here with these filters."
+        ? "No items match these filters."
         : "No suggestions yet. Click Check fields: the AI looks for wrong or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story. You review every change before it goes to Jira."));
   watchReview();
 }
 
 // ------------------------------------------------------------ NCR verification
 const VSTATUS = {
-  recurred:    ["🔁 Problem came back", "A later NCR or bug reports the same problem: the fix did not hold."],
+  recurred:    ["↻ Problem recurred", "A later NCR or bug reports the same problem: the fix did not hold."],
   weak_action: ["⚠ Weak corrective action", "The corrective action is vague or does not remove the root cause."],
-  no_test:     ["🧪 No verification test", "No test is linked that proves the problem cannot happen again."],
-  unconfirmed: ["⏳ Confirm the test passed", "A verification test exists. Mark the NCR verified once it passed after the fix."],
-  verified:    ["✅ Verified", "Marked verified."],
+  no_test:     ["✗ No verification test", "No test is linked that proves the problem cannot happen again."],
+  unconfirmed: ["○ Confirm the test passed", "A verification test exists. Mark the NCR verified once it passed after the fix."],
+  verified:    ["✓ Verified", "Marked verified."],
 };
 const verifyState = { filter: "attention", timer: null, closed: null, shown: {} };
 
@@ -2034,7 +2034,7 @@ async function loadVerify() {
   const rows = all.filter(n => st.filter === "" || (st.filter === "attention" ? attention(n) : n.status === st.filter));
   const reload = () => { loadVerify(); countVerify(); };
   const mark = async n => {
-    const warn = { recurred: `${n.key}: the problem came back after this NCR was closed (${(n.recurrences || []).map(x => x.key || x).join(", ") || "a later report"}). Mark it verified anyway?`,
+    const warn = { recurred: `${n.key}: the problem recurred after this NCR was closed (${(n.recurrences || []).map(x => x.key || x).join(", ") || "a later report"}). Mark it verified anyway?`,
       weak_action: `${n.key}: the corrective action looks weak. Mark it verified anyway?`,
       no_test: `${n.key} has no linked verification test. Mark it verified anyway?` }[n.status];
     if (warn && !confirm(warn)) return;
@@ -2084,7 +2084,7 @@ async function loadVerify() {
           : el("span", { class: "muted" }, n.verdict === null ? "Not checked by the AI (failed or over budget)" : "–"),
           keyList(n.recurrences, "Reported again in:")),
         el("td", {}, (n.tests || []).length ? n.tests.join(", ") : el("span", { class: "s-bad" }, "none"),
-          n.possible_tests?.length ? el("div", {}, el("span", { class: "muted" }, "Maybe tested by (not linked):"),
+          n.possible_tests?.length ? el("div", {}, el("span", { class: "muted" }, "Possibly tested by (not linked):"),
             n.possible_tests.map(x => el("div", { class: "maybe-row" }, el("span", { title: x.summary || "" }, jk(x.key || x)),
               el("button", { class: "small", title: `Link ${x.key || x} to ${n.key} in Jira`, onclick: e => linkTest(e.target, { key: x.key || x, summary: x.summary || "" }, n) }, "Link")))) : null,
           n.has_draft ? el("div", {}, el("a", { href: "#", onclick: e => { e.preventDefault(); openDrafts(n.key); } }, "Verification test draft →")) : null),
@@ -2093,7 +2093,7 @@ async function loadVerify() {
                  : el("button", { class: "small" + (n.status === "unconfirmed" ? " primary" : ""), onclick: () => mark(n),
                      title: n.status === "unconfirmed" ? "The verification test passed after the fix" : "Asks you to confirm first: this NCR has open findings" }, "Mark verified"),
           el("button", { class: "small", onclick: () => comment(n), title: "Add these findings as a comment on the NCR in Jira" }, "Comment in Jira"))))))) :
-      el("div", { class: "empty" }, st.filter === "attention" ? "Nothing needs attention. 🎉" : "Nothing here with this filter."));
+      el("div", { class: "empty" }, st.filter === "attention" ? "Nothing needs attention." : "No items match this filter."));
   watchVerify();
 }
 
@@ -2135,7 +2135,7 @@ function renderRelease(busy) {
       el("button", { class: "primary", onclick: () => relState.build(), ...(relState.version && !busy ? {} : { disabled: "" }) }, "Build regression set"),
       s ? el("a", { href: `/api/projects/${key}/regression?version=${encodeURIComponent(s.version)}&format=csv`, style: "margin-left:auto" }, "Download CSV (Excel)") : null),
     busy ? el("div", { class: "empty" }, busy) :
-    !s ? el("div", { class: "empty" }, "Pick a release and click ", el("b", {}, "Build regression set"), ". The tool lists which existing tests to run: the tests of the stories in the release (must), tests of other stories in the same components, ordered by priority and NCR history (should / could), and regression tests written for NCRs in those components. Nothing is sent to the AI.")
+    !s ? el("div", { class: "empty" }, "Select a release and click ", el("b", {}, "Build regression set"), ". The tool lists which existing tests to run: the tests of the stories in the release (must), tests of other stories in the same components, ordered by priority and NCR history (should / could), and regression tests written for NCRs in those components. Nothing is sent to the AI.")
     : el("div", {},
       el("div", { class: "kpis" },
         el("div", { class: "kpi" }, el("div", { class: "v" }, s.stories.length), el("div", { class: "l" }, `Stories in ${s.version}`)),
@@ -2192,7 +2192,7 @@ function execCard(key, s) {
     onchange: e => { e.target.checked ? tiers.add(t) : tiers.delete(t); update(); } }), el("span", {}, `${label} (${s.counts[t]})`));
   update();
   return el("div", { class: "card exec-card" },
-    el("h3", {}, "Run it: create a test execution in Jira"),
+    el("h3", {}, "Run the set: create a test execution in Jira"),
     el("div", { class: "exec-row" }, box("must", "Must"), box("should", "Should"), box("could", "Could"),
       el("label", {}, "Name ", name), btn),
     el("div", { class: "muted", style: "font-size:12px" }, "The execution gets fix version ", el("b", {}, s.version), ". With Xray the tests are added to it as test runs; without Xray they are linked to it."),
@@ -2212,9 +2212,9 @@ async function undoJira(r, btn) {
 }
 function undoCell(r) {
   if (r.undone_at) return el("span", { class: "muted", title: new Date(r.undone_at).toLocaleString(LOC()) }, el("span", {}, "Undone"), " · ", ago(r.undone_at));
-  if (r.undoable) return el("button", { class: "small", title: "Put it back as it was before this change", onclick: e => undoJira(r, e.target) }, "Undo");
+  if (r.undoable) return el("button", { class: "small", title: "Restore the state before this change", onclick: e => undoJira(r, e.target) }, "Undo");
   if (r.action === "created") return el("span", { class: "muted", title: "The app does not delete issues: delete it in Jira if it is not needed." }, "delete in Jira");
-  return el("span", { class: "muted", title: "Nothing to put back here (e.g. the field was empty before), or the app cannot undo this kind of change." }, "–");
+  return el("span", { class: "muted", title: "Nothing to restore (e.g. the field was empty before), or this type of change cannot be undone." }, "–");
 }
 const jlogState = { scope: "project", action: "" };
 async function loadJiraLog() {
@@ -2252,7 +2252,7 @@ async function loadJiraLog() {
         el("td", { style: "white-space:nowrap" }, el("span", { class: "jl-act jl-" + r.action.replace(/ /g, "-") }, JLOG_ACTIONS[r.action] || r.action)),
         el("td", { translate: "no" }, r.detail),
         el("td", { style: "white-space:nowrap" }, undoCell(r))))))
-    : el("div", { class: "empty" }, rows.length ? "No changes of this kind." : "Nothing changed in Jira yet (changes are recorded from version 0.21 on)."));
+    : el("div", { class: "empty" }, rows.length ? "No changes of this kind." : "No changes made in Jira yet (changes are recorded from version 0.21 on)."));
 }
 
 // Issues the app created more than once (same type, summary and links): check them in Jira.
@@ -2591,14 +2591,14 @@ function signForm(d) {
   const warn = el("div", { class: "muted sgn-warn" });
   const check = () => {
     const better = DECISION_RANK[dec.value] > DECISION_RANK[d.suggested];
-    fill(warn, better ? `The criteria suggest “${DECISIONS[d.suggested]}”: say in the notes why the release can go anyway.` : "");
+    fill(warn, better ? `The criteria suggest “${DECISIONS[d.suggested]}”: explain in the notes why the release can proceed.` : "");
   };
   dec.onchange = check;
   const btn = el("button", { class: "primary" }, "Sign off");
   btn.onclick = async () => {
     const signed_by = who.value.trim();
-    if (!signed_by) { who.focus(); return msg("Say who signs off."); }
-    if (DECISION_RANK[dec.value] > DECISION_RANK[d.suggested] && !notes.value.trim()) { notes.focus(); return msg("Say in the notes why the release can go anyway."); }
+    if (!signed_by) { who.focus(); return msg("Enter who signs off."); }
+    if (DECISION_RANK[dec.value] > DECISION_RANK[d.suggested] && !notes.value.trim()) { notes.focus(); return msg("Explain in the notes why the release can proceed."); }
     if (!confirm(`Sign off ${d.version} as “${DECISIONS[dec.value]}”? The report is saved with the decision as it is now.`)) return;
     btn.setAttribute("disabled", "");
     try {
@@ -2673,7 +2673,7 @@ const trkKpi = (val, label, cls, title) => el("div", { class: "kpi", ...(title ?
 const rateCls = r => r == null ? "" : r < 80 ? "s-bad" : r < 95 ? "s-mid" : "s-ok";
 const runPill = (status, kind) => el("span", { class: "run " + (kind || "other") }, kind === "other" ? (status || "–") : RESULT[kind] || status);
 // "3 of 4 run · 1 failed" for run counts
-const runWords = r => [`${r.total - r.todo - r.executing} of ${r.total} run`, r.fail ? `${r.fail} failed` : "", r.todo + r.executing ? `${r.todo + r.executing} to go` : ""].filter(Boolean).join(" · ");
+const runWords = r => [`${r.total - r.todo - r.executing} of ${r.total} run`, r.fail ? `${r.fail} failed` : "", r.todo + r.executing ? `${r.todo + r.executing} remaining` : ""].filter(Boolean).join(" · ");
 const bigBar = r => el("div", { class: "runs big", role: "img", "aria-label": `${r.pass} passed, ${r.fail} failed, ${r.executing} running, ${r.todo} to do, ${r.other} other` },
   ["pass", "fail", "other", "executing", "todo"].filter(k => r[k]).map(k => el("div", { class: k, style: `flex:${r[k]}`, title: `${RESULT[k]}: ${r[k]}` })));
 const runKeys = r => el("div", { class: "runkeys" }, [["pass", "Passed"], ["fail", "Failed"], ["other", "Blocked / other"], ["executing", "Running"], ["todo", "To do"]].filter(([k]) => r[k]).map(([k, l]) =>
@@ -2759,7 +2759,7 @@ function execView(x, execs) {
   const count = k => k === "all" ? x.tests.length : k === "changed" ? x.tests.filter(t => t.change).length :
     k === "open" ? x.tests.filter(t => t.result === "todo" || t.result === "executing").length : x.tests.filter(t => t.result === k).length;
   const match = t => f === "all" || (f === "changed" ? !!t.change : f === "open" ? (t.result === "todo" || t.result === "executing") : t.result === f);
-  const filters = [["all", "All"], ["fail", "Failed"], ["other", "Blocked / other"], ["open", "Not run"], ["pass", "Passed"], ...(x.results && (x.new_failures || x.fixed) ? [["changed", "Changed since last time"]] : [])]
+  const filters = [["all", "All"], ["fail", "Failed"], ["other", "Blocked / other"], ["open", "Not run"], ["pass", "Passed"], ...(x.results && (x.new_failures || x.fixed) ? [["changed", "Changed since the previous run"]] : [])]
     .filter(([k]) => k === "all" || count(k));
   const rows = x.tests.filter(match);
   const failed = x.tests.filter(t => t.result === "fail" || t.result === "other").map(t => t.test);
@@ -2767,7 +2767,7 @@ function execView(x, execs) {
   const notRun = r.todo + r.executing;
   const csv = () => {
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [["Test", "Summary", "Result", "Last time", "Last execution", "Components", "Priority", "Defects / NCRs"].map(q).join(",")]
+    const lines = [["Test", "Summary", "Result", "Previous run", "Last execution", "Components", "Priority", "Defects / NCRs"].map(q).join(",")]
       .concat(rows.map(t => [t.test, t.summary, t.status, t.previous?.status || "", t.previous?.execution || "", t.components.join("; "), t.priority, t.defects.map(d => d.key).join("; ")].map(q).join(",")));
     saveBlob(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" }), `${x.key}-results.csv`);
   };
@@ -2803,7 +2803,7 @@ function execView(x, execs) {
       el("div", { class: "kpis" },
         trkKpi(x.executed_pct == null ? "–" : x.executed_pct + "%", `Run (${r.total - notRun} of ${r.total})`, "", `${notRun} not run yet`),
         trkKpi(r.pass, "Passed", r.pass ? "s-ok" : ""),
-        trkKpi(r.fail, x.new_failures ? `Failed (${x.new_failures} new)` : "Failed", r.fail ? "s-bad" : "", x.new_failures ? `${plural(x.new_failures, "test")} passed last time` : ""),
+        trkKpi(r.fail, x.new_failures ? `Failed (${x.new_failures} new)` : "Failed", r.fail ? "s-bad" : "", x.new_failures ? `${plural(x.new_failures, "test")} passed in the previous run` : ""),
         r.other ? trkKpi(r.other, "Blocked / other", "s-mid") : null,
         trkKpi(notRun, "Not run yet"),
         trkKpi(x.pass_rate == null ? "–" : x.pass_rate + "%", "Pass rate (of those run)", rateCls(x.pass_rate))),
@@ -2819,7 +2819,7 @@ function execView(x, execs) {
         el("button", { onclick: copyKeys, title: "Copy the keys of the tests shown" }, "Copy keys"),
         el("button", { onclick: csv }, "Download CSV")),
       rows.length ? el("table", { class: "pf", id: "exec-tests" },
-        el("thead", {}, el("tr", {}, ["#", "Test", x.results ? "Result" : null, x.results ? "Last time" : null, "Components", "Priority", "Defects / NCRs"].filter(Boolean).map(h => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ["#", "Test", x.results ? "Result" : null, x.results ? "Previous run" : null, "Components", "Priority", "Defects / NCRs"].filter(Boolean).map(h => el("th", {}, h)))),
         el("tbody", {}, rows.map(t => el("tr", { class: "res-" + t.result, "data-text": [t.test, t.summary, t.status, t.components.join(" "), t.defects.map(d => d.key + " " + d.summary).join(" ")].join(" ").toLowerCase() },
           el("td", { class: "num muted" }, x.tests.indexOf(t) + 1),
           el("td", {}, jk(t.test), el("div", {}, t.summary || el("span", { class: "muted" }, "(summary not read)"))),
@@ -2830,7 +2830,7 @@ function execView(x, execs) {
           el("td", {}, t.components.join(", ") || el("span", { class: "muted" }, "–")),
           el("td", {}, t.priority || el("span", { class: "muted" }, "–")),
           el("td", {}, t.defects.map(d => el("div", { title: `${d.type}: ${d.summary}` }, jk(d.key), " ", el("span", { class: "muted", style: "font-size:12px" }, d.done ? "resolved" : d.status || d.type))),
-            x.results && (t.result === "fail" || t.result === "other") ? el("button", { class: "small bug-btn", onclick: () => bugDialog(x, t), title: "Draft a bug report for this failure with AI, check it, then create it in Jira linked to the test" }, "🐞 Report bug")
+            x.results && (t.result === "fail" || t.result === "other") ? el("button", { class: "small bug-btn", onclick: () => bugDialog(x, t), title: "Draft a bug report for this failure with AI, check it, then create it in Jira linked to the test" }, "Report bug")
             : t.defects.length ? null : el("span", { class: "muted" }, "–")))))) :
         el("div", { class: "empty" }, "No tests with this result."))
       : el("div", { class: "empty" }, "This execution has no tests yet.")];
@@ -2841,14 +2841,14 @@ function execView(x, execs) {
 // badly named, duplicated or outdated; and which are worth automating first.
 const suiState = { project: null, data: null, view: "health", open: new Set(), done: new Set() };
 const SUITE_CHECKS = {
-  unlinked: ["Not linked to a story", "They don't count for coverage, and nobody can tell which requirement they check.", "mid"],
-  failing: ["Failing again and again", "Failed in each of their latest runs: a known bug, or does the test itself need fixing?", "bad"],
-  flaky: ["Flaky", "They pass and fail in turn: find out why before trusting their results.", "bad"],
+  unlinked: ["Not linked to a story", "They do not count towards coverage, and the requirement they verify is unknown.", "mid"],
+  failing: ["Repeatedly failing", "Failed in each of their latest runs: check whether a known defect causes this or the test needs fixing.", "bad"],
+  flaky: ["Flaky", "Their results alternate between pass and fail: investigate before relying on them.", "bad"],
   empty: ["Empty", "No steps and next to no description: nobody can run them.", "bad"],
   stale: ["Story changed since", "Their story changed after the test was last edited: check that the test still matches it.", "mid"],
   duplicates: ["Possible duplicates", "The same title, or tests of one story that say much the same: merge them or tell them apart.", "mid"],
-  titles: ["Titles that say little", "A title should say what is checked, so the test can be found and understood in a run.", "mid"],
-  not_run: ["Not run lately", "No result in the test executions of the last 120 days: still needed, or obsolete?", ""],
+  titles: ["Unclear titles", "A title should state what is verified, so the test can be found and understood in a test run.", "mid"],
+  not_run: ["Not run recently", "No result in the test executions of the last 120 days: still needed, or obsolete?", ""],
 };
 const suiteFw = () => { try { return localStorage.getItem("automation-fw") || "playwright-ts"; } catch { return "playwright-ts"; } };
 
@@ -2947,7 +2947,7 @@ function suiteAutomation(d) {
         el("td", {}, el("div", { class: "sui-why" }, c.reasons.map(r => el("span", { class: "ftype" }, r)))),
         el("td", { class: "sui-act" }, el("button", { class: "small", title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data",
           onclick: () => scriptDialog(c, pick.value) }, "Draft script")))))))
-      : el("div", { class: "empty" }, "No test stands out for automation yet: tests need steps, and results from test executions help."),
+      : el("div", { class: "empty" }, "No test qualifies for automation yet: tests need steps, and results from test executions improve the ranking."),
   ];
 }
 
@@ -2959,7 +2959,7 @@ async function scriptDialog(c, fw) {
     d.automation.frameworks.map(f => el("option", { value: f.id, translate: "no", ...(f.id === fw ? { selected: "" } : {}) }, f.name)));
   dlg.addEventListener("close", () => dlg.remove());
   dlg.append(
-    el("div", { class: "bug-top" }, el("h2", {}, "🤖 Automation draft"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: () => dlg.close() }, "✕")),
+    el("div", { class: "bug-top" }, el("h2", {}, "Automation draft"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: () => dlg.close() }, "✕")),
     el("p", { class: "muted bug-of" }, el("span", {}, "Test:"), " ", jk(c.key), " ", el("span", { translate: "no" }, c.summary), " · ", pick),
     body);
   document.body.append(dlg);
@@ -2987,9 +2987,9 @@ async function scriptDialog(c, fw) {
 // Are they ready to be tested (quick rules, and the AI on request), do they have tests, did the tests
 // pass, and which bugs are open on them.
 const sprState = { project: null, list: null, id: "", data: null, filter: "all", open: new Set() };
-const VERDICT = { ready: ["Ready", "ok"], ok: ["No problems seen", "ok"], needs_work: ["Needs work", "mid"], not_ready: ["Not ready", "bad"] };
+const VERDICT = { ready: ["Ready", "ok"], ok: ["No problems found", "ok"], needs_work: ["Needs work", "mid"], not_ready: ["Not ready", "bad"] };
 const TSTATE = { none: ["No tests", "bad"], unlinked: ["Tests not linked", "mid"], not_run: ["Not run yet", ""], partly: ["Partly run", "mid"], failing: ["Failing", "bad"], passing: ["Passing", "ok"] };
-const PKIND = { missing_criteria: "Missing criteria", vague: "Vague", missing_limit: "Missing limit", missing_error: "Error case missing", conflict: "Conflict", dependency: "Dependency", too_big: "Too big" };
+const PKIND = { missing_criteria: "Missing criteria", vague: "Vague", missing_limit: "Missing limit", missing_error: "Error case missing", conflict: "Conflict", dependency: "Dependency", too_big: "Too large" };
 const SPSTATE = { active: "Active", future: "Upcoming", closed: "Closed" };
 
 async function loadSprint(force) {
@@ -3063,9 +3063,9 @@ function renderSprint() {
       f === "bugs" ? sprBugs(d.bugs) : shown.length ? el("table", { class: "pf spr-tbl", id: "spr-stories" },
         el("thead", {}, el("tr", {}, ["Story", "Status", "Ready to test?", "Tests", "Open bugs"].map(h => el("th", {}, h)))),
         el("tbody", {}, shown.map(s => sprRow(s, key))))
-        : el("div", { class: "empty" }, st.length ? "No stories like this." : sp ? "No stories in this sprint." : "No open stories.")),
+        : el("div", { class: "empty" }, st.length ? "No stories match." : sp ? "No stories in this sprint." : "No open stories.")),
     f !== "bugs" && d.bugs.length ? el("div", { class: "card" }, el("h3", { style: "margin-top:0" }, `Bugs in this sprint (${d.bugs.length})`), sprBugs(d.bugs)) : null,
-    d.other ? el("p", { class: "muted spr-hint" }, `${plural(d.other, "other issue")} in the sprint (tasks and the like) are not shown.`) : null);
+    d.other ? el("p", { class: "muted spr-hint" }, `${plural(d.other, "other issue")} in the sprint (tasks and similar) are not shown.`) : null);
 }
 
 function sprBugs(bugs) {
@@ -3159,7 +3159,7 @@ async function bugDialog(x, t) {
   dlg.addEventListener("cancel", e => { if (dirty() && !confirm("Discard this bug report?")) e.preventDefault(); });
   dlg.addEventListener("close", () => dlg.remove());
   dlg.append(
-    el("div", { class: "bug-top" }, el("h2", {}, "🐞 Report a bug"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
+    el("div", { class: "bug-top" }, el("h2", {}, "Report a bug"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
     el("p", { class: "muted bug-of" }, el("span", {}, "Failed test:"), " ", jk(t.test), " ", el("span", { translate: "no" }, t.summary || ""), " · ", el("span", {}, "Execution:"), " ", jk(x.key)),
     body);
   document.body.append(dlg);
@@ -3176,7 +3176,7 @@ async function bugDialog(x, t) {
     const go = el("button", { class: "primary", onclick: draft }, "Draft the report with AI");
     async function draft() {
       st.actual = what.value.trim(); st.environment = env.value.trim();
-      if (!st.actual) { what.focus(); return msg("Say what happened first."); }
+      if (!st.actual) { what.focus(); return msg("Describe what happened first."); }
       go.disabled = true; go.textContent = "Drafting…";
       try {
         review(await api(`/api/projects/${key}/bugs/draft`, { method: "POST",
@@ -3189,8 +3189,8 @@ async function bugDialog(x, t) {
         [[0, null], ...steps.map((s, i) => [i + 1, s])].map(([n, s]) => el("label", { class: "bug-step" + (st.step === n ? " on" : "") },
           el("input", { type: "radio", name: "bugstep", ...(st.step === n ? { checked: "" } : {}), onchange: pickStep(n) }),
           s ? el("span", {}, el("b", {}, `${n}. `), el("span", { translate: "no" }, s.action), s.expected ? el("span", { class: "muted", translate: "no" }, " → " + s.expected) : null)
-            : el("span", {}, "Not sure / not one step")))) :
-        el("p", { class: "muted", style: "margin:0" }, "The app cannot read this test's steps: say where it failed."),
+            : el("span", {}, "Unknown / several steps")))) :
+        el("p", { class: "muted", style: "margin:0" }, "The test's steps could not be read: describe where it failed."),
       el("label", { class: "bug-f" }, el("span", {}, "What happened?"), what),
       el("label", { class: "bug-f" }, el("span", {}, "Environment (optional)"), env),
       el("div", { class: "bug-actions" }, go, el("button", { onclick: close }, "Cancel"),
@@ -3234,7 +3234,7 @@ async function bugDialog(x, t) {
     }
     const field = (label, input, hint) => el("label", { class: "bug-f" }, el("span", {}, label), input, hint ? el("small", { class: "muted", translate: "no" }, hint) : null);
     fill(body,
-      d.similar.length ? el("div", { class: "bug-similar" }, el("b", {}, `Already reported? ${plural(d.similar.length, "similar bug or NCR")}:`),
+      d.similar.length ? el("div", { class: "bug-similar" }, el("b", {}, `Possibly already reported: ${plural(d.similar.length, "similar bug or NCR", "similar bugs or NCRs")}:`),
         el("ul", {}, d.similar.map(s => el("li", {}, jk(s.key), " ", el("span", { translate: "no" }, s.summary), " ",
           el("span", { class: "muted" }, `${s.type} · ${s.done ? "resolved" : s.status || "open"} · ${Math.round(s.similarity * 100)}% alike`)))),
         el("span", {}, "If one is the same problem, cancel and add a comment there instead.")) : null,
@@ -3249,7 +3249,7 @@ async function bugDialog(x, t) {
         d.story ? [", ", jk(d.story.key), " ", el("span", {}, "(story)")] : [" ", el("span", {}, "(no story found)")],
         " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
       el("div", { class: "bug-actions" }, create, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"),
-        el("span", { class: "muted" }, "Drafted by AI from your words and the test: check it before you create it.")));
+        el("span", { class: "muted" }, "Drafted by the AI from your description and the test: review it before creating it.")));
     f.summary.focus();
   }
 }
@@ -3317,7 +3317,7 @@ const stState = { data: null, project: null, timer: null, shown: {}, closed: nul
 
 async function loadStories() {
   const key = project();
-  if (!key) return fill($("#stories"), el("div", { class: "empty" }, "Pick a project first."));
+  if (!key) return fill($("#stories"), el("div", { class: "empty" }, "Select a project first."));
   if (stState.project !== key) Object.assign(stState, { project: key, data: null, busy: {} });
   if (!stState.data) {
     try { stState.data = await api(`/api/projects/${key}/stories`); } catch (e) { msg(e.message); }
@@ -3372,7 +3372,7 @@ async function applySplit(g, p) {
   const stories = p.stories.map((x, i) => ({ title: x.title, behaviour: x.behaviour, evidence: g.evidence.filter(e => p.own[e.key].includes(i)).map(e => e.key) }));
   if (stories.some(x => !x.title.trim())) return msg("Every story needs a title.");
   const empty = stories.find(x => !x.evidence.length);
-  if (empty) return msg(`"${empty.title}" has no evidence: give it some or remove it.`);
+  if (empty) return msg(`"${empty.title}" has no evidence: assign evidence to it or remove it.`);
   try {
     stState.data = await api(`/api/projects/${project()}/stories/${g.id}/split/apply`, { method: "POST", body: JSON.stringify({ stories, group: p.group, epic: p.epic || "" }) });
     delete stState.split[g.id]; msg(`Split into ${plural(stories.length, "story", "stories")}.`);
@@ -3391,7 +3391,7 @@ function mergeBox(g) {
       const left = (stState.data?.gaps || []).filter(x => x.split_from === g.split_from).length;
       stState.data = await api(`/api/projects/${project()}/stories/${g.id}/merge`, { method: "POST", body: JSON.stringify({ with: other.id, title: m.title }) });
       delete stState.merge[g.id];
-      msg(left <= 2 ? "Put back together." : "Merged into one story.");
+      msg(left <= 2 ? "Restored to one story." : "Merged into one story.");
     } catch (e) { msg("Error: " + e.message); }
     renderStories();
   };
@@ -3406,7 +3406,7 @@ function mergeBox(g) {
       el("button", { onclick: () => { delete stState.merge[g.id]; renderStories(); } }, "Cancel")));
 }
 async function undoSplit(id) {
-  try { stState.data = await api(`/api/projects/${project()}/stories/${id}/unsplit`, { method: "POST" }); msg("Put back together."); }
+  try { stState.data = await api(`/api/projects/${project()}/stories/${id}/unsplit`, { method: "POST" }); msg("Restored to one story."); }
   catch (e) { msg("Error: " + e.message); }
   renderStories();
 }
@@ -3446,7 +3446,7 @@ function splitEditor(g) {
         i > 0 ? el("button", { class: "small", title: "Merge with the story above (the evidence goes along)", onclick: () => mergeUp(i) }, "⤒ Merge up") : null,
         p.stories.length > 1 ? el("button", { class: "small", title: "Remove this story (its evidence goes to story 1)", onclick: () => remove(i) }, "× Remove") : null))),
     el("button", { class: "small", style: "align-self:flex-start", onclick: () => { p.stories.push({ title: "", behaviour: "", evidence: [] }); rerender(); } }, "＋ Add story"),
-    el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Goes to stories"))),
+    el("table", { class: "split-ev" }, el("thead", {}, el("tr", {}, el("th", {}, "Evidence"), el("th", {}, "Assigned to stories"))),
       el("tbody", {}, g.evidence.map(e => el("tr", {},
         el("td", {}, e.kind === "spec" ? el("b", { translate: "no" }, e.key) : jk(e.key), " ", el("span", { translate: "no" }, e.summary)),
         el("td", {}, el("div", { class: "split-togs" }, p.stories.map((x, i) => { const on = p.own[e.key].includes(i);
@@ -3454,7 +3454,7 @@ function splitEditor(g) {
     el("div", { class: "fbar" },
       el("button", { class: "primary", ...(p.stories.length < 2 ? { disabled: "" } : {}), onclick: () => applySplit(g, p) }, `Split into ${plural(p.stories.length, "story", "stories")}`),
       el("button", { onclick: () => { delete stState.split[g.id]; rerender(); } }, "Cancel"),
-      p.stories.length < 2 ? el("span", { class: "muted", style: "font-size:13px" }, "The AI sees one capability here: it can stay one story.") : null));
+      p.stories.length < 2 ? el("span", { class: "muted", style: "font-size:13px" }, "The AI identified a single capability: it can remain one story.") : null));
 }
 const norm = t => (t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // A gap whose text lists several things (commas, "and", "ve", slashes)
@@ -3505,7 +3505,6 @@ async function saveDraft(box, g, quiet) {
   } catch (e) { msg("Error: " + e.message); return null; }
 }
 
-const srcLabel = { test: "🧪 Tests", ncr: "⚠ NCR", bug: "🐞 Bug", epic: "📘 Epic", mixed: "🧩 Tests and reports", spec: "📄 Specification", category: "☑ Checklist" };
 const CAT_LABEL = { "error handling": "Error handling", permissions: "Permissions", security: "Security", "performance and limits": "Performance and limits",
   "data validation": "Data validation", "audit and logging": "Audit and logging", interfaces: "Interfaces", "data retention and migration": "Data retention and migration",
   accessibility: "Accessibility", notifications: "Notifications" };
@@ -3594,7 +3593,7 @@ function gapRow(g) {
     g.quote && g.source === "epic" ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
     gapWhy(g),
     (g.components || []).length ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px" }, "Component: ", el("span", { translate: "no" }, g.components.join(", "))) : null,
-    splitHint(g) ? el("div", { class: "banner" }, el("b", {}, `Looks like ${plural(g.parts.length, "story", "stories")}: `),
+    splitHint(g) ? el("div", { class: "banner" }, el("b", {}, `The AI identified ${plural(g.parts.length, "story", "stories")}: `),
       el("span", { translate: "no" }, g.parts.join(" · ")), " ", el("button", { class: "small", onclick: () => askSplit(g) }, "Split…")) : null,
     stState.split[g.id] ? splitEditor(g) : null,
     stState.merge[g.id] && mergeable(g).length ? mergeBox(g) : null,
@@ -3652,10 +3651,10 @@ function epicCard(g) {
   const busy = epState.busy === g.id, sel = epState.sel[g.id] ||= {};
   const chosen = g.items.filter(i => sel[i.ref] !== false).length;
   const head = g.new
-    ? [el("span", { class: "bchip ep-new" }, "✨ New epic"), g.status === "open"
+    ? [el("span", { class: "bchip ep-new" }, "New epic"), g.status === "open"
         ? el("input", { value: epState.names[g.id] ?? g.name, "aria-label": "Name of the new epic", class: "ep-name", oninput: e => { epState.names[g.id] = e.target.value; } })
         : el("h3", { translate: "no" }, g.epic ? [jk(g.epic), " "] : null, g.name)]
-    : [el("span", { class: "bchip" }, "📘 Existing epic"), el("h3", {}, jk(g.epic), " ", el("span", { translate: "no" }, g.name))];
+    : [el("span", { class: "bchip" }, "Existing epic"), el("h3", {}, jk(g.epic), " ", el("span", { translate: "no" }, g.name))];
   return el("div", { class: "card ep-card" },
     el("div", { class: "ep-head" }, head, el("span", { class: "grow" }), el("span", { class: "muted", style: "font-size:13px" }, plural(g.items.length, "story", "stories"))),
     g.description ? el("p", { class: "muted", style: "margin:4px 0 8px", translate: "no" }, g.description) : null,
@@ -3667,7 +3666,7 @@ function epicCard(g) {
     g.status === "open" ? el("div", { class: "fbar" },
       el("button", { class: "primary", ...(busy || !chosen ? { disabled: "" } : {}), onclick: () => epicAction(g, "apply") },
         busy ? "Working…" : g.new ? `Create the epic and move ${plural(chosen, "story", "stories")}` : `Move ${plural(chosen, "story", "stories")} under ${g.epic}`),
-      el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => epicAction(g, "dismiss") }, "Not now")) : null,
+      el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => epicAction(g, "dismiss") }, "Dismiss")) : null,
     g.status === "applied" ? el("div", { class: "gap-done" }, "✓ ", jk(g.epic), " · ", plural((g.applied || []).length, "story", "stories"),
       (g.warnings || []).length ? el("ul", { class: "s-mid", translate: "no" }, g.warnings.map(w => el("li", {}, w))) : null) : null,
     g.status === "dismissed" ? el("div", { class: "fbar" }, el("button", { onclick: () => epicAction(g, "reopen") }, "Reopen")) : null);
@@ -3681,10 +3680,10 @@ function renderEpics() {
       el("h3", {}, "Epic grouping"),
       el("p", { class: "muted", style: "max-width:820px; margin-top:0" }, "Stories, and missing stories found here, that belong to no epic. The AI puts each one under an existing epic, or suggests a new epic for a group of them. Nothing changes in Jira until you accept a suggestion; untick what does not belong."),
       d.at ? el("p", { class: "muted", style: "font-size:13px" }, `Checked ${ago(d.at)}: ${plural(c.items || 0, "story", "stories")} without an epic, ${c.placed || 0} placed in a suggestion.`) : null,
-      el("button", { class: "primary", ...(epState.busy === "suggest" ? { disabled: "" } : {}), onclick: suggestEpics }, epState.busy === "suggest" ? "Thinking…" : d.at ? "Suggest again" : "Suggest epics")),
+      el("button", { class: "primary", ...(epState.busy === "suggest" ? { disabled: "" } : {}), onclick: suggestEpics }, epState.busy === "suggest" ? "Generating suggestions…" : d.at ? "Suggest again" : "Suggest epics")),
     d.groups.length ? el("div", { class: "fbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" },
-      [["open", "To do"], ["applied", "Done"], ["dismissed", "Not now"]].map(([v, l]) => el("button", { type: "button", class: epState.view === v ? "on" : "", "aria-pressed": String(epState.view === v), onclick: () => { epState.view = v; renderEpics(); } }, l, " ", el("span", { class: "seg-n" }, by(v).length))))) : null,
-    shown.length ? shown.map(epicCard) : d.at ? el("div", { class: "empty" }, epState.view === "open" ? "Nothing to do: every story has an epic, or every suggestion is handled." : "Nothing here.") : null);
+      [["open", "To do"], ["applied", "Done"], ["dismissed", "Dismissed"]].map(([v, l]) => el("button", { type: "button", class: epState.view === v ? "on" : "", "aria-pressed": String(epState.view === v), onclick: () => { epState.view = v; renderEpics(); } }, l, " ", el("span", { class: "seg-n" }, by(v).length))))) : null,
+    shown.length ? shown.map(epicCard) : d.at ? el("div", { class: "empty" }, epState.view === "open" ? "No open suggestions: every story has an epic, or every suggestion has been handled." : "No items.") : null);
 }
 
 function renderStories() {
@@ -3720,13 +3719,13 @@ function renderStories() {
       sources.length > 2 ? el("select", { "aria-label": "Source", onchange: e => { stState.src = e.target.value; renderStories(); } },
         sources.map(([v, l]) => el("option", { value: v, ...(v === (stState.src || "") ? { selected: "" } : {}) }, l))) : null,
       el("span", { class: "grow" }),
-      el("button", { class: "find-btn", onclick: startStories, title: "Look again: what you drafted, created or dismissed is kept" }, d.found_at ? "Find again" : "Find missing stories")),
+      el("button", { class: "find-btn", onclick: startStories, title: "Search again: drafted, created and dismissed stories are kept" }, d.found_at ? "Find again" : "Find missing stories")),
     el("div", { id: "stories-job" }),
     shown.length > 3 ? el("div", { class: "fbar" }, el("input", { type: "search", class: "search", id: "st-q", placeholder: "Search titles, keys, evidence…", value: stState.q, style: "min-width:320px", oninput: e => { stState.q = e.target.value; filterGaps(); } }),
       el("span", { id: "st-hits", class: "muted", style: "font-size:13px" })) : null,
     shown.length ? gapSections(shown) : el("div", { class: "empty" },
-      stState.view === "todo" ? (gaps.length ? "Nothing left to do: every gap is created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
-      stState.view === "published" ? "No stories created yet." : "Nothing dismissed."));
+      stState.view === "todo" ? (gaps.length ? "All gaps have been created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
+      stState.view === "published" ? "No stories created yet." : "No dismissed stories."));
   filterGaps();
   if (stState.focus) {
     const id = stState.focus; stState.focus = null;
@@ -3804,7 +3803,7 @@ const specDoc = () => (spState.data?.docs || []).find(x => x.id === spState.doc)
 
 async function loadSpecs() {
   const key = project();
-  if (!key) return fill($("#specs"), el("div", { class: "empty" }, "Pick a project first."));
+  if (!key) return fill($("#specs"), el("div", { class: "empty" }, "Select a project first."));
   if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, sel: new Set(), q: "", filter: null });
   if (!spState.data) {
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch (e) { msg(e.message); }
@@ -3905,7 +3904,7 @@ function reqRow(doc, r) {
     el("td", { translate: "no", style: "white-space:nowrap" }, r.id),
     el("td", { class: "sp-text" }, r.section ? el("div", { class: "sp-sec", translate: "no" }, r.section) : null, el("div", { translate: "no" }, r.text)),
     el("td", {}, el("span", { class: "bchip " + cls }, label),
-      r.how === "similarity" ? el("div", { class: "muted", style: "font-size:11px", title: "The AI did not answer for it: judged by how similar the stories are" }, "by similarity") : null,
+      r.how === "similarity" ? el("div", { class: "muted", style: "font-size:11px", title: "No AI result for this requirement: assessed by story similarity" }, "by similarity") : null,
       r.how === "created" ? el("div", { class: "muted", style: "font-size:11px" }, "story created") : null),
     el("td", {}, (r.stories || []).map((s, i) => [i ? ", " : "", jk(s.key)])),
     el("td", {}, (r.tests || []).length ? r.tests.map((t, i) => [i ? ", " : "", jk(t)]) : st === "covered" ? el("span", { class: "s-mid", style: "font-size:12px" }, "no test") : null),
@@ -3914,7 +3913,7 @@ function reqRow(doc, r) {
       r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "In Missing stories ›")
         : todo ? el("button", { class: "small", ...(spState.busy ? { disabled: "" } : {}), onclick: () => specGap(doc, [r.id]) }, "Draft story") : null,
       " ",
-      el("button", { class: "linkish", title: r.ignored ? "Count it again" : "Not a requirement of this project: leave it out of the counts",
+      el("button", { class: "linkish", title: r.ignored ? "Include it in the counts again" : "Not a requirement of this project: leave it out of the counts",
         onclick: () => ignoreReq(doc, r, !r.ignored) }, r.ignored ? "Restore" : "Ignore")));
 }
 
@@ -3932,7 +3931,7 @@ function renderSpecs() {
     el("div", { class: "fbar" }, input,
       el("button", { class: "primary", ...(spState.busy ? { disabled: "" } : {}), onclick: () => input.click() }, "Upload a specification"),
       el("span", { class: "muted", style: "font-size:12px" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or text — or drop the file here"),
-      CFG.demo_mode ? el("button", { onclick: sampleSpec }, "Try a sample specification") : null,
+      CFG.demo_mode ? el("button", { onclick: sampleSpec }, "Load a sample specification") : null,
       spState.busy ? el("span", { class: "muted" }, spState.busy) : null,
       el("span", { class: "grow" }),
       docs.some(x => x.checked_at) ? el("a", { href: `/api/projects/${key}/specs.xlsx`, title: "Requirement → stories → tests, for every document, for reviews and audits" }, "Coverage matrix (Excel)") : null));
@@ -3967,7 +3966,7 @@ function renderSpecs() {
         kpi(judged ? Math.round(100 * c.covered / judged) + "%" : "–", "described by stories", judged ? scoreClass(100 * c.covered / judged) : ""),
         kpi(c.covered, "Covered", "s-ok"), kpi(c.partial, "Partly covered", "s-mid"), kpi(c.missing, "Not covered", "s-bad"),
         kpi(c.untested, "Covered, no test", "s-mid", "A story describes it, but no test of that story checks it"))
-        : el("p", { class: "muted", style: "font-size:13px; margin:8px 0 0" }, "Look through the list: Ignore what is not a requirement of this project, then click Check against stories."),
+        : el("p", { class: "muted", style: "font-size:13px; margin:8px 0 0" }, "Review the list: ignore items that are not requirements of this project, then click Check against stories."),
       [...(doc.notes || []), ...(doc.check_notes || [])].map(n => el("div", { class: "banner" }, n)),
       doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
     el("div", { id: "specs-job" }),
@@ -3983,7 +3982,7 @@ function renderSpecs() {
     shown.length ? el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table" },
       el("thead", {}, el("tr", {}, ["", "ID", "Requirement", "Status", "Stories", "Tests", "Not described by a story", ""].map(h => el("th", {}, h)))),
       el("tbody", {}, shown.slice(0, 500).map(r => reqRow(doc, r)))))
-      : el("div", { class: "empty" }, pick[0] === "todo" ? "Every requirement is described by a story." : "Nothing here."),
+      : el("div", { class: "empty" }, pick[0] === "todo" ? "Every requirement is described by a story." : "No items."),
     shown.length > 500 ? el("p", { class: "muted" }, `The first 500 of ${shown.length} are shown: search to find the others.`) : null);
   watchSpecs();
 }
@@ -4029,7 +4028,7 @@ async function watchSets() {
     el("div", { class: "grow" },
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
-      el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} parts` : "", p.reused ? `${p.reused} unchanged since last time` : "",
+      el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} parts` : "", p.reused ? `${p.reused} unchanged since the previous run` : "",
         p.failed ? `${p.failed} failed` : "", dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
@@ -4096,7 +4095,7 @@ function setCard(s) {
       el("div", { class: "actions" }, input, el("button", { class: "small", onclick: add }, "Add"))),
     s.tests.length ? el("div", { class: "chips" }, s.tests.map(t => el("span", { class: "chip", title: t.summary },
       el("b", {}, t.key), " ", t.summary.length > 48 ? t.summary.slice(0, 46) + "…" : t.summary,
-      el("button", { title: `Take ${t.key} out of ${s.key}`, onclick: () => { if (confirm(`Take ${t.key} out of ${s.key}?`)) changeSet(s.key, [], [t.key]); } }, "×"))))
+      el("button", { title: `Remove ${t.key} from ${s.key}`, onclick: () => { if (confirm(`Remove ${t.key} from ${s.key}?`)) changeSet(s.key, [], [t.key]); } }, "×"))))
       : el("div", { class: "muted", style: "margin-top:6px" }, "No tests in this set yet."));
 }
 
@@ -4108,7 +4107,7 @@ function newSetForm() {
   return el("div", { class: "card" }, el("b", {}, "New test set"),
     el("div", { class: "fbar", style: "margin:8px 0 0" }, name, desc, keys,
       el("button", { class: "primary", onclick: () => {
-        if (!name.value.trim()) return msg("Give the set a name.");
+        if (!name.value.trim()) return msg("Enter a name for the set.");
         const ts = keys.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
         const bad = ts.filter(k => !v.tests.some(t => t.key === k));
         if (bad.length) return msg(`Not tests of this project: ${bad.join(", ")}`);
@@ -4121,11 +4120,11 @@ function suggCard(s) {
   const sel = setState.sel[s.id] ||= { tests: new Set(s.tests), name: s.name };
   const open = s.status === "open";
   const reasons = Object.fromEntries((s.reasons || []).map(r => [r.test, r.reason]));
-  const title = { new_set: "New set", add: `Add to ${s.set}`, remove: `Take out of ${s.set}` }[s.kind];
+  const title = { new_set: "New set", add: `Add to ${s.set}`, remove: `Remove from ${s.set}` }[s.kind];
   const chosen = () => s.tests.filter(t => sel.tests.has(t));
   const apply = () => {
     const ts = chosen();
-    if (!ts.length) return msg("Tick at least one test.");
+    if (!ts.length) return msg("Select at least one test.");
     if (s.kind === "new_set") newSet(sel.name.trim() || s.name, s.purpose || "", ts, s.id);
     else if (s.kind === "add") changeSet(s.set, ts, [], s.id);
     else changeSet(s.set, [], ts, s.id);
@@ -4138,7 +4137,7 @@ function suggCard(s) {
           : el("b", {}, s.kind === "new_set" ? s.name : `${s.set} ${s.name}`),
         s.purpose ? el("div", { class: "muted", style: "margin-top:4px" }, s.purpose) : null),
       el("div", { class: "actions" }, open ? [
-        el("button", { class: "primary", onclick: apply }, s.kind === "new_set" ? "Create in Jira" : s.kind === "add" ? "Add tests" : "Take out"),
+        el("button", { class: "primary", onclick: apply }, s.kind === "new_set" ? "Create in Jira" : s.kind === "add" ? "Add tests" : "Remove"),
         el("button", { onclick: () => suggStatus(s.id, "dismiss") }, "Dismiss")]
         : [el("span", { class: "status" }, s.status), el("button", { class: "small", onclick: () => suggStatus(s.id, "reopen") }, "Reopen")])),
     el("div", { class: "pick" }, s.tests.map(t => {
@@ -4172,7 +4171,7 @@ function renderSets(busy) {
       el("h3", {}, "Suggestions", el("span", { class: "muted", style: "font-weight:normal; font-size:13px" }, ` · made ${ago(g.checked_at)}${g.failed_parts ? ` · ${g.failed_parts} part(s) failed` : ""}`)),
       open.length ? open.map(suggCard) : el("div", { class: "muted", style: "margin-bottom:12px" }, "No open suggestions."),
       done.length ? el("details", {}, el("summary", { class: "muted" }, `${done.length} applied or dismissed`), done.map(suggCard)) : null)
-      : el("div", { class: "empty" }, "Click ", el("b", {}, "Suggest groups"), " to get suggestions: new sets grouped by feature or flow, tests to add to an existing set, tests that don't belong in their set, a smoke set (one test per high-priority story) and an NCR regression set. You can rename a suggestion and untick tests before anything goes to Jira."),
+      : el("div", { class: "empty" }, "Click ", el("b", {}, "Suggest groups"), " to get suggestions: new sets grouped by feature or flow, tests to add to an existing set, tests that do not belong in their set, a smoke set (one test per high-priority story) and an NCR regression set. You can rename a suggestion and untick tests before anything goes to Jira."),
     el("h3", {}, "Existing sets"),
     v.sets.length ? v.sets.map(setCard) : el("div", { class: "muted" }, v.set_type ? "This project has no test sets yet." : "No test set issue type found.")));
   if (busy) msg(busy);
@@ -4200,12 +4199,12 @@ function renderUpdateBanner() {
   // automatic updates download quietly; the banner shows once the update is ready
   const quiet = UPD.auto_update && !updManual && st.phase === "downloading";
   if (st.phase === "ready") fill(box, el("div", { class: "upd" },
-    el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is ready`), ` — it installs when you close the app (you have ${UPD.current_version}).`),
+    el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is ready`), ` — it installs when you close the app (installed: ${UPD.current_version}).`),
     el("button", { onclick: () => { openSettings(); } }, "What's new"),
     el("button", { class: "primary", onclick: installUpdate }, "Restart now")));
   else if (quiet) fill(box);
   else if (st.phase === "available") fill(box, el("div", { class: "upd" },
-    el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is available`), ` (you have ${UPD.current_version}).`),
+    el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is available`), ` (installed: ${UPD.current_version}).`),
     el("button", { onclick: () => { openSettings(); } }, "What's new"),
     el("button", { class: "primary", onclick: installUpdate }, "Update now")));
   else if (["downloading", "installing", "restarting"].includes(st.phase)) fill(box, el("div", { class: "upd" },
@@ -4227,7 +4226,7 @@ async function checkUpdate() {
 async function installUpdate() {
   const ready = UPD.status.phase === "ready";
   if (!confirm(ready ? `Install version ${UPD.status.available.version} now? The app restarts. Your settings and drafts are kept.`
-                     : `Download and install version ${UPD.status.available.version}? The app restarts when it's done. Your settings and drafts are kept.`)) return;
+                     : `Download and install version ${UPD.status.available.version}? The app restarts when the installation is complete. Your settings and drafts are kept.`)) return;
   updManual = true;
   try {
     await api("/api/update/install", { method: "POST", body: "{}", headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
@@ -4271,7 +4270,7 @@ function renderUpdateCard() {
     el("div", { class: "help muted", style: "margin-top:6px; font-size:12px" },
       UPD.auto_update ? `The app looks for updates at start and every 4 hours, downloads them in the background and installs them when you close it.`
                       : "The app looks for updates at start and shows a banner; you choose when to install.",
-      " Dev builds may have rough edges. Switching back to stable keeps your version until a newer stable one is released.",
+      " Dev builds may be less stable. Switching back to stable keeps your version until a newer stable one is released.",
       " Updates come from the project's GitHub releases and their signature is checked before installing."));
 }
 // ------------------------------------------------------------ stored data: embeddings and project reset
@@ -4434,16 +4433,16 @@ function suWelcome() {
   const card = (on, title, sub, click) => el("button", { type: "button", class: "su-opt" + (on ? " on" : ""), "aria-pressed": String(on), onclick: click }, el("b", {}, title), el("span", { class: "muted" }, sub));
   return [
     el("h2", {}, "Welcome"),
-    el("p", {}, "A few minutes to get going: connect Jira, choose your projects and connect an AI model. The assistant reads your Jira to suggest the settings; nothing is written to Jira during setup, and you can change everything later in Settings."),
+    el("p", {}, "Setup takes a few minutes: connect Jira, choose your projects and connect an AI model. The assistant reads your Jira to suggest the settings; nothing is written to Jira during setup, and you can change everything later in Settings."),
     el("h3", {}, "Interface language"),
     el("div", { class: "su-opts two", translate: "no" }, Object.entries(UI_LANGS).map(([k, v]) => card(LANG === k, v, k === "tr" ? "Menüler ve mesajlar Türkçe" : "Menus and messages in English", () => { setLang(k); if (k === "tr" && !SU.p.output_language) SU.p.output_language = "Türkçe"; renderSetup(); }))),
-    el("h3", {}, "How will you mostly use it?"),
+    el("h3", {}, "How will you mainly use the app?"),
     el("div", { class: "su-opts two" },
       card(MODE !== "lead", "Project", "One project in depth: coverage, test drafts, fields, NCRs, releases", () => { setMode("engineer"); renderSetup(); }),
       card(MODE === "lead", "Portfolio", "All your team's projects at once: health, releases, test runs, status report", () => { setMode("lead"); renderSetup(); })),
     el("p", { class: "muted" }, "You can switch at any time at the top of the page."),
     suNav(() => suGo(1), { label: "Start", extra: el("span", { class: "su-alt" },
-      el("button", { type: "button", class: "linkish", onclick: suDemo }, "Try it with demo data"), " · ",
+      el("button", { type: "button", class: "linkish", onclick: suDemo }, "Explore with demo data"), " · ",
       el("button", { type: "button", class: "linkish", onclick: suSkip }, "Set up in Settings instead"))}),
   ];
 }
@@ -4451,7 +4450,7 @@ async function suDemo() {
   try {
     await api("/api/settings", { method: "PUT", headers: suHeaders(), body: JSON.stringify({ demo_mode: true }) });
     PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ setup: "done" }) });
-    closeSetup(); await init(); msg("Demo mode: a made-up shop project and a fake AI. Turn it off in Settings → Mode.");
+    closeSetup(); await init(); msg("Demo mode: a sample shop project and a simulated AI. Turn it off in Settings → Mode.");
   } catch (e) { msg("Error: " + e.message); }
 }
 
@@ -4464,7 +4463,7 @@ function suJira() {
   const tokenLink = cloud ? "https://id.atlassian.com/manage-profile/security/api-tokens"
     : p.jira_base_url ? `${p.jira_base_url}/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens` : null;
   const connect = async ev => {
-    if (!p.jira_base_url) return fill(res, suResult(false, "Type the Jira address first."));
+    if (!p.jira_base_url) return fill(res, suResult(false, "Enter the Jira address first."));
     ev.target.disabled = true; fill(res, suResult(true, "Connecting…"));
     try {
       const r = await suPost("/api/settings/test-jira");
@@ -4487,11 +4486,11 @@ function suJira() {
       el("div", {}, el("input", { type: "password", autocomplete: "new-password", placeholder: SU.cur.jira_api_token_set ? "saved (leave empty to keep it)" : "paste the token here", oninput: e => { p.jira_api_token = e.target.value.trim(); SU.ok.jira = false; } }),
         el("div", { class: "help" }, cloud
           ? ["Create one at id.atlassian.com → Security → API tokens. ", el("a", { href: tokenLink, target: "_blank", rel: "noopener" }, "Open the token page")]
-          : ["In Jira: your avatar (top right) → Profile → Personal Access Tokens → Create token. It acts as you: the app sees what you see. ",
+          : ["In Jira: your avatar (top right) → Profile → Personal Access Tokens → Create token. It has your permissions: the app sees what you can see. ",
              tokenLink ? el("a", { href: tokenLink, target: "_blank", rel: "noopener" }, "Open the token page") : null]),
         el("div", { class: "help" }, `Kept in ${SU.cur.secret_storage || "this computer's key store"}; never shown again.`))),
     el("div", { class: "su-row" }, el("button", { type: "button", class: SU.ok.jira ? "" : "primary", onclick: connect }, SU.ok.jira ? "Connect again" : "Connect"), res),
-    suNav(() => suGo(2), { ok: SU.ok.jira, why: "Connect first: the next step lists your projects." }),
+    suNav(() => suGo(2), { ok: SU.ok.jira, why: "Connect to Jira first: the next step lists your projects." }),
   ];
 }
 
@@ -4576,8 +4575,8 @@ function suAi() {
     renderSetup();
   };
   const loadModels = async ev => {
-    if (!p.ai_base_url) return fill(res, suResult(false, "Type the server address first."));
-    ev.target.disabled = true; fill(res, suResult(true, "Asking the server for its models…"));
+    if (!p.ai_base_url) return fill(res, suResult(false, "Enter the server address first."));
+    ev.target.disabled = true; fill(res, suResult(true, "Requesting the model list from the server…"));
     try {
       const r = await suPost("/api/settings/models?target=chat");
       if (!r.ok) { SU.note.ai = suResult(false, r.message); SU.models = []; return renderSetup(); }
@@ -4590,7 +4589,7 @@ function suAi() {
     renderSetup();
   };
   const test = async ev => {
-    if (!p.ai_model) return fill(res, suResult(false, "Choose or type a model first."));
+    if (!p.ai_model) return fill(res, suResult(false, "Select or enter a model first."));
     ev.target.disabled = true; fill(res, suResult(true, "Sending a short test request…"));
     try { const r = await suPost("/api/settings/test-ai"); SU.ok.ai = r.ok; SU.note.ai = suResult(r.ok, r.message); }
     catch (e) { SU.note.ai = suResult(false, e.message); }
@@ -4613,7 +4612,7 @@ function suAi() {
     prov ? [
       el("div", { class: "form" },
         el("label", { class: "k" }, "Server address"), el("div", {}, el("input", { type: "url", value: p.ai_base_url, placeholder: prov.id === "gateway" ? "https://ai-gateway.yourcompany.com/v1" : prov.url, oninput: e => { p.ai_base_url = e.target.value.trim().replace(/\/+$/, ""); SU.ok.ai = false; } }),
-          el("div", { class: "help" }, prov.id === "gateway" ? "The OpenAI-compatible address your IT team gave you (often ending in /v1)." : prov.local ? "The app must be running on this computer with a model downloaded." : "Already filled in.")),
+          el("div", { class: "help" }, prov.id === "gateway" ? "The OpenAI-compatible address your IT team gave you (often ending in /v1)." : prov.local ? "The app must be running on this computer with a model downloaded." : "Prefilled.")),
         prov.key ? [el("label", { class: "k" }, "API key"), el("div", {}, el("input", { type: "password", autocomplete: "new-password", placeholder: SU.cur.ai_api_key_set ? "saved (leave empty to keep it)" : "paste the key here", oninput: e => { p.ai_api_key = e.target.value.trim(); SU.ok.ai = false; } }),
           el("div", { class: "help" }, prov.id === "gateway" ? "If the gateway needs one. A different header than Authorization: Bearer can be set later in Settings → AI server." : "Kept on this computer; never shown again."))] : null),
       el("div", { class: "su-row" }, el("button", { type: "button", class: SU.models ? "" : "primary", onclick: loadModels }, SU.models ? "↻ Load models again" : "Load models")),
@@ -4623,7 +4622,7 @@ function suAi() {
         el("label", { class: "k" }, "Embedding model (optional)"), el("div", {}, modelInput("emb_model", "— none —", true), el("div", { class: "help" }, "Finds tests that are not linked to their story and skips duplicates. Recommended if the server has one."))) : null,
       SU.models ? el("div", { class: "su-row" }, el("button", { type: "button", class: SU.ok.ai ? "" : "primary", onclick: test }, SU.ok.ai ? "Test again" : "Test the model")) : null,
       res] : null,
-    suNav(() => suGo(4), { ok: SU.ok.ai, why: prov ? "Test the model first." : "Choose where your AI runs." }),
+    suNav(() => suGo(4), { ok: SU.ok.ai, why: prov ? "Test the model first." : "Select where the AI model runs." }),
   ];
 }
 
@@ -4657,7 +4656,7 @@ function suFinish() {
     ["AI", el("span", {}, prov ? el("span", { translate: prov.id === "gateway" ? null : "no" }, prov.name) : suHost(p.ai_base_url), el("span", { translate: "no" }, ` · ${p.ai_model}${p.ai_light_model ? " + " + p.ai_light_model : ""}${p.emb_model ? " · " + p.emb_model : ""}`))],
   ];
   return [
-    el("h2", {}, "Last choices"),
+    el("h2", {}, "Final settings"),
     el("div", { class: "form" },
       el("label", { class: "k" }, "Write tests in"),
       el("div", {}, langPicker(p.output_language, v => { p.output_language = v; }).box,
@@ -4683,7 +4682,7 @@ function suFinish() {
 // ------------------------------------------------------------ settings
 const SETTINGS_FORM = [
   { title: "Mode", fields: [
-    { k: "demo_mode", type: "bool", label: "Demo mode", help: "Use a built-in fake Jira project and a fake AI. Turn off to use your real Jira and AI server." } ] },
+    { k: "demo_mode", type: "bool", label: "Demo mode", help: "Use a built-in sample Jira project and a simulated AI. Turn off to use your Jira and AI server." } ] },
   { title: "Language", fields: [
     { k: "ui_lang", type: "uilang", label: "Interface language",
       help: "Language of the menus, buttons and messages of this app. The test drafts have their own language below." },
@@ -4726,7 +4725,7 @@ const SETTINGS_FORM = [
   { title: "AI server", test: "ai", fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
-    { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Pick from the models the server lists, or type the name as the server knows it (e.g. from `ollama list`)." },
+    { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Select one of the models the server lists, or enter the name as the server knows it (e.g. from `ollama list`)." },
     { k: "ai_light_model", label: "Light model (optional)", ph: "e.g. qwen3:4b", models: "chat", help: "A smaller, faster model on the same server for simple jobs: learning the project, and short stories if set below. Leave empty to use the main model for everything." },
     { k: "ai_light_story_tokens", type: "number", label: "Light model for stories under (tokens)", help: "Stories whose prompt (story + its tests) is shorter than this go to the light model; longer ones stay on the main model. About 4 characters per token: 800 ≈ a short story with a couple of tests. 0 = only the project brief uses the light model." },
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
@@ -4743,20 +4742,20 @@ const SETTINGS_FORM = [
     { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
     { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}' } ] },
   { title: "Embedding model (optional)", test: "embedding", fields: [
-    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", models: "embedding", help: "Pick from the server's models or type a name. Leave empty to turn embeddings off. Used to find tests that aren't linked to their story, skip duplicate suggestions, and pick related tests as context." },
+    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", models: "embedding", help: "Select one of the server's models or enter a name. Leave empty to turn embeddings off. Used to find tests that are not linked to their story, skip duplicate suggestions, and pick related tests as context." },
     { k: "emb_base_url", label: "Server address", ph: "empty = same as the AI server", help: "OpenAI-compatible server with /embeddings. Leave empty to use the AI server above (and its key)." },
     { k: "emb_api_key", type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." },
     { k: "emb_match_threshold", type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which an unlinked test is shown as \"possibly covers\" a story. Use the test button to see typical values for your model." },
     { k: "emb_dup_threshold", type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." } ] },
   { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token).", fields: [
     { k: "ai_context_tokens", type: "number", label: "Context window (tokens)", ph: "0", help: "The model's context size, e.g. 8192, 32768 or 131072 (Ollama: num_ctx). Batches are made smaller so each request fits, and very long stories are cut. 0 = unknown, no check." },
-    { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. Too low and answers for big batches get cut off." },
+    { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. If it is too low, answers for large batches are truncated." },
     { k: "ai_token_budget", type: "number", label: "Token budget per analysis", help: "Stop an analysis after this many tokens (input + output). Finished stories are saved, so running again continues where it stopped." },
     { k: "ai_requests_per_minute", type: "number", label: "Requests per minute", help: "Your gateway's request quota. The app waits instead of getting 429 errors." },
     { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." },
-    { k: "ai_busy_wait_minutes", type: "number", label: "Keep retrying when the gateway is busy (minutes)", help: "When the gateway answers 429 (rate limit) or \"overloaded\", the analysis pauses for as long as the gateway asks (e.g. \"retry after 20 seconds\") and then continues by itself. It gives up on a request only after this long. 0 = don't wait." } ] },
+    { k: "ai_busy_wait_minutes", type: "number", label: "Keep retrying when the gateway is busy (minutes)", help: "When the gateway answers 429 (rate limit) or \"overloaded\", the analysis pauses for as long as the gateway asks (e.g. \"retry after 20 seconds\") and then continues by itself. It gives up on a request only after this long. 0 = do not wait." } ] },
   { title: "Keeping my projects up to date", fields: [
-    { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so this is cheap. 24 = daily, 168 = weekly, 0 = off." },
+    { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so the cost is low. 24 = daily, 168 = weekly, 0 = off." },
     { k: "auto_analyze_from", type: "time", label: "Only between", help: "Start of the quiet hours on this computer's clock, e.g. 22:00. Leave both times empty to run at any time." },
     { k: "auto_analyze_to", type: "time", label: "and", help: "End of the quiet hours, e.g. 06:00 (the next morning). A run still going then pauses; finished stories are kept and it continues in the next window. Clicking Analyze yourself works at any time." } ] },
   { title: "Coverage groups", fields: [
@@ -4911,7 +4910,7 @@ async function loadSettings() {
 
   const nav = el("nav", { class: "set-nav" },
     el("input", { type: "search", class: "search", placeholder: "Search settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); } }),
-    el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "✨ Setup assistant"),
+    el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "Setup assistant"),
     el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
     el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)));
@@ -4963,7 +4962,7 @@ const KN_IMP = { high: ["Important", "var(--bad)"], medium: ["Medium", "var(--wa
 
 async function loadKnowledge() {
   const key = project();
-  if (!key) return fill($("#knowledge"), el("div", { class: "empty" }, "Pick a project first."));
+  if (!key) return fill($("#knowledge"), el("div", { class: "empty" }, "Select a project first."));
   if (knState.data?.project !== key) { knState.data = null; knState.edit = null; knState.answers = {}; knState.imp = null; knState.openQ = null; }
   if (!knState.data) fill($("#knowledge"), el("div", { class: "empty" }, "Loading…"));
   try { knState.data = await api(`/api/projects/${key}/knowledge`); } catch (e) { return fill($("#knowledge"), el("div", { class: "empty" }, "Error: " + e.message)); }
@@ -4989,7 +4988,7 @@ async function knImportApply(mode) {
   if (!imp) return;
   if (mode === "replace") {
     const r = imp.p.replace;
-    if (!confirm(`Replace your knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} of yours will be gone.` : ""))) return;
+    if (!confirm(`Replace your knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} will be removed.` : ""))) return;
   }
   knState.busy = "import"; renderKnowledge();
   try {
@@ -5022,20 +5021,20 @@ function knImportPreview() {
   if (!imp) return null;
   const p = imp.p, f = p.file, m = p.merge, busy = knState.busy === "import";
   const cancel = el("button", { class: "linkish", onclick: () => { knState.imp = null; renderKnowledge(); } }, p.same ? "Close" : "Cancel");
-  const replace = el("button", { class: "linkish", onclick: () => knImportApply("replace"), title: "Your knowledge of this project becomes the file's: what is not in it goes",
-    ...(busy || p.same ? { disabled: "" } : {}) }, "Replace mine with this file");
+  const replace = el("button", { class: "linkish", onclick: () => knImportApply("replace"), title: "The project knowledge is replaced by the file: entries not in the file are removed",
+    ...(busy || p.same ? { disabled: "" } : {}) }, "Replace with this file");
   return el("div", { class: "kn-imp" },
     el("p", { class: "kn-imp-file" }, el("b", { translate: "no" }, imp.name),
       f.exported_by ? [el("span", {}, " · from "), el("b", { translate: "no" }, f.exported_by)] : null,
       f.exported_at ? el("span", {}, ` · exported ${ago(f.exported_at)}`) : null,
       el("span", {}, ` · ${plural(f.entries, "entry", "entries")}`)),
     p.other_project ? el("p", { class: "kn-imp-warn" }, `⚠ This file is the knowledge of ${f.project}, not of ${key}.`) : null,
-    p.same ? el("p", { class: "kn-ok" }, "✓ You already have exactly this knowledge.")
-      : !p.changes ? el("p", {}, "Nothing new for you in this file: you have all of it already.")
+    p.same ? el("p", { class: "kn-ok" }, "✓ The file matches the current knowledge.")
+      : !p.changes ? el("p", {}, "The file contains nothing new.")
       : [el("p", {}, el("b", {}, `Importing it: ${knChanges(m)}.`), m.conflicts ? el("span", { class: "muted" }, ` ${plural(m.conflicts, "entry", "entries")} changed on both sides: yours is kept.`) : null),
         knImpGroup(m.details, "added", "New"),
         knImpGroup(m.details, "changed", "Changed", "yours → theirs"),
-        knImpGroup(m.details, "removed", "Removed", "they removed it and you had not changed it"),
+        knImpGroup(m.details, "removed", "Removed", "removed in the file and not changed here"),
         knImpGroup(m.details, "conflict", "Changed on both sides: yours is kept", "yours → theirs")],
     !p.same && !p.common ? el("p", { class: "muted kn-share-note" }, "This file does not come from a version you exported or imported before, so nothing of yours is removed, and where you both have an entry, yours is kept.") : null,
     el("div", { class: "row kn-imp-acts" },
@@ -5087,17 +5086,17 @@ function knField([f, label]) {
       mine ? el("span", { class: "badge", style: "--c:var(--accent)", title: "You changed this: later analyses keep your text" }, "Edited by you") : el("span", { class: "muted", style: "font-size:12px" }, "from the AI"),
       el("span", { class: "grow" }),
       editing ? null : el("button", { class: "linkish", onclick: () => { knState.edit = f; renderKnowledge(); } }, "Edit"),
-      mine && !editing ? el("button", { class: "linkish", title: "Use what the AI writes at each analysis again", onclick: () => knSave({ brief: { [f]: null } }, "The AI's text is used again.") }, "Give back to the AI") : null),
+      mine && !editing ? el("button", { class: "linkish", title: "Use the AI's text from each analysis again", onclick: () => knSave({ brief: { [f]: null } }, "The AI's text is used again.") }, "Revert to the AI text") : null),
     editing ? el("div", {}, ta, f === "summary" ? null : el("div", { class: "muted", style: "font-size:12px" }, "One per line."),
         el("div", { class: "fbar" },
           el("button", { class: "primary", onclick: () => knSave({ brief: { [f]: f === "summary" ? ta.value : ta.value.split("\n").map(s => s.trim()).filter(Boolean) } }, "Saved. The next analysis uses it.") }, "Save"),
           el("button", { onclick: () => { knState.edit = null; renderKnowledge(); } }, "Cancel")))
       : knValue(f, v),
     prop !== undefined ? el("div", { class: "kn-prop" },
-      el("div", { class: "muted", style: "font-size:12px" }, "The last analysis wrote something else:"), knValue(f, prop),
+      el("div", { class: "muted", style: "font-size:12px" }, "The last analysis produced a different text:"), knValue(f, prop),
       el("div", { class: "fbar" },
         el("button", { onclick: () => knCall(`/proposals/${f}/accept`, {}, "The AI's text is used.") }, "Use this"),
-        el("button", { class: "linkish", onclick: () => knCall(`/proposals/${f}/dismiss`, {}, "Kept yours.") }, "Keep mine"))) : null);
+        el("button", { class: "linkish", onclick: () => knCall(`/proposals/${f}/dismiss`, {}, "Your version is kept.") }, "Keep my version"))) : null);
 }
 
 // The assistant's questions: one line each, one open at a time; a suggested answer saves in one click.
@@ -5146,10 +5145,10 @@ function knQuestionsCard() {
   const asking = knState.busy === "ask";
   return el("div", { class: "card kn-qcard" },
     el("div", { class: "kn-qhead" }, el("h3", {}, "Questions from the assistant"), qs.length ? el("span", { class: "seg-n" }, qs.length) : null, el("span", { class: "grow" }),
-      el("button", { class: "linkish", ...(asking ? { disabled: "" } : {}), title: "Ask the AI now what it had to guess (it also asks at the end of every analysis)",
+      el("button", { class: "linkish", ...(asking ? { disabled: "" } : {}), title: "Ask the AI now about the assumptions it made (it also asks at the end of every analysis)",
         onclick: () => { knState.busy = "ask"; renderKnowledge(); knCall("/questions/ask", {}, x => x.questions?.length ? plural(x.questions.length, "question") + " to answer." : "No new questions."); } },
         asking ? "Asking…" : "Ask again")),
-    qs.length ? [el("p", { class: "muted kn-qintro" }, "What the AI had to guess at the last analysis. Pick an answer or write your own: the next analysis uses it."),
+    qs.length ? [el("p", { class: "muted kn-qintro" }, "Assumptions the AI made in the last analysis. Select an answer or write your own: the next analysis uses it."),
         el("div", { class: "kn-qs" }, qs.map(q => knQuestion(q, q.id === open)))]
       : el("div", { class: "muted" }, d.questions_at ? "No open questions." : d.has_brief ? "No questions yet: click Ask again." : "Analyse the project first: the AI asks its questions at the end of the analysis."),
     answers.length ? el("details", { class: "kn-answered", ...(knState.showAnswers ? { open: "" } : {}), ontoggle: e => { knState.showAnswers = e.target.open; } },
@@ -5197,7 +5196,7 @@ function knLessons() {
       l.examples?.length ? el("ul", { class: "kn-list muted", style: "font-size:13px", translate: "no" }, l.examples.map(e => el("li", {}, e))) : null,
       el("div", { class: "fbar" },
         el("button", { class: "primary", onclick: () => knCall(`/lessons/${l.id}/accept`, {}, "Added to How to write tests here. Every story is analysed again at the next analysis.") }, "Add to the rules"),
-        el("button", { class: "linkish", onclick: () => knCall(`/lessons/${l.id}/dismiss`, {}, "Not proposed again.") }, "Not this")))),
+        el("button", { class: "linkish", onclick: () => knCall(`/lessons/${l.id}/dismiss`, {}, "Not proposed again.") }, "Reject")))),
     r.latest?.length ? el("details", { style: "margin-top:8px" }, el("summary", { class: "muted" }, "Latest rejections"),
       el("ul", { class: "kn-list" }, r.latest.map(x => el("li", {}, el("span", { translate: "no" }, x.title), " ",
         el("span", { class: "muted" }, "— ", label(x.reason), x.note ? [": ", el("span", { translate: "no" }, x.note)] : "", " · ", ago(x.at)))))) : null);
@@ -5217,9 +5216,9 @@ function knGlossary() {
   const g = knState.data.glossary || [];
   const term = el("input", { type: "text", placeholder: "Term or abbreviation", style: "width:200px" });
   const meaning = el("input", { type: "text", placeholder: "What it means", style: "flex:1; min-width:240px", onkeydown: e => { if (e.key === "Enter") add(); } });
-  const add = () => { if (term.value.trim() && meaning.value.trim()) knSave({ glossary: [...g, { term: term.value, meaning: meaning.value }] }, "Added. Stories that use it are analysed again."); else msg("Write the term and what it means."); };
+  const add = () => { if (term.value.trim() && meaning.value.trim()) knSave({ glossary: [...g, { term: term.value, meaning: meaning.value }] }, "Added. Stories that use it are analysed again."); else msg("Enter the term and its meaning."); };
   return el("div", { class: "card" }, el("h3", {}, "Glossary"),
-    el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, "Your terms and abbreviations. A story gets the terms it uses."),
+    el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, "Project terms and abbreviations. Each story is analysed with the terms it uses."),
     g.length ? el("table", { class: "kn-gl" }, el("tbody", {}, g.map((x, i) => el("tr", {},
       el("td", { translate: "no" }, el("b", {}, x.term)), el("td", { translate: "no" }, x.meaning),
       el("td", {}, el("button", { class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => knSave({ glossary: g.filter((_, j) => j !== i) }) }, "✕")))))) : null,
@@ -5341,11 +5340,11 @@ function renderJob(p) {
 
 const CATS = {
   no_tests:     { label: "Stories without tests",     d: "No test case linked" },
-  unlinked:     { label: "Possibly covered",          d: "Similar tests exist but aren't linked" },
-  weak:         { label: "Not covered well",          d: "Tests miss important behaviour" },
+  unlinked:     { label: "Possibly covered",          d: "Similar tests exist but are not linked" },
+  weak:         { label: "Not covered well",          d: "Tests do not cover important behaviour" },
   improvable:   { label: "Test cases could be added", d: "Covered, but gaps remain" },
   good:         { label: "Well covered",              d: "No important gaps found" },
-  not_analysed: { label: "Not analysed",              d: "AI call failed, see reason" },
+  not_analysed: { label: "Not analysed",              d: "AI request failed; see the reason" },
 };
 let lastReport = null, catFilter = null;
 const badge = c => el("span", { class: "badge c-" + c }, (CATS[c] || { label: c }).label);
@@ -5378,7 +5377,7 @@ function renderReport(r) {
     staleCard(r),
     el("div", { id: "trend-slot" }),
     el("div", { class: "card" }, el("div", { class: "row", style: "display:flex; gap:8px; align-items:baseline; flex-wrap:wrap" }, el("h3", {}, "What the assistant learned about this project"), el("span", { class: "grow" }),
-        el("button", { class: "linkish", title: "Correct the brief, add a glossary and rules, and answer the AI's questions", onclick: () => showTab("knowledge") }, "Correct or add to it →")),
+        el("button", { class: "linkish", title: "Correct the brief, add a glossary and rules, and answer the AI's questions", onclick: () => showTab("knowledge") }, "Edit project knowledge →")),
       el("div", {}, b.summary),
       b.modules?.length ? el("div", { class: "muted" }, "Modules: " + b.modules.join(", ")) : null,
       b.key_risks?.length ? el("div", { class: "muted" }, "Key risks: " + b.key_risks.join("; ")) : null,
@@ -5407,7 +5406,7 @@ function renderReport(r) {
         el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
         el("td", {}, q.missing_scenarios.length ? el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
           (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
-            `📝 ${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} → review`) : null))))) :
+            `${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} to review →`) : null))))) :
       el("div", { class: "empty" }, "No stories in this group."),
     (r.skipped_duplicates || []).length ? el("div", { class: "card", style: "margin-top:14px" },
       el("h3", {}, `Suggestions skipped as duplicates (${r.skipped_duplicates.length})`),
@@ -5455,7 +5454,7 @@ function staleCard(r) {
         el("td", {}, el("div", { class: "diff" },
           (s.removed || []).map(l => el("div", { class: "rm" }, "− " + l)),
           (s.added || []).map(l => el("div", { class: "add" }, "+ " + l)))),
-        el("td", {}, el("button", { class: "small", title: "I checked the test: it still matches the story (or I updated it). Don't flag it again for this change.",
+        el("td", {}, el("button", { class: "small", title: "Reviewed: the test still matches the story (or has been updated). Do not flag it again for this change.",
           onclick: e => done(s, e.target) }, "Checked ✓")))))));
 }
 
@@ -5634,10 +5633,10 @@ function personSelect(cur, inherit, label, onPick) {
       if (v === "@find") return fill(wrap, userFinder(u => { pubPanel.found.push(u); onPick({ mode: "set", id: u.id, name: u.name }); }, () => { sel.value = cur.mode === "set" ? cur.id : "@" + cur.mode; fill(wrap, sel); }));
       onPick(v === "@default" ? { mode: "default" } : v === "@none" ? { mode: "none" } : { mode: "set", id: v, name: people.find(u => u.id === v)?.name || v });
     } },
-    inherit != null ? el("option", { value: "@default", ...isSel(cur.mode === "default") }, inherit ? `As for every test (${inherit})` : "As for every test (nobody)") : null,
+    inherit != null ? el("option", { value: "@default", ...isSel(cur.mode === "default") }, inherit ? `Same as all tests (${inherit})` : "Same as all tests (unassigned)") : null,
     el("option", { value: "@none", ...isSel(cur.mode === "none") }, "Nobody"),
     people.map(u => el("option", { value: u.id, translate: "no", ...isSel(cur.mode === "set" && cur.id === u.id) }, u.name + (u.note ? ` · ${tr1(u.note)}` : ""))),
-    el("option", { value: "@find" }, "Someone else…"));
+    el("option", { value: "@find" }, "Another person…"));
   wrap.append(sel);
   return wrap;
 }
@@ -5662,7 +5661,7 @@ function setSelect(cur, inherit, label, onPick) {
   if (cur.mode === "set" && !sets.some(x => x.key === cur.id)) sets.unshift({ key: cur.id, name: cur.name });
   return el("select", { "aria-label": label, onchange: e => { const v = e.target.value;
       onPick(v === "@default" ? { mode: "default" } : v === "@none" ? { mode: "none" } : { mode: "set", id: v, name: sets.find(x => x.key === v)?.name || "" }); } },
-    inherit != null ? el("option", { value: "@default", ...isSel(cur.mode === "default") }, inherit ? `As for every test (${inherit})` : "As for every test (none)") : null,
+    inherit != null ? el("option", { value: "@default", ...isSel(cur.mode === "default") }, inherit ? `Same as all tests (${inherit})` : "Same as all tests (none)") : null,
     el("option", { value: "@none", ...isSel(cur.mode === "none") }, "None"),
     sets.map(x => el("option", { value: x.key, translate: "no", ...isSel(cur.mode === "set" && cur.id === x.key) }, `${x.key} ${x.name}`.trim())));
 }
@@ -5751,7 +5750,7 @@ function renderPubPanel() {
         : pubPanel.err ? el("span", { class: "s-bad" }, "No suggestions: " + pubPanel.err)
         : S ? el("span", { class: "muted" }, nSug ? plural(nSug, "suggestion") + " from the tests of the same story, epic or component" : "No suggestions: no similar tests found.") : null,
       el("span", { class: "grow" }),
-      !pubPanel.loading && S ? el("button", { type: "button", class: "linkish", title: "Read the project's tests and test sets again", onclick: () => loadPubSuggestions(true) }, "Look again") : null,
+      !pubPanel.loading && S ? el("button", { type: "button", class: "linkish", title: "Read the project's tests and test sets again", onclick: () => loadPubSuggestions(true) }, "Refresh") : null,
       nSug ? el("button", { type: "button", class: "small", onclick: useAll }, "✦ Use all suggestions") : null),
     S?.note && !S.can_use_sets ? el("div", { class: "muted pub-note" }, S.note) : null,
     el("div", { class: "pub-list" }, rows.map(row)),
@@ -5771,7 +5770,7 @@ function bulkEditPanel(all) {
   const prio = el("select", {}, opt("", "Keep"), ["Highest", "High", "Medium", "Low", "Lowest"].map(p => opt(p, p)));
   const type = el("select", {}, opt("", "Keep"), ["functional", "negative", "edge", "security", "performance", "regression"].map(t => opt(t, t)));
   const addL = el("input", { placeholder: "e.g. smoke, sprint-42" });
-  const remL = el("input", { placeholder: "labels to take off" });
+  const remL = el("input", { placeholder: "labels to remove" });
   const compMode = el("select", { onchange: () => comps.disabled = compMode.value !== "set" }, opt("", "Keep"), opt("set", "Set to"), opt("clear", "Clear"));
   const comps = el("input", { list: "bulk-comps", placeholder: "Checkout, Payments", disabled: "" });
   const dl = el("datalist", { id: "bulk-comps" });
@@ -5929,7 +5928,7 @@ function edit(d, card) {
 
 // Rejecting asks why (one click): the AI is told which tests were rejected for a story and
 // learns rules from the reasons (Project knowledge).
-const REJ = [["duplicate", "Duplicate"], ["out_of_scope", "Out of scope"], ["wrong", "Misunderstands the story"], ["trivial", "Not worth a test"], ["not_testable", "Not testable like this"], ["other", "Other"]];
+const REJ = [["duplicate", "Duplicate"], ["out_of_scope", "Out of scope"], ["wrong", "Misunderstands the story"], ["trivial", "Low value"], ["not_testable", "Not testable as written"], ["other", "Other"]];
 function askReject(d, box) {
   const note = el("input", { type: "text", placeholder: "Note for the AI (optional)", style: "min-width:220px; flex:1" });
   const go = async reason => {
@@ -5938,10 +5937,10 @@ function askReject(d, box) {
     loadDrafts();
   };
   fill(box, el("div", { class: "rej-ask" },
-    el("b", {}, "Why reject it?"),
+    el("b", {}, "Reason for rejection"),
     el("div", { class: "fbar" }, REJ.map(([c, l]) => el("button", { class: "small", onclick: () => go(c) }, l))),
     el("div", { class: "fbar" }, note,
-      el("button", { class: "linkish", title: "Reject without telling the AI why", onclick: () => go(null) }, "Skip"),
+      el("button", { class: "linkish", title: "Reject without giving a reason", onclick: () => go(null) }, "Skip"),
       el("button", { class: "linkish", onclick: () => loadDrafts() }, "Cancel"))));
   box.querySelector("button")?.focus();
 }
@@ -5983,7 +5982,7 @@ async function publishApproved() {
          sets.length ? `Test set: ${sets.join(", ")}.` : "",
          pre.length ? `Preconditions: ${pre.join(", ")}.` : "",
          failed.length ? "Failed: " + failed.map(f => f.error).join("; ") : "",
-         left ? `${left} more approved are waiting: click Add again.` : ""].filter(Boolean).map(x => tr1(x))
+         left ? `${left} more approved tests are pending: click Add again.` : ""].filter(Boolean).map(x => tr1(x))
         .concat(warn.length ? ["⚠ " + warn.map(w => tr1(w)).join("; ")] : []).join(" "));
   } catch (e) { msg("Error: " + e.message); }
   pubRun = null;

@@ -73,7 +73,7 @@ async fn the_test_suite_from_a_testers_side() {
     assert!(discount["note"]
         .as_str()
         .unwrap()
-        .starts_with("Looks like SHOP-4"));
+        .starts_with("Likely belongs to SHOP-4"));
     // SHOP-104 waits in an execution not run yet; SHOP-101..103 ran in SHOP-401
     let not_run = keys(check(&v, "not_run"));
     assert!(not_run.contains(&"SHOP-104") && !not_run.contains(&"SHOP-103"));

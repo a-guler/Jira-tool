@@ -81,7 +81,7 @@ fn level_of(risk: bool, reasons: &[String]) -> &'static str {
 
 /// Health of a project from its latest analysis summary (`latest`, from the history), the one
 /// before (`previous`), what waits in it (`attention`, see the overview), how many resolved NCRs
-/// came back (`recurred`) and how many days ago it was analysed.
+/// recurred (`recurred`) and how many days ago it was analysed.
 pub fn project_health(
     latest: Option<&Value>,
     previous: Option<&Value>,
@@ -116,7 +116,7 @@ pub fn project_health(
     if recurred > 0 {
         risk = true;
         reasons.push(format!(
-            "{recurred} resolved NCR{} came back",
+            "{recurred} resolved NCR{} recurred",
             if recurred == 1 { "" } else { "s" }
         ));
     }

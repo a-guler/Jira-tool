@@ -46,10 +46,10 @@ same assistant inside its own window; data and settings live in your user profil
 ### First start: the setup assistant
 
 The first time the app opens without Jira and an AI connected, a setup assistant walks you through it
-(also under **⚙ Settings → ✨ Setup assistant** at any time):
+(also under **⚙ Settings → Setup assistant** at any time):
 
 1. **Welcome**: interface language (English / Türkçe) and the view you use most (*Project* or *Portfolio*);
-   or *Try it with demo data*, or *Set up in Settings instead* (then it does not open again by itself).
+   or *Explore with demo data*, or *Set up in Settings instead* (then it does not open again by itself).
 2. **Jira**: the address (Cloud or Data Center / Server is recognised from it), and a token, with a link
    to the page where you create it (Data Center / Server: *Personal Access Token*). *Connect* checks it
    and lists the projects you can see.
@@ -93,7 +93,7 @@ it replaces both channels. `UPDATE_CHANNEL=dev` and `AUTO_UPDATE=false` set the 
    the public repository the releases are published to (so this repository can stay private).
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
 3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
-   it as a **dev build** (a pre-release) for the dev channel. Pushes that don't change the version release nothing.
+   it as a **dev build** (a pre-release) for the dev channel. Pushes that do not change the version release nothing.
 4. When the dev build is good, write its version in the file `STABLE_VERSION` and push it to `dev` (or edit
    the file on GitHub). The **Promote to stable** workflow runs; pushing a tag `promote-vX.Y.Z` or
    **Actions → Promote to stable → Run workflow** do the same.
@@ -156,17 +156,17 @@ instead of hiding buttons.
 
 - **For every test**: the fix version, who the tests are assigned to, the test set they join and a
   label to add to all of them. The assignee and test set are kept for the project's next tests.
-- **Each test**: its own assignee and test set (or *As for every test*), its labels and components
+- **Each test**: its own assignee and test set (or *Same as all tests*), its labels and components
   (× removes one, *+ label* adds one).
 - **✦ Suggested**: what the tests that already exist for the same story, the same epic or the same
   component have in common: a test set that holds them (at least half of the set is such tests), a
   label most of them have, the person most of them are assigned to, and the story's components.
   Hover a suggestion to see why (*on both tests of SHOP-2*, *holds 3 tests of the same epic*);
   click it to take it, or **✦ Use all suggestions**. The suggestions read the project's tests and
-  test sets from Jira once when the panel opens (**Look again** reads them again). The labels every
+  test sets from Jira once when the panel opens (**Refresh** reads them again). The labels every
   new test gets anyway (*Settings → Jira → Labels for new tests*) are not suggested.
 - People to choose from: you, your team (*Portfolio → Team & test runs*), the people the project's tests are
-  assigned to, or **Someone else…** to search Jira.
+  assigned to, or **Another person…** to search Jira.
 
 Each test is then created as a test issue, linked to its story, and:
 
@@ -193,7 +193,7 @@ Each test is then created as a test issue, linked to its story, and:
   Jira Data Center / Server with Xray the test becomes a **Cucumber test** (*Test Type* Cucumber, the
   steps in *Cucumber Scenario*); elsewhere the scenario goes in the description as a `gherkin` code
   block.
-- sets the **Fix Version**: by default the fix version of the story the test covers. Pick another
+- sets the **Fix Version**: by default the fix version of the story the test covers. Select another
   (or none) in the panel, or change the default in *Settings → Jira → Fix version of new
   tests*. A version Jira refuses is left out and the test is still created.
 - is **assigned** to the person chosen, and joins the **test set** chosen (one change per set, through
@@ -246,14 +246,14 @@ Unchanged issues are not sent to the AI again, so checking a big project a secon
 NCRs show how the product is really used and where it went wrong, so the analysis reads them too
 (Settings → Jira → **Learn from NCRs**, `USE_NCRS`, on by default). The NCR issue types are set in
 **NCR issue types** (`JIRA_NCR_TYPES`, e.g. `NonconformityReport`). Names are matched ignoring case,
-spaces and dashes; a name the project doesn't have is left out, and if none matches, a type named like
+spaces and dashes; a name the project does not have is left out, and if none matches, a type named like
 a non-conformity report (NCR, Non-conformance, Nonconformity Report, Uygunsuzluk …) is used and the
 report says so.
 
 - **All NCRs are read, open and closed** (newest 1000), with summary, description, component,
   severity, status and the fields in **NCR detail fields** (`JIRA_NCR_FIELDS`, default
   `Root cause, Corrective action, Containment action`: names as shown in Jira, or `customfield_…` ids;
-  fields that don't exist are skipped).
+  fields that do not exist are skipped).
 - **The project summary learns from them**: besides modules and risks it lists the *known problems*,
   the recurring problem themes per area (e.g. "Checkout: tax wrong after discounts"). Every story
   analysis sees them.
@@ -279,20 +279,20 @@ Tab **NCR verification** → **Check resolved NCRs**. For every resolved or clos
 | Did the problem come back? | A later NCR or bug about the same problem (raised after the closure, similar title and description, or linked) means the fix did not hold. |
 | Closed too early | No fix (bug, story, change) linked; or a field in **NCR verification fields** (e.g. *Verified by, Verification date*) is empty. |
 
-Each NCR gets one state, most serious first: 🔁 *problem came back*, ⚠ *weak corrective action*,
-🧪 *no verification test*, ⏳ *confirm the test passed*, ✅ *verified*. You mark an NCR verified once
+Each NCR gets one state, most serious first: ↻ *problem recurred*, ⚠ *weak corrective action*,
+✗ *no verification test*, ○ *confirm the test passed*, ✓ *verified*. You mark an NCR verified once
 its test passed after the fix (with a note such as "SHOP-201 passed in 2.4.1"), and can post the
 findings as a comment on the NCR in Jira. Unchanged NCRs are not sent to the AI again.
 
 "The test passed after the fix" is confirmed by you with **Mark verified**. On an NCR whose problem
-came back, whose corrective action is weak or that has no test, the button is not highlighted and
+recurred, whose corrective action is weak or that has no test, the button is not highlighted and
 asks you to confirm first.
 
 In **Field suggestions**, *Apply* waits a few seconds before writing to Jira, with an **Undo**.
 
 ## Sprint: is the sprint ready to test?
 
-Tab **Sprint** shows a sprint from the tester's side. Pick a sprint (active, upcoming, or one of the
+Tab **Sprint** shows a sprint from the tester's side. Select a sprint (active, upcoming, or one of the
 last three closed ones of the project's scrum boards), or **Open stories** for every story not done
 yet. Without Jira Software boards the open stories are shown.
 
@@ -325,13 +325,13 @@ last 120 days (at most 15), and list the tests that need attention:
 | Check | What it finds |
 |---|---|
 | Not linked to a story | tests that count for no requirement; where the last analysis found a matching story, **Link to …** links it in Jira |
-| Failing again and again | the last two or more results failed or were blocked |
+| Repeatedly failing | the last two or more results failed or were blocked |
 | Flaky | passed and failed in turn (two or more changes in the last six results) |
 | Empty | no steps (in the test tool or the description) and next to no description |
 | Story changed since | the story changed after the test was last edited (as in the coverage report) |
 | Possible duplicates | the same title, or tests of one story that say much the same (embeddings, else word overlap) |
-| Titles that say little | *CLONE - …*, *Test 1*, *deneme*, fewer than three words |
-| Not run lately | no result in those executions (tests created in the last week are not counted) |
+| Unclear titles | *CLONE - …*, *Test 1*, *deneme*, fewer than three words |
+| Not run recently | no result in those executions (tests created in the last week are not counted) |
 
 The figures say how many tests have no problem at all. Each check lists its tests with the reason;
 **Copy keys** copies them for a Jira search or bulk change. Steps are read from the test tool for at
@@ -350,7 +350,7 @@ kept until the test changes.
 
 ## Release regression set
 
-Tab **Release regression**: pick a fix version and click **Build regression set**. No AI is used.
+Tab **Release regression**: select a fix version and click **Build regression set**. No AI is used.
 
 - **Must**: the tests of the stories in the release.
 - **Should**: tests of other stories in the same components when the story is high priority or the
@@ -369,7 +369,7 @@ list as CSV. Stories in the release without any test are listed separately.
 
 ## Release sign-off: is the release ready?
 
-Tab **Release sign-off**: pick a version. The app reads its stories, tests, test executions and
+Tab **Release sign-off**: select a version. The app reads its stories, tests, test executions and
 open bugs from Jira (no AI) and shows the result below. What belongs to the release: stories with
 the version in **Fix Version/s**; test executions, test plans and bugs with it in **Fix Version/s or
 Affects Version/s** (many teams record the release under test, or the release a bug was found in,
@@ -449,7 +449,7 @@ views, switched at the top. No AI is used, except to draft a bug report.
 
 - Every open execution as a card: summary, release, assignee, due date (overdue ones are marked),
   a bar of passed / failed / blocked / not run, and the pass rate. Show **Open** or **All in period**,
-  filter by **Assignee**, or pick one release. Above the cards: how many are open and overdue, how
+  filter by **Assignee**, or select one release. Above the cards: how many are open and overdue, how
   many runs are done and the pass rate. Below: the **failing tests** and which executions they failed in.
 - **One execution**: click a card, a "failed in" link, or type a key (`SHOP-401`, or just `401`) in
   **Execution key**. You see its status, assignee, due date and description, how far it is (run,
@@ -459,7 +459,7 @@ views, switched at the top. No AI is used, except to draft a bug report.
   - components, priority and the **defects / NCRs** linked to the test.
 
   Filter by result (Failed, Blocked / other, Not run, Passed, Changed since last time) and search.
-  **🐞 Report bug** on a failed or blocked test: pick the step that failed (the app reads the test's
+  **Report bug** on a failed or blocked test: select the step that failed (the app reads the test's
   steps from Xray, or from its description), say what happened and, if you like, the environment.
   The AI drafts the report from your words, the test, its steps and its story: a summary that says
   what is wrong and where, steps to reproduce, expected and actual result, severity (from your Jira's
@@ -509,13 +509,13 @@ add one by key or words from its title, and create a new set. **Suggest groups**
 
 - **new sets** – tests grouped by feature or user flow within each component (AI);
 - **tests to add** to an existing set whose topic they match (AI);
-- **tests that don't belong** in their set, with the reason (AI);
+- **tests that do not belong** in their set, with the reason (AI);
 - a **smoke set** – one test for each highest / high priority story (no AI);
 - an **NCR regression set** – the tests written for non-conformance reports (no AI).
 
 A suggested new set is left out when an existing set already holds 80% of its tests. Rename a
 suggestion and untick tests before you apply it; nothing changes in Jira until you click
-*Create in Jira*, *Add tests* or *Take out*. Dismissed suggestions stay dismissed the next time.
+*Create in Jira*, *Add tests* or *Remove*. Dismissed suggestions stay dismissed the next time.
 
 Membership is read and changed through **Xray's REST API on Jira Data Center / Server**
 (`/rest/raven/1.0/api/testset/{key}/test`), or else through **issue links** between the set and
@@ -579,9 +579,9 @@ your own rules (*one screen per story*, *name the role*…), used when gaps are 
 **Epic grouping.** Missing stories → **Epic grouping** → *Suggest epics*: the AI looks at stories
 that belong to no epic, and at the missing stories found here, and puts each under one of the
 project's epics or proposes a new epic for a group of them (*Shopping cart*, *Reports*…). Each
-suggestion shows the stories and why; untick what doesn't fit, rename a new epic, then *Create the
+suggestion shows the stories and why; untick what does not fit, rename a new epic, then *Create the
 epic and move N stories* or *Move N stories under KEY*. Nothing changes in Jira before that click
-(dry run writes nothing). Missing stories get the epic they will be created under. *Not now* hides
+(dry run writes nothing). Missing stories get the epic they will be created under. *Dismiss* hides
 a suggestion; *Suggest again* keeps what was already applied. A drafted missing story is placed by
 what its draft says (user story, description, acceptance criteria), not only by its title, and
 *Find again* keeps the epic of the missing stories.
@@ -617,7 +617,7 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 
 - **Project brief**: the AI writes it at each analysis. A field you edit is yours from then on: later
   analyses keep it, and when the AI writes something else you see it as a proposal (*Use this* or
-  *Keep mine*). *Give back to the AI* undoes your edit.
+  *Keep my version*). *Revert to the AI text* undoes your edit.
 - **Glossary**: terms and abbreviations. A story gets the terms it uses.
 - **Business rules**, **Out of scope** and **Test environment and data**: added to the instructions
   of every story.
@@ -660,7 +660,7 @@ permission or server is needed.
   name in Jira) and when.
 - **Import a colleague's file…** first shows what would change, entry by entry: what is **new**,
   what they **changed** (yours → theirs), what they **removed**, and what you both changed. Then
-  **Import** merges it into yours, or **Replace mine with this file** makes yours the same as the
+  **Import** merges it into yours, or **Replace with this file** makes yours the same as the
   file. Nothing changes before you click. A file of another project gets a warning first.
 - The merge is three-way, against the version you and the file both come from: what a colleague
   added, corrected or removed reaches you, what you added or changed stays, and an entry you both
@@ -715,7 +715,7 @@ Projects live for years, so the app remembers the ones you work on:
 - **★ My projects tab.** One card per pinned project shows:
   - coverage and its change since the run before;
   - stories without tests;
-  - what changed (new stories, stories that got worse or better);
+  - what changed (new stories, stories that declined or improved);
   - drafts waiting for review;
   - **what waits for you**: resolved NCRs that need attention, open NCRs, tests that may need
     updating, field suggestions and test set suggestions. Each one opens the tab where you handle it;
@@ -731,7 +731,7 @@ Projects live for years, so the app remembers the ones you work on:
   continues in the next window. **Analyze** by hand works at any time. The app must be open (it can be
   minimised) and the computer awake (not asleep) during the window.
 - **Since the analysis before.** Each report, and its Markdown export, lists:
-  - stories that got worse (moved to a more urgent group, or their score dropped 10 or more);
+  - stories that declined (moved to a more urgent group, or their score dropped 10 or more);
   - new stories;
   - stories that improved;
   - stories that were removed or closed.
@@ -752,7 +752,7 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
   - Five figures: projects on track, stories with a test, releases in the next 14 days (and how many
     are at risk), the pass rate of open test runs (and how much has run), and open NCRs. Click one to
     go to its tab.
-  - **Needs your attention**, most urgent first: releases at risk, NCRs that came back, overdue test
+  - **Needs your attention**, most urgent first: releases at risk, recurring NCRs, overdue test
     plans and executions, executions with failed tests, plans and executions nobody is assigned to,
     projects at risk, projects not analysed recently and test drafts waiting for review. Each has
     one button that takes you there (an execution opens in Project mode with every test's result).
@@ -761,7 +761,7 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
     since the run before and the trend, open NCRs, drafts, tests to update, why it has its status, and
     **Analyze** / **Open ›**.
   Status, from the stored analyses:
-  - *At risk*: fewer than 60% of stories have a test, or a resolved NCR came back.
+  - *At risk*: fewer than 60% of stories have a test, or a resolved NCR recurred.
   - *Watch*: under 80%, coverage fell by 5 points or more since the run before, NCRs are open, tests
     may need updating, or the last analysis is more than 7 days old.
   - *On track*: none of these. *Not analysed*: no analysis yet.
@@ -813,7 +813,7 @@ jumps to a section, and **Search settings** shows only the fields whose name or 
 
 - **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, acceptance-criteria field
 - **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
-  **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you pick the chat and embedding model from a list.
+  **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you select the chat and embedding model from a list.
 - **Coverage groups** limits and **publishing** options (auto-publish, dry run)
 
 **Test Jira connection** and **Test AI connection** check the values in the form before you save.
@@ -867,7 +867,7 @@ Ask your gateway team for the base URL, the auth header name and the model names
 With an embedding model (any OpenAI-compatible `/v1/embeddings` endpoint: Ollama, vLLM, LM Studio, llama.cpp, TEI, gateways)
 the tool also:
 
-- **finds tests that aren't linked** to their story and shows them as *Possibly covered*, with a **Link** button
+- **finds tests that are not linked** to their story and shows them as *Possibly covered*, with a **Link** button
   (writes the link to Jira only when you click it; respects dry run),
 - **skips suggested tests that duplicate** an existing test or an earlier draft (listed under *Suggestions skipped as duplicates*),
 - **gives the AI the likely-related tests** for each story as context.
@@ -924,7 +924,7 @@ Tips for local models:
 Settings → AI server → **Light model** (`AI_LIGHT_MODEL`): a smaller, faster model on the same server and key,
 e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
 
-- It always writes the **project brief** (a summary of the backlog, which doesn't need the big model).
+- It always writes the **project brief** (a summary of the backlog, which does not need the large model).
 - With **Light model for stories under (tokens)** (`AI_LIGHT_STORY_TOKENS`), short stories (story text plus its tests,
   about 4 characters per token) also go to it; longer, more complex stories stay on the main model.
   Each request goes to one model, so the two never share a batch.

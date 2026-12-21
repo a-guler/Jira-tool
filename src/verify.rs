@@ -174,7 +174,7 @@ fn facts(
         .collect();
     if !recurrences.is_empty() {
         flags.push(json!({"kind": "recurred", "text": format!(
-            "The problem came back: {} raised after this NCR was closed",
+            "The problem recurred: {} raised after this NCR was closed",
             recurrences.iter().filter_map(|r| r["key"].as_str()).collect::<Vec<_>>().join(", "))}));
     }
     // closed without any linked fix (bug, story, change …)

@@ -359,7 +359,7 @@ impl Analyzer {
         for i in info.iter().filter(|i| i.stories.is_empty()) {
             let mut it = item(i.t, String::new());
             if let Some((story, summary, _)) = maybe.get(&i.t.key) {
-                it["note"] = json!(format!("Looks like {story}: {summary}"));
+                it["note"] = json!(format!("Likely belongs to {story}: {summary}"));
                 it["story"] = json!(story);
             }
             v.push(it);
