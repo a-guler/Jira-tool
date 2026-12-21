@@ -27,7 +27,14 @@ async fn listen(app: axum::Router) -> String {
 }
 
 async fn get_json(url: String) -> Value {
-    reqwest::get(url).await.unwrap().json().await.unwrap()
+    jira_test_assistant::http::client()
+        .get(url)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -63,7 +70,7 @@ async fn tokens_live_in_the_credential_manager() {
     assert_eq!(v["jira_api_token_set"], true);
     assert_eq!(v["secret_storage"], "memory");
 
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let r = c
         .put(format!("{base}/api/settings"))
         .json(&json!({"ai_base_url": "http://localhost:11434/v1", "ai_api_key": "NEW-KEY", "jira_api_token": ""}))
@@ -117,7 +124,7 @@ async fn lists_models_from_the_server() {
         App::new(unconfigured(), store, None).unwrap(),
     )))
     .await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let ask = |target: &'static str, body: Value| {
         let c = c.clone();
         let url = format!("{base}/api/settings/models?target={target}");

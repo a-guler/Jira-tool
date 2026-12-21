@@ -5,7 +5,7 @@ default-members = ["."]
 
 [workspace.package]
 # The single place to set the version (used by the server, the desktop app and the updater).
-version = "0.59.0"
+version = "0.60.0"
 
 [package]
 name = "jira-test-assistant"
@@ -20,15 +20,18 @@ async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
 calamine = "0.40"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dotenvy = "0.15"
 futures = "0.3"
+# time zones inside the program: a slim container has none
+jiff = { version = "1", features = ["tzdb-bundle-always"] }
 pdf-extract = "0.12"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
-rust_xlsxwriter = { version = "0.105.0", default-features = false }
-schemars = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "query", "rustls-no-provider"] }
+ring = "0.17"
+rusqlite = { version = "0.44", features = ["bundled"] }
+rust_xlsxwriter = { version = "0.107", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }

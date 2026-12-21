@@ -45,7 +45,7 @@ async fn analyse(c: &reqwest::Client, base: &str, key: &str) {
 #[tokio::test]
 async fn lead_view() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
 
     // the mode is remembered; a wrong one is refused
     let r = c
@@ -176,7 +176,7 @@ async fn lead_view() {
 #[tokio::test]
 async fn interface_language() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     // not chosen yet: the page follows the browser
     let p = get(&c, format!("{base}/api/prefs")).await;
     assert_eq!(p["lang"], "");

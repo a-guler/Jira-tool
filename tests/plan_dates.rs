@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 
 use jira_test_assistant::config::Settings;
 use jira_test_assistant::jira::end_date_of;
-use jira_test_assistant::lead::target_date;
+use jira_test_assistant::lead::{days_after_release, release_of, retarget, target_date};
+use jira_test_assistant::models::{Issue, Version};
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
 
@@ -81,7 +82,7 @@ fn which_date_counts() {
 #[tokio::test]
 async fn dates_from_jira_releases_and_your_own() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     for (key, name) in [
         ("SHOP", "Demo Web Shop"),
         ("PORTAL", "Demo Customer Portal"),
@@ -196,4 +197,90 @@ async fn dates_from_jira_releases_and_your_own() {
         .await
         .status()
         .is_client_error());
+}
+
+async fn get(c: &reqwest::Client, url: String) -> Value {
+    c.get(url).send().await.unwrap().json().await.unwrap()
+}
+
+#[test]
+fn testing_that_ends_after_the_release() {
+    let after = |end, source| days_after_release(end, source, "2026-12-20");
+    assert_eq!(after("2026-12-22T17:00:00.000+0300", "end"), Some(2));
+    assert_eq!(after("2026-12-20", "jira"), None, "on the day itself");
+    assert_eq!(after("2026-12-22", "release"), None);
+    assert_eq!(days_after_release("2026-12-22", "mine", ""), None);
+
+    let version = |name: &str, date: &str, released| Version {
+        name: name.into(),
+        released,
+        release_date: date.into(),
+    };
+    let all = [
+        version("2.3", "2026-09-30", true),
+        version("2.4", "2026-12-20", false),
+        version("3.0", "2027-02-01", false),
+        version("4.0", "", false),
+    ];
+    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut i = Issue {
+        fix_versions: names(&["3.0", "2.3", "2.4", "4.0"]),
+        ..Default::default()
+    };
+    // the next release it is for; one that is out does not count for a warning
+    assert_eq!(release_of(&i, &all, false), Some(("2026-09-30", "2.3")));
+    assert_eq!(release_of(&i, &all, true), Some(("2026-12-20", "2.4")));
+    i.fix_versions = names(&["2.3"]);
+    assert_eq!(release_of(&i, &all, true), None);
+    // recorded in Affects Version/s
+    i.fix_versions = vec![];
+    i.affects_versions = names(&["2.4"]);
+    assert_eq!(release_of(&i, &all, true), Some(("2026-12-20", "2.4")));
+
+    // your own date, set and removed again
+    let today = jira_test_assistant::dates::day("2026-12-10").unwrap();
+    let mut item = json!({"release_date": "2026-12-20", "release_name": "2.4", "done": false,
+                          "next_release_date": "2026-12-20", "next_release_name": "2.4"});
+    retarget(&mut item, Some("2026-12-23"), today);
+    assert_eq!(item["days_after_release"], 3);
+    retarget(&mut item, None, today);
+    assert!(item["days_after_release"].is_null());
+    item["done"] = json!(true);
+    retarget(&mut item, Some("2026-12-23"), today);
+    assert!(item["days_after_release"].is_null());
+}
+
+#[tokio::test]
+async fn the_warning_is_shown_where_dates_are() {
+    let base = serve().await;
+    let c = jira_test_assistant::http::client();
+    let pin = json!({"pin": {"key": "SHOP", "name": "", "pinned": true}});
+    let r = c.put(format!("{base}/api/prefs")).json(&pin).send().await;
+    assert_eq!(r.unwrap().status(), 200);
+    // SHOP-402 ends in 4 days, release 2.4 is in 3
+    let plans = get(&c, format!("{base}/api/lead/plans")).await;
+    let i = item(&plans, "SHOP-402");
+    assert_eq!(i["days_after_release"], 1, "{i}");
+    assert_eq!(i["next_release_name"], "2.4");
+    assert!(item(&plans, "SHOP-400")["days_after_release"].is_null());
+    let one = get(&c, format!("{base}/api/projects/SHOP/executions/SHOP-402")).await;
+    assert_eq!(one["days_after_release"], 1);
+    let rel = get(&c, format!("{base}/api/lead/releases")).await;
+    let r24 = rel["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["version"] == "2.4")
+        .unwrap();
+    let why = r24["reasons"].to_string();
+    assert!(
+        why.contains("1 test execution ends after the release date: SHOP-402"),
+        "{why}"
+    );
+    let md = c.get(format!("{base}/api/lead/report")).send().await;
+    let md = md.unwrap().text().await.unwrap();
+    assert!(
+        md.contains("SHOP-402 2.4 smoke test on staging: ends 1 day after the release 2.4"),
+        "{md}"
+    );
 }

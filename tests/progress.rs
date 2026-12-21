@@ -140,7 +140,7 @@ async fn background_run_reports_progress_and_can_be_cancelled() {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, router(Arc::new(app))).await.unwrap() });
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let progress = || async {
         c.get(format!("{base}/api/projects/SHOP/progress"))
             .send()

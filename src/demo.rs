@@ -436,9 +436,7 @@ fn demo_stamp(days: i64) -> String {
 
 /// Today plus `days`, as YYYY-MM-DD.
 fn demo_day(days: i64) -> String {
-    (chrono::Local::now().date_naive() + chrono::Duration::days(days))
-        .format("%Y-%m-%d")
-        .to_string()
+    crate::dates::plus_days(crate::dates::today(), days).to_string()
 }
 
 /// The project key of an issue key ("SHOP-12" -> "SHOP").
@@ -715,8 +713,8 @@ impl JiraApi for DemoJira {
         if project != "SHOP" {
             return Ok(vec![]);
         }
-        let today = chrono::Local::now().date_naive();
-        let day = |d: i64| (today + chrono::Duration::days(d)).to_string();
+        let today = crate::dates::today();
+        let day = |d: i64| crate::dates::plus_days(today, d).to_string();
         Ok(DEMO_SPRINTS
             .iter()
             .map(|(id, name, state, (from, to), _, goal)| Sprint {

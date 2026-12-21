@@ -50,7 +50,7 @@ fn comments(log: &Value) -> usize {
 #[tokio::test]
 async fn knowledge_is_kept_and_used_by_the_next_analysis() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let k = format!("{base}/api/projects/SHOP/knowledge");
 
     let (_, empty) = send(c.get(&k)).await;
@@ -190,7 +190,7 @@ async fn knowledge_is_kept_and_used_by_the_next_analysis() {
 #[tokio::test]
 async fn glossary_terms_go_to_the_stories_that_use_them() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let k = format!("{base}/api/projects/SHOP/knowledge");
     let first = analyse(&c, &base).await;
     let stories = first["totals"]["requirements"].as_u64().unwrap();
@@ -221,7 +221,7 @@ async fn glossary_terms_go_to_the_stories_that_use_them() {
 #[tokio::test]
 async fn rejected_drafts_teach_rules() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let k = format!("{base}/api/projects/SHOP/knowledge");
     let first = analyse(&c, &base).await;
     let stories = first["totals"]["requirements"].as_u64().unwrap();
@@ -306,7 +306,7 @@ async fn rejected_drafts_teach_rules() {
 #[tokio::test]
 async fn corrected_drafts_teach_rules_too() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let k = format!("{base}/api/projects/SHOP/knowledge");
     analyse(&c, &base).await;
     let (_, drafts) = send(c.get(format!("{base}/api/projects/SHOP/drafts"))).await;

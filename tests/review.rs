@@ -73,7 +73,7 @@ fn find<'a>(s: &'a [Value], key: &str, field: &str) -> Option<&'a Value> {
 #[tokio::test]
 async fn review_apply_and_dismiss() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let p = run_review(&c, &base).await;
     assert!(p["note"].as_str().unwrap().starts_with("Checked"), "{p}");
     let s = open(&c, &base).await;

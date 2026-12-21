@@ -646,7 +646,7 @@ impl Analyzer {
             .collect();
         let mut doc = json!({
             "id": id, "name": name, "kind": kind, "size": bytes.len(),
-            "uploaded_at": chrono::Utc::now().to_rfc3339(), "sections": sections,
+            "uploaded_at": crate::dates::stamp_exact(), "sections": sections,
             "notes": notes, "requirements": requirements, "checked_at": null,
         });
         recount(&mut doc);
@@ -928,7 +928,7 @@ impl Analyzer {
         let stories_n = stories.len();
         self.update_spec(project, doc_id, move |d| {
             d["requirements"] = json!(out);
-            d["checked_at"] = json!(chrono::Utc::now().to_rfc3339());
+            d["checked_at"] = json!(crate::dates::stamp_exact());
             d["with_embeddings"] = json!(with_embeddings);
             d["stories"] = json!(stories_n);
             d["check_notes"] = json!(notes);

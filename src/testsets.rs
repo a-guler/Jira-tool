@@ -574,7 +574,7 @@ impl Analyzer {
             .collect();
         let result = json!({
             "project": project,
-            "checked_at": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            "checked_at": crate::dates::stamp(),
             "set_type": d.set_type, "note": d.note,
             "tests": d.tests.len(), "sets": d.sets.len(), "failed_parts": failed,
             "summaries": summary,

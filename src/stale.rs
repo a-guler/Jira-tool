@@ -1,7 +1,6 @@
 //! Tests that may need updating: their story's text changed after the test was last edited.
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use crate::models::Issue;
@@ -20,14 +19,7 @@ pub fn story_body(r: &Issue) -> String {
     )
 }
 
-/// A Jira or RFC 3339 time ("2026-12-10T14:00:17.000+0300", "2026-12-10T11:00:17Z").
-pub fn parse_time(s: &str) -> Option<DateTime<Utc>> {
-    let s = s.trim();
-    DateTime::parse_from_rfc3339(s)
-        .or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%z"))
-        .ok()
-        .map(|d| d.with_timezone(&Utc))
-}
+use crate::dates::time as parse_time;
 
 /// Lines added and removed between two texts (order kept, blank lines ignored).
 pub fn line_diff(before: &str, after: &str) -> (Vec<String>, Vec<String>) {

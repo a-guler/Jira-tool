@@ -3,8 +3,8 @@
 //! written from it?), quick rules at once and the AI on request.
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::dates::Day;
 use anyhow::{anyhow, Result};
-use chrono::NaiveDate;
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -210,10 +210,8 @@ pub fn test_state(tests: usize, unlinked: bool, pass: usize, fail: usize) -> &'s
     }
 }
 
-fn days_between(a: &str, b: NaiveDate) -> Option<i64> {
-    NaiveDate::parse_from_str(a, "%Y-%m-%d")
-        .ok()
-        .map(|d| (d - b).num_days())
+fn days_between(a: &str, b: Day) -> Option<i64> {
+    crate::dates::day(a).map(|d| crate::dates::days_between(b, d))
 }
 
 impl Analyzer {
@@ -244,7 +242,7 @@ impl Analyzer {
     }
 
     /// One sprint (`id`) or, with "open", the project's stories not done yet.
-    pub async fn sprint_view(&self, project: &str, id: &str, today: NaiveDate) -> Result<Value> {
+    pub async fn sprint_view(&self, project: &str, id: &str, today: Day) -> Result<Value> {
         let req_types = self.requirement_types_for(project).await;
         let (sprint, issues): (Option<Sprint>, Vec<Issue>) = if id == "open" {
             let q = format!(

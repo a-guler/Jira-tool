@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{json, Value};
 
 use crate::jira::{AnswerLost, FieldChange, JiraApi};
@@ -91,7 +91,7 @@ pub fn duplicates(rows: &[Value], dismissed: &HashSet<String>) -> Vec<Value> {
 /// Issues Jira did not confirm: what was wanted -> when.
 const UNCONFIRMED: &str = "unconfirmed_issues";
 /// How long an unconfirmed issue is looked for before it is created again.
-const FORGET_AFTER: chrono::Duration = chrono::Duration::days(7);
+const FORGET_AFTER: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// An issue the app wants to create, as it is recognised in Jira.
 struct Wanted {
@@ -176,7 +176,7 @@ impl Audited {
                 return Ok(there(key));
             }
         }
-        let started = chrono::Utc::now();
+        let started = Timestamp::now();
         let e = match make.await {
             Err(e) if e.is::<AnswerLost>() => e,
             r => return r,
@@ -195,14 +195,13 @@ impl Audited {
     }
 
     /// When an attempt to create this issue ended without an answer (none after [`FORGET_AFTER`]).
-    fn unconfirmed(&self, want: &Wanted) -> Option<DateTime<Utc>> {
+    fn unconfirmed(&self, want: &Wanted) -> Option<Timestamp> {
         let v = self.store.get_setting(UNCONFIRMED).ok().flatten()?;
-        let at = DateTime::parse_from_rfc3339(v.get(want.id())?.as_str()?).ok()?;
-        let at = at.with_timezone(&Utc);
-        (Utc::now() - at < FORGET_AFTER).then_some(at)
+        let at = crate::dates::time(v.get(want.id())?.as_str()?)?;
+        (crate::dates::since(at) < FORGET_AFTER).then_some(at)
     }
 
-    fn set_unconfirmed(&self, want: &Wanted, at: Option<DateTime<Utc>>) {
+    fn set_unconfirmed(&self, want: &Wanted, at: Option<Timestamp>) {
         let r = self.store.change_setting(UNCONFIRMED, |old| {
             let mut m = match old {
                 Some(Value::Object(m)) => m,
@@ -210,11 +209,11 @@ impl Audited {
             };
             m.retain(|_, at| {
                 at.as_str()
-                    .and_then(|a| DateTime::parse_from_rfc3339(a).ok())
-                    .is_some_and(|a| Utc::now() - a.with_timezone(&Utc) < FORGET_AFTER)
+                    .and_then(crate::dates::time)
+                    .is_some_and(|a| crate::dates::since(a) < FORGET_AFTER)
             });
             match at {
-                Some(at) => m.insert(want.id(), json!(at.to_rfc3339())),
+                Some(at) => m.insert(want.id(), json!(at.to_string())),
                 None => m.remove(&want.id()),
             };
             Ok(Value::Object(m))
@@ -225,8 +224,8 @@ impl Audited {
     }
 
     /// The issue as wanted, created in Jira since `since` and not known to the app yet.
-    async fn look_for(&self, want: &Wanted, since: DateTime<Utc>) -> Result<Option<String>> {
-        let minutes = (Utc::now() - since).num_minutes() + 2;
+    async fn look_for(&self, want: &Wanted, since: Timestamp) -> Result<Option<String>> {
+        let minutes = crate::dates::since(since).as_mins() + 2;
         let jql = crate::jira_cache::created_lately(&want.project, &want.issue_type, minutes);
         for i in self.inner.search(&jql, 200).await? {
             if words(&i.summary) == want.summary && !self.store.created_by_app(&i.key)? {
@@ -571,7 +570,7 @@ impl JiraApi for Audited {
                     .count()
             };
             let todo = kind("todo") + kind("executing");
-            let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let day = crate::dates::today().to_string();
             if let Err(e) = self.store.put_run_day(
                 project,
                 execution_key,

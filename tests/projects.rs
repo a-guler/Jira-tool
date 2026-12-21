@@ -99,7 +99,7 @@ async fn serve(s: Settings) -> (Arc<App>, String) {
 #[tokio::test]
 async fn pin_projects_and_see_them_in_the_overview() {
     let (_app, base) = serve(Settings::demo()).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let put = |body: Value| {
         let c = c.clone();
         let url = format!("{base}/api/prefs");
@@ -201,7 +201,7 @@ async fn pinned_projects_are_analysed_when_due() {
     let mut s = Settings::demo();
     s.auto_analyze_hours = 24;
     let (app, base) = serve(s).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     // nothing pinned: nothing happens
     scheduler_pass(&app).await.unwrap();
     assert!(app_history(&c, &base).await.is_empty());
@@ -237,17 +237,17 @@ async fn app_history(c: &reqwest::Client, base: &str) -> Vec<Value> {
 #[tokio::test]
 async fn automatic_analysis_waits_for_its_window() {
     // a window that is closed right now: one that ended a minute ago and starts in an hour
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     let mut s = Settings::demo();
     s.auto_analyze_hours = 24;
-    s.auto_analyze_from = (now + chrono::Duration::hours(1))
-        .format("%H:%M")
+    s.auto_analyze_from = (&now + jiff::SignedDuration::from_hours(1))
+        .strftime("%H:%M")
         .to_string();
-    s.auto_analyze_to = (now - chrono::Duration::minutes(1))
-        .format("%H:%M")
+    s.auto_analyze_to = (&now - jiff::SignedDuration::from_mins(1))
+        .strftime("%H:%M")
         .to_string();
     let (app, base) = serve(s).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     c.put(format!("{base}/api/prefs"))
         .json(&json!({"pin": {"key": "SHOP", "name": "Webshop", "pinned": true}}))
         .send()
@@ -270,8 +270,8 @@ async fn automatic_analysis_waits_for_its_window() {
 
     // open the window (started a minute ago, ends in an hour): it runs
     let patch = json!({
-        "auto_analyze_from": (now - chrono::Duration::minutes(1)).format("%H:%M").to_string(),
-        "auto_analyze_to": (now + chrono::Duration::hours(1)).format("%H:%M").to_string(),
+        "auto_analyze_from": (&now - jiff::SignedDuration::from_mins(1)).strftime("%H:%M").to_string(),
+        "auto_analyze_to": (&now + jiff::SignedDuration::from_hours(1)).strftime("%H:%M").to_string(),
     });
     let r = c
         .put(format!("{base}/api/settings"))

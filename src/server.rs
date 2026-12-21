@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use anyhow::Context;
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -32,6 +32,8 @@ const INDEX_HTML: &str = include_str!("../static/index.html");
 const I18N_TR_JS: &str = include_str!("../static/i18n/tr.js");
 /// The app logo (also the browser tab icon).
 const LOGO_SVG: &str = include_str!("../static/logo.svg");
+/// Asks for the password of a server others can reach.
+const LOGIN_HTML: &str = include_str!("../static/login.html");
 
 /// Shared state. The analyzer (settings + Jira/AI clients) is swapped when settings are saved.
 pub struct App {
@@ -54,6 +56,10 @@ pub struct App {
     lead_cache: std::sync::Mutex<std::collections::HashMap<String, (Instant, Value)>>,
     /// Saved settings this version could not use (names), until settings are saved again.
     left_out: std::sync::Mutex<Vec<String>>,
+    /// Asks for a password before anything else (None: everybody who can reach it may use it).
+    access: Option<crate::access::Access>,
+    /// The backup file that was uploaded and checked last, with its id.
+    upload: std::sync::Mutex<Option<(String, crate::backup::TempFile)>>,
 }
 
 impl App {
@@ -63,6 +69,7 @@ impl App {
         store: Arc<Store>,
         admin_token: Option<String>,
     ) -> anyhow::Result<Self> {
+        store.remove_temp_files();
         let demo_jira = Arc::new(DemoJira::default());
         let mut s = env_settings.clone();
         let mut left_out = vec![];
@@ -101,6 +108,8 @@ impl App {
             jobs: Default::default(),
             lead_cache: Default::default(),
             left_out: std::sync::Mutex::new(left_out),
+            access: None,
+            upload: Default::default(),
         })
     }
 
@@ -115,6 +124,12 @@ impl App {
         self
     }
 
+    /// Ask for a password (see [`crate::access::Access::from_setting`]).
+    pub fn with_password(mut self, setting: &str, local: bool) -> anyhow::Result<Self> {
+        self.access = crate::access::Access::from_setting(setting, local, self.store.clone())?;
+        Ok(self)
+    }
+
     /// Keep tokens in `store` (e.g. the OS credential manager) instead of the database.
     /// Tokens already saved in the database are moved there.
     pub fn with_secrets(mut self, store: Arc<dyn SecretStore>) -> anyhow::Result<Self> {
@@ -127,6 +142,12 @@ impl App {
             self.save_patch(&mut db)?;
             tracing::info!("moved saved tokens to {}", self.secret_storage());
         }
+        self.read_settings()?;
+        Ok(self)
+    }
+
+    /// Use the settings as they are saved now.
+    fn read_settings(&self) -> anyhow::Result<()> {
         let mut s = self.env_settings.clone();
         if let Err(e) = self.saved_patch()?.apply(&mut s) {
             tracing::warn!("ignoring saved settings that are no longer valid: {e:#}");
@@ -142,7 +163,7 @@ impl App {
             store: self.store.clone(),
             embedder,
         });
-        Ok(self)
+        Ok(())
     }
 
     /// Where tokens are kept, for the UI.
@@ -182,6 +203,72 @@ impl App {
         self.store
             .put_setting(SETTINGS_KEY, &serde_json::to_value(&*merged)?)?;
         Ok(())
+    }
+
+    /// The tokens that belong to another server than the one the backup's settings name.
+    fn tokens_for_others(&self, backup: &Value) -> Vec<&'static str> {
+        let (now, env) = (&self.get().s, &self.env_settings);
+        let same = |k: &str, of: fn(&Settings) -> &str| {
+            let there = backup[k].as_str().unwrap_or(of(env));
+            there.trim_end_matches('/') == of(now).trim_end_matches('/')
+        };
+        let ai = same("ai", |s| &s.ai_base_url);
+        let all = [
+            (&now.jira_api_token, same("jira", |s| &s.jira_base_url)),
+            (&now.ai_api_key, ai),
+            // without an address of its own it goes to the AI server
+            (&now.emb_api_key, ai && same("emb", |s| &s.emb_base_url)),
+            (&now.xray_client_secret, same("xray", |s| &s.xray_cloud_url)),
+        ];
+        let named = SECRET_KEYS.into_iter().zip(all);
+        named
+            .filter(|(_, (token, same))| !token.is_empty() && !same)
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    /// Replace everything with a checked backup file. Returns where a copy of what was there is
+    /// kept, and which tokens have to be entered again; an error 409 while something runs.
+    fn restore(&self, id: &str) -> ApiResult<(Option<std::path::PathBuf>, Vec<&'static str>)> {
+        let conflict = |why: &str| ApiError(StatusCode::CONFLICT, why.into());
+        // nobody saves settings meanwhile
+        let mut left_out = self.left_out.locked();
+        if self.jobs.locked().values().any(|t| t.running()) || !self.store.writes().is_empty() {
+            return Err(conflict(
+                "Something is running. Wait for it to finish or cancel it, then restore.",
+            ));
+        }
+        let checked = self.upload.locked().take_if(|u| u.0 == id);
+        let Some((_, file)) = checked else {
+            return Err(conflict("Choose the backup file again."));
+        };
+        let file = &file.0;
+        let found = crate::backup::look_into(file)?;
+        let lost = self.tokens_for_others(&found);
+        let mut now = self.db_patch()?;
+        let copy = self.store.copy_before_restore()?;
+        self.store.restore(file, |k, v| {
+            // never from a file: a token would be sent to the server the file names
+            (![crate::backup::INFO_KEY, UNUSED_SETTINGS_KEY].contains(&k)).then_some(v)
+        })?;
+        let mut settings = self.db_patch()?;
+        for k in SECRET_KEYS {
+            let kept = now.secret_mut(k).expect("known secret").take();
+            *settings.secret_mut(k).expect("known secret") = if !lost.contains(&k) {
+                kept
+            } else if self.secrets.is_some() {
+                // removes it from the credential manager
+                Some(String::new())
+            } else {
+                None
+            };
+        }
+        self.save_patch(&mut settings)?;
+        self.read_settings()?;
+        self.jobs.locked().clear();
+        self.lead_cache.locked().clear();
+        left_out.clear();
+        Ok((copy, lost))
     }
 
     /// Replace the analyzer (tests, or embedding the server with custom backends).
@@ -555,6 +642,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/drafts/{id}/reject", post(reject))
         .route("/api/drafts/{id}/reopen", post(reopen_draft))
         .route("/api/update", get(update_status))
+        .route("/api/sign-in", post(sign_in))
+        .route("/api/sign-out", post(sign_out))
+        .route("/api/backup", get(download_backup))
+        .route("/api/backup/check", post(check_backup))
+        .route("/api/backup/restore", post(restore_backup))
         .route("/api/update/check", post(update_check))
         .route("/api/update/install", post(update_install))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
@@ -602,6 +694,22 @@ async fn guard(
             }
         }
     }
+    let path = req.uri().path();
+    let open = ["/api/sign-in", "/logo.svg"].contains(&path);
+    if let Some(a) = app.access.as_ref().filter(|_| !open) {
+        if !a.allows(req.headers()) {
+            let mut r = if path.starts_with("/api/") {
+                let why = "You are signed out. Reload the page to sign in.";
+                ApiError(StatusCode::UNAUTHORIZED, why.into()).into_response()
+            } else {
+                (StatusCode::UNAUTHORIZED, Html(LOGIN_HTML)).into_response()
+            };
+            let h = r.headers_mut();
+            h.insert("x-sign-in", HeaderValue::from_static("1"));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            return r;
+        }
+    }
     // "Read Jira again": nothing kept from earlier reads is used (see jira_cache)
     if req.headers().contains_key("x-jira-fresh") {
         app.get().jira.forget();
@@ -627,6 +735,8 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "jira_configured": crate::settings::jira_configured(s),
         "ai_configured": crate::settings::ai_configured(s),
         "settings_need_token": app.admin_token.is_some(),
+        // somebody signed in, and can sign out
+        "signed_in": app.access.is_some(),
     }))
 }
 
@@ -722,14 +832,12 @@ fn note_run_ended(store: &Store, key: &str, ended: Option<Ended>) {
 }
 
 /// How and when the project's last analysis ended, if it left no report.
-fn run_ended(store: &Store, key: &str) -> Option<(Ended, chrono::DateTime<chrono::Local>)> {
+fn run_ended(store: &Store, key: &str) -> Option<(Ended, jiff::Timestamp)> {
     let v = store.get_setting(RUNS_ENDED_KEY).ok().flatten()?;
     let r = v.get(key)?;
     Some((
         serde_json::from_value(r["ended"].clone()).ok()?,
-        chrono::DateTime::parse_from_rfc3339(r["at"].as_str()?)
-            .ok()?
-            .with_timezone(&chrono::Local),
+        crate::dates::time(r["at"].as_str()?)?,
     ))
 }
 
@@ -1014,8 +1122,10 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     }
     let next_window = {
         let s = &app.get().s;
-        crate::schedule::Window::from_settings(&s.auto_analyze_from, &s.auto_analyze_to)
-            .map(|w| w.next_open(&chrono::Local::now()).to_rfc3339())
+        crate::schedule::Window::from_settings(&s.auto_analyze_from, &s.auto_analyze_to).map(|w| {
+            let at = w.next_open(&jiff::ZonedDateTime::now());
+            at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+        })
     };
     Ok(Json(json!({
         "projects": out,
@@ -1164,9 +1274,7 @@ async fn set_plan_date(
 ) -> ApiResult<Json<Value>> {
     let issue = project_keys(&key, &[issue])?.remove(0);
     let date = b.date.trim();
-    if !date.is_empty()
-        && (date.len() != 10 || chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err())
-    {
+    if !date.is_empty() && (date.len() != 10 || crate::dates::day(date).is_none()) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "the date must be YYYY-MM-DD".into(),
@@ -1193,7 +1301,7 @@ async fn set_plan_date(
             "too many dates saved".into(),
         ));
     }
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     let mine = (!date.is_empty()).then_some(date);
     for (k, (_, v)) in app.lead_cache.locked().iter_mut() {
         if !k.starts_with("plans:") {
@@ -1220,7 +1328,6 @@ async fn set_plan_date(
 fn portfolio(app: &App) -> anyhow::Result<Value> {
     let prefs = app.prefs();
     let a = app.get();
-    let now = chrono::Utc::now();
     let mut out = Vec::new();
     for p in &prefs.pinned {
         let hist = app.store.history(&p.key, 12)?;
@@ -1236,8 +1343,8 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
             .and_then(|l| l["created_at"].as_str().map(String::from));
         let age = last
             .as_deref()
-            .and_then(|l| chrono::DateTime::parse_from_rfc3339(l).ok())
-            .map(|d| (now - d.with_timezone(&chrono::Utc)).num_days());
+            .and_then(crate::dates::time)
+            .map(|d| crate::dates::since(d).as_hours() / 24);
         let drafts = app.store.draft_counts(&p.key)?;
         let running = app
             .jobs
@@ -1319,7 +1426,7 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         }
     }
     let a = app.get();
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     let days = a.s.lead_release_days as i64;
     use futures::StreamExt;
     let results: Vec<(String, anyhow::Result<Vec<Value>>)> = futures::stream::iter(keys)
@@ -1338,7 +1445,7 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         .buffered(4)
         .collect()
         .await;
-    let read_at = chrono::Utc::now().to_rfc3339();
+    let read_at = crate::dates::stamp_exact();
     let mut items = Vec::new();
     let mut errors = Vec::new();
     // a project Jira could not be read for keeps its last good copy, marked as old
@@ -1401,8 +1508,8 @@ async fn lead_report(
         lead_data(&app, "releases", fresh),
         lead_data(&app, "plans", fresh)
     );
-    let today = chrono::Local::now().date_naive();
-    let stamp = today.format("%Y-%m-%d");
+    let today = crate::dates::today();
+    let stamp = today;
     Ok(match q.format.as_deref().unwrap_or("md") {
         "md" => (
             [
@@ -1523,23 +1630,22 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
         let s = &app.get().s;
         crate::schedule::Window::from_settings(&s.auto_analyze_from, &s.auto_analyze_to)
     };
-    let in_window = || window().is_none_or(|w| w.contains(chrono::Local::now().time()));
+    let in_window = || window().is_none_or(|w| w.contains(jiff::ZonedDateTime::now().time()));
     for p in app.prefs().pinned {
-        let now = chrono::Local::now();
+        let now = jiff::ZonedDateTime::now();
         let last = app
             .store
             .history(&p.key, 1)?
             .pop()
             .and_then(|h| h["created_at"].as_str().map(String::from))
-            .and_then(|ts| chrono::DateTime::parse_from_rfc3339(&ts).ok())
-            .map(|t| t.with_timezone(&chrono::Local));
-        let every = chrono::Duration::hours(hours as i64);
+            .and_then(|ts| crate::dates::time(&ts));
+        let every = jiff::SignedDuration::from_hours(hours as i64);
         if !crate::schedule::due(last, &now, every, window().as_ref()) {
             continue;
         }
         // the last run left no report: not again at once
         if run_ended(&app.store, &p.key).is_some_and(|(ended, at)| {
-            crate::schedule::resting(ended, &at, &now, every, window().as_ref())
+            crate::schedule::resting(ended, at, &now, every, window().as_ref())
         }) {
             continue;
         }
@@ -1551,7 +1657,7 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
                 if !in_window() {
                     paused = true;
                     // the quiet hours are over: stop; finished stories are re-used next time
-                    let w = window().map(|w| w.from.format("%H:%M").to_string());
+                    let w = window().map(|w| w.from.strftime("%H:%M").to_string());
                     t.set_note(&format!(
                         "Paused at the end of the automatic-analysis window. Stories finished so far are kept; it continues{}.",
                         w.map(|f| format!(" at {f}")).unwrap_or_default()
@@ -3170,7 +3276,7 @@ async fn export_knowledge(
         .knowledge_file(&key)
         .await
         .map_err(knowledge_error)?;
-    let day = chrono::Local::now().format("%Y-%m-%d");
+    let day = crate::dates::today();
     Ok((
         [
             (header::CONTENT_TYPE, "application/json".to_string()),
@@ -3621,6 +3727,157 @@ async fn clear_embeddings(
     Ok(Json(json!({"removed": removed})))
 }
 
+#[derive(Deserialize)]
+struct SignIn {
+    password: String,
+}
+
+/// Whether the browser came over HTTPS, through a proxy in front of this server.
+fn over_https(h: &HeaderMap) -> bool {
+    h.get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.trim_start().starts_with("https"))
+}
+
+async fn sign_in(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<SignIn>,
+) -> ApiResult<Response> {
+    let Some(a) = &app.access else {
+        return Ok(Json(json!({"ok": true})).into_response());
+    };
+    match a.sign_in(&b.password, over_https(&headers)).await? {
+        Some(cookie) => {
+            Ok(([(header::SET_COOKIE, cookie)], Json(json!({"ok": true}))).into_response())
+        }
+        None => Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "The password is not right.".into(),
+        )),
+    }
+}
+
+async fn sign_out(State(app): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+    let ok = Json(json!({"ok": true}));
+    Ok(match &app.access {
+        Some(a) => {
+            let cookie = a.sign_out(&headers, over_https(&headers))?;
+            ([(header::SET_COOKIE, cookie)], ok).into_response()
+        }
+        None => ok.into_response(),
+    })
+}
+
+/// Work with files and the whole database, away from the threads that answer requests.
+async fn on_disk<T: Send + 'static>(
+    f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
+    tokio::task::spawn_blocking(f).await?
+}
+
+/// Everything the app keeps, as one file (without tokens).
+async fn download_backup(State(app): State<AppState>) -> ApiResult<Response> {
+    let store = app.store.clone();
+    let (file, size) = on_disk(move || {
+        let temp = store.temp_file();
+        store.back_up(&temp.0)?;
+        // the open file stays readable without its name
+        let file = std::fs::File::open(&temp.0)?;
+        let size = file.metadata()?.len();
+        Ok((file, size))
+    })
+    .await?;
+    let parts = futures::stream::unfold(Some(file), |f| async move {
+        use std::io::Read;
+        let mut f = f?;
+        let mut part = vec![0; 1 << 18];
+        match f.read(&mut part) {
+            Ok(0) => None,
+            Ok(n) => {
+                part.truncate(n);
+                Some((Ok(axum::body::Bytes::from(part)), Some(f)))
+            }
+            Err(e) => Some((Err(e), None)),
+        }
+    });
+    let name = format!(
+        "attachment; filename=\"jira-test-assistant-backup-{}.db\"",
+        crate::dates::today()
+    );
+    let headers = [
+        (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+        (header::CONTENT_DISPOSITION, name),
+        (header::CONTENT_LENGTH, size.to_string()),
+    ];
+    Ok((headers, axum::body::Body::from_stream(parts)).into_response())
+}
+
+/// Take a backup file and tell what is in it; nothing is changed yet.
+async fn check_backup(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Body,
+) -> ApiResult<Json<Value>> {
+    use futures::StreamExt;
+    use std::io::Write;
+    check_admin(&app, &headers)?;
+    let temp = app.store.temp_file();
+    let mut file = std::fs::File::create(&temp.0)?;
+    let mut size = 0;
+    let mut parts = body.into_data_stream();
+    while let Some(part) = parts.next().await {
+        let part = part.map_err(|e| bad_request(e.into()))?;
+        size += part.len() as u64;
+        if size > crate::backup::MOST {
+            return Err(ApiError(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "the file is too large".into(),
+            ));
+        }
+        file.write_all(&part)?;
+    }
+    drop(file);
+    let store = app.store.clone();
+    let (found, here, temp) = on_disk(move || {
+        let found = crate::backup::look_into(&temp.0);
+        Ok((found, store.look_here()?, temp))
+    })
+    .await?;
+    let found = found.map_err(bad_request)?;
+    let id = jiff::Timestamp::now().as_nanosecond().to_string();
+    *app.upload.locked() = Some((id.clone(), temp));
+    Ok(Json(json!({
+        "id": id, "size": size, "backup": found, "here": here,
+        "tokens_go": app.tokens_for_others(&found),
+    })))
+}
+
+#[derive(Deserialize)]
+struct RestoreBody {
+    /// The checked file (see [`check_backup`])
+    id: String,
+}
+
+/// Replace everything the app keeps with the checked backup. Tokens stay, unless they belong to
+/// a server the backup does not use.
+async fn restore_backup(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<RestoreBody>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    // a large file takes seconds; other requests go on meanwhile
+    let a = app.clone();
+    let (copy, lost) = tokio::task::spawn_blocking(move || a.restore(&b.id)).await??;
+    tracing::info!("a backup was restored");
+    Ok(Json(json!({
+        "ok": true,
+        "copy": copy.map(|p| p.to_string_lossy().into_owned()),
+        "tokens_missing": lost,
+    })))
+}
+
 /// What the app keeps about a project (what a reset would delete).
 async fn stored_data(
     State(app): State<AppState>,
@@ -3720,7 +3977,7 @@ async fn tracking(
         .as_deref()
         .map(str::trim)
         .filter(|v| !v.is_empty());
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     Ok(Json(app.get().tracking(&key, days, version, today).await?))
 }
 
@@ -3748,7 +4005,7 @@ async fn execution(
     Path((key, exec)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
     let exec = exec_key(&key, &exec)?;
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     match app.get().execution_detail(&key, &exec, today).await? {
         Ok(v) => Ok(Json(v)),
         Err(crate::tracking::ExecProblem::NotFound(m)) => Err(ApiError(StatusCode::NOT_FOUND, m)),
@@ -4109,7 +4366,7 @@ async fn signoff_report(
             "connect Jira first".into(),
         ));
     }
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     let Some(r) = a.signoff_report(&key, &q.version, today).await? else {
         return Err(ApiError(
             StatusCode::NOT_FOUND,
@@ -4244,7 +4501,7 @@ async fn execution_burndown(
     Path((key, exec)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
     let exec = exec_key(&key, &exec)?;
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     match app.get().execution_burndown(&key, &exec, today).await {
         Ok(v) => Ok(Json(v)),
         Err(e) if format!("{e:#}").ends_with("was not found in Jira") => {
@@ -4347,7 +4604,7 @@ async fn sprint_view(
     if id != "open" && id.parse::<u64>().is_err() {
         return Err(ApiError(StatusCode::NOT_FOUND, "no such sprint".into()));
     }
-    let today = chrono::Local::now().date_naive();
+    let today = crate::dates::today();
     Ok(Json(app.get().sprint_view(&key, &id, today).await?))
 }
 
@@ -4533,10 +4790,7 @@ async fn regression(
 
 async fn traceability(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Response> {
     let bytes = app.get().traceability_xlsx(&key).await?;
-    let name = format!(
-        "traceability-{key}-{}.xlsx",
-        chrono::Local::now().format("%Y-%m-%d")
-    );
+    let name = format!("traceability-{key}-{}.xlsx", crate::dates::today());
     Ok((
         [
             (
@@ -4570,7 +4824,7 @@ async fn export_drafts(
     let a = app.get();
     let all = a.store.list_drafts(&key, None)?;
     let drafts = crate::export::select(&all, q.status.as_deref().unwrap_or("all"));
-    let date = chrono::Local::now().format("%Y-%m-%d");
+    let date = crate::dates::today();
     let (ctype, name, body): (&str, String, Vec<u8>) = match q.format.as_deref() {
         Some("csv") => (
             "text/csv; charset=utf-8",

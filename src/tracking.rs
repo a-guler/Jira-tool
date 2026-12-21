@@ -3,8 +3,8 @@
 //! verified, how long they stay open).
 use std::collections::{BTreeMap, HashMap};
 
+use crate::dates::{days_between, plus_days, Day};
 use anyhow::Result;
-use chrono::NaiveDate;
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
@@ -24,8 +24,8 @@ const NCR_LIST: usize = 300;
 pub const EXEC_TESTS: usize = 2000;
 
 /// The date part of a Jira time or date ("2026-12-10T14:00:17.000+0300", "2026-12-10").
-fn day(s: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()
+fn day(s: &str) -> Option<Day> {
+    crate::dates::day(s)
 }
 
 /// `part` of `whole` in whole percent (None when `whole` is 0).
@@ -99,12 +99,12 @@ pub fn ncr_stats(
     verification: Option<&Value>,
     marks: &HashMap<String, (String, String)>,
     days: i64,
-    today: NaiveDate,
+    today: Day,
 ) -> Value {
-    let since = today - chrono::Duration::days(days);
+    let since = plus_days(today, -days);
     let created = |n: &Issue| day(&n.created);
     let resolved = |n: &Issue| if n.done { day(&n.resolved) } else { None };
-    let in_period = |d: Option<NaiveDate>| d.is_some_and(|d| d > since && d <= today);
+    let in_period = |d: Option<Day>| d.is_some_and(|d| d > since && d <= today);
 
     let open: Vec<&Issue> = ncrs.iter().filter(|n| !n.done).collect();
     let opened = ncrs.iter().filter(|n| in_period(created(n))).count();
@@ -112,7 +112,7 @@ pub fn ncr_stats(
     // days from opened to closed, for those closed in the period
     let close_days: Vec<i64> = closed
         .iter()
-        .filter_map(|n| Some((resolved(n)? - created(n)?).num_days().max(0)))
+        .filter_map(|n| Some(days_between(created(n)?, resolved(n)?).max(0)))
         .collect();
     let avg_days_to_close = (!close_days.is_empty())
         .then(|| (close_days.iter().sum::<i64>() as f64 / close_days.len() as f64).round() as i64);
@@ -121,12 +121,12 @@ pub fn ncr_stats(
     let weeks = weeks_for(days);
     let trend: Vec<Value> = (0..weeks)
         .map(|w| {
-            let end = today - chrono::Duration::days(7 * (weeks - 1 - w));
-            let start = end - chrono::Duration::days(6);
-            let within = |d: Option<NaiveDate>| d.is_some_and(|d| d >= start && d <= end);
+            let end = plus_days(today, -7 * (weeks - 1 - w));
+            let start = plus_days(end, -6);
+            let within = |d: Option<Day>| d.is_some_and(|d| d >= start && d <= end);
             json!({
-                "start": start.format("%Y-%m-%d").to_string(),
-                "end": end.format("%Y-%m-%d").to_string(),
+                "start": start.to_string(),
+                "end": end.to_string(),
                 "opened": ncrs.iter().filter(|n| within(created(n))).count(),
                 "closed": ncrs.iter().filter(|n| within(resolved(n))).count(),
             })
@@ -142,7 +142,7 @@ pub fn ncr_stats(
         };
         *by_severity.entry(s.to_string()).or_default() += 1;
     }
-    let age = |n: &Issue| created(n).map(|c| (today - c).num_days());
+    let age = |n: &Issue| created(n).map(|c| days_between(c, today));
     let mut oldest = open.clone();
     oldest.sort_by_key(|n| std::cmp::Reverse(age(n).unwrap_or(-1)));
     let oldest: Vec<Value> = oldest
@@ -217,7 +217,7 @@ pub fn ncr_stats(
                 "key": n.key, "summary": n.summary, "severity": n.severity,
                 "components": n.components,
                 "resolved": n.resolved.get(..10).unwrap_or_default(),
-                "days_since": resolved(n).map(|r| (today - r).num_days()),
+                "days_since": resolved(n).map(|r| days_between(r, today)),
                 "check": check_status.get(n.key.as_str()),
             })
         })
@@ -255,7 +255,7 @@ impl Analyzer {
         project: &str,
         days: i64,
         version: Option<&str>,
-        today: NaiveDate,
+        today: Day,
     ) -> Result<Value> {
         let (items, ncrs) = tokio::join!(
             self.test_plans_since(project, today, days),
@@ -313,7 +313,7 @@ impl Analyzer {
             "project": project,
             "days": days,
             "version": version,
-            "today": today.format("%Y-%m-%d").to_string(),
+            "today": today.to_string(),
             "execution": exec,
             "items": items,
             "ncrs": ncr_stats(&ncrs, verification.as_ref(), &marks, days, today),
@@ -358,7 +358,7 @@ impl Analyzer {
         &self,
         project: &str,
         key: &str,
-        today: NaiveDate,
+        today: Day,
     ) -> Result<std::result::Result<Value, ExecProblem>> {
         let found = match self.jira.search(&format!("key in ({key})"), 1).await {
             Ok(f) => f,
@@ -493,16 +493,8 @@ impl Analyzer {
             .collect();
         // its date, as in the lists: Jira's due date, a planned end date, the lead's own, the release's
         let versions = self.jira.versions(project).await.unwrap_or_default();
-        let release = exec
-            .release_versions()
-            .iter()
-            .filter_map(|f| {
-                versions
-                    .iter()
-                    .find(|v| &v.name == f && !v.release_date.is_empty())
-            })
-            .map(|v| (v.release_date.as_str(), v.name.as_str()))
-            .min();
+        let release = crate::lead::release_of(&exec, &versions, false);
+        let ahead = crate::lead::release_of(&exec, &versions, true);
         let mine = crate::lead::plan_dates(&self.store);
         let target = crate::lead::target_date(
             &exec.due_date,
@@ -513,6 +505,10 @@ impl Analyzer {
         let due = target
             .as_ref()
             .and_then(|t| crate::lead::days_until(&t.0, today));
+        let late = target
+            .as_ref()
+            .filter(|_| !exec.done)
+            .and_then(|t| crate::lead::days_after_release(&t.0, t.1, ahead?.0));
         let unsent = self
             .store
             .unsent_runs(project)?
@@ -544,6 +540,9 @@ impl Analyzer {
             "end_date": exec.end_date,
             "release_date": release.map(|r| r.0),
             "release_name": release.map(|r| r.1),
+            "next_release_date": ahead.map(|r| r.0),
+            "next_release_name": ahead.map(|r| r.1),
+            "days_after_release": late,
             "days_to_due": due,
             "overdue": !exec.done && due.is_some_and(|d| d < 0),
             "fix_versions": exec.release_versions(),
@@ -592,7 +591,7 @@ impl Analyzer {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> NaiveDate {
+    fn d(s: &str) -> Day {
         day(s).unwrap()
     }
 

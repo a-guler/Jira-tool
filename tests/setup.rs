@@ -25,7 +25,7 @@ async fn serve() -> String {
 #[tokio::test]
 async fn jira_is_read_to_suggest_the_settings() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let t: Value = c
         .post(format!("{base}/api/settings/test-jira"))
         .json(&json!({}))
@@ -82,7 +82,7 @@ async fn jira_is_read_to_suggest_the_settings() {
 #[tokio::test]
 async fn finishing_or_skipping_the_assistant_is_remembered() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let p: Value = c
         .get(format!("{base}/api/prefs"))
         .send()

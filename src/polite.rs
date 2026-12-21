@@ -35,17 +35,21 @@ impl Default for Gate {
     }
 }
 
-/// How long the server asked to wait: `Retry-After` in seconds (HTTP dates are not used by Jira).
+/// How long the server asked to wait: `Retry-After` in seconds or, from some proxies, as a time.
 fn retry_after(resp: &Response) -> Option<Duration> {
-    let v = resp
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?;
-    v.trim()
-        .parse::<f64>()
-        .ok()
-        .map(|s| Duration::from_secs_f64(s.max(0.0)))
+    let v = resp.headers().get(reqwest::header::RETRY_AFTER)?;
+    wait_of(v.to_str().ok()?.trim())
+}
+
+fn wait_of(v: &str) -> Option<Duration> {
+    let secs = match v.parse::<f64>() {
+        Ok(s) => s,
+        Err(_) => {
+            let t = jiff::fmt::rfc2822::parse(v).ok()?.timestamp();
+            t.duration_since(jiff::Timestamp::now()).as_secs_f64()
+        }
+    };
+    Some(Duration::from_secs_f64(secs.clamp(0.0, 3600.0)))
 }
 
 impl Gate {
@@ -135,5 +139,27 @@ impl SendVia for RequestBuilder {
         gate: &Gate,
     ) -> impl std::future::Future<Output = reqwest::Result<Response>> + Send {
         gate.send(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_long_to_wait() {
+        assert_eq!(wait_of("2"), Some(Duration::from_secs(2)));
+        assert_eq!(wait_of("0.5"), Some(Duration::from_millis(500)));
+        assert_eq!(wait_of("-3"), Some(Duration::ZERO));
+        assert_eq!(wait_of("inf"), Some(Duration::from_secs(3600)));
+        assert_eq!(
+            wait_of("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(Duration::ZERO)
+        );
+        let soon = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(60);
+        let soon = soon.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        let w = wait_of(&soon).unwrap().as_secs_f64();
+        assert!((58.0..=60.0).contains(&w), "{soon}: {w}");
+        assert_eq!(wait_of("later"), None);
     }
 }

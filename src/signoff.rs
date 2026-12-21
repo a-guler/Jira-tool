@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::dates::{days_between, plus_days, Day};
 use anyhow::{anyhow, bail, Result};
-use chrono::NaiveDate;
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
@@ -27,35 +27,32 @@ pub const DECISIONS: &[&str] = &["go", "go_with_risks", "no_go"];
 pub struct ExecProgress {
     pub key: String,
     /// When it was created: it counts from then.
-    pub start: NaiveDate,
+    pub start: Day,
     pub total: usize,
     /// Not run now.
     pub todo_now: usize,
     /// The test tool gives run dates (`done_on`); else `days` were recorded by this app.
     pub dated: bool,
     /// The day each run with a result got it.
-    pub done_on: Vec<NaiveDate>,
+    pub done_on: Vec<Day>,
     /// Recorded days: (day, to do).
-    pub days: Vec<(NaiveDate, usize)>,
+    pub days: Vec<(Day, usize)>,
 }
 
-fn day(s: &str) -> Option<NaiveDate> {
-    s.get(..10)
-        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+fn day(s: &str) -> Option<Day> {
+    crate::dates::day(s)
 }
 
 /// Tests not run yet per day, from the first execution's start to the later of today and `end`,
 /// and the plan: all of today's tests at the start, none at `end`.
-pub fn burndown(execs: &[ExecProgress], end: Option<NaiveDate>, today: NaiveDate) -> Value {
+pub fn burndown(execs: &[ExecProgress], end: Option<Day>, today: Day) -> Value {
     let Some(first) = execs.iter().map(|e| e.start).min() else {
         return json!({"points": [], "total": 0, "source": "none"});
     };
     let last = end.map_or(today, |e| e.max(today));
-    let start = first
-        .max(last - chrono::Duration::days(MAX_DAYS))
-        .min(today);
+    let start = first.max(plus_days(last, -MAX_DAYS)).min(today);
     let total: usize = execs.iter().map(|e| e.total).sum();
-    let left = |e: &ExecProgress, d: NaiveDate| -> Option<usize> {
+    let left = |e: &ExecProgress, d: Day| -> Option<usize> {
         if d < e.start {
             return Some(0);
         }
@@ -69,7 +66,7 @@ pub fn burndown(execs: &[ExecProgress], end: Option<NaiveDate>, today: NaiveDate
             e.days.iter().rev().find(|(x, _)| *x <= d).map(|(_, n)| *n)
         }
     };
-    let span = end.map(|e| (e - start).num_days());
+    let span = end.map(|e| days_between(start, e));
     let mut points = vec![];
     let mut d = start;
     while d <= last {
@@ -77,18 +74,18 @@ pub fn burndown(execs: &[ExecProgress], end: Option<NaiveDate>, today: NaiveDate
             .then(|| execs.iter().map(|e| left(e, d)).sum::<Option<usize>>())
             .flatten();
         let ideal = span.filter(|s| *s > 0).map(|s| {
-            let gone = (d - start).num_days().min(s) as f64 / s as f64;
+            let gone = days_between(start, d).min(s) as f64 / s as f64;
             ((total as f64) * (1.0 - gone) * 10.0).round() / 10.0
         });
-        points.push(json!({"day": d.format("%Y-%m-%d").to_string(), "remaining": remaining, "ideal": ideal}));
-        d += chrono::Duration::days(1);
+        points.push(json!({"day": d.to_string(), "remaining": remaining, "ideal": ideal}));
+        d = plus_days(d, 1);
     }
     let dated = execs.iter().filter(|e| e.dated).count();
     json!({
         "points": points,
         "total": total,
-        "start": start.format("%Y-%m-%d").to_string(),
-        "end": end.map(|e| e.format("%Y-%m-%d").to_string()),
+        "start": start.to_string(),
+        "end": end.map(|e| e.to_string()),
         "source": if dated == execs.len() { "dates" } else if dated == 0 { "readings" } else { "mixed" },
     })
 }
@@ -793,7 +790,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
 impl Analyzer {
     /// An execution's progress: run dates from the test tool, else the days this app recorded.
     async fn exec_progress(&self, project: &str, exec: &Issue, runs: &[TestRun]) -> ExecProgress {
-        let today = chrono::Local::now().date_naive();
+        let today = crate::dates::today();
         let todo_now = runs.iter().filter(|r| !is_result(&r.status)).count();
         let start = day(&exec.created).unwrap_or(today);
         let dates = match self.jira.run_dates(&exec.key).await {
@@ -810,7 +807,7 @@ impl Analyzer {
             .collect();
         // dates are only of use when most results have one
         if let Some(d) = dates.filter(|d| d.len() * 2 >= with_result.len()) {
-            let done_on: Vec<NaiveDate> = d
+            let done_on: Vec<Day> = d
                 .iter()
                 .filter(|(t, _)| with_result.contains(t.as_str()))
                 .filter_map(|(_, x)| day(x))
@@ -844,12 +841,7 @@ impl Analyzer {
     }
 
     /// The burndown of one test execution, to its due date (else its release's date).
-    pub async fn execution_burndown(
-        &self,
-        project: &str,
-        key: &str,
-        today: NaiveDate,
-    ) -> Result<Value> {
+    pub async fn execution_burndown(&self, project: &str, key: &str, today: Day) -> Result<Value> {
         let exec = self
             .jira
             .search(&format!("key in ({key})"), 1)
@@ -863,16 +855,7 @@ impl Analyzer {
         };
         let p = self.exec_progress(project, &exec, &runs).await;
         let versions = self.jira.versions(project).await.unwrap_or_default();
-        let release = exec
-            .release_versions()
-            .iter()
-            .filter_map(|f| {
-                versions
-                    .iter()
-                    .find(|v| &v.name == f && !v.release_date.is_empty())
-            })
-            .map(|v| (v.release_date.as_str(), v.name.as_str()))
-            .min();
+        let release = crate::lead::release_of(&exec, &versions, false);
         let mine = crate::lead::plan_dates(&self.store);
         let target = crate::lead::target_date(
             &exec.due_date,
@@ -891,7 +874,7 @@ impl Analyzer {
         &self,
         project: &str,
         version: &str,
-        today: NaiveDate,
+        today: Day,
     ) -> Result<Option<Value>> {
         let versions = self.jira.versions(project).await?;
         let Some(v) = versions.iter().find(|x| x.name == version) else {
@@ -1218,7 +1201,7 @@ impl Analyzer {
         if !DECISIONS.contains(&decision) {
             bail!("decision must be go, go_with_risks or no_go");
         }
-        let today = chrono::Local::now().date_naive();
+        let today = crate::dates::today();
         let mut report = self
             .signoff_report(project, version, today)
             .await?
@@ -1264,8 +1247,8 @@ impl Analyzer {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    fn d(s: &str) -> Day {
+        day(s).unwrap()
     }
 
     #[test]

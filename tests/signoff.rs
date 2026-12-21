@@ -41,7 +41,7 @@ fn keys<'a>(v: &'a Value, field: &str) -> Vec<&'a str> {
 #[tokio::test]
 async fn a_release_is_signed_off_from_its_report() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     c.post(format!("{base}/api/projects/SHOP/analyze"))
         .send()
         .await
@@ -105,7 +105,7 @@ async fn a_release_is_signed_off_from_its_report() {
     let pts = b["points"].as_array().unwrap();
     assert_eq!(pts.last().unwrap()["day"], r["release_date"]);
     assert_eq!(pts.last().unwrap()["ideal"], 0.0);
-    let today = chrono::Local::now().date_naive().to_string();
+    let today = jira_test_assistant::dates::today().to_string();
     let now = pts.iter().find(|p| p["day"] == today.as_str()).unwrap();
     assert_eq!(
         now["remaining"], 3,
@@ -260,7 +260,7 @@ async fn a_release_is_signed_off_from_its_report() {
 #[tokio::test]
 async fn an_execution_burns_down_to_its_due_date() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let b: Value = c
         .get(format!(
             "{base}/api/projects/SHOP/executions/SHOP-401/burndown"
@@ -300,7 +300,7 @@ async fn the_sign_off_document_follows_the_output_language() {
     let mut settings = Settings::demo();
     settings.output_language = "Türkçe".into();
     let base = serve_with(settings).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     c.post(format!("{base}/api/projects/SHOP/analyze"))
         .send()
         .await

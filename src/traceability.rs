@@ -296,7 +296,11 @@ impl Analyzer {
             vec![text("Project"), text(project)],
             vec![
                 text("Generated"),
-                text(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()),
+                text(
+                    jiff::ZonedDateTime::now()
+                        .strftime("%Y-%m-%d %H:%M")
+                        .to_string(),
+                ),
             ],
             vec![
                 text("Last analysis"),

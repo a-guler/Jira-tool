@@ -295,7 +295,7 @@ async fn export_and_overview_endpoints() {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     c.post(format!("{base}/api/projects/SHOP/analyze"))
         .send()
         .await

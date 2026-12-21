@@ -387,7 +387,7 @@ pub fn require_all(schema: &mut Value) {
 /// JSON schema for `T` with all sub-schemas inlined (no `$ref`), which local servers
 /// that turn schemas into grammars (llama.cpp, Ollama, vLLM) handle best.
 pub fn json_schema_for<T: JsonSchema>() -> Value {
-    let gen = schemars::gen::SchemaSettings::draft07()
+    let gen = schemars::generate::SchemaSettings::draft07()
         .with(|s| {
             s.inline_subschemas = true;
             s.meta_schema = None;
@@ -471,7 +471,7 @@ impl Gateway {
             auth.set_sensitive(true);
             h.insert(HeaderName::from_bytes(s.ai_auth_header.as_bytes())?, auth);
         }
-        let http = Client::builder()
+        let http = crate::http::builder()
             .default_headers(h)
             .timeout(Duration::from_secs(s.ai_timeout_s))
             .build()?;
@@ -720,9 +720,9 @@ pub fn retry_wait(headers: &reqwest::header::HeaderMap, body: &Value) -> Option<
         if let Ok(s) = v.parse::<f64>() {
             return Some(Duration::from_secs_f64(s.max(0.0)));
         }
-        if let Ok(t) = chrono::DateTime::parse_from_rfc2822(v) {
-            let secs = (t.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_milliseconds();
-            return Some(Duration::from_millis(secs.max(0) as u64));
+        if let Ok(t) = jiff::fmt::rfc2822::DateTimeParser::new().parse_timestamp(v) {
+            let wait = -crate::dates::since(t).as_millis();
+            return Some(Duration::from_millis(wait.max(0) as u64));
         }
     }
     let resets = [

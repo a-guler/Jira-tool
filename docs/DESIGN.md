@@ -766,6 +766,21 @@ be kept. Published drafts stay so publishing never creates a test twice. The rou
 project runs, clears the lead-view cache and can start a fresh analysis. `clear_embeddings` empties the vector table
 for all projects; vectors are recomputed on the next run.
 
+### Backup and restore (`backup.rs`, `Store::copy_all`)
+
+A backup is an SQLite file with this app's tables. `back_up` makes a new file with `Store::open` (so it has the current
+schema), attaches it and copies every table except `embeddings` in one transaction. Settings are copied in Rust:
+`SECRET_KEYS` are taken out of `ui_settings` / `ui_settings_unused`, and `OWN_KEYS` (the access password and its
+sessions) stay out. `backup_info` holds the app's name, version and time; a file without it is not a backup, so the
+app's own database, which holds tokens, is refused too.
+
+`POST /api/backup/check` streams the body to a temporary file next to the database and opens it read-only with
+`trusted_schema=OFF`: header, `quick_check`, no views, triggers or virtual tables, `backup_info`, version not newer. It
+answers an id and the counts of both sides. `POST /api/backup/restore {id}` (409 while a job or a Jira write runs) keeps
+a copy (`<database>-before-restore-<time>.db`, the newest three), then replaces all tables in one transaction using the
+columns both files have, so backups of earlier versions work. **Tokens only stay for the same server**: a file could
+name another address, and a kept token would then be sent there (`App::tokens_for_others`).
+
 ### House style
 
 `style_guide` and up to 3 `style_example_tests` (fetched with `key in (…)`) are appended to the gap
@@ -821,6 +836,11 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 
 - Settings (including tokens) can be edited in the web UI. Tokens are write-only from the browser's point of view, stored in the owner-only SQLite file, and `ADMIN_TOKEN` can protect changes when the app is reachable by others.
 
+- **Access password** (`access.rs`): when the address is not a loopback one, or `ACCESS_PASSWORD` is set, `guard` answers
+  everything except `/api/sign-in` and the logo with 401 (`x-sign-in: 1`; the sign-in page for pages) unless the request
+  has a session cookie or `Authorization: Bearer <password>`. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` behind
+  HTTPS (`X-Forwarded-Proto`); only a digest of the session is kept, tied to the password, so a new password ends all
+  sessions. A wrong password waits a second, and at most four are checked at a time.
 - On a loopback address the server rejects requests whose `Host` is not local (DNS rebinding) and state-changing requests from another `Origin` (CSRF), so websites open in the user's browser cannot drive the app.
 - In the desktop app, tokens live in the OS credential manager (Windows Credential Manager, macOS Keychain, Secret Service), not in the database.
 - Updates are only installed when their signature matches the public key compiled into the app.

@@ -274,11 +274,13 @@ const SUMMARY_SQL: &str = "json_object(\
         'better', json_array_length(json_extract(body, '$.changes.better'))))";
 
 pub fn now() -> String {
-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    crate::dates::stamp()
 }
 
 pub struct Store {
     db: Mutex<Connection>,
+    /// The database file (None: in memory).
+    path: Option<std::path::PathBuf>,
     /// Projects with a Jira write running (what it is), so a double click or a second window
     /// cannot create the same issues twice.
     writing: Mutex<std::collections::HashMap<String, String>>,
@@ -350,9 +352,159 @@ impl Store {
         )?;
         Ok(Self {
             db: Mutex::new(conn),
+            path: (path != ":memory:").then(|| path.into()),
             writing: Mutex::new(Default::default()),
             made: Mutex::new(Default::default()),
         })
+    }
+
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
+
+    /// The Jira writes that run now.
+    pub fn writes(&self) -> Vec<String> {
+        self.writing.locked().keys().cloned().collect()
+    }
+
+    /// Copy everything except the search vectors to (`out`) or from another database file with
+    /// this app's tables, in one step. What was there is replaced. Settings go through
+    /// `setting`; on the way in, those of [`crate::backup::OWN_KEYS`] stay as they are here.
+    pub fn copy_all(
+        &self,
+        file: &str,
+        out: bool,
+        setting: impl Fn(&str, Value) -> Option<Value>,
+    ) -> Result<()> {
+        let mut db = self.db.locked();
+        // the other file may come from anywhere: nothing in it is run
+        db.pragma_update(None, "trusted_schema", false)?;
+        db.execute("ATTACH DATABASE ?1 AS other", [file])?;
+        let copied = (|| {
+            let (from, to) = if out {
+                ("main", "other")
+            } else {
+                ("other", "main")
+            };
+            let tx = db.transaction()?;
+            let names = |sql: &str| -> Result<Vec<String>> {
+                let mut st = tx.prepare(sql)?;
+                let rows = st.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            };
+            for t in names(&format!(
+                "SELECT name FROM {to}.sqlite_master WHERE type = 'table' \
+                 AND name NOT LIKE 'sqlite_%' AND name NOT IN ('embeddings', 'settings')"
+            ))? {
+                tx.execute(&format!("DELETE FROM {to}.{t}"), [])?;
+                // columns both have: the other file may be of an earlier version
+                let cols = names(&format!(
+                    "SELECT a.name FROM pragma_table_info('{t}', '{to}') a \
+                     JOIN pragma_table_info('{t}', '{from}') b ON a.name = b.name"
+                ))?
+                .join(", ");
+                if !cols.is_empty() {
+                    tx.execute(
+                        &format!("INSERT INTO {to}.{t}({cols}) SELECT {cols} FROM {from}.{t}"),
+                        [],
+                    )?;
+                }
+            }
+            let settings: Vec<(String, String, String)> = {
+                let mut st = tx.prepare(&format!(
+                    "SELECT key, value, updated_at FROM {from}.settings"
+                ))?;
+                let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let own = crate::backup::OWN_KEYS;
+            tx.execute(
+                &format!("DELETE FROM {to}.settings WHERE key NOT IN (?1, ?2)"),
+                own,
+            )?;
+            for (k, v, at) in settings {
+                let Some(v) = setting(&k, serde_json::from_str(&v)?) else {
+                    continue;
+                };
+                if own.contains(&k.as_str()) {
+                    continue;
+                }
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {to}.settings(key, value, updated_at) VALUES (?1, ?2, ?3)"
+                    ),
+                    params![k, v.to_string(), at],
+                )?;
+            }
+            tx.commit()?;
+            anyhow::Ok(())
+        })();
+        db.execute("DETACH DATABASE other", [])?;
+        copied
+    }
+
+    /// Check a database file from elsewhere and tell what is in it (see [`crate::backup`]).
+    pub fn look_at(file: &std::path::Path) -> Result<Value> {
+        let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.pragma_update(None, "trusted_schema", false)?;
+        db.pragma_update(None, "cell_size_check", true)?;
+        let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if sound != "ok" {
+            anyhow::bail!("{sound}");
+        }
+        let strange: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('view', 'trigger') \
+             OR sql LIKE 'CREATE VIRTUAL%'",
+            [],
+            |r| r.get(0),
+        )?;
+        if strange > 0 {
+            anyhow::bail!("it holds something this app does not make");
+        }
+        Self::content(&db)
+    }
+
+    /// What is kept here, as [`Self::look_at`] tells it of a file.
+    pub fn look_here(&self) -> Result<Value> {
+        Self::content(&self.db.locked())
+    }
+
+    fn content(db: &Connection) -> Result<Value> {
+        let text = |sql: &str| -> Result<Vec<String>> {
+            let mut st = db.prepare(sql)?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        };
+        let count = |sql: &str| -> Result<i64> {
+            Ok(db.query_row(&format!("SELECT COUNT(*) FROM {sql}"), [], |r| r.get(0))?)
+        };
+        let setting = |k: &str| -> Result<Value> {
+            let v: Option<String> = db
+                .query_row("SELECT value FROM settings WHERE key = ?1", [k], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            Ok(v.map(|v| serde_json::from_str(&v))
+                .transpose()?
+                .unwrap_or_default())
+        };
+        let ui = setting("ui_settings")?;
+        Ok(json!({
+            "info": setting(crate::backup::INFO_KEY)?,
+            "projects": text(
+                "SELECT project FROM report_history UNION SELECT project FROM drafts ORDER BY 1",
+            )?,
+            "analyses": count("report_history")?,
+            "drafts": count("drafts")?,
+            "changes": count("jira_log")?,
+            "signoffs": count("signoffs")?,
+            // files of an earlier version do not have them
+            "not_sent": count("run_results WHERE sent_at IS NULL").unwrap_or(0),
+            "jira": ui["jira_base_url"],
+            "ai": ui["ai_base_url"],
+            "emb": ui["emb_base_url"],
+            "xray": ui["xray_cloud_url"],
+        }))
     }
 
     /// Fail with [`Busy`] when the same request (`what`: everything the user chose) created an
@@ -836,9 +988,9 @@ impl Store {
     ) -> Result<i64> {
         let db = self.db.locked();
         // files that were sent long ago are in the test tool
-        let old = (chrono::Utc::now() - chrono::Duration::days(KEEP_SENT_FILES))
-            .format("%Y-%m-%dT%H:%M:%SZ")
-            .to_string();
+        let long_ago =
+            jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * KEEP_SENT_FILES);
+        let old = crate::dates::seconds(long_ago);
         db.execute("DELETE FROM run_files WHERE sent_at < ?1", [old])?;
         db.execute(
             "INSERT INTO run_files(project, execution, test, step, name, mime, data, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",

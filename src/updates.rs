@@ -85,7 +85,7 @@ pub const AUTO_CHECK_HOURS: u64 = 4;
 
 /// Check for an update and record the result in the status (used by the API and at startup).
 pub async fn check_and_record(u: &dyn Updater, channel: &str) {
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let now = crate::dates::stamp();
     let before = u.status().get();
     // never interrupt a download or an install
     if matches!(

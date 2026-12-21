@@ -52,7 +52,7 @@ async fn serve(dry_run: bool) -> Up {
 
 impl Up {
     async fn call(&self, m: &str, path: &str, b: Value) -> (u16, Value) {
-        let r = reqwest::Client::new()
+        let r = jira_test_assistant::http::client()
             .request(m.parse().unwrap(), format!("{}{path}", self.base))
             .json(&b)
             .send()
@@ -64,7 +64,7 @@ impl Up {
         self.call("GET", path, Value::Null).await.1
     }
     async fn upload(&self, path: &str, data: &[u8]) -> (u16, Value) {
-        let r = reqwest::Client::new()
+        let r = jira_test_assistant::http::client()
             .post(format!("{}{path}", self.base))
             .body(data.to_vec())
             .send()
@@ -229,14 +229,26 @@ async fn files_are_checked_and_never_open_as_a_page() {
     ] {
         let id = up.upload(&of(name), b"<script>").await.1["id"].clone();
         let url = format!("{}/api/projects/SHOP/run-files/{id}", up.base);
-        let r = reqwest::get(&url).await.unwrap();
+        let r = jira_test_assistant::http::client()
+            .get(&url)
+            .send()
+            .await
+            .unwrap();
         let h = |k: &str| r.headers()[k].to_str().unwrap().to_string();
         assert_eq!(h("content-type"), mime);
         assert!(h("content-disposition").starts_with(how), "{name}");
         assert_eq!(h("x-content-type-options"), "nosniff");
         // of this project only
         let other = url.replace("SHOP", "PORTAL");
-        assert_eq!(reqwest::get(other).await.unwrap().status(), 404);
+        assert_eq!(
+            jira_test_assistant::http::client()
+                .get(other)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
     }
     // a file of the run goes to an issue; it stays on the run
     let (id, there) = {
@@ -493,7 +505,12 @@ async fn xray_cloud_takes_results_and_evidence() {
             }),
         ))
     .await;
-    let x = jira_test_assistant::xray_cloud::XrayCloud::new(reqwest::Client::new(), &url, "i", "s");
+    let x = jira_test_assistant::xray_cloud::XrayCloud::new(
+        jira_test_assistant::http::client(),
+        &url,
+        "i",
+        "s",
+    );
     let st = x.run_statuses().await.unwrap();
     assert_eq!(st.run, ["PASSED", "FAILED"]);
     assert_eq!(st.todo, "TO DO");

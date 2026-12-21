@@ -180,7 +180,7 @@ fn setting_key(project: &str) -> String {
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::dates::stamp_exact()
 }
 
 fn question_id(text: &str) -> String {

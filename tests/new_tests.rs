@@ -40,7 +40,7 @@ fn names(v: &Value, field: &str) -> Vec<String> {
 #[tokio::test]
 async fn new_tests_get_an_assignee_a_test_set_and_labels() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let (st, r) = send(c.post(format!("{base}/api/projects/SHOP/analyze"))).await;
     assert_eq!(st, 200, "{r}");
     let (_, drafts) = send(c.get(format!("{base}/api/projects/SHOP/drafts"))).await;

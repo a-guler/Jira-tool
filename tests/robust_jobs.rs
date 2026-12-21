@@ -76,7 +76,14 @@ async fn listen(app: &Arc<App>) -> String {
 impl Up {
     async fn get(&self, path: &str) -> Value {
         let u = format!("{}{path}", self.base);
-        reqwest::get(u).await.unwrap().json().await.unwrap()
+        jira_test_assistant::http::client()
+            .get(u)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
     }
     async fn send(&self, m: &str, path: &str, b: Value) -> (u16, Value) {
         send(m, format!("{}{path}", self.base), b).await
@@ -92,7 +99,7 @@ impl Up {
 }
 
 async fn send(m: &str, u: String, b: Value) -> (u16, Value) {
-    let r = reqwest::Client::new()
+    let r = jira_test_assistant::http::client()
         .request(m.parse().unwrap(), u)
         .json(&b)
         .send()

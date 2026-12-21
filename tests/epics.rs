@@ -49,7 +49,7 @@ async fn find_gaps(c: &reqwest::Client, base: &str) {
 #[tokio::test]
 async fn stories_without_an_epic_are_grouped_on_request() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     find_gaps(&c, &base).await;
     let (s, v) = post(
         &c,
@@ -195,7 +195,7 @@ async fn stories_without_an_epic_are_grouped_on_request() {
 #[tokio::test]
 async fn dry_run_changes_nothing() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let (_, v) = post(
         &c,
         format!("{base}/api/projects/SHOP/epics/suggest"),
@@ -226,7 +226,7 @@ async fn dry_run_changes_nothing() {
 #[tokio::test]
 async fn jira_writes_of_a_project_do_not_overlap() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let _ = c
         .post(format!("{base}/api/projects/SHOP/analyze"))
         .send()

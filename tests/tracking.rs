@@ -31,7 +31,7 @@ async fn get(c: &reqwest::Client, url: String) -> Value {
 #[tokio::test]
 async fn execution_and_ncr_tracking() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let t = get(&c, format!("{base}/api/projects/SHOP/tracking")).await;
     assert_eq!(t["days"], 30);
 
@@ -97,7 +97,7 @@ async fn execution_and_ncr_tracking() {
 #[tokio::test]
 async fn one_execution_in_detail() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     // SHOP-401: 2 passed, 1 failed, 1 to do, in test order, with the tests' names
     let x = get(&c, format!("{base}/api/projects/SHOP/executions/SHOP-401")).await;
     assert_eq!(x["key"], "SHOP-401");
@@ -197,7 +197,7 @@ async fn one_execution_in_detail() {
 #[tokio::test]
 async fn ncrs_to_verify_and_open() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let t = get(&c, format!("{base}/api/projects/SHOP/tracking")).await;
     let n = &t["ncrs"];
     // every open NCR, oldest first; SHOP-7 was opened in the period

@@ -1,16 +1,20 @@
 //! Jira Test Assistant: learn a Jira project, report missing test coverage,
 //! draft new test cases with the company AI gateway, and add approved ones to Jira.
+pub mod access;
 pub mod ai;
 pub mod analyzer;
 pub mod audit;
+pub mod backup;
 pub mod bugs;
 pub mod catalog;
 pub mod config;
+pub mod dates;
 pub mod demo;
 pub mod embed;
 pub mod epics;
 pub mod export;
 pub mod gherkin;
+pub mod http;
 pub mod hygiene;
 pub mod jira;
 pub mod jira_cache;
@@ -68,6 +72,8 @@ pub async fn serve(
     if let Some(u) = updater {
         app = app.with_updater(u);
     }
+    let password = std::env::var("ACCESS_PASSWORD").unwrap_or_default();
+    app = app.with_password(&password, loopback)?;
     if let Some(sec) = secrets {
         app = app.with_secrets(sec)?;
     }

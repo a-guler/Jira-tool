@@ -12,7 +12,8 @@ name: Release
 #   tag v*, builds and publishes a stable release directly.
 #
 # Every push to dev runs this workflow; it publishes only when no release exists yet for that
-# version (tag vX.Y.Z), so ordinary pushes build nothing.
+# version (tag vX.Y.Z), so ordinary pushes build nothing. All tests must pass on Linux and Windows
+# before anything is built.
 #
 # While this repository is public, stable releases are also copied here: apps older than 0.15.0 look
 # for updates only here. Once this repository is private the copy step is skipped by itself.
@@ -74,8 +75,26 @@ jobs:
             exit 1
           fi
 
-  build:
+  # Nothing is published unless every test passes on both systems.
+  check:
     needs: version
+    if: needs.version.outputs.release == 'true'
+    strategy:
+      matrix:
+        platform: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    env:
+      # smaller and faster test builds
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+
+  build:
+    needs: [version, check]
     if: needs.version.outputs.release == 'true'
     strategy:
       fail-fast: false
@@ -122,10 +141,11 @@ jobs:
 
   # The dev channel follows the newest release of any kind: point channels/dev.json at this one
   # (unless dev.json already names a newer version).
-  # Runs even if one platform failed, so the others still reach the dev channel.
+  # Runs even if the build of one platform failed, so the others still reach the dev channel; not
+  # when the tests failed, as nothing was built then.
   dev-channel:
-    needs: [version, build]
-    if: always() && needs.version.outputs.release == 'true'
+    needs: [version, check, build]
+    if: always() && needs.version.outputs.release == 'true' && needs.check.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -57,7 +57,7 @@ async fn assign(
 #[tokio::test]
 async fn team_members() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     assert_eq!(get(&c, format!("{base}/api/team")).await, json!([]));
 
     // names are required; the same person is kept once
@@ -115,7 +115,7 @@ async fn team_members() {
 #[tokio::test]
 async fn assign_plans_and_executions() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     pin(&c, &base).await;
     let before = get(&c, format!("{base}/api/lead/plans")).await;
     let item = |v: &Value, k: &str| {
@@ -176,7 +176,7 @@ async fn assign_plans_and_executions() {
 #[tokio::test]
 async fn assigning_in_dry_run_changes_nothing() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     pin(&c, &base).await;
     let v: Value = assign(
         &c,

@@ -76,7 +76,7 @@ fn last_run_is_the_newest_result() {
 #[tokio::test]
 async fn regression_execution_and_jira_log() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let set = get_json(
         &c,
         format!("{base}/api/projects/SHOP/regression?version=2.4"),
@@ -136,7 +136,7 @@ async fn regression_execution_and_jira_log() {
 #[tokio::test]
 async fn bulk_edit_drafts_and_create_anyway() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     analyse(&c, &base).await;
     let drafts = get_json(&c, format!("{base}/api/projects/SHOP/drafts")).await;
     let ids: Vec<i64> = drafts.as_array().unwrap()[..2]

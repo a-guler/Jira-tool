@@ -53,7 +53,7 @@ fn new_bug(d: &Value) -> Value {
 #[tokio::test]
 async fn a_failed_test_becomes_a_linked_bug() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let d = draft(&c, &base).await;
     // the test's steps up to the failed one, its story, and Jira's own values
     assert_eq!(d["story"]["key"], "SHOP-2", "{d}");
@@ -113,7 +113,7 @@ async fn a_failed_test_becomes_a_linked_bug() {
 #[tokio::test]
 async fn a_bug_can_be_an_ncr_with_labels_and_the_execution_version() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let d = draft(&c, &base).await;
     // NCR types are offered next to the bug types
     assert_eq!(d["ncr_types"], json!(["NCR"]), "{d}");
@@ -167,7 +167,7 @@ async fn a_bug_can_be_an_ncr_with_labels_and_the_execution_version() {
 #[tokio::test]
 async fn bug_requests_are_checked() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let (s, _) = post(
         &c,
         format!("{base}/api/projects/SHOP/bugs/draft"),
@@ -199,7 +199,7 @@ async fn bug_requests_are_checked() {
 #[tokio::test]
 async fn changes_in_jira_can_be_undone() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let d = draft(&c, &base).await;
     post(&c, format!("{base}/api/projects/SHOP/bugs"), new_bug(&d)).await;
     let log = get(&c, format!("{base}/api/jira-log?project=SHOP")).await;

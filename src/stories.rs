@@ -747,7 +747,7 @@ impl Analyzer {
             ));
         }
 
-        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let today = crate::dates::today().to_string();
         let mut gaps: Vec<Value> = Vec::new();
         let mut covered_by_ai = 0;
         for (g, members) in groups.iter().enumerate() {
@@ -974,7 +974,7 @@ impl Analyzer {
         out.sort_by_key(rank);
         let result = json!({
             "project": project,
-            "found_at": chrono::Utc::now().to_rfc3339(),
+            "found_at": crate::dates::stamp_exact(),
             "with_embeddings": vecs.embedded(),
             "counts": {
                 "stories": stories.len(), "tests": tests.len(), "orphan_tests": orphan_tests,
@@ -1584,7 +1584,7 @@ impl Analyzer {
             "components": [],
             "near": partly,
             "status": "open",
-            "found_at": chrono::Local::now().format("%Y-%m-%d").to_string(),
+            "found_at": crate::dates::today().to_string(),
             "spec_doc": doc_id,
             "spec_name": doc_name,
         });
@@ -1780,7 +1780,7 @@ impl Analyzer {
             g["draft"] = json!({
                 "summary": d.summary, "user_story": d.user_story, "description": d.description,
                 "criteria": d.acceptance_criteria, "questions": d.open_questions, "split": d.split,
-                "checks": checks, "drafted_at": chrono::Utc::now().to_rfc3339(),
+                "checks": checks, "drafted_at": crate::dates::stamp_exact(),
             });
             g["status"] = json!("drafted");
         })
@@ -1829,7 +1829,7 @@ impl Analyzer {
             g["draft"] = json!({
                 "summary": d.summary.trim(), "user_story": d.user_story, "description": d.description,
                 "criteria": d.acceptance_criteria, "questions": d.open_questions, "split": d.split,
-                "checks": checks, "drafted_at": at, "edited_at": chrono::Utc::now().to_rfc3339(),
+                "checks": checks, "drafted_at": at, "edited_at": crate::dates::stamp_exact(),
             });
             g["status"] = json!("drafted");
         })
@@ -2030,7 +2030,7 @@ impl Analyzer {
         self.update_gap(project, id, |g| {
             g["status"] = json!("published");
             g["jira_key"] = json!(key);
-            g["published_at"] = json!(chrono::Utc::now().to_rfc3339());
+            g["published_at"] = json!(crate::dates::stamp_exact());
             g["warnings"] = json!(warnings);
             g["linked"] = json!(linked);
         })

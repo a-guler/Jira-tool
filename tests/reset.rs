@@ -41,7 +41,7 @@ async fn wait_analysis(c: &reqwest::Client, base: &str) {
 #[tokio::test]
 async fn reset_project_and_embeddings() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     c.post(format!("{base}/api/projects/SHOP/analyze"))
         .send()
         .await

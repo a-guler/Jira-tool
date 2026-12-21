@@ -80,7 +80,7 @@ async fn settings_api_save_apply_persist() {
     let _ = std::fs::remove_dir_all(&dir);
     let store = Arc::new(Store::open(db.to_str().unwrap()).unwrap());
     let base = serve(unconfigured(), store, None).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
 
     // fresh start: nothing configured, projects call explains what to do
     let cfg: Value = c
@@ -177,7 +177,7 @@ async fn admin_token_protects_changes_and_tests_report_failures() {
         Some("s3cret"),
     )
     .await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let r = c
         .put(format!("{base}/api/settings"))
         .json(&json!({"demo_mode": true}))

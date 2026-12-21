@@ -141,7 +141,7 @@ impl Tracker {
             snap: Mutex::new(Snapshot {
                 project: project.into(),
                 stage_label: Stage::Fetch.label(),
-                started_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                started_at: crate::dates::stamp(),
                 ..Default::default()
             }),
             cancel: AtomicBool::new(false),

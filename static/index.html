@@ -493,7 +493,10 @@
   #data-card .help { font-size:12px; margin-top:4px; max-width:640px; }
   #data-card .keeps { display:flex; flex-direction:column; gap:6px; }
   #data-card .keeps label { display:flex; align-items:center; gap:2px; }
-  #data-card .data-btns { display:flex; gap:8px; flex-wrap:wrap; }
+  #settings .data-btns { display:flex; gap:8px; flex-wrap:wrap; }
+  .bk-found { scroll-margin-bottom:80px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .bk-tbl { width:auto; margin:10px 0; } .bk-tbl th[scope=row] { text-align:left; font-weight:600; } .bk-tbl td { overflow-wrap:anywhere; }
+  .late-rel { font-size:12px; } #sign-out[hidden] { display:none; }
   .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
   .secret-row input { flex:1; }
   .set { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--ok-soft); color:var(--ok); white-space:nowrap; }
@@ -700,6 +703,7 @@
       <div class="nav-sep" role="presentation"></div>
       <button class="tab" data-tab="jlog" title="Jira changes: everything this app changed in Jira (tests created, links, fields, comments, test sets and executions)" aria-label="Jira changes">🕘<span class="tw"> Jira changes</span></button>
       <button class="tab" data-tab="settings" title="Settings" aria-label="Settings">⚙<span class="tw"> Settings</span></button>
+      <button type="button" class="tab" id="sign-out" title="Sign out of this server" aria-label="Sign out" hidden>⏻<span class="tw"> Sign out</span></button>
     </nav>
     <div class="pages">
   <div id="update-banner"></div>
@@ -798,11 +802,19 @@ function fill(node, ...kids) {
   node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false).map(k => k instanceof Node ? k : String(k)));
   return node;
 }
+// The server asks for its password again (signed out, or it was changed): the page it answers
+// with then is the sign-in page.
+function signedOut(r) {
+  if (r.status !== 401 || !r.headers.get("x-sign-in")) return;
+  location.reload();
+  return new Promise(() => {}); // nothing goes on meanwhile
+}
 // fresh: read Jira again instead of using what the server read from it shortly before
 async function api(path, opts = {}) {
   const { fresh, ...o } = opts;
   const headers = { "Content-Type": "application/json", ...(fresh ? { "X-Jira-Fresh": "1" } : {}), ...(o.headers || {}) };
   const r = await fetch(path, { ...o, headers });
+  await signedOut(r);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -863,6 +875,7 @@ async function downloadFile(url, name, a) {
   dlToast("busy", g.name ? `Preparing ${g.name}…` : `Preparing the ${g.kind}…`);
   try {
     const r = await fetch(url);
+    await signedOut(r);
     if (!r.ok) {
       let m = ""; try { const j = await r.json(); m = j.detail || j.error || ""; } catch {}
       throw new Error(m || `${r.status} ${r.statusText}`);
@@ -1123,9 +1136,15 @@ document.querySelectorAll(".tab[data-tab]").forEach(b => b.onclick = () => {
   TAB_LOAD[name]?.();
 });
 
+$("#sign-out").onclick = async () => {
+  try { await api("/api/sign-out", { method: "POST", body: "{}" }); location.reload(); }
+  catch (e) { msg("Error: " + e.message); }
+};
+
 let CFG = {};
 async function init() {
   CFG = await api("/api/config");
+  $("#sign-out").hidden = !CFG.signed_in;
   fill($("#mode"), 
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : el("span", { class: "pill" }, `${CFG.api_style} · ${CFG.model}`),
     " ", CFG.auto_publish ? el("span", { class: "pill demo", title: "New test drafts are approved without a review (Settings → Publishing to Jira). Creating them in Jira still asks first." }, "Drafts approved automatically") : "",
@@ -1381,7 +1400,13 @@ function retargetLocal(i, mine) {
   const t = new Date(); t.setHours(0, 0, 0, 0);
   i.days_to_due = date ? Math.round((new Date(i.due_date + "T00:00:00") - t) / 864e5) : null;
   i.overdue = !i.done && i.days_to_due != null && i.days_to_due < 0;
+  const after = i.next_release_date && date && !i.done && src !== "release"
+    ? Math.round((new Date(i.due_date + "T00:00:00") - new Date(i.next_release_date.slice(0, 10) + "T00:00:00")) / 864e5) : 0;
+  i.days_after_release = after > 0 ? after : null;
 }
+// The testing ends after the release it is for.
+const lateForRelease = i => i.days_after_release == null ? null : el("div", { class: "s-mid late-rel", title: `${i.next_release_name} is planned for ${fmtDay(i.next_release_date)}. Test earlier, or move the release.` },
+  `⚠ Ends ${plural(i.days_after_release, "day")} after the release ${i.next_release_name}`);
 // Your own date: only where Jira has none (no due date, no planned end).
 const canSetDate = i => !i.done && i.due_source !== "jira" && i.due_source !== "end";
 function dateEditor(i, project, done) {
@@ -1404,8 +1429,8 @@ function dateBlock(i, project, rerender, compact) {
   const pen = canSetDate(i) ? el("button", { class: "icon-btn", type: "button", title: i.due_source === "release" ? "Set your own date (kept in this app, Jira is not changed)" : "Change your date", "aria-label": `Set a date for ${i.key}`, onclick: e => { e.stopPropagation(); edit(); } }, "✎") : null;
   if (!i.due_date) return fill(box, canSetDate(i) ? el("button", { class: "small", type: "button", title: "Set your own date (kept in this app, Jira is not changed)", onclick: e => { e.stopPropagation(); edit(); } }, "Set date") : el("span", { class: "muted" }, "–"));
   const when = i.done ? "done" : dueText(i.days_to_due);
-  return compact ? fill(box, el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, when), " · ", el("span", { class: "muted" }, dueSource(i)), pen)
-    : fill(box, fmtDay(i.due_date), pen, el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, when), el("div", { class: "muted src", style: "font-size:11px" }, dueSource(i)));
+  return compact ? fill(box, el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, when), " · ", el("span", { class: "muted" }, dueSource(i)), pen, lateForRelease(i))
+    : fill(box, fmtDay(i.due_date), pen, el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, when), el("div", { class: "muted src", style: "font-size:11px" }, dueSource(i)), lateForRelease(i));
 }
 
 // "created 7 Dec" (with the year when it is not this year)
@@ -1568,6 +1593,9 @@ function needsAttention(p, r, t) {
   const items = (t?.items || []).filter(i => !i.done);
   for (const i of items.filter(i => i.overdue))
     add(3, "Overdue", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, dueText(i.days_to_due)), " · ", i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")],
+      i.kind === "execution" ? ["Open ›", () => openExec(i.project, i.key)] : ["See plans", () => showTab("lead-plans")]);
+  for (const i of items.filter(i => i.days_after_release != null && !i.overdue))
+    add(3, "Ends after the release", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-mid" }, `ends ${plural(i.days_after_release, "day")} after ${i.next_release_name}`)],
       i.kind === "execution" ? ["Open ›", () => openExec(i.project, i.key)] : ["See plans", () => showTab("lead-plans")]);
   for (const i of items.filter(i => i.kind === "execution" && i.runs?.fail))
     add(2, "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
@@ -1969,6 +1997,7 @@ async function loadLeadReport(fresh) {
   let md;
   try {
     const r = await fetch("/api/lead/report" + (fresh ? "?fresh=1" : ""));
+    await signedOut(r);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     md = LEAD.report = trMd(await r.text());
   } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
@@ -2894,7 +2923,7 @@ function signedCard(d, s) {
     : el("option", { value: "" }, "No test plan or execution in this release"));
   const copy = async () => {
     try {
-      const text = await fetch(`${doc}?format=md`).then(r => r.ok ? r.text() : Promise.reject(new Error(r.statusText)));
+      const text = await fetch(`${doc}?format=md`).then(async r => (await signedOut(r), r.ok) ? r.text() : Promise.reject(new Error(r.statusText)));
       navigator.clipboard?.writeText(text).then(() => msg("The sign-off is copied as Markdown."), () => copyBox(text));
     } catch (e) { msg(`Error: ${e.message}`); }
   };
@@ -3012,6 +3041,7 @@ function execTile(i) {
       el("span", {}, "👤 ", i.assignee || "unassigned"),
       el("span", { class: i.overdue ? "s-bad" : "" }, "📅 ", i.due_date ? [el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, i.done ? "done" : dueText(i.days_to_due)), " · ", el("span", { class: "muted" }, dueSource(i))] : "no date"),
       i.created ? el("span", { title: i.created.slice(0, 10) }, createdText(i.created)) : null),
+    lateForRelease(i),
     r?.total ? [bigBar(r), el("div", { class: "et-runs" }, el("span", {}, runWords(r)),
         r.pass + r.fail ? el("span", { class: rateCls(Math.round(100 * r.pass / (r.pass + r.fail))) }, `${Math.round(100 * r.pass / (r.pass + r.fail))}% passed`) : null)]
       : i.runs_error ? el("div", { class: "et-runs" }, notRead())
@@ -5135,6 +5165,57 @@ async function renderDataCard(headers) {
       el("div", { class: "data-btns" }, btnAgain, btnOnly)));
   loadEmb(); loadCounts();
 }
+// Everything the app keeps, in one file: to be safe, or to move to another computer.
+const TOKEN_NAMES = { jira_api_token: "Jira token", ai_api_key: "AI key", emb_api_key: "embedding key", xray_client_secret: "Xray client secret" };
+function renderBackupCard(headers) {
+  const box = $("#backup-card"); if (!box) return;
+  const found = el("div"), pick = el("input", { type: "file", accept: ".db", hidden: "", onchange: () => { const f = pick.files[0]; pick.value = ""; if (f) check(f); } });
+  const choose = el("button", { type: "button", onclick: () => pick.click() }, "Restore from a file…");
+  // what is in the file and what is here now, next to each other
+  const NUM = [["analyses", "Analyses"], ["drafts", "Test drafts"], ["changes", "Jira changes recorded"], ["signoffs", "Release sign-offs"], ["not_sent", "Test results not sent to Xray"]];
+  async function check(file) {
+    choose.disabled = true;
+    fill(found, el("p", { class: "muted" }, `Reading ${file.name}…`));
+    try {
+      const r = await api("/api/backup/check", { method: "POST", headers: { ...headers(), "Content-Type": "application/octet-stream" }, body: file });
+      show(file, r);
+    } catch (e) { fill(found, el("div", { class: "test-result bad" }, "✗ ", e.message)); }
+    choose.disabled = false;
+  }
+  function show(file, r) {
+    const b = r.backup, h = r.here, tokens = r.tokens_go.map(k => TOKEN_NAMES[k] || k);
+    const row = (label, x, y) => el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, x), el("td", {}, y));
+    const code = v => el("span", { translate: "no" }, v || "–");
+    const go = el("button", { type: "button", class: "primary destructive", onclick: () => restore(file, r, go) }, "Restore…");
+    fill(found, el("div", { class: "bk-found" },
+      el("p", {}, el("b", { translate: "no" }, file.name), " · ", el("span", {}, `made on ${new Date(b.info.at).toLocaleString(LOC())} with version ${b.info.version}`), " · ", fmtBytes(r.size)),
+      el("table", { class: "pf bk-tbl" }, el("thead", {}, el("tr", {}, ["", "In the file", "Here now"].map(x => el("th", {}, x)))),
+        el("tbody", {}, row("Projects", code(b.projects.join(", ")), code(h.projects.join(", "))),
+          NUM.filter(([k]) => b[k] || h[k]).map(([k, l]) => row(l, b[k], h[k])),
+          row("Jira", code(b.jira), code(h.jira)), row("AI server", code(b.ai), code(h.ai)))),
+      tokens.length ? el("p", { class: "s-mid" }, `⚠ The file names another server for: ${tokens.map(tr1).join(", ")}. What is saved here for it is removed; enter it again afterwards.`) : null,
+      el("div", { class: "data-btns" }, go, el("button", { type: "button", onclick: () => fill(found) }, "Cancel"))));
+    found.firstChild.scrollIntoView({ block: "nearest" });
+  }
+  async function restore(file, r, btn) {
+    if (!(await ask([`Replace everything this app keeps with ${file.name}?`,
+      "Reports, drafts, project knowledge, team dates, sign-offs and settings become those of the file. A copy of what is here now is kept first. Nothing in Jira changes."],
+      { title: "Restore the backup", ok: "Restore this backup", danger: true }))) return;
+    btn.disabled = true;
+    try {
+      const d = await api("/api/backup/restore", { method: "POST", headers: headers(), body: JSON.stringify({ id: r.id }) });
+      const missing = d.tokens_missing.map(k => tr1(TOKEN_NAMES[k] || k));
+      await dialogBox({ title: "Backup restored", ok: "Continue", cancel: null, message: [
+        missing.length ? `Enter these again in Settings: ${missing.join(", ")}.` : "Everything in the file is in place.",
+        d.copy ? `What was here before is kept in ${d.copy}.` : ""] });
+      location.reload();
+    } catch (e) { fill(found, el("div", { class: "test-result bad" }, "✗ ", e.message)); }
+  }
+  fill(box, el("h3", {}, "Backup"),
+    el("p", { class: "muted", style: "margin-top:-4px" }, "One file with everything this app keeps: reports, drafts, project knowledge, team dates, sign-offs and settings. Use it to be safe, or to move to another computer."),
+    el("p", { class: "muted" }, "Tokens and keys are not in the file; on another computer you enter them again. The file holds text from your Jira, so store it as carefully as an export of Jira."),
+    el("div", { class: "data-btns" }, el("a", { class: "button", href: "/api/backup", download: "", title: "Saves one file with everything this app keeps, without tokens" }, "Download a backup"), choose, pick), found);
+}
 async function saveUpdatePrefs(patch) {
   try {
     const admin = await adminHeaders(); if (!admin) return refreshUpdate();
@@ -5702,6 +5783,7 @@ async function loadSettings() {
     el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "Setup assistant"),
     el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
     el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
+    el("a", { href: "#backup-card", onclick: e => jump(e, "backup-card") }, "Backup"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)));
   const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   // saved settings this version could not use: named, so they can be entered again
@@ -5711,6 +5793,7 @@ async function loadSettings() {
   fill($("#settings"), el("div", { class: "set-layout" }, nav, el("div", { class: "set-main" }, leftOut,
     el("div", { class: "card", id: "update-card" }),
     el("div", { class: "card", id: "data-card" }),
+    el("div", { class: "card", id: "backup-card" }),
     el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
       "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
     el("div", { id: "settings-none", class: "empty", style: "display:none" }, "No setting matches."),
@@ -5729,6 +5812,7 @@ async function loadSettings() {
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
   renderDataCard(headers);
+  renderBackupCard(headers);
   // Fill the model lists quietly when a server is already set up.
   if (cur.ai_base_url || cur.emb_base_url || cur.demo_mode) modelLoaders.forEach(l => l(true));
 }

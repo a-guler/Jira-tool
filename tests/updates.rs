@@ -84,7 +84,7 @@ async fn serve_with(updater: Option<Arc<dyn Updater>>, auto_update: bool) -> Str
 #[tokio::test]
 async fn web_server_has_no_updates() {
     let base = serve(None).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let v: Value = c
         .get(format!("{base}/api/update"))
         .send()
@@ -106,7 +106,7 @@ async fn web_server_has_no_updates() {
 #[tokio::test]
 async fn check_then_install() {
     let base = serve(Some(Arc::new(FakeUpdater::default()))).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
 
     // installing before a check finds nothing is refused
     let r = c
@@ -163,7 +163,7 @@ async fn check_then_install() {
 #[tokio::test]
 async fn cross_site_install_is_blocked() {
     let base = serve(Some(Arc::new(FakeUpdater::default()))).await;
-    let r = reqwest::Client::new()
+    let r = jira_test_assistant::http::client()
         .post(format!("{base}/api/update/check"))
         .header("Origin", "https://evil.example")
         .json(&json!({}))
@@ -207,7 +207,7 @@ async fn wait_phase(c: &reqwest::Client, base: &str, want: &str) -> Value {
 async fn channel_comes_from_settings() {
     let fake = Arc::new(FakeUpdater::default());
     let base = serve(Some(fake.clone())).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
 
     let v = post(&c, format!("{base}/api/update/check")).await;
     assert_eq!(v["status"]["available"]["version"], "9.9.9");
@@ -245,7 +245,7 @@ async fn channel_comes_from_settings() {
 async fn automatic_update_downloads_then_installs_without_downloading_again() {
     let fake = Arc::new(FakeUpdater::default());
     let base = serve_with(Some(fake.clone()), true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
 
     let v = post(&c, format!("{base}/api/update/check")).await;
     assert_eq!(v["auto_update"], true);

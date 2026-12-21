@@ -113,7 +113,7 @@ impl Meter {
     /// Seconds until requests continue while the gateway is busy, if it is.
     pub fn paused_for(&self) -> Option<u64> {
         let until = self.paused_until_ms.load(Ordering::Relaxed);
-        let now = chrono::Utc::now().timestamp_millis() as u64;
+        let now = jiff::Timestamp::now().as_millisecond() as u64;
         (until > now).then(|| (until - now).div_ceil(1000))
     }
 
@@ -125,7 +125,7 @@ impl Meter {
 
     fn note_busy(&self, wait: Duration) {
         self.busy.fetch_add(1, Ordering::Relaxed);
-        let until = chrono::Utc::now().timestamp_millis() as u64 + wait.as_millis() as u64;
+        let until = jiff::Timestamp::now().as_millisecond() as u64 + wait.as_millis() as u64;
         self.paused_until_ms.fetch_max(until, Ordering::Relaxed);
     }
 }

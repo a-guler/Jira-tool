@@ -270,7 +270,7 @@ async fn knowledge_files_over_http() {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let url = format!("{base}/api/projects/SHOP/knowledge");
     c.put(&url)
         .json(&json!({"glossary": [{"term": "SKU", "meaning": "Stock unit"}]}))
@@ -280,7 +280,7 @@ async fn knowledge_files_over_http() {
 
     let res = c.get(format!("{url}/export")).send().await.unwrap();
     assert_eq!(res.status(), 200);
-    let day = chrono::Local::now().format("%Y-%m-%d");
+    let day = jira_test_assistant::dates::today();
     assert_eq!(
         res.headers()["content-disposition"],
         format!("attachment; filename=\"SHOP-project-knowledge-{day}.json\"").as_str()

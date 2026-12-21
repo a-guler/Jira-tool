@@ -46,7 +46,7 @@ fn keys(c: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn the_test_suite_from_a_testers_side() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     // the analysis knows which story an unlinked test looks like
     c.post(format!("{base}/api/projects/SHOP/analyze"))
         .send()
@@ -150,7 +150,7 @@ async fn the_test_suite_from_a_testers_side() {
 #[tokio::test]
 async fn gherkin_drafts_become_cucumber_tests() {
     let base = serve().await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     c.post(format!("{base}/api/projects/SHOP/analyze"))
         .send()
         .await

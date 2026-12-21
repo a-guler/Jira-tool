@@ -205,7 +205,7 @@ impl Analyzer {
             .cloned()
             .collect();
         if items.is_empty() {
-            let v = json!({"at": chrono::Utc::now().to_rfc3339(), "groups": kept, "counts": {"items": 0, "epics": epics.len()}});
+            let v = json!({"at": crate::dates::stamp_exact(), "groups": kept, "counts": {"items": 0, "epics": epics.len()}});
             self.store.put_setting(&setting_key(project), &v)?;
             return Ok(v);
         }
@@ -322,7 +322,7 @@ impl Analyzer {
             .sum();
         groups.append(&mut kept);
         let v = json!({
-            "at": chrono::Utc::now().to_rfc3339(),
+            "at": crate::dates::stamp_exact(),
             "groups": groups,
             "counts": {"items": items.len(), "placed": placed, "epics": epics.len()},
         });

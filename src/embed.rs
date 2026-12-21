@@ -137,7 +137,7 @@ impl OpenAiEmbedder {
             h.insert(HeaderName::from_bytes(name.as_bytes())?, v);
         }
         Ok(Self {
-            http: Client::builder()
+            http: crate::http::builder()
                 .default_headers(h)
                 .timeout(Duration::from_secs(s.ai_timeout_s))
                 .build()?,

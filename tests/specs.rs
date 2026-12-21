@@ -77,7 +77,7 @@ The terms in this specification should be read as defined in ISO 9000.
 #[tokio::test]
 async fn checks_a_specification_and_creates_the_missing_story() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
 
     // reading: numbered and ID'd requirements, with their sections
     let r = upload(&c, &base, "Spec%20v1.txt", SPEC).await;
@@ -268,7 +268,7 @@ async fn checks_a_specification_and_creates_the_missing_story() {
 #[tokio::test]
 async fn refuses_what_it_cannot_read() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     for (name, body) in [
         ("a.exe", "MZ"),
         ("a.txt", "Nothing to see here."),
@@ -299,7 +299,7 @@ async fn refuses_what_it_cannot_read() {
 #[tokio::test]
 async fn dry_run_creates_nothing() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let doc: Value = upload(&c, &base, "s.txt", SPEC).await.json().await.unwrap();
     let id = doc["id"].as_str().unwrap();
     check(&c, &base, id).await;

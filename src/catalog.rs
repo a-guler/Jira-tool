@@ -124,7 +124,7 @@ pub async fn list_models(s: &Settings, t: Target) -> Result<(String, Vec<ModelEn
     if anthropic {
         h.insert("anthropic-version", HeaderValue::from_static("2026-10-21"));
     }
-    let resp = reqwest::Client::builder()
+    let resp = crate::http::builder()
         .default_headers(h)
         .timeout(Duration::from_secs(20))
         .build()?

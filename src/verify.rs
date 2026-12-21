@@ -154,12 +154,12 @@ fn facts(
 
     let mut flags = Vec::new();
     // a later NCR or bug about the same thing: the fix did not hold
-    let resolved = crate::stale::parse_time(&n.resolved);
+    let resolved = crate::dates::time(&n.resolved);
     let recurrences: Vec<Value> = later
         .iter()
         .filter(|o| o.key != n.key)
         .filter(|o| {
-            match (crate::stale::parse_time(&o.created), resolved) {
+            match (crate::dates::time(&o.created), resolved) {
                 (Some(c), Some(r)) => c > r,
                 _ => false,
             }
@@ -394,7 +394,7 @@ impl Analyzer {
         }
         let result = json!({
             "project": project,
-            "checked_at": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            "checked_at": crate::dates::stamp(),
             "resolved": resolved.len(),
             "open": ncrs.len() - resolved.len(),
             "not_checked_by_ai": rows.iter().filter(|r| r["verdict"].is_null()).count(),

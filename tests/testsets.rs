@@ -140,7 +140,7 @@ async fn endpoints() {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let get = |p: String| c.get(format!("{base}{p}")).send();
     let post = |p: &str, b: Value| c.post(format!("{base}{p}")).json(&b).send();
 

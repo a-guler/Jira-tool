@@ -95,6 +95,7 @@ it replaces both channels. `UPDATE_CHANNEL=dev` and `AUTO_UPDATE=false` set the 
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
 3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
    it as a **dev build** (a pre-release) for the dev channel. Pushes that do not change the version release nothing.
+   All tests run first, on Linux and on Windows; when one fails, nothing is built or published.
 4. When the dev build is good, write its version in the file `STABLE_VERSION` and push it to `dev` (or edit
    the file on GitHub). The **Promote to stable** workflow runs; pushing a tag `promote-vX.Y.Z` or
    **Actions → Promote to stable → Run workflow** do the same.
@@ -854,6 +855,9 @@ the same as ★ My projects (**Choose projects** at the top of the Dashboard).
   of its fix version. The source is shown under the date. Where Jira has no date, **Set date** (or ✎)
   sets your own: it is kept in this app and Jira is not changed. Overdue, due this week, the
   dashboard and the report all use these dates. Also in Project → Execution & NCRs.
+  **⚠ Ends N days after the release** marks a plan or execution that ends later than the release it is
+  for (its first unreleased fix or affects version with a date): under its date, in **Needs attention**,
+  among the reasons of the release, and in the report.
 - **Status report**: for your manager or the team. It starts with a **Summary** (projects on track,
   stories with a test, releases in the next 14 days, test runs, overdue work, open NCRs) and **Needs
   attention** (releases at risk and why, overdue and failing test executions, projects at risk), then
@@ -917,8 +921,37 @@ the Settings page shows where tokens are kept. The web server version always use
   leaves it for later. Nothing in Jira changes, and drafts already published stay recorded. A reset is refused while an
   analysis or check of that project runs.
 
-If others can reach the app (e.g. `BIND=0.0.0.0` in Docker), set `ADMIN_TOKEN`: saving settings then requires it.
-On the default local address the app also refuses requests from other websites (cross-site and DNS-rebinding protection).
+### Backup, and moving to another computer
+
+**Settings → Backup → Download a backup** saves one file with everything the app keeps: reports and history, drafts,
+project knowledge, team dates, sign-offs, recorded test results and settings. Tokens and keys are never in it. The file
+holds text from your Jira, so store it as carefully as an export of Jira.
+
+**Restore from a file…** first shows what is in the file next to what is here now, and changes nothing until you
+confirm. It then replaces everything the app keeps; Jira is not touched. A copy of what was there before is kept next
+to the database (the newest three), and its path is shown. The tokens saved on this computer stay, unless the file names
+another server for them: then they are removed and you enter them again. A backup of a newer version is refused: update
+the app first.
+
+### When others can reach the server: the password
+
+On this computer only (`BIND=127.0.0.1`, the default, and the desktop app) no password is asked, and requests from
+other websites are refused (cross-site and DNS-rebinding protection).
+
+When others can reach it (e.g. `BIND=0.0.0.0` in Docker), everyone who opens it has to enter one password first,
+because the app reads and changes Jira with your token:
+
+- `ACCESS_PASSWORD=…` (at least 8 characters) sets the password. When it is empty, the app makes one, keeps it, and
+  writes it to its log at each start (`docker logs …`).
+- `ACCESS_PASSWORD=off` turns it off, for a server behind a sign-in of your own.
+- A browser stays signed in for 30 days; **⏻ Sign out** is at the end of the side menu. A new password signs everybody out.
+- Scripts send it as `Authorization: Bearer <password>`.
+- `ADMIN_TOKEN` is a second lock: saving settings, resetting a project and restoring a backup then also require it.
+- The password is sent as it is typed, so put HTTPS (a reverse proxy) in front of the server when it is used over a network.
+
+**Company certificates.** Jira and AI servers with a certificate of your company work when the computer trusts it (the
+Windows certificate store or the system's certificates on Linux). In Docker, add the certificate to the image, or mount
+it and set `SSL_CERT_FILE`.
 
 ## Connect with a .env file instead
 
@@ -1153,14 +1186,20 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/update` | app version and update status (desktop app only) |
 | POST | `/api/update/check` · `/install` | check for / install an update (desktop app only) |
 
-The API is a good hook for CI or a nightly job, e.g. `curl -X POST .../api/projects/ABC/analyze`.
+| GET | `/api/backup` | everything the app keeps as one file, without tokens |
+| POST | `/api/backup/check` · `/restore` | what is in a backup (the body is the file) / replace everything with it (`{"id": "…"}` from the check) |
+| POST | `/api/sign-in` · `/sign-out` | `{"password":"…"}`: a session cookie, when the server asks for a password |
+
+The API is a good hook for CI or a nightly job, e.g. `curl -X POST .../api/projects/ABC/analyze` (with
+`-H "Authorization: Bearer <password>"` when the server asks for a password).
 
 ## Development
 
 ```bash
 cargo test          # pipeline, Jira parsing, and both gateway formats against local mock servers
 cargo clippy --all-targets -- -D warnings
-docker build -t jira-test-assistant . && docker run -p 8787:8787 --env-file .env -v jta:/data jira-test-assistant
+docker build -t jira-test-assistant . && docker run -p 8787:8787 --env-file .env -e BIND=0.0.0.0:8787 -v jta:/data jira-test-assistant
+# the password to sign in: ACCESS_PASSWORD, else see "docker logs"
 ```
 
 ```

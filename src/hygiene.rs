@@ -250,7 +250,7 @@ impl Analyzer {
         let execs = recent.runs;
         let hist = histories(&execs);
         let report = self.store.latest_report(project).ok().flatten();
-        let today = chrono::Utc::now().date_naive();
+        let today = crate::dates::today();
 
         // tests -> their stories (links may be stored on either side)
         let cov = coverage_map(&d.reqs, &d.tests);
@@ -373,8 +373,8 @@ impl Analyzer {
         let mut v = vec![];
         if !execs.is_empty() {
             for i in info.iter().filter(|i| i.history.is_empty()) {
-                let created = i.t.created.get(..10).and_then(|d| d.parse().ok());
-                if created.is_some_and(|c: chrono::NaiveDate| (today - c).num_days() < 7) {
+                let created = crate::dates::day(&i.t.created);
+                if created.is_some_and(|c| crate::dates::days_between(c, today) < 7) {
                     continue;
                 }
                 v.push(item(i.t, String::new()));

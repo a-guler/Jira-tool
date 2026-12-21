@@ -570,7 +570,7 @@ pub fn end_date_of(fields: &Value, ids: &[String]) -> String {
     ids.iter()
         .filter_map(|id| fields[id.as_str()].as_str())
         .filter_map(|v| v.get(..10))
-        .find(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
+        .find(|d| crate::dates::day(d).is_some())
         .unwrap_or_default()
         .to_string()
 }
@@ -698,7 +698,7 @@ pub struct JiraClient {
 
 impl JiraClient {
     pub fn new(s: &Settings) -> Result<Self> {
-        let http = Client::builder()
+        let http = crate::http::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()?;
         let xray = (s.jira_deployment == JiraDeployment::Cloud
@@ -1165,17 +1165,14 @@ async fn json_of(resp: reqwest::Response) -> Result<Value> {
 /// The day of a run's time, from ISO 8601 or Xray Server's "21/Sep/20 10:40 AM".
 pub fn run_day(when: &str) -> Option<String> {
     let w = when.trim();
-    if let Some(d) = w
-        .get(..10)
-        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-    {
-        return Some(d.format("%Y-%m-%d").to_string());
+    if let Some(d) = crate::dates::day(w) {
+        return Some(d.to_string());
     }
     let first = w.split_whitespace().next()?;
     ["%d/%b/%y", "%d/%b/%Y", "%d.%m.%Y", "%d/%m/%Y"]
         .iter()
-        .find_map(|f| chrono::NaiveDate::parse_from_str(first, f).ok())
-        .map(|d| d.format("%Y-%m-%d").to_string())
+        .find_map(|f| crate::dates::Day::strptime(f, first).ok())
+        .map(|d| d.to_string())
 }
 
 #[async_trait]
@@ -2371,7 +2368,24 @@ fn later_pages(size: usize, total: usize, limit: usize) -> Vec<usize> {
 
 #[cfg(test)]
 mod paging_tests {
-    use super::later_pages;
+    use super::{later_pages, run_day};
+
+    #[test]
+    fn the_day_of_a_run() {
+        for (when, day) in [
+            ("2026-09-21T22:40:00+03:00", Some("2026-09-21")),
+            ("2026-09-21T22:40:00.000+0000", Some("2026-09-21")),
+            ("21/Sep/26 10:40 AM", Some("2026-09-21")),
+            ("21/Sep/2026", Some("2026-09-21")),
+            ("21.09.2026 10:40", Some("2026-09-21")),
+            ("21/09/2026", Some("2026-09-21")),
+            ("5/Jan/26 9:05 AM", Some("2026-01-05")),
+            ("yesterday", None),
+            ("", None),
+        ] {
+            assert_eq!(run_day(when).as_deref(), day, "{when}");
+        }
+    }
 
     #[test]
     fn later_pages_follow_the_size_jira_sends() {

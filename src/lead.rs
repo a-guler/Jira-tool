@@ -7,8 +7,8 @@
 //! - a status report (Markdown / Excel) built from the three.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::dates::{days_between, Day};
 use anyhow::Result;
-use chrono::NaiveDate;
 use futures::{stream, StreamExt};
 use serde_json::{json, Value};
 
@@ -141,9 +141,8 @@ pub fn project_health(
 }
 
 /// Days from `today` to a Jira date (YYYY-MM-DD, or a timestamp starting with one).
-pub fn days_until(date: &str, today: NaiveDate) -> Option<i64> {
-    let d = NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
-    Some((d - today).num_days())
+pub fn days_until(date: &str, today: Day) -> Option<i64> {
+    Some(days_between(today, crate::dates::day(date)?))
 }
 
 fn brief(i: &Issue) -> Value {
@@ -163,7 +162,7 @@ pub fn release_status(
     exec_types: &[String],
     set_type: &str,
     rows: Option<&BTreeMap<String, Value>>,
-    today: NaiveDate,
+    today: Day,
 ) -> Value {
     let is = |i: &Issue, types: &[String]| types.iter().any(|t| norm(t) == norm(&i.issue_type));
     let test_n = norm(test_type);
@@ -467,7 +466,7 @@ impl Analyzer {
         &self,
         project: &str,
         days: i64,
-        today: NaiveDate,
+        today: Day,
     ) -> Result<Vec<Value>> {
         let versions = self.jira.versions(project).await?;
         let rows: Option<BTreeMap<String, Value>> = self.store.latest_report(project)?.map(|r| {
@@ -481,6 +480,7 @@ impl Analyzer {
         let (plan_types, exec_types) = self.plan_types_for(project).await;
         let (set_type, _) = self.test_set_type_for(project).await;
         let set_type = set_type.unwrap_or_default();
+        let mine = plan_dates(&self.store);
         let mut out = Vec::new();
         let mut undated = 0;
         for v in versions.iter().filter(|v| !v.released) {
@@ -499,7 +499,7 @@ impl Analyzer {
                 }
                 undated += 1;
             }
-            out.push(release_status(
+            let mut r = release_status(
                 project,
                 v,
                 &issues,
@@ -509,7 +509,20 @@ impl Analyzer {
                 &set_type,
                 rows.as_ref(),
                 today,
-            ));
+            );
+            let is_exec = |i: &Issue| exec_types.iter().any(|t| norm(t) == norm(&i.issue_type));
+            let late: Vec<String> = issues
+                .iter()
+                .filter(|i| is_exec(i) && !i.done)
+                .filter(|i| {
+                    let own = mine.get(&i.key).map_or("", String::as_str);
+                    target_date(&i.due_date, &i.end_date, own, None)
+                        .is_some_and(|t| days_after_release(&t.0, t.1, &v.release_date).is_some())
+                })
+                .map(|i| i.key.clone())
+                .collect();
+            with_late(&mut r, &late);
+            out.push(r);
         }
         // the test runs of their executions, a few at a time (the same reads as the test plans)
         let keys: Vec<String> = out
@@ -528,7 +541,7 @@ impl Analyzer {
 
     /// Open test plans and executions of the project, and those updated in the last 30 days.
     /// Executions get run counts where the test tool offers them.
-    pub async fn test_plans(&self, project: &str, today: NaiveDate) -> Result<Vec<Value>> {
+    pub async fn test_plans(&self, project: &str, today: Day) -> Result<Vec<Value>> {
         self.test_plans_since(project, today, 30).await
     }
 
@@ -536,7 +549,7 @@ impl Analyzer {
     pub async fn test_plans_since(
         &self,
         project: &str,
-        today: NaiveDate,
+        today: Day,
         days: i64,
     ) -> Result<Vec<Value>> {
         let (plan_types, exec_types) = self.plan_types_for(project).await;
@@ -552,12 +565,7 @@ impl Analyzer {
             tokio::join!(self.jira.search(&q, 500), self.jira.versions(project));
         let issues = issues?;
         // release dates, for plans and executions with no date of their own
-        let release_dates: HashMap<String, String> = versions
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|v| !v.release_date.is_empty())
-            .map(|v| (v.name, v.release_date))
-            .collect();
+        let versions = versions.unwrap_or_default();
         let mine = plan_dates(&self.store);
         let test_n = norm(&self.s.test_issue_type);
         let is_exec = |i: &Issue| exec_types.iter().any(|t| norm(t) == norm(&i.issue_type));
@@ -572,12 +580,8 @@ impl Analyzer {
         let mut items: Vec<Value> = issues
             .iter()
             .map(|i| {
-                // the earliest release date of its releases (Fix or Affects Version/s)
-                let release = i
-                    .release_versions()
-                    .iter()
-                    .filter_map(|v| release_dates.get(v).map(|d| (d.clone(), v.clone())))
-                    .min();
+                let release = release_of(i, &versions, false);
+                let ahead = release_of(i, &versions, true);
                 let mut item = json!({
                     "project": project,
                     "key": i.key,
@@ -590,8 +594,10 @@ impl Analyzer {
                     "assignee_id": i.assignee_id,
                     "jira_due": i.due_date,
                     "end_date": i.end_date,
-                    "release_date": release.as_ref().map(|r| r.0.clone()),
-                    "release_name": release.as_ref().map(|r| r.1.clone()),
+                    "release_date": release.map(|r| r.0),
+                    "release_name": release.map(|r| r.1),
+                    "next_release_date": ahead.map(|r| r.0),
+                    "next_release_name": ahead.map(|r| r.1),
                     "created": i.created,
                     "fix_versions": i.release_versions(),
                     "tests": i.links.iter().filter(|l| norm(&l.issue_type) == test_n).count(),
@@ -638,15 +644,65 @@ pub fn target_date(
     }
 }
 
+/// The release a plan or execution belongs to, as (date, name): the earliest dated one of its
+/// Fix and Affects Version/s. `ahead`: only of those not released yet.
+pub fn release_of<'a>(
+    i: &Issue,
+    versions: &'a [crate::models::Version],
+    ahead: bool,
+) -> Option<(&'a str, &'a str)> {
+    i.release_versions()
+        .iter()
+        .filter_map(|n| versions.iter().find(|v| &v.name == n))
+        .filter(|v| !v.release_date.is_empty() && !(ahead && v.released))
+        .map(|v| (v.release_date.as_str(), v.name.as_str()))
+        .min()
+}
+
+/// Days a plan or execution ends after its release: only for a date of its own, not one taken
+/// from the release.
+pub fn days_after_release(target: &str, source: &str, release: &str) -> Option<i64> {
+    let (end, release) = (crate::dates::day(target)?, crate::dates::day(release)?);
+    Some(days_between(release, end)).filter(|d| *d > 0 && source != "release")
+}
+
+/// Add to a release what is still being tested after its date: `late` are the keys of its open
+/// executions that end later.
+pub fn with_late(release: &mut Value, late: &[String]) {
+    if late.is_empty() {
+        return;
+    }
+    let (what, end) = if late.len() == 1 {
+        ("test execution", "ends")
+    } else {
+        ("test executions", "end")
+    };
+    let mut why = format!(
+        "{} {what} {end} after the release date: {}",
+        late.len(),
+        late.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+    );
+    if late.len() > 3 {
+        why += ", …";
+    }
+    if let Some(r) = release["reasons"].as_array_mut() {
+        r.push(json!(why));
+    }
+    if release["level"] != "risk" {
+        release["level"] = json!("watch");
+    }
+}
+
 /// Set an item's date (`due_date`, `due_source`, `due_release`, `days_to_due`, `overdue`) from
 /// its Jira due date, planned end date, the lead's own date `mine` and its release date.
-pub fn retarget(item: &mut Value, mine: Option<&str>, today: NaiveDate) {
+pub fn retarget(item: &mut Value, mine: Option<&str>, today: Day) {
     let s = |k: &str| item[k].as_str().unwrap_or("").to_string();
-    let (due, end, release, release_name) = (
+    let (due, end, release, release_name, ahead) = (
         s("jira_due"),
         s("end_date"),
         s("release_date"),
         s("release_name"),
+        s("next_release_date"),
     );
     let target = target_date(
         &due,
@@ -658,6 +714,10 @@ pub fn retarget(item: &mut Value, mine: Option<&str>, today: NaiveDate) {
     item["due_date"] = json!(target.as_ref().map(|t| t.0.clone()).unwrap_or_default());
     item["due_source"] = json!(target.as_ref().map(|t| t.1).unwrap_or(""));
     item["due_release"] = json!(target.as_ref().and_then(|t| t.2.clone()));
+    item["days_after_release"] = json!(target
+        .as_ref()
+        .filter(|_| item["done"] != true)
+        .and_then(|t| days_after_release(&t.0, t.1, &ahead)));
     item["my_date"] = json!(mine);
     item["days_to_due"] = json!(days);
     item["overdue"] = json!(item["done"] != true && days.is_some_and(|d| d < 0));
@@ -775,17 +835,9 @@ pub fn release_runs_words(r: &Value) -> String {
 
 /// The status report as Markdown (for email, Confluence or Teams): a summary and what needs
 /// attention first, then projects, releases, test plans and the workload.
-pub fn status_markdown(
-    portfolio: &Value,
-    releases: &Value,
-    plans: &Value,
-    today: NaiveDate,
-) -> String {
+pub fn status_markdown(portfolio: &Value, releases: &Value, plans: &Value, today: Day) -> String {
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
-    let mut out = vec![
-        format!("# Test status — {}", today.format("%Y-%m-%d")),
-        String::new(),
-    ];
+    let mut out = vec![format!("# Test status — {}", today), String::new()];
     let projects = portfolio["projects"]
         .as_array()
         .cloned()
@@ -892,6 +944,17 @@ pub fn status_markdown(
                 .filter(|a| !a.is_empty())
                 .unwrap_or("unassigned")
         ));
+    }
+    for i in open.iter().filter(|i| i["overdue"] != true) {
+        if let Some(d) = i["days_after_release"].as_i64() {
+            att.push(format!(
+                "- {} {}: ends {d} day{} after the release {}",
+                s(&i["key"]),
+                md_cell(&s(&i["summary"])),
+                if d == 1 { "" } else { "s" },
+                s(&i["next_release_name"])
+            ));
+        }
     }
     for i in open
         .iter()
@@ -1242,8 +1305,8 @@ mod tests {
         assert_eq!(keys, ["P-2", "P-10", "P-9", "P-1"]);
     }
 
-    fn day(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    fn day(s: &str) -> Day {
+        crate::dates::day(s).unwrap()
     }
 
     #[test]

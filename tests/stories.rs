@@ -66,7 +66,7 @@ fn keys(g: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn finds_drafts_and_publishes_missing_stories() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     assert!(get(&c, format!("{base}/api/projects/SHOP/stories"))
         .await
         .is_null());
@@ -293,7 +293,7 @@ async fn finds_drafts_and_publishes_missing_stories() {
 #[tokio::test]
 async fn dry_run_writes_nothing() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let v = find(&c, &base).await;
     let id = gap(&v, "Wishlist")["id"].as_str().unwrap().to_string();
     c.post(format!("{base}/api/projects/SHOP/stories/{id}/draft"))
@@ -318,7 +318,7 @@ async fn dry_run_writes_nothing() {
 async fn english_template_words_in_a_turkish_draft_are_flagged() {
     // the demo AI always answers in English: in a Turkish project that is what the check catches
     let base = serve_in(false, "Türkçe").await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let v = find(&c, &base).await;
     let id = gap(&v, "Wishlist")["id"].as_str().unwrap().to_string();
     let g: Value = c
@@ -353,7 +353,7 @@ async fn post(c: &reqwest::Client, url: String, body: Option<Value>) -> (u16, Va
 #[tokio::test]
 async fn big_gaps_are_split_into_stories() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let v = find(&c, &base).await;
     let g = gap(&v, "Wishlist").clone();
     assert_eq!(g["parts"].as_array().unwrap().len(), 2, "{g}");
@@ -498,7 +498,7 @@ fn kids<'a>(v: &'a Value, parent: &str) -> Vec<&'a Value> {
 #[tokio::test]
 async fn split_stories_can_be_merged_and_split_again() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let v = find(&c, &base).await;
     let g = gap(&v, "Wishlist").clone();
     let id = g["id"].as_str().unwrap().to_string();

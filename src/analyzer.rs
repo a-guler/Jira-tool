@@ -1051,7 +1051,7 @@ impl Analyzer {
 
         let report = json!({
             "project": project,
-            "generated_at": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            "generated_at": crate::dates::stamp(),
             "brief": brief,
             "thresholds": {"weak_below": self.s.coverage_weak_below, "good_from": self.s.coverage_good_from},
             "totals": {

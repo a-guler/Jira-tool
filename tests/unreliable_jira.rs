@@ -394,7 +394,7 @@ async fn release(newest_readable: bool) -> Value {
         store: Arc::new(Store::open(":memory:").unwrap()),
         embedder: None,
     };
-    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    let today = jira_test_assistant::dates::day("2026-12-21").unwrap();
     a.signoff_report("P", "1.0", today).await.unwrap().unwrap()
 }
 

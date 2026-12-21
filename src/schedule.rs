@@ -1,22 +1,23 @@
 //! When automatic analysis may run: an optional daily time window in the computer's local time,
 //! e.g. 22:00–06:00, so big analyses use the AI gateway while it is quiet.
-use chrono::{DateTime, Duration, Local, NaiveTime, TimeZone};
+use jiff::civil::Time;
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 
 /// A daily window. `from == to` means all day.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
-    pub from: NaiveTime,
-    pub to: NaiveTime,
+    pub from: Time,
+    pub to: Time,
 }
 
 /// Parse "HH:MM" (also "H:MM"). Empty = none.
-pub fn parse_time(v: &str) -> Result<Option<NaiveTime>, String> {
+pub fn parse_time(v: &str) -> Result<Option<Time>, String> {
     let v = v.trim();
     if v.is_empty() {
         return Ok(None);
     }
-    NaiveTime::parse_from_str(v, "%H:%M")
-        .or_else(|_| NaiveTime::parse_from_str(v, "%H:%M:%S"))
+    Time::strptime("%H:%M", v)
+        .or_else(|_| Time::strptime("%H:%M:%S", v))
         .map(Some)
         .map_err(|_| format!("\"{v}\" is not a time like 22:00"))
 }
@@ -30,7 +31,7 @@ impl Window {
         }
     }
 
-    pub fn contains(&self, t: NaiveTime) -> bool {
+    pub fn contains(&self, t: Time) -> bool {
         match self.from.cmp(&self.to) {
             std::cmp::Ordering::Equal => true,
             std::cmp::Ordering::Less => self.from <= t && t < self.to,
@@ -40,54 +41,57 @@ impl Window {
     }
 
     /// Length of the window.
-    pub fn length(&self) -> Duration {
-        let d = self.to.signed_duration_since(self.from);
-        if d <= Duration::zero() {
-            d + Duration::days(1)
+    pub fn length(&self) -> SignedDuration {
+        let d = self.from.duration_until(self.to);
+        if d <= SignedDuration::ZERO {
+            d + SignedDuration::from_hours(24)
         } else {
             d
         }
     }
 
     /// When the window that `now` is in opened (None when `now` is outside it).
-    pub fn opened<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> Option<DateTime<Tz>> {
+    pub fn opened(&self, now: &ZonedDateTime) -> Option<ZonedDateTime> {
         if !self.contains(now.time()) {
             return None;
         }
-        let today = now.date_naive().and_time(self.from);
-        let start = if today <= now.naive_local() {
-            today
+        let today = now.date().to_datetime(self.from);
+        let start = if today <= now.datetime() {
+            Ok(today)
         } else {
-            today - Duration::days(1)
+            today.yesterday()
         };
-        now.timezone()
-            .from_local_datetime(&start)
-            .earliest()
-            .or_else(|| Some(now.clone()))
+        Some(at_local(start, now))
     }
 
     /// When the window opens next (now, if it is open).
-    pub fn next_open(&self, now: &DateTime<Local>) -> DateTime<Local> {
+    pub fn next_open(&self, now: &ZonedDateTime) -> ZonedDateTime {
         if self.contains(now.time()) {
-            return *now;
+            return now.clone();
         }
-        let today = now.date_naive().and_time(self.from);
-        let start = if today > now.naive_local() {
-            today
+        let today = now.date().to_datetime(self.from);
+        let start = if today > now.datetime() {
+            Ok(today)
         } else {
-            today + Duration::days(1)
+            today.tomorrow()
         };
-        Local.from_local_datetime(&start).earliest().unwrap_or(*now)
+        at_local(start, now)
     }
+}
+
+/// A wall clock time where `now` is; `now` when there is none.
+fn at_local(t: Result<jiff::civil::DateTime, jiff::Error>, now: &ZonedDateTime) -> ZonedDateTime {
+    t.and_then(|t| t.to_zoned_datetime(now.time_zone().clone()))
+        .unwrap_or_else(|_| now.clone())
 }
 
 /// Is a project due for automatic analysis? `every` is the interval; with a window, a project
 /// that was not analysed since the window opened is also due once `every - window length` has
 /// passed, so a nightly run does not drift later each night.
-pub fn due<Tz: TimeZone>(
-    last: Option<DateTime<Tz>>,
-    now: &DateTime<Tz>,
-    every: Duration,
+pub fn due(
+    last: Option<Timestamp>,
+    now: &ZonedDateTime,
+    every: SignedDuration,
     window: Option<&Window>,
 ) -> bool {
     if let Some(w) = window {
@@ -96,12 +100,12 @@ pub fn due<Tz: TimeZone>(
         }
     }
     let Some(last) = last else { return true };
-    let elapsed = now.clone().signed_duration_since(last.clone());
+    let elapsed = last.duration_until(now.timestamp());
     if elapsed >= every {
         return true;
     }
     match window.and_then(|w| Some((w, w.opened(now)?))) {
-        Some((w, opened)) => last < opened && elapsed >= every - w.length(),
+        Some((w, opened)) => last < opened.timestamp() && elapsed >= every - w.length(),
         None => false,
     }
 }
@@ -121,35 +125,34 @@ pub enum Ended {
 pub const RETRY_FAILED: i64 = 1;
 
 /// Is it still too early for another automatic run after one that ended without a report?
-pub fn resting<Tz: TimeZone>(
+pub fn resting(
     ended: Ended,
-    at: &DateTime<Tz>,
-    now: &DateTime<Tz>,
-    every: Duration,
+    at: Timestamp,
+    now: &ZonedDateTime,
+    every: SignedDuration,
     window: Option<&Window>,
 ) -> bool {
     match ended {
         Ended::Failed => {
-            now.clone().signed_duration_since(at.clone()) < every.min(Duration::hours(RETRY_FAILED))
+            at.duration_until(now.timestamp()) < every.min(SignedDuration::from_hours(RETRY_FAILED))
         }
-        Ended::Cancelled | Ended::LimitReached => !due(Some(at.clone()), now, every, window),
+        Ended::Cancelled | Ended::LimitReached => !due(Some(at), now, every, window),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     #[test]
     fn a_run_without_a_report_is_not_repeated_at_once() {
-        let every = Duration::hours(24);
-        let rest = |e, h, m| resting(e, &at(5, 10, 0), &at(5, h, m), every, None);
+        let every = SignedDuration::from_hours(24);
+        let rest = |e, h, m| resting(e, at(5, 10, 0).timestamp(), &at(5, h, m), every, None);
         assert!(rest(Ended::Cancelled, 10, 5) && rest(Ended::LimitReached, 23, 0));
         assert!(rest(Ended::Failed, 10, 5) && !rest(Ended::Failed, 11, 0));
         assert!(!resting(
             Ended::LimitReached,
-            &at(5, 10, 0),
+            at(5, 10, 0).timestamp(),
             &at(6, 10, 0),
             every,
             None
@@ -157,18 +160,19 @@ mod tests {
         // short intervals: a failed run does not wait longer than the interval
         assert!(!resting(
             Ended::Failed,
-            &at(5, 10, 0),
+            at(5, 10, 0).timestamp(),
             &at(5, 10, 30),
-            Duration::minutes(30),
+            SignedDuration::from_mins(30),
             None
         ));
     }
 
-    fn t(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn t(h: i8, m: i8) -> Time {
+        Time::constant(h, m, 0, 0)
     }
-    fn at(d: u32, h: u32, m: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 3, d, h, m, 0).unwrap()
+    fn at(d: i8, h: i8, m: i8) -> ZonedDateTime {
+        let t = jiff::civil::date(2026, 3, d).at(h, m, 0, 0);
+        t.to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap()
     }
 
     #[test]
@@ -179,7 +183,7 @@ mod tests {
         };
         assert!(night.contains(t(23, 0)) && night.contains(t(2, 0)) && night.contains(t(22, 0)));
         assert!(!night.contains(t(6, 0)) && !night.contains(t(12, 0)));
-        assert_eq!(night.length(), Duration::hours(8));
+        assert_eq!(night.length(), SignedDuration::from_hours(8));
         assert_eq!(night.opened(&at(5, 2, 0)), Some(at(4, 22, 0)));
         assert_eq!(night.opened(&at(5, 23, 0)), Some(at(5, 22, 0)));
         assert_eq!(night.opened(&at(5, 12, 0)), None);
@@ -194,6 +198,7 @@ mod tests {
         }
         .contains(t(13, 0)));
         assert_eq!(parse_time("22:00"), Ok(Some(t(22, 0))));
+        assert_eq!(parse_time("9:05"), Ok(Some(t(9, 5))));
         assert_eq!(parse_time(" "), Ok(None));
         assert!(parse_time("25:00").is_err() && parse_time("tonight").is_err());
         assert_eq!(Window::from_settings("22:00", ""), None);
@@ -205,27 +210,47 @@ mod tests {
             from: t(22, 0),
             to: t(6, 0),
         };
-        let day = Duration::hours(24);
+        let day = SignedDuration::from_hours(24);
         // never analysed: due as soon as the window opens, not before
         assert!(!due(None, &at(5, 21, 0), day, Some(&night)));
         assert!(due(None, &at(5, 22, 0), day, Some(&night)));
         // finished at 03:30 last night: due again when tonight's window opens (18.5 h later)
-        assert!(due(Some(at(5, 3, 30)), &at(5, 22, 5), day, Some(&night)));
+        assert!(due(
+            Some(at(5, 3, 30).timestamp()),
+            &at(5, 22, 5),
+            day,
+            Some(&night)
+        ));
         // but not twice in the same night
-        assert!(!due(Some(at(5, 22, 40)), &at(5, 23, 30), day, Some(&night)));
+        assert!(!due(
+            Some(at(5, 22, 40).timestamp()),
+            &at(5, 23, 30),
+            day,
+            Some(&night)
+        ));
         // analysed by hand in the afternoon: tonight is too soon for "every 24 h" (8 h later)...
-        assert!(!due(Some(at(5, 14, 0)), &at(5, 22, 0), day, Some(&night)));
+        assert!(!due(
+            Some(at(5, 14, 0).timestamp()),
+            &at(5, 22, 0),
+            day,
+            Some(&night)
+        ));
         // ...so it runs the night after
-        assert!(due(Some(at(5, 14, 0)), &at(6, 22, 0), day, Some(&night)));
+        assert!(due(
+            Some(at(5, 14, 0).timestamp()),
+            &at(6, 22, 0),
+            day,
+            Some(&night)
+        ));
         // hourly inside the window
         assert!(due(
-            Some(at(5, 22, 0)),
+            Some(at(5, 22, 0).timestamp()),
             &at(5, 23, 0),
-            Duration::hours(1),
+            SignedDuration::from_hours(1),
             Some(&night)
         ));
         // no window: plain interval
-        assert!(!due(Some(at(5, 3, 0)), &at(6, 2, 0), day, None));
-        assert!(due(Some(at(5, 3, 0)), &at(6, 3, 0), day, None));
+        assert!(!due(Some(at(5, 3, 0).timestamp()), &at(6, 2, 0), day, None));
+        assert!(due(Some(at(5, 3, 0).timestamp()), &at(6, 3, 0), day, None));
     }
 }

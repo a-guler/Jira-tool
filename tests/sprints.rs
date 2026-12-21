@@ -41,7 +41,7 @@ fn story<'a>(v: &'a Value, key: &str) -> &'a Value {
 #[tokio::test]
 async fn a_sprint_from_the_testers_side() {
     let base = serve(false).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let (s, l) = get(&c, format!("{base}/api/projects/SHOP/sprints")).await;
     assert_eq!(s, 200, "{l}");
     // active first, then upcoming, then the closed ones
@@ -95,7 +95,7 @@ async fn a_sprint_from_the_testers_side() {
 #[tokio::test]
 async fn readiness_is_checked_once_per_story_text() {
     let base = serve(true).await;
-    let c = reqwest::Client::new();
+    let c = jira_test_assistant::http::client();
     let (s, r) = post(
         &c,
         format!("{base}/api/projects/SHOP/readiness/SHOP-6"),
