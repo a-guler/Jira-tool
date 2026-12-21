@@ -589,28 +589,37 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 
 What is re-analysed: how to write tests, rules, out of scope, the environment and answers about the whole project change
 the analysis of every story; glossary terms and answers about a story only of the stories they
-concern. Knowledge is kept on this computer, also when you reset a project. **Export** saves it as a
-JSON file; **Import** adds what is new from such a file (or replaces everything), e.g. to give it to a
-colleague.
+concern. Knowledge is kept on this computer, also when you reset a project. To give it to your team,
+see below.
 
-### Shared with the team in Jira
+### Shared with the team as a file
 
-The card **Shared with the team in Jira** keeps one copy of the knowledge in Jira, as a property of
-the project (`jira-test-assistant.knowledge`), so every tester's Jira Test Assistant can use it:
-the brief fields you edited, the glossary, rules, out of scope, the environment, how to write tests
-and stories, and your answers. Questions, proposals and rejected drafts stay on your computer.
+The card **Share with the team** passes the knowledge on as a file: the brief fields you edited, the
+glossary, rules, out of scope, the environment, how to write tests and stories, and your answers.
+Questions, proposals and rejected drafts stay on your computer. Nothing is written to Jira, and no
+permission or server is needed.
 
-- The card says who shared last and when, and whether the team changed something since you last
-  synced (*3 new, 1 removed*) or you have changes the team does not have yet.
-- **Get the team's changes** merges the team's knowledge into yours. **Share in Jira** merges first,
-  then writes the result to Jira. The merge is three-way, against the version you last synced: what
-  a teammate added or removed is added or removed for you, what you added or removed stays so, and
-  an entry changed on both sides keeps yours. Two people sharing in turn lose nothing.
-- Sharing writes a project property, which needs the **Administer Projects** permission in that
-  project (reading it does not). Without it the card says so: ask a Jira admin of the project to
-  share, or give the knowledge as a file.
-- Each share is listed under **🕘 Jira changes** and can be undone while nobody has shared since.
-  Dry run respected. Big knowledge is split into several properties (30 KB each).
+- **Export for the team** downloads `SHOP-project-knowledge-2026-12-21.json`. Post it where your
+  team keeps things: a Teams chat, an email or a shared folder. The file says who exported it (your
+  name in Jira) and when.
+- **Import a colleague's file…** first shows what would change, entry by entry: what is **new**,
+  what they **changed** (yours → theirs), what they **removed**, and what you both changed. Then
+  **Import** merges it into yours, or **Replace mine with this file** makes yours the same as the
+  file. Nothing changes before you click. A file of another project gets a warning first.
+- The merge is three-way, against the version you and the file both come from: what a colleague
+  added, corrected or removed reaches you, what you added or changed stays, and an entry you both
+  changed keeps yours. Each file carries the fingerprints of the versions it comes from (your last
+  20 exports and imports), so files can go back and forth between several people and nobody's work
+  is lost. A file that has no version in common with yours (the first one, or one from an app older
+  than 0.45) only adds: nothing of yours is removed.
+- The card shows when you last exported and imported (and from whom), and reminds you to export
+  when you have changes that are in no file yet.
+- Files exported by 0.45 can still be imported by older versions (they then only add what is new).
+
+Sharing in Jira (0.43 and 0.44) is gone. If you shared knowledge there, Jira still keeps it as the
+project property `jira-test-assistant.knowledge`; a Jira admin can delete it with
+`DELETE /rest/api/2/project/{key}/properties/jira-test-assistant.knowledge` (and `….1`, `….2` for
+big knowledge).
 
 ## Test style (house style)
 
@@ -969,8 +978,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/signoff/{id}?format=md\|wiki` | a sign-off with its report (JSON, Markdown or Jira wiki text) |
 | POST | `/api/projects/{key}/signoff/{id}/comment` | post the sign-off as a comment in Jira (`{"issue":"ABC-400"}`) |
 | GET | `/api/projects/{key}/executions/{exec}/burndown` | tests not run yet per day and the plan line |
-| GET | `/api/projects/{key}/knowledge/shared` | your project knowledge against the team's in Jira (who shared, what changed on each side) |
-| POST | `/api/projects/{key}/knowledge/shared/get` · `/share` | merge the team's knowledge into yours / merge and write it to Jira |
+| GET | `/api/projects/{key}/knowledge/export` | the project knowledge as a file for the team (JSON) |
+| POST | `/api/projects/{key}/knowledge/import` | a colleague's knowledge file: `{"data": {…}, "mode": "preview"}` (what would change), `"merge"` or `"replace"` |
 | GET | `/api/jira-log?project=ABC&limit=500` | changes the app made in Jira, newest first (all projects without `project`) |
 | GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
 | GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |

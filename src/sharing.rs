@@ -1,23 +1,28 @@
-//! Project knowledge shared with the team through Jira: the knowledge is kept in a project
-//! property, so every tester's Jira Test Assistant can read it. Getting it and sharing it merge
-//! three ways (the version last synced, yours, the team's), so nobody's additions or removals
-//! are lost when two people change the knowledge between syncs.
+//! Project knowledge shared with the team as a file: you export it, post it where your team keeps
+//! things (a chat, an email, a shared folder) and a colleague imports it. Nothing is written to
+//! Jira. An import merges three ways (the version you both come from, yours, theirs), so what you
+//! added stays and their changes and removals reach you. Each file lists the fingerprints of the
+//! versions it comes from; the newest one the importer has exported or imported too is the version
+//! both come from. With none in common (a first file, or one from an older app) nothing of yours
+//! is removed and, where you both have an entry, yours is kept.
 use std::collections::HashMap;
+use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 use crate::analyzer::{fingerprint, Analyzer};
 use crate::knowledge::{BRIEF_FIELDS, MAX_ITEMS};
 use crate::store::now;
 
-/// The project property that holds the knowledge (and, when it is big, its parts `….1`, `….2`).
-pub const PROPERTY: &str = "jira-test-assistant.knowledge";
-/// Jira keeps at most 32 KB in one property value.
-pub const PART_BYTES: usize = 30_000;
-pub const MAX_PARTS: usize = 20;
 pub const FORMAT: &str = "jira-test-assistant-knowledge";
-/// The lists of the knowledge, as in the export file.
+/// Version 2 adds who exported the file, its fingerprint and the versions it comes from. The
+/// knowledge stays at the top of the file as in version 1, so older apps still import it.
+pub const VERSION: u64 = 2;
+/// The versions kept per project (exported or imported, newest first) to find the one a file and
+/// yours both come from.
+pub const MAX_SNAPSHOTS: usize = 20;
+/// The lists of the knowledge, as in the file.
 pub const LISTS: &[&str] = &[
     "glossary",
     "rules",
@@ -29,7 +34,7 @@ pub const LISTS: &[&str] = &[
 ];
 
 fn state_key(project: &str) -> String {
-    format!("knowledge-shared:{project}")
+    format!("knowledge-exchange:{project}")
 }
 
 /// The same value with every object's keys in order (Jira may give them back in another order).
@@ -112,29 +117,83 @@ pub fn entries(k: &Value) -> usize {
             .sum::<usize>()
 }
 
+/// How an entry reads in a preview: its name (term, question or text) and what it says.
+fn label(list: &str, x: &Value) -> (String, String) {
+    let s = |k: &str| x[k].as_str().unwrap_or_default().to_string();
+    match list {
+        "glossary" => (s("term"), s("meaning")),
+        "answers" => (s("question"), s("answer")),
+        _ => (s("text"), String::new()),
+    }
+}
+
+/// A brief field's value as text.
+fn brief_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("; "),
+        _ => String::new(),
+    }
+}
+
 /// What a merge changes in your knowledge.
 #[derive(Default, Debug, PartialEq)]
 pub struct Merged {
     pub added: usize,
     pub removed: usize,
     pub changed: usize,
-    /// Changed on both sides since the last sync: yours is kept.
+    /// Changed on both sides: yours is kept.
     pub conflicts: usize,
+    /// Each of them: `{what, list, label, mine, theirs}` (list `brief`: label is the field).
+    pub details: Vec<Value>,
 }
 
 impl Merged {
     pub fn any(&self) -> bool {
         self.added + self.removed + self.changed > 0
     }
-    pub fn json(&self) -> Value {
-        json!({"added": self.added, "removed": self.removed, "changed": self.changed, "conflicts": self.conflicts})
+    fn note(
+        &mut self,
+        what: &str,
+        list: &str,
+        label: &str,
+        mine: Option<String>,
+        theirs: Option<String>,
+    ) {
+        match what {
+            "added" => self.added += 1,
+            "removed" => self.removed += 1,
+            "changed" => self.changed += 1,
+            _ => self.conflicts += 1,
+        }
+        self.details.push(
+            json!({"what": what, "list": list, "label": label, "mine": mine, "theirs": theirs}),
+        );
+    }
+    fn entry(&mut self, what: &str, list: &str, mine: Option<&Value>, theirs: Option<&Value>) {
+        let (name, m) = mine.map(|x| label(list, x)).unzip();
+        let (tname, t) = theirs.map(|x| label(list, x)).unzip();
+        let name = tname.or(name).unwrap_or_default();
+        self.note(what, list, &name, m, t);
+    }
+    /// The counts, and the details unless `counts_only`.
+    pub fn json(&self, counts_only: bool) -> Value {
+        let mut v = json!({"added": self.added, "removed": self.removed, "changed": self.changed, "conflicts": self.conflicts});
+        if !counts_only {
+            v["details"] = json!(self.details);
+        }
+        v
     }
 }
 
-/// Merge the team's knowledge (`theirs`) into yours, given the version both started from
-/// (`base`, None the first time: then nothing is removed). An entry is matched by its glossary
-/// term, answer id or text. Removed on one side and unchanged on the other: removed. Changed on
-/// one side only: that change. Changed on both: yours. Added on either side: kept.
+/// Merge their knowledge (`theirs`) into yours, given the version both come from (`base`; None:
+/// nothing is removed). An entry is matched by its glossary term, answer id or text. Removed on one
+/// side and unchanged on the other: removed. Changed on one side only: that change. Changed on
+/// both: yours. Added on either side: kept. With `base` = yours, the result is theirs (replace).
 pub fn merge3(base: Option<&Value>, mine: &Value, theirs: &Value) -> (Value, Merged) {
     let mut st = Merged::default();
     let mut out = serde_json::Map::new();
@@ -142,13 +201,21 @@ pub fn merge3(base: Option<&Value>, mine: &Value, theirs: &Value) -> (Value, Mer
     for f in BRIEF_FIELDS {
         let (m, t) = (&mine["brief"][*f], &theirs["brief"][*f]);
         let b = base.map(|b| &b["brief"][*f]);
+        let text = |v: &Value| (!v.is_null()).then(|| brief_text(v));
         let v = if m == t || b == Some(t) || (b.is_none() && t.is_null()) {
             m.clone()
         } else if b == Some(m) || (b.is_none() && m.is_null()) {
-            st.changed += 1;
+            let what = if m.is_null() {
+                "added"
+            } else if t.is_null() {
+                "removed"
+            } else {
+                "changed"
+            };
+            st.note(what, "brief", f, text(m), text(t));
             t.clone()
         } else {
-            st.conflicts += 1;
+            st.note("conflict", "brief", f, text(m), text(t));
             m.clone()
         };
         brief.insert(f.to_string(), v);
@@ -171,16 +238,16 @@ pub fn merge3(base: Option<&Value>, mine: &Value, theirs: &Value) -> (Value, Mer
                 continue;
             }
             match (b.get(&id), t.get(&id)) {
-                // the team removed it; yours is unchanged since
-                (Some(old), None) if old == m => st.removed += 1,
+                // they removed it; yours is unchanged since
+                (Some(old), None) if old == m => st.entry("removed", list, Some(m), None),
                 (_, Some(their)) if their != m => {
                     if b.get(&id) == Some(m) {
-                        st.changed += 1;
+                        st.entry("changed", list, Some(m), Some(their));
                         items.push(their.clone());
                     } else if b.get(&id) == Some(their) {
                         items.push(m.clone());
                     } else {
-                        st.conflicts += 1;
+                        st.entry("conflict", list, Some(m), Some(their));
                         items.push(m.clone());
                     }
                 }
@@ -194,11 +261,11 @@ pub fn merge3(base: Option<&Value>, mine: &Value, theirs: &Value) -> (Value, Mer
             if !seen.insert(id.clone()) {
                 continue;
             }
-            // you removed it and the team did not change it since: it stays removed
+            // you removed it and they did not change it since: it stays removed
             if b.get(&id) == Some(their) {
                 continue;
             }
-            st.added += 1;
+            st.entry("added", list, None, Some(their));
             items.push(their.clone());
         }
         out.insert(list.to_string(), json!(items));
@@ -206,187 +273,100 @@ pub fn merge3(base: Option<&Value>, mine: &Value, theirs: &Value) -> (Value, Mer
     (Value::Object(out), st)
 }
 
-/// Split a text into parts of at most `max` bytes once written as JSON strings.
-pub fn split(text: &str, max: usize) -> Vec<String> {
-    let mut parts = vec![];
-    let (mut cur, mut size) = (String::new(), 2);
-    for c in text.chars() {
-        let n = match c {
-            '"' | '\\' | '\n' | '\r' | '\t' => 2,
-            c if (c as u32) < 0x20 => 6,
-            c => c.len_utf8(),
-        };
-        if size + n > max && !cur.is_empty() {
-            parts.push(std::mem::take(&mut cur));
-            size = 2;
-        }
-        cur.push(c);
-        size += n;
-    }
-    if !cur.is_empty() || parts.is_empty() {
-        parts.push(cur);
-    }
-    parts
+/// A file's knowledge and details, checked.
+pub struct File {
+    pub knowledge: Value,
+    pub info: Value,
+    /// The versions it comes from, newest first (its own first).
+    pub seen: Vec<String>,
 }
 
-/// The property value and, when the document does not fit in one, its parts: the value then
-/// keeps the document's details without the knowledge, the number of parts and a hash of the text.
-pub fn pack(doc: &Value) -> Result<(Value, Vec<String>)> {
-    let text = doc.to_string();
-    if text.len() <= PART_BYTES {
-        return Ok((doc.clone(), vec![]));
+/// Read a knowledge file (version 1 or 2).
+pub fn read_file(file: &Value) -> Result<File> {
+    if file["format"] != FORMAT {
+        bail!("this is not a project knowledge file");
     }
-    let parts = split(&text, PART_BYTES);
-    if parts.len() > MAX_PARTS {
-        bail!(
-            "the project knowledge is too big to share in Jira ({} KB, at most {} KB)",
-            text.len() / 1024,
-            PART_BYTES * MAX_PARTS / 1024
-        );
-    }
-    let mut head = doc.clone();
-    if let Some(o) = head.as_object_mut() {
-        o.remove("knowledge");
-        o.insert("parts".into(), json!(parts.len()));
-        o.insert("text_hash".into(), json!(fingerprint(&[&text])));
-    }
-    Ok((head, parts))
-}
-
-/// The document back from the property value and its parts.
-pub fn unpack(head: &Value, parts: &[String]) -> Result<Value> {
-    let text = parts.concat();
-    if head["text_hash"].as_str() != Some(fingerprint(&[&text]).as_str()) {
-        bail!("the knowledge in Jira is being changed right now: try again in a moment");
-    }
-    serde_json::from_str(&text).map_err(|e| anyhow!("the knowledge in Jira cannot be read: {e}"))
-}
-
-/// A short description for the Jira changes list.
-pub fn describe(doc: &Value) -> String {
-    let k = &doc["knowledge"];
-    let n = |l: &str| k[l].as_array().map_or(0, Vec::len);
-    let parts: Vec<String> = [
-        ("glossary", "glossary term", "glossary terms"),
-        ("rules", "business rule", "business rules"),
-        ("out_of_scope", "out-of-scope note", "out-of-scope notes"),
-        ("environment", "environment note", "environment notes"),
-        ("test_rules", "test style rule", "test style rules"),
-        ("story_rules", "story rule", "story rules"),
-        ("answers", "answer", "answers"),
-    ]
-    .iter()
-    .filter(|(l, ..)| n(l) > 0)
-    .map(|(l, one, many)| format!("{} {}", n(l), if n(l) == 1 { one } else { many }))
-    .collect();
-    let brief = BRIEF_FIELDS
+    let k = normal(file);
+    if let Some(l) = LISTS
         .iter()
-        .filter(|f| !k["brief"][**f].is_null())
-        .count();
-    let mut d = format!("project knowledge shared: {}", entries(k));
-    d.push_str(if entries(k) == 1 {
-        " entry"
-    } else {
-        " entries"
-    });
-    if !parts.is_empty() || brief > 0 {
-        d.push_str(" (");
-        let mut all = parts;
-        if brief > 0 {
-            all.push(format!("{brief} of the brief"));
-        }
-        d.push_str(&all.join(", "));
-        d.push(')');
+        .find(|l| k[**l].as_array().map_or(0, Vec::len) > MAX_ITEMS)
+    {
+        bail!("the file has too many entries in {l} (at most {MAX_ITEMS})");
     }
-    d
+    let mut seen: Vec<String> = file["seen"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|h| h.as_str().map(String::from))
+        .take(MAX_SNAPSHOTS * 2)
+        .collect();
+    let own = hash(&k);
+    if seen.first() != Some(&own) {
+        seen.insert(0, own);
+    }
+    let s = |f: &str| file[f].as_str().unwrap_or_default();
+    let info = json!({
+        "project": s("project"), "exported_at": s("exported_at"), "exported_by": s("exported_by"),
+        "app_version": s("app_version"), "version": file["version"].as_u64().unwrap_or(1),
+        "entries": entries(&k),
+    });
+    Ok(File {
+        knowledge: k,
+        info,
+        seen,
+    })
+}
+
+/// Keep a version in the exchange state, newest first, once.
+fn remember(ex: &mut Value, k: &Value, how: &str, by: &str) {
+    let h = hash(k);
+    let mut snaps: Vec<Value> = ex["snapshots"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s["hash"] != h.as_str())
+        .collect();
+    snaps.insert(
+        0,
+        json!({"hash": h, "at": now(), "how": how, "by": by, "knowledge": k}),
+    );
+    snaps.truncate(MAX_SNAPSHOTS);
+    ex["snapshots"] = json!(snaps);
 }
 
 impl Analyzer {
-    /// Your shareable knowledge, in the shared shape.
+    /// Your knowledge in the shared shape.
     fn my_shared(&self, project: &str) -> Result<Value> {
-        Ok(normal(&self.export_knowledge(project)?))
+        Ok(normal(&self.knowledge_raw(project)?))
     }
 
-    /// What was last synced with Jira: `{base, hash, synced_at}`.
-    fn shared_state(&self, project: &str) -> Value {
+    /// What was exported and imported: `{snapshots, exported, imported}`.
+    fn exchange(&self, project: &str) -> Value {
         self.store
             .get_setting(&state_key(project))
             .ok()
             .flatten()
-            .unwrap_or(Value::Null)
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}))
     }
 
-    fn put_shared_state(&self, project: &str, base: &Value) -> Result<()> {
-        self.store.put_setting(
-            &state_key(project),
-            &json!({"base": base, "hash": hash(base), "synced_at": now()}),
-        )
+    fn put_exchange(&self, project: &str, ex: &Value) -> Result<()> {
+        self.store.put_setting(&state_key(project), ex)
     }
 
-    /// The team's knowledge in Jira, checked.
-    async fn team_knowledge(&self, project: &str) -> Result<Option<Value>> {
-        let Some(doc) = self.jira.shared_knowledge(project).await? else {
-            return Ok(None);
-        };
-        if doc["format"] != FORMAT {
-            bail!("the project property {PROPERTY} in {project} holds something else");
-        }
-        let k = normal(&doc["knowledge"]);
-        if let Some(l) = LISTS
-            .iter()
-            .find(|l| k[**l].as_array().map_or(0, Vec::len) > MAX_ITEMS)
-        {
-            bail!("the knowledge in Jira has too many entries in {l} (at most {MAX_ITEMS})");
-        }
-        let mut doc = doc;
-        doc["knowledge"] = k;
-        Ok(Some(doc))
-    }
-
-    /// Where your knowledge stands against the team's in Jira.
-    pub async fn shared_status(&self, project: &str) -> Result<Value> {
-        let team = self.team_knowledge(project).await?;
-        let mine = self.my_shared(project)?;
-        let can = self.jira.can_administer(project).await.unwrap_or(None);
-        Ok(self.status(project, team.as_ref(), &mine, can))
-    }
-
-    fn status(
-        &self,
-        project: &str,
-        team: Option<&Value>,
-        mine: &Value,
-        can: Option<bool>,
-    ) -> Value {
-        let state = self.shared_state(project);
-        let synced = state["hash"].as_str();
-        let theirs = team.map(|d| &d["knowledge"]);
-        let same = theirs.is_some_and(|t| hash(t) == hash(mine));
-        // the team shared since your last sync (or you never got it)
-        let jira_changed = !same && theirs.is_some_and(|t| synced != Some(hash(t).as_str()));
-        // you changed yours since your last sync (or never shared it), or Jira lost it
-        let mine_changed =
-            !same && entries(mine) > 0 && (synced != Some(hash(mine).as_str()) || theirs.is_none());
-        let incoming = theirs.filter(|_| jira_changed).map(|t| {
-            let base = state.get("base").filter(|b| b.is_object());
-            merge3(base, mine, t).1.json()
-        });
+    /// For the knowledge page: the last export and import, and whether you have changes that no
+    /// file of yours or of a colleague's has.
+    pub fn exchange_status(&self, project: &str, mine: &Value) -> Value {
+        let ex = self.exchange(project);
+        let h = hash(mine);
+        let known = ex["snapshots"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|s| s["hash"] == h.as_str()));
         json!({
-            "project": project,
-            "in_jira": team.is_some(),
-            "jira": team.map(|d| json!({
-                "updated_at": d["updated_at"], "updated_by": d["updated_by"],
-                "app_version": d["app_version"], "entries": entries(&d["knowledge"]),
-            })),
-            "mine_entries": entries(mine),
-            "same": same,
-            "jira_changed": jira_changed,
-            "mine_changed": mine_changed,
-            "incoming": incoming,
-            "synced_at": state["synced_at"],
-            "can_share": can,
-            "dry_run": self.s.dry_run,
-            "property": PROPERTY,
+            "exported": ex["exported"], "imported": ex["imported"],
+            "entries": entries(mine),
+            "unshared": entries(mine) > 0 && !known,
         })
     }
 
@@ -402,82 +382,98 @@ impl Analyzer {
         self.put_knowledge(project, v)
     }
 
-    /// Take the team's knowledge from Jira into yours (merged: what you added stays).
-    pub async fn get_shared(&self, project: &str) -> Result<Value> {
-        let team = self
-            .team_knowledge(project)
-            .await?
-            .ok_or_else(|| anyhow!("nobody has shared knowledge of {project} in Jira yet"))?;
+    /// The knowledge as a file for the team. Who exports it is your name in Jira (read only,
+    /// left out when Jira does not answer quickly).
+    pub async fn knowledge_file(&self, project: &str) -> Result<Value> {
         let mine = self.my_shared(project)?;
-        let state = self.shared_state(project);
-        let base = state.get("base").filter(|b| b.is_object());
-        let (merged, st) = merge3(base, &mine, &team["knowledge"]);
-        if hash(&merged) != hash(&mine) {
-            self.apply_shared(project, &merged)?;
+        let by = tokio::time::timeout(Duration::from_secs(5), self.jira.me())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let mut ex = self.exchange(project);
+        remember(&mut ex, &mine, "exported", &by);
+        let h = hash(&mine);
+        ex["exported"] = json!({"at": now(), "hash": h, "entries": entries(&mine), "by": by});
+        self.put_exchange(project, &ex)?;
+        let seen: Vec<&Value> = ex["snapshots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|s| &s["hash"])
+            .collect();
+        let mut file = json!({
+            "format": FORMAT, "version": VERSION, "project": project,
+            "exported_at": now(), "exported_by": by, "app_version": env!("CARGO_PKG_VERSION"),
+            "hash": h, "seen": seen,
+        });
+        file["brief"] = mine["brief"].clone();
+        for l in LISTS {
+            file[*l] = mine[*l].clone();
         }
-        self.put_shared_state(project, &team["knowledge"])?;
-        let mut out = self.status(project, Some(&team), &merged, None);
-        out["got"] = st.json();
-        Ok(out)
+        Ok(file)
     }
 
-    /// Share your knowledge with the team: the team's changes since your last sync are merged in
-    /// first, then the result is written to Jira (unless it is the same already).
-    pub async fn share_knowledge(&self, project: &str) -> Result<Value> {
-        let _writing = self
-            .store
-            .begin_write(project, "sharing the project knowledge")?;
-        let team = self.team_knowledge(project).await?;
+    /// The version a file and yours both come from: the newest of the file's that you have too.
+    fn common(&self, project: &str, f: &File) -> Option<Value> {
+        let ex = self.exchange(project);
+        let snaps = ex["snapshots"].as_array()?;
+        f.seen.iter().find_map(|h| {
+            snaps
+                .iter()
+                .find(|s| s["hash"] == h.as_str())
+                .map(|s| s["knowledge"].clone())
+        })
+    }
+
+    /// What importing a file would change: merged (the default) and replacing yours with it.
+    pub fn import_preview(&self, project: &str, file: &Value) -> Result<Value> {
+        let f = read_file(file)?;
         let mine = self.my_shared(project)?;
-        let state = self.shared_state(project);
-        let base = state.get("base").filter(|b| b.is_object());
-        let (merged, st) = match &team {
-            Some(t) => merge3(base, &mine, &t["knowledge"]),
-            None => (mine.clone(), Merged::default()),
+        let base = self.common(project, &f);
+        let (merged, st) = merge3(base.as_ref(), &mine, &f.knowledge);
+        let (_, rep) = merge3(Some(&mine), &mine, &f.knowledge);
+        Ok(json!({
+            "file": f.info,
+            "other_project": f.info["project"] != project && f.info["project"] != "",
+            "same": hash(&f.knowledge) == hash(&mine),
+            "common": base.is_some(),
+            "changes": hash(&merged) != hash(&mine),
+            "merge": st.json(false),
+            "replace": rep.json(false),
+        }))
+    }
+
+    /// Import a file: merged into yours, or with `replace` instead of yours.
+    pub fn import_file(&self, project: &str, file: &Value, replace: bool) -> Result<Value> {
+        let f = read_file(file)?;
+        let mine = self.my_shared(project)?;
+        let base = if replace {
+            Some(mine.clone())
+        } else {
+            self.common(project, &f)
         };
+        let (merged, st) = merge3(base.as_ref(), &mine, &f.knowledge);
         if let Some(l) = LISTS
             .iter()
             .find(|l| merged[**l].as_array().map_or(0, Vec::len) > MAX_ITEMS)
         {
             bail!("{l}: at most {MAX_ITEMS} entries");
         }
-        if entries(&merged) == 0 && team.is_none() {
-            bail!("there is no project knowledge to share yet: add a glossary term, a rule or an answer first");
-        }
         if hash(&merged) != hash(&mine) {
             self.apply_shared(project, &merged)?;
         }
-        let unchanged = team
-            .as_ref()
-            .is_some_and(|t| hash(&t["knowledge"]) == hash(&merged));
-        let mut wrote = false;
-        if self.s.dry_run {
-            if let Some(t) = &team {
-                self.put_shared_state(project, &t["knowledge"])?;
-            }
-        } else {
-            if !unchanged {
-                let by = self.jira.me().await.unwrap_or_default();
-                let doc = json!({
-                    "format": FORMAT, "version": 1, "project": project,
-                    "updated_at": now(), "updated_by": by,
-                    "app_version": env!("CARGO_PKG_VERSION"),
-                    "knowledge": merged,
-                });
-                self.jira.set_shared_knowledge(project, Some(&doc)).await?;
-                wrote = true;
-            }
-            self.put_shared_state(project, &merged)?;
-        }
-        let team_now = if wrote {
-            self.team_knowledge(project).await.ok().flatten()
-        } else {
-            team
-        };
-        let mut out = self.status(project, team_now.as_ref(), &merged, None);
-        out["got"] = st.json();
-        out["shared"] = json!(wrote);
-        Ok(out)
+        let by = f.info["exported_by"].as_str().unwrap_or_default();
+        let mut ex = self.exchange(project);
+        remember(&mut ex, &f.knowledge, "imported", by);
+        ex["imported"] = json!({
+            "at": now(), "hash": hash(&f.knowledge), "by": by, "exported_at": f.info["exported_at"],
+            "replaced": replace, "result": st.json(true),
+        });
+        self.put_exchange(project, &ex)?;
+        let mut view = self.knowledge_view(project)?;
+        view["imported"] = st.json(true);
+        Ok(view)
     }
 }
 
@@ -528,14 +524,28 @@ mod tests {
         assert_eq!(m["rules"].as_array().unwrap().len(), 1);
         assert_eq!(m["brief"]["summary"], "Web shop");
         assert_eq!(
-            st,
-            Merged {
-                added: 1,
-                removed: 1,
-                changed: 1,
-                conflicts: 0
-            }
+            st.json(true),
+            json!({"added": 1, "removed": 1, "changed": 1, "conflicts": 0})
         );
+        // what the preview lists
+        let d = |what: &str| -> Vec<(String, String)> {
+            st.details
+                .iter()
+                .filter(|x| x["what"] == what)
+                .map(|x| {
+                    (
+                        x["list"].as_str().unwrap().into(),
+                        x["label"].as_str().unwrap().into(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(d("changed"), [("glossary".to_string(), "SKU".to_string())]);
+        assert_eq!(d("removed"), [("rules".to_string(), "Rule A".to_string())]);
+        assert_eq!(d("added"), [("rules".to_string(), "Rule B".to_string())]);
+        let sku = st.details.iter().find(|x| x["label"] == "SKU").unwrap();
+        assert_eq!(sku["mine"], "Stock unit");
+        assert_eq!(sku["theirs"], "Stock keeping unit");
         // changed on both sides: yours stays
         let mine2 = k(&[("SKU", "Item")], &[], None);
         let (m2, st2) = merge3(Some(&base), &mine2, &theirs);
@@ -553,35 +563,66 @@ mod tests {
     }
 
     #[test]
-    fn big_knowledge_is_split_into_parts() {
-        let rules: Vec<String> = (0..400)
-            .map(|i| {
-                format!(
-                    "Rule {i}: \"quoted\" and ünicode text that takes some room {}",
-                    "x".repeat(150)
-                )
-            })
-            .collect();
-        let doc = json!({"format": FORMAT, "updated_by": "Ayşe",
-            "knowledge": k(&[], &rules.iter().map(String::as_str).collect::<Vec<_>>(), None)});
-        let (head, parts) = pack(&doc).unwrap();
-        assert!(parts.len() > 1);
-        assert!(head.get("knowledge").is_none());
-        assert_eq!(head["updated_by"], "Ayşe");
-        assert!(parts
-            .iter()
-            .all(|p| json!(p).to_string().len() <= PART_BYTES));
-        assert_eq!(unpack(&head, &parts).unwrap(), doc);
-        // a part from another version
-        let mut bad = parts.clone();
-        bad[1].push(' ');
-        assert!(unpack(&head, &bad).is_err());
-        // small knowledge stays in one property
-        let small = json!({"format": FORMAT, "knowledge": k(&[("SKU", "x")], &[], None)});
-        assert_eq!(pack(&small).unwrap(), (small.clone(), vec![]));
-        assert_eq!(
-            describe(&small),
-            "project knowledge shared: 1 entry (1 glossary term)"
+    fn replacing_gives_theirs_and_says_what_goes() {
+        let mine = k(
+            &[("SKU", "Stock unit"), ("RMA", "Return")],
+            &["Rule A"],
+            Some("Web shop"),
         );
+        let theirs = k(
+            &[("SKU", "Stock keeping unit"), ("PO", "Purchase order")],
+            &[],
+            None,
+        );
+        let (m, st) = merge3(Some(&mine), &mine, &theirs);
+        assert_eq!(hash(&m["glossary"]), hash(&theirs["glossary"]));
+        assert_eq!(m["rules"], json!([]));
+        assert_eq!(m["brief"]["summary"], Value::Null, "given back to the AI");
+        // SKU changed, RMA, Rule A and the summary go, PO comes
+        assert_eq!(
+            st.json(true),
+            json!({"added": 1, "removed": 3, "changed": 1, "conflicts": 0})
+        );
+        let summary = st.details.iter().find(|x| x["list"] == "brief").unwrap();
+        assert_eq!(summary["what"], "removed");
+        assert_eq!(summary["label"], "summary");
+        assert_eq!(summary["mine"], "Web shop");
+    }
+
+    #[test]
+    fn files_of_both_versions_are_read() {
+        // version 1 (before 0.45): the knowledge at the top, nothing about where it comes from
+        let v1 = json!({"format": FORMAT, "version": 1, "project": "SHOP", "exported_at": "2026-11-02T10:00:00Z",
+            "brief": {"summary": "Shop", "modules": null}, "glossary": [{"term": "SKU", "meaning": "Stock unit"}, {"term": "broken"}],
+            "rules": [{"text": "Rule A", "at": "2026-11-01"}]});
+        let f = read_file(&v1).unwrap();
+        assert_eq!(f.info["version"], 1);
+        assert_eq!(f.info["entries"], 3, "the summary, SKU and Rule A");
+        assert_eq!(
+            f.knowledge["glossary"].as_array().unwrap().len(),
+            1,
+            "not well formed: left out"
+        );
+        assert_eq!(f.seen, [hash(&f.knowledge)]);
+        // version 2: who exported it and the versions it comes from
+        let mut v2 = v1.clone();
+        v2["version"] = json!(2);
+        v2["exported_by"] = json!("Ali Demir");
+        v2["seen"] = json!(["older", "oldest"]);
+        let f2 = read_file(&v2).unwrap();
+        assert_eq!(f2.info["exported_by"], "Ali Demir");
+        assert_eq!(
+            f2.seen,
+            [hash(&f2.knowledge), "older".into(), "oldest".into()]
+        );
+        // not a knowledge file, or too big
+        assert!(read_file(&json!({"glossary": []})).is_err());
+        let many: Vec<Value> = (0..=MAX_ITEMS)
+            .map(|i| json!({"text": format!("Rule {i}")}))
+            .collect();
+        let err = read_file(&json!({"format": FORMAT, "rules": many}))
+            .err()
+            .unwrap();
+        assert!(format!("{err}").contains("at most"), "{err}");
     }
 }

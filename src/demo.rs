@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use anyhow::Result;
 use async_trait::async_trait;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
@@ -63,8 +63,6 @@ pub struct DemoJira {
     pub comments: Mutex<Vec<(String, String)>>,
     /// Test steps added through the (pretend) Xray API: (test key, steps).
     pub steps: Mutex<Vec<(String, Vec<TestStep>)>>,
-    /// The knowledge shared in each project (a project property in real Jira).
-    pub shared: Mutex<std::collections::BTreeMap<String, Value>>,
     next: Mutex<u32>,
 }
 
@@ -385,10 +383,6 @@ impl Default for DemoJira {
             issues: Mutex::new(issues),
             comments: Mutex::new(vec![]),
             steps: Mutex::new(vec![]),
-            shared: Mutex::new(std::collections::BTreeMap::from([(
-                "SHOP".to_string(),
-                demo_shared_knowledge(),
-            )])),
             next: Mutex::new(200),
         }
     }
@@ -404,21 +398,6 @@ fn demo_day(days: i64) -> String {
     (chrono::Local::now().date_naive() + chrono::Duration::days(days))
         .format("%Y-%m-%d")
         .to_string()
-}
-
-/// What a teammate shared for SHOP two days ago.
-fn demo_shared_knowledge() -> Value {
-    json!({
-        "format": crate::sharing::FORMAT, "version": 1, "project": "SHOP",
-        "updated_at": format!("{}T15:20:00Z", demo_day(-2)), "updated_by": "Mehmet Kaya",
-        "app_version": env!("CARGO_PKG_VERSION"),
-        "knowledge": {
-            "brief": {},
-            "glossary": [{"term": "SKU", "meaning": "Stock keeping unit: one sellable variant of a product (size, colour)"}],
-            "rules": [{"text": "Orders over 500 EUR need a manager's approval before they ship"}],
-            "environment": [{"text": "Staging: shop-staging.example.test, test users buyer1 to buyer5 (password in the team vault)"}],
-        }
-    })
 }
 
 /// The project key of an issue key ("SHOP-12" -> "SHOP").
@@ -800,31 +779,6 @@ impl JiraApi for DemoJira {
                 },
             ]
         })
-    }
-    async fn shared_knowledge(&self, project: &str) -> Result<Option<Value>> {
-        Ok(self.shared.lock().unwrap().get(project).cloned())
-    }
-    async fn set_shared_knowledge(&self, project: &str, doc: Option<&Value>) -> Result<()> {
-        let mut m = self.shared.lock().unwrap();
-        match doc {
-            Some(d) => {
-                // as Jira would keep it: in parts when it is big
-                let (head, parts) = crate::sharing::pack(d)?;
-                let back = if parts.is_empty() {
-                    head
-                } else {
-                    crate::sharing::unpack(&head, &parts)?
-                };
-                m.insert(project.to_string(), back);
-            }
-            None => {
-                m.remove(project);
-            }
-        }
-        Ok(())
-    }
-    async fn can_administer(&self, _project: &str) -> Result<Option<bool>> {
-        Ok(Some(true))
     }
     async fn me(&self) -> Result<String> {
         Ok("Demo Tester".into())

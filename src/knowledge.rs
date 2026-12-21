@@ -565,6 +565,7 @@ impl Analyzer {
             "questions_at": v["questions_at"],
             "dismissed_questions": v["questions"].as_array().map_or(0, |a| a.iter().filter(|q| q["status"] == "dismissed").count()),
             "updated_at": v["updated_at"],
+            "sharing": self.exchange_status(project, &crate::sharing::normal(&v)),
         }))
     }
 
@@ -1245,82 +1246,6 @@ impl Analyzer {
         }
         self.put_knowledge(project, v)?;
         self.knowledge_view(project)
-    }
-
-    /// The knowledge as a file, to keep or to give to a colleague.
-    pub fn export_knowledge(&self, project: &str) -> Result<Value> {
-        let v = self.knowledge_raw(project)?;
-        Ok(json!({
-            "format": "jira-test-assistant-knowledge", "version": 1, "project": project,
-            "exported_at": now(),
-            "brief": v["brief"], "glossary": v["glossary"], "rules": v["rules"], "test_rules": v["test_rules"], "story_rules": v["story_rules"],
-            "out_of_scope": v["out_of_scope"], "environment": v["environment"], "answers": v["answers"],
-        }))
-    }
-
-    /// Add an exported file's knowledge: entries you do not have yet are added; your brief fields
-    /// are only filled where you have none; with `replace`, the file's knowledge replaces yours.
-    pub fn import_knowledge(&self, project: &str, file: &Value, replace: bool) -> Result<Value> {
-        if file["format"] != "jira-test-assistant-knowledge" {
-            bail!("this is not a project knowledge file");
-        }
-        let mut v = self.knowledge_raw(project)?;
-        let mut added = 0usize;
-        for f in BRIEF_FIELDS {
-            let theirs = &file["brief"][*f];
-            if !theirs.is_null() && (replace || v["brief"][*f].is_null()) {
-                v["brief"][*f] = theirs.clone();
-                added += 1;
-            }
-        }
-        let same = |a: &Value, b: &Value, list: &str| match list {
-            "glossary" => {
-                a["term"].as_str().map(str::to_lowercase)
-                    == b["term"].as_str().map(str::to_lowercase)
-            }
-            "answers" => a["id"] == b["id"],
-            _ => {
-                a["text"].as_str().map(str::to_lowercase)
-                    == b["text"].as_str().map(str::to_lowercase)
-            }
-        };
-        for list in [
-            "glossary",
-            "test_rules",
-            "story_rules",
-            "rules",
-            "out_of_scope",
-            "environment",
-            "answers",
-        ] {
-            let theirs = file[list].as_array().cloned().unwrap_or_default();
-            let mut mine = if replace {
-                vec![]
-            } else {
-                v[list].as_array().cloned().unwrap_or_default()
-            };
-            for t in theirs {
-                let ok = match list {
-                    "glossary" => t["term"].is_string() && t["meaning"].is_string(),
-                    "answers" => {
-                        t["id"].is_string() && t["question"].is_string() && t["answer"].is_string()
-                    }
-                    _ => t["text"].is_string(),
-                };
-                if ok && !mine.iter().any(|m| same(m, &t, list)) {
-                    mine.push(t);
-                    added += 1;
-                }
-            }
-            if mine.len() > MAX_ITEMS {
-                bail!("{list}: at most {MAX_ITEMS} entries");
-            }
-            v[list] = json!(mine);
-        }
-        self.put_knowledge(project, v)?;
-        let mut view = self.knowledge_view(project)?;
-        view["imported"] = json!(added);
-        Ok(view)
     }
 }
 

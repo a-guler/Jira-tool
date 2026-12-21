@@ -194,8 +194,14 @@
   .sui-score { width:70px; } .sui-score b { font-size:16px; } .sui-score .track { height:5px; border-radius:3px; background:var(--neutral-soft); overflow:hidden; margin-top:3px; } .sui-score .track > div { height:100%; background:var(--accent); border-radius:3px; }
   .sui-code { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; max-height:52vh; overflow:auto; font-size:12.5px; line-height:1.45; white-space:pre; }
   .sui-notes { margin:0; padding-left:18px; font-size:13px; } .sui-notes li { margin-bottom:3px; }
-  .kn-share-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .kn-share-h h3 { margin:0; } .kn-share p { margin:8px 0 0; }
+  .kn-share-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .kn-share-h h3 { margin:0; } .kn-share-h .grow, .kn-imp-acts .grow { flex:1; } .kn-share p { margin:8px 0 0; }
   .kn-share.incoming { border-left:4px solid var(--accent); } .kn-ok { color:var(--ok); } .kn-share-note { font-size:13px; }
+  .kn-imp { margin-top:12px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--subtle); } .kn-imp p:first-child { margin-top:0; }
+  .kn-imp-warn { color:var(--warn); font-weight:600; } .kn-imp-g { margin-top:10px; } .kn-imp-gh { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .kn-imp-gh .muted { font-size:12px; } .kn-imp-g ul { margin:4px 0 0; padding-left:18px; font-size:13px; } .kn-imp-g li { margin-bottom:3px; overflow-wrap:anywhere; }
+  .kn-imp-l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.02em; } .kn-imp-ch s { color:var(--muted); }
+  .kn-imp-g.added .kn-imp-gh b { color:var(--ok); } .kn-imp-g.removed .kn-imp-gh b { color:var(--bad); } .kn-imp-g.conflict .kn-imp-gh b { color:var(--warn); }
+  .kn-imp-acts { display:flex; gap:10px; align-items:center; margin-top:12px; } a.button { display:inline-block; text-decoration:none; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:inherit; } a.button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
   .trend .plan { stroke:var(--cross); fill:none; } .trend .today { stroke:var(--cross); } .trend .key.plan { background:repeating-linear-gradient(90deg, var(--cross) 0 4px, transparent 4px 7px); }
   .burn h3 { margin:0 0 4px; } .burn-note { font-size:12px; margin:6px 0 4px; }
   .sgn-head { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; justify-content:space-between; }
@@ -4738,7 +4744,7 @@ async function loadReport() {
 // What the AI knows about the project, which you can correct: the brief (your fields are kept
 // at later analyses), the glossary, rules, out of scope, test environment, and the AI's
 // questions after an analysis.
-const knState = { data: null, edit: null, busy: null, answers: {}, shared: null };
+const knState = { data: null, edit: null, busy: null, answers: {}, imp: null };
 const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
 const KN_LISTS = [
   ["story_rules", "How to write stories here", "How the team wants user stories cut and written, used by Missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
@@ -4752,68 +4758,105 @@ const KN_IMP = { high: ["Important", "var(--bad)"], medium: ["Medium", "var(--wa
 async function loadKnowledge() {
   const key = project();
   if (!key) return fill($("#knowledge"), el("div", { class: "empty" }, "Pick a project first."));
-  if (knState.data?.project !== key) { knState.data = null; knState.edit = null; knState.answers = {}; knState.shared = null; }
+  if (knState.data?.project !== key) { knState.data = null; knState.edit = null; knState.answers = {}; knState.imp = null; }
   if (!knState.data) fill($("#knowledge"), el("div", { class: "empty" }, "Loading…"));
   try { knState.data = await api(`/api/projects/${key}/knowledge`); } catch (e) { return fill($("#knowledge"), el("div", { class: "empty" }, "Error: " + e.message)); }
   renderKnowledge();
-  knShared();
 }
 
-// The team's knowledge in Jira against yours (read again after every change of yours).
-async function knShared() {
-  const key = project();
-  if (!CFG.jira_configured && !CFG.demo_mode) return;
-  try { const s = await api(`/api/projects/${key}/knowledge/shared`); if (key === project()) knState.shared = s; }
-  catch (e) { if (key === project()) knState.shared = { error: e.message }; }
+// Sharing with the team as a file: export it, a colleague imports it (merged; nothing goes to Jira).
+const KN_LIST_NAME = { glossary: "Glossary", rules: "Business rule", test_rules: "How to write tests", story_rules: "How to write stories",
+  out_of_scope: "Out of scope", environment: "Test environment and data", answers: "Answer" };
+const knListName = l => l === "brief" ? "Project brief" : KN_LIST_NAME[l] || l;
+const knChanges = r => [r.added ? `${r.added} new` : "", r.changed ? `${r.changed} changed` : "", r.removed ? `${r.removed} removed` : ""].filter(Boolean).join(", ");
+
+async function knImport(file) {
+  let data; try { data = JSON.parse(await file.text()); } catch { return msg("Error: this is not a project knowledge file"); }
+  try {
+    const p = await api(`/api/projects/${project()}/knowledge/import`, { method: "POST", body: JSON.stringify({ data, mode: "preview" }) });
+    knState.imp = { name: file.name, data, p };
+  } catch (e) { msg("Error: " + e.message); }
   renderKnowledge();
 }
-async function knShareAction(action) {
-  const key = project(), s = knState.shared;
-  if (action === "share" && !confirm(`Share the project knowledge of ${key} in Jira? Everyone who uses Jira Test Assistant on ${key} can then get it.`)) return;
-  knState.busy = action; renderKnowledge();
+async function knImportApply(mode) {
+  const imp = knState.imp, key = project();
+  if (!imp) return;
+  if (mode === "replace") {
+    const r = imp.p.replace;
+    if (!confirm(`Replace your knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} of yours will be gone.` : ""))) return;
+  }
+  knState.busy = "import"; renderKnowledge();
   try {
-    const r = await api(`/api/projects/${key}/knowledge/shared/${action}`, { method: "POST" });
-    const g = r.got || {}, words = [g.added ? `${g.added} new` : "", g.removed ? `${g.removed} removed` : "", g.changed ? `${g.changed} changed` : ""].filter(Boolean).join(", ");
-    msg(action === "get" ? (words ? `Got the team's knowledge: ${words}.` : "Nothing new from the team.")
-      : r.dry_run ? "Dry run: Jira was not changed." : r.shared ? (words ? `Shared in Jira, with the team's changes merged in (${words}).` : "Shared in Jira.") : "Jira has the same knowledge already: nothing to write.");
-    knState.shared = r;
-    knState.data = await api(`/api/projects/${key}/knowledge`);
-  } catch (e) { msg("Error: " + e.message); knState.shared = s; }
+    const d = await api(`/api/projects/${key}/knowledge/import`, { method: "POST", body: JSON.stringify({ data: imp.data, mode }) });
+    knState.data = d; knState.imp = null;
+    const words = knChanges(d.imported || {});
+    msg(words ? `Imported: ${words}.` : "Imported: nothing changed.");
+  } catch (e) { msg("Error: " + e.message); }
   knState.busy = null; renderKnowledge();
 }
-function knShareCard() {
-  const s = knState.shared, key = project();
-  if (!CFG.jira_configured && !CFG.demo_mode) return null;
-  const head = (...right) => el("div", { class: "row kn-share-h" }, el("h3", {}, "Shared with the team in Jira"), el("span", { class: "grow" }), ...right);
-  if (!s) return el("div", { class: "card kn-share" }, head(), el("div", { class: "muted" }, "Checking the team's knowledge in Jira…"));
-  if (s.error) return el("div", { class: "card kn-share" }, head(el("button", { class: "linkish", onclick: knShared }, "Try again")), el("div", { class: "muted" }, s.error));
-  const busy = knState.busy === "get" || knState.busy === "share";
-  const noAdmin = s.can_share === false;
-  const share = el("button", { class: !s.jira_changed && s.mine_changed ? "primary" : "", onclick: () => knShareAction("share"),
-    title: noAdmin ? `Sharing needs the Administer Projects permission in ${key}` : "Write yours to Jira for the team (the team's changes since your last sync are merged in first)",
-    ...(busy || noAdmin || !s.mine_changed ? { disabled: "" } : {}) },
-    knState.busy === "share" ? "Sharing…" : "Share in Jira");
-  const get = s.in_jira ? el("button", { class: s.jira_changed ? "primary" : "", onclick: () => knShareAction("get"), title: "Take the team's knowledge into yours: what you added stays",
-    ...(busy || !s.jira_changed ? { disabled: "" } : {}) }, knState.busy === "get" ? "Getting…" : "Get the team's changes") : null;
-  const j = s.jira, inc = s.incoming || {};
-  const changes = [inc.added ? `${inc.added} new` : "", inc.removed ? `${inc.removed} removed` : "", inc.changed ? `${inc.changed} changed` : ""].filter(Boolean).join(", ");
-  return el("div", { class: "card kn-share" + (s.jira_changed ? " incoming" : "") }, head(get, share),
-    !s.in_jira ? el("p", {}, s.mine_entries
-        ? `Nobody has shared knowledge of ${key} in Jira yet. Share yours: every tester's Jira Test Assistant can then get it and use it in their analyses.`
-        : `Nobody has shared knowledge of ${key} in Jira yet. Add a glossary term, a rule or an answer below, then share it with the team.`)
-      : [el("p", { class: "kn-share-in" }, el("span", {}, `In Jira: ${plural(j.entries, "entry", "entries")}`),
-          j.updated_by ? el("span", {}, ` · shared by `, el("b", { translate: "no" }, j.updated_by)) : null, el("span", {}, ` · ${ago(j.updated_at)}`),
-          s.synced_at ? el("span", { class: "muted" }, ` · you synced ${ago(s.synced_at)}`) : null),
-        s.same ? el("p", { class: "kn-ok" }, "✓ Yours is the same as the team's.") : null,
-        s.jira_changed ? el("p", {}, el("b", {}, changes ? `The team's changes for you: ${changes}.` : "The team shared changes since you last got them."),
-          inc.conflicts ? el("span", { class: "muted" }, ` ${plural(inc.conflicts, "entry")} changed on both sides: yours is kept.`) : null) : null,
-        s.mine_changed ? el("p", {}, "You have changes the team does not have yet.") : null],
-    noAdmin ? el("p", { class: "muted kn-share-note" }, `Sharing writes a project property, which needs the Administer Projects permission in ${key}: ask a Jira admin of ${key} to share, or give the knowledge as a file (Export). You can still get the team's knowledge.`) : null,
-    s.dry_run ? el("p", { class: "muted kn-share-note" }, "Dry run: sharing does not write to Jira.") : null);
+
+// One group of the preview: what is new, changed, removed, or changed on both sides.
+function knImpGroup(details, what, title, note) {
+  const rows = details.filter(x => x.what === what);
+  if (!rows.length) return null;
+  const MAX = 40;
+  const field = x => x.list === "brief" ? (KN_FIELDS.find(f => f[0] === x.label) || [, x.label])[1] : x.label;
+  const text = x => what === "changed" || what === "conflict"
+    ? el("span", { class: "kn-imp-ch" }, el("s", { translate: "no" }, x.mine || "–"), " → ", el("span", { translate: "no" }, x.theirs || "–"))
+    : el("span", { class: "muted", translate: "no" }, (what === "removed" ? x.mine : x.theirs) || "");
+  return el("div", { class: "kn-imp-g " + what },
+    el("div", { class: "kn-imp-gh" }, el("b", {}, title), el("span", { class: "seg-n" }, rows.length), note ? el("span", { class: "muted" }, note) : null),
+    el("ul", {}, rows.slice(0, MAX).map(x => el("li", {},
+      el("span", { class: "kn-imp-l" }, knListName(x.list)), " ", el("b", x.list === "brief" ? {} : { translate: "no" }, field(x)), x.list === "brief" || (what === "removed" ? x.mine : x.theirs) || what === "changed" || what === "conflict" ? [" ", text(x)] : null))),
+    rows.length > MAX ? el("div", { class: "muted" }, `and ${rows.length - MAX} more`) : null);
+}
+
+function knImportPreview() {
+  const imp = knState.imp, key = project();
+  if (!imp) return null;
+  const p = imp.p, f = p.file, m = p.merge, busy = knState.busy === "import";
+  const cancel = el("button", { class: "linkish", onclick: () => { knState.imp = null; renderKnowledge(); } }, p.same ? "Close" : "Cancel");
+  const replace = el("button", { class: "linkish", onclick: () => knImportApply("replace"), title: "Your knowledge of this project becomes the file's: what is not in it goes",
+    ...(busy || p.same ? { disabled: "" } : {}) }, "Replace mine with this file");
+  return el("div", { class: "kn-imp" },
+    el("p", { class: "kn-imp-file" }, el("b", { translate: "no" }, imp.name),
+      f.exported_by ? [el("span", {}, " · from "), el("b", { translate: "no" }, f.exported_by)] : null,
+      f.exported_at ? el("span", {}, ` · exported ${ago(f.exported_at)}`) : null,
+      el("span", {}, ` · ${plural(f.entries, "entry", "entries")}`)),
+    p.other_project ? el("p", { class: "kn-imp-warn" }, `⚠ This file is the knowledge of ${f.project}, not of ${key}.`) : null,
+    p.same ? el("p", { class: "kn-ok" }, "✓ You already have exactly this knowledge.")
+      : !p.changes ? el("p", {}, "Nothing new for you in this file: you have all of it already.")
+      : [el("p", {}, el("b", {}, `Importing it: ${knChanges(m)}.`), m.conflicts ? el("span", { class: "muted" }, ` ${plural(m.conflicts, "entry", "entries")} changed on both sides: yours is kept.`) : null),
+        knImpGroup(m.details, "added", "New"),
+        knImpGroup(m.details, "changed", "Changed", "yours → theirs"),
+        knImpGroup(m.details, "removed", "Removed", "they removed it and you had not changed it"),
+        knImpGroup(m.details, "conflict", "Changed on both sides: yours is kept", "yours → theirs")],
+    !p.same && !p.common ? el("p", { class: "muted kn-share-note" }, "This file does not come from a version you exported or imported before, so nothing of yours is removed, and where you both have an entry, yours is kept.") : null,
+    el("div", { class: "row kn-imp-acts" },
+      p.changes ? el("button", { class: "primary", onclick: () => knImportApply("merge"), ...(busy ? { disabled: "" } : {}) }, busy ? "Importing…" : "Import") : null,
+      replace, el("span", { class: "grow" }), cancel));
+}
+
+function knShareCard(fileInput) {
+  const d = knState.data, key = project(), s = d.sharing || {}, ex = s.exported, im = s.imported;
+  const exp = el("a", { class: "button" + (s.unshared ? " primary" : ""), href: `/api/projects/${key}/knowledge/export`, download: "",
+    title: "A file with the knowledge on this page, to post in your team's chat, an email or a shared folder",
+    onclick: () => setTimeout(async () => { try { if (key === project()) { knState.data = await api(`/api/projects/${key}/knowledge`); renderKnowledge(); } } catch {} }, 1500) },
+    "Export for the team");
+  const imp = el("button", { onclick: () => fileInput.click(), title: "Merge a colleague's knowledge file into yours: you see what changes before anything is changed" }, "Import a colleague's file…");
+  return el("div", { class: "card kn-share" + (s.unshared || knState.imp ? " incoming" : "") },
+    el("div", { class: "row kn-share-h" }, el("h3", {}, "Share with the team"), el("span", { class: "grow" }), imp, exp),
+    el("p", { class: "muted kn-share-note" }, "Export the knowledge as a file and post it where your team keeps things: a Teams chat, an email or a shared folder. A colleague imports it: what they added stays, and your corrections and removals reach them. They send theirs back the same way. Nothing is written to Jira."),
+    el("p", { class: "kn-share-in" },
+      ex ? [el("span", {}, `Last exported ${ago(ex.at)}`), el("span", { class: "muted" }, ` (${plural(ex.entries, "entry", "entries")})`)] : el("span", { class: "muted" }, "Not exported yet."),
+      im ? [el("span", {}, ` · last imported ${ago(im.at)}`), im.by ? [el("span", {}, ", from "), el("b", { translate: "no" }, im.by)] : null] : null),
+    s.unshared ? el("p", {}, el("b", {}, ex || im ? "You have changes that are in no file yet: export to share them." : "Export it to share it with your team.")) : null,
+    !s.entries && !ex && !im && !knState.imp ? el("p", { class: "muted" }, "Nothing to share yet: add a glossary term, a rule or an answer below, or import a colleague's file.") : null,
+    knImportPreview());
 }
 
 async function knSave(body, done) {
-  try { knState.data = await api(`/api/projects/${project()}/knowledge`, { method: "PUT", body: JSON.stringify(body) }); knState.edit = null; done && msg(done); knShared(); }
+  try { knState.data = await api(`/api/projects/${project()}/knowledge`, { method: "PUT", body: JSON.stringify(body) }); knState.edit = null; done && msg(done); }
   catch (e) { msg("Error: " + e.message); }
   renderKnowledge();
 }
@@ -4822,7 +4865,6 @@ async function knCall(path, opts, done) {
   try {
     const d = await api(`/api/projects/${project()}/knowledge${path}`, { method: "POST", ...opts });
     knState.data = d.knowledge || d; if (done) msg(typeof done === "function" ? done(d) : done);
-    knShared();
   } catch (e) { msg("Error: " + e.message); }
   knState.busy = null; renderKnowledge();
 }
@@ -4952,12 +4994,6 @@ function knGlossary() {
     el("div", { class: "fbar" }, term, meaning, el("button", { onclick: add }, "Add")));
 }
 
-async function knImport(file) {
-  let data; try { data = JSON.parse(await file.text()); } catch { return msg("Error: this is not a project knowledge file"); }
-  const replace = confirm("Replace this project's knowledge with the file?\n\nOK: replace everything.\nCancel: only add what is new.");
-  knCall("/import", { body: JSON.stringify({ data, mode: replace ? "replace" : "merge" }) }, d => `Imported: ${plural(d.imported, "entry", "entries")}.`);
-}
-
 // The number of open questions, on the tab.
 async function countKnowledge() {
   const key = project();
@@ -4970,17 +5006,15 @@ function renderKnowledge() {
   if (!d) return;
   $("#kn-count").textContent = d.questions?.length ? "❓" + d.questions.length : "";
   const qs = d.questions || [];
-  const file = el("input", { type: "file", accept: ".json,application/json", hidden: "", onchange: e => e.target.files[0] && knImport(e.target.files[0]) });
+  const file = el("input", { type: "file", accept: ".json,application/json", hidden: "", onchange: e => { const f = e.target.files[0]; e.target.value = ""; f && knImport(f); } });
   fill(box,
     el("div", { class: "card" },
       el("h3", {}, "Project knowledge"),
       el("p", { class: "muted", style: "max-width:860px" },
-        "What the AI knows about the project and uses in every analysis. Correct it, add what only the team knows, and answer its questions: the next analysis uses it. Rules, out of scope, the environment and answers about the whole project change the analysis of every story; glossary terms and answers about a story only of the stories they concern. Kept on this computer: share it with your team in Jira below."),
+        "What the AI knows about the project and uses in every analysis. Correct it, add what only the team knows, and answer its questions: the next analysis uses it. Rules, out of scope, the environment and answers about the whole project change the analysis of every story; glossary terms and answers about a story only of the stories they concern. Kept on this computer: share it with your team as a file below."),
       el("div", { class: "fbar" }, file,
-        el("a", { href: `/api/projects/${key}/knowledge/export`, title: "A file with everything on this page, to keep or to give to a colleague" }, "Export"),
-        el("button", { class: "linkish", title: "Add the knowledge from an exported file", onclick: () => file.click() }, "Import…"),
         d.updated_at ? el("span", { class: "muted", style: "font-size:12px" }, "Changed:", " ", ago(d.updated_at)) : null)),
-    knShareCard(),
+    knShareCard(file),
     el("div", { class: "card" },
       el("div", { class: "row", style: "display:flex; gap:8px; align-items:center" }, el("h3", { style: "margin:0" }, qs.length ? `Questions from the assistant (${qs.length})` : "Questions from the assistant"), el("span", { class: "grow" }),
         el("button", { ...(knState.busy === "ask" ? { disabled: "" } : {}), title: "Ask the AI now what it had to guess (it also asks at the end of every analysis)",

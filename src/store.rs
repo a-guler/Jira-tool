@@ -700,7 +700,9 @@ impl Store {
     pub fn jira_log(&self, project: &str, limit: usize) -> Result<Vec<serde_json::Value>> {
         let db = self.db.lock().unwrap();
         let mut st = db.prepare(
-            "SELECT id, at, project, action, issue, detail, undo IS NOT NULL, undone_at FROM jira_log \
+            // knowledge shared in Jira (0.43, 0.44) cannot be undone any more: sharing is by file now
+            "SELECT id, at, project, action, issue, detail, \
+             undo IS NOT NULL AND instr(undo, '\"kind\":\"shared_knowledge\"') = 0, undone_at FROM jira_log \
              WHERE ?1 = '' OR project = ?1 ORDER BY id DESC LIMIT ?2",
         )?;
         let rows = st.query_map(params![project, limit as i64], |r| {

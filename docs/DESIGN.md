@@ -338,27 +338,31 @@ a project reset.
   in `edits` (at most 300): `before` is the AI's first version, as one line (`test_line`); an edit
   back to it removes the entry; labels, components and test data do not count. The lesson prompt
   gets them as "AI → team" pairs, and they count towards the 3 new signals.
-- Export/import: `{format: "jira-test-assistant-knowledge", version: 1, …}`; import adds entries not
-  there yet (terms by name, list entries by text, answers by id) or replaces.
+- Export/import: see `sharing.rs` below.
 
 ### Shared project knowledge (`sharing.rs`)
-The shareable part of the knowledge (`normal`: brief fields, glossary, rules, test and story rules,
-out of scope, environment, answers; malformed entries dropped) is written as
-`{format, version, project, updated_at, updated_by, app_version, knowledge}` to the project property
-`jira-test-assistant.knowledge` (`JiraApi::shared_knowledge` / `set_shared_knowledge`, REST
-`/rest/api/2/project/{key}/properties/…`, Cloud and Data Center alike). A document over 30 KB is
-split (`pack`): the property keeps the details, the number of parts and a hash of the text; the parts
-go to `….1`, `….2` (at most 20), written before the head so a reader can tell a half-written
-version by the hash (`unpack`). The setting `knowledge-shared:{project}` keeps the version last
-synced and its hash (`hash` of the canonical JSON, key order ignored). `merge3(base, mine, theirs)`
+The knowledge goes to the team as a file; nothing is written to Jira (sharing through a Jira project
+property, 0.43 and 0.44, is gone; `jira_log` no longer offers Undo for its old `shared_knowledge`
+entries). The shareable part (`normal`: brief fields, glossary, rules, test and story rules, out of
+scope, environment, answers; malformed entries dropped) is exported by `knowledge_file` as
+`{format: "jira-test-assistant-knowledge", version: 2, project, exported_at, exported_by,
+app_version, hash, seen, brief, glossary, …}`: the knowledge at the top as in version 1, so older apps
+still import it. `exported_by` is `JiraApi::me` (read only, 5 s at most). `hash` is the fingerprint
+of the canonical JSON (key order ignored); `seen` lists the fingerprints of the versions this one comes
+from, newest first. The setting `knowledge-exchange:{project}` keeps the last 20 versions exported or
+imported (`snapshots`: hash, knowledge, how, by) and the last export and import.
+
+`read_file` checks a file (format, at most `MAX_ITEMS` per list). `common` finds the version both
+come from: the first of the file's `seen` that is among your snapshots. `merge3(base, mine, theirs)`
 matches entries by glossary term, answer id or text: removed on one side and unchanged on the other
 → removed; changed on one side → that change; changed on both → yours; added → kept; without a base
-(first sync) nothing is removed. `get_shared` merges and remembers Jira's version; `share_knowledge`
-(write guard) merges, writes when Jira differs and remembers the result. `JiraApi::can_administer`
-(`mypermissions … ADMINISTER_PROJECTS`) tells the page whether sharing can work; `me` names the
-sharer. The audit wrapper logs each write with the previous version, and `audit::undo` puts it back
-while Jira still holds what was written. Routes: `GET /api/projects/{key}/knowledge/shared`,
-`POST …/knowledge/shared/{get|share}`.
+nothing is removed; with base = yours the result is theirs (replace). `Merged` counts and lists each
+change (`{what, list, label, mine, theirs}`) for the preview. `import_preview` gives both outcomes
+(merge and replace) without changing anything; `import_file` applies one, keeps the file's version as
+a snapshot and returns the knowledge view. `knowledge_view` carries `sharing`
+(`exchange_status`: last export and import, `unshared` when your version is none of the snapshots).
+Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
+`{data, mode: preview|merge|replace}`.
 
 ### Portfolio mode (`lead.rs`)
 A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
@@ -683,7 +687,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
-| `GET …/knowledge/shared`, `POST …/knowledge/shared/{get\|share}` | Project knowledge shared with the team in Jira |
+| `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 
 ## 7. Roadmap

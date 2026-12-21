@@ -268,29 +268,6 @@ pub async fn undo(jira: &dyn JiraApi, u: &Value) -> Result<String> {
                 }
             ))
         }
-        "shared_knowledge" => {
-            let project = s("project");
-            let now = jira.shared_knowledge(&project).await?;
-            let now_hash = now.as_ref().map(|d| crate::sharing::hash(&d["knowledge"]));
-            if now_hash.as_deref() != u["after"].as_str() {
-                let by = now
-                    .as_ref()
-                    .and_then(|d| d["updated_by"].as_str())
-                    .filter(|b| !b.is_empty())
-                    .unwrap_or("someone");
-                return Err(ChangedSince(format!(
-                    "The knowledge of {project} in Jira was shared again since (by {by}). Share yours again instead."
-                ))
-                .into());
-            }
-            let before = u.get("before").filter(|b| b.is_object());
-            jira.set_shared_knowledge(&project, before).await?;
-            Ok(if before.is_some() {
-                format!("{project}: the shared knowledge is back as it was")
-            } else {
-                format!("{project}: the shared knowledge is removed from Jira")
-            })
-        }
         k => anyhow::bail!("this change cannot be undone ({k})"),
     }
 }
@@ -526,33 +503,6 @@ impl JiraApi for Audited {
     }
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
         self.inner.versions(project).await
-    }
-    async fn shared_knowledge(&self, project: &str) -> Result<Option<Value>> {
-        self.inner.shared_knowledge(project).await
-    }
-    async fn set_shared_knowledge(&self, project: &str, doc: Option<&Value>) -> Result<()> {
-        let before = self.inner.shared_knowledge(project).await.ok().flatten();
-        self.inner.set_shared_knowledge(project, doc).await?;
-        let after = doc.map(|d| crate::sharing::hash(&d["knowledge"]));
-        let undo = json!({"kind": "shared_knowledge", "project": project, "before": before, "after": after});
-        let detail = match doc {
-            Some(d) => crate::sharing::describe(d),
-            None => "shared project knowledge removed".to_string(),
-        };
-        self.log_undo(
-            if doc.is_some() {
-                "knowledge shared"
-            } else {
-                "knowledge removed"
-            },
-            project,
-            detail,
-            Some(undo),
-        );
-        Ok(())
-    }
-    async fn can_administer(&self, project: &str) -> Result<Option<bool>> {
-        self.inner.can_administer(project).await
     }
     async fn me(&self) -> Result<String> {
         self.inner.me().await
