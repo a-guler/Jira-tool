@@ -524,6 +524,13 @@ window.I18N_TR = {
     "Assignee in Jira": "Jira'da atanan", "Test set it joins in Jira": "Jira'da gireceği test seti",
     "Assign every test to": "Tüm testleri şuna ata", "Test set of every test": "Tüm testlerin test seti", "Add a label to every test": "Tüm testlere etiket ekle",
     "Xray steps": "Xray adımları", "Zephyr steps": "Zephyr adımları", "Xray Cucumber scenario": "Xray Cucumber senaryosu",
+    // 0.49 missing stories as rows, grouped by epic
+    "To draft": "Yazılacak", "NCR": "NCR", "Epic description": "Epik açıklaması", "Tests and reports": "Testler ve raporlar", "Specification": "Şartname",
+    "Draft with AI": "Yapay zekâyla yaz", "Hide draft": "Taslağı gizle", "Review draft": "Taslağı incele",
+    "Hide the details": "Ayrıntıları gizle", "Show the details": "Ayrıntıları göster", "Component:": "Bileşen:",
+    "No epic": "Epik yok", "Created without an epic: Epic grouping above can suggest one": "Epik olmadan oluşturulur: yukarıdaki Epik gruplama bir epik önerebilir",
+    "One finding": "Tek bulgu", "Let the AI draft every story of this split that has no draft yet, one after the other": "Bu bölmede taslağı olmayan her hikâyeyi yapay zekâ sırayla yazsın",
+    "Put these stories back together into the one finding": "Bu hikâyeleri yeniden tek bulguda birleştir",
     // 0.48 preconditions, download notices, the language of the tests
     "Precondition field": "Ön koşul alanı", "Pre-Condition added": "Pre-Condition eklendi",
     "Automatic (a precondition field of the test, else Xray Pre-Conditions, else the description)": "Otomatik (testin ön koşul alanı, yoksa Xray Pre-Condition kayıtları, yoksa açıklama)",
@@ -908,6 +915,10 @@ window.I18N_TR = {
     [/^assigned to ([^·]+)$/, "$1 kişisine atandı"], [/^in test set (\S+)$/, "$1 test setinde"],
     [/^not assigned to ([^·]+?): ([^·]+)$/, "$1 kişisine atanamadı: $2"], [/^not added to test set (\S+): ([^·]+)$/, "$1 test setine eklenemedi: $2"],
     [/^(\S+): not assigned to (.+?): (.+)$/, "$1: $2 kişisine atanamadı: $3"], [/^(\S+): not added to test set (\S+): (.+)$/, "$1: $2 test setine eklenemedi: $3"],
+    // 0.49 missing stories as rows, grouped by epic
+    [/^(\d+) stor(?:y|ies) from one finding$/, "tek bulgudan $1 hikâye"], [/^(\d+) stor(?:y|ies)$/, "$1 hikâye"],
+    [/^(\d+) to review$/, "$1 incelenecek"], [/^(\d+) to draft$/, "$1 yazılacak"],
+    [/^Checklist: (.+)$/, (m, c) => "Kontrol listesi: " + tr1(c)],
     // 0.48 preconditions, download notices
     [/^Preparing the file…$/, "Dosya hazırlanıyor…"], [/^Preparing the (Excel|CSV|\.feature|Markdown) file…$/, "$1 dosyası hazırlanıyor…"],
     [/^The file could not be downloaded: (.+)$/, (m, e) => "Dosya indirilemedi: " + tr1(e)],

@@ -396,7 +396,7 @@
   .pc-gaps { display:flex; flex-direction:column; align-items:flex-start; gap:0; margin-top:4px; } .pc-gaps .linkish { text-align:left; padding:2px 0; }
   .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
   .gap-ev summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:4px; } .gap-ev ul { margin:6px 0 0; padding-left:18px; font-size:13px; } .gap-ev li { margin:2px 0; }
-  .gap-dismissed { opacity:.75; } .gap-done { margin-top:8px; font-size:14px; }
+  .gap-done { margin-top:8px; font-size:14px; }
   .sd-editor { display:flex; flex-direction:column; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
   .sd-editor label { display:flex; flex-direction:column; gap:4px; font-size:13px; } .sd-editor label > span, .sd-h > span:first-child { font-weight:600; }
   .sd-editor > button.small { align-self:flex-start; } .sd-h { display:flex; gap:10px; align-items:baseline; font-size:13px; } .sd-crits { display:flex; flex-direction:column; gap:6px; }
@@ -498,9 +498,30 @@
   .ep-name { font-weight:600; font-size:15px; min-width:280px; } .bchip.ep-new { background:var(--accent-soft); color:var(--accent); }
   .ep-items { list-style:none; padding:0; margin:6px 0; } .ep-items li { padding:5px 0; border-bottom:1px solid var(--line); font-size:13px; } .ep-items li:last-child { border-bottom:none; }
   .ep-items input { margin-right:6px; vertical-align:middle; } .ep-why { font-size:12px; margin-left:24px; }
-  .gap-group { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:10px; padding:10px 10px 2px; margin-bottom:12px; }
-  .gap-group-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:0 4px 8px; }
-  .gap-group-head h3 { margin:0; font-size:15px; } .gap-group .card { margin-bottom:8px; }
+  /* Missing stories: sections per epic, rows per story, splits indented under their finding */
+  .gap-sec { background:var(--card); border:1px solid var(--line); border-radius:10px; margin-bottom:14px; overflow:hidden; }
+  .gap-sec-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 14px; background:var(--subtle); border-bottom:1px solid var(--line); font-size:14px; }
+  .gap-sec-h a { font-weight:600; }
+  .gs-kind { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); background:var(--card); border:1px solid var(--line); border-radius:4px; padding:1px 6px; }
+  .gs-name { font-weight:600; } .gs-hint, .gs-count { color:var(--muted); font-size:13px; }
+  .gap-split { margin:6px 14px 10px 14px; border-left:3px solid var(--accent-line); }
+  .gap-split-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:6px 10px; font-size:13px; }
+  .gap-split .gap-row { margin-left:10px; }
+  .gap-row { border-bottom:1px solid var(--line); } .gap-sec > .gap-row:last-child, .gap-split .gap-row:last-child { border-bottom:0; }
+  .gap-split + .gap-row { border-top:1px solid var(--line); }
+  .gr-head { display:flex; gap:10px; align-items:center; padding:8px 14px 8px 8px; cursor:pointer; }
+  .gr-head:hover { background:var(--subtle); }
+  .gr-tw { border:0; background:none; padding:2px 4px; min-width:22px; color:var(--muted); font-size:13px; }
+  .gr-state { flex:none; width:108px; font-size:12px; font-weight:600; color:var(--muted); }
+  .gr-state.mid { color:var(--warn-ink); } .gr-state.ok { color:var(--ok-ink); }
+  .gr-main { flex:1; min-width:0; } .gr-title { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gr-sub { font-size:12px; color:var(--muted); margin-top:1px; } .gr-conf.ok { color:var(--ok-ink); } .gr-conf.mid { color:var(--warn-ink); } .gr-conf.bad { color:var(--bad-ink); }
+  .gr-busy { font-size:13px; } .gr-key { font-size:13px; white-space:nowrap; }
+  .gap-row.open > .gr-head { background:var(--accent-soft); }
+  .gr-body { padding:4px 16px 14px 44px; }
+  .gr-body .sd-editor { margin-top:10px; }
+  .gap-dismissed .gr-title { color:var(--muted); }
+  @media (max-width: 700px) { .gr-state { width:auto; } .gr-head { flex-wrap:wrap; } .gr-body { padding-left:16px; } }
   .gap-ev summary .ev-keys { color:var(--ink); font-weight:600; margin-left:4px; }
   .split-part { display:flex; gap:8px; align-items:flex-start; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
   .split-n { font-weight:700; color:var(--accent); min-width:16px; padding-top:4px; }
@@ -3292,7 +3313,7 @@ function ncrView(d) {
 // Behaviour that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
 // promised by an epic, but written down in no story. The AI drafts a story from the evidence only;
 // nothing goes to Jira before "Create in Jira".
-const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {}, merge: {}, evOpen: {}, q: "" };
+const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {}, merge: {}, evOpen: {}, q: "", rows: new Set() };
 
 async function loadStories() {
   const key = project();
@@ -3457,6 +3478,7 @@ async function gapAction(g, action) {
     if (action === "publish" && r.dry_run) msg(`Dry run: would create the ${r.type} "${r.summary}"${r.epic ? ` under ${r.epic}` : ""}, linked to ${r.links.join(", ")}. Nothing was changed in Jira.`);
     else {
       putGap(r);
+      if (action === "draft" && !stState.bulk) stState.rows.add(r.id);
       if (action === "publish") msg(`${r.jira_key} created${r.linked?.length ? `, linked to ${r.linked.join(", ")}` : ""}.`);
     }
   } catch (e) { msg("Error: " + e.message); }
@@ -3539,21 +3561,39 @@ function draftEditor(g) {
   return box;
 }
 
-function gapCard(g) {
-  const busy = stState.busy[g.id], [cl, cc] = confLabel[g.confidence] || confLabel.low;
-  return el("div", { class: "card gap gap-" + g.status, id: "gap-" + g.id },
-    el("div", { class: "gap-head" },
-      el("span", { class: "bchip" }, srcLabel[g.source] || g.source),
-      g.category ? el("span", { class: "bchip" }, CAT_LABEL[g.category] || g.category) : null,
-      g.status === "open" || g.status === "drafted" ? el("span", { class: "bchip " + cc }, cl) : null,
-      g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
-      (g.components || []).map(c => el("span", { class: "ver-pill", translate: "no" }, c)),
-      el("span", { class: "grow" }),
-      el("span", { class: "muted", style: "font-size:12px" }, { open: "", drafted: "Draft to review", published: "Created in Jira", dismissed: "Dismissed" }[g.status] || "")),
-    el("h3", { class: "gap-title", translate: "no" }, g.title),
-    g.behaviour && norm(g.behaviour) !== norm(g.title) ? el("p", { style: "margin:4px 0" }, g.source === "spec" ? el("span", { class: "muted" }, "Not described yet: ") : null, el("span", { translate: "no" }, g.behaviour)) : null,
+// One missing story: a one-line row (state, title, where it comes from, the next step); click it
+// to see why it was found, its evidence and, once drafted, the story to review.
+const GAP_STATE = { open: ["To draft", ""], drafted: ["Draft to review", "mid"], published: ["Created", "ok"], dismissed: ["Dismissed", ""] };
+const SRC_TEXT = { test: "Tests", ncr: "NCR", bug: "Bug", epic: "Epic description", mixed: "Tests and reports", spec: "Specification", category: "Checklist" };
+const rowOpen = g => stState.rows.has(g.id) || !!stState.split[g.id] || !!(stState.merge[g.id] && mergeable(g).length);
+function toggleRow(g) { stState.rows.has(g.id) ? stState.rows.delete(g.id) : stState.rows.add(g.id); renderStories(); }
+function gapRow(g) {
+  const busy = stState.busy[g.id], open = rowOpen(g), [cl, cc] = confLabel[g.confidence] || confLabel.low;
+  const [sl, sc] = GAP_STATE[g.status] || [g.status, ""];
+  const title = g.status !== "open" && g.draft?.summary ? g.draft.summary : g.title;
+  const keys = (g.evidence || []).filter(e => e.kind !== "epic").map(e => e.key);
+  const src = g.source === "category" && g.category ? `Checklist: ${CAT_LABEL[g.category] || g.category}` : SRC_TEXT[g.source] || g.source;
+  const next = busy ? el("span", { class: "muted gr-busy" }, { draft: "Drafting…", split: "Splitting…", publish: "Creating in Jira…", dismiss: "Saving…", reopen: "Saving…" }[busy] || "Working…")
+    : g.status === "open" ? (open ? null : el("button", { class: "small primary", onclick: () => gapAction(g, "draft") }, "Draft with AI"))
+    : g.status === "drafted" ? el("button", { class: "small", onclick: () => toggleRow(g) }, open ? "Hide draft" : "Review draft")
+    : g.status === "published" ? el("span", { class: "gr-key" }, "✓ ", jk(g.jira_key))
+    : el("button", { class: "small", onclick: () => gapAction(g, "reopen") }, "Reopen");
+  const head = el("div", { class: "gr-head", onclick: e => { if (!e.target.closest("button, a, input, select, textarea, summary")) toggleRow(g); } },
+    el("button", { type: "button", class: "gr-tw", "aria-expanded": String(open), title: open ? "Hide the details" : "Show the details", "aria-label": open ? "Hide the details" : "Show the details", onclick: () => toggleRow(g) }, open ? "▾" : "▸"),
+    el("span", { class: "gr-state " + sc }, sl),
+    el("div", { class: "gr-main" },
+      el("div", { class: "gr-title", translate: "no" }, title),
+      el("div", { class: "gr-sub" },
+        el("span", {}, src),
+        keys.length ? [" · ", el("span", { translate: "no" }, keys.slice(0, 4).join(", ") + (keys.length > 4 ? ` +${keys.length - 4}` : ""))] : null,
+        g.status === "open" || g.status === "drafted" ? [" · ", el("span", { class: "gr-conf " + cc }, cl)] : null)),
+    next);
+  if (!open) return el("div", { class: `gap-row gap-${g.status}`, id: "gap-" + g.id }, head);
+  const body = el("div", { class: "gr-body" },
+    g.behaviour && norm(g.behaviour) !== norm(g.title) ? el("p", { style: "margin:0 0 4px" }, g.source === "spec" ? el("span", { class: "muted" }, "Not described yet: ") : null, el("span", { translate: "no" }, g.behaviour)) : null,
     g.quote && g.source === "epic" ? el("blockquote", { class: "gap-quote", translate: "no" }, `“${g.quote}”`) : null,
     gapWhy(g),
+    (g.components || []).length ? el("p", { class: "muted", style: "margin:4px 0; font-size:13px" }, "Component: ", el("span", { translate: "no" }, g.components.join(", "))) : null,
     splitHint(g) ? el("div", { class: "banner" }, el("b", {}, `Looks like ${plural(g.parts.length, "story", "stories")}: `),
       el("span", { translate: "no" }, g.parts.join(" · ")), " ", el("button", { class: "small", onclick: () => askSplit(g) }, "Split…")) : null,
     stState.split[g.id] ? splitEditor(g) : null,
@@ -3571,8 +3611,8 @@ function gapCard(g) {
       el("button", { ...(busy ? { disabled: "" } : {}), onclick: () => gapAction(g, "dismiss") }, "Not a missing story")) : null,
     g.status === "drafted" ? (busy ? el("p", { class: "muted" }, busy === "publish" ? "Creating in Jira…" : "Drafting…") : draftEditor(g)) : null,
     g.status === "published" ? el("div", { class: "gap-done" }, "✓ Created ", jk(g.jira_key), g.linked?.length ? [" · linked to ", g.linked.map((k, i) => [i ? ", " : "", jk(k)])] : null,
-      g.warnings?.length ? el("ul", { class: "s-mid", translate: "no" }, g.warnings.map(w => el("li", {}, w))) : null) : null,
-    g.status === "dismissed" ? el("div", { class: "fbar" }, el("button", { onclick: () => gapAction(g, "reopen") }, "Reopen")) : null);
+      g.warnings?.length ? el("ul", { class: "s-mid", translate: "no" }, g.warnings.map(w => el("li", {}, w))) : null) : null);
+  return el("div", { class: `gap-row gap-${g.status} open`, id: "gap-" + g.id }, head, body);
 }
 
 // ------------------------------------------------------------ epic grouping
@@ -3684,48 +3724,72 @@ function renderStories() {
     el("div", { id: "stories-job" }),
     shown.length > 3 ? el("div", { class: "fbar" }, el("input", { type: "search", class: "search", id: "st-q", placeholder: "Search titles, keys, evidence…", value: stState.q, style: "min-width:320px", oninput: e => { stState.q = e.target.value; filterGaps(); } }),
       el("span", { id: "st-hits", class: "muted", style: "font-size:13px" })) : null,
-    shown.length ? groupGaps(shown) : el("div", { class: "empty" },
+    shown.length ? gapSections(shown) : el("div", { class: "empty" },
       stState.view === "todo" ? (gaps.length ? "Nothing left to do: every gap is created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
       stState.view === "published" ? "No stories created yet." : "Nothing dismissed."));
   filterGaps();
-  if (stState.focus) { const f = document.getElementById("gap-" + stState.focus); stState.focus = null; f?.scrollIntoView({ block: "center" }); }
-}
-// The stories of one split together, under their group; the rest as they come.
-function groupGaps(list) {
-  const out = [], done = new Set();
-  for (const g of list) {
-    if (!g.split_from) { out.push(gapCard(g)); continue; }
-    if (done.has(g.split_from)) continue;
-    done.add(g.split_from);
-    const kids = list.filter(x => x.split_from === g.split_from);
-    const open = kids.filter(x => x.status === "open"), anyBusy = kids.some(x => stState.busy[x.id]);
-    out.push(el("div", { class: "gap-group", "data-group": g.split_from },
-      el("div", { class: "gap-group-head" },
-        el("span", { "aria-hidden": "true" }, "🧩"), el("h3", { translate: "no" }, g.group || "Split"),
-        el("span", { class: "muted", style: "font-size:13px" }, plural(kids.length, "story", "stories")),
-        g.epic ? el("span", { class: "ver-pill", title: "Epic" }, "📘 ", jk(g.epic)) : null,
-        el("span", { class: "grow" }),
-        open.length > 1 ? el("button", { class: "small", ...(anyBusy ? { disabled: "" } : {}), title: "Let the AI draft every story of this group that has no draft yet, one after the other", onclick: () => draftAll(open) }, `Draft all ${open.length}`) : null,
-        el("button", { class: "small", title: "Put the stories of this split back together (while none of them is drafted)", onclick: () => undoSplit(g.split_from) }, "Undo split")),
-      kids.map(gapCard)));
+  if (stState.focus) {
+    const id = stState.focus; stState.focus = null;
+    if (!stState.rows.has(id) && (stState.data?.gaps || []).some(g => g.id === id)) { stState.rows.add(id); stState.focus = id; return renderStories(); }
+    document.getElementById("gap-" + id)?.scrollIntoView({ block: "center" });
   }
-  return out;
+}
+// The stories grouped by the epic they are created under (epics first, then "No epic"); inside, the
+// stories split from one finding stay together, indented under the finding's name.
+const epicNames = () => Object.fromEntries((stState.data?.gaps || []).flatMap(g => (g.evidence || []).filter(e => e.kind === "epic" && e.summary).map(e => [e.key, e.summary])));
+function gapCounts(items) {
+  const n = s => items.filter(g => g.status === s).length;
+  return [plural(items.length, "story", "stories"), n("drafted") ? `${n("drafted")} to review` : "", n("open") && n("open") < items.length ? `${n("open")} to draft` : ""].filter(Boolean).join(" · ");
+}
+function gapSections(list) {
+  const names = epicNames();
+  const epics = [...new Set(list.map(g => g.epic || ""))].sort((a, b) => (!a) - (!b) || a.localeCompare(b, undefined, { numeric: true }));
+  return epics.map(ep => {
+    const items = list.filter(g => (g.epic || "") === ep), rows = [], done = new Set();
+    for (const g of items) {
+      if (!g.split_from) { rows.push(gapRow(g)); continue; }
+      if (done.has(g.split_from)) continue;
+      done.add(g.split_from);
+      rows.push(splitBlock(g, items.filter(x => x.split_from === g.split_from)));
+    }
+    return el("section", { class: "gap-sec" + (ep ? "" : " no-epic") },
+      el("div", { class: "gap-sec-h" },
+        ep ? [el("span", { class: "gs-kind" }, "Epic"), jk(ep), names[ep] ? el("span", { class: "gs-name", translate: "no" }, names[ep]) : null]
+           : [el("span", { class: "gs-kind" }, "No epic"), el("span", { class: "gs-hint" }, "Created without an epic: Epic grouping above can suggest one")],
+        el("span", { class: "grow" }),
+        el("span", { class: "gs-count" }, gapCounts(items))),
+      rows);
+  });
+}
+// Stories the AI split from one finding: indented under the finding's name.
+function splitBlock(g, kids) {
+  const open = kids.filter(x => x.status === "open"), anyBusy = kids.some(x => stState.busy[x.id]);
+  return el("div", { class: "gap-split", "data-group": g.split_from },
+    el("div", { class: "gap-split-h" },
+      el("span", { class: "gs-kind" }, "Split"),
+      el("span", { class: "gs-name", translate: "no" }, g.group || "One finding"),
+      el("span", { class: "gs-count" }, `${plural(kids.length, "story", "stories")} from one finding`),
+      el("span", { class: "grow" }),
+      open.length > 1 ? el("button", { class: "small", ...(anyBusy ? { disabled: "" } : {}), title: "Let the AI draft every story of this split that has no draft yet, one after the other", onclick: () => draftAll(open) }, `Draft all ${open.length}`) : null,
+      kids.every(x => x.status === "open") ? el("button", { class: "small", title: "Put these stories back together into the one finding", onclick: () => undoSplit(g.split_from) }, "Undo split") : null),
+    kids.map(gapRow));
 }
 async function draftAll(list) {
-  for (const g of list) { if (g.status === "open") await gapAction(g, "draft"); }
+  stState.bulk = true;
+  try { for (const g of list) { if (g.status === "open") await gapAction(g, "draft"); } } finally { stState.bulk = false; }
   msg(`${plural(list.length, "story", "stories")} drafted: review them before you create them in Jira.`);
 }
 // Search: hide the cards (and groups) that do not match every word typed.
 function filterGaps() {
   const words = stState.q.toLowerCase().split(/\s+/).filter(Boolean);
   let shown = 0, all = 0;
-  document.querySelectorAll("#stories .card.gap").forEach(c => {
+  document.querySelectorAll("#stories .gap-row").forEach(c => {
     const g = (stState.data?.gaps || []).find(x => "gap-" + x.id === c.id);
     const text = ([g?.title, g?.behaviour, g?.group, g?.epic, ...(g?.evidence || []).flatMap(e => [e.key, e.summary])].join(" ")).toLowerCase();
     const ok = words.every(w => text.includes(w));
     c.style.display = ok ? "" : "none"; all++; shown += ok;
   });
-  document.querySelectorAll("#stories .gap-group").forEach(gr => { gr.style.display = [...gr.querySelectorAll(".card.gap")].some(c => c.style.display !== "none") ? "" : "none"; });
+  document.querySelectorAll("#stories .gap-split, #stories .gap-sec").forEach(gr => { gr.style.display = [...gr.querySelectorAll(".gap-row")].some(c => c.style.display !== "none") ? "" : "none"; });
   const h = $("#st-hits"); if (h) h.textContent = words.length ? `${shown} of ${all} match` : "";
 }
 

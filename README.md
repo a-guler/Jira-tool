@@ -535,6 +535,17 @@ Items that already match a story closely are counted as *Already described, not 
 them instead of writing a new story. The rest are grouped by meaning and the AI names each gap
 (*Wishlist: save products for later*) with the reason and the evidence keys.
 
+**How the list reads.** The gaps are grouped by where the story will go in Jira: one section per
+epic (*Epic SHOP-20 · Customer accounts*), then *No epic* (Epic grouping can suggest one). Each
+section says how many stories it holds, how many drafts wait for review and how many are still to
+draft. Stories split from one finding are indented together under its name (*Split · Wishlist: save
+products for later · 2 stories from one finding*), inside the section of their epic. Each story is
+one line: its state (*To draft*, *Draft to review*, *Created*, *Dismissed*), its title, where it
+was found (*Tests · SHOP-107 · High confidence*) and the next step (**Draft with AI**, **Review
+draft**, the Jira key). Click a line to see why it was found, its evidence and, once drafted, the
+draft to edit; click it again to close it. Search hides the lines, and the sections, that do not
+match.
+
 **Draft with AI** writes a user story, a description and acceptance criteria. Every criterion
 names the test, NCR or epic sentence it comes from; open questions are listed instead of guessed.
 The draft is checked before you create it: criteria without an observable result (*Then …*), vague
@@ -546,7 +557,7 @@ written in Jira before that click, and dry run writes nothing at all. *Dismiss* 
 **One story per feature.** A story should be one feature a user can use on its own (a tool, command,
 screen, panel, report or setting), so it can be built, tested and accepted alone; features that work
 alike are still separate stories, kept together by a group or epic. When a gap covers several, its
-card says *Looks like N stories*. **Split…** (on any open gap, also one with a single requirement or
+details say *Looks like N stories*. **Split…** (on any open gap, also one with a single requirement or
 test that lists several features, and on drafts) asks the AI for one story per feature (no fixed limit: a tool, command, screen, panel, report or setting; features that work alike are still separate), each with its behaviour and its share
 of the evidence – a test that shows several features can back each of their stories – and a group name (and the epic)
 to keep them together. Change titles, choose which stories each piece of evidence backs (numbered buttons) or remove a story, then **Split into N stories**:
