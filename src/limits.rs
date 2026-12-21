@@ -43,6 +43,10 @@ pub struct Totals {
     /// Input tokens the server read from its prompt cache (cheaper and faster).
     #[serde(default)]
     pub cached_input_tokens: u64,
+    /// Milliseconds spent waiting for answers, added up over the requests (parallel requests
+    /// overlap, so this can be more than the time that passed).
+    #[serde(default)]
+    pub ai_ms: u64,
 }
 
 impl Totals {
@@ -61,6 +65,7 @@ impl Totals {
             cached_input_tokens: self
                 .cached_input_tokens
                 .saturating_sub(base.cached_input_tokens),
+            ai_ms: self.ai_ms.saturating_sub(base.ai_ms),
         }
     }
 }
@@ -71,6 +76,8 @@ pub struct Meter {
     output: AtomicU64,
     cached: AtomicU64,
     requests: AtomicU64,
+    /// Milliseconds spent waiting for answers.
+    waited_ms: AtomicU64,
     estimated: AtomicU64,
     busy: AtomicU64,
     /// While the gateway is busy: when requests continue (unix ms), else 0.
@@ -80,7 +87,8 @@ pub struct Meter {
 }
 
 impl Meter {
-    pub fn add(&self, u: TokenUsage, estimated: bool) {
+    pub fn add(&self, u: TokenUsage, estimated: bool, ms: u64) {
+        self.waited_ms.fetch_add(ms, Ordering::Relaxed);
         self.input.fetch_add(u.input, Ordering::Relaxed);
         self.output.fetch_add(u.output, Ordering::Relaxed);
         self.cached.fetch_add(u.cached, Ordering::Relaxed);
@@ -97,6 +105,7 @@ impl Meter {
             estimated_requests: self.estimated.load(Ordering::Relaxed),
             busy_retries: self.busy.load(Ordering::Relaxed),
             cached_input_tokens: self.cached.load(Ordering::Relaxed),
+            ai_ms: self.waited_ms.load(Ordering::Relaxed),
         }
     }
 
@@ -353,10 +362,11 @@ impl Ai for Metered {
         let input_estimate = estimate_tokens(system) + estimate_tokens(user);
         let started = Instant::now();
         let mut attempt = 0u32;
-        let (text, usage) = loop {
+        let ((text, usage), waited) = loop {
             self.limiter.acquire(input_estimate).await;
+            let asked = Instant::now();
             let err = match self.inner.complete_tier(tier, system, user, schema).await {
-                Ok(r) => break r,
+                Ok(r) => break (r, asked.elapsed()),
                 Err(e) => e,
             };
             let Some(busy) = err.downcast_ref::<Busy>() else {
@@ -402,7 +412,7 @@ impl Ai for Metered {
                 true,
             ),
         };
-        self.meter.add(u, estimated);
+        self.meter.add(u, estimated, waited.as_millis() as u64);
         self.meter.slowed_rpm.store(
             u64::from(self.limiter.slowed().unwrap_or(0)),
             Ordering::Relaxed,
@@ -487,6 +497,7 @@ mod tests {
             estimated_requests: 0,
             busy_retries: 0,
             cached_input_tokens: 0,
+            ai_ms: 0,
         };
         let b = Totals {
             input_tokens: 4,
@@ -495,6 +506,7 @@ mod tests {
             estimated_requests: 0,
             busy_retries: 0,
             cached_input_tokens: 0,
+            ai_ms: 0,
         };
         assert_eq!(a.since(&b).total(), 10);
     }

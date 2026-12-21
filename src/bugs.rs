@@ -52,6 +52,11 @@ pub struct BugDraft {
     pub reason: String,
 }
 
+/// Seconds, to a tenth.
+fn secs(d: std::time::Duration) -> f64 {
+    (d.as_secs_f64() * 10.0).round() / 10.0
+}
+
 /// What the tester saw.
 #[derive(Debug, Default, Deserialize)]
 pub struct BugRequest {
@@ -304,12 +309,46 @@ impl Analyzer {
     }
 
     /// Draft a bug report for a failed test, with similar bugs and NCRs to check first.
+    ///
+    /// The Jira reads run at the same time, and the similar issues are read while the AI writes.
     pub async fn draft_bug(&self, project: &str, r: &BugRequest) -> Result<Value> {
         if r.actual.trim().is_empty() {
             bail!("say what happened first");
         }
-        let (test, steps) = self.steps_of(&r.test).await?;
-        let req_types = self.requirement_types_for(project).await;
+        let started = std::time::Instant::now();
+        // what Jira has to say, read at the same time (each read waits a few hundred ms)
+        let exec = async {
+            match r.execution.trim() {
+                "" => None,
+                k => self.issue(k).await.ok(),
+            }
+        };
+        let (
+            test_steps,
+            req_types,
+            types,
+            (ncr_types, _),
+            exec,
+            versions,
+            severities,
+            priorities,
+            components,
+        ) = tokio::join!(
+            self.steps_of(&r.test),
+            self.requirement_types_for(project),
+            self.jira.issue_types(project),
+            self.ncr_types_for(project),
+            exec,
+            self.jira.versions(project),
+            self.severity_scale(),
+            self.jira.priorities(),
+            self.jira.components(project),
+        );
+        let (test, steps) = test_steps?;
+        let types = types.unwrap_or_default();
+        let versions = versions.unwrap_or_default();
+        let priorities = priorities.unwrap_or_default();
+        let components = components.unwrap_or_default();
         let story = test
             .links
             .iter()
@@ -320,22 +359,35 @@ impl Analyzer {
             .map(|l| l.key.clone());
         let story = match story {
             Some(k) => self.issue(&k).await.ok(),
-            // the link may only be listed on the story's side
-            None => self
-                .jira
-                .search(
-                    &format!(
-                        "project = \"{project}\" AND issuetype in ({})",
+            // the link may only be listed on the story's side: Jira finds it (reading every
+            // story of the project only if it cannot)
+            None => {
+                let of = |extra: &str| {
+                    format!(
+                        "project = \"{project}\" AND issuetype in ({}){extra}",
                         crate::types::jql_list(&req_types)
-                    ),
-                    crate::analyzer::MAX_REQUIREMENTS,
-                )
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .find(|r| r.links.iter().any(|l| l.key == test.key)),
+                    )
+                };
+                let linked = self
+                    .jira
+                    .search(
+                        &of(&format!(" AND issue in linkedIssues(\"{}\")", test.key)),
+                        20,
+                    )
+                    .await;
+                let found = match linked {
+                    Ok(v) => v,
+                    Err(_) => self
+                        .jira
+                        .search(&of(""), crate::analyzer::MAX_REQUIREMENTS)
+                        .await
+                        .unwrap_or_default(),
+                };
+                found
+                    .into_iter()
+                    .find(|r| r.links.iter().any(|l| l.key == test.key))
+            }
         };
-        let types = self.jira.issue_types(project).await.unwrap_or_default();
         let bug_kinds = {
             let b = bug_types(&types);
             if b.is_empty() {
@@ -344,18 +396,13 @@ impl Analyzer {
                 b
             }
         };
-        let (ncr_kinds, _) = self.ncr_types_for(project).await;
-        let ncr_kinds: Vec<String> = ncr_kinds
-            .into_iter()
+        let ncr_kinds: Vec<String> = ncr_types
+            .iter()
             .filter(|t| types.is_empty() || types.contains(t))
             .filter(|t| !bug_kinds.contains(t))
+            .cloned()
             .collect();
         // the version under test: the execution's release, else the story's
-        let exec = match r.execution.trim() {
-            "" => None,
-            k => self.issue(k).await.ok(),
-        };
-        let versions = self.jira.versions(project).await.unwrap_or_default();
         let known = |v: &Vec<String>| -> Vec<String> {
             v.iter()
                 .filter(|n| versions.is_empty() || versions.iter().any(|x| &x.name == *n))
@@ -377,9 +424,6 @@ impl Analyzer {
                 false => std::cmp::Ordering::Equal,
             })
         });
-        let severities = self.severity_scale().await;
-        let priorities = self.jira.priorities().await.unwrap_or_default();
-        let components = self.jira.components(project).await.unwrap_or_default();
         let kn = self.knowledge(project);
 
         let mut user = format!(
@@ -450,8 +494,43 @@ impl Analyzer {
             kn.system_text(),
             language_rule(&self.s.output_language)
         );
-        let mut d: BugDraft =
-            complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        // bugs and NCRs that may already describe it: read (and their texts embedded) while the
+        // AI writes the report
+        let mut look: Vec<String> = bug_kinds.clone();
+        for t in &ncr_types {
+            if !look.contains(t) {
+                look.push(t.clone());
+            }
+        }
+        let cand_text = |c: &Issue| format!("{} {}", c.summary, clip(&c.description, 300));
+        let candidates = async {
+            let cands = self
+                .jira
+                .search(
+                    &format!(
+                        "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
+                        crate::types::jql_list(&look)
+                    ),
+                    400,
+                )
+                .await
+                .unwrap_or_default();
+            if self.embedder.is_some() && !cands.is_empty() {
+                // kept by the embedding cache: only the report's own text is embedded later
+                let texts: Vec<String> = cands.iter().map(cand_text).collect();
+                let _ = self.vectors(&texts).await;
+            }
+            cands
+        };
+        let jira_s = started.elapsed();
+        let asked = std::time::Instant::now();
+        let ai = async {
+            let d = complete_json::<BugDraft>(self.ai.as_ref(), &system, &user, self.s.redact_pii)
+                .await;
+            (d, asked.elapsed())
+        };
+        let ((d, ai_s), cands) = tokio::join!(ai, candidates);
+        let mut d = d?;
         // only values Jira knows
         if !severities.is_empty() && !severities.contains(&d.severity) {
             d.severity = String::new();
@@ -475,31 +554,8 @@ impl Analyzer {
         }
         d.summary = clip(&d.summary, 250);
 
-        // bugs and NCRs that may already describe it
-        let (ncr_types, _) = self.ncr_types_for(project).await;
-        let mut look: Vec<String> = bug_kinds.clone();
-        for t in ncr_types {
-            if !look.contains(&t) {
-                look.push(t);
-            }
-        }
-        let cands = self
-            .jira
-            .search(
-                &format!(
-                    "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
-                    crate::types::jql_list(&look)
-                ),
-                400,
-            )
-            .await
-            .unwrap_or_default();
         let mut texts = vec![format!("{} {}", d.summary, d.actual)];
-        texts.extend(
-            cands
-                .iter()
-                .map(|c| format!("{} {}", c.summary, clip(&c.description, 300))),
-        );
+        texts.extend(cands.iter().map(cand_text));
         let vecs = self.vectors(&texts).await;
         let floor = if vecs.embedded() {
             self.sim_thresholds().0
@@ -541,6 +597,14 @@ impl Analyzer {
                 "done": c.done, "similarity": (s * 100.0).round() / 100.0,
             })).collect::<Vec<_>>(),
             "with_embeddings": vecs.embedded(),
+            // where the time went: reading Jira, waiting for the AI, and finding similar issues
+            // after the AI answered (they are looked for while it writes)
+            "timing": {
+                "jira_s": secs(jira_s),
+                "ai_s": secs(ai_s),
+                "similar_s": secs(started.elapsed().saturating_sub(jira_s + ai_s)),
+                "total_s": secs(started.elapsed()),
+            },
         }))
     }
 

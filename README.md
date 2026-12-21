@@ -481,7 +481,10 @@ views, switched at the top. No AI is used, except to draft a bug report.
   The AI drafts the report from your words, the test, its steps and its story: a summary that says
   what is wrong and where, steps to reproduce, expected and actual result, severity (from your Jira's
   values, most severe first, with the reason), priority and components. Bugs and NCRs of the project
-  that look alike are listed first, so you can comment on one instead. Edit anything:
+  that look alike are listed first, so you can comment on one instead. Below the buttons the draft says
+  where the time went (*Drafted in 26.5s: Jira 1.4s · AI 24.8s · similar issues 0.3s*): Jira is read
+  with all requests at once, and the look-alikes are found while the AI writes. When the AI takes most
+  of the time, the model is what to change (Settings → AI). Edit anything:
   - **Type**: the project's bug types (Bug, Defect) or, for a nonconformity, its NCR types (Settings →
     NCRs);
   - **Labels**: `found-by-test` to start with; **✦ Suggested** labels come with their reason (on a
@@ -720,7 +723,8 @@ the header, or Settings → **Language** → *Interface language*. The choice is
 preferences; until you choose, the app follows the system language. Dates are shown the Turkish way too.
 
 What stays as it is: Jira data (issue keys, summaries, statuses, priorities, components, field names)
-and what the AI writes (that follows *Write tests in*, below). The status report of the Portfolio
+and what the AI writes (that follows *Write tests in*, below). Translations are remembered while the
+app is open, so pages drawn again (a filter, a search) cost no translation time. The status report of the Portfolio
 is copied and downloaded as Markdown in the interface language; its Excel file stays in English.
 
 ## Output language
@@ -959,6 +963,17 @@ Tips for local models:
 - **Progress**: *Analyze project* runs in the background. A panel shows the current step, stories done out of the total,
   time elapsed and an estimate of the time left, with a **Cancel** button. You can switch projects or reopen the window;
   the run keeps going and the panel comes back.
+- **Where the time goes**: each step shows how long it took, and for steps that ask the AI, how many answers it waited
+  for and how long each took on average (*Stories 3m 25s · 41 AI answers, 4.7s each*). The report keeps this for the
+  run (*This run took 4m 12s: …*); the field check, NCR check, grouping, missing stories and specification checks show
+  it in their panels too. Many seconds per answer: a lighter model, smaller batches or more parallel requests (below)
+  help; Jira taking long: an Extra JQL filter reads less.
+- **Jira is read in parallel**: on Data Center / Server the first page of a search says how many issues there are, and
+  the other pages (in Jira's own page size, 250 asked) are read at the same time, at most 6 requests at once.
+  Stories, tests and NCRs are read together.
+- **Long lists are drawn a page at a time**: the coverage report and field suggestions show 200 rows, the test case
+  drafts 25 stories, with **Show more** and **Show all**; the search box searches everything, drawn or not, and a
+  change (approving a draft, ticking a suggestion) keeps what was shown.
 - **Only changed stories are analysed again.** Each story's AI result is saved with a fingerprint of everything the AI
   was given (story text, acceptance criteria, linked and similar tests, model, instructions). The next run re-uses results
   for stories whose fingerprint is unchanged, so a second run of a large project takes a fraction of the time.

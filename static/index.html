@@ -593,6 +593,12 @@
   .job .steps span { padding:2px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); }
   .job .steps span.now { background:var(--accent-soft); color:var(--accent); font-weight:600; }
   .job .steps span.past { color:var(--past); }
+  .job .steps small { font-weight:400; opacity:.85; }
+  .bug-time { font-size:12px; margin:8px 0 0; }
+  .more-rows:not(:empty) { display:flex; gap:10px; align-items:center; justify-content:center; padding:12px 0 4px; font-size:13px; }
+  .step-times { display:flex; gap:4px 12px; flex-wrap:wrap; align-items:baseline; margin:6px 0 2px; font-size:12px; }
+  .step-times .st b { font-weight:600; }
+  .step-times .st.now b { color:var(--accent); }
   .notes { white-space:pre-wrap; font-size:13px; background:var(--subtle); border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
   /* setup assistant */
@@ -740,6 +746,33 @@ function searchBox(id, ph, rows, hits) {
   setTimeout(apply);
   return input;
 }
+// ---- Long lists: drawn a page at a time, so thousands of stories or drafts open at once.
+// pagedList draws `items` into `box` and puts "Show more" in `foot`; `shown` (optional, an object)
+// remembers how many were drawn, so a redraw after a change keeps them. dataSearch is a search
+// box that filters the data (every item, drawn or not) instead of the rows on the page.
+const PAGE_ROWS = 200;
+function pagedList(box, items, draw, { page = PAGE_ROWS, foot, shown } = {}) {
+  let n = 0;
+  const footer = foot || el("div", { class: "more-rows" });
+  const more = k => {
+    const next = items.slice(n, n + k); n += next.length;
+    if (shown) shown.n = n;
+    box.append(...next.map(draw));
+    const left = items.length - n;
+    fill(footer, left > 0 ? [el("span", { class: "muted" }, `Showing ${n} of ${items.length}`),
+      el("button", { onclick: () => more(page) }, `Show ${Math.min(left, page)} more`),
+      el("button", { class: "linkish", onclick: () => more(left) }, `Show all ${items.length}`)] : null);
+  };
+  box.replaceChildren();
+  more(Math.max(page, shown?.n || 0));
+  return footer;
+}
+const searchWords = id => (searches[id] || "").toLowerCase().split(/\s+/).filter(Boolean);
+function dataSearch(id, ph, onChange) {
+  let t;
+  return el("input", { type: "search", id, placeholder: ph, value: searches[id] || "", class: "search",
+    oninput: e => { searches[id] = e.target.value; clearTimeout(t); t = setTimeout(onChange, 150); } });
+}
 // replaceChildren, skipping null / false / nested arrays like el() does
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false).map(k => k instanceof Node ? k : String(k)));
@@ -855,9 +888,20 @@ const T_ATTR = new WeakMap();      // element -> { attr: [english, translated] }
 const T_ATTRS = ["title", "placeholder", "aria-label", "label"];
 const tNorm = s => s.replace(/\s+/g, " ").trim();
 let tPrefixes = [];
+// Translations already made: a page shows the same texts again and again (and every redraw shows
+// them anew), and finding one tries hundreds of patterns. Emptied when the language changes.
+const T_MEMO = new Map();
 function tr1(s) {
   const d = I18N[LANG];
   if (!d || !s || !/[A-Za-z%]/.test(s)) return s;
+  let out = T_MEMO.get(s);
+  if (out === undefined) {
+    if (T_MEMO.size > 50000) T_MEMO.clear();
+    T_MEMO.set(s, out = tr1New(s, d));
+  }
+  return out;
+}
+function tr1New(s, d) {
   const k = tNorm(s);
   let out = d.text[k];
   if (out == null && k.length < 600) {
@@ -897,9 +941,10 @@ function trMd(md) {
 }
 window.tr1 = tr1;
 const tSkip = n => n.closest?.("script,style,textarea,[translate=no]");
-function tText(n) {
+// checked: the caller knows the node is not in a part that stays as it is (tWalk)
+function tText(n, checked) {
   const p = n.parentElement;
-  if (!p || tSkip(p)) return;
+  if (!p || (!checked && tSkip(p))) return;
   const cur = n.nodeValue, was = T_ORIG.get(n);
   if (was && was[1] === cur) return;
   const t = tr1(cur);
@@ -909,9 +954,9 @@ function tText(n) {
   T_ORIG.set(n, [cur, t]);
   n.nodeValue = t;
 }
-function tAttrs(e) {
+function tAttrs(e, checked) {
   // a text area's text is the user's, but its placeholder and title are ours
-  if (e.tagName === "TEXTAREA" ? e.parentElement && tSkip(e.parentElement) : tSkip(e)) return;
+  if (!checked && (e.tagName === "TEXTAREA" ? e.parentElement && tSkip(e.parentElement) : tSkip(e))) return;
   let m = T_ATTR.get(e);
   for (const a of T_ATTRS) {
     const cur = e.getAttribute(a);
@@ -923,13 +968,23 @@ function tAttrs(e) {
     e.setAttribute(a, t);
   }
 }
+// The walk leaves out what stays as it is (scripts, styles, text areas, [translate=no]: Jira's and
+// the user's own text) without looking at each text node inside it.
+const T_KEEP = new Set(["SCRIPT", "STYLE", "TEXTAREA"]);
+const T_FILTER = { acceptNode: n => {
+  if (n.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
+  if (n.tagName === "TEXTAREA") { tAttrs(n, true); return NodeFilter.FILTER_REJECT; }
+  return T_KEEP.has(n.tagName) || n.getAttribute("translate") === "no" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+} };
 function tWalk(root) {
   if (LANG === "en" || !root) return;
   if (root.nodeType === 3) return tText(root);
   if (root.nodeType !== 1) return;
-  tAttrs(root);
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? tText(n) : tAttrs(n);
+  if (root.parentElement && tSkip(root.parentElement)) return;
+  if (T_FILTER.acceptNode(root) === NodeFilter.FILTER_REJECT) return;
+  tAttrs(root, true);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, T_FILTER);
+  for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? tText(n, true) : tAttrs(n, true);
 }
 new MutationObserver(recs => {
   if (LANG === "en") return;
@@ -1027,6 +1082,7 @@ function setLang(l, { save = true } = {}) {
   }
   const d = I18N[l];
   tPrefixes = d ? Object.keys(d.text).filter(k => k.endsWith(":")).sort((a, b) => b.length - a.length) : [];
+  T_MEMO.clear();
   tWalk(document.documentElement);
   if (save) api("/api/prefs", { method: "PUT", body: JSON.stringify({ lang: l }) }).then(x => PREFS = x).catch(() => {});
 }
@@ -2026,6 +2082,7 @@ async function watchReview() {
         p.failed ? `${p.failed} could not be checked` : "", `${dur(p.elapsed_s)}`, used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/review/cancel`, { method: "POST" }) }, "Cancel")
             : el("button", { onclick: () => { fieldsState.closed = key + p.started_at; fill(box); } }, "Close"))));
@@ -2069,7 +2126,7 @@ async function loadFields() {
     } catch (e) { msg(e.message); }
     st.sel.clear(); loadFields(); countFields();
   };
-  const all_ = el("input", { type: "checkbox", title: "Select all shown", onchange: e => { openRows.forEach(s => e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id)); loadFields(); } });
+  const all_ = el("input", { type: "checkbox", title: "Select all that match the filters", onchange: e => { openRows.forEach(s => e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id)); loadFields(); } });
   if (openRows.length && openRows.every(s => st.sel.has(s.id))) all_.checked = true;
   const valueCell = s => {
     const none = !s.current;
@@ -2089,6 +2146,19 @@ async function loadFields() {
     : el("div", {}, el("span", { class: "status " + (s.status === "applied" ? "approved" : s.status === "dismissed" ? "rejected" : "failed") }, s.status),
         s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
         s.status !== "applied" ? el("button", { class: "small", style: "margin-top:4px", onclick: () => act(s, s.status === "failed" ? "apply" : "reopen") }, s.status === "failed" ? "Retry" : "Undo") : null);
+  // drawn a page at a time; a redraw after a click keeps what was shown
+  const fsRow = s => el("tr", {},
+        el("td", {}, s.status === "open" || s.status === "failed" ? el("input", { type: "checkbox", ...(st.sel.has(s.id) ? { checked: "" } : {}),
+          onchange: e => { e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id); loadFields(); } }) : null),
+        el("td", {}, jk(s.issue_key), " ", el("span", { class: "ftype" }, s.issue_type), el("div", {}, s.summary)),
+        el("td", {}, FIELDS[s.field] || s.field),
+        el("td", {}, valueCell(s)),
+        el("td", {}, s.reason, el("div", { class: "muted", style: "font-size:12px;margin-top:2px", title: "How sure the AI is" },
+          el("span", { class: "conf" }, el("div", { style: `width:${s.confidence}%` })), `${s.confidence}% sure`)),
+        el("td", {}, statusCell(s)));
+  const fsBody = el("tbody"), fsFoot = el("div", { class: "more-rows" });
+  const shownKey = [key, st.field, st.kind, st.status].join("|");
+  if (st.shownKey !== shownKey) st.shown = { n: 0 }, st.shownKey = shownKey;
   const counts = Object.fromEntries(Object.keys(FIELDS).map(f => [f, all.filter(s => s.field === f).length]));
   fill($("#fields"), 
     el("div", { class: "fbar" },
@@ -2105,20 +2175,13 @@ async function loadFields() {
         el("option", { value: -1 }, "None")) : null,
       el("button", { class: st.sel.size ? "primary" : "", style: "margin-left:auto", onclick: applySelected, ...(st.sel.size ? {} : { disabled: "" }) }, `Apply ${st.sel.size || ""} selected in Jira`)),
     el("div", { id: "review-job" }),
-    rows.length ? el("table", { class: "fs" },
+    rows.length ? [el("table", { class: "fs" },
       el("thead", {}, el("tr", {}, el("th", {}, all_), ...["Issue", "Field", "Change", "Why", ""].map(h => el("th", {}, h)))),
-      el("tbody", {}, rows.map(s => el("tr", {},
-        el("td", {}, s.status === "open" || s.status === "failed" ? el("input", { type: "checkbox", ...(st.sel.has(s.id) ? { checked: "" } : {}),
-          onchange: e => { e.target.checked ? st.sel.add(s.id) : st.sel.delete(s.id); loadFields(); } }) : null),
-        el("td", {}, jk(s.issue_key), " ", el("span", { class: "ftype" }, s.issue_type), el("div", {}, s.summary)),
-        el("td", {}, FIELDS[s.field] || s.field),
-        el("td", {}, valueCell(s)),
-        el("td", {}, s.reason, el("div", { class: "muted", style: "font-size:12px;margin-top:2px", title: "How sure the AI is" },
-          el("span", { class: "conf" }, el("div", { style: `width:${s.confidence}%` })), `${s.confidence}% sure`)),
-        el("td", {}, statusCell(s)))))) :
+      fsBody), fsFoot] :
       el("div", { class: "empty" }, all.length || st.status !== "open"
         ? "No items match these filters."
         : "No suggestions yet. Click Check fields: the AI looks for wrong or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story. You review every change before it goes to Jira."));
+  if (rows.length) pagedList(fsBody, rows, fsRow, { foot: fsFoot, shown: st.shown });
   watchReview();
 }
 
@@ -2164,6 +2227,7 @@ async function watchVerify() {
         p.failed ? `${p.failed} could not be checked` : "", dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/verify/cancel`, { method: "POST" }) }, "Cancel")
             : el("button", { onclick: () => { verifyState.closed = key + p.started_at; fill(box); } }, "Close"))));
@@ -3481,7 +3545,8 @@ async function bugDialog(x, t) {
         d.story ? [", ", jk(d.story.key), " ", el("span", {}, "(story)")] : [" ", el("span", {}, "(no story found)")],
         " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
       el("div", { class: "bug-actions" }, create, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"),
-        el("span", { class: "muted" }, "Drafted by the AI from your description and the test: review it before creating it.")));
+        el("span", { class: "muted" }, "Drafted by the AI from your description and the test: review it before creating it.")),
+      d.timing ? el("p", { class: "muted bug-time" }, `Drafted in ${d.timing.total_s.toFixed(1)}s: Jira ${d.timing.jira_s.toFixed(1)}s · AI ${d.timing.ai_s.toFixed(1)}s · similar issues ${d.timing.similar_s.toFixed(1)}s`) : null);
     f.summary.focus();
   }
 }
@@ -3580,6 +3645,7 @@ async function watchStories() {
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Search finished", cancelled: "Search cancelled", failed: "✗ Search failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/stories/cancel`, { method: "POST" }) }, "Cancel")
             : el("button", { onclick: () => { stState.closed = key + p.started_at; fill(box); } }, "Close"))));
@@ -4099,6 +4165,7 @@ async function watchSpecs() {
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Check finished", cancelled: "Check cancelled", failed: "✗ Check failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/specs/cancel`, { method: "POST" }) }, "Cancel")
             : el("button", { onclick: () => { spState.closed = key + p.started_at; fill(box); } }, "Close"))));
@@ -4275,6 +4342,7 @@ async function watchSets() {
         p.failed ? `${p.failed} failed` : "", dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
       p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/testsets/cancel`, { method: "POST" }) }, "Cancel")
             : el("button", { onclick: () => { setState.closed = key + p.started_at; fill(box); } }, "Close"))));
@@ -5529,6 +5597,21 @@ const STAGES = [["fetch", "Jira"], ["brief", "Project brief"], ["embed", "Embedd
 let jobTimer = null, jobProject = null;
 const fmtTok = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n);
 const dur = s => s == null ? "" : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+// How long each step of a run took, and how the AI did in it: shows where the time goes.
+const STEP_SHORT = { fetch: "Jira", brief: "Project brief", embed: "Embeddings", analyse: "Stories", drafts: "Drafts", questions: "Questions",
+  review: "Field check", verify: "NCR check", group: "Grouping", stories: "Search", specs: "Requirements check" };
+const tSec = s => s < 1 ? "<1s" : dur(Math.round(s));
+const aiEach = x => x.ai_requests ? `${x.ai_requests} AI ${x.ai_requests === 1 ? "answer" : "answers"}, ${(x.ai_ms / 1000 / x.ai_requests).toFixed(1)}s each` : "";
+function stepTimes(steps, lead = "Time per step:") {
+  // the steps that took a while or asked the AI; all of them when none did
+  let xs = (steps || []).filter(x => x.secs >= 1 || x.ai_requests);
+  if (!xs.length) xs = steps || [];
+  if (!xs.length) return null;
+  return el("div", { class: "step-times" }, lead ? el("span", { class: "muted" }, lead) : null,
+    xs.map(x => el("span", { class: "st" + (x.done ? "" : " now"), title: x.label },
+      el("span", {}, STEP_SHORT[x.stage] || x.label), " ", el("b", {}, tSec(x.secs)),
+      x.ai_requests ? el("span", { class: "muted" }, " · ", el("span", {}, aiEach(x))) : null)));
+}
 
 $("#analyze").onclick = async () => {
   const key = project(); if (!key) return;
@@ -5600,8 +5683,11 @@ function renderJob(p) {
         p.state !== "failed" && (p.project !== project() || $("#report").hidden)
           ? el("button", { class: "primary", onclick: () => { if (project() !== p.project) setProject(p.project); showTab("report"); fill(box); } }, "Open report") : null,
         el("button", { onclick: () => fill(box) }, "Close"))),
-    running ? el("div", { class: "steps" }, stages.map(([k, label], i) =>
-      el("span", { class: i === cur ? "now" : i < cur ? "past" : "" }, (i < cur ? "✓ " : "") + label))) : null,
+    running ? el("div", { class: "steps" }, stages.map(([k, label], i) => {
+      const t = (p.steps || []).find(x => x.stage === k);
+      return el("span", { class: i === cur ? "now" : i < cur ? "past" : "", title: t && t.ai_requests ? aiEach(t) : null },
+        (i < cur ? "✓ " : "") + label, t && (t.secs >= 1 || i === cur) ? el("small", {}, " ", tSec(t.secs)) : null);
+    })) : stepTimes(p.steps),
     p.note ? el("div", { class: "muted", style: "margin-top:6px;font-size:13px" }, p.note) : null,
     p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null));
 }
@@ -5625,6 +5711,32 @@ function renderReport(r) {
   const cats = Object.keys(CATS).filter(c => (c !== "not_analysed" || r.categories?.[c]?.count) && (c !== "unlinked" || r.embedding_model || r.categories?.[c]?.count));
   const rows = r.requirements.filter(q => !catFilter || q.category === catFilter);
   const th = r.thresholds || {};
+  // one row per story; the table is drawn a page at a time and searched in the data
+  const reportRow = q => el("tr", {},
+        el("td", {}, jk(q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", { translate: "no" }, q.summary),
+          (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
+            q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
+              jk(n.key, "ncr-tag" + (n.open ? " open" : "")), el("span", { class: "muted" }, n.status)))) : null),
+        el("td", {}, badge(q.category)),
+        el("td", {}, q.linked_tests.length ? linkedTests(q) : el("span", { class: "s-bad" }, "none"),
+          (q.tests_to_review || []).length ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + q.tests_to_review.join(", ")) : null,
+          (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),
+            q.possible_tests.map(t => el("div", { class: "maybe-row" },
+              el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
+              el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
+        el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
+        el("td", {}, q.missing_scenarios.length ? el("ul", { translate: "no" }, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
+          (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
+            `${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} to review →`) : null));
+  const rowText = q => [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase();
+  const tbody = el("tbody"), foot = el("div", { class: "more-rows" });
+  const texts = new Map();
+  function showRows() {
+    const words = searchWords("report-search");
+    const list = words.length ? rows.filter(q => { if (!texts.has(q)) texts.set(q, rowText(q)); return words.every(w => texts.get(q).includes(w)); }) : rows;
+    pagedList(tbody, list, reportRow, { foot });
+    const h = $("#report-hits"); if (h) h.textContent = words.length ? `${list.length} of ${rows.length} match` : "";
+  }
   fill($("#report"), 
     el("div", { class: "kpis" },
       kpi(t.requirements, "Stories & bugs"), kpi(t.tests, "Existing tests"),
@@ -5632,6 +5744,7 @@ function renderReport(r) {
       kpi(t.new_drafts, "New test drafts"),
       r.models?.light ? kpi(t.light_model_stories ?? 0, `Stories on the light model (${r.models.light}) this run`) : null,
       t.tokens ? kpi(fmtTok(t.tokens.input_tokens + t.tokens.output_tokens), `AI tokens (${fmtTok(t.tokens.input_tokens)} in · ${fmtTok(t.tokens.output_tokens)} out${t.tokens.estimated_requests ? ", estimated" : ""}${t.tokens.cached_input_tokens ? ` · ${fmtTok(t.tokens.cached_input_tokens)} from cache` : ""})`) : null),
+    t.timings?.steps?.length ? stepTimes(t.timings.steps, `This run took ${dur(t.timings.elapsed_s)}:`) : null,
     el("div", { class: "cats" }, cats.map(c => el("button", {
         class: `cat c-${c}${catFilter === c ? " active" : ""}`,
         title: "Click to filter the table",
@@ -5654,27 +5767,12 @@ function renderReport(r) {
     el("div", { class: "toolbar" },
       el("b", {}, catFilter ? `${CATS[catFilter].label} (${rows.length})` : "All stories, most urgent first"),
       catFilter ? el("button", { onclick: () => { catFilter = null; renderReport(lastReport); } }, "Show all") : null,
-      searchBox("report-search", "Search stories, tests, scenarios…", "#report-table tbody tr", "#report-hits"), el("span", { id: "report-hits", class: "muted" }),
+      dataSearch("report-search", "Search stories, tests, scenarios…", () => showRows()), el("span", { id: "report-hits", class: "muted" }),
       el("a", { href: `/api/projects/${r.project}/report?format=md${catFilter ? "&category=" + catFilter : ""}`, target: "_blank", style: "margin-left:auto" }, "Download Markdown report"),
       el("a", { href: `/api/projects/${r.project}/traceability.xlsx`, title: "Requirements ↔ tests ↔ NCRs with coverage, tests to update and NCR verification state, for audits" }, "Traceability matrix (Excel)")),
-    rows.length ? el("table", { id: "report-table" },
+    rows.length ? [el("table", { id: "report-table" },
       el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios"].map(h => el("th", {}, h)))),
-      el("tbody", {}, rows.map(q => el("tr", { "data-text": [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase() },
-        el("td", {}, jk(q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", {}, q.summary),
-          (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
-            q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
-              jk(n.key, "ncr-tag" + (n.open ? " open" : "")), el("span", { class: "muted" }, n.status)))) : null),
-        el("td", {}, badge(q.category)),
-        el("td", {}, q.linked_tests.length ? linkedTests(q) : el("span", { class: "s-bad" }, "none"),
-          (q.tests_to_review || []).length ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + q.tests_to_review.join(", ")) : null,
-          (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),
-            q.possible_tests.map(t => el("div", { class: "maybe-row" },
-              el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
-              el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
-        el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
-        el("td", {}, q.missing_scenarios.length ? el("ul", {}, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
-          (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
-            `${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} to review →`) : null))))) :
+      tbody), foot] :
       el("div", { class: "empty" }, "No stories in this group."),
     (r.skipped_duplicates || []).length ? el("div", { class: "card", style: "margin-top:14px" },
       el("h3", {}, `Suggestions skipped as duplicates (${r.skipped_duplicates.length})`),
@@ -5683,6 +5781,7 @@ function renderReport(r) {
         el("span", {}, d.covers ? [jk(d.covers), " · "] : "", d.title),
         el("div", { class: "muted", style: "font-size:13px" }, "≈ ", dupTarget(d.similar_to), ` (${Math.round(d.similarity * 100)}%)`),
         d.test ? el("button", { class: "small", title: "Add it to the drafts anyway, for review", onclick: e => createAnyway(e.target, r.project, d) }, "Create anyway") : null)))) : null);
+  if (rows.length) showRows();
   if ((r.warnings || []).length) $("#report").prepend(el("div", { class: "banner" }, r.warnings.join(" · ")));
   // The trend chart loads after the report so it never slows the report down; filter clicks reuse it.
   if (renderReport.trend?.key === r.project + r.generated_at) { if (renderReport.trend.node) $("#trend-slot").replaceWith(renderReport.trend.node); }
@@ -5829,14 +5928,23 @@ async function loadDrafts() {
   const sel = el("select", { onchange: e => { draftFilter = { ...draftFilter, cat: e.target.value, story: "" }; loadDrafts(); } },
     el("option", { value: "" }, "All stories"),
     Object.keys(CATS).map(c => el("option", { value: c, ...(draftFilter.cat === c ? { selected: "" } : {}) }, CATS[c].label)));
-  // the drafts the search box leaves visible
-  const searched = () => ds.filter(d => (searches["drafts-search"] || "").toLowerCase().split(/\s+/).filter(Boolean).every(w => draftText(d).includes(w)));
+  // the drafts the search box leaves (drawn on the page or not)
+  const searched = () => { const words = searchWords("drafts-search"); return words.length ? ds.filter(d => { const t = draftText(d); return words.every(w => t.includes(w)); }) : ds; };
+  // drawn 25 stories at a time; a redraw after a change keeps what was shown
+  const groupsBox = el("div", { class: "dgroups" }), groupsFoot = el("div", { class: "more-rows" });
+  if (draftFilter.shownKey !== project()) draftFilter.shown = { n: 0 }, draftFilter.shownKey = project();
+  const showDrafts = () => {
+    const list = searched(), words = searchWords("drafts-search");
+    const h = $("#drafts-hits"); if (h) h.textContent = words.length ? `${list.length} of ${ds.length} match` : "";
+    if (!list.length) { fill(groupsBox, el("div", { class: "empty" }, !all.length ? "No drafts yet. Run an analysis first." : ds.length ? "No drafts match the search." : "No drafts match this filter.")); fill(groupsFoot); return; }
+    pagedList(groupsBox, draftGroupList(list), g => draftGroup(g, catOf, compact), { page: 25, foot: groupsFoot, shown: draftFilter.shown });
+  };
   fill($("#drafts"), 
     el("div", { class: "toolbar" },
       el("label", {}, "Show drafts for ", sel), stSel,
       draftFilter.story ? el("span", {}, "Story ", el("b", {}, draftFilter.story), " ",
         el("button", { onclick: () => { draftFilter.story = ""; loadDrafts(); } }, "×")) : null,
-      searchBox("drafts-search", "Search drafts…", "#drafts .dcard", "#drafts-hits"), el("span", { id: "drafts-hits", class: "s-mid" }),
+      dataSearch("drafts-search", "Search drafts…", () => { draftFilter.shown = { n: 0 }; showDrafts(); }), el("span", { id: "drafts-hits", class: "s-mid" }),
       el("span", { class: "muted" }, `${ds.length} shown · ${all.length} total · ${approved} approved`)),
     el("div", { class: "toolbar" },
       el("button", { title: "Approve the drafts shown (after the filters and search) that wait for review", onclick: () => bulk(searched(), "approve") }, "Approve shown pending"),
@@ -5862,7 +5970,8 @@ async function loadDrafts() {
       el("div", { class: "bar" }, el("div", { style: `width:${Math.max(3, 100 * pubRun.done / pubRun.total)}%` }))) : null,
     el("div", { id: "pub-panel" }),
     el("div", { id: "bulk-panel" }),
-    ...(ds.length ? draftGroups(ds, catOf, compact) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
+    groupsBox, groupsFoot);
+  showDrafts();
   lastDrafts = all;
   if (pubPanel.project !== project()) Object.assign(pubPanel, { project: project(), open: false, sugg: null, suggFor: new Set(), defaults: null, err: "" });
   if (pubPanel.open && !approved && !pubRun) pubPanel.open = false;
@@ -6099,11 +6208,17 @@ function bulkEditPanel(all) {
       } }, "Apply"), err)));
   box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-function draftGroups(ds, catOf, compact) {
+// the drafts per story, in the order of the list: [story key, drafts]
+function draftGroupList(ds) {
   const groups = new Map();
   for (const d of ds) { if (!groups.has(d.covers)) groups.set(d.covers, []); groups.get(d.covers).push(d); }
-  const title = Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.summary]));
-  return [...groups].map(([key, list]) => {
+  return [...groups];
+}
+let storyTitles = { of: null, map: {} };
+function draftGroup([key, list], catOf, compact) {
+  if (storyTitles.of !== lastReport) storyTitles = { of: lastReport, map: Object.fromEntries((lastReport?.requirements || []).map(q => [q.key, q.summary])) };
+  const title = storyTitles.map;
+  {
     const pending = list.filter(d => d.status === "draft");
     const done = list.filter(d => d.status === "approved").length;
     const det = el("details", { class: "dgroup", ...(draftClosed.has(key) ? {} : { open: "" }),
@@ -6117,7 +6232,7 @@ function draftGroups(ds, catOf, compact) {
           onclick: e => { e.preventDefault(); e.stopPropagation(); bulk(pending, "approve"); } }, `Approve all ${pending.length}`) : null),
       list.map(d => draftCard(d, null, compact)));
     return det;
-  });
+  }
 }
 
 // A linked test: key, title and (on click) the start of its description, so the score can be judged.

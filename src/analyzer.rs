@@ -257,23 +257,18 @@ impl Analyzer {
         } else {
             format!(" AND {}", self.s.extra_jql)
         };
-        let reqs = self
-            .jira
-            .search(
-                &format!("project = \"{project}\" AND issuetype in ({types}){extra} ORDER BY key"),
-                MAX_REQUIREMENTS,
-            )
-            .await?;
-        let tests = self
-            .jira
-            .search(
-                &format!(
-                    "project = \"{project}\" AND issuetype = \"{}\" ORDER BY key",
-                    self.s.test_issue_type
-                ),
-                MAX_TESTS,
-            )
-            .await?;
+        // stories and tests at the same time
+        let reqs_jql =
+            format!("project = \"{project}\" AND issuetype in ({types}){extra} ORDER BY key");
+        let tests_jql = format!(
+            "project = \"{project}\" AND issuetype = \"{}\" ORDER BY key",
+            self.s.test_issue_type
+        );
+        let (reqs, tests) = tokio::join!(
+            self.jira.search(&reqs_jql, MAX_REQUIREMENTS),
+            self.jira.search(&tests_jql, MAX_TESTS),
+        );
+        let (reqs, tests) = (reqs?, tests?);
         tracing::info!(
             "{project}: {} requirements, {} tests",
             reqs.len(),
@@ -748,9 +743,11 @@ impl Analyzer {
         tracker.uses_embeddings(self.embedder.is_some());
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
-        let (reqs, tests) = self.fetch(project).await?;
+        // stories, tests and NCRs at the same time
+        let (fetched, ncrs) = tokio::join!(self.fetch(project), self.fetch_ncrs_with_note(project));
+        let (reqs, tests) = fetched?;
         let mut warnings: Vec<String> = limit_warnings(reqs.len(), tests.len());
-        let ncrs = match self.fetch_ncrs_with_note(project).await {
+        let ncrs = match ncrs {
             Ok((n, note)) => {
                 warnings.extend(note);
                 n
@@ -1037,10 +1034,13 @@ impl Analyzer {
         // so it shows the same total as the progress card
         let mut report = report;
         let tokens = serde_json::to_value(tracker.tokens())?;
-        if report["totals"]["tokens"] != tokens {
-            self.store.set_report_tokens(project, &tokens)?;
-            report["totals"]["tokens"] = tokens;
-        }
+        // how long each step took, to see where the time goes
+        let mut steps = tracker.steps();
+        steps.iter_mut().for_each(|s| s.done = true);
+        let timings = json!({"elapsed_s": tracker.elapsed_s(), "steps": steps});
+        self.store.set_report_run(project, &tokens, &timings)?;
+        report["totals"]["tokens"] = tokens;
+        report["totals"]["timings"] = timings;
         Ok(report)
     }
 }

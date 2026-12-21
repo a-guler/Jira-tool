@@ -61,6 +61,21 @@ impl Stage {
     }
 }
 
+/// How long one step of a run took, and what the AI did in it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct StepTime {
+    pub stage: Stage,
+    pub label: &'static str,
+    /// Seconds the step took (so far, while it runs).
+    pub secs: f64,
+    pub done: bool,
+    /// AI answers received in the step, the time spent waiting for them (added up; parallel
+    /// requests overlap) and the tokens the AI wrote.
+    pub ai_requests: u64,
+    pub ai_ms: u64,
+    pub output_tokens: u64,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Snapshot {
     pub project: String,
@@ -97,7 +112,12 @@ pub struct Snapshot {
     pub busy_wait_s: Option<u64>,
     /// After hitting the gateway's limit the app slowed down to this many requests per minute.
     pub slowed_rpm: Option<u32>,
+    /// The steps so far and how long each took.
+    pub steps: Vec<StepTime>,
 }
+
+/// The running step: which, since when, and the AI totals when it started.
+type RunningStep = (Stage, Instant, Totals);
 
 /// Shared between the analysis task and the API.
 pub struct Tracker {
@@ -109,6 +129,9 @@ pub struct Tracker {
     /// Usage counters of the AI backend and their values when the run started.
     meter: Mutex<Option<(std::sync::Arc<Meter>, Totals)>>,
     limit_hit: AtomicBool,
+    /// The steps: finished ones with their time, the running one with when it started and the
+    /// AI totals then.
+    steps: Mutex<(Vec<StepTime>, Option<RunningStep>)>,
 }
 
 impl Tracker {
@@ -125,7 +148,57 @@ impl Tracker {
             analyse_start: Mutex::new(None),
             meter: Mutex::new(None),
             limit_hit: AtomicBool::new(false),
+            steps: Mutex::new((Vec::new(), None)),
         }
+    }
+
+    fn step_time(
+        stage: Stage,
+        since: Instant,
+        base: &Totals,
+        now: &Totals,
+        done: bool,
+    ) -> StepTime {
+        let d = now.since(base);
+        StepTime {
+            stage,
+            label: stage.label(),
+            secs: (since.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+            done,
+            ai_requests: d.requests,
+            ai_ms: d.ai_ms,
+            output_tokens: d.output_tokens,
+        }
+    }
+
+    /// Ends the running step (if any) and starts `next` (none: Finished).
+    fn next_step(&self, next: Option<Stage>) {
+        let now = self.tokens();
+        let mut st = self.steps.lock().unwrap();
+        if let Some((stage, since, base)) = st.1.take() {
+            if next == Some(stage) {
+                st.1 = Some((stage, since, base));
+                return;
+            }
+            st.0.push(Self::step_time(stage, since, &base, &now, true));
+        }
+        st.1 = next.map(|s| (s, Instant::now(), now));
+    }
+
+    /// Seconds since the run started.
+    pub fn elapsed_s(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
+
+    /// The steps so far, the running one included.
+    pub fn steps(&self) -> Vec<StepTime> {
+        let now = self.tokens();
+        let st = self.steps.lock().unwrap();
+        let mut out = st.0.clone();
+        if let Some((stage, since, base)) = &st.1 {
+            out.push(Self::step_time(*stage, *since, base, &now, false));
+        }
+        out
     }
 
     /// Count this run's tokens from `meter`, against `budget` (0 = none).
@@ -171,6 +244,7 @@ impl Tracker {
         if s.state == State::Running {
             s.elapsed_s = self.started.elapsed().as_secs();
             s.eta_s = self.eta(&s);
+            s.steps = self.steps();
         }
         s
     }
@@ -186,6 +260,7 @@ impl Tracker {
     }
 
     pub fn stage(&self, stage: Stage) {
+        self.next_step((stage != Stage::Finished).then_some(stage));
         let mut s = self.snap.lock().unwrap();
         s.stage = stage;
         s.stage_label = stage.label();
@@ -221,7 +296,10 @@ impl Tracker {
     }
 
     pub fn finish(&self, state: State, error: Option<String>) {
+        self.next_step(None);
+        let steps = self.steps();
         let mut s = self.snap.lock().unwrap();
+        s.steps = steps;
         s.state = state;
         s.error = error;
         s.elapsed_s = self.started.elapsed().as_secs();
@@ -254,5 +332,29 @@ impl Tracker {
 
     pub fn running(&self) -> bool {
         self.snap.lock().unwrap().state == State::Running
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_step_is_timed_once() {
+        let t = Tracker::new("P");
+        t.stage(Stage::Fetch);
+        t.stage(Stage::Fetch); // the same step again goes on
+        t.stage(Stage::Analyse);
+        let running = t.snapshot().steps;
+        assert_eq!(running.len(), 2);
+        assert!(running[0].done && !running[1].done);
+        t.finish(State::Done, None);
+        let steps = t.snapshot().steps;
+        assert_eq!(
+            steps.iter().map(|s| s.stage).collect::<Vec<_>>(),
+            vec![Stage::Fetch, Stage::Analyse]
+        );
+        assert!(steps.iter().all(|s| s.done && s.secs >= 0.0));
+        assert_eq!(steps[1].label, "Analysing stories");
     }
 }

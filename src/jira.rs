@@ -1,6 +1,7 @@
 //! Jira REST client (Cloud and Server/Data Center, REST API v2).
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
+use futures::stream::{self, StreamExt};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
@@ -948,28 +949,44 @@ impl JiraApi for JiraClient {
                 }
             }
             JiraDeployment::Server => {
-                let mut start = 0usize;
-                while raw.len() < limit {
+                // the first page says how many there are; the other pages are read at the same
+                // time (the polite layer keeps at most MAX_PARALLEL requests open)
+                let want = SERVER_PAGE.min(limit.max(1));
+                let page_at = |start: usize| {
                     let q = [
                         ("jql", jql.to_string()),
                         ("fields", fields.clone()),
                         ("startAt", start.to_string()),
-                        ("maxResults", "100".into()),
+                        ("maxResults", want.to_string()),
                     ];
-                    let v = self
-                        .send(
-                            self.req(reqwest::Method::GET, "/rest/api/2/search")
-                                .query(&q),
-                        )
-                        .await
-                        .context("Jira search failed")?;
-                    let page = v["issues"].as_array().cloned().unwrap_or_default();
-                    start += page.len();
-                    let done = page.is_empty() || start as u64 >= v["total"].as_u64().unwrap_or(0);
-                    raw.extend(page);
-                    if done {
-                        break;
+                    async move {
+                        let v = self
+                            .send(
+                                self.req(reqwest::Method::GET, "/rest/api/2/search")
+                                    .query(&q),
+                            )
+                            .await
+                            .context("Jira search failed")?;
+                        let total = v["total"].as_u64().unwrap_or(0) as usize;
+                        anyhow::Ok((v["issues"].as_array().cloned().unwrap_or_default(), total))
                     }
+                };
+                let (first, total) = page_at(0).await?;
+                // Jira may send fewer than asked (its own maximum): the pages follow its size
+                let starts = later_pages(first.len(), total, limit);
+                raw.extend(first);
+                if !starts.is_empty() {
+                    let pages: Vec<Result<(Vec<Value>, usize)>> = stream::iter(starts)
+                        .map(page_at)
+                        .buffered(crate::polite::MAX_PARALLEL)
+                        .collect()
+                        .await;
+                    for p in pages {
+                        raw.extend(p?.0);
+                    }
+                    // an issue moved between pages while they were read is kept once
+                    let mut seen = std::collections::HashSet::new();
+                    raw.retain(|i| seen.insert(i["key"].as_str().unwrap_or_default().to_string()));
                 }
             }
         }
@@ -1906,5 +1923,33 @@ impl JiraApi for JiraClient {
         .await
         .with_context(|| format!("assigning {key} failed"))?;
         Ok(())
+    }
+}
+
+/// Issues per page of a Data Center / Server search: Jira sends at most its own maximum.
+const SERVER_PAGE: usize = 250;
+
+/// Where the pages after the first start, when the first held `size` issues of `total` and at
+/// most `limit` are wanted.
+fn later_pages(size: usize, total: usize, limit: usize) -> Vec<usize> {
+    if size == 0 {
+        return vec![];
+    }
+    (size..total.min(limit)).step_by(size).collect()
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use super::later_pages;
+
+    #[test]
+    fn later_pages_follow_the_size_jira_sends() {
+        assert_eq!(later_pages(250, 1000, 5000), vec![250, 500, 750]);
+        // Jira's own maximum is smaller than asked
+        assert_eq!(later_pages(100, 320, 5000), vec![100, 200, 300]);
+        // no more than wanted
+        assert_eq!(later_pages(250, 9000, 600), vec![250, 500]);
+        assert!(later_pages(250, 250, 5000).is_empty());
+        assert!(later_pages(0, 10, 5000).is_empty());
     }
 }

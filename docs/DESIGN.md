@@ -37,7 +37,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 |---|---|---|
 | Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
 | Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
-| Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC), parse issues and links, create issues, create links |
+| Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC; on Server/DC the pages after the first are read in parallel, `later_pages`, in Jira's own page size, `SERVER_PAGE` asked), parse issues and links, create issues, create links |
 | AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round; answers in Python style (single quotes, `True`/`None`) or with the rest of the answer quoted inside one field (`fix_mixed_quotes`) are read; `complete_json_with(…, true)` makes every schema field required |
 | Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
@@ -48,8 +48,8 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
 | Light model | `src/ai.rs` (`Tier`, `Light`) | Requests carry a tier: `Main` or `Light`. The gateway sends `Light` to `AI_LIGHT_MODEL` (main model if unset). The brief is always `Light`; stories under `AI_LIGHT_STORY_TOKENS` too, batched separately |
-| Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated); token estimates for batch sizing |
-| Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag |
+| Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated) and the time spent waiting for answers (`Totals::ai_ms`); token estimates for batch sizing |
+| Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag; each step's time, AI answers and AI wait (`StepTime`), saved with the report as `totals.timings` |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
 | Desktop app | `src-tauri/` | Tauri v2 shell: starts the server on a random `127.0.0.1` port, opens it in a native window, implements `Updater` with the Tauri updater |
 
@@ -445,7 +445,13 @@ translator in the page swaps every text node and the title / placeholder / aria-
 they are added (a `MutationObserver`), using the dictionary: exact texts first, then patterns for
 text with numbers or names, then known prefixes ("Could not read Jira: …") and text made of known
 parts ("a · b", "label (3)", "3 things"). The English text is kept per node, so switching back needs
-no reload. Jira data and AI output pass through unchanged, and `translate="no"` marks what must stay.
+no reload. Jira data and AI output pass through unchanged, and `translate="no"` marks what must stay:
+the walk skips those parts whole (`T_FILTER`), and translations are remembered per text (`T_MEMO`,
+emptied when the language changes), so a redraw costs no pattern matching.
+
+Long lists are drawn a page at a time (`pagedList`: the coverage report and field suggestions 200
+rows, the drafts 25 stories) with *Show more* / *Show all*; `dataSearch` filters the data, not the
+rows on the page, and a redraw keeps how many were shown.
 The lead status report's Markdown is translated line by line (`trMd`) before it is shown or copied.
 
 ### Jira rate limits (`polite.rs`)
@@ -609,7 +615,11 @@ from the total at the start to 0 at the end date (the release date; for one exec
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
 `/rest/raven/1.0/api/test/{key}/step`, both the old `step/data/result` and the newer `fields`
 shapes, or Zephyr `teststep`), else from its description (a step table, or a numbered list with
-`->` before the expected result). `draft_bug` sends the test, its steps (the failed one marked),
+`->` before the expected result). `draft_bug` reads Jira with all requests at once (`tokio::join!`:
+test and steps, types, NCR types, execution, versions, severities, priorities, components); a story
+linked only from its side is found with `issue in linkedIssues(KEY)` (every story of the project only
+if that JQL fails); the look-alike bugs / NCRs are read, and their texts embedded, while the AI writes,
+and `timing` (Jira, AI, similar issues, total seconds) is shown under the draft. It sends the test, its steps (the failed one marked),
 what the tester saw, the environment (else Project knowledge's), the story (a requirement linked to
 the test, from either side) and the project's severities (most severe first, as in field review),
 priorities and components to the AI (`BUG_SYSTEM`); values Jira does not know are dropped. It

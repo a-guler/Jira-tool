@@ -562,6 +562,10 @@ window.I18N_TR = {
     "Select a person to see only their work": "Yalnızca o kişinin işlerini görmek için bir kişi seçin",
     "Needs attention": "İlgilenilmesi gerekenler", "No releases due in the next 14 days.": "Önümüzdeki 14 gün içinde yayınlanacak sürüm yok.",
     "Nothing needs attention right now.": "Şu anda ilgilenilmesi gereken bir konu yok.", "Person": "Kişi", "Due within a week": "Bir hafta içinde",
+    // 0.57 speed: time per step, long lists in pages
+    "Time per step:": "Adım başına süre:", "Field check": "Alan kontrolü", "NCR check": "NCR kontrolü", "Grouping": "Gruplama",
+    "Search": "Arama", "Requirements check": "Gereksinim kontrolü", "<1s": "<1 sn",
+    "Select all that match the filters": "Filtrelere uyanların tümünü seç", "No drafts match the search.": "Aramaya uyan taslak yok.",
     // 0.55 fixes from the end-to-end test
     "Same as story (next version if released)": "Hikâye ile aynı (yayınlandıysa sonraki sürüm)",
     "Story text OK": "Hikâye metni uygun", "Quick check of the text": "Metnin hızlı kontrolü",
@@ -1013,6 +1017,11 @@ window.I18N_TR = {
     [/^Test runs in open executions: (\d+) of (\d+) run, (\d+) failed\.$/, "Açık koşumlardaki testler: $2 testten $1 tanesi koşuldu, $3 başarısız."],
     [/^Overdue test plans and executions: (\d+)\.$/, "Gecikmiş test planları ve koşumlar: $1."], [/^Open NCRs: (\d+)\.$/, "Açık NCR: $1."],
     [/^(.+) release on (\d{4}-\d\d-\d\d) \((.+?)\): (.+)$/, (m, v, d, w, r) => `${v} sürümü, ${d} (${tr1(w)}): ${tr1(r)}`],
+    // 0.57 speed: time per step, long lists in pages
+    [/^(\d+)s$/, "$1 sn"], [/^This run took (.+):$/, (m, a) => `Bu çalışma ${tr1(a)} sürdü:`],
+    [/^(\d+) AI answers?, ([\d.]+)s each$/, (m, n, x) => `${n} yapay zekâ yanıtı, her biri ${x.replace(".", ",")} sn`],
+    [/^Drafted in ([\d.]+)s: Jira ([\d.]+)s · AI ([\d.]+)s · similar issues ([\d.]+)s$/, (m, ...x) => { const [a, b, c, d] = x.slice(0, 4).map(v => v.replace(".", ",")); return `${a} sn'de hazırlandı: Jira ${b} sn · yapay zekâ ${c} sn · benzer kayıtlar ${d} sn`; }],
+    [/^Showing (\d+) of (\d+)$/, "$2 kayıttan $1 tanesi gösteriliyor"], [/^Show (\d+) more$/, "$1 tane daha göster"], [/^Show all (\d+)$/, "Tümünü göster ($1)"],
     // 0.55 fixes from the end-to-end test
     [/^(.+) is already released\. When you add the tests to Jira, choose the fix version “Same as story \(next version if released\)” or another version\.$/,
       "$1 zaten yayınlandı. Testleri Jira'ya eklerken düzeltme sürümü olarak “Hikâye ile aynı (yayınlandıysa sonraki sürüm)” seçeneğini veya başka bir sürümü seçin."],

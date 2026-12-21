@@ -703,8 +703,9 @@ impl Analyzer {
             .find(|d| d["id"] == doc_id)
             .ok_or_else(|| anyhow!("no document {doc_id}"))?;
         tracker.stage(Stage::Fetch);
-        let (reqs, tests) = self.fetch(project).await?;
-        let ncr_keys: HashSet<String> = match self.fetch_ncrs_with_note(project).await {
+        let (fetched, ncrs) = tokio::join!(self.fetch(project), self.fetch_ncrs_with_note(project));
+        let (reqs, tests) = fetched?;
+        let ncr_keys: HashSet<String> = match ncrs {
             Ok((n, _)) => n.into_iter().map(|n| n.key).collect(),
             Err(_) => HashSet::new(),
         };

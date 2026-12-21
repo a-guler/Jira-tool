@@ -432,9 +432,15 @@ impl Analyzer {
     pub async fn find_missing_stories(&self, project: &str, tracker: &Tracker) -> Result<Value> {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
-        let (reqs, tests) = self.fetch(project).await?;
+        // stories, tests, NCRs and epics at the same time
+        let (fetched, ncrs, epics) = tokio::join!(
+            self.fetch(project),
+            self.fetch_ncrs_with_note(project),
+            self.epics_of(project)
+        );
+        let (reqs, tests) = fetched?;
         let mut notes: Vec<String> = crate::analyzer::limit_warnings(reqs.len(), tests.len());
-        let ncrs = match self.fetch_ncrs_with_note(project).await {
+        let ncrs = match ncrs {
             Ok((n, note)) => {
                 notes.extend(note);
                 n
@@ -444,7 +450,6 @@ impl Analyzer {
                 vec![]
             }
         };
-        let epics = self.epics_of(project).await;
         let epic_keys: HashSet<&str> = epics.iter().map(|e| e.key.as_str()).collect();
         let ncr_keys: HashSet<String> = ncrs.iter().map(|n| n.key.clone()).collect();
         let stories: Vec<&Issue> = reqs
