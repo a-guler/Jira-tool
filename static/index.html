@@ -49,8 +49,11 @@
   .meter .track > div { height:100%; border-radius:3px; background:var(--accent); }
   .spark { display:block; } .spark polyline { fill:none; stroke:var(--series-1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
   .spark circle { fill:var(--series-1); stroke:var(--card); stroke-width:2; }
-  .agenda { list-style:none; margin:0; padding:0; } .agenda li { display:grid; grid-template-columns:110px 1fr auto; gap:10px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
-  .agenda li:last-child { border-bottom:none; } .agenda .when { font-weight:600; font-variant-numeric:tabular-nums; } .agenda .when.late { color:var(--bad); }
+  .ag-day + .ag-day { margin-top:10px; } .ag-when { font-size:13px; padding:0 0 4px; border-bottom:1px solid var(--line); } .ag-when.late { color:var(--bad); }
+  .agenda ul { list-style:none; margin:0; padding:0; } .agenda li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:center; padding:6px 4px; font-size:13px; }
+  .ag-what { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ag-late { margin-right:8px; } .ag-tag { font-size:12px; white-space:nowrap; }
+  .agenda .kind-tag { min-width:64px; text-align:center; box-sizing:border-box; }
+  .kind-tag { display:inline-block; font-size:11px; font-weight:600; color:var(--muted); background:var(--neutral-soft); padding:1px 6px; border-radius:4px; white-space:nowrap; vertical-align:1px; }
   .rel { display:grid; grid-template-columns:minmax(220px,1.1fr) 2fr; gap:16px; }
   .rel h3 { margin:0 0 4px; font-size:15px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .rel .figs { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px 18px; }
@@ -356,26 +359,32 @@
   .runs .other { background:var(--warn) !important; }
   .trk-more > summary { cursor:pointer; font-weight:600; }
   .rk-other { background:var(--warn) !important; }
-  .dash-kpis { grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
+  .dash-kpis { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
   .kpi.dk { text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:2px; }
   .kpi.dk.go { cursor:pointer; } .kpi.dk.go:hover, .kpi.dk.go:focus-visible { border-color:var(--accent); box-shadow:0 2px 10px var(--shadow); outline:none; }
   .kpi .sub { font-size:12px; color:var(--muted); margin-top:2px; }
   .dash-grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:12px; margin-bottom:8px; } .dash-grid .card { margin:0; }
   @media (max-width:1000px) { .dash-grid { grid-template-columns:1fr; } }
   .dash-h { display:flex; align-items:center; gap:8px; font-size:15px; margin:0 0 10px; }
-  ul.att { list-style:none; margin:0; padding:0; } ul.att li { display:flex; align-items:center; gap:10px; padding:8px 0 8px 10px; border-top:1px solid var(--line); border-left:3px solid transparent; }
+  .pt-card { padding:0; overflow:hidden; } .tbl-scroll { overflow-x:auto; }
+  table.ptable { margin:0; } table.ptable td, table.ptable th { padding:10px 12px; } table.ptable td { vertical-align:top; }
+  table.ptable tr > td:first-child { border-left:3px solid transparent; } table.ptable tr.lvl-risk > td:first-child { border-left-color:var(--bad); }
+  table.ptable tr.lvl-watch > td:first-child { border-left-color:var(--warn); } table.ptable tr.lvl-good > td:first-child { border-left-color:var(--ok); }
+  table.ptable .pname span { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pt-why { font-size:12px; color:var(--muted); margin-top:4px; max-width:240px; } .pt-sub { display:block; font-size:12px; margin-top:2px; }
+  .pt-cov { display:flex; align-items:center; gap:10px; } .pt-cov b { font-size:18px; font-variant-numeric:tabular-nums; }
+  button.pt-rel { display:flex; flex-direction:column; align-items:flex-start; text-align:left; padding:0; color:inherit; } button.pt-rel:hover b { color:var(--accent); }
+  .pt-an { white-space:nowrap; font-size:12px; } .pt-an button { margin-top:4px; } .pt-go { text-align:right; } .pt-go button { white-space:nowrap; }
+  table.ptable .pt-sub, table.ptable .runs + div { white-space:nowrap; } table.ptable .runs { min-width:110px; }
+  .wchips { display:flex; flex-wrap:wrap; gap:4px; max-width:260px; } .wchip { font-size:12px; white-space:nowrap; padding:1px 8px; border-radius:10px; border:none; background:var(--neutral-soft); color:inherit; cursor:pointer; }
+  .wchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .wchip:hover { box-shadow:0 0 0 1px var(--accent); }
+  .chooser .pick-list { margin-top:8px; } .dash-legend { font-size:12px; color:var(--muted); margin:10px 0; } .dash-legend > summary { cursor:pointer; } .dash-legend p { margin:6px 0 0; }
+  ul.att { list-style:none; margin:0; padding:0; } ul.att li { display:flex; align-items:center; gap:10px; padding:8px 0 8px 12px; border-top:1px solid var(--line); border-left:3px solid transparent; }
   ul.att li:first-child { border-top:none; } ul.att li.sev3 { border-left-color:var(--bad); } ul.att li.sev2 { border-left-color:var(--warn); } ul.att li.sev1 { border-left-color:var(--line); }
-  .att-icon { width:22px; text-align:center; } .att-main { flex:1; min-width:0; } .att-label { font-weight:600; font-size:13px; }
+  .att-main { flex:1; min-width:0; } .att-label { font-weight:600; font-size:13px; }
   .att-what { font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .att-what b { color:var(--text); }
   button.linkish { border:none; background:none; color:var(--accent); padding:4px 0; font-size:13px; cursor:pointer; }
   .agenda li.go { cursor:pointer; border-radius:6px; } .agenda li.go:hover { background:var(--subtle); }
-  .pcards { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; margin-bottom:12px; }
-  .pcard { margin:0; display:flex; flex-direction:column; gap:8px; border-top:3px solid var(--line); }
-  .pcard.lvl-risk { border-top-color:var(--bad); } .pcard.lvl-watch { border-top-color:var(--warn); } .pcard.lvl-good { border-top-color:var(--ok); }
-  .pc-head { display:flex; align-items:center; gap:8px; min-width:0; } .pc-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
-  .pc-cov { display:flex; align-items:center; gap:10px; } .pc-pct { font-size:28px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .pc-stats { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; } .pc-stat.zero { color:var(--muted); }
-  .pcard .reasons { margin:0; font-size:12px; } .pc-foot { display:flex; align-items:center; gap:6px; margin-top:auto; }
   .relrow { display:grid; grid-template-columns:90px minmax(0,1fr) auto; gap:16px; align-items:start; border-left:3px solid var(--line); }
   .relrow.lvl-risk { border-left-color:var(--bad); } .relrow.lvl-watch { border-left-color:var(--warn); } .relrow.lvl-good { border-left-color:var(--ok); }
   .relrow.focus { box-shadow:0 0 0 2px var(--accent-line); }
@@ -384,9 +393,14 @@
   .rel-head { display:flex; align-items:center; gap:10px; } .rel-head h3 { margin:0; font-size:16px; }
   .rel-bars { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 24px; margin:10px 0 8px; }
   .rel-bar-l { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); } .rel-bar-l b { color:var(--text); font-weight:600; }
-  .rel-chips { display:flex; gap:6px; flex-wrap:wrap; } .bchip { font-size:12px; padding:2px 8px; border-radius:10px; background:var(--neutral-soft); }
+  .bchip { font-size:12px; padding:2px 8px; border-radius:10px; background:var(--neutral-soft); }
   .bchip.bad { background:var(--bad-soft); color:var(--bad-ink); } .bchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .bchip.ok { background:var(--ok-soft); color:var(--ok-ink); }
-  .rel-more { margin-top:8px; font-size:13px; } .rel-more summary { cursor:pointer; color:var(--muted); font-size:12px; } .rel-more > div { margin-top:4px; } .rel-keys { display:inline; }
+  .rel-why { font-size:13px; margin-top:4px; } .rel-why .sep { color:var(--muted); }
+  .rel-runs { display:flex; align-items:center; gap:8px; font-size:12px; white-space:nowrap; } .rel-runs .runs { flex:1; max-width:none; height:8px; }
+  .rel-more { margin-top:4px; font-size:13px; } .rel-more > summary { cursor:pointer; font-size:12px; color:var(--accent); } .rel-more > summary .muted { color:var(--muted); }
+  .rel-lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:10px 24px; margin-top:8px; }
+  .rel-list h4 { display:flex; align-items:center; gap:6px; margin:0 0 4px; font-size:13px; } .rel-list ul { margin:0; padding-left:16px; } .rel-list li { margin:3px 0; }
+  .rel-exec > div[title] { margin-top:2px; }
   .rel-acts { display:flex; flex-direction:column; gap:6px; }
   .rel-bar .meter .track { max-width:none; height:8px; } .rel-bar .meter span { min-width:36px; text-align:right; font-size:12px; }
   table.pg { table-layout:fixed; width:100%; } table.pg th:nth-child(1) { width:120px; } table.pg th:nth-child(3) { width:120px; } table.pg th:nth-child(4) { width:150px; }
@@ -417,7 +431,9 @@
   .sd-editor > button.small { align-self:flex-start; } .sd-h { display:flex; gap:10px; align-items:baseline; font-size:13px; } .sd-crits { display:flex; flex-direction:column; gap:6px; }
   .sd-crit { display:grid; grid-template-columns:1fr 160px auto; gap:6px; align-items:start; } .sd-crit textarea { min-height:40px; }
   .sd-checks { font-size:13px; background:var(--warn-soft); color:var(--warn-ink); border-radius:8px; padding:8px 12px; } .sd-checks ul { margin:4px 0 0; padding-left:18px; }
-  .date-hint { font-size:13px; padding:10px 14px; } .date-edit { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; white-space:normal; max-width:100%; } .date-edit input[type=date] { font-size:13px; padding:3px 4px; width:100%; max-width:150px; min-width:0; box-sizing:border-box; }
+  .date-note { font-size:13px; color:var(--muted); margin:0 0 12px; } .date-note > summary { cursor:pointer; list-style:none; } .date-note > summary::-webkit-details-marker { display:none; }
+  .date-note .linkish { color:var(--accent); margin-left:4px; } .date-note p { margin:6px 0 0; } .dash-hint { font-size:12px; font-weight:400; }
+  .date-edit { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; white-space:normal; max-width:100%; } .date-edit input[type=date] { font-size:13px; padding:3px 4px; width:100%; max-width:150px; min-width:0; box-sizing:border-box; }
   table.pg th:nth-child(1) { width:136px; } table.pg td.num .date-edit input[type=date] { flex:1 1 100%; }
   .date-block .icon-btn { font-size:12px; } td.num .date-block { white-space:nowrap; }
   .ov-trend { display:flex; align-items:center; gap:10px; font-size:12px; margin:4px 0; }
@@ -1398,22 +1414,22 @@ function runsBar(r) {
   const parts = ["pass", "fail", "executing", "todo", "other"].filter(k => r[k]);
   return el("div", { title: `${r.pass} passed, ${r.fail} failed, ${r.executing} running, ${r.todo} to do of ${r.total}` },
     el("div", { class: "runs" }, parts.map(k => el("div", { class: k, style: `flex:${r[k]}` }))),
-    el("div", { class: "muted", style: "font-size:12px" }, `${r.pass} pass · ${r.fail} fail · ${r.todo + (r.executing || 0)} open`));
+    el("div", { class: "muted", style: "font-size:12px" }, `${r.pass} passed · ${r.fail} failed · ${r.todo + (r.executing || 0)} open`));
 }
 
-// Add or remove the projects the lead view follows (the pinned projects).
-function projectChooser(open) {
+// Add or remove the projects the lead view follows (the pinned projects). `fixed`: no Done button.
+function projectChooser(fixed) {
   const list = el("div", { class: "pick-list" });
   const draw = q => fill(list, PROJECTS.filter(p => !q || (p.key + " " + p.name).toLowerCase().includes(q.toLowerCase())).map(p =>
     el("label", {}, el("input", { type: "checkbox", ...(isPinned(p.key) ? { checked: "" } : {}), onchange: async () => { LEAD.chooserOpen = true; await togglePin(p.key); loadPortfolio(); } }),
       el("b", {}, p.key), el("span", { class: "muted" }, p.name))));
   draw("");
-  // stays open while projects are ticked (the page redraws after each one)
-  const det = el("details", { class: "card", ...(open || LEAD.chooserOpen ? { open: "" } : {}) },
-    el("summary", { style: "cursor:pointer; font-weight:600" }, "Projects in this view ", el("span", { class: "muted", style: "font-weight:400" }, `(${PREFS.pinned.length} of ${PROJECTS.length}: the same as ★ My projects)`)),
-    el("input", { type: "search", class: "search", placeholder: "Find a project…", style: "margin-top:8px", oninput: e => draw(e.target.value) }), list);
-  det.addEventListener("toggle", () => { LEAD.chooserOpen = det.open; });
-  return det;
+  return el("div", { class: "card chooser" },
+    el("div", { class: "toolbar", style: "margin-bottom:6px" },
+      el("b", {}, "Projects in this view"), el("span", { class: "muted" }, `(${PREFS.pinned.length} of ${PROJECTS.length}: the same as ★ My projects)`),
+      el("span", { class: "grow" }),
+      fixed ? null : el("button", { class: "small", onclick: () => { LEAD.chooserOpen = false; renderDashboard(); } }, "Done")),
+    el("input", { type: "search", class: "search", placeholder: "Find a project…", oninput: e => draw(e.target.value) }), list);
 }
 
 // What Jira could not be read for: older data shown (stale) or nothing (errors). One line per problem.
@@ -1456,35 +1472,92 @@ async function loadPortfolio(fresh) {
   if (!$("#lead-portfolio").hidden) renderDashboard();
 }
 
-// What the lead should look at first, most urgent first.
+// What the lead should act on first, most urgent first: releases at risk, late or failing test
+// runs, work nobody has, projects at risk. Work waiting inside a project is in the projects table.
 function needsAttention(p, r, t) {
   const out = [];
-  const add = (sev, icon, label, what, action) => out.push({ sev, icon, label, what, action });
+  const add = (sev, label, what, action) => out.push({ sev, label, what, action });
   for (const x of (r?.releases || []).filter(x => x.level === "risk" && x.days_left != null && x.days_left <= 14))
-    add(3, "🚀", "Release at risk", [el("b", { translate: "no" }, `${x.project} ${x.version}`), " · ", el("span", { class: x.days_left < 0 ? "s-bad" : "" }, dueText(x.days_left)), x.reasons[0] ? [" · ", el("span", {}, x.reasons[0])] : null],
+    add(3, "Release at risk", [el("b", { translate: "no" }, `${x.project} ${x.version}`), " · ", el("span", { class: x.days_left < 0 ? "s-bad" : "" }, dueText(x.days_left)), x.reasons[0] ? [" · ", el("span", {}, x.reasons[0])] : null],
       ["See release", () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); }]);
   for (const x of p.projects.filter(x => x.ncrs_recurred))
-    add(3, "🔁", "Recurring NCRs", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.ncrs_recurred, "resolved NCR") + " recurred")], ["Check NCRs", () => openProject(x.key, "ncr")]);
+    add(3, "Recurring NCRs", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.ncrs_recurred, "resolved NCR") + " recurred")], ["Check NCRs", () => openProject(x.key, "ncr")]);
   const items = (t?.items || []).filter(i => !i.done);
   for (const i of items.filter(i => i.overdue))
-    add(3, "⏰", "Overdue", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, dueText(i.days_to_due)), " · ", i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")],
+    add(3, "Overdue", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, dueText(i.days_to_due)), " · ", i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")],
       i.kind === "execution" ? ["Open ›", () => openExec(i.project, i.key)] : ["See plans", () => showTab("lead-plans")]);
   for (const i of items.filter(i => i.kind === "execution" && i.runs?.fail))
-    add(2, "✗", "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
+    add(2, "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
   for (const i of items.filter(i => !i.assignee && !i.overdue && i.days_to_due != null && i.days_to_due <= 14))
-    add(2, "👤", "Unassigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["Assign", () => { LEAD.planFilter.who = ""; showTab("lead-plans"); }]);
+    add(2, "Unassigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["Assign", () => { LEAD.planFilter.who = ""; showTab("lead-plans"); }]);
   for (const x of p.projects.filter(x => x.health.level === "risk" && !x.ncrs_recurred))
-    add(2, "📉", "Project at risk", [el("b", { translate: "no" }, x.key), x.health.reasons?.[0] ? [" · ", el("span", {}, x.health.reasons[0])] : null], ["Open ›", () => openProject(x.key)]);
-  for (const x of p.projects.filter(x => !x.running && (!x.last_analysed || x.age_days > p.thresholds.stale_days)))
-    add(1, "🕘", "Not analysed recently", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, x.last_analysed ? `last analysed ${ago(x.last_analysed)}` : "never analysed")],
-      ["Analyze", async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); }]);
-  for (const x of p.projects.filter(x => x.story_gaps?.spec?.missing))
-    add(1, "📄", "Specification gaps", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.story_gaps.spec.missing, "requirement") + " no story describes")], ["See", () => openProject(x.key, "specs")]);
-  for (const x of p.projects.filter(x => x.story_gaps && x.story_gaps.open + x.story_gaps.drafted))
-    add(1, "📖", "Missing stories", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.story_gaps.open + x.story_gaps.drafted, "possible missing story", "possible missing stories") + " to look at")], ["Review", () => openProject(x.key, "stories")]);
-  for (const x of p.projects.filter(x => x.drafts_pending))
-    add(1, "📝", "Drafts to review", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.drafts_pending, "test draft") + " waiting")], ["Review", () => openProject(x.key, "drafts")]);
+    add(2, "Project at risk", [el("b", { translate: "no" }, x.key), x.health.reasons?.[0] ? [" · ", el("span", {}, x.health.reasons[0])] : null], ["Open ›", () => openProject(x.key)]);
   return out.sort((a, b) => b.sev - a.sev);
+}
+
+// Releases, plans and executions due soon, grouped by day (overdue ones first).
+function agendaList(agenda) {
+  const groups = [];
+  for (const i of agenda) {
+    const k = i.days < 0 ? "late" : i.date;
+    let g = groups.find(g => g.k === k);
+    if (!g) groups.push(g = { k, days: i.days, date: i.date, items: [] });
+    g.items.push(i);
+  }
+  return el("div", { class: "agenda" }, groups.map(g => el("div", { class: "ag-day" },
+    el("div", { class: "ag-when" + (g.k === "late" ? " late" : "") }, g.k === "late" ? el("b", {}, "Overdue")
+      : [el("b", {}, fmtDay(g.date)), " ", el("span", { class: "muted" }, dueText(g.days))]),
+    el("ul", {}, g.items.map(i => el("li", { class: "go", tabindex: 0, onclick: e => { if (!e.target.closest("a")) i.go(); }, onkeydown: e => { if (e.key === "Enter") i.go(); } },
+      el("span", { class: "kind-tag" }, i.kind),
+      el("span", { class: "ag-what", translate: "no", title: i.title || null }, i.what),
+      el("span", { class: "ag-tag" }, g.k === "late" ? el("span", { class: "s-bad ag-late" }, dueText(i.days)) : null, i.tag)))))));
+}
+
+// One row per project: status, coverage, next release, test runs and the work waiting in it.
+function projectsTable(p, r, t) {
+  const open = (t?.items || []).filter(i => !i.done);
+  const order = { risk: 0, watch: 1, unknown: 2, good: 3 };
+  const ps = [...p.projects].sort((a, b) => (order[a.health.level] ?? 2) - (order[b.health.level] ?? 2) || a.key.localeCompare(b.key));
+  const analyze = async (x, ev) => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); };
+  const waiting = x => {
+    const a = x.attention || {}, g = x.story_gaps, missing = g ? g.open + g.drafted : 0, spec = g?.spec?.missing || 0;
+    const w = [
+      [a.open_ncrs, plural(a.open_ncrs, "open NCR"), "report", "mid", "Open NCRs of the project"],
+      [x.drafts_pending, plural(x.drafts_pending, "test draft") + " to review", "drafts", "", "Test drafts written by the AI, waiting for review"],
+      [a.tests_to_update, plural(a.tests_to_update, "test") + " to update", "report", "mid", "Tests whose story changed after they were written"],
+      [missing, plural(missing, "missing story", "missing stories"), "stories", "", "Possible missing stories to look at"],
+      [spec, plural(spec, "requirement") + " not described", "specs", "mid", "Requirements of the specification that no story describes"],
+    ].filter(v => v[0]);
+    return w.length ? el("div", { class: "wchips" }, w.map(([, text, tab, cls, title]) => el("button", { type: "button", class: "wchip " + cls, title, onclick: () => openProject(x.key, tab) }, text)))
+      : el("span", { class: "muted" }, "nothing");
+  };
+  const row = x => {
+    const tt = x.latest?.totals, pt = x.previous?.totals, h = x.health;
+    const d = tt && pt ? Math.round(tt.coverage_pct - pt.coverage_pct) : 0;
+    const rel = (r?.releases || []).find(v => v.project === x.key);
+    const execs = open.filter(i => i.project === x.key && i.kind === "execution"), runs = execs.length ? runSum(execs) : null;
+    const stale = !x.last_analysed || x.age_days > p.thresholds.stale_days;
+    return el("tr", { class: "lvl-" + (h.level || "unknown") },
+      el("td", { class: "pname" }, el("b", { translate: "no" }, x.key), el("span", { translate: "no", title: x.name }, x.name)),
+      el("td", {}, lvl(h.level), h.reasons?.length ? el("div", { class: "pt-why", title: h.reasons.join("; ") }, h.reasons[0], h.reasons.length > 1 ? el("span", { class: "muted" }, ` +${h.reasons.length - 1}`) : null) : null),
+      el("td", {}, tt ? [el("div", { class: "pt-cov" }, el("b", { class: scoreClass(tt.coverage_pct) }, `${Math.round(tt.coverage_pct)}%`), x.trend?.length > 1 ? sparkline(x.trend) : null),
+          el("div", { class: "muted pt-sub" }, `${tt.covered} of ${tt.requirements}`, d ? el("span", { class: d > 0 ? "s-ok" : "s-bad" }, ` · ${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pts`) : null)]
+        : el("span", { class: "muted" }, "Not analysed yet")),
+      el("td", {}, !r ? el("span", { class: "muted" }, "…") : rel ? el("button", { type: "button", class: "linkish pt-rel", title: "See the release", onclick: () => { LEAD.relFocus = `${rel.project} ${rel.version}`; showTab("lead-releases"); } },
+          el("span", {}, el("b", { translate: "no" }, rel.version), " ", lvl(rel.level)),
+          el("span", { class: "muted pt-sub" + (rel.days_left < 0 ? " s-bad" : "") }, rel.release_date ? `${fmtDay(rel.release_date)} · ${dueText(rel.days_left)}` : "no release date"))
+        : el("span", { class: "muted" }, "none due")),
+      el("td", {}, !t ? el("span", { class: "muted" }, "…") : runs?.total ? runsBar(runs) : el("span", { class: "muted" }, execs.length ? "no results read" : "no open execution")),
+      el("td", {}, waiting(x)),
+      el("td", { class: "pt-an" }, x.running ? el("span", { class: "muted" }, `Analysing… ${x.running.done}/${x.running.total}`)
+        : [el("div", { class: stale ? "s-mid" : "muted" }, x.last_analysed ? ago(x.last_analysed) : "Never analysed"),
+           el("button", { class: "small", title: "Analyse this project now (only new or changed stories go to the AI)", onclick: ev => analyze(x, ev) }, "Analyze")]),
+      el("td", { class: "pt-go" }, el("button", { class: "small primary", onclick: () => openProject(x.key) }, "Open ›")));
+  };
+  return el("div", { class: "card pt-card" },
+    el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable" },
+      el("thead", {}, el("tr", {}, ["Project", "Status", "Stories with a test", "Next release", "Test runs", "Waiting", "Analysed", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, ps.map(row)))));
 }
 
 function renderDashboard() {
@@ -1495,84 +1568,52 @@ function renderDashboard() {
   const soon = (r?.releases || []).filter(x => x.days_left != null && x.days_left <= 14);
   const open = (t?.items || []).filter(i => !i.done), execs = open.filter(i => i.kind === "execution");
   const rs = runSum(execs), passRate = rs.pass + rs.fail ? Math.round(100 * rs.pass / (rs.pass + rs.fail)) : null;
-  const runPct = rs.total ? Math.round(100 * (rs.total - rs.todo - rs.executing) / rs.total) : null;
-  const ncrs = sum(x => x.attention?.open_ncrs), recurred = sum(x => x.ncrs_recurred);
-  const tile = (v, label, sub, cls, go, title) => el(go ? "button" : "div", { type: go ? "button" : null, class: "kpi dk" + (go ? " go" : ""), onclick: go || null, title: title || null },
+  const ran = rs.total - rs.todo - rs.executing;
+  const ncrs = sum(x => x.attention?.open_ncrs), recurred = sum(x => x.ncrs_recurred), ncrProjects = ps.filter(x => x.attention?.open_ncrs);
+  const toProjects = () => $("#dash-projects")?.scrollIntoView({ behavior: "smooth" });
+  const tile = (v, label, sub, cls, go, title) => el("button", { type: "button", class: "kpi dk go", onclick: go, title: title || null },
     el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), sub ? el("div", { class: "sub" }, sub) : null);
   const loadingJira = !r && !LEAD.jiraError;
-  const att = needsAttention(p, r, t), shownAtt = LEAD.allAttention ? att : att.slice(0, 7);
+  const att = needsAttention(p, r, t), shownAtt = LEAD.allAttention ? att : att.slice(0, 6);
   const agenda = [
-    ...soon.map(x => ({ days: x.days_left, date: x.release_date, what: el("span", {}, "🚀 ", el("b", { translate: "no" }, `${x.project} ${x.version}`)), tag: lvl(x.level), go: () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); } })),
-    ...open.filter(i => i.days_to_due != null && i.days_to_due <= 14).map(i => ({ days: i.days_to_due, date: i.due_date,
-      what: el("span", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), " ", el("span", { translate: "no" }, i.summary)),
-      tag: i.runs?.total ? el("span", { class: "muted", style: "font-size:12px;white-space:nowrap" }, `${i.runs.total - i.runs.todo - i.runs.executing}/${i.runs.total} run`) : el("span", { class: "status" }, i.status),
+    ...soon.map(x => ({ days: x.days_left, date: x.release_date, kind: "Release", what: el("b", { translate: "no" }, `${x.project} ${x.version}`), tag: lvl(x.level), go: () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); } })),
+    ...open.filter(i => i.days_to_due != null && i.days_to_due <= 14).map(i => ({ days: i.days_to_due, date: i.due_date, kind: i.kind === "plan" ? "Plan" : "Execution", title: `${i.key} ${i.summary}`,
+      what: [jk(i.key), " ", el("span", { translate: "no" }, i.summary)],
+      tag: i.runs?.total ? el("span", { class: "muted", title: `${i.runs.pass} passed, ${i.runs.fail} failed, ${i.runs.todo + i.runs.executing} not run` }, `${i.runs.total - i.runs.todo - i.runs.executing} of ${i.runs.total} run`) : el("span", { class: "status" }, i.status),
       go: () => i.kind === "execution" ? openExec(i.project, i.key) : showTab("lead-plans") })),
   ].sort((a, b) => a.days - b.days);
-  const stat = (n, label, cls) => el("span", { class: "pc-stat" + (n ? " " + (cls || "") : " zero") }, el("b", {}, n || 0), " ", el("span", {}, label));
-  // missing stories and specification coverage, when the project was looked at for them
-  const gapLine = x => {
-    const g = x.story_gaps; if (!g) return null;
-    const todo = g.open + g.drafted, s = g.spec || {}, judged = (s.covered || 0) + (s.partial || 0) + (s.missing || 0);
-    return el("div", { class: "pc-gaps" },
-      g.found_at || todo || g.published ? el("button", { class: "linkish", onclick: () => openProject(x.key, "stories") }, "📖 ",
-        el("span", {}, todo ? `${plural(todo, "missing story", "missing stories")} to do` : "No missing stories to do"), g.published ? [" · ", el("span", { class: "muted" }, `${g.published} created`)] : null) : null,
-      judged ? el("button", { class: "linkish", onclick: () => openProject(x.key, "specs") }, "📄 ",
-        el("span", {}, `Specification: ${s.covered} of ${judged} requirements described`), s.missing ? [" · ", el("span", { class: "s-mid" }, `${s.missing} not`)] : null) : null);
-  };
-  const pcard = x => {
-    const tt = x.latest?.totals, pt = x.previous?.totals, a = x.attention || {};
-    const d = tt && pt ? Math.round((tt.coverage_pct - pt.coverage_pct) * 10) / 10 : null;
-    return el("div", { class: "card pcard lvl-" + (x.health.level || "unknown") },
-      el("div", { class: "pc-head" }, el("b", { translate: "no" }, x.key), el("span", { class: "muted pc-name", translate: "no", title: x.name }, x.name), el("span", { class: "grow" }), lvl(x.health.level)),
-      tt ? el("div", { class: "pc-cov" }, el("span", { class: "pc-pct " + scoreClass(tt.coverage_pct) }, `${Math.round(tt.coverage_pct)}%`),
-          el("div", {}, el("div", { class: "muted", style: "font-size:12px" }, "stories with a test"),
-            d ? el("div", { class: d > 0 ? "s-ok" : "s-bad", style: "font-size:12px" }, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pts since the run before`) : null),
-          el("span", { class: "grow" }), sparkline(x.trend))
-        : el("div", { class: "pc-cov muted" }, "Not analysed yet"),
-      el("div", { class: "pc-stats" }, stat(a.open_ncrs, "open NCRs", "s-mid"), stat(x.drafts_pending, "drafts", "s-mid"), stat(a.tests_to_update, "tests to update", "s-mid")),
-      gapLine(x),
-      tt && x.health.reasons?.length ? el("ul", { class: "reasons" }, x.health.reasons.slice(0, 2).map(t => el("li", {}, t))) : null,
-      el("div", { class: "pc-foot" },
-        el("span", { class: "muted", style: "font-size:12px" }, x.running ? `Analysing… ${x.running.done}/${x.running.total}` : x.last_analysed ? `Analysed ${ago(x.last_analysed)}` : "Never analysed"),
-        el("span", { class: "grow" }),
-        el("button", { class: "small", disabled: x.running ? "" : null, title: "Analyse this project now (only new or changed stories go to the AI)",
-          onclick: async ev => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); } }, "Analyze"),
-        el("button", { class: "small primary", onclick: () => openProject(x.key) }, "Open ›")));
-  };
   fill(box,
     el("div", { class: "toolbar" },
       el("span", { class: "grow muted", style: "font-size:13px" }, `${plural(ps.length, "project")} you follow`, r ? ` · Jira read ${ago(r.read_at)}` : ""),
+      el("button", { "aria-expanded": !!LEAD.chooserOpen, onclick: () => { LEAD.chooserOpen = !LEAD.chooserOpen; renderDashboard(); } }, "Choose projects"),
       el("button", { onclick: () => loadPortfolio(true), disabled: loadingJira ? "" : null }, loadingJira ? "Reading Jira…" : "Read Jira again")),
+    LEAD.chooserOpen ? projectChooser(false) : null,
     LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : leadProblems(() => loadPortfolio(true), r, t),
     el("div", { class: "kpis dash-kpis" },
       tile(`${count("good")} of ${ps.length}`, "projects on track", [count("risk") ? el("span", { class: "s-bad" }, `${count("risk")} at risk`) : null, count("risk") && count("watch") ? " · " : null, count("watch") ? `${count("watch")} to watch` : null, !count("risk") && !count("watch") ? "all on track" : null],
-        count("risk") ? "s-bad" : count("watch") ? "s-mid" : "s-ok", () => $("#dash-projects")?.scrollIntoView({ behavior: "smooth" })),
-      tile(reqs ? Math.round(100 * covered / reqs) + "%" : "–", "stories with a test", reqs ? `${covered} of ${reqs}` : "no analysis yet", reqs ? scoreClass(100 * covered / reqs) : ""),
-      tile(loadingJira ? "…" : soon.length, "releases in the next 14 days", soon.filter(x => x.level === "risk").length ? el("span", { class: "s-bad" }, `${soon.filter(x => x.level === "risk").length} at risk`) : soon.length ? "none at risk" : "", soon.some(x => x.level === "risk") ? "s-bad" : "", () => showTab("lead-releases")),
-      tile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", runPct != null ? `${runPct}% of runs done` : execs.length ? "no results read" : "no open test executions", passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", () => showTab("lead-plans")),
-      tile(ncrs, "open NCRs", recurred ? el("span", { class: "s-bad" }, `${recurred} recurred`) : "", ncrs ? "s-mid" : "")),
+        count("risk") ? "s-bad" : count("watch") ? "s-mid" : "s-ok", toProjects, "See the projects"),
+      tile(reqs ? Math.round(100 * covered / reqs) + "%" : "–", "stories with a test", reqs ? `${covered} of ${reqs}` : "no analysis yet", reqs ? scoreClass(100 * covered / reqs) : "", toProjects, "See the projects"),
+      tile(loadingJira ? "…" : soon.length, "releases in the next 14 days", soon.filter(x => x.level === "risk").length ? el("span", { class: "s-bad" }, `${soon.filter(x => x.level === "risk").length} at risk`) : soon.length ? "none at risk" : "", soon.some(x => x.level === "risk") ? "s-bad" : "", () => showTab("lead-releases"), "See the releases"),
+      tile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", rs.total ? [`${ran} of ${rs.total} run`, rs.fail ? [" · ", el("span", { class: "s-bad" }, `${rs.fail} failed`)] : null] : execs.length ? "no results read" : "no open test executions", passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", () => showTab("lead-plans"), "See the test runs"),
+      tile(ncrs, "open NCRs", recurred ? el("span", { class: "s-bad" }, `${recurred} recurred`) : ncrProjects.length ? (ncrProjects.length === 1 ? `in ${ncrProjects[0].key}` : `in ${ncrProjects.length} projects`) : "", ncrs ? "s-mid" : "",
+        ncrProjects.length === 1 ? () => openProject(ncrProjects[0].key, "report") : toProjects, ncrProjects.length === 1 ? `Open ${ncrProjects[0].key}` : "See the projects")),
     el("div", { class: "dash-grid" },
       el("div", { class: "card" },
         el("h3", { class: "dash-h" }, "Needs your attention", att.length ? el("span", { class: "seg-n" }, att.length) : null),
         att.length ? el("ul", { class: "att" }, shownAtt.map(a => el("li", { class: "sev" + a.sev },
-            el("span", { class: "att-icon", "aria-hidden": "true" }, a.icon),
             el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, a.what)),
             a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
           : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ No urgent items: releases, test runs and projects are on track."),
-        att.length > 7 ? el("button", { class: "linkish", onclick: () => { LEAD.allAttention = !LEAD.allAttention; renderDashboard(); } }, LEAD.allAttention ? "Show fewer" : `Show all ${att.length}`) : null),
+        att.length > 6 ? el("button", { class: "linkish", onclick: () => { LEAD.allAttention = !LEAD.allAttention; renderDashboard(); } }, LEAD.allAttention ? "Show fewer" : `Show all ${att.length}`) : null),
       el("div", { class: "card" },
         el("h3", { class: "dash-h" }, "Coming up in the next 14 days"),
         loadingJira ? el("p", { class: "muted" }, "Reading releases and test plans from Jira…") :
-        agenda.length ? el("ul", { class: "agenda" }, agenda.slice(0, 12).map(i => el("li", { class: "go", tabindex: 0, onclick: e => { if (!e.target.closest("a")) i.go(); }, onkeydown: e => { if (e.key === "Enter") i.go(); } },
-          el("span", { class: "when" + (i.days < 0 ? " late" : "") }, i.days < 0 ? dueText(i.days) : fmtDay(i.date), el("div", { class: "muted", style: "font-weight:400; font-size:12px" }, i.days < 0 ? fmtDay(i.date) : dueText(i.days))),
-          el("span", {}, i.what), el("span", {}, i.tag))))
-          : el("p", { class: "muted" }, "No releases or test plans due in the next two weeks."))),
+        agenda.length ? agendaList(agenda.slice(0, 12)) : el("p", { class: "muted" }, "No releases or test plans due in the next two weeks."))),
     el("h2", { class: "trk-h", id: "dash-projects" }, "Projects"),
-    el("div", { class: "pcards" }, [...ps].sort((a, b) => ({ risk: 0, watch: 1, unknown: 2, good: 3 }[a.health.level] ?? 2) - ({ risk: 0, watch: 1, unknown: 2, good: 3 }[b.health.level] ?? 2)).map(pcard)),
-    el("p", { class: "muted", style: "font-size:12px" },
-      `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR recurred; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days. `,
-      p.auto_analyze_hours ? `Projects are re-analysed automatically every ${p.auto_analyze_hours} h.` : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " so this page stays current.")),
-    projectChooser(false));
+    projectsTable(p, r, t),
+    el("details", { class: "dash-legend" }, el("summary", {}, "How the status is decided"),
+      el("p", {}, `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR recurred; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days.`),
+      el("p", {}, p.auto_analyze_hours ? `Projects are re-analysed automatically every ${p.auto_analyze_hours} h.` : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " so this page stays current."))));
 }
 
 // ---------------------------------------------------------------- releases
@@ -1585,40 +1626,58 @@ async function loadReleases(fresh) {
   }
   renderReleases();
 }
+// Test runs as one bar (passed, failed, running, not run), with the failures named.
+function runsLine(r) {
+  const parts = ["pass", "fail", "executing", "todo", "other"].filter(k => r[k]);
+  return el("div", { class: "rel-runs", title: `${r.pass} passed, ${r.fail} failed, ${r.executing} running, ${r.todo} not run, of ${r.total}` },
+    el("div", { class: "runs" }, parts.map(k => el("div", { class: k, style: `flex:${r[k]}` }))),
+    el("span", { class: r.fail ? "s-bad" : "muted" }, `${r.fail} failed`));
+}
 function renderReleases() {
   const r = LEAD.releases, f = LEAD.relFilter || (LEAD.relFilter = { project: "", level: "" }), box = $("#lead-releases");
   const projects = [...new Set(r.releases.map(x => x.project))];
   const shown = r.releases.filter(x => (!f.project || x.project === f.project) && (!f.level || x.level === f.level));
   const n = l => r.releases.filter(x => x.level === l).length;
-  const keys = (list, cap = 10) => list.length ? el("div", { class: "rel-keys" }, list.slice(0, cap).map((x, i) => [i ? ", " : "", jk(x.key)]), list.length > cap ? ` and ${list.length - cap} more` : "") : null;
   const bar = (label, a, b) => el("div", { class: "rel-bar" }, el("div", { class: "rel-bar-l" }, el("span", {}, label), el("b", {}, `${a} of ${b}`)), meter(b ? 100 * a / b : 0, b ? Math.round(100 * a / b) + "%" : "–"));
-  const chip = (cond, text, cls) => cond ? el("span", { class: "bchip " + (cls || "") }, text) : null;
+  const list = (title, items, item, cap = 10) => items.length ? el("div", { class: "rel-list" },
+    el("h4", {}, el("span", {}, title), el("span", { class: "seg-n" }, items.length)),
+    el("ul", {}, items.slice(0, cap).map(item), items.length > cap ? el("li", { class: "muted" }, `and ${items.length - cap} more`) : null)) : null;
+  const issue = (i, ...extra) => el("li", {}, jk(i.key), " ", el("span", { translate: "no" }, i.summary || ""), extra.filter(Boolean).map(x => [" ", x]));
   const row = x => {
     const d = x.release_date ? new Date(x.release_date + "T00:00:00") : null;
     const focus = LEAD.relFocus === `${x.project} ${x.version}`;
+    const ran = x.runs ? x.runs.total - x.runs.todo - x.runs.executing : 0;
+    const counts = [
+      x.without_tests.length ? plural(x.without_tests.length, "story", "stories") + " without a test" : null,
+      x.weak.length ? plural(x.weak.length, "weakly covered story", "weakly covered stories") : null,
+      x.open_bugs.length ? plural(x.open_bugs.length, "open bug") : null,
+      x.executions.length ? plural(x.executions.length, "test execution") : null,
+      x.plans.length ? plural(x.plans.length, "test plan") : null,
+    ].filter(Boolean);
     return el("div", { class: "card relrow lvl-" + x.level + (focus ? " focus" : ""), id: `rel-${x.project}-${x.version}`.replace(/[^\w-]/g, "_") },
       el("div", { class: "rel-date" + (x.days_left < 0 ? " late" : "") },
         d ? [el("div", { class: "rd-day" }, d.getDate()), el("div", { class: "rd-mon" }, d.toLocaleDateString(LOC(), { month: "short" })), el("div", { class: "rd-left" }, dueText(x.days_left))] : el("div", { class: "rd-left" }, "No release date")),
       el("div", { class: "rel-main" },
         el("div", { class: "rel-head" }, el("h3", { translate: "no" }, `${x.project} ${x.version}`), lvl(x.level)),
-        el("div", { class: "rel-bars" }, bar("Stories done", x.done, x.stories), bar("Stories with a test", x.with_tests, x.stories)),
-        el("div", { class: "rel-chips" },
-          chip(x.without_tests.length, plural(x.without_tests.length, "story", "stories") + " without a test", "bad"),
-          chip(x.open_bugs.length, plural(x.open_bugs.length, "open bug"), "bad"),
-          chip(x.weak.length, plural(x.weak.length, "weakly covered story", "weakly covered stories"), "mid"),
-          chip(!x.executions.length, "no test execution", "mid"),
-          chip(x.executions.length, plural(x.executions.length, "test execution"), ""),
-          chip(x.plans.length, plural(x.plans.length, "test plan"), ""),
-          !x.without_tests.length && !x.open_bugs.length && !x.weak.length ? el("span", { class: "bchip ok" }, "✓ every story has a test, no open bugs") : null),
-        el("details", { class: "rel-more", ...(x.level === "risk" || focus ? { open: "" } : {}) }, el("summary", {}, "Details"),
-          x.reasons.length ? el("ul", { class: "reasons" }, x.reasons.map(t => el("li", {}, t))) : null,
-          x.without_tests.length ? el("div", {}, el("b", {}, "Without a test: "), keys(x.without_tests)) : null,
-          x.weak.length ? el("div", {}, el("b", {}, "Weakly covered: "), keys(x.weak)) : null,
-          x.open_bugs.length ? el("div", {}, el("b", {}, "Open bugs: "), keys(x.open_bugs)) : null,
-          x.executions.length ? el("div", {}, el("b", {}, "Test executions: "), x.executions.map((e, i) => [i ? ", " : "", el("a", { href: "#", onclick: ev => { ev.preventDefault(); openExec(x.project, e.key); } }, e.key), el("span", { class: "muted" }, ` (${e.status})`)])) : null)),
+        x.reasons.length ? el("div", { class: "rel-why " + (x.level === "risk" ? "s-bad" : x.level === "watch" ? "s-mid" : "muted") }, x.reasons.map((t, k) => [k ? el("span", { class: "sep" }, " · ") : null, el("span", {}, t)]))
+          : el("div", { class: "rel-why s-ok" }, "✓ Every story has a test, no open bugs, no failed test runs"),
+        el("div", { class: "rel-bars" }, bar("Stories done", x.done, x.stories), bar("Stories with a test", x.with_tests, x.stories),
+          el("div", { class: "rel-bar" }, el("div", { class: "rel-bar-l" }, el("span", {}, "Test runs"), x.runs ? el("b", {}, `${ran} of ${x.runs.total} run`) : null),
+            x.runs ? runsLine(x.runs) : el("div", { class: "muted", style: "font-size:12px" }, x.executions.length ? "No results read from the test tool" : "No test execution yet"))),
+        counts.length ? el("details", { class: "rel-more", ...(focus ? { open: "" } : {}) },
+          el("summary", {}, el("span", {}, "Details"), " ", el("span", { class: "muted" }, counts.join(" · "))),
+          el("div", { class: "rel-lists" },
+            list("Stories without a test", x.without_tests, i => issue(i, i.status ? el("span", { class: "muted" }, i.status) : null)),
+            list("Weakly covered", x.weak, i => issue(i, i.coverage_score != null ? el("span", { class: "muted" }, `score ${i.coverage_score}`) : null)),
+            list("Open bugs", x.open_bugs, i => issue(i, i.priority ? el("span", { class: "muted" }, i.priority) : null, el("span", { class: "status" }, i.status))),
+            list("Test executions", x.executions, e => el("li", { class: "rel-exec" },
+              el("a", { href: "#", title: "Open the execution in Project mode", onclick: ev => { ev.preventDefault(); openExec(x.project, e.key); } }, e.key), " ",
+              el("span", { translate: "no" }, e.summary || ""), " ", el("span", { class: "status" }, e.status), e.runs?.total ? runsBar(e.runs) : null)),
+            list("Test plans", x.plans, i => issue(i, el("span", { class: "status" }, i.status))))) : null),
       el("div", { class: "rel-acts" },
+        el("button", { class: "small", title: "Exit criteria, what is still open, and a sign-off decision for this release", onclick: () => { Object.assign(sgnState, { project: x.project, versions: null, version: x.version, data: null, error: "" }); openProject(x.project, "signoff"); } }, "Sign-off"),
         el("button", { class: "small", title: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } }, "Regression set"),
-        el("button", { class: "small", onclick: () => openProject(x.project) }, "Coverage report")));
+        el("button", { class: "small", title: "The project's coverage report", onclick: () => openProject(x.project) }, "Coverage report")));
   };
   const seg = (v, label, c) => el("button", { type: "button", class: f.level === v ? "on" : "", "aria-pressed": f.level === v, onclick: () => { f.level = v; renderReleases(); } }, label, c != null ? el("span", { class: "seg-n" }, c) : null);
   fill(box,
@@ -1685,8 +1744,8 @@ async function assignItem(i, m) {
   if (!yes) return renderPlans();
   try {
     const r = await api(`/api/projects/${i.project}/issues/${i.key}/assign`, { method: "POST", body: JSON.stringify({ id: m?.id || "", name: m?.name || "" }) });
-    if (r.dry_run) { msg(`Dry run: ${i.key} would be assigned to ${to}. Nothing was changed in Jira.`); return renderPlans(); }
-    msg(`${i.key} assigned to ${to}.`);
+    if (r.dry_run) { msg(m ? `Dry run: ${i.key} would be assigned to ${m.name}. Nothing was changed in Jira.` : `Dry run: the assignee of ${i.key} would be removed. Nothing was changed in Jira.`); return renderPlans(); }
+    msg(m ? `${i.key} assigned to ${m.name}.` : `The assignee of ${i.key} was removed.`);
     LEAD.plans = null; await loadPlans();
   } catch (e) { msg("Error: " + e.message); renderPlans(); }
 }
@@ -1746,7 +1805,7 @@ function renderPlans() {
   const people = [...members, ...others, unassigned.length ? card("", el("span", { class: "s-mid" }, "Unassigned"), "", unassigned, false) : null].filter(Boolean);
   const rowOf = i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, i.project, ...(i.fix_versions || [])].join(" ").toLowerCase() },
     el("td", { class: "num" }, dateBlock(i, i.project, renderPlans)),
-    el("td", {}, i.kind === "plan" ? "🗂 " : "▶ ", jk(i.key), i.created ? el("span", { class: "muted", style: "font-size:12px; margin-left:6px" }, createdText(i.created)) : null, el("div", { translate: "no" }, i.summary)),
+    el("td", {}, el("span", { class: "kind-tag" }, i.kind === "plan" ? "Plan" : "Execution"), " ", jk(i.key), i.created ? el("span", { class: "muted", style: "font-size:12px; margin-left:6px" }, createdText(i.created)) : null, el("div", { translate: "no" }, i.summary)),
     el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
     el("td", {}, assigneeCell(i)),
     el("td", { translate: "no" }, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
@@ -1768,14 +1827,15 @@ function renderPlans() {
     (() => { // where the dates come from, when Jira has few of them
       const open = r.items.filter(i => !i.done), none = open.filter(i => !i.due_date).length, fromJira = open.filter(i => i.due_source === "jira" || i.due_source === "end").length;
       if (!open.length || fromJira * 2 > open.length) return null;
-      return el("div", { class: "card date-hint" }, el("b", {}, "Dates"), " ",
-        el("span", {}, `${fromJira} of ${open.length} open plans and executions have a date in Jira.`), " ",
-        el("span", {}, "The others go by the release date of their fix version, or by a date you set with ✎ / Set date. Your dates are kept in this app; Jira is not changed."),
-        none ? [" ", el("b", { class: "s-mid" }, `${none} without any date.`)] : null);
+      return el("details", { class: "date-note" },
+        el("summary", {}, el("span", {}, `${fromJira} of ${open.length} open plans and executions have a date in Jira.`),
+          none ? [" ", el("b", { class: "s-mid" }, `${none} without any date.`)] : null, " ", el("span", { class: "linkish" }, "How dates work")),
+        el("p", {}, "The others go by the release date of their fix version, or by a date you set with ✎ / Set date. Your dates are kept in this app; Jira is not changed."));
     })(),
     LEAD.teamEdit ? teamPanel() : null,
     el("h3", { class: "dash-h" }, team.length ? "Your team" : "Who has what",
-      f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone") : null,
+      f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone")
+        : people.length > 1 ? el("span", { class: "muted dash-hint" }, "Select a person to see only their work") : null,
       el("span", { class: "grow" }),
       LEAD.teamEdit ? null : el("button", { class: "small", onclick: () => { LEAD.teamEdit = true; renderPlans(); } }, team.length ? "Manage team" : "＋ Add your team")),
     people.length ? el("div", { class: "people" }, people) : el("p", { class: "muted" }, "No open items."),
@@ -1791,6 +1851,12 @@ function renderPlans() {
     anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira)."));
 }
 
+// A table cell of the report: a status ("🔴 At risk") shows as the status chip used in the app.
+const MD_LVL = { "🔴": "risk", "🟠": "watch", "🟢": "good", "⚪": "unknown" };
+function mdCell(c) {
+  const m = c.match(/^(🔴|🟠|🟢|⚪) (.+)$/u);
+  return m ? el("span", { class: "lvl " + MD_LVL[m[1]] }, m[2]) : c;
+}
 // Minimal Markdown to HTML for the report preview: headings, tables, lists, paragraphs.
 function mdToHtml(md) {
   const out = [], lines = md.split("\n");
@@ -1801,7 +1867,7 @@ function mdToHtml(md) {
       const rows = []; while (i < lines.length && lines[i].startsWith("|")) rows.push(lines[i++]); i--;
       const cells = r => r.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
       out.push(el("table", {}, el("thead", {}, el("tr", {}, cells(rows[0]).map(c => el("th", {}, c)))),
-        el("tbody", {}, rows.slice(2).map(r => el("tr", {}, cells(r).map(c => el("td", {}, c)))))));
+        el("tbody", {}, rows.slice(2).map(r => el("tr", {}, cells(r).map(c => el("td", {}, mdCell(c))))))));
     } else if (l.startsWith("- ")) {
       const items = []; while (i < lines.length && lines[i].startsWith("- ")) items.push(lines[i++].slice(2)); i--;
       out.push(el("ul", {}, items.map(t => el("li", {}, t))));

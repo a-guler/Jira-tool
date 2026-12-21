@@ -765,31 +765,38 @@ Projects live for years, so the app remembers the ones you work on:
 
 Switch between **Project** and **Portfolio** at the top left; the choice is remembered. **Project** mode
 works on one project in depth. **Portfolio** mode covers all the projects you follow, which are
-the same as ★ My projects (choose them under *Projects in this view* at the bottom of the Dashboard).
+the same as ★ My projects (**Choose projects** at the top of the Dashboard).
 
 - **Dashboard** (the main page): what needs you first.
   - Five figures: projects on track, stories with a test, releases in the next 14 days (and how many
-    are at risk), the pass rate of open test runs (and how much has run), and open NCRs. Click one to
-    go to its tab.
+    are at risk), the pass rate of open test runs (how many have run and how many failed), and open
+    NCRs. Each is a button: it goes to its tab, or down to the projects.
   - **Needs your attention**, most urgent first: releases at risk, recurring NCRs, overdue test
-    plans and executions, executions with failed tests, plans and executions nobody is assigned to,
-    projects at risk, projects not analysed recently and test drafts waiting for review. Each has
-    one button that takes you there (an execution opens in Project mode with every test's result).
-  - **Coming up in the next 14 days**: releases and test plans / executions by date, overdue first.
-  - **Projects**: a card per project, those at risk first: share of stories with a test, its change
-    since the run before and the trend, open NCRs, drafts, tests to update, why it has its status, and
-    **Analyze** / **Open ›**.
-  Status, from the stored analyses:
+    plans and executions, executions with failed tests, plans and executions nobody is assigned to
+    and due soon, and projects at risk. Each has one button that takes you there (an execution opens
+    in Project mode with every test's result). Work waiting inside a project is in the projects table.
+  - **Coming up in the next 14 days**: releases, test plans and executions grouped by day, overdue
+    first, each marked *Release*, *Plan* or *Execution*, with its status or how many of its tests have run.
+  - **Projects**: one row per project, those at risk first: its status and why, the share of stories
+    with a test (with the change since the analysis before, and the trend), its next release, how far
+    its open test runs are, what waits in it (open NCRs, test drafts to review, tests to update,
+    missing stories, requirements no story describes; each opens the tab where it is handled), when it
+    was analysed, and **Analyze** / **Open ›**. The table scrolls sideways on a narrow window.
+  Status, from the stored analyses (also under *How the status is decided*):
   - *At risk*: fewer than 60% of stories have a test, or a resolved NCR recurred.
   - *Watch*: under 80%, coverage fell by 5 points or more since the run before, NCRs are open, tests
     may need updating, or the last analysis is more than 7 days old.
   - *On track*: none of these. *Not analysed*: no analysis yet.
 - **Releases**: unreleased versions due within 60 days (`LEAD_RELEASE_DAYS`) and overdue ones, by date.
-  Each shows the date and days left, bars for stories done and stories with a test, and what blocks
-  it (stories without a test, open bugs, weakly covered stories, no test execution). **Details** lists
-  the keys and the reasons; it is open for releases at risk. Filter by status (At risk, Watch, On
-  track) and project. *At risk* when it is overdue, more than 30% of its stories have no test, or it
-  is a week away with untested stories or open bugs. **Regression set** opens the release regression.
+  Each shows the date and days left, one line saying why it has its status, and three bars: stories
+  done, stories with a test, and **test runs** (passed, failed and not run, from the release's test
+  executions). **Details** (folded; its title counts what is inside) lists the stories without a test,
+  weakly covered stories, open bugs, test executions (with their runs; click one to open it) and test
+  plans, with their summaries. Filter by status (At risk, Watch, On track) and project. *At risk* when
+  it is overdue, more than 30% of its stories have no test, or it is a week away with untested
+  stories, open bugs or failed test runs; failed runs further away, or runs not done a week before,
+  are worth a look (*Watch*). **Sign-off** opens the release sign-off of that version,
+  **Regression set** the release regression, **Coverage report** the project.
 - **Team & test runs**: **＋ Add your team** (later **Manage team**): find people by name or email in
   Jira and add them, with an optional role such as "Test engineer". The team is kept in the app;
   removing someone changes nothing in Jira. *Your team* then shows a card per member, also those with
@@ -797,7 +804,7 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
   team, an open plan or execution has **Assign…** (or ✎ next to its assignee, with **Nobody**): it asks
   first, changes the assignee in Jira (not in dry run) and is listed under Jira changes. Without a
   team: *Who has what*: a card per person with their open, overdue and due-this-week
-  plans and executions and how far their runs are; click one to see only theirs. Below, the plans and
+  plans and executions and how far their runs are; select one to see only theirs. Below, the plans and
   executions, **Newest first** by created date (done ones folded at the end), or **By due date** grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
   days, folded), with status, assignee, release and run results. **Open ›** opens an execution with
   every test's result. Run results come from Xray (Data Center / Server, or Cloud with its API key).
@@ -807,8 +814,12 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
   of its fix version. The source is shown under the date. Where Jira has no date, **Set date** (or ✎)
   sets your own: it is kept in this app and Jira is not changed. Overdue, due this week, the
   dashboard and the report all use these dates. Also in Project → Execution & NCRs.
-- **Status report**: everything above as one report: **Copy (Markdown)** for email, Confluence or
-  Teams, or **Download Excel** (sheets Projects, Releases, Test plans).
+- **Status report**: for your manager or the team. It starts with a **Summary** (projects on track,
+  stories with a test, releases in the next 14 days, test runs, overdue work, open NCRs) and **Needs
+  attention** (releases at risk and why, overdue and failing test executions, projects at risk), then
+  tables of the projects, the releases (with their test runs), the open test plans and executions, and
+  the workload per person. **Copy (Markdown)** for email, Confluence or Teams, or **Download Excel**
+  (sheets Projects, Releases with run counts, Test plans).
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
 once); the project figures come from the stored analyses and cost no Jira or AI calls. Keep them current

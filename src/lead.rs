@@ -323,6 +323,67 @@ pub fn run_counts(runs: &[TestRun]) -> Value {
     v
 }
 
+/// Add the test runs of a release's executions (`runs`: execution key → [`run_counts`]): each
+/// execution gets its counts, the release their sum (`runs`, null when none could be read). Failed
+/// runs are a reason to watch, and a risk when the release is close; runs not done yet when it is
+/// close are worth a look.
+pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
+    let mut sum = BTreeMap::from([
+        ("pass", 0u64),
+        ("fail", 0),
+        ("todo", 0),
+        ("executing", 0),
+        ("other", 0),
+        ("total", 0),
+    ]);
+    let mut read = false;
+    for e in release["executions"].as_array_mut().into_iter().flatten() {
+        let Some(r) = e["key"].as_str().and_then(|k| runs.get(k)) else {
+            continue;
+        };
+        read = true;
+        for (k, n) in sum.iter_mut() {
+            *n += r[*k].as_u64().unwrap_or(0);
+        }
+        e["runs"] = r.clone();
+    }
+    if !read || sum["total"] == 0 {
+        release["runs"] = Value::Null;
+        return;
+    }
+    let close = release["days_left"]
+        .as_i64()
+        .is_some_and(|d| d <= RELEASE_RISK_DAYS);
+    let (total, fail, open) = (sum["total"], sum["fail"], sum["todo"] + sum["executing"]);
+    let mut risk = release["level"] == "risk";
+    let mut more = Vec::new();
+    if fail > 0 {
+        risk |= close;
+        more.push(format!(
+            "{fail} of {total} test run{} failed",
+            if total == 1 { "" } else { "s" }
+        ));
+    }
+    if close && open > 0 {
+        more.push(format!("{open} of {total} test runs not run yet"));
+    }
+    if !release["reasons"].is_array() {
+        release["reasons"] = json!([]);
+    }
+    if let Some(list) = release["reasons"].as_array_mut() {
+        list.extend(more.into_iter().map(Value::from));
+    }
+    release["runs"] = json!(sum);
+    let has_reasons = release["reasons"].as_array().is_some_and(|r| !r.is_empty());
+    release["level"] = json!(if risk {
+        "risk"
+    } else if has_reasons {
+        "watch"
+    } else {
+        "good"
+    });
+}
+
 impl Analyzer {
     /// The project's test plan and test execution issue types: the settings where they exist,
     /// else types named like them.
@@ -397,6 +458,29 @@ impl Analyzer {
                 rows.as_ref(),
                 today,
             ));
+        }
+        // the test runs of their executions, a few at a time (the same reads as the test plans)
+        let keys: Vec<String> = out
+            .iter()
+            .flat_map(|r| r["executions"].as_array().cloned().unwrap_or_default())
+            .filter_map(|e| e["key"].as_str().map(String::from))
+            .take(60)
+            .collect();
+        let jira = self.jira.clone();
+        let runs: BTreeMap<String, Value> = stream::iter(keys)
+            .map(|k| {
+                let jira = jira.clone();
+                async move {
+                    let r = jira.execution_runs(&k).await.ok().flatten();
+                    (k, r)
+                }
+            })
+            .buffer_unordered(6)
+            .filter_map(|(k, r)| async move { r.map(|r| (k, run_counts(&r))) })
+            .collect()
+            .await;
+        for r in &mut out {
+            with_runs(r, &runs);
         }
         Ok(out)
     }
@@ -614,13 +698,56 @@ fn level_word(l: &Value) -> &'static str {
     }
 }
 
-/// The status report as Markdown (for email, Confluence or Teams).
+/// "in 3 days", "today", "tomorrow", "2 days overdue".
+fn when_words(days: i64) -> String {
+    match days {
+        d if d < 0 => format!("{} day{} overdue", -d, if d == -1 { "" } else { "s" }),
+        0 => "today".into(),
+        1 => "tomorrow".into(),
+        d => format!("in {d} days"),
+    }
+}
+
+fn joined(v: &Value) -> String {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The test runs of a release in a few words: "3 of 6 run, 1 failed".
+pub fn release_runs_words(r: &Value) -> String {
+    let runs = &r["runs"];
+    let execs = r["executions"].as_array().map_or(0, Vec::len);
+    if runs.is_object() {
+        let n = |k: &str| runs[k].as_u64().unwrap_or(0);
+        format!(
+            "{} of {} run, {} failed",
+            n("total") - n("todo") - n("executing"),
+            n("total"),
+            n("fail")
+        )
+    } else if execs > 0 {
+        format!(
+            "{execs} execution{}, no results read",
+            if execs == 1 { "" } else { "s" }
+        )
+    } else {
+        "no test execution".into()
+    }
+}
+
+/// The status report as Markdown (for email, Confluence or Teams): a summary and what needs
+/// attention first, then projects, releases, test plans and the workload.
 pub fn status_markdown(
     portfolio: &Value,
     releases: &Value,
     plans: &Value,
     today: NaiveDate,
 ) -> String {
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let mut out = vec![
         format!("# Test status — {}", today.format("%Y-%m-%d")),
         String::new(),
@@ -629,14 +756,20 @@ pub fn status_markdown(
         .as_array()
         .cloned()
         .unwrap_or_default();
+    let rels = releases["releases"].as_array().cloned().unwrap_or_default();
+    let items = plans["items"].as_array().cloned().unwrap_or_default();
+    let open: Vec<&Value> = items.iter().filter(|i| i["done"] != true).collect();
     let count = |l: &str| {
         projects
             .iter()
             .filter(|p| p["health"]["level"] == l)
             .count()
     };
+
+    // ---- summary
+    out.push("## Summary".into());
     out.push(format!(
-        "{} projects: {} on track, {} to watch, {} at risk{}.",
+        "- {} projects: {} on track, {} to watch, {} at risk{}.",
         projects.len(),
         count("good"),
         count("watch"),
@@ -646,90 +779,172 @@ pub fn status_markdown(
             n => format!(", {n} not analysed"),
         }
     ));
+    let total = |k: &str| -> u64 {
+        projects
+            .iter()
+            .map(|p| p["latest"]["totals"][k].as_u64().unwrap_or(0))
+            .sum()
+    };
+    let (reqs, covered) = (total("requirements"), total("covered"));
+    if reqs > 0 {
+        out.push(format!(
+            "- Stories with a test: {:.0}% ({covered} of {reqs}).",
+            100.0 * covered as f64 / reqs as f64
+        ));
+    }
+    let soon: Vec<&Value> = rels
+        .iter()
+        .filter(|r| r["days_left"].as_i64().is_some_and(|d| d <= 14))
+        .collect();
+    let soon_risk = soon.iter().filter(|r| r["level"] == "risk").count();
+    out.push(if soon.is_empty() {
+        "- No releases due in the next 14 days.".into()
+    } else {
+        format!(
+            "- Releases in the next 14 days: {}, {soon_risk} at risk.",
+            soon.len()
+        )
+    });
+    let mut runs = (0u64, 0u64, 0u64);
+    for i in open.iter().filter(|i| i["runs"].is_object()) {
+        let n = |k: &str| i["runs"][k].as_u64().unwrap_or(0);
+        runs.0 += n("total");
+        runs.1 += n("total") - n("todo") - n("executing");
+        runs.2 += n("fail");
+    }
+    if runs.0 > 0 {
+        out.push(format!(
+            "- Test runs in open executions: {} of {} run, {} failed.",
+            runs.1, runs.0, runs.2
+        ));
+    }
+    let overdue: Vec<&&Value> = open.iter().filter(|i| i["overdue"] == true).collect();
+    if !overdue.is_empty() {
+        out.push(format!(
+            "- Overdue test plans and executions: {}.",
+            overdue.len()
+        ));
+    }
+    let ncrs: u64 = projects
+        .iter()
+        .map(|p| p["attention"]["open_ncrs"].as_u64().unwrap_or(0))
+        .sum();
+    if ncrs > 0 {
+        out.push(format!("- Open NCRs: {ncrs}."));
+    }
+
+    // ---- what needs attention, most urgent first
+    out.push(String::new());
+    out.push("## Needs attention".into());
+    let mut att = Vec::new();
+    for r in soon.iter().filter(|r| r["level"] == "risk") {
+        att.push(format!(
+            "- {} {} release on {} ({}): {}",
+            s(&r["project"]),
+            s(&r["version"]),
+            s(&r["release_date"]),
+            when_words(r["days_left"].as_i64().unwrap_or(0)),
+            joined(&r["reasons"])
+        ));
+    }
+    for i in &overdue {
+        att.push(format!(
+            "- {} {}: {} ({})",
+            s(&i["key"]),
+            md_cell(&s(&i["summary"])),
+            when_words(i["days_to_due"].as_i64().unwrap_or(-1)),
+            i["assignee"]
+                .as_str()
+                .filter(|a| !a.is_empty())
+                .unwrap_or("unassigned")
+        ));
+    }
+    for i in open
+        .iter()
+        .filter(|i| i["runs"]["fail"].as_u64().unwrap_or(0) > 0)
+    {
+        att.push(format!(
+            "- {} {}: {} of {} test runs failed",
+            s(&i["key"]),
+            md_cell(&s(&i["summary"])),
+            i["runs"]["fail"],
+            i["runs"]["total"]
+        ));
+    }
+    for p in projects.iter().filter(|p| p["health"]["level"] == "risk") {
+        att.push(format!(
+            "- {}: {}",
+            s(&p["key"]),
+            joined(&p["health"]["reasons"])
+        ));
+    }
+    if att.is_empty() {
+        out.push("Nothing needs attention right now.".into());
+    } else {
+        out.extend(att);
+    }
+
+    // ---- projects
     out.push(String::new());
     out.push("## Projects".into());
-    out.push("| Project | Status | Stories with a test | Avg. score | Open NCRs | Drafts to review | Notes |".into());
-    out.push("|---|---|---|---|---|---|---|".into());
+    out.push("| Project | Status | Stories with a test | Open NCRs | Notes |".into());
+    out.push("|---|---|---|---|---|".into());
     for p in &projects {
         let t = &p["latest"]["totals"];
         out.push(format!(
-            "| {} {} | {} | {} | {} | {} | {} | {} |",
-            p["key"].as_str().unwrap_or(""),
-            md_cell(p["name"].as_str().unwrap_or("")),
+            "| {} {} | {} | {} | {} | {} |",
+            s(&p["key"]),
+            md_cell(&s(&p["name"])),
             level_word(&p["health"]["level"]),
             t["coverage_pct"]
                 .as_f64()
                 .map(|x| format!("{x:.0}% ({} of {})", t["covered"], t["requirements"]))
                 .unwrap_or("–".into()),
-            t["avg_coverage_score"]
-                .as_f64()
-                .map(|x| format!("{x:.0}"))
-                .unwrap_or("–".into()),
             p["attention"]["open_ncrs"].as_u64().unwrap_or(0),
-            p["drafts_pending"].as_u64().unwrap_or(0),
-            md_cell(
-                &p["health"]["reasons"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
+            md_cell(&joined(&p["health"]["reasons"])),
         ));
     }
+
+    // ---- releases
     out.push(String::new());
     out.push("## Releases coming up".into());
-    let rels = releases["releases"].as_array().cloned().unwrap_or_default();
     if rels.is_empty() {
         out.push("No unreleased versions due in this period.".into());
     } else {
-        out.push("| Release | Date | Status | Stories done | With a test | Open bugs | Executions | Notes |".into());
+        out.push("| Release | Date | Status | Stories done | With a test | Test runs | Open bugs | Notes |".into());
         out.push("|---|---|---|---|---|---|---|---|".into());
         for r in &rels {
             let when = match r["days_left"].as_i64() {
-                Some(d) if d < 0 => format!(
-                    "{} (overdue {} d)",
-                    r["release_date"].as_str().unwrap_or(""),
-                    -d
-                ),
-                Some(d) => format!("{} (in {d} d)", r["release_date"].as_str().unwrap_or("")),
+                Some(d) if d < 0 => format!("{} (overdue {} d)", s(&r["release_date"]), -d),
+                Some(d) => format!("{} (in {d} d)", s(&r["release_date"])),
                 None => "no date".into(),
             };
             out.push(format!(
                 "| {} {} | {} | {} | {} / {} | {} / {} | {} | {} | {} |",
-                r["project"].as_str().unwrap_or(""),
-                md_cell(r["version"].as_str().unwrap_or("")),
+                s(&r["project"]),
+                md_cell(&s(&r["version"])),
                 when,
                 level_word(&r["level"]),
                 r["done"],
                 r["stories"],
                 r["with_tests"],
                 r["stories"],
+                release_runs_words(r),
                 r["open_bugs"].as_array().map_or(0, Vec::len),
-                r["executions"].as_array().map_or(0, Vec::len),
-                md_cell(
-                    &r["reasons"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                ),
+                md_cell(&joined(&r["reasons"])),
             ));
         }
     }
+
+    // ---- test plans and executions
     out.push(String::new());
     out.push("## Test plans and executions".into());
-    let items = plans["items"].as_array().cloned().unwrap_or_default();
-    let open: Vec<&Value> = items.iter().filter(|i| i["done"] != true).collect();
     if open.is_empty() {
         out.push("None open.".into());
     } else {
         out.push("| Key | Type | Summary | Status | Assignee | Due | Runs |".into());
         out.push("|---|---|---|---|---|---|---|".into());
-        for i in open {
+        for i in &open {
             let runs = &i["runs"];
             let runs = if runs.is_object() {
                 format!(
@@ -741,10 +956,10 @@ pub fn status_markdown(
             };
             out.push(format!(
                 "| {} | {} | {} | {} | {} | {}{} | {} |",
-                i["key"].as_str().unwrap_or(""),
-                md_cell(i["type"].as_str().unwrap_or("")),
-                md_cell(i["summary"].as_str().unwrap_or("")),
-                md_cell(i["status"].as_str().unwrap_or("")),
+                s(&i["key"]),
+                md_cell(&s(&i["type"])),
+                md_cell(&s(&i["summary"])),
+                md_cell(&s(&i["status"])),
                 md_cell(
                     i["assignee"]
                         .as_str()
@@ -764,17 +979,23 @@ pub fn status_markdown(
             ));
         }
     }
+
+    // ---- workload
     let wl = plans["workload"].as_array().cloned().unwrap_or_default();
     if !wl.is_empty() {
         out.push(String::new());
-        out.push("### Workload".into());
+        out.push("## Workload".into());
+        out.push("| Person | Open | Overdue | Due within a week |".into());
+        out.push("|---|---|---|---|".into());
         for w in wl {
             out.push(format!(
-                "- {}: {} open, {} overdue, {} due within a week",
-                w["assignee"]
-                    .as_str()
-                    .filter(|a| !a.is_empty())
-                    .unwrap_or("Unassigned"),
+                "| {} | {} | {} | {} |",
+                md_cell(
+                    w["assignee"]
+                        .as_str()
+                        .filter(|a| !a.is_empty())
+                        .unwrap_or("Unassigned")
+                ),
                 w["open"],
                 w["overdue"],
                 w["due_soon"]
@@ -887,6 +1108,17 @@ pub fn status_xlsx(
                 n(&r["with_tests"]),
                 Cell::Num(r["open_bugs"].as_array().map_or(0, Vec::len) as f64),
                 Cell::Num(r["executions"].as_array().map_or(0, Vec::len) as f64),
+                n(&r["runs"]["total"]),
+                n(&r["runs"]["pass"]),
+                n(&r["runs"]["fail"]),
+                r["runs"]["total"]
+                    .as_u64()
+                    .map(|t| {
+                        let rest = r["runs"]["todo"].as_u64().unwrap_or(0)
+                            + r["runs"]["executing"].as_u64().unwrap_or(0);
+                        Cell::Num(rest.min(t) as f64)
+                    })
+                    .unwrap_or(Cell::Text(String::new())),
                 join(&r["reasons"]),
             ]
         })
@@ -905,6 +1137,10 @@ pub fn status_xlsx(
             ("With a test", 11.0),
             ("Open bugs", 10.0),
             ("Executions", 11.0),
+            ("Test runs", 10.0),
+            ("Passed", 8.0),
+            ("Failed", 8.0),
+            ("Not run", 9.0),
             ("Notes", 60.0),
         ],
         &rows,
@@ -1154,6 +1390,83 @@ mod tests {
         assert_eq!(w[0]["open"], 2);
         assert_eq!(w[0]["overdue"], 1);
         assert_eq!(w[0]["due_soon"], 1);
+    }
+
+    #[test]
+    fn release_test_runs() {
+        let release = |days: i64| {
+            json!({"days_left": days, "level": "good", "reasons": [],
+                   "executions": [{"key": "A-9"}, {"key": "A-10"}]})
+        };
+        let runs = BTreeMap::from([(
+            "A-9".to_string(),
+            json!({"pass": 2, "fail": 1, "todo": 1, "executing": 0, "other": 0, "total": 4}),
+        )]);
+        // far away: a failed run is worth a look
+        let mut r = release(30);
+        with_runs(&mut r, &runs);
+        assert_eq!(r["runs"]["total"], 4);
+        assert_eq!(r["executions"][0]["runs"]["fail"], 1);
+        assert!(r["executions"][1]["runs"].is_null());
+        assert_eq!(r["level"], "watch");
+        assert_eq!(r["reasons"], json!(["1 of 4 test runs failed"]));
+        assert_eq!(release_runs_words(&r), "3 of 4 run, 1 failed");
+        // close: a risk, and the runs not done yet are named
+        let mut r = release(3);
+        with_runs(&mut r, &runs);
+        assert_eq!(r["level"], "risk");
+        assert_eq!(
+            r["reasons"],
+            json!(["1 of 4 test runs failed", "1 of 4 test runs not run yet"])
+        );
+        // no results read: nothing changes
+        let mut r = release(3);
+        with_runs(&mut r, &BTreeMap::new());
+        assert!(r["runs"].is_null());
+        assert_eq!(r["level"], "good");
+        assert_eq!(release_runs_words(&r), "2 executions, no results read");
+    }
+
+    #[test]
+    fn status_report_starts_with_a_summary() {
+        let portfolio = json!({"projects": [
+            {"key": "A", "name": "Alpha", "health": {"level": "risk", "reasons": ["1 resolved NCR recurred"]},
+             "latest": {"totals": {"coverage_pct": 50.0, "covered": 2, "requirements": 4}},
+             "attention": {"open_ncrs": 2}},
+            {"key": "B", "name": "Beta", "health": {"level": "good", "reasons": []},
+             "latest": {"totals": {"coverage_pct": 100.0, "covered": 6, "requirements": 6}},
+             "attention": {"open_ncrs": 0}}]});
+        let releases = json!({"releases": [
+            {"project": "A", "version": "1.0", "release_date": "2026-01-05", "days_left": 4,
+             "level": "risk", "reasons": ["1 of 4 test runs failed"], "stories": 4, "done": 1,
+             "with_tests": 2, "open_bugs": [], "executions": [{"key": "A-9"}],
+             "runs": {"pass": 2, "fail": 1, "todo": 1, "executing": 0, "total": 4}}]});
+        let plans = json!({"items": [
+            {"key": "A-9", "summary": "1.0 regression", "type": "Test Execution", "status": "In Progress",
+             "assignee": "", "due_date": "2025-12-30", "days_to_due": -2, "overdue": true, "done": false,
+             "runs": {"pass": 2, "fail": 1, "todo": 1, "executing": 0, "total": 4}}],
+            "workload": [{"assignee": "", "open": 1, "overdue": 1, "due_soon": 0}]});
+        let md = status_markdown(&portfolio, &releases, &plans, day("2026-01-01"));
+        let summary = md.find("## Summary").unwrap();
+        let attention = md.find("## Needs attention").unwrap();
+        assert!(summary < attention && attention < md.find("## Projects").unwrap());
+        for line in [
+            "- 2 projects: 1 on track, 0 to watch, 1 at risk.",
+            "- Stories with a test: 80% (8 of 10).",
+            "- Releases in the next 14 days: 1, 1 at risk.",
+            "- Test runs in open executions: 3 of 4 run, 1 failed.",
+            "- Overdue test plans and executions: 1.",
+            "- Open NCRs: 2.",
+            "- A 1.0 release on 2026-01-05 (in 4 days): 1 of 4 test runs failed",
+            "- A-9 1.0 regression: 2 days overdue (unassigned)",
+            "- A-9 1.0 regression: 1 of 4 test runs failed",
+            "- A: 1 resolved NCR recurred",
+            "| Project | Status | Stories with a test | Open NCRs | Notes |",
+            "| A 1.0 | 2026-01-05 (in 4 d) | 🔴 At risk | 1 / 4 | 2 / 4 | 3 of 4 run, 1 failed | 0 |",
+            "| Unassigned | 1 | 1 | 0 |",
+        ] {
+            assert!(md.contains(line), "{line}\n{md}");
+        }
     }
 
     #[test]

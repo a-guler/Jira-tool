@@ -372,7 +372,20 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
 - **Releases**: for each pinned project, its unreleased versions due within `lead_release_days` (or
   overdue, or undated with work in them), one `fixVersion = …` search each. `release_status` splits the
   issues into stories, tests, plans, executions and sets, and judges coverage from the latest report's
-  rows (falling back to test links when there is no report).
+  rows (falling back to test links when there is no report). The runs of its executions are then read
+  (`execution_runs`, 6 at a time, at most 60, through the Jira read cache so the test plans re-use them)
+  and added by `with_runs`: each execution gets its counts, the release their sum (`runs`), failed runs
+  become a reason (a risk within `RELEASE_RISK_DAYS`), and runs not done yet within those days too.
+- **Dashboard** (page only): five figures (all buttons), *Needs your attention* (releases at risk,
+  recurring NCRs, overdue, failed, unassigned-and-due, projects at risk; most urgent first),
+  *Coming up* grouped by day, and a projects table built from the three lead endpoints (next release
+  from `releases`, open runs from `plans`, the waiting work from `attention`, `drafts_pending` and
+  `story_gaps`). Kinds are written as small text tags (Release / Plan / Execution), not icons.
+- **Status report** (`status_markdown`): *Summary* and *Needs attention* first, then Projects,
+  Releases coming up (with `release_runs_words`), Test plans and executions, and Workload as a table.
+  The page shows status cells (`🔴 At risk` …) as the app's status chips; the copied Markdown keeps the
+  emoji so the colours survive in email, Confluence and Teams. The Excel Releases sheet adds Test runs,
+  Passed, Failed and Not run.
 - **Team & test runs**: issue types from the settings, else found by name (`detect_plan_types`,
   `detect_execution_types`); one search per project for open ones and those updated in 30 days. Run
   results come from Xray Server / DC (`GET /rest/raven/1.0/api/testexec/{key}/test`, `JiraApi::execution_runs`),

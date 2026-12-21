@@ -107,6 +107,14 @@ async fn lead_view() {
     assert_eq!(rels[0]["executions"].as_array().unwrap().len(), 2);
     assert_eq!(rels[0]["plans"].as_array().unwrap().len(), 1);
     assert_eq!(rels[0]["level"], "risk");
+    // the test runs of its two executions: 3 of 6 run, 1 failed
+    assert_eq!(rels[0]["runs"]["total"], 6, "{}", rels[0]);
+    assert_eq!(rels[0]["runs"]["fail"], 1);
+    assert!(rels[0]["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r == "1 of 6 test runs failed"));
     let portal = &rels[1];
     assert_eq!(portal["version"], "1.0");
     assert_eq!(portal["open_bugs"].as_array().unwrap().len(), 1);
@@ -147,7 +155,9 @@ async fn lead_view() {
     assert!(md.contains("| SHOP Demo Web Shop | 🔴 At risk"));
     assert!(md.contains("SHOP 2.4"));
     assert!(md.contains("SHOP-401"));
-    assert!(md.contains("Ayşe Demir: 2 open"));
+    assert!(md.contains("| Ayşe Demir | 2 |"), "{md}");
+    assert!(md.contains("## Needs attention"));
+    assert!(md.contains("| SHOP 2.4 |"));
     let x = c
         .get(format!("{base}/api/lead/report?format=xlsx"))
         .send()
