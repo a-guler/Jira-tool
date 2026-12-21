@@ -66,6 +66,10 @@ impl StatusCell {
 
 #[async_trait]
 pub trait Updater: Send + Sync {
+    /// Show a notification of the computer.
+    fn notify(&self, _title: &str, _text: &str) -> Result<()> {
+        anyhow::bail!("this app cannot show notifications")
+    }
     fn current_version(&self) -> String;
     fn status(&self) -> &StatusCell;
     /// Ask the update server of `channel` ("stable" or "dev") whether a newer version exists.

@@ -787,6 +787,38 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
     out
 }
 
+/// A sign-off report in numbers, for comparing releases. A number that is not known is null.
+pub fn in_numbers(r: &Value) -> Value {
+    let len = |v: &Value| v.as_array().map_or(0, Vec::len) as u64;
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    let pct =
+        |part: u64, all: u64| (all > 0).then(|| (1000.0 * part as f64 / all as f64).round() / 10.0);
+    let (st, t) = (&r["stories"], &r["tests"]);
+    let stories = n(&st["total"]);
+    let with_tests = stories - len(&st["without_tests"]).min(stories);
+    let ran = n(&t["total"]) - n(&t["not_run"]).min(n(&t["total"]));
+    let unread = r["executions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["unread"] == true)
+        .count();
+    json!({
+        "version": r["version"], "release_date": r["release_date"], "released": r["released"],
+        "days_left": r["days_left"],
+        "stories": stories, "stories_done": st["done"], "stories_with_tests": with_tests,
+        "stories_done_pct": pct(n(&st["done"]), stories),
+        "coverage_pct": pct(with_tests, stories),
+        "coverage_score": st["coverage_score"],
+        "executions": len(&r["executions"]), "executions_unread": unread,
+        "tests": t["total"], "tests_run": ran, "tests_run_pct": pct(ran, n(&t["total"])),
+        "failed": t["failed"], "pass_rate": t["pass_rate"],
+        "found": r["found"],
+        "suggested": r["suggested"],
+        "signed": r["signoffs"][0]["decision"], "signed_by": r["signoffs"][0]["signed_by"],
+    })
+}
+
 impl Analyzer {
     /// An execution's progress: run dates from the test tool, else the days this app recorded.
     async fn exec_progress(&self, project: &str, exec: &Issue, runs: &[TestRun]) -> ExecProgress {
@@ -1032,6 +1064,8 @@ impl Analyzer {
                 .await?;
             tests.extend(found.into_iter().map(|i| (i.key.clone(), i)));
         }
+        // what was found in the release, open or not (for comparing releases)
+        let found = bugs.clone();
         // open bugs and NCRs: in the release, linked to its stories, or to its failing tests
         let mut linked: BTreeSet<String> = BTreeSet::new();
         for s in &stories {
@@ -1125,6 +1159,22 @@ impl Analyzer {
             .collect();
 
         let done = stories.iter().filter(|s| s.done).count();
+        let after_release = |b: &&Issue| {
+            let (made, out) = (day(&b.created), day(&v.release_date));
+            v.released && made.zip(out).is_some_and(|(made, out)| made > out)
+        };
+        let count = |f: &dyn Fn(&&Issue) -> bool| found.iter().filter(f).count();
+        let found_counts = json!({
+            "total": found.len(),
+            "ncrs": count(&|b| is_ncr(&b.issue_type)),
+            "critical": count(&|b| critical(b)),
+            "open": count(&|b| !b.done),
+            "after_release": count(&after_release),
+        });
+        let scores: Vec<f64> = stories
+            .iter()
+            .filter_map(|s| rows.get(&s.key)?["coverage_score"].as_f64())
+            .collect();
         let crit = criteria_in(
             Lang::En,
             &Counts {
@@ -1166,6 +1216,8 @@ impl Analyzer {
             "days_left": days_until(&v.release_date, today),
             "stories": {
                 "total": stories.len(), "done": done, "without_tests": without,
+                "coverage_score": (!scores.is_empty())
+                    .then(|| (scores.iter().sum::<f64>() / scores.len() as f64).round()),
                 "not_done": stories.iter().filter(|s| !s.done)
                     .map(|s| json!({"key": s.key, "summary": s.summary, "status": s.status})).collect::<Vec<_>>(),
             },
@@ -1179,6 +1231,7 @@ impl Analyzer {
             "failing": failing,
             "not_run": not_run_rows,
             "bugs": bug_rows,
+            "found": found_counts,
             "stale": stale,
             "criteria": crit,
             "suggested": suggested,

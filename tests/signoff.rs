@@ -411,3 +411,48 @@ async fn the_sign_off_document_follows_the_output_language() {
         "{comment}"
     );
 }
+
+#[tokio::test]
+async fn releases_can_be_compared_in_numbers() {
+    let base = serve().await;
+    let c = jira_test_assistant::http::client();
+    let numbers = async |version: &str| -> (u16, Value) {
+        let url = format!("{base}/api/projects/SHOP/signoff?format=numbers&version={version}");
+        let r = c.get(url).send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap())
+    };
+    let (code, n) = numbers("2.4").await;
+    assert_eq!(code, 200, "{n}");
+    assert_eq!(
+        (&n["stories"], &n["stories_with_tests"]),
+        (&json!(3), &json!(1))
+    );
+    assert_eq!(n["coverage_pct"], 33.3);
+    // no analysis yet: there is no score, which is not a score of 0
+    assert_eq!(n["coverage_score"], Value::Null);
+    assert_eq!(
+        (&n["tests"], &n["tests_run"], &n["failed"]),
+        (&json!(4), &json!(3), &json!(1))
+    );
+    assert_eq!(
+        (&n["tests_run_pct"], &n["pass_rate"]),
+        (&json!(75.0), &json!(66.7))
+    );
+    assert_eq!(
+        (&n["suggested"], &n["signed"]),
+        (&json!("no_go"), &Value::Null)
+    );
+
+    // a released one with a bug that is still open, and no test runs: no rate instead of 0%
+    let (_, old) = numbers("2.3").await;
+    assert_eq!((&old["released"], &old["tests"]), (&json!(true), &json!(0)));
+    assert_eq!(
+        (&old["pass_rate"], &old["tests_run_pct"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(
+        (&old["found"]["total"], &old["found"]["open"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(numbers("9.9").await.0, 404);
+}

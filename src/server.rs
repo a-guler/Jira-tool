@@ -60,6 +60,7 @@ pub struct App {
     access: Option<crate::access::Access>,
     /// The backup file that was uploaded and checked last, with its id.
     upload: std::sync::Mutex<Option<(String, crate::backup::TempFile)>>,
+    pub notices: Arc<crate::notices::Notices>,
 }
 
 impl App {
@@ -110,6 +111,7 @@ impl App {
             left_out: std::sync::Mutex::new(left_out),
             access: None,
             upload: Default::default(),
+            notices: Default::default(),
         })
     }
 
@@ -213,12 +215,18 @@ impl App {
             there.trim_end_matches('/') == of(now).trim_end_matches('/')
         };
         let ai = same("ai", |s| &s.ai_base_url);
+        let jira = same("jira", |s| &s.jira_base_url);
         let all = [
-            (&now.jira_api_token, same("jira", |s| &s.jira_base_url)),
+            (&now.jira_api_token, jira),
             (&now.ai_api_key, ai),
             // without an address of its own it goes to the AI server
             (&now.emb_api_key, ai && same("emb", |s| &s.emb_base_url)),
             (&now.xray_client_secret, same("xray", |s| &s.xray_cloud_url)),
+            // without an address of its own it goes to the Confluence next to Jira
+            (
+                &now.confluence_api_token,
+                jira && same("confluence", |s| &s.confluence_base_url),
+            ),
         ];
         let named = SECRET_KEYS.into_iter().zip(all);
         named
@@ -373,6 +381,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/config", get(config))
         .route("/api/settings", get(get_settings).put(save_settings))
         .route("/api/settings/test-jira", post(test_jira))
+        .route("/api/settings/test-confluence", post(test_confluence))
         .route("/api/settings/test-ai", post(test_ai))
         .route("/api/settings/test-embedding", post(test_embedding))
         .route("/api/settings/models", post(list_models))
@@ -438,6 +447,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/specs.xlsx", get(specs_xlsx))
         .route("/api/projects/{key}/specs/sample", post(sample_spec))
+        .route("/api/projects/{key}/specs/confluence", post(read_page))
+        .route("/api/projects/{key}/specs/{doc}/changes", get(page_changes))
         .route("/api/projects/{key}/specs/progress", get(specs_progress))
         .route("/api/projects/{key}/specs/cancel", post(cancel_specs))
         .route(
@@ -600,6 +611,14 @@ pub fn router(state: AppState) -> Router {
             )),
         )
         .route(
+            "/api/projects/{key}/executions/{exec}/results-file",
+            post(read_results)
+                .put(record_results)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    crate::junit::MAX_FILE + 4096,
+                )),
+        )
+        .route(
             "/api/projects/{key}/executions/{exec}/send",
             post(send_results),
         )
@@ -642,6 +661,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/drafts/{id}/reject", post(reject))
         .route("/api/drafts/{id}/reopen", post(reopen_draft))
         .route("/api/update", get(update_status))
+        .route("/api/notices", get(notices))
+        .route("/api/notify", post(notify))
         .route("/api/sign-in", post(sign_in))
         .route("/api/sign-out", post(sign_out))
         .route("/api/backup", get(download_backup))
@@ -734,6 +755,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },
         "jira_configured": crate::settings::jira_configured(s),
         "ai_configured": crate::settings::ai_configured(s),
+        "confluence": !crate::confluence::base_of(s).is_empty(),
         "settings_need_token": app.admin_token.is_some(),
         // somebody signed in, and can sign out
         "signed_in": app.access.is_some(),
@@ -841,6 +863,23 @@ fn run_ended(store: &Store, key: &str) -> Option<(Ended, jiff::Timestamp)> {
     ))
 }
 
+/// The outcome of the project's last analysis in a few words.
+fn analysis_words(store: &Store, key: &str) -> String {
+    let last = store.history(key, 1).unwrap_or_default().pop();
+    let t = last.map(|h| h["totals"].clone()).unwrap_or_default();
+    let n = |k: &str| t[k].as_f64().unwrap_or(0.0).round() as u64;
+    if n("requirements") == 0 {
+        return String::new();
+    }
+    format!(
+        "Stories with a test: {}% ({} of {}). New test drafts: {}.",
+        n("coverage_pct"),
+        n("covered"),
+        n("requirements"),
+        n("new_drafts")
+    )
+}
+
 /// Run an analysis and record its outcome in `t`.
 async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyhow::Result<Value> {
     let _end = EndJob(t);
@@ -876,6 +915,22 @@ impl App {
             return Err(running.clone());
         }
         let t = Arc::new(Tracker::new(key));
+        let s = &self.get().s;
+        if s.notify_jobs {
+            let (notices, store, after) =
+                (self.notices.clone(), self.store.clone(), s.notify_after_s);
+            t.when_ended(move |s| {
+                if s.elapsed_s < after {
+                    return;
+                }
+                if let Some(mut n) = crate::notices::of_job(s) {
+                    if n.text.is_empty() && n.tab == "report" {
+                        n.text = analysis_words(&store, &n.project);
+                    }
+                    notices.add(n);
+                }
+            });
+        }
         jobs.insert(key.to_string(), t.clone());
         Ok(t)
     }
@@ -2717,6 +2772,85 @@ pub fn spawn_update_checks(app: AppState) {
     });
 }
 
+/// Look for new critical NCRs of the pinned projects while the app is open.
+pub fn spawn_ncr_watch(app: AppState) {
+    tokio::spawn(async move {
+        let mut last: Option<std::time::Instant> = None;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let every = app.get().s.ncr_watch_minutes as u64 * 60;
+            if every == 0 || last.is_some_and(|t| t.elapsed().as_secs() < every) {
+                continue;
+            }
+            last = Some(std::time::Instant::now());
+            ncr_watch_pass(&app).await;
+        }
+    });
+}
+
+/// One look at the NCRs of the pinned projects (public for tests).
+pub async fn ncr_watch_pass(app: &App) {
+    use crate::notices::{of_ncrs, Watched, WATCH_KEY};
+    let a = app.get();
+    if !crate::settings::jira_configured(&a.s) {
+        return;
+    }
+    for p in app.prefs().pinned {
+        let now = jiff::Timestamp::now();
+        let saved = app.store.get_setting(WATCH_KEY).ok().flatten();
+        let mut w: Watched = saved
+            .and_then(|v| serde_json::from_value(v[&p.key].clone()).ok())
+            .unwrap_or_default();
+        // Jira cannot be reached or is busy: the next look goes back to the last one that worked
+        let ncrs = match a.open_ncrs_since(&p.key, w.days(now)).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::debug!("{}: no look at the NCRs: {e:#}", p.key);
+                continue;
+            }
+        };
+        let mut new = w.check(&ncrs, &a.s.critical_severities, now);
+        // you know the ones you reported here
+        new.retain(|i| !app.store.created_by_app(&i.key).unwrap_or(false));
+        let kept = app.store.change_setting(WATCH_KEY, |old| {
+            let mut all = old.filter(Value::is_object).unwrap_or_else(|| json!({}));
+            all[&p.key] = serde_json::to_value(&w)?;
+            Ok(all)
+        });
+        if let Err(e) = kept {
+            tracing::warn!("{}: {e:#}", p.key);
+        }
+        for n in of_ncrs(&p.key, &new) {
+            app.notices.add(n);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: Option<i64>,
+}
+
+/// What happened since the page asked last.
+async fn notices(State(app): State<AppState>, Query(q): Query<After>) -> Json<Value> {
+    let (last, new) = app.notices.after(q.after);
+    Json(json!({"last": last, "notices": new}))
+}
+
+#[derive(Deserialize)]
+struct NotifyBody {
+    title: String,
+    #[serde(default)]
+    text: String,
+}
+
+/// Desktop app: show a notification of the computer, in the words (and language) of the page.
+async fn notify(State(app): State<AppState>, Json(b): Json<NotifyBody>) -> ApiResult<Json<Value>> {
+    let short = |s: &str| s.chars().take(300).collect::<String>();
+    updater(&app)?.notify(&short(&b.title), &short(&b.text))?;
+    Ok(Json(json!({"ok": true})))
+}
+
 /// Starts the download and install in the background; the UI polls `GET /api/update`.
 async fn update_install(
     State(app): State<AppState>,
@@ -3348,6 +3482,86 @@ fn spec_error(e: anyhow::Error) -> ApiError {
         tracing::warn!("specifications: {m}");
         ApiError(StatusCode::BAD_GATEWAY, jira_error_text(&e))
     }
+}
+
+/// What went wrong with Confluence, in words the user can act on.
+fn page_error(e: anyhow::Error, s: &Settings) -> ApiError {
+    let m = format!("{e:#}");
+    let (code, text) = if m.contains("address") || m.contains("Confluence in Settings") {
+        (StatusCode::BAD_REQUEST, m)
+    } else if m.contains("asking Confluence") {
+        let base = crate::confluence::base_of(s);
+        tracing::warn!("Confluence: {m}");
+        let t = format!("Could not reach Confluence at {base}. Check the address, and that this machine can reach it (VPN, proxy, firewall).");
+        (StatusCode::BAD_GATEWAY, t)
+    } else if m.contains("Confluence returned 401") || m.contains("Confluence returned 403") {
+        let t = "Confluence refused the request: check the token in Settings → Confluence, and that its owner may read this page";
+        (StatusCode::BAD_GATEWAY, t.to_string())
+    } else if m.contains("Confluence returned 404") {
+        let t = "Confluence has no such page, or the token's owner may not read it";
+        (StatusCode::NOT_FOUND, t.to_string())
+    } else if m.contains("Confluence returned") {
+        (StatusCode::BAD_GATEWAY, m)
+    } else {
+        return spec_error(e);
+    };
+    ApiError(code, text)
+}
+
+#[derive(Deserialize)]
+struct PageBody {
+    /// The page's address, or its id.
+    page: String,
+    #[serde(default)]
+    children: bool,
+}
+
+/// Read a specification from Confluence.
+async fn read_page(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<PageBody>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let doc = a.add_page(&key, &b.page, b.children).await;
+    Ok(Json(doc.map_err(|e| page_error(e, &a.s))?))
+}
+
+/// Whether a specification's pages changed in Confluence since they were read.
+async fn page_changes(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let c = a.page_changes(&key, &doc).await;
+    Ok(Json(json!(c.map_err(|e| page_error(e, &a.s))?)))
+}
+
+async fn test_confluence(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let Some(c) = crate::confluence::Confluence::new(&s).map_err(bad_request)? else {
+        return Ok(Json(
+            json!({"ok": false, "message": "Enter the address of Confluence."}),
+        ));
+    };
+    let t = Instant::now();
+    Ok(Json(match c.who().await {
+        Ok(who) => json!({
+            "ok": true, "ms": t.elapsed().as_millis(),
+            "message": match who {
+                Some(name) => format!("Connected as {name}."),
+                None => "Connected without signing in: only pages open to everyone can be read.".into(),
+            },
+        }),
+        Err(e) => {
+            json!({"ok": false, "message": explain(&e, "Confluence", &crate::confluence::base_of(&s))})
+        }
+    }))
 }
 
 async fn specs_saved(
@@ -4058,6 +4272,49 @@ async fn record_result(
     Ok(Json(json!({"ok": true})))
 }
 
+/// What a JUnit results file says about the tests of an execution (the request's body is the
+/// file). Nothing is kept.
+async fn read_results(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+    Query(q): Query<UploadQuery>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    let a = app.get();
+    // what is wrong with the file is the user's to fix, what Jira answers is not
+    crate::junit::parse(&body).map_err(bad_request)?;
+    Ok(Json(a.read_results(&key, &exec, &q.name, &body).await?))
+}
+
+#[derive(Deserialize)]
+struct AutoResults {
+    file: String,
+    results: Vec<crate::junit::AutoResult>,
+}
+
+/// Keep the results the user accepted from a results file; nothing goes to Jira.
+async fn record_results(
+    State(app): State<AppState>,
+    Path((key, exec)): Path<(String, String)>,
+    Json(mut b): Json<AutoResults>,
+) -> ApiResult<Json<Value>> {
+    let exec = exec_key(&key, &exec)?;
+    if b.results.len() > crate::junit::MAX_RECORD {
+        return Err(bad_request(anyhow::anyhow!(
+            "at most {} tests at a time",
+            crate::junit::MAX_RECORD
+        )));
+    }
+    for r in &mut b.results {
+        r.test = issue_key(&r.test)?;
+    }
+    let a = app.get();
+    Ok(Json(
+        a.record_results(&key, &exec, &b.file, &b.results).await?,
+    ))
+}
+
 /// Forget what was recorded for a test; nothing changes in Jira.
 async fn drop_result(
     State(app): State<AppState>,
@@ -4383,6 +4640,8 @@ async fn signoff_report(
                 crate::signoff::Lang::of(&a.s.output_language),
             ),
         )),
+        // for comparing releases
+        Some("numbers") => Ok(Json(crate::signoff::in_numbers(&r)).into_response()),
         _ => Ok(Json(r).into_response()),
     }
 }

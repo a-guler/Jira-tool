@@ -195,12 +195,6 @@ fn sheet_blocks(bytes: &[u8]) -> Result<Vec<Block>> {
     use calamine::Reader;
     let mut wb = calamine::open_workbook_auto_from_rs(Cursor::new(bytes.to_vec()))
         .map_err(|e| anyhow!("could not read this spreadsheet: {e}"))?;
-    let id_head = Regex::new(r"(?i)^(id|req\.?\s*(id|no|#)?|requirement\s*(id|no|#)|no\.?|#|ref(erence)?|numara|kimlik|madde\s*no|gereksinim\s*(no|id))$").unwrap();
-    let text_head = Regex::new(r"(?i)requirement|description|text|statement|shall|gereksinim|açıklama|aciklama|tanım|tanim|metin").unwrap();
-    let section_head = Regex::new(
-        r"(?i)^(section|chapter|category|feature|area|module|bölüm|bolum|kategori|modül|modul)$",
-    )
-    .unwrap();
     let mut out = Vec::new();
     for name in wb.sheet_names() {
         let Ok(range) = wb.worksheet_range(&name) else {
@@ -211,53 +205,102 @@ fn sheet_blocks(bytes: &[u8]) -> Result<Vec<Block>> {
             .map(|r| r.iter().map(|c| squash(&c.to_string())).collect())
             .filter(|r: &Vec<String>| r.iter().any(|c| !c.is_empty()))
             .collect();
-        let Some(head) = rows.first() else {
-            continue;
-        };
-        let find = |re: &Regex| head.iter().position(|h| re.is_match(h.trim()));
-        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-        // text column: the requirement header, else the column with the longest texts
-        let text_col = head
-            .iter()
-            .position(|h| text_head.is_match(h) && !id_head.is_match(h.trim()))
-            .unwrap_or_else(|| {
-                (0..width)
-                    .max_by_key(|c| {
-                        rows.iter()
-                            .skip(1)
-                            .map(|r| r.get(*c).map_or(0, |t| t.chars().count()))
-                            .sum::<usize>()
-                    })
-                    .unwrap_or(0)
-            });
-        let id_col = find(&id_head).filter(|c| *c != text_col);
-        let sec_col = find(&section_head).filter(|c| *c != text_col);
-        // a first row that is no header is a requirement too
-        let has_head = id_col.is_some()
-            || sec_col.is_some()
-            || text_head.is_match(&head[text_col.min(head.len().saturating_sub(1))]);
-        for r in rows.iter().skip(usize::from(has_head)) {
-            let text = r.get(text_col).cloned().unwrap_or_default();
-            if text.chars().count() < 12 {
-                continue;
-            }
-            let cell = |c: Option<usize>| {
-                c.and_then(|c| r.get(c))
-                    .map(|t| t.trim().to_string())
-                    .filter(|t| !t.is_empty())
-            };
-            let section = cell(sec_col).or_else(|| named_sheet(&name).then(|| name.clone()));
-            out.push(Block::Row {
-                id: cell(id_col),
-                section,
-                text,
-            });
-        }
+        let section = named_sheet(&name).then_some(name.as_str());
+        out.extend(rows_of(&rows, section));
     }
     if out.is_empty() {
         bail!("no requirements found in this spreadsheet: put one requirement per row");
     }
     Ok(out)
+}
+
+/// The rows of a table as requirements, one per row, with the ID and section from the columns
+/// whose header says so. `section`: the one of rows without a section column.
+fn rows_of(rows: &[Vec<String>], section: Option<&str>) -> Vec<Block> {
+    let mut out = Vec::new();
+    let (id_head, text_head, section_head) = table_heads();
+    let Some(head) = rows.first() else {
+        return out;
+    };
+    let find = |re: &Regex| head.iter().position(|h| re.is_match(h.trim()));
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    // text column: the requirement header, else the column with the longest texts
+    let text_col = head
+        .iter()
+        .position(|h| text_head.is_match(h) && !id_head.is_match(h.trim()))
+        .unwrap_or_else(|| {
+            (0..width)
+                .max_by_key(|c| {
+                    rows.iter()
+                        .skip(1)
+                        .map(|r| r.get(*c).map_or(0, |t| t.chars().count()))
+                        .sum::<usize>()
+                })
+                .unwrap_or(0)
+        });
+    let id_col = find(&id_head).filter(|c| *c != text_col);
+    let sec_col = find(&section_head).filter(|c| *c != text_col);
+    // a first row that is no header is a requirement too
+    let has_head = id_col.is_some()
+        || sec_col.is_some()
+        || text_head.is_match(&head[text_col.min(head.len().saturating_sub(1))]);
+    for r in rows.iter().skip(usize::from(has_head)) {
+        let text = r.get(text_col).cloned().unwrap_or_default();
+        if text.chars().count() < 12 {
+            continue;
+        }
+        let cell = |c: Option<usize>| {
+            c.and_then(|c| r.get(c))
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        };
+        let section = cell(sec_col).or_else(|| section.map(String::from));
+        out.push(Block::Row {
+            id: cell(id_col),
+            section,
+            text,
+        });
+    }
+    out
+}
+
+/// What the header of an ID, a text and a section column looks like.
+fn table_heads() -> (Regex, Regex, Regex) {
+    let id_head = Regex::new(r"(?i)^(id|req\.?\s*(id|no|#)?|requirement\s*(id|no|#)|no\.?|#|ref(erence)?|numara|kimlik|madde\s*no|gereksinim\s*(no|id))$").unwrap();
+    let text_head = Regex::new(r"(?i)requirement|description|text|statement|shall|gereksinim|açıklama|aciklama|tanım|tanim|metin").unwrap();
+    let section_head = Regex::new(
+        r"(?i)^(section|chapter|category|feature|area|module|bölüm|bolum|kategori|modül|modul)$",
+    )
+    .unwrap();
+    (id_head, text_head, section_head)
+}
+
+/// A table in a page: one requirement per row when a header names the requirement or ID column,
+/// else every row as a line of text.
+pub fn table_blocks(rows: &[Vec<String>]) -> Vec<Block> {
+    let rows: Vec<Vec<String>> = rows
+        .iter()
+        .filter(|r| r.iter().any(|c| !c.is_empty()))
+        .cloned()
+        .collect();
+    let (id_head, text_head, _) = table_heads();
+    let requirements = rows.len() > 1
+        && rows[0].iter().any(|h| {
+            h.chars().count() <= 40 && (id_head.is_match(h.trim()) || text_head.is_match(h))
+        });
+    if requirements {
+        return rows_of(&rows, None);
+    }
+    rows.iter()
+        .map(|r| {
+            let cells: Vec<&str> = r
+                .iter()
+                .map(String::as_str)
+                .filter(|c| !c.is_empty())
+                .collect();
+            Block::Para(cells.join(" "))
+        })
+        .collect()
 }
 
 /// Sheet names other than the default ones are worth showing as the section.
@@ -601,7 +644,73 @@ impl Analyzer {
             );
         }
         let blocks = extract(&name, bytes)?;
-        let mut reqs = requirements(&blocks);
+        let id = format!("d{}", &fingerprint(&[&name.to_lowercase()])[..10]);
+        self.save_spec(project, id, &name, kind, bytes.len(), &blocks, Value::Null)
+    }
+
+    /// Read a Confluence page (its address or id), with the pages below it when `children`, and
+    /// save its requirements. The same page read again replaces what was read before.
+    pub async fn add_page(&self, project: &str, page: &str, children: bool) -> Result<Value> {
+        let Some(c) = crate::confluence::Confluence::new(&self.s)? else {
+            bail!("set the address of Confluence in Settings first");
+        };
+        let page = crate::confluence::page_ref(page, &crate::confluence::base_of(&self.s))?;
+        let (pages, more) = c.read(&page, children).await?;
+        let blocks = crate::confluence::blocks(&pages);
+        let id = format!("d{}", &fingerprint(&["confluence", &pages[0].id])[..10]);
+        let size = pages.iter().map(|p| p.html.len()).sum();
+        let mut source = crate::confluence::source_of(&pages, children);
+        source["more"] = json!(more);
+        let name = clip(pages[0].title.trim(), 200);
+        self.save_spec(project, id, &name, "confluence", size, &blocks, source)
+    }
+
+    /// How many of a specification's Confluence pages changed, were added or removed since they
+    /// were read. None: it was not read from Confluence.
+    pub async fn page_changes(&self, project: &str, doc: &str) -> Result<Option<Value>> {
+        let docs = self.spec_docs(project)?;
+        let d = docs
+            .iter()
+            .find(|d| d["id"] == doc)
+            .ok_or_else(|| anyhow!("no document {doc}"))?;
+        let source = &d["source"];
+        let (Some(page), Some(read)) = (source["page"].as_str(), source["versions"].as_object())
+        else {
+            return Ok(None);
+        };
+        let Some(c) = crate::confluence::Confluence::new(&self.s)? else {
+            return Ok(None);
+        };
+        let now = c.versions(page, source["children"] == true).await?;
+        let changed = now
+            .iter()
+            .filter(|(id, v)| read.get(*id).is_some_and(|r| r != *v))
+            .count();
+        // more pages than are read: which are missing says nothing
+        let whole = source["more"] != true;
+        let added = now.keys().filter(|id| !read.contains_key(*id)).count();
+        let removed = read.keys().filter(|id| !now.contains_key(*id)).count();
+        Ok(Some(json!({
+            "changed": changed,
+            "added": if whole { added } else { 0 },
+            "removed": if whole { removed } else { 0 },
+        })))
+    }
+
+    /// Save a document's requirements. One with the same id replaces the old one; requirements
+    /// the user ignored stay ignored.
+    #[allow(clippy::too_many_arguments)]
+    fn save_spec(
+        &self,
+        project: &str,
+        id: String,
+        name: &str,
+        kind: &str,
+        size: usize,
+        blocks: &[Block],
+        source: Value,
+    ) -> Result<Value> {
+        let mut reqs = requirements(blocks);
         let mut notes: Vec<String> = Vec::new();
         if reqs.is_empty() {
             bail!("no requirements found in this document: requirements are sentences with \"shall\", \"must\" or \"should\" (\"-malıdır\", \"-melidir\"), numbered or ID'd items (REQ-012), or the rows of a requirements table");
@@ -619,7 +728,12 @@ impl Analyzer {
             .filter(|s| !s.is_empty())
             .collect::<HashSet<_>>()
             .len();
-        let id = format!("d{}", &fingerprint(&[&name.to_lowercase()])[..10]);
+        if source["more"] == true {
+            notes.push(format!(
+                "There are more pages below this one: the first {} are read.",
+                crate::confluence::MOST_PAGES
+            ));
+        }
         let mut docs = self.spec_docs(project)?;
         let old = docs
             .iter()
@@ -627,6 +741,19 @@ impl Analyzer {
             .map(|i| docs.remove(i));
         if old.is_none() && docs.len() >= MAX_DOCS {
             bail!("at most {MAX_DOCS} documents per project: remove one first");
+        }
+        if let Some(old) = old.as_ref().and_then(|o| o["requirements"].as_array()) {
+            let before: HashSet<&str> = old.iter().filter_map(|r| r["text"].as_str()).collect();
+            let after: HashSet<&str> = reqs.iter().map(|r| r.text.as_str()).collect();
+            let (new, gone) = (
+                after.difference(&before).count(),
+                before.difference(&after).count(),
+            );
+            notes.push(if new + gone == 0 {
+                "The requirements are the same as when it was last read.".into()
+            } else {
+                format!("Since it was last read: {new} new or changed, {gone} no longer in it.")
+            });
         }
         let was = |text: &str, field: &str| -> Value {
             old.as_ref()
@@ -645,7 +772,7 @@ impl Analyzer {
             })
             .collect();
         let mut doc = json!({
-            "id": id, "name": name, "kind": kind, "size": bytes.len(),
+            "id": id, "name": name, "kind": kind, "size": size, "source": source,
             "uploaded_at": crate::dates::stamp_exact(), "sections": sections,
             "notes": notes, "requirements": requirements, "checked_at": null,
         });

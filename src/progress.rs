@@ -133,7 +133,11 @@ pub struct Tracker {
     /// The steps: finished ones with their time, the running one with when it started and the
     /// AI totals then.
     steps: Mutex<(Vec<StepTime>, Option<RunningStep>)>,
+    /// Told once, when the job has ended.
+    on_end: Mutex<Option<OnEnd>>,
 }
+
+type OnEnd = Box<dyn FnOnce(&Snapshot) + Send>;
 
 impl Tracker {
     pub fn new(project: &str) -> Self {
@@ -150,7 +154,13 @@ impl Tracker {
             meter: Mutex::new(None),
             limit_hit: AtomicBool::new(false),
             steps: Mutex::new((Vec::new(), None)),
+            on_end: Mutex::new(None),
         }
+    }
+
+    /// Call `f` when the job has ended.
+    pub fn when_ended(&self, f: impl FnOnce(&Snapshot) + Send + 'static) {
+        *self.on_end.locked() = Some(Box::new(f));
     }
 
     fn step_time(
@@ -312,6 +322,11 @@ impl Tracker {
         if state == State::Done {
             s.stage = Stage::Finished;
             s.stage_label = Stage::Finished.label();
+        }
+        drop(s);
+        let told = self.on_end.locked().take();
+        if let Some(f) = told {
+            f(&self.snapshot());
         }
     }
 

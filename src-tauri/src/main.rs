@@ -65,6 +65,16 @@ impl TauriUpdater {
 
 #[async_trait]
 impl Updater for TauriUpdater {
+    fn notify(&self, title: &str, text: &str) -> Result<()> {
+        use tauri_plugin_notification::NotificationExt;
+        // the taskbar button asks for attention too: a notification is easily missed
+        if let Some(w) = self.app.get_webview_window("main") {
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        }
+        let n = self.app.notification().builder().title(title).body(text);
+        Ok(n.show()?)
+    }
+
     fn current_version(&self) -> String {
         self.app.package_info().version.to_string()
     }
@@ -240,6 +250,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let handle = app.handle().clone();
 

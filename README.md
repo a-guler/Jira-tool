@@ -418,6 +418,11 @@ release's test plan or an execution, in Jira's own formatting (logged under Jira
 respected). Earlier sign-offs of the release stay listed. **Download report (.md)** in the toolbar
 gives the report before anyone signs.
 
+**Compare releases** (at the top of the tab) shows up to six releases side by side, by release date: stories,
+stories done and with tests, coverage score, tests, tests run and pass rate, bugs and NCRs found (critical,
+still open, found after the release), the suggested decision and the sign-off. ▲ and ▼ compare each release
+with the one to its left. It only reads Jira.
+
 The documents (Markdown, wiki text and the Jira comment) are written in Turkish when **Settings →
 Language → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), and in English otherwise. A sign-off
 kept earlier is written in the language set when you copy, download or post it. Jira's own values
@@ -526,6 +531,18 @@ views, switched at the top. No AI is used, except to draft a bug report.
   iterations, tests without Xray steps), they are written to the run's comment.
 - It needs Xray (Data Center / Server, or Cloud with its API key). The results offered are the ones
   set up in your Xray. Dry run is respected.
+
+**Import automated results…** (next to *Send results to Xray*) takes the results of automated tests from a
+**JUnit XML** file, which nearly every test runner can write (Playwright, Cypress, pytest, JUnit, NUnit with a
+JUnit logger…):
+
+- Each check in the file is matched to a test of the execution: by the test's Jira key in its name, class or
+  properties (`test_SHOP_101_login`, `SHOP-101: user logs in`), else by the test's title. Several checks can belong
+  to one test: it fails when one of them fails.
+- You see every match with its result before anything is recorded. Untick what you don't want, and choose the
+  test for checks that were not matched. Skipped checks give no result.
+- What you accept is recorded in the app like your own results, with the failure messages as the comment. It goes
+  to Xray when you click **Send results to Xray**. No new tests are created.
 
 **⚠ NCRs**
 
@@ -653,6 +670,12 @@ reads its requirements by rule, not by AI:
   -melidir / gerekir* too, and bullet lists that belong to them;
 - ID'd items (`REQ-012`, `SRS-4`, `[UR-3]`), also in Word tables;
 - in Excel, every row: the ID, section and text columns are found from their headers.
+
+**Read from Confluence…** does the same with a page in Confluence: paste its address and choose whether the pages
+below it are read too (up to 100). Every page is a section. The app tells you when a page changed since it was
+read; **Read again** takes the changes over, keeps what you ignored, and says how many requirements are new or gone.
+It needs the address and a token in **Settings → Confluence** (Data Center / Server: a personal access token of
+Confluence; on Jira Cloud nothing more than the Jira token). The app never writes to Confluence.
 
 Only the requirements are kept (with their section), not the file. Look through the list and
 **Ignore** what is not a requirement, then **Check against stories**: each requirement is compared
@@ -896,6 +919,8 @@ jumps to a section, and **Search settings** shows only the fields whose name or 
 - **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, acceptance-criteria field
 - **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
   **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you select the chat and embedding model from a list.
+- **Confluence** (optional): address and token, to read specifications from pages
+- **Notifications**: see below
 - **Coverage groups** limits and **publishing** options (auto-publish, dry run)
 
 **Test Jira connection** and **Test AI connection** check the values in the form before you save.
@@ -907,6 +932,20 @@ credential manager: **Windows Credential Manager**, **macOS Keychain**, or the S
 They are saved under `io.github.a-guler.jira-test-assistant`; tokens saved earlier in the database are moved there on start.
 If no credential manager is available (e.g. a Linux machine without a keyring), the app falls back to the database;
 the Settings page shows where tokens are kept. The web server version always uses the database.
+
+### Notifications
+
+While the app is open, also in the background, it tells you when
+
+- **a long job ends**: an analysis, NCR verification, field check, specification check… that took longer than 20 seconds
+  finished, failed or stopped at its token budget;
+- **a critical NCR appears** in one of your pinned projects (★), or an NCR is raised to critical. Every 15 minutes the app
+  asks Jira with one small request per project. Critical is the most severe value (1, Critical, Blocker), or the
+  severities you list. NCRs you create in the app are not announced.
+
+When you are in the app it is a card at the bottom right. When its window is in the background, the desktop app shows a
+notification of your computer; in a browser, click **Allow notifications in this browser…** first (browsers offer this
+only for pages opened with https or on this computer). **Show a test notification** tries it out.
 
 ### Stored data: clearing embeddings and resetting a project
 
@@ -1155,6 +1194,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/components` | the project's components |
 | POST | `/api/projects/{key}/regression/execution` | create a test execution for a release: `{"version":"2.4","tests":["ABC-1"],"summary":"Regression 2.4"}` |
 | GET / POST | `/api/projects/{key}/signoff?version=2.4&format=md` | the release's sign-off report (JSON, or Markdown) / sign off: `{"version":"2.4","decision":"go_with_risks","notes":"…","signed_by":"Ayşe"}` (`go`, `go_with_risks`, `no_go`) |
+| GET | `/api/projects/{key}/signoff?version=2.4&format=numbers` | a release in numbers, for comparing releases |
 | GET | `/api/projects/{key}/signoff/{id}?format=md\|wiki` | a sign-off with its report (JSON, Markdown or Jira wiki text) |
 | POST | `/api/projects/{key}/signoff/{id}/comment` | post the sign-off as a comment in Jira (`{"issue":"ABC-400"}`) |
 | GET | `/api/projects/{key}/executions/{exec}/burndown` | tests not run yet per day and the plan line |
@@ -1172,6 +1212,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET / PUT / DELETE | `/api/projects/{key}/executions/{exec}/run/{test}` | one test to run (steps, preconditions, result in Xray) / keep a result in the app / discard it |
 | POST | `/api/projects/{key}/executions/{exec}/run/{test}/files?name=&step=` | keep a file for the test (the body is the file) |
 | GET / DELETE | `/api/projects/{key}/run-files/{id}` | a kept file |
+| POST / PUT | `/api/projects/{key}/executions/{exec}/results-file?name=` | what a JUnit XML file (the body) says about the execution's tests / record results in the app: `{"file":"junit.xml","results":[{"test":"ABC-1","cases":[{"name":"…","outcome":"pass"}]}]}` (at most 50 tests) |
 | POST | `/api/projects/{key}/executions/{exec}/send` | `{"tests": [...], "replace": [...]}`: write recorded results to Xray (at most 50 tests) |
 | POST | `/api/projects/{key}/attachments/{issue}?name=` · `?file=` | attach the body, or a kept file, to an issue |
 | GET / POST | `/api/projects/{key}/bugs/steps?test=` · `/bugs/draft` · `/bugs` | a failed test's steps / draft a bug report / create it |
@@ -1186,6 +1227,10 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/update` | app version and update status (desktop app only) |
 | POST | `/api/update/check` · `/install` | check for / install an update (desktop app only) |
 
+| GET | `/api/notices?after=` | finished jobs and new critical NCRs since that id; without `after` only the last id |
+| POST | `/api/projects/{key}/specs/confluence` | read a specification from Confluence: `{"page":"https://…","children":true}` |
+| GET | `/api/projects/{key}/specs/{doc}/changes` | how many of its Confluence pages changed since it was read |
+| POST | `/api/settings/test-confluence` | try the Confluence address and token |
 | GET | `/api/backup` | everything the app keeps as one file, without tokens |
 | POST | `/api/backup/check` · `/restore` | what is in a backup (the body is the file) / replace everything with it (`{"id": "…"}` from the check) |
 | POST | `/api/sign-in` · `/sign-out` | `{"password":"…"}`: a session cookie, when the server asks for a password |

@@ -8,6 +8,7 @@ pub mod backup;
 pub mod bugs;
 pub mod catalog;
 pub mod config;
+pub mod confluence;
 pub mod dates;
 pub mod demo;
 pub mod embed;
@@ -18,12 +19,14 @@ pub mod http;
 pub mod hygiene;
 pub mod jira;
 pub mod jira_cache;
+pub mod junit;
 pub mod kept;
 pub mod knowledge;
 pub mod lead;
 pub mod limits;
 pub mod models;
 pub mod ncr;
+pub mod notices;
 pub mod polite;
 pub mod preconditions;
 pub mod progress;
@@ -80,6 +83,7 @@ pub async fn serve(
     let app = Arc::new(app);
     server::spawn_scheduler(app.clone());
     server::spawn_update_checks(app.clone());
+    server::spawn_ncr_watch(app.clone());
     axum::serve(listener, server::router(app)).await?;
     Ok(())
 }

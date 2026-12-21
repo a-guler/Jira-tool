@@ -8,11 +8,12 @@ use crate::sync::Locked;
 use anyhow::Result;
 
 /// Names of the secret settings. Each is stored under this name in the credential manager.
-pub const SECRET_KEYS: [&str; 4] = [
+pub const SECRET_KEYS: [&str; 5] = [
     "jira_api_token",
     "ai_api_key",
     "emb_api_key",
     "xray_client_secret",
+    "confluence_api_token",
 ];
 
 pub trait SecretStore: Send + Sync {

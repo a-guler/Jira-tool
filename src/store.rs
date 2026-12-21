@@ -504,6 +504,7 @@ impl Store {
             "ai": ui["ai_base_url"],
             "emb": ui["emb_base_url"],
             "xray": ui["xray_cloud_url"],
+            "confluence": ui["confluence_base_url"],
         }))
     }
 

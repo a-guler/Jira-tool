@@ -105,6 +105,10 @@ pub struct Settings {
     /// Xray Cloud API key (client id and secret, from Xray's global settings → API Keys).
     /// With them, Jira Cloud gets Xray's test steps, test set members, run results and adding
     /// tests to a test execution.
+    /// Confluence, to read specifications from; empty = none (on Cloud: next to Jira).
+    pub confluence_base_url: String,
+    /// A personal access token, or an API token on Cloud (empty there = Jira's).
+    pub confluence_api_token: String,
     pub xray_client_id: String,
     pub xray_client_secret: String,
     /// Xray Cloud address (another region e.g. https://eu.xray.cloud.getxray.app).
@@ -167,6 +171,14 @@ pub struct Settings {
     /// Automatic analysis only between these local times ("22:00" / "06:00"); empty = any time.
     pub auto_analyze_from: String,
     pub auto_analyze_to: String,
+    /// Tell when an analysis or another long job ended.
+    pub notify_jobs: bool,
+    /// Jobs shorter than this end without a notice (seconds).
+    pub notify_after_s: u64,
+    /// Look for new critical NCRs of the pinned projects every N minutes; 0 = off.
+    pub ncr_watch_minutes: u32,
+    /// Severities that count as critical; empty = the most severe one.
+    pub critical_severities: Vec<String>,
     /// Smaller, faster model on the same server for simple jobs; empty = off.
     pub ai_light_model: String,
     /// Stories whose prompt is under this many tokens go to the light model; 0 = none.
@@ -238,6 +250,10 @@ impl Settings {
             style_guide: s("TEST_STYLE_GUIDE", ""),
             test_set_type: s("JIRA_TEST_SET_TYPE", "Test Set"),
             test_set_mode: s("JIRA_TEST_SET_MODE", "auto"),
+            confluence_base_url: s("CONFLUENCE_BASE_URL", "")
+                .trim_end_matches('/')
+                .to_string(),
+            confluence_api_token: s("CONFLUENCE_API_TOKEN", ""),
             xray_client_id: s("XRAY_CLIENT_ID", ""),
             xray_client_secret: s("XRAY_CLIENT_SECRET", ""),
             xray_cloud_url: s("XRAY_CLOUD_URL", "https://xray.cloud.getxray.app"),
@@ -289,6 +305,10 @@ impl Settings {
             auto_analyze_hours: n("AUTO_ANALYZE_HOURS", 0u32),
             auto_analyze_from: s("AUTO_ANALYZE_FROM", ""),
             auto_analyze_to: s("AUTO_ANALYZE_TO", ""),
+            notify_jobs: b("NOTIFY_JOBS", true),
+            notify_after_s: n("NOTIFY_AFTER_S", 20u64),
+            ncr_watch_minutes: n("NCR_WATCH_MINUTES", 15u32),
+            critical_severities: list("CRITICAL_SEVERITIES", ""),
             ai_light_model: s("AI_LIGHT_MODEL", ""),
             ai_light_story_tokens: n("AI_LIGHT_STORY_TOKENS", 0u64),
             ai_context_tokens: n("AI_CONTEXT_TOKENS", 0u64),

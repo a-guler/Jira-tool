@@ -316,6 +316,16 @@ publishing it skips linking those IDs, lists them in the Evidence section and ma
 requirements covered by the new story (`how: created`). `specs_xlsx` writes Summary and
 Requirements sheets. `story_gap_summary` feeds the portfolio.
 
+**From Confluence** (`confluence.rs`, `Analyzer::add_page`): `page_ref` reads a page address (`pageId=`,
+`/spaces/…/pages/{id}`, `/display/{space}/{title}`, short links `/x/…`) and accepts only addresses under the Confluence in the
+settings, so its token goes nowhere else. Data Center / Server (Bearer token): `GET /rest/api/content/{id}?expand=body.view,version`,
+and level by level `…/{id}/child/page` (the `descendant` resource there returns comments only). Cloud (Jira's email and token):
+`GET /wiki/api/v2/pages/{id}?body-format=view` and `…/pages/{id}/descendants`. The rendered view is used rather than the storage
+format: it holds the text of macros and included pages. `html_blocks` turns it into headings, paragraphs and tables (a table whose
+header names a requirement or ID column is read like a spreadsheet), leaving out tables of contents. At most `MOST_PAGES` pages.
+The document's id comes from the page id, so a renamed page stays the same document; `source.versions` holds the version of every
+page, which `page_changes` compares.
+
 Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
 swallow the next line of a prompt.
 
@@ -619,6 +629,10 @@ A report keeps its criteria in English (the UI translates them); `render` works 
 Turkish with `criteria_in` from the report's own numbers (`Counts::of`), so a sign-off saved
 earlier renders in the language set now.
 
+**Comparing releases**: `in_numbers` reduces the same report to counts and rates (`found` counts the release's own bugs and NCRs,
+open or not; "after the release" is by creation date). A number that cannot be known is null, never 0. The page reads each release
+once, two at a time, and keeps them until *Read Jira again*.
+
 `burndown` turns each execution's progress into tests left per day from its creation: with Xray run
 dates (`JiraApi::run_dates`: `/rest/raven/1.0/testruns?testExecKey=` on Data Center / Server, the
 `testRuns` GraphQL query on Cloud) a test counts as done from its run's day; without them, from the
@@ -654,6 +668,23 @@ SVG or HTML file never runs as a page of the app. `JiraApi::attach` posts multip
 sending it twice.
 Routes: `GET …/executions/{exec}/run`, `GET / PUT / DELETE …/run/{test}`, `POST …/run/{test}/files`,
 `POST …/executions/{exec}/send`, `GET / DELETE …/run-files/{id}`, `POST …/attachments/{issue}`.
+
+### Results of automated tests (`junit.rs`)
+`parse` reads a JUnit XML file (nested suites, `failure` / `error` / `skipped`, properties, UTF-16) and refuses a damaged one: half a
+file would say something else than the whole. `match_cases` looks for keys of the execution's projects in the properties, name and class
+(`keys_in`; "WORKSHOP-12" is not "SHOP-12"), then compares names without case, spacing and parameters with the tests' summaries; a summary
+two tests share matches nothing. Nothing is kept until the user accepts: `record_results` then writes `Recorded` rows as if the tester had
+recorded them (failed when one case failed; steps without a result, as the file does not say which step failed), so sending, conflicts and
+dry run are those of `runs.rs`. Xray's own JUnit import is not used: it creates a test for every name it does not know.
+Routes: `POST / PUT …/executions/{exec}/results-file`.
+
+### Notifications (`notices.rs`)
+`Tracker::when_ended` calls back once when a job ends; `App::new_job` turns that into a `Notice` when the job took `notify_after_s` or
+longer (none when the user stopped it). `spawn_ncr_watch` asks every `ncr_watch_minutes` for the open NCRs of the pinned projects updated
+since the last look (`Watched`, kept in the setting `ncr_watch`): new and critical ones, and those raised to critical, are announced once.
+The first look only learns what is there; a look that failed is made up for by the next one; NCRs created by the app are left out.
+The last notices are kept in memory with rising ids; pages poll `GET /api/notices?after=`. A page in the foreground shows a card, one in
+the background a notification: in the desktop app through `Updater::notify` (`tauri-plugin-notification`), else with the browser's.
 
 ### Bug from a failed test (`bugs.rs`)
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
@@ -880,8 +911,8 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 ## 7. Roadmap
 
 - **Xray / Zephyr Scale native steps** – a publisher adapter that writes steps into the test-management fields (Xray GraphQL, Zephyr Scale REST) instead of the description.
-- **Confluence ingestion** – read linked specs for a richer project brief.
-- **Notifications** – a Slack/Teams message when an automatic analysis finds new gaps.
+- **Linked Confluence pages** – read the pages linked from a story for a richer project brief.
+- **Messages to a team** – a Slack/Teams message when an automatic analysis finds new gaps.
 - **Jira Forge app** – the same backend behind an "Analyze tests" panel inside Jira.
 - **SSO** for the web UI (OIDC via the company IdP) and per-user Jira OAuth instead of a service account.
 - **Feedback loop** – rejected drafts and their reasons feed back into the prompt to improve suggestions.

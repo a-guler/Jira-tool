@@ -441,6 +441,14 @@
   .assign-sel { font-size:13px; padding:3px 6px; width:100%; max-width:170px; min-width:0; box-sizing:border-box; } .icon-btn { border:none; background:none; color:var(--muted); cursor:pointer; padding:0 4px; } .icon-btn:hover { color:var(--accent); }
   .dash-h .grow { flex:1; }
   .gap { padding:14px 16px; } .gap-head { display:flex; gap:6px; align-items:center; flex-wrap:wrap; } .gap-title { margin:8px 0 2px; font-size:16px; }
+  .cmp-pick { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 14px; } .cmp-chip { padding:4px 10px; border-radius:14px; font-size:13px; } .cmp-chip small { color:var(--muted); } .cmp-chip.on { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); font-weight:600; }
+  .cmp-card { padding:0; overflow:auto; } table.cmp { min-width:100%; } .cmp td, .cmp th { padding:8px 16px; vertical-align:top; } .cmp thead th { white-space:nowrap; } .cmp thead small { display:block; font-weight:400; } .cmp tbody th { background:none; font-weight:400; text-align:left; white-space:nowrap; } .cmp tbody th[title] { cursor:help; }
+  .cmp .cmp-h th { font-weight:600; font-size:12px; color:var(--muted); background:var(--subtle); padding-top:6px; padding-bottom:6px; } .cmp td { min-width:130px; } .cmp td small { font-size:12px; }
+  .cmp-v { display:flex; gap:8px; align-items:baseline; } .cmp-v b { font-variant-numeric:tabular-nums; font-size:15px; } .cmp-d { font-size:12px; color:var(--muted); white-space:nowrap; } .cmp-d.s-ok { color:var(--ok); } .cmp-d.s-bad { color:var(--bad); }
+  .cmp-bar { height:6px; border-radius:3px; background:var(--track); margin:5px 0 3px; max-width:180px; overflow:hidden; } .cmp-bar i { display:block; height:100%; background:var(--series-1); border-radius:3px; }
+  .ask-check { display:flex; gap:8px; align-items:center; margin:12px 0 4px; }
+  dialog.resdlg { width:min(980px, 95vw); } .res-tbl { max-height:46vh; overflow:auto; border:1px solid var(--line); border-radius:8px; } .res-tbl td { vertical-align:top; font-size:13px; } .res-c { font-size:12px; margin-top:2px; } .res-c details > div { margin:4px 0; } .res-why { color:var(--bad); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:80px; overflow:auto; } .is-off { opacity:.6; }
+  .res-rest { margin:12px 0 0; } .res-rest > .res-un { display:flex; gap:10px; align-items:flex-start; padding:6px 0; border-top:1px solid var(--line); font-size:13px; } .res-un .grow { flex:1; min-width:0; overflow-wrap:anywhere; } .res-un select { max-width:260px; }
   .sp-table td { vertical-align:top; } .sp-table .sp-text { max-width:520px; min-width:260px; } .sp-sec { font-size:12px; color:var(--muted); }
   .sp-table .bchip, .sp-table a { white-space:nowrap; }
   .sp-docs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
@@ -496,6 +504,10 @@
   #settings .data-btns { display:flex; gap:8px; flex-wrap:wrap; }
   .bk-found { scroll-margin-bottom:80px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
   .bk-tbl { width:auto; margin:10px 0; } .bk-tbl th[scope=row] { text-align:left; font-weight:600; } .bk-tbl td { overflow-wrap:anywhere; }
+  #notices { position:fixed; right:16px; bottom:76px; z-index:60; display:flex; flex-direction:column; gap:8px; width:min(360px, calc(100vw - 32px)); }
+  .notice { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--ok); border-radius:8px; padding:10px 12px; box-shadow:0 6px 20px var(--shadow); font-size:14px; overflow-wrap:anywhere; }
+  .notice.urgent { border-left-color:var(--bad); } .notice .nt-h { display:flex; justify-content:space-between; gap:8px; align-items:start; } .notice .nt-t { color:var(--muted); font-size:13px; }
+  .notice .nt-f { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:12px; }
   .late-rel { font-size:12px; } #sign-out[hidden] { display:none; }
   .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
   .secret-row input { flex:1; }
@@ -1140,6 +1152,72 @@ $("#sign-out").onclick = async () => {
   try { await api("/api/sign-out", { method: "POST", body: "{}" }); location.reload(); }
   catch (e) { msg("Error: " + e.message); }
 };
+
+// ------------------------------------------------------------ notifications
+// The server notes when a long job ended or a new critical NCR appeared. While you look at the
+// app it is a card at the bottom right; else also a notification of the computer (the desktop
+// app shows it itself, a browser needs your permission).
+let noticeLast = null, noticeTimer = null;
+const canNotify = () => "Notification" in window && window.isSecureContext;
+async function pollNotices() {
+  clearTimeout(noticeTimer);
+  try {
+    const r = await api("/api/notices" + (noticeLast == null ? "" : `?after=${noticeLast}`));
+    noticeLast = r.last;
+    r.notices.forEach(showNotice);
+  } catch {}
+  noticeTimer = setTimeout(pollNotices, 15000);
+}
+function openNotice(n) {
+  if (!PROJECTS.some(p => p.key === n.project)) return openSettings();
+  openProject(n.project, n.tab);
+}
+function showNotice(n) {
+  const away = !document.hasFocus();
+  // looking at the page that shows it already
+  if (!away && n.kind === "job" && MODE === "engineer" && project() === n.project && !$("#" + n.tab)?.hidden) return;
+  const text = n.key ? `${n.key} ${n.text}` : n.text;
+  if (away) tellComputer(tr1(n.title), n.key ? text : tr1(text), () => openNotice(n));
+  let box = $("#notices");
+  if (!box) document.body.append(box = el("div", { id: "notices", role: "region", "aria-label": "Notifications", "aria-live": "polite" }));
+  const card = el("div", { class: "notice" + (n.urgent ? " urgent" : "") },
+    el("div", { class: "nt-h" }, el("b", {}, n.title), el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: () => card.remove() }, "×")),
+    n.key ? el("div", {}, jk(n.key), " ", el("span", { translate: "no" }, n.text)) : n.text ? el("div", { class: "nt-t" }, n.text) : null,
+    el("div", { class: "nt-f" }, el("span", { class: "muted" }, ago(n.at)), el("button", { type: "button", class: "small", onclick: () => { card.remove(); openNotice(n); } }, n.kind === "ncr" ? "See NCRs" : "Go to the result")));
+  box.append(card);
+  while (box.children.length > 5) box.firstChild.remove();
+  // a finished job can go by itself once it was seen; what needs somebody stays
+  if (!n.urgent) {
+    const go = () => setTimeout(() => card.remove(), 15000);
+    away ? window.addEventListener("focus", go, { once: true }) : go();
+  }
+}
+async function tellComputer(title, text, open) {
+  if (UPD?.supported) return api("/api/notify", { method: "POST", body: JSON.stringify({ title, text }) }).then(() => true, () => false);
+  if (!canNotify() || Notification.permission !== "granted") return false;
+  try {
+    const x = new Notification(title, { body: text, icon: "/logo.svg" });
+    x.onclick = () => { window.focus(); x.close(); open?.(); };
+    return true;
+  } catch { return false; }
+}
+// Settings → Notifications: try one, and the browser's permission
+function notifyRow() {
+  const box = el("div", { style: "margin-top:12px" });
+  const draw = said => {
+    const desktop = !!UPD?.supported, p = canNotify() ? Notification.permission : "none";
+    const attempt = async () => draw(await tellComputer("Jira Test Assistant", tr1("Notifications work."))
+      ? [true, "Sent. If you see nothing, check the notification settings of your computer."] : [false, "The notification could not be shown."]);
+    const allow = async () => { await Notification.requestPermission(); draw(); };
+    fill(box, desktop || p === "granted" ? el("button", { type: "button", onclick: attempt }, "Show a test notification")
+      : p === "default" ? el("button", { type: "button", onclick: allow }, "Allow notifications in this browser…")
+      : el("p", { class: "muted" }, p === "denied" ? "This browser blocks notifications for this page. Allow them in the browser's settings for this page; until then they only appear in the app."
+        : "Browsers show notifications only for pages opened with https or on this computer. Here they only appear in the app."),
+      said ? el("div", { class: "test-result " + (said[0] ? "ok" : "bad") }, (said[0] ? "✓ " : "✗ ") + tr1(said[1])) : null);
+  };
+  draw();
+  return box;
+}
 
 let CFG = {};
 async function init() {
@@ -2761,7 +2839,7 @@ function execBurn(x) {
 }
 
 // ------------------------------------------------------------ release sign-off
-const sgnState = { project: "", versions: null, version: "", data: null, error: "" };
+const sgnState = { project: "", versions: null, version: "", data: null, error: "", compare: false, picked: null, numbers: {} };
 const DECISIONS = { go: "Go", go_with_risks: "Go with known risks", no_go: "No go" };
 const DECISION_ICON = { go: "✓", go_with_risks: "!", no_go: "✗" };
 const DECISION_RANK = { no_go: 0, go_with_risks: 1, go: 2 };
@@ -2769,7 +2847,7 @@ const DECISION_RANK = { no_go: 0, go_with_risks: 1, go: 2 };
 async function loadSignoff(fresh) {
   const key = project();
   if (!key) return;
-  if (sgnState.project !== key) Object.assign(sgnState, { project: key, versions: null, version: "", data: null, error: "" });
+  if (sgnState.project !== key) Object.assign(sgnState, { project: key, versions: null, version: "", data: null, error: "", picked: null, numbers: {} });
   if (!sgnState.versions) {
     renderSignoff("Reading the project's releases from Jira…");
     sgnState.versions = await api(`/api/projects/${key}/versions`).catch(e => { sgnState.error = e.message; return []; });
@@ -2777,6 +2855,7 @@ async function loadSignoff(fresh) {
     const next = sgnState.versions.find(v => !v.released) || sgnState.versions[sgnState.versions.length - 1];
     sgnState.version = sgnState.version || next?.name || "";
   }
+  if (sgnState.compare) return loadCompare(fresh);
   if (!sgnState.version) return renderSignoff();
   if (!fresh && sgnState.data?.version === sgnState.version) return renderSignoff();
   sgnState.data = null; sgnState.error = "";
@@ -2797,7 +2876,7 @@ function renderSignoff(busy) {
   const sel = el("select", { "aria-label": "Release", onchange: e => { sgnState.version = e.target.value; loadSignoff(); } },
     vers.length ? [...vers].reverse().map(v => el("option", { value: v.name, ...(v.name === sgnState.version ? { selected: "" } : {}) },
       `${v.name}${v.released ? " (released)" : ""}${v.release_date ? " · " + v.release_date : ""}`)) : el("option", { value: "" }, "No versions in this project"));
-  const bar = el("div", { class: "toolbar" }, el("b", {}, "Release"), sel, el("span", { class: "grow" }),
+  const bar = el("div", { class: "toolbar" }, vers.length > 1 ? sgnModes() : el("b", {}, "Release"), sel, el("span", { class: "grow" }),
     d ? el("span", { class: "muted", style: "font-size:12px" }, `Read ${ago(d.read_at)}`) : null,
     d ? el("a", { href: `${base}?version=${encodeURIComponent(d.version)}&format=md`, title: "The report as it is now, not signed off, as a Markdown file" }, "Download report (.md)") : null,
     el("button", { onclick: () => loadSignoff(true), ...(busy || !sgnState.version ? { disabled: "" } : {}) }, "Read Jira again"));
@@ -2838,6 +2917,103 @@ function renderSignoff(busy) {
     signForm(d),
     sgnLists(d),
     d.signoffs.length > 1 ? sgnHistory(d) : null);
+}
+
+const sgnModes = () => el("div", { class: "modes", role: "group", "aria-label": "Show" }, [[false, "One release"], [true, "Compare releases"]].map(([v, l]) =>
+  el("button", { type: "button", class: sgnState.compare === v ? "on" : "", "aria-pressed": sgnState.compare === v, onclick: () => { if (sgnState.compare !== v) { sgnState.compare = v; loadSignoff(); } } }, l)));
+
+// Releases side by side. Each is read once and kept until "Read Jira again".
+const CMP_MOST = 6;
+async function loadCompare(fresh) {
+  const key = project(), s = sgnState;
+  if (fresh) s.numbers = {};
+  if (!s.picked) {
+    // the release shown before and the two before it
+    const byDate = [...s.versions].sort((a, b) => (a.release_date || "9999").localeCompare(b.release_date || "9999"));
+    const at = Math.max(byDate.findIndex(v => v.name === s.version), 0);
+    s.picked = byDate.slice(Math.max(0, Math.min(at - 2, byDate.length - 3)), Math.max(at + 1, 2)).map(v => v.name);
+  }
+  const todo = s.picked.filter(v => !s.numbers[v] || s.numbers[v].error);
+  todo.forEach(v => { s.numbers[v] = { busy: true }; });
+  renderCompare();
+  const read = async v => {
+    let n;
+    try { n = await api(`/api/projects/${key}/signoff?format=numbers&version=${encodeURIComponent(v)}`, { fresh }); } catch (e) { n = { error: e.message }; }
+    if (key !== project() || s.project !== key) return;
+    s.numbers[v] = n;
+    if (s.compare) renderCompare();
+  };
+  // two at a time: each is several requests to Jira
+  const lane = async () => { while (todo.length) await read(todo.shift()); };
+  await Promise.all([lane(), lane()]);
+}
+// Rows of the comparison: the value, what is shown under it, and which way is better (0: neither).
+const CMP_ROWS = [
+  ["Stories"],
+  ["Stories in the release", n => n.stories, null, 0],
+  ["Done", n => n.stories_done_pct, n => `${n.stories_done} of ${n.stories}`, 1],
+  ["With tests", n => n.coverage_pct, n => `${n.stories_with_tests} of ${n.stories}`, 1],
+  ["Coverage score", n => n.coverage_score, null, 1, "The average score of its stories in the latest analysis"],
+  ["Testing"],
+  ["Tests", n => n.tests, n => plural(n.executions, "execution"), 0],
+  ["Tests run", n => n.tests_run_pct, n => `${n.tests_run} of ${n.tests}`, 1],
+  ["Pass rate", n => n.pass_rate, n => n.failed ? `${n.failed} failed` : "", 1, "Passed tests out of those that were run; each test counts with its latest result"],
+  ["Bugs and NCRs"],
+  ["Found", n => n.found.total, null, 0, "Bugs and NCRs with this release as Fix Version or Affects Version"],
+  ["NCRs", n => n.found.ncrs, null, -1],
+  ["Critical", n => n.found.critical, null, -1],
+  ["Found after the release", n => n.released ? n.found.after_release : null, null, -1, "Created after its release date"],
+  ["Still open", n => n.found.open, null, -1],
+];
+const CMP_PCT = new Set(["Done", "With tests", "Tests run", "Pass rate"]);
+function renderCompare() {
+  const s = sgnState, box = $("#signoff"), order = s.versions.map(v => v.name);
+  const date = v => s.versions.find(x => x.name === v)?.release_date || "";
+  // by release date, the ones without a date last
+  const cols = [...s.picked].sort((a, b) => (date(a) || "9999").localeCompare(date(b) || "9999") || order.indexOf(a) - order.indexOf(b));
+  const busy = cols.some(v => s.numbers[v]?.busy);
+  const full = s.picked.length >= CMP_MOST;
+  const chip = v => { const on = s.picked.includes(v.name);
+    return el("button", { type: "button", class: "cmp-chip" + (on ? " on" : ""), "aria-pressed": on, ...(!on && full ? { disabled: "", title: `At most ${CMP_MOST} releases at a time` } : {}),
+      onclick: () => { s.picked = on ? s.picked.filter(x => x !== v.name) : [...s.picked, v.name]; loadCompare(); } },
+      on ? "✓ " : "", el("span", { translate: "no" }, v.name), v.release_date ? el("small", {}, " ", fmtDay(v.release_date)) : null); };
+  const newest = [...s.versions].reverse(), more = newest.slice(12).filter(v => !s.picked.includes(v.name));
+  const ok = v => s.numbers[v] && !s.numbers[v].busy && !s.numbers[v].error;
+  const cell = ([label, get, sub, better], v, i) => {
+    const n = s.numbers[v];
+    if (!ok(v)) return el("td", { class: "muted" }, n?.busy ? "…" : "–");
+    const x = get(n), pct = CMP_PCT.has(label), was = i && ok(cols[i - 1]) ? get(s.numbers[cols[i - 1]]) : null;
+    if (x == null) return el("td", { class: "muted" }, "–");
+    const d = was == null ? 0 : Math.round(x) - Math.round(was);
+    const good = d * better;
+    return el("td", {}, el("div", { class: "cmp-v" }, el("b", {}, pct ? Math.round(x) + "%" : Math.round(x)),
+        d ? el("span", { class: "cmp-d" + (good > 0 ? " s-ok" : good < 0 ? " s-bad" : ""), title: `Compared with ${cols[i - 1]}` }, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}`) : null),
+      pct ? el("div", { class: "cmp-bar", "aria-hidden": "true" }, el("i", { style: `width:${Math.max(0, Math.min(100, x))}%` })) : null,
+      sub && sub(n) ? el("small", { class: "muted" }, sub(n)) : null);
+  };
+  const decision = (v, what) => { const n = s.numbers[v];
+    if (!ok(v)) return el("td", { class: "muted" }, "–");
+    if (!what(n)) return el("td", { class: "muted" }, "not signed off");
+    return el("td", {}, el("span", { class: "cmp-dec dec-" + what(n) }, el("span", { "aria-hidden": "true" }, DECISION_ICON[what(n)], " "), el("span", {}, DECISIONS[what(n)]))); };
+  const bad = cols.filter(v => s.numbers[v]?.error), unread = cols.filter(v => s.numbers[v]?.executions_unread);
+  return fill(box,
+    el("div", { class: "toolbar" }, sgnModes(), el("span", { class: "grow" }), el("button", { onclick: () => loadCompare(true), ...(busy || !cols.length ? { disabled: "" } : {}) }, "Read Jira again")),
+    el("div", { class: "cmp-pick", role: "group", "aria-label": "Releases to compare" }, newest.filter((v, i) => i < 12 || s.picked.includes(v.name)).map(chip),
+      more.length ? el("select", { "aria-label": "Add a release", ...(full ? { disabled: "" } : {}), onchange: e => { if (e.target.value) { s.picked = [...s.picked, e.target.value]; loadCompare(); } } },
+        el("option", { value: "" }, "Older releases…"), more.map(v => el("option", { value: v.name, translate: "no" }, v.name))) : null),
+    bad.map(v => el("div", { class: "banner" }, el("b", { translate: "no" }, v), ": ", el("span", {}, s.numbers[v].error))),
+    unread.length ? el("div", { class: "banner" }, `The results of some test executions could not be read (${unread.join(", ")}): the numbers may be too good. Read Jira again.`) : null,
+    cols.length < 2 ? el("div", { class: "empty" }, "Choose two or more releases to compare.") :
+    el("div", { class: "card cmp-card" }, el("table", { class: "cmp" },
+      el("thead", {}, el("tr", {}, el("th", {}, ""), cols.map(v => el("th", { scope: "col" },
+        el("a", { href: "#", translate: "no", title: "Open its sign-off report", onclick: e => { e.preventDefault(); Object.assign(s, { compare: false, version: v }); loadSignoff(); } }, v),
+        el("small", { class: "muted" }, date(v) ? fmtDay(date(v)) : "No release date"), s.versions.find(x => x.name === v)?.released ? el("small", { class: "muted" }, "released") : null)))),
+      el("tbody", {}, CMP_ROWS.map(r => r.length === 1 ? el("tr", { class: "cmp-h" }, el("th", { colspan: cols.length + 1, scope: "colgroup" }, r[0]))
+          : el("tr", {}, el("th", { scope: "row", title: r[4] || null }, r[0]), cols.map((v, i) => cell(r, v, i)))),
+        el("tr", { class: "cmp-h" }, el("th", { colspan: cols.length + 1, scope: "colgroup" }, "Decision")),
+        el("tr", {}, el("th", { scope: "row" }, "Suggested"), cols.map(v => decision(v, n => n.suggested))),
+        el("tr", {}, el("th", { scope: "row" }, "Signed off"), cols.map(v => decision(v, n => n.signed)))))),
+    cols.length > 1 ? el("p", { class: "muted", style: "font-size:12px" }, "▲ and ▼ compare with the release to the left; percentages in points. Tests count with their latest result, and stories as they are in Jira now.") : null);
 }
 
 // What is still open, in lists that fold.
@@ -3352,6 +3528,7 @@ function runView(x) {
     el("div", { class: "toolbar exec-nav" },
       el("button", { onclick: leaveRun }, `← ${x.key}`), el("b", { translate: "no", class: "run-title" }, x.summary),
       el("span", { class: "grow" }), el("span", { id: "run-count", class: "muted" }),
+      el("button", { id: "run-auto", onclick: () => chooseResults(x), title: "Take over the results of automated tests from a JUnit XML file. You review them before anything is recorded." }, "Import automated results…"),
       el("button", { id: "run-send", class: "primary", onclick: () => sendRun(x), title: "Write the results you recorded to the test runs in Xray. You see what is sent first." })),
     el("div", { id: "run-report" }),
     el("div", { class: "run-grid" },
@@ -3392,7 +3569,7 @@ const runReport = p => el("div", { class: "banner" + (p.errors.length ? " bad" :
   el("button", { class: "linkish ban-x", "aria-label": "Close", title: "Close", onclick: () => { runState.report = null; drawRunList(); } }, "✕"),
   p.sent ? el("div", {}, `${plural(p.sent, "result")} sent to Xray.`) : null,
   p.kept.length ? el("div", {}, `Left as they are in Xray: ${p.kept.join(", ")}.`) : null,
-  p.errors.map(e => el("div", {}, el("b", { translate: "no" }, e.test), " ", el("span", {}, "was not sent:"), " ", el("span", {}, e.error))),
+  p.errors.map(e => el("div", {}, el("b", { translate: "no" }, e.test), " ", el("span", {}, p.recorded ? "was not recorded:" : "was not sent:"), " ", el("span", {}, e.error))),
   p.warnings.map(w => el("div", {}, el("b", { translate: "no" }, w.test), ": ", el("span", {}, w.text))));
 
 function drawRunMain() {
@@ -3490,6 +3667,95 @@ document.addEventListener("paste", e => {
   const l = pastedFiles(e);
   if (l.length) { e.preventDefault(); addRunFiles(l, true); }
 });
+
+// Results of automated tests: a JUnit file is read, its cases are matched to the tests, the
+// tester reviews that, and what they accept is recorded like results by hand.
+function chooseResults(x) {
+  const input = el("input", { type: "file", accept: ".xml,text/xml,application/xml", hidden: "" });
+  input.onchange = async () => {
+    const f = input.files[0];
+    input.remove();
+    if (!f) return;
+    await flushRun();
+    msg(`Reading ${f.name}…`);
+    try {
+      const d = await api(`/api/projects/${project()}/executions/${x.key}/results-file?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+      msg(""); resultsDialog(x, d);
+    } catch (e) { msg("Error: " + e.message); }
+  };
+  document.body.append(input); input.click();
+}
+const caseResult = l => l.some(c => c.outcome === "fail") ? "fail" : l.some(c => c.outcome === "pass") ? "pass" : "skip";
+const CASE_WORD = { pass: ["pass", "Pass"], fail: ["fail", "Fail"], skip: ["todo", "Skipped"] };
+const casePill = r => el("span", { class: "run " + CASE_WORD[r][0] }, CASE_WORD[r][1]);
+function resultsDialog(x, d) {
+  const st = { off: new Set(), to: {}, open: new Set(), busy: false };
+  const dlg = el("dialog", { class: "bugdlg resdlg", "aria-label": "Import automated results" });
+  const body = el("div", { class: "bug-body" });
+  // the matched tests, with the cases the tester gave to a test
+  const rows = () => {
+    const m = new Map(d.tests.map(t => [t.test, { ...t, cases: [...t.cases] }]));
+    d.rest.forEach((c, i) => { const k = st.to[i]; if (!k) return;
+      const t = x.tests.find(t => t.test === k);
+      if (!m.has(k)) m.set(k, { test: k, summary: t?.summary, how: "you", cases: [], now: t?.status, now_kind: t?.result, unsent: !!(runRec(k) && !runRec(k).sent_at && runRec(k).status) });
+      m.get(k).cases.push(c); });
+    return [...m.values()].map(t => ({ ...t, result: caseResult(t.cases) }));
+  };
+  const where = c => c.class && !c.name.startsWith(c.class) ? el("small", { class: "muted" }, " ", c.class) : null;
+  const how = { key: "by key", name: "by name", you: "by you" };
+  function draw() {
+    const all = rows(), usable = all.filter(t => t.result !== "skip"), take = usable.filter(t => !st.off.has(t.test));
+    const row = t => { const skip = t.result === "skip", many = t.cases.length > 1, said = t.cases.find(c => c.message)?.message;
+      return el("tr", { class: skip ? "is-off" : "" },
+        el("td", {}, el("input", { type: "checkbox", "aria-label": `Record ${t.test}`, ...(skip ? { disabled: "" } : st.off.has(t.test) ? {} : { checked: "" }), onchange: e => { e.target.checked ? st.off.delete(t.test) : st.off.add(t.test); draw(); } })),
+        el("td", {}, el("b", { translate: "no" }, t.test), " ", el("span", { translate: "no" }, t.summary || ""),
+          el("div", { class: "res-c" }, many ? el("details", { ...(st.open.has(t.test) ? { open: "" } : {}), ontoggle: e => { e.target.open ? st.open.add(t.test) : st.open.delete(t.test); } },
+              el("summary", { class: "muted" }, `${t.cases.length} checks: ${["pass", "fail", "skip"].map(k => [t.cases.filter(c => c.outcome === k).length, { pass: "passed", fail: "failed", skip: "skipped" }[k]]).filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ")}`),
+              t.cases.slice(0, 100).map(c => el("div", {}, casePill(c.outcome), " ", el("span", { translate: "no" }, c.name), where(c), c.message ? el("div", { class: "res-why", translate: "no" }, c.message) : null)))
+            : [el("span", { class: "muted", translate: "no" }, t.cases[0].name), said ? el("div", { class: "res-why", translate: "no" }, said) : null])),
+        el("td", {}, el("small", { class: "muted" }, how[t.how])),
+        el("td", {}, casePill(t.result)),
+        el("td", {}, runPill(t.now, t.now_kind), t.unsent ? el("div", {}, el("small", { class: "s-mid" }, "Your unsent result is replaced")) : null)); };
+    const left = d.rest.map((c, i) => [c, i]).filter(([, i]) => !st.to[i]);
+    const go = el("button", { class: "primary", ...(take.length && !st.busy ? {} : { disabled: "" }), onclick: () => record(take, go) }, take.length ? `Record ${plural(take.length, "result")}` : "Record results");
+    fill(body,
+      el("p", {}, `${plural(d.cases, "check")} in ${d.file}: ${d.passed} passed, ${d.failed} failed, ${d.skipped} skipped.`),
+      all.length ? el("div", { class: "res-tbl" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Test", "Matched", "Result", "In Xray now"].map(h => el("th", {}, h)))), el("tbody", {}, all.map(row))))
+        : el("div", { class: "banner" }, `No check could be matched to a test of ${x.key}. Put the test's key in the name of the automated test, e.g. "SHOP-101: user logs in", or choose the tests below.`),
+      left.length ? el("details", { class: "res-rest", ...(all.length && !st.restOpen ? {} : { open: "" }), ontoggle: e => { st.restOpen = e.target.open; } },
+        el("summary", {}, el("b", {}, "Not matched"), " ", el("span", { class: "seg-n" }, left.length)),
+        el("p", { class: "muted" }, "These checks are left out unless you choose their test."),
+        left.slice(0, 200).map(([c, i]) => el("div", { class: "res-un" }, casePill(c.outcome),
+          el("div", { class: "grow" }, el("span", { translate: "no" }, c.name), where(c), c.keys?.length ? el("div", {}, el("small", { class: "s-mid" }, `${c.keys.join(", ")} is not in this execution`)) : null),
+          el("select", { "aria-label": `Test for ${c.name}`, onchange: e => { st.to[i] = e.target.value; st.restOpen = true; draw(); } }, el("option", { value: "" }, "Choose a test…"),
+            x.tests.map(t => el("option", { value: t.test, translate: "no" }, `${t.test} ${t.summary}`))))),
+        left.length > 200 ? el("p", { class: "muted" }, `The first 200 of ${left.length} are shown.`) : null) : null,
+      el("p", { class: "muted" }, "They are kept in the app like results you record yourself. Xray gets them when you click Send results to Xray."),
+      el("div", { class: "bug-actions" }, go, el("button", { onclick: () => dlg.close() }, "Cancel")));
+  }
+  async function record(take, go) {
+    st.busy = true; go.disabled = true;
+    const errors = []; let done = 0;
+    try {
+      for (let i = 0; i < take.length; i += 20) {
+        go.textContent = `Recording ${i} of ${take.length}…`;
+        const r = await api(`/api/projects/${project()}/executions/${x.key}/results-file`, { method: "PUT", body: JSON.stringify({ file: d.file, results: take.slice(i, i + 20).map(t => ({ test: t.test, cases: t.cases })) }) });
+        done += r.recorded; errors.push(...r.errors);
+      }
+    } catch (e) { errors.push({ test: x.key, error: e.message }); }
+    st.busy = false; dlg.close();
+    msg(done ? `${plural(done, "result")} recorded. Review them, then send them to Xray.` : "No results were recorded.");
+    runState.report = errors.length ? { sent: 0, kept: [], errors, warnings: [], recorded: true } : null;
+    try { runState.over = await api(runBase()); } catch (e) { msg("Error: " + e.message); }
+    runState.filter = done ? "kept" : runState.filter;
+    drawRunList(); pickRunTest(take.find(t => t.result === "fail")?.test || take[0].test);
+  }
+  dlg.addEventListener("cancel", e => { if (st.busy) e.preventDefault(); });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.append(el("div", { class: "bug-top" }, el("h2", {}, "Import automated results"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: () => st.busy || dlg.close() }, "✕")), body);
+  draw();
+  document.body.append(dlg); dlg.showModal();
+}
 
 // Send the recorded results, after showing what is sent. A few tests per request, to show how far it is.
 async function sendRun(x) {
@@ -4591,16 +4857,16 @@ function filterGaps() {
 // ------------------------------------------------------------ specifications
 // A specification document (PDF, Word, Excel, text) → its requirements → the stories that describe
 // them → their tests. A requirement no story describes goes to Missing stories to be drafted.
-const spState = { data: null, project: null, timer: null, shown: {}, closed: null, doc: null, filter: null, q: "", sel: new Set(), busy: null };
+const spState = { changes: {}, data: null, project: null, timer: null, shown: {}, closed: null, doc: null, filter: null, q: "", sel: new Set(), busy: null };
 const SPEC_STATUS = { covered: ["Covered", "ok"], partial: ["Partly covered", "mid"], missing: ["Not covered", "bad"], not_requirement: ["Not a requirement", ""], unchecked: ["Not checked", ""], ignored: ["Ignored", ""] };
-const SPEC_KIND = { pdf: "PDF", word: "Word", excel: "Excel", text: "Text" };
+const SPEC_KIND = { pdf: "PDF", word: "Word", excel: "Excel", text: "Text", confluence: "Confluence" };
 const reqStatus = r => r.ignored ? "ignored" : (r.status || "unchecked");
 const specDoc = () => (spState.data?.docs || []).find(x => x.id === spState.doc) || spState.data?.docs?.[0];
 
 async function loadSpecs() {
   const key = project();
   if (!key) return fill($("#specs"), el("div", { class: "empty" }, "Select a project first."));
-  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, sel: new Set(), q: "", filter: null });
+  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, sel: new Set(), q: "", filter: null, changes: {} });
   if (!spState.data) {
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch (e) { msg(e.message); }
     if (key !== project()) return;
@@ -4625,6 +4891,47 @@ async function uploadSpecs(files) {
     } catch (e) { msg(`Error: ${e.message}`); }
   }
   spState.busy = null; renderSpecs();
+}
+
+// A specification that is a page in Confluence, with the pages below it when wanted.
+async function readPage(page, children) {
+  const key = project();
+  spState.busy = "Reading the page from Confluence…"; renderSpecs();
+  try {
+    const d = await api(`/api/projects/${key}/specs/confluence`, { method: "POST", body: JSON.stringify({ page, children }) });
+    putDoc(d); Object.assign(spState, { doc: d.id, filter: null, sel: new Set() });
+    spState.changes[d.id] = {};
+    msg(`${plural(d.counts.requirements, "requirement")} found in ${d.name}.`);
+  } catch (e) { msg("Error: " + e.message); }
+  spState.busy = null; renderSpecs();
+}
+function pageDialog() {
+  if (!CFG.confluence) return ask("Enter the address of your Confluence and a token in Settings first.", { title: "Read from Confluence", ok: "Open settings" }).then(yes => {
+    if (yes) { settingsQuery = "Confluence"; openSettings(); } });
+  const url = el("input", { class: "ask-field", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "https://confluence.example.com/display/SPEC/Requirements" });
+  const below = el("input", { type: "checkbox" });
+  const dlg = el("dialog", { class: "askdlg wide", "aria-label": "Read from Confluence" });
+  const go = () => { if (!url.value.trim()) return url.focus(); dlg.close(); readPage(url.value.trim(), below.checked); };
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && e.target === url) { e.preventDefault(); go(); } });
+  dlg.append(el("h2", {}, "Read from Confluence"),
+    el("p", {}, "Its requirements are listed here like those of an uploaded document. Nothing changes in Confluence."),
+    el("label", { class: "ask-label" }, el("span", {}, "Address of the page"), url),
+    el("label", { class: "ask-check" }, below, " ", el("span", {}, "Also read the pages below it")),
+    el("div", { class: "ask-acts" }, el("button", { onclick: () => dlg.close() }, "Cancel"), el("button", { class: "primary", onclick: go }, "Read")));
+  document.body.append(dlg); dlg.showModal(); url.focus();
+}
+// Asked once per document and visit: did its pages change since they were read?
+async function lookForChanges(doc) {
+  if (!doc?.source || spState.changes[doc.id]) return;
+  spState.changes[doc.id] = {};
+  const key = project();
+  try {
+    const c = await api(`/api/projects/${key}/specs/${doc.id}/changes`);
+    if (!c || key !== project()) return;
+    spState.changes[doc.id] = c;
+    if (c.changed + c.added + c.removed && specDoc()?.id === doc.id && !spState.busy) renderSpecs();
+  } catch { /* the list is still right as it was read */ }
 }
 
 async function sampleSpec() {
@@ -4714,6 +5021,8 @@ function reqRow(doc, r) {
         onclick: () => ignoreReq(doc, r, !r.ignored) }, r.ignored ? "Restore" : "Ignore")));
 }
 
+const pageNews = c => { const n = c ? c.changed + c.added + c.removed : 0;
+  return n ? el("div", { class: "banner" }, `${plural(n, "page")} changed in Confluence since this was read. Click Read again to take the changes over.`) : null; };
 function renderSpecs() {
   const box = $("#specs"), docs = spState.data?.docs || [], key = project(), doc = specDoc();
   const input = el("input", { type: "file", multiple: "", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.txt,.md", hidden: "", onchange: e => uploadSpecs([...e.target.files]) });
@@ -4727,6 +5036,7 @@ function renderSpecs() {
       "Requirements are sentences with shall, must or should (-malıdır, -melidir), numbered or ID'd items such as REQ-012, or the rows of a requirements table. Only the requirements are kept, not the file."),
     el("div", { class: "fbar" }, input,
       el("button", { class: "primary", ...(spState.busy ? { disabled: "" } : {}), onclick: () => input.click() }, "Upload a specification"),
+      el("button", { ...(spState.busy ? { disabled: "" } : {}), onclick: pageDialog }, "Read from Confluence…"),
       el("span", { class: "muted", style: "font-size:12px" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or text — or drop the file here"),
       CFG.demo_mode ? el("button", { onclick: sampleSpec }, "Load a sample specification") : null,
       spState.busy ? el("span", { class: "muted" }, spState.busy) : null,
@@ -4750,11 +5060,12 @@ function renderSpecs() {
         el("span", { translate: "no" }, x.name), x.checked_at ? ` · ${Math.round(100 * x.counts.covered / Math.max(1, x.counts.covered + x.counts.partial + x.counts.missing))}%` : ""))) : null,
     el("div", { class: "card" },
       el("div", { class: "gap-head" },
-        el("b", { translate: "no" }, doc.name), el("span", { class: "bchip" }, SPEC_KIND[doc.kind] || doc.kind),
+        el("b", { translate: "no" }, doc.source?.url ? el("a", { href: doc.source.url, target: "_blank", rel: "noopener", title: "Open the page in Confluence" }, doc.name) : doc.name), el("span", { class: "bchip" }, SPEC_KIND[doc.kind] || doc.kind),
         el("span", { class: "muted", style: "font-size:12px" }, el("span", {}, `${plural(c.requirements, "requirement")} in ${plural(doc.sections, "section")}`), " · ",
-          el("span", {}, `uploaded ${ago(doc.uploaded_at)}`), doc.checked_at ? [" · ", el("span", {}, `checked ${ago(doc.checked_at)} against ${plural(doc.stories || 0, "story", "stories")}`)] : null),
+          doc.source?.pages > 1 ? [el("span", {}, plural(doc.source.pages, "page")), " · "] : null, el("span", {}, `${doc.source ? "read" : "uploaded"} ${ago(doc.uploaded_at)}`), doc.checked_at ? [" · ", el("span", {}, `checked ${ago(doc.checked_at)} against ${plural(doc.stories || 0, "story", "stories")}`)] : null),
         el("span", { class: "grow" }),
         el("button", { class: "find-btn" + (doc.checked_at ? "" : " primary"), onclick: () => checkSpec(doc), title: "The AI compares each requirement with the most similar stories" }, doc.checked_at ? "Check again" : "Check against stories"),
+        doc.source ? el("button", { ...(spState.busy ? { disabled: "" } : {}), onclick: () => readPage(doc.source.page, doc.source.children), title: "Read the page again: requirements that changed are checked anew" }, "Read again") : null,
         el("button", { class: "linkish", onclick: async () => {
           if (!(await ask(`Remove "${doc.name}" and its requirements from the app?`, { title: "Remove specification", ok: "Remove", danger: true }))) return;
           try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, filter: null }); } catch (e) { msg("Error: " + e.message); }
@@ -4764,6 +5075,7 @@ function renderSpecs() {
         kpi(c.covered, "Covered", "s-ok"), kpi(c.partial, "Partly covered", "s-mid"), kpi(c.missing, "Not covered", "s-bad"),
         kpi(c.untested, "Covered, no test", "s-mid", "A story describes it, but no test of that story checks it"))
         : el("p", { class: "muted", style: "font-size:13px; margin:8px 0 0" }, "Review the list: ignore items that are not requirements of this project, then click Check against stories."),
+      pageNews(spState.changes[doc.id]),
       [...(doc.notes || []), ...(doc.check_notes || [])].map(n => el("div", { class: "banner" }, n)),
       doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
     el("div", { id: "specs-job" }),
@@ -4781,7 +5093,7 @@ function renderSpecs() {
       el("tbody", {}, shown.slice(0, 500).map(r => reqRow(doc, r)))))
       : el("div", { class: "empty" }, pick[0] === "todo" ? "Every requirement is described by a story." : "No items."),
     shown.length > 500 ? el("p", { class: "muted" }, `The first 500 of ${shown.length} are shown: search to find the others.`) : null);
-  watchSpecs();
+  watchSpecs(); lookForChanges(doc);
 }
 
 // ------------------------------------------------------------ test sets
@@ -5166,7 +5478,7 @@ async function renderDataCard(headers) {
   loadEmb(); loadCounts();
 }
 // Everything the app keeps, in one file: to be safe, or to move to another computer.
-const TOKEN_NAMES = { jira_api_token: "Jira token", ai_api_key: "AI key", emb_api_key: "embedding key", xray_client_secret: "Xray client secret" };
+const TOKEN_NAMES = { jira_api_token: "Jira token", ai_api_key: "AI key", emb_api_key: "embedding key", xray_client_secret: "Xray client secret", confluence_api_token: "Confluence token" };
 function renderBackupCard(headers) {
   const box = $("#backup-card"); if (!box) return;
   const found = el("div"), pick = el("input", { type: "file", accept: ".db", hidden: "", onchange: () => { const f = pick.files[0]; pick.value = ""; if (f) check(f); } });
@@ -5588,6 +5900,9 @@ const SETTINGS_FORM = [
     { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },
     { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
     { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values already used in the project, numbers with 1 as the most severe." } ] },
+  { title: "Confluence", test: "confluence", note: "Optional: to read specifications from pages in Confluence. The app only reads there.", fields: [
+    { k: "confluence_base_url", label: "Confluence address", ph: "https://confluence.example.com", help: "The address of its start page. Empty on Jira Cloud = the Confluence of the same site." },
+    { k: "confluence_api_token", type: "secret", label: "Confluence token", help: "Data Center/Server: a Personal Access Token from your Confluence profile (not the one of Jira). Cloud: empty = the Jira token and email." } ] },
   { title: "Test plans & executions", note: "Used by the Execution & NCRs tab, the release regression set and the Portfolio.", fields: [
     { k: "test_plan_types", type: "list", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans, comma-separated. If none exists in a project, a type named like a test plan is used." },
     { k: "test_execution_types", type: "list", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
@@ -5628,6 +5943,10 @@ const SETTINGS_FORM = [
     { k: "auto_analyze_hours", type: "number", label: "Re-analyse my projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories go to the AI, so the cost is low. 24 = daily, 168 = weekly, 0 = off." },
     { k: "auto_analyze_from", type: "time", label: "Only between", help: "Start of the quiet hours on this computer's clock, e.g. 22:00. Leave both times empty to run at any time." },
     { k: "auto_analyze_to", type: "time", label: "and", help: "End of the quiet hours, e.g. 06:00 (the next morning). A run still going then pauses; finished stories are kept and it continues in the next window. Clicking Analyze yourself works at any time." } ] },
+  { title: "Notifications", extra: notifyRow, note: "While this app is open, also when its window is in the background.", fields: [
+    { k: "notify_jobs", type: "bool", label: "When a long job ends", help: "An analysis, NCR verification, field check or another job that took longer than 20 seconds finished, failed or stopped." },
+    { k: "ncr_watch_minutes", type: "number", label: "Look for new critical NCRs every (minutes)", help: "Asks Jira for NCRs of your pinned projects (★) that are new, or were raised to critical, one small request per project. 5 or more; 0 = off." },
+    { k: "critical_severities", type: "list", label: "Critical severities", ph: "1", help: "Severities that count as critical, comma-separated, e.g. 1, 2. Empty = the most severe one: 1, Critical or Blocker." } ] },
   { title: "Coverage groups", fields: [
     { k: "coverage_weak_below", type: "number", label: "\"Not covered well\" below", help: "Coverage score (0–100) under which a story counts as not covered well." },
     { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"test cases could be added\"." } ] },
@@ -5741,7 +6060,7 @@ async function loadSettings() {
     return [el("label", { class: "k sf", "data-text": text }, f.label || f.k), el("div", { class: "sf", "data-text": text }, control, f.help ? el("div", { class: "help" }, f.help) : null)];
   };
   const tokenInput = el("input", { type: "password", placeholder: "admin token" });
-  const result = { jira: el("div"), ai: el("div"), embedding: el("div") };
+  const result = { jira: el("div"), ai: el("div"), embedding: el("div"), confluence: el("div") };
   const collect = () => {
     const p = {};
     for (const [k, { f, input }] of Object.entries(inputs)) {
@@ -5802,8 +6121,9 @@ async function loadSettings() {
       sec.note ? el("p", { class: "muted", style: "margin-top:-4px" }, sec.note) : null,
       el("div", { class: "form" }, sec.fields.flatMap(field)),
       sec.test ? el("div", { style: "margin-top:12px" },
-        el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model" }[sec.test]),
-        result[sec.test]) : null)),
+        el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model", confluence: "Test Confluence connection" }[sec.test]),
+        result[sec.test]) : null,
+      sec.extra?.())),
     el("div", { class: "savebar" },
       CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
       el("button", { class: "primary", onclick: save }, "Save settings"),
@@ -6955,6 +7275,7 @@ async function publishApproved() {
 init().catch(e => msg("Error: " + e.message));
 refreshUpdate();
 setTimeout(refreshUpdate, 5000);
+pollNotices();
 // automatic updates work in the background: look at their state now and then
 setInterval(() => { if (UPD?.supported && !updPoll) refreshUpdate(); }, 60000);
 </script>

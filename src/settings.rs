@@ -43,6 +43,9 @@ pub struct SettingsPatch {
     pub style_guide: Option<String>,
     pub test_set_type: Option<String>,
     pub test_set_mode: Option<String>,
+    pub confluence_base_url: Option<String>,
+    /// Secret. Empty string = keep the current value (use `clear` to remove it).
+    pub confluence_api_token: Option<String>,
     pub xray_client_id: Option<String>,
     /// Secret. Empty string = keep the current value (use `clear` to remove it).
     pub xray_client_secret: Option<String>,
@@ -86,6 +89,10 @@ pub struct SettingsPatch {
     /// "HH:MM" local time; empty = any time.
     pub auto_analyze_from: Option<String>,
     pub auto_analyze_to: Option<String>,
+    pub notify_jobs: Option<bool>,
+    /// 0 = off
+    pub ncr_watch_minutes: Option<u32>,
+    pub critical_severities: Option<Vec<String>>,
     /// Light model for simple jobs; empty = off.
     pub ai_light_model: Option<String>,
     /// Stories under this many tokens use the light model; 0 = none.
@@ -162,12 +169,16 @@ impl SettingsPatch {
         if self.xray_client_secret.as_deref() == Some("") {
             self.xray_client_secret = None;
         }
+        if self.confluence_api_token.as_deref() == Some("") {
+            self.confluence_api_token = None;
+        }
         for c in std::mem::take(&mut self.clear) {
             match c.as_str() {
                 "jira_api_token" => self.jira_api_token = Some(String::new()),
                 "ai_api_key" => self.ai_api_key = Some(String::new()),
                 "emb_api_key" => self.emb_api_key = Some(String::new()),
                 "xray_client_secret" => self.xray_client_secret = Some(String::new()),
+                "confluence_api_token" => self.confluence_api_token = Some(String::new()),
                 _ => {}
             }
         }
@@ -181,6 +192,7 @@ impl SettingsPatch {
             "ai_api_key" => Some(&mut self.ai_api_key),
             "emb_api_key" => Some(&mut self.emb_api_key),
             "xray_client_secret" => Some(&mut self.xray_client_secret),
+            "confluence_api_token" => Some(&mut self.confluence_api_token),
             _ => None,
         }
     }
@@ -221,6 +233,7 @@ impl SettingsPatch {
             ncr_types,
             use_ncrs,
             ncr_fields,
+            critical_severities,
             ncr_verification_fields,
             style_guide,
             style_example_tests,
@@ -244,8 +257,16 @@ impl SettingsPatch {
             dry_run,
             auto_update,
             emb_api_key,
-            xray_client_secret
+            xray_client_secret,
+            confluence_api_token
         );
+        if let Some(u) = &p.confluence_base_url {
+            let u = with_scheme(u);
+            if !url_ok(&u) {
+                bail!("Confluence address must start with http:// or https://");
+            }
+            s.confluence_base_url = u;
+        }
         if let Some(v) = &p.xray_client_id {
             s.xray_client_id = v.trim().to_string();
         }
@@ -371,6 +392,12 @@ impl SettingsPatch {
                 bail!("Automatic analysis interval must be at most 2160 hours (90 days)");
             }
             s.auto_analyze_hours = h;
+        }
+        if let Some(m) = p.ncr_watch_minutes {
+            if m != 0 && !(5..=1440).contains(&m) {
+                bail!("Looking for new critical NCRs: 5 to 1440 minutes, or 0 = off");
+            }
+            s.ncr_watch_minutes = m;
         }
         if let Some(v) = &p.auto_analyze_from {
             crate::schedule::parse_time(v)
@@ -557,6 +584,9 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_light_model"] = json!(s.ai_light_model);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
+    v["notify_jobs"] = json!(s.notify_jobs);
+    v["ncr_watch_minutes"] = json!(s.ncr_watch_minutes);
+    v["critical_severities"] = json!(s.critical_severities);
     v["ncr_types"] = json!(s.ncr_types);
     v["use_ncrs"] = json!(s.use_ncrs);
     v["ncr_fields"] = json!(s.ncr_fields);
@@ -568,6 +598,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["test_preconditions"] = json!(s.test_preconditions);
     v["test_precondition_field"] = json!(s.test_precondition_field);
     v["test_format"] = json!(s.test_format);
+    v["confluence_base_url"] = json!(s.confluence_base_url);
+    v["confluence_api_token_set"] = json!(!s.confluence_api_token.is_empty());
     v["xray_client_id"] = json!(s.xray_client_id);
     v["xray_client_secret_set"] = json!(!s.xray_client_secret.is_empty());
     v["xray_cloud_url"] = json!(s.xray_cloud_url);

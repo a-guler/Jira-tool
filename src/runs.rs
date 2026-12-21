@@ -201,7 +201,11 @@ pub fn new_file(name: &str, data: Vec<u8>, limit: Option<u64>) -> Result<NewFile
 
 impl Analyzer {
     /// The run of a test with the steps to go through: the run's own, else the test's.
-    async fn run_with_steps(&self, exec: &str, test: &str) -> Result<(RunDetail, Vec<RunStep>)> {
+    pub(crate) async fn run_with_steps(
+        &self,
+        exec: &str,
+        test: &str,
+    ) -> Result<(RunDetail, Vec<RunStep>)> {
         let Some(run) = self.jira.run_detail(exec, test).await? else {
             bail!("Results can only be recorded in Xray: it was not found in this Jira");
         };
