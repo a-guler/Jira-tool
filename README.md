@@ -120,6 +120,11 @@ Test sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode list
 way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
 instead of hiding buttons.
 
+Before anything that changes Jira or deletes data (creating, linking, assigning, undoing, removing,
+resetting, installing an update), the app asks in its own dialog: a title, what will happen, and a
+button that names the action (*Assign*, *Create story*, *Install and restart* …). **Enter** confirms,
+**Esc** cancels. Deleting buttons are red and start with the focus on *Cancel*.
+
 ## Reviewing drafts
 
 - **Search** the report and the drafts by key or any words (title, scenario, steps). The report's

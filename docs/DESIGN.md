@@ -644,6 +644,15 @@ server's `{"detail"}` on error, then saves it through a `blob:` link. In the des
 `window.appDownloaded({ok, path, file, n})`; *Show in folder* navigates to `/__reveal?n=…`, which
 `on_navigation` turns into `reveal_item_in_dir` (only paths the app itself saved) and cancels.
 
+Dialogs: the page never calls the browser's `confirm()` / `prompt()` (the desktop webview shows them
+as system boxes). `dialogBox({title, message, ok, cancel, danger, input})` opens a modal `<dialog>`
+and resolves to true / false, or to the text entered / null; `ask` and `askText` wrap it, `copyBox`
+shows text to copy when the clipboard is not available and `adminHeaders` asks for the admin token.
+Each message part is translated whole with `tr1` (marked `translate="no"`, so it is not translated
+twice); the title and buttons are translated as they appear. Enter accepts (Ctrl+Enter in a
+multi-line field), Esc cancels, an empty required field is refused, and a destructive action
+(`danger`) has a red button and starts with the focus on Cancel.
+
 ### Stored data and project reset (`store.rs`)
 `Store::project_counts` / `reset_project` list and delete, in one transaction, what is kept per project: reports,
 history, cached AI answers (`analysis_cache`), unpublished drafts, field suggestions, story snapshots, test reviews,

@@ -187,6 +187,20 @@
   .spr-probs { margin:0 0 10px; padding-left:18px; } .spr-probs li { margin-bottom:6px; } .spr-sum { margin:0 0 8px; font-weight:600; } .spr-ask { margin-top:10px; display:flex; flex-direction:column; gap:8px; max-width:760px; }
   dialog.bugdlg { width:min(800px, 94vw); max-height:92vh; border:1px solid var(--line); border-radius:12px; padding:16px 22px 18px; background:var(--card); color:var(--ink); box-shadow:0 12px 40px var(--shadow); }
   dialog.bugdlg::backdrop { background:rgba(9,30,66,.45); }
+  dialog.askdlg { width:min(460px, 92vw); border:1px solid var(--line); border-radius:12px; padding:20px 22px 16px; background:var(--card); color:var(--ink); box-shadow:0 12px 40px var(--shadow); }
+  dialog.askdlg::backdrop { background:rgba(9,30,66,.45); }
+  dialog.askdlg[open] { animation:ask-in .14s ease-out; }
+  @keyframes ask-in { from { opacity:0; transform:translateY(6px) scale(.98); } }
+  @media (prefers-reduced-motion: reduce) { dialog.askdlg[open] { animation:none; } }
+  dialog.askdlg h2 { margin:0 0 8px; font-size:17px; }
+  .ask-msg p { margin:0 0 8px; line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; }
+  .ask-label { display:block; margin-top:6px; } .ask-label > span { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+  .ask-field { width:100%; box-sizing:border-box; } textarea.ask-field { font:inherit; font-size:13px; resize:vertical; }
+  .ask-field.invalid { border-color:var(--bad); box-shadow:0 0 0 3px var(--bad-soft); }
+  .ask-hint { font-size:11px; margin-top:4px; text-align:right; }
+  .ask-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  button.primary.destructive, button.primary.destructive:hover { background:var(--bad); border-color:var(--bad); color:#fff; }
+  :root[data-theme=dark] button.primary.destructive { color:#161a1d; }
   pre.gherkin { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:8px 0 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
   .sui-sum { padding:10px 16px; } .sui-check { padding:12px 16px; } .sui-h { font-size:15px; text-align:left; padding:0; } .sui-hint { margin:4px 0 0; font-size:13px; }
   .sui-check .sui-tbl { margin-top:10px; } .sui-act { white-space:nowrap; text-align:right; } .sui-clean { font-size:13px; margin:4px 0 12px; }
@@ -903,6 +917,64 @@ new MutationObserver(recs => {
 for (const f of ["alert", "confirm"]) { const orig = window[f].bind(window); window[f] = m => orig(tr1(String(m))); }
 { const orig = window.prompt.bind(window); window.prompt = (m, d) => orig(tr1(String(m)), d); }
 
+// ---- In-app dialogs in place of the browser's confirm() and prompt(): the app's own look, a title,
+// a button that names the action, Enter to accept and Esc to cancel. dialogBox resolves to true /
+// false, or with `input` to the text entered / null. Each message part is translated whole (it may
+// hold blank lines between paragraphs); the title and buttons are translated as they appear.
+function dialogBox(o) {
+  return new Promise(resolve => {
+    const parts = (Array.isArray(o.message) ? o.message : [o.message]).filter(Boolean).map(m => tr1(String(m)));
+    const inp = o.input;
+    let field = null;
+    if (inp) {
+      field = inp.multiline ? el("textarea", { rows: inp.rows || 6, spellcheck: "false" }) : el("input", { type: inp.type || "text", autocomplete: "off" });
+      field.className = "ask-field";
+      field.value = inp.value || "";
+      if (inp.placeholder) field.placeholder = inp.placeholder;
+      if (inp.readonly) field.readOnly = true;
+      field.addEventListener("input", () => field.classList.remove("invalid"));
+    }
+    let answer = inp ? null : false;
+    const dlg = el("dialog", { class: "askdlg", role: o.danger ? "alertdialog" : "dialog", "aria-label": o.title || parts[0] || "" });
+    const accept = () => {
+      if (field && inp.required && !field.value.trim()) { field.classList.add("invalid"); return field.focus(); }
+      answer = field ? field.value : true;
+      dlg.close();
+    };
+    const okBtn = el("button", { class: "primary" + (o.danger ? " destructive" : ""), onclick: accept }, o.ok || "OK");
+    const noBtn = o.cancel === null ? null : el("button", { onclick: () => dlg.close() }, o.cancel || "Cancel");
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(answer); });
+    dlg.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.isComposing || e.target.tagName === "BUTTON") return;
+      if (e.target.tagName === "TEXTAREA" && !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault(); accept();
+    });
+    dlg.append(...[
+      o.title ? el("h2", {}, o.title) : null,
+      parts.length ? el("div", { class: "ask-msg", translate: "no" }, parts.flatMap(t => t.split(/\n\s*\n/)).map(t => el("p", {}, t.trim()))) : null,
+      field ? el("label", { class: "ask-label" }, inp.label ? el("span", {}, inp.label) : null, field) : null,
+      inp?.multiline && !inp.readonly ? el("div", { class: "ask-hint muted" }, "Ctrl+Enter to confirm") : null,
+      el("div", { class: "ask-acts" }, noBtn, okBtn)].filter(Boolean));
+    document.body.append(dlg);
+    dlg.showModal();
+    // a destructive action starts on Cancel, so a quick Enter does not delete anything
+    const first = field || (o.danger && noBtn) || okBtn;
+    first.focus();
+    if (field && !inp.multiline) field.select();
+  });
+}
+const ask = (message, o = {}) => dialogBox({ ...o, message });
+const askText = (message, value = "", o = {}) => dialogBox({ ...o, message, input: { ...(o.input || {}), value } });
+// When the clipboard cannot be written: the text in a box to copy by hand.
+const copyBox = text => dialogBox({ title: "Copy", message: "The clipboard is not available here: select the text and copy it.",
+  input: { multiline: true, readonly: true, value: text, rows: Math.min(12, 2 + Math.ceil(text.length / 60)) }, ok: "Close", cancel: null });
+// The admin token, asked for when the server requires one; null when cancelled.
+async function adminHeaders() {
+  if (!CFG.settings_need_token) return {};
+  const t = await askText("This server requires the admin token to change settings.", "", { title: "Admin token", ok: "Continue", input: { type: "password", required: true } });
+  return t === null ? null : { "X-Admin-Token": t };
+}
+
 function setLang(l, { save = true } = {}) {
   l = UI_LANGS[l] ? l : "en";
   const prev = LANG;
@@ -1602,8 +1674,9 @@ function teamPanel() {
 }
 // Assign an item in Jira after asking.
 async function assignItem(i, m) {
-  const to = m ? m.name : "nobody";
-  if (!confirm(`Assign ${i.key} to ${to} in Jira?`)) return renderPlans();
+  const yes = await ask(m ? `Assign ${i.key} to ${m.name} in Jira?` : `Remove the assignee of ${i.key} in Jira?`,
+    { title: m ? "Assign in Jira" : "Unassign in Jira", ok: m ? "Assign" : "Unassign" });
+  if (!yes) return renderPlans();
   try {
     const r = await api(`/api/projects/${i.project}/issues/${i.key}/assign`, { method: "POST", body: JSON.stringify({ id: m?.id || "", name: m?.name || "" }) });
     if (r.dry_run) { msg(`Dry run: ${i.key} would be assigned to ${to}. Nothing was changed in Jira.`); return renderPlans(); }
@@ -1905,7 +1978,7 @@ async function loadFields() {
   const applySelected = async () => {
     const ids = [...st.sel];
     if (!ids.length) return;
-    if (!confirm(`Change ${ids.length} issue field${ids.length === 1 ? "" : "s"} in Jira?`)) return;
+    if (!(await ask(`Change ${ids.length} issue field${ids.length === 1 ? "" : "s"} in Jira?`, { title: "Apply in Jira", ok: "Apply" }))) return;
     try {
       const r = await api(`/api/projects/${key}/suggestions/apply`, { method: "POST", body: JSON.stringify({ ids }) });
       msg(`${r.applied} applied in Jira${r.failed ? `, ${r.failed} failed (see the rows)` : ""}.`);
@@ -2037,18 +2110,20 @@ async function loadVerify() {
     const warn = { recurred: `${n.key}: the problem recurred after this NCR was closed (${(n.recurrences || []).map(x => x.key || x).join(", ") || "a later report"}). Mark it verified anyway?`,
       weak_action: `${n.key}: the corrective action looks weak. Mark it verified anyway?`,
       no_test: `${n.key} has no linked verification test. Mark it verified anyway?` }[n.status];
-    if (warn && !confirm(warn)) return;
-    const note = prompt(`Mark ${n.key} verified. Which test passed, and when? (e.g. "${(n.tests || [])[0] || "SHOP-201"} passed in 2.4.1 on ${new Date().toISOString().slice(0, 10)}")`, "");
+    const note = await askText([warn, "Which test passed, and when? The note is kept with the verification."], "", {
+      title: `Mark ${n.key} verified`, ok: warn ? "Mark verified anyway" : "Mark verified",
+      input: { placeholder: `e.g. ${(n.tests || [])[0] || "SHOP-201"} passed in 2.4.1 on ${new Date().toISOString().slice(0, 10)}` } });
     if (note === null) return;
     await api(`/api/projects/${key}/verify/${n.key}/mark`, { method: "POST", body: JSON.stringify({ note }) }).catch(e => msg(e.message));
     reload();
   };
   const unmark = async n => { await api(`/api/projects/${key}/verify/${n.key}/mark`, { method: "DELETE" }).catch(e => msg(e.message)); reload(); };
   const comment = async n => {
-    const text = prompt(`Add this comment to ${n.key} in Jira? You can edit it.`, commentText(n).replace(/\n/g, " | "));
-    if (!text) return;
+    const text = await askText(`Add this comment to ${n.key} in Jira? You can edit it.`, commentText(n),
+      { title: "Comment in Jira", ok: "Add comment", input: { multiline: true, rows: 9, required: true } });
+    if (!text?.trim()) return;
     try {
-      const res = await api(`/api/projects/${key}/verify/${n.key}/comment`, { method: "POST", body: JSON.stringify({ text: text.replace(/ \| /g, "\n") }) });
+      const res = await api(`/api/projects/${key}/verify/${n.key}/comment`, { method: "POST", body: JSON.stringify({ text }) });
       msg(res.dry_run ? "Dry run: nothing written to Jira." : `Comment added to ${n.key}.`);
     } catch (e) { msg(e.message); }
   };
@@ -2124,7 +2199,7 @@ async function loadRelease() {
 function renderRelease(busy) {
   const key = project(), s = relState.set;
   const vers = relState.versions || [];
-  const copy = (text, what) => { navigator.clipboard?.writeText(text).then(() => msg(`${what} copied. Paste it into Jira's issue search, or into a Test Plan / Test Execution.`), () => prompt("Copy:", text)); };
+  const copy = (text, what) => { navigator.clipboard?.writeText(text).then(() => msg(`${what} copied. Paste it into Jira's issue search, or into a Test Plan / Test Execution.`), () => copyBox(text)); };
   const jqlRow = (label, q) => q ? el("div", { class: "jql" }, el("b", {}, label), el("code", { title: q }, q),
     el("button", { class: "small", onclick: () => copy(q, "JQL") }, "Copy JQL")) : null;
   const sel = el("select", { onchange: e => { relState.version = e.target.value; relState.set = null; renderRelease(); } },
@@ -2177,7 +2252,8 @@ function execCard(key, s) {
   const result = el("div");
   btn.onclick = async () => {
     const tests = chosen();
-    if (!confirm(`Create a test execution "${name.value.trim() || "Regression " + s.version}" in Jira for ${s.version} with ${plural(tests.length, "test")}?`)) return;
+    if (!(await ask(`Create a test execution "${name.value.trim() || "Regression " + s.version}" in Jira for ${s.version} with ${plural(tests.length, "test")}?`,
+      { title: "Create test execution", ok: "Create" }))) return;
     btn.setAttribute("disabled", "");
     try {
       const r = await api(`/api/projects/${key}/regression/execution`, { method: "POST", body: JSON.stringify({ version: s.version, tests, summary: name.value }) });
@@ -2205,7 +2281,7 @@ const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", lin
   assigned: "Assigned", "precondition added": "Pre-Condition added", "epic set": "Put under epic", "knowledge shared": "Knowledge shared", "knowledge removed": "Shared knowledge removed" };
 // Undo one change from the history (the undo is a change of its own, so it can be undone too).
 async function undoJira(r, btn) {
-  if (!confirm(`Undo this change in Jira?\n\n${r.issue}: ${JLOG_ACTIONS[r.action] || r.action}: ${r.detail}`)) return;
+  if (!(await ask(`Undo this change in Jira?\n\n${r.issue}: ${JLOG_ACTIONS[r.action] || r.action}: ${r.detail}`, { title: "Undo in Jira", ok: "Undo" }))) return;
   btn.disabled = true;
   try { const res = await api(`/api/jira-log/${r.id}/undo`, { method: "POST", body: "{}" }); msg(`Undone: ${res.done}.`); loadJiraLog(); }
   catch (e) { msg("Error: " + e.message); btn.disabled = false; }
@@ -2599,7 +2675,7 @@ function signForm(d) {
     const signed_by = who.value.trim();
     if (!signed_by) { who.focus(); return msg("Enter who signs off."); }
     if (DECISION_RANK[dec.value] > DECISION_RANK[d.suggested] && !notes.value.trim()) { notes.focus(); return msg("Explain in the notes why the release can proceed."); }
-    if (!confirm(`Sign off ${d.version} as “${DECISIONS[dec.value]}”? The report is saved with the decision as it is now.`)) return;
+    if (!(await ask(`Sign off ${d.version} as “${DECISIONS[dec.value]}”? The report is saved with the decision as it is now.`, { title: "Sign off", ok: "Sign off" }))) return;
     btn.setAttribute("disabled", "");
     try {
       const r = await api(`/api/projects/${project()}/signoff`, { method: "POST", body: JSON.stringify({ version: d.version, decision: dec.value, notes: notes.value, signed_by }) });
@@ -2632,11 +2708,11 @@ function signedCard(d, s) {
   const copy = async () => {
     try {
       const text = await fetch(`${doc}?format=md`).then(r => r.ok ? r.text() : Promise.reject(new Error(r.statusText)));
-      navigator.clipboard?.writeText(text).then(() => msg("The sign-off is copied as Markdown."), () => prompt("Copy:", text));
+      navigator.clipboard?.writeText(text).then(() => msg("The sign-off is copied as Markdown."), () => copyBox(text));
     } catch (e) { msg(`Error: ${e.message}`); }
   };
   const post = async () => {
-    if (!issue.value || !confirm(`Add the sign-off of ${d.version} as a comment on ${issue.value} in Jira?`)) return;
+    if (!issue.value || !(await ask(`Add the sign-off of ${d.version} as a comment on ${issue.value} in Jira?`, { title: "Comment in Jira", ok: "Add comment" }))) return;
     try {
       const r = await api(`${doc}/comment`, { method: "POST", body: JSON.stringify({ issue: issue.value }) });
       msg(r.dry_run ? "Dry run: Jira was not changed." : `The sign-off is posted on ${issue.value}.`);
@@ -2771,9 +2847,10 @@ function execView(x, execs) {
       .concat(rows.map(t => [t.test, t.summary, t.status, t.previous?.status || "", t.previous?.execution || "", t.components.join("; "), t.priority, t.defects.map(d => d.key).join("; ")].map(q).join(",")));
     saveBlob(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" }), `${x.key}-results.csv`);
   };
-  const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => prompt("Copy:", t)); };
+  const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => copyBox(t)); };
   const retest = async () => {
-    const summary = prompt(`Create a new test execution with the ${plural(failed.length, "failed or blocked test")} of ${x.key}${(x.fix_versions || []).length ? ` (fix version ${x.fix_versions.join(", ")})` : ""}.\n\nName:`, `Re-test: ${x.summary}`.slice(0, 250));
+    const summary = await askText(`Create a new test execution with the ${plural(failed.length, "failed or blocked test")} of ${x.key}${(x.fix_versions || []).length ? ` (fix version ${x.fix_versions.join(", ")})` : ""}.`, `Re-test: ${x.summary}`.slice(0, 250),
+      { title: "Re-test", ok: "Create test execution", input: { label: "Name", required: true } });
     if (summary === null) return;
     try {
       const res = await api(`/api/projects/${project()}/executions/${x.key}/retest`, { method: "POST", body: JSON.stringify({ tests: failed, summary }) });
@@ -2898,7 +2975,7 @@ function suiteCheck(c) {
   const key = project();
   const toggle = () => { open ? suiState.open.delete(c.id) : suiState.open.add(c.id); renderSuite(); };
   const keys = c.items.map(i => i.key);
-  const copy = () => { const t = keys.join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(keys.length, "test key")} copied.`), () => prompt("Copy:", t)); };
+  const copy = () => { const t = keys.join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(keys.length, "test key")} copied.`), () => copyBox(t)); };
   const link = async (it, btn) => {
     btn.disabled = true; btn.textContent = "Linking…";
     try {
@@ -3156,7 +3233,11 @@ async function bugDialog(x, t) {
   const dlg = el("dialog", { class: "bugdlg", "aria-label": `Report a bug found by ${t.test}` });
   const dirty = () => !!(st.actual || [...body.querySelectorAll("textarea")].some(a => a.value.trim()));
   const close = () => dlg.close();
-  dlg.addEventListener("cancel", e => { if (dirty() && !confirm("Discard this bug report?")) e.preventDefault(); });
+  dlg.addEventListener("cancel", e => {
+    if (!dirty()) return;
+    e.preventDefault();
+    ask("Your description and the draft are lost.", { title: "Discard this bug report?", ok: "Discard", danger: true }).then(y => y && dlg.close());
+  });
   dlg.addEventListener("close", () => dlg.remove());
   dlg.append(
     el("div", { class: "bug-top" }, el("h2", {}, "Report a bug"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
@@ -3550,11 +3631,12 @@ function draftEditor(g) {
       el("button", { class: "primary", onclick: async () => {
         const r = await saveDraft(box, g, true); if (!r) return;
         const ev = keys.filter(k => !g.evidence.find(e => e.key === k && (e.kind === "epic" || e.kind === "spec")));
-        if (!confirm(`Create the story "${r.draft.summary}" in Jira${g.epic ? ` under ${g.epic}` : ""}${ev.length ? `, linked to ${ev.join(", ")}` : ""}?`)) return renderStories();
+        if (!(await ask(`Create the story "${r.draft.summary}" in Jira${g.epic ? ` under ${g.epic}` : ""}${ev.length ? `, linked to ${ev.join(", ")}` : ""}?`,
+          { title: "Create in Jira", ok: "Create story" }))) return renderStories();
         gapAction(r, "publish");
       } }, "Create in Jira"),
       el("button", { onclick: () => saveDraft(box, g) }, "Save draft"),
-      el("button", { onclick: () => confirm("Write the draft again with AI? Your changes to it are lost.") && gapAction(g, "draft") }, "Draft again"),
+      el("button", { onclick: async () => { if (await ask("Write the draft again with AI? Your changes to it are lost.", { title: "Draft again", ok: "Draft again", danger: true })) gapAction(g, "draft"); } }, "Draft again"),
       el("span", { class: "grow" }),
       el("button", { class: "linkish", onclick: () => gapAction(g, "dismiss") }, "Not a missing story")));
   return box;
@@ -3959,7 +4041,7 @@ function renderSpecs() {
         el("span", { class: "grow" }),
         el("button", { class: "find-btn" + (doc.checked_at ? "" : " primary"), onclick: () => checkSpec(doc), title: "The AI compares each requirement with the most similar stories" }, doc.checked_at ? "Check again" : "Check against stories"),
         el("button", { class: "linkish", onclick: async () => {
-          if (!confirm(`Remove "${doc.name}" and its requirements from the app?`)) return;
+          if (!(await ask(`Remove "${doc.name}" and its requirements from the app?`, { title: "Remove specification", ok: "Remove", danger: true }))) return;
           try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, filter: null }); } catch (e) { msg("Error: " + e.message); }
           renderSpecs(); } }, "Remove")),
       doc.checked_at ? el("div", { class: "kpis", style: "margin-top:10px" },
@@ -4095,7 +4177,7 @@ function setCard(s) {
       el("div", { class: "actions" }, input, el("button", { class: "small", onclick: add }, "Add"))),
     s.tests.length ? el("div", { class: "chips" }, s.tests.map(t => el("span", { class: "chip", title: t.summary },
       el("b", {}, t.key), " ", t.summary.length > 48 ? t.summary.slice(0, 46) + "…" : t.summary,
-      el("button", { title: `Remove ${t.key} from ${s.key}`, onclick: () => { if (confirm(`Remove ${t.key} from ${s.key}?`)) changeSet(s.key, [], [t.key]); } }, "×"))))
+      el("button", { title: `Remove ${t.key} from ${s.key}`, onclick: async () => { if (await ask(`Remove ${t.key} from ${s.key}?`, { title: "Remove from test set", ok: "Remove", danger: true })) changeSet(s.key, [], [t.key]); } }, "×"))))
       : el("div", { class: "muted", style: "margin-top:6px" }, "No tests in this set yet."));
 }
 
@@ -4225,11 +4307,15 @@ async function checkUpdate() {
 }
 async function installUpdate() {
   const ready = UPD.status.phase === "ready";
-  if (!confirm(ready ? `Install version ${UPD.status.available.version} now? The app restarts. Your settings and drafts are kept.`
-                     : `Download and install version ${UPD.status.available.version}? The app restarts when the installation is complete. Your settings and drafts are kept.`)) return;
+  const v = UPD.status.available.version;
+  const yes = await ask(ready ? `Install version ${v} now? The app restarts. Your settings and drafts are kept.`
+                              : `Download and install version ${v}? The app restarts when the installation is complete. Your settings and drafts are kept.`,
+    { title: `Update to version ${v}`, ok: ready ? "Install and restart" : "Download and install" });
+  if (!yes) return;
+  const admin = await adminHeaders(); if (!admin) return;
   updManual = true;
   try {
-    await api("/api/update/install", { method: "POST", body: "{}", headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
+    await api("/api/update/install", { method: "POST", body: "{}", headers: { "Content-Type": "application/json", ...admin } });
   } catch (e) { msg("Error: " + e.message); }
   refreshUpdate();
 }
@@ -4314,7 +4400,7 @@ async function renderDataCard(headers) {
     } catch (e) { fill(counts, "Error: " + e.message); }
   }
   async function clearEmb() {
-    if (!confirm("Delete all stored embeddings? They are computed again, for every project, at the next analysis. This can take a while on large projects.")) return;
+    if (!(await ask("Delete all stored embeddings? They are computed again, for every project, at the next analysis. This can take a while on large projects.", { title: "Delete embeddings", ok: "Delete", danger: true }))) return;
     try {
       const r = await api("/api/storage/embeddings", { method: "DELETE", headers: headers() });
       msg(`Deleted ${plural(r.removed, "stored embedding")}.`);
@@ -4323,7 +4409,7 @@ async function renderDataCard(headers) {
   }
   async function reset(analyze) {
     const key = sel.value; if (!key) return;
-    if (!confirm(`Reset ${key}? The app forgets its coverage report, saved AI answers, unpublished drafts and check results for this project. Nothing in Jira changes.`)) return;
+    if (!(await ask(`Reset ${key}? The app forgets its coverage report, saved AI answers, unpublished drafts and check results for this project. Nothing in Jira changes.`, { title: "Reset project data", ok: "Reset", danger: true }))) return;
     const body = { analyze };
     keeps.forEach(k => body[k.k] = k.input.checked);
     setBusy(true);
@@ -4359,7 +4445,8 @@ async function renderDataCard(headers) {
 }
 async function saveUpdatePrefs(patch) {
   try {
-    const r = await api("/api/settings", { method: "PUT", body: JSON.stringify(patch), headers: { "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": prompt("Admin token") || "" } : {}) } });
+    const admin = await adminHeaders(); if (!admin) return refreshUpdate();
+    const r = await api("/api/settings", { method: "PUT", body: JSON.stringify(patch), headers: { "Content-Type": "application/json", ...admin } });
     msg(patch.update_channel ? `Update channel: ${r.update_channel}. Checking for updates…` : `Automatic updates ${r.auto_update ? "on" : "off"}.`);
   } catch (e) { msg("Error: " + e.message); return refreshUpdate(); }
   await refreshUpdate();
@@ -4988,7 +5075,8 @@ async function knImportApply(mode) {
   if (!imp) return;
   if (mode === "replace") {
     const r = imp.p.replace;
-    if (!confirm(`Replace your knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} will be removed.` : ""))) return;
+    if (!(await ask(`Replace your knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} will be removed.` : ""),
+      { title: "Replace project knowledge", ok: "Replace", danger: true }))) return;
   }
   knState.busy = "import"; renderKnowledge();
   try {
@@ -5171,7 +5259,7 @@ function knAnswer(a) {
           a.commented?.length ? el("span", {}, " · ", "commented in Jira") : null, el("span", {}, ` · ${ago(a.at)}`)),
         el("button", { class: "linkish", onclick: () => { knState.edit = "a:" + a.id; renderKnowledge(); } }, "Edit"),
         el("button", { class: "linkish", onclick: async () => {
-          if (!confirm("Delete this answer? The AI will no longer use it.")) return;
+          if (!(await ask("Delete this answer? The AI will no longer use it.", { title: "Delete answer", ok: "Delete", danger: true }))) return;
           try { knState.data = await api(`/api/projects/${project()}/knowledge/answers/${a.id}`, { method: "DELETE" }); } catch (e) { msg("Error: " + e.message); }
           renderKnowledge(); } }, "Delete")));
 }
@@ -5486,7 +5574,7 @@ function ncrCard(r) {
 }
 
 async function linkTest(btn, t, q) {
-  if (!confirm(`Link ${t.key} ("${t.summary}") to ${q.key} in Jira?`)) return;
+  if (!(await ask(`Link ${t.key} ("${t.summary}") to ${q.key} in Jira?`, { title: "Link in Jira", ok: "Link" }))) return;
   btn.disabled = true; btn.textContent = "Linking…";
   try {
     const r = await api(`/api/projects/${project()}/links`, { method: "POST", body: JSON.stringify({ test: t.key, requirement: q.key }) });

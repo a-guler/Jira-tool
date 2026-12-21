@@ -475,8 +475,9 @@ impl JiraApi for Audited {
             "tests added",
             execution_key,
             format!(
-                "{} tests{}: {}",
+                "{} test{}{}: {}",
                 tests.len(),
+                if tests.len() == 1 { "" } else { "s" },
                 if how == "links" { " (as links)" } else { "" },
                 short(&tests.join(", "), 300)
             ),
