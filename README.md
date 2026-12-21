@@ -120,10 +120,12 @@ Test sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode list
 way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
 instead of hiding buttons.
 
-Before anything that changes Jira or deletes data (creating, linking, assigning, undoing, removing,
-resetting, installing an update), the app asks in its own dialog: a title, what will happen, and a
-button that names the action (*Assign*, *Create story*, *Install and restart* …). **Enter** confirms,
-**Esc** cancels. Deleting buttons are red and start with the focus on *Cancel*.
+Nothing is changed in Jira with a single click. Before anything that changes Jira or deletes data
+(creating issues, test sets and executions, linking, assigning, applying a field, commenting, moving
+stories under an epic, undoing, removing, resetting, installing an update), the app asks in its own
+dialog: a title, what will happen, and a button that names the action (*Assign*, *Create story*,
+*Install and restart* …). **Enter** confirms, **Esc** cancels. Deleting buttons are red and start
+with the focus on *Cancel*.
 
 ## Reviewing drafts
 
@@ -293,7 +295,8 @@ findings as a comment on the NCR in Jira. Unchanged NCRs are not sent to the AI 
 recurred, whose corrective action is weak or that has no test, the button is not highlighted and
 asks you to confirm first.
 
-In **Field suggestions**, *Apply* waits a few seconds before writing to Jira, with an **Undo**.
+In **Field suggestions**, *Apply…* shows the issue, the field and the value before and after, and
+writes to Jira once you confirm. **Jira changes** can still undo it later.
 
 ## Sprint: is the sprint ready to test?
 
@@ -469,10 +472,20 @@ views, switched at the top. No AI is used, except to draft a bug report.
   The AI drafts the report from your words, the test, its steps and its story: a summary that says
   what is wrong and where, steps to reproduce, expected and actual result, severity (from your Jira's
   values, most severe first, with the reason), priority and components. Bugs and NCRs of the project
-  that look alike are listed first, so you can comment on one instead. Edit anything, then **Create
-  bug in Jira**: the bug (type Bug / Defect, label `found-by-test`) is linked to the test and its
-  story, and added to the test's run in the execution on Xray Data Center / Server. Nothing is written
-  before you click Create; dry run respected.
+  that look alike are listed first, so you can comment on one instead. Edit anything:
+  - **Type**: the project's bug types (Bug, Defect) or, for a nonconformity, its NCR types (Settings →
+    NCRs);
+  - **Labels**: `found-by-test` to start with; **✦ Suggested** labels come with their reason (on a
+    similar bug or NCR, used on bugs and NCRs of the same component, the story's label that bugs also
+    use, used on many bugs), and **+ label** offers the labels the project's bugs and NCRs use;
+  - **Affects Version/s**: the version under test, taken from the test execution (its Fix Version or
+    Affects Version), else from the story's Fix Version; add or remove versions from the project's
+    list (unreleased first).
+
+  Then **Create … in Jira…** shows what will be created and asks first: the issue is linked to the
+  test and its story, gets the labels, versions, severity and components, and is added to the test's
+  run in the execution on Xray Data Center / Server. Nothing is written before you confirm; dry run
+  respected.
   **Re-test N failed tests** creates a new test execution with only the failed and blocked tests, in
   the same fix version (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
   **← All executions** goes back; the drop-down switches to another execution.
@@ -655,16 +668,17 @@ see below.
 
 ### Shared with the team as a file
 
-The card **Share with the team** passes the knowledge on as a file: the brief fields you edited, the
+The card **Knowledge sharing** passes the knowledge on as a file: the brief fields you edited, the
 glossary, rules, out of scope, the environment, how to write tests and stories, and your answers.
 Questions, proposals and rejected drafts stay on your computer. Nothing is written to Jira, and no
 permission or server is needed.
 
-- **Export for the team** downloads `SHOP-project-knowledge-2026-12-21.json`. Post it where your
-  team keeps things: a Teams chat, an email or a shared folder. The file says who exported it (your
-  name in Jira) and when.
-- **Import a colleague's file…** first shows what would change, entry by entry: what is **new**,
-  what they **changed** (yours → theirs), what they **removed**, and what you both changed. Then
+- **Export knowledge file** downloads `SHOP-project-knowledge-2026-12-21.json`. Distribute it
+  through your team's usual channel: Teams, email or a shared folder. The file records who exported
+  it (your name in Jira) and when.
+- **Import knowledge file…** first shows what would change, entry by entry: what is **new**, what was
+  **changed** (your version → file version), what was **removed**, and what was changed on both
+  sides. Then
   **Import** merges it into yours, or **Replace with this file** makes yours the same as the
   file. Nothing changes before you click. A file of another project gets a warning first.
 - The merge is three-way, against the version you and the file both come from: what a colleague
@@ -799,6 +813,14 @@ the same as ★ My projects (choose them under *Projects in this view* at the bo
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
 once); the project figures come from the stored analyses and cost no Jira or AI calls. Keep them current
 with automatic analysis (Settings → Keeping my projects up to date).
+
+**Reading Jira once for several pages.** Pages ask Jira for the same things again and again: the
+project's issue types, versions, components and priorities, and the last test executions' results
+(Sprint, Execution & NCRs, Release regression and Release sign-off all use them). The app keeps what
+rarely changes (issue types, versions, components, priorities, severities, link types, fields,
+sprints) for 10 minutes, and lists of issues and test results for 90 seconds; the executions of a
+sign-off are read side by side. Any change the app makes in Jira, and every **Read Jira again**, reads
+everything anew; a single issue looked up by key, and an analysis, always read Jira as it is now.
 
 **When Jira limits requests.** Jira Cloud answers *429 Too Many Requests* when a client asks too much
 at once (and *503* when it is overloaded). The app sends at most 6 requests at a time; when Jira says
@@ -1076,6 +1098,7 @@ docker build -t jira-test-assistant . && docker run -p 8787:8787 --env-file .env
 src/
   config.rs     settings from env
   jira.rs       Jira REST client (JiraApi trait)
+  jira_cache.rs what was read from Jira, kept for a short time
   ai.rs         AI gateway client (Ai trait), redaction, JSON repair
   analyzer.rs   analysis pipeline + Markdown report
   publisher.rs  approved drafts → Jira issues + links

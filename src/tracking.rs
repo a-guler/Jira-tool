@@ -404,51 +404,59 @@ impl Analyzer {
         let mut runs = runs;
         runs.truncate(EXEC_TESTS);
 
-        // the tests themselves, 100 at a time
-        let mut tests: HashMap<String, Issue> = HashMap::new();
-        let keys: Vec<&str> = runs.iter().map(|r| r.test.as_str()).collect();
-        for chunk in keys.chunks(100) {
-            match self
-                .jira
-                .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
-                .await
-            {
-                Ok(found) => tests.extend(found.into_iter().map(|i| (i.key.clone(), i))),
-                Err(e) => tracing::warn!("tests of {} not read: {e:#}", exec.key),
-            }
-        }
-        // defects and NCRs linked to the tests
+        // defects and NCRs are found by these types
         let (ncr_types, _) = self.ncr_types_for(project).await;
         let is_defect = |t: &str| {
             let t = norm(t);
             ncr_types.iter().any(|n| norm(n) == t)
                 || ["bug", "defect", "hata"].contains(&t.as_str())
         };
-        let mut defect_keys: Vec<String> = vec![];
-        for t in tests.values() {
-            for l in t.links.iter().filter(|l| is_defect(&l.issue_type)) {
-                if !defect_keys.contains(&l.key) {
-                    defect_keys.push(l.key.clone());
+        // the tests with their defects, and the earlier executions' results: read side by side
+        let tests_and_defects = async {
+            // the tests themselves, 100 at a time
+            let mut tests: HashMap<String, Issue> = HashMap::new();
+            let keys: Vec<&str> = runs.iter().map(|r| r.test.as_str()).collect();
+            for chunk in keys.chunks(100) {
+                match self
+                    .jira
+                    .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
+                    .await
+                {
+                    Ok(found) => tests.extend(found.into_iter().map(|i| (i.key.clone(), i))),
+                    Err(e) => tracing::warn!("tests of {} not read: {e:#}", exec.key),
                 }
             }
-        }
-        defect_keys.truncate(300);
-        let mut defects: HashMap<String, Issue> = HashMap::new();
-        for chunk in defect_keys.chunks(100) {
-            if let Ok(found) = self
-                .jira
-                .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
-                .await
-            {
-                defects.extend(found.into_iter().map(|i| (i.key.clone(), i)));
+            // defects and NCRs linked to the tests
+            let mut defect_keys: Vec<String> = vec![];
+            for t in tests.values() {
+                for l in t.links.iter().filter(|l| is_defect(&l.issue_type)) {
+                    if !defect_keys.contains(&l.key) {
+                        defect_keys.push(l.key.clone());
+                    }
+                }
             }
-        }
-        // each test's result in the executions before this one
-        let previous = if results {
-            self.recent_runs_except(project, &exec.key).await
-        } else {
-            Default::default()
+            defect_keys.truncate(300);
+            let mut defects: HashMap<String, Issue> = HashMap::new();
+            for chunk in defect_keys.chunks(100) {
+                if let Ok(found) = self
+                    .jira
+                    .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
+                    .await
+                {
+                    defects.extend(found.into_iter().map(|i| (i.key.clone(), i)));
+                }
+            }
+            (tests, defect_keys, defects)
         };
+        // each test's result in the executions before this one
+        let previous = async {
+            if results {
+                self.recent_runs_except(project, &exec.key).await
+            } else {
+                Default::default()
+            }
+        };
+        let ((tests, defect_keys, defects), previous) = tokio::join!(tests_and_defects, previous);
         let rows: Vec<Value> = runs
             .iter()
             .map(|r| {

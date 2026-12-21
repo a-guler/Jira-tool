@@ -13,6 +13,9 @@ use crate::polite::{Gate, SendVia};
 #[allow(clippy::too_many_arguments)]
 #[async_trait]
 pub trait JiraApi: Send + Sync {
+    /// Forget what was read from Jira and kept for a while (see [`crate::jira_cache`]), so the
+    /// next reads ask Jira again ("Read Jira again").
+    fn forget(&self) {}
     async fn list_projects(&self) -> Result<Vec<Project>>;
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>>;
     async fn create_issue(
@@ -262,6 +265,8 @@ pub enum FieldChange {
     Priority(String),
     Severity(String),
     Labels(Vec<String>),
+    /// Affects Version/s, by version name.
+    AffectsVersions(Vec<String>),
 }
 
 /// Fields that hold a planned end date of a test plan or execution, tried in this order:
@@ -1762,6 +1767,9 @@ impl JiraApi for JiraClient {
             FieldChange::Components(c) => self.send(put(json!({"components": names(c)}))).await?,
             FieldChange::Priority(p) => self.send(put(json!({"priority": {"name": p}}))).await?,
             FieldChange::Labels(l) => self.send(put(json!({"labels": l}))).await?,
+            FieldChange::AffectsVersions(v) => {
+                self.send(put(json!({"versions": names(v)}))).await?
+            }
             FieldChange::Severity(s) => {
                 let id = self.severity_id().await;
                 if id.is_empty() {

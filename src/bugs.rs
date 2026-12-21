@@ -5,6 +5,7 @@ use anyhow::{anyhow, bail, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 use crate::ai::complete_json;
 use crate::analyzer::{language_rule, Analyzer};
@@ -78,6 +79,85 @@ pub struct NewBug {
     pub execution: String,
     #[serde(default)]
     pub story: String,
+    /// Labels to set; None: just `found-by-test`.
+    #[serde(default)]
+    pub labels: Option<Vec<String>>,
+    /// Affects Version/s, by name.
+    #[serde(default)]
+    pub affects_versions: Vec<String>,
+}
+
+/// The label every bug from a failed test gets unless the tester removes it.
+pub const FOUND_BY_TEST: &str = "found-by-test";
+
+/// Labels to suggest for a new bug, each with why: those on the most similar bugs and NCRs, on
+/// bugs and NCRs of the same components, the story's labels that bugs also use, and labels many
+/// bugs use. Also every label of `recent` by use, for picking one by name. `found-by-test` is
+/// left out: it is set by default.
+pub fn bug_label_suggestions(
+    similar: &[&Issue],
+    recent: &[Issue],
+    components: &[String],
+    story: Option<&Issue>,
+) -> (Vec<Value>, Vec<String>) {
+    let mut freq: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut same_comp: BTreeMap<&str, usize> = BTreeMap::new();
+    for i in recent {
+        let shares = i.components.iter().any(|c| components.contains(c));
+        for l in &i.labels {
+            *freq.entry(l.as_str()).or_default() += 1;
+            if shares {
+                *same_comp.entry(l.as_str()).or_default() += 1;
+            }
+        }
+    }
+    let mut out: Vec<Value> = vec![];
+    let mut push = |label: &str, why: String| {
+        let skip = label.trim().is_empty() || label == FOUND_BY_TEST;
+        if !skip && out.len() < 6 && !out.iter().any(|x| x["label"] == label) {
+            out.push(json!({"label": label, "why": why}));
+        }
+    };
+    for i in similar {
+        for l in &i.labels {
+            push(l, format!("on the similar {}", i.key));
+        }
+    }
+    fn by<'a>(m: &BTreeMap<&'a str, usize>) -> Vec<(&'a str, usize)> {
+        let mut v: Vec<(&str, usize)> = m.iter().map(|(k, n)| (*k, *n)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        v
+    }
+    for (l, n) in by(&same_comp).into_iter().filter(|(_, n)| *n >= 2) {
+        push(l, format!("used on {n} bugs or NCRs of the same component"));
+    }
+    if let Some(s) = story {
+        for l in s.labels.iter().filter(|l| freq.contains_key(l.as_str())) {
+            push(l, "the story's label, also used on bugs".into());
+        }
+    }
+    for (l, n) in by(&freq).into_iter().filter(|(_, n)| *n >= 3) {
+        push(l, format!("used on {n} bugs or NCRs"));
+    }
+    let known = by(&freq)
+        .into_iter()
+        .map(|(l, _)| l.to_string())
+        .filter(|l| l != FOUND_BY_TEST)
+        .take(60)
+        .collect();
+    (out, known)
+}
+
+/// Labels as Jira takes them: no spaces, no duplicates, none empty.
+pub fn clean_labels(v: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for l in v {
+        let l = l.split_whitespace().collect::<Vec<_>>().join("_");
+        if !l.is_empty() && !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    out
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -264,6 +344,39 @@ impl Analyzer {
                 b
             }
         };
+        let (ncr_kinds, _) = self.ncr_types_for(project).await;
+        let ncr_kinds: Vec<String> = ncr_kinds
+            .into_iter()
+            .filter(|t| types.is_empty() || types.contains(t))
+            .filter(|t| !bug_kinds.contains(t))
+            .collect();
+        // the version under test: the execution's release, else the story's
+        let exec = match r.execution.trim() {
+            "" => None,
+            k => self.issue(k).await.ok(),
+        };
+        let versions = self.jira.versions(project).await.unwrap_or_default();
+        let known = |v: &Vec<String>| -> Vec<String> {
+            v.iter()
+                .filter(|n| versions.is_empty() || versions.iter().any(|x| &x.name == *n))
+                .cloned()
+                .collect()
+        };
+        let (affects, affects_from) = match exec.as_ref().map(|e| known(&e.release_versions())) {
+            Some(v) if !v.is_empty() => (v, "execution"),
+            _ => match story.as_ref().map(|s| known(&s.fix_versions)) {
+                Some(v) if !v.is_empty() => (v, "story"),
+                _ => (vec![], ""),
+            },
+        };
+        // unreleased versions first, then the released ones, newest first
+        let mut version_list: Vec<&crate::models::Version> = versions.iter().collect();
+        version_list.sort_by(|a, b| {
+            a.released.cmp(&b.released).then_with(|| match a.released {
+                true => b.release_date.cmp(&a.release_date),
+                false => std::cmp::Ordering::Equal,
+            })
+        });
         let severities = self.severity_scale().await;
         let priorities = self.jira.priorities().await.unwrap_or_default();
         let components = self.jira.components(project).await.unwrap_or_default();
@@ -365,7 +478,11 @@ impl Analyzer {
         // bugs and NCRs that may already describe it
         let (ncr_types, _) = self.ncr_types_for(project).await;
         let mut look: Vec<String> = bug_kinds.clone();
-        look.extend(ncr_types);
+        for t in ncr_types {
+            if !look.contains(&t) {
+                look.push(t);
+            }
+        }
         let cands = self
             .jira
             .search(
@@ -397,11 +514,21 @@ impl Analyzer {
             .collect();
         similar.sort_by(|a, b| b.0.total_cmp(&a.0));
         similar.truncate(5);
+        let similar_issues: Vec<&Issue> = similar.iter().map(|(_, c)| *c).collect();
+        let (label_suggestions, labels_known) =
+            bug_label_suggestions(&similar_issues, &cands, &d.components, story.as_ref());
 
         Ok(json!({
             "draft": d,
             "issue_type": bug_kinds[0],
             "issue_types": bug_kinds,
+            "ncr_types": ncr_kinds,
+            "labels": [FOUND_BY_TEST],
+            "label_suggestions": label_suggestions,
+            "labels_known": labels_known,
+            "versions": version_list.iter().map(|v| json!({"name": v.name, "released": v.released})).collect::<Vec<_>>(),
+            "affects_versions": affects,
+            "affects_from": affects_from,
             "test": {"key": test.key, "summary": test.summary},
             "story": story.as_ref().map(|s| json!({"key": s.key, "summary": s.summary})),
             "execution": r.execution,
@@ -445,10 +572,21 @@ impl Analyzer {
         if !b.story.trim().is_empty() {
             links.push(b.story.trim().to_string());
         }
+        let labels = match &b.labels {
+            None => vec![FOUND_BY_TEST.to_string()],
+            Some(v) => clean_labels(v),
+        };
+        let affects: Vec<String> = b
+            .affects_versions
+            .iter()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .collect();
         if self.s.dry_run {
             return Ok(json!({
                 "dry_run": true, "summary": summary, "type": issue_type, "links": links,
-                "severity": d.severity, "description": description,
+                "severity": d.severity, "description": description, "labels": labels,
+                "affects_versions": affects,
             }));
         }
         let priority = (!d.priority.trim().is_empty()).then_some(d.priority.trim());
@@ -459,7 +597,7 @@ impl Analyzer {
                 &issue_type,
                 summary,
                 &description,
-                &["found-by-test".to_string()],
+                &labels,
                 priority,
             )
             .await?;
@@ -485,6 +623,15 @@ impl Analyzer {
                 warnings.push(format!("components not set: {e:#}"));
             }
         }
+        if !affects.is_empty() {
+            if let Err(e) = self
+                .jira
+                .set_field(&key, &FieldChange::AffectsVersions(affects.clone()))
+                .await
+            {
+                warnings.push(format!("affects version not set: {e:#}"));
+            }
+        }
         for l in &links {
             if let Err(e) = self.jira.link(&key, l, &relates).await {
                 warnings.push(format!("not linked to {l}: {e:#}"));
@@ -501,7 +648,10 @@ impl Analyzer {
                 Err(e) => warnings.push(format!("not added to the test run: {e:#}")),
             }
         }
-        Ok(json!({ "key": key, "linked": links, "in_run": in_run, "warnings": warnings }))
+        Ok(
+            json!({ "key": key, "type": issue_type, "linked": links, "in_run": in_run,
+                   "labels": labels, "affects_versions": affects, "warnings": warnings }),
+        )
     }
 }
 
@@ -555,6 +705,48 @@ mod tests {
         assert!(t.contains("h3. Actual result\nTotal 10"));
         assert!(!t.contains("Environment"));
         assert!(t.contains("Found by test SHOP-103 in SHOP-401."));
+    }
+
+    #[test]
+    fn labels_are_suggested_with_a_reason() {
+        let mk = |key: &str, comps: &[&str], labels: &[&str]| Issue {
+            key: key.into(),
+            components: comps.iter().map(|c| c.to_string()).collect(),
+            labels: labels.iter().map(|c| c.to_string()).collect(),
+            ..Default::default()
+        };
+        let recent = vec![
+            mk("X-1", &["Cart"], &["cart", "found-by-test"]),
+            mk("X-2", &["Cart"], &["cart", "ui"]),
+            mk("X-3", &["Login"], &["ui"]),
+            mk("X-4", &["Login"], &["ui", "auth"]),
+        ];
+        let story = mk("X-9", &[], &["auth", "q3"]);
+        let (s, known) =
+            bug_label_suggestions(&[&recent[1]], &recent, &["Cart".into()], Some(&story));
+        let got: Vec<(&str, &str)> = s
+            .iter()
+            .map(|x| (x["label"].as_str().unwrap(), x["why"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("cart", "on the similar X-2"),
+                ("ui", "on the similar X-2"),
+                ("auth", "the story's label, also used on bugs"),
+            ]
+        );
+        // q3 is not used on bugs; found-by-test is set anyway
+        assert_eq!(known, ["ui", "cart", "auth"]);
+        let (s, _) = bug_label_suggestions(&[], &recent, &["Cart".into()], None);
+        assert_eq!(s[0]["why"], "used on 2 bugs or NCRs of the same component");
+        assert_eq!(s[1]["why"], "used on 3 bugs or NCRs");
+    }
+
+    #[test]
+    fn labels_are_cleaned_for_jira() {
+        let v: Vec<String> = ["a b", "a_b", "", "  ", "c"].map(String::from).to_vec();
+        assert_eq!(clean_labels(&v), ["a_b", "c"]);
     }
 
     #[test]

@@ -558,6 +558,10 @@ async fn guard(
             }
         }
     }
+    // "Read Jira again": nothing kept from earlier reads is used (see jira_cache)
+    if req.headers().contains_key("x-jira-fresh") {
+        app.get().jira.forget();
+    }
     next.run(req).await
 }
 
@@ -606,6 +610,8 @@ struct AnalyzeQuery {
 
 /// Run an analysis and record its outcome in `t`.
 async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyhow::Result<Value> {
+    // an analysis reads Jira as it is now
+    a.jira.forget();
     let result = async {
         let mut rep = a.run_tracked(key, t, fresh).await?;
         if a.s.auto_publish {
@@ -1166,11 +1172,11 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
         .map(|k| analysed.get(k).map_or("", String::as_str))
         .collect();
     let cache_key = format!("{what}:{}:{}", keys.join(","), stamps.join(","));
-    if !fresh {
-        if let Some((at, v)) = app.lead_cache.lock().unwrap().get(&cache_key) {
-            if at.elapsed().as_secs() < LEAD_CACHE_SECS {
-                return v.clone();
-            }
+    if fresh {
+        app.get().jira.forget();
+    } else if let Some((at, v)) = app.lead_cache.lock().unwrap().get(&cache_key) {
+        if at.elapsed().as_secs() < LEAD_CACHE_SECS {
+            return v.clone();
         }
     }
     let a = app.get();

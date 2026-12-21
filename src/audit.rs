@@ -126,6 +126,9 @@ pub fn field_undo(before: &Issue, change: &FieldChange) -> Option<Value> {
     let (field, old, new) = match change {
         FieldChange::Components(v) => ("components", json!(before.components), json!(v)),
         FieldChange::Labels(v) => ("labels", json!(before.labels), json!(v)),
+        FieldChange::AffectsVersions(v) => {
+            ("affects versions", json!(before.affects_versions), json!(v))
+        }
         FieldChange::Priority(v) if !before.priority.is_empty() => {
             ("priority", json!(before.priority), json!(v))
         }
@@ -143,6 +146,7 @@ fn field_value(i: &Issue, field: &str) -> Value {
     match field {
         "components" => json!(i.components),
         "labels" => json!(i.labels),
+        "affects versions" => json!(i.affects_versions),
         "priority" => json!(i.priority),
         _ => json!(i.severity),
     }
@@ -201,6 +205,7 @@ pub async fn undo(jira: &dyn JiraApi, u: &Value) -> Result<String> {
             let change = match field.as_str() {
                 "components" => FieldChange::Components(list("old")),
                 "labels" => FieldChange::Labels(list("old")),
+                "affects versions" => FieldChange::AffectsVersions(list("old")),
                 "priority" => FieldChange::Priority(s("old")),
                 "severity" => FieldChange::Severity(s("old")),
                 f => anyhow::bail!("cannot undo a change of {f}"),
@@ -308,11 +313,15 @@ pub fn describe(change: &FieldChange) -> String {
         FieldChange::Priority(v) => format!("Priority → {v}"),
         FieldChange::Severity(v) => format!("Severity → {v}"),
         FieldChange::Labels(v) => format!("Labels → {}", list(v)),
+        FieldChange::AffectsVersions(v) => format!("Affects versions → {}", list(v)),
     }
 }
 
 #[async_trait]
 impl JiraApi for Audited {
+    fn forget(&self) {
+        self.inner.forget()
+    }
     async fn list_projects(&self) -> Result<Vec<Project>> {
         self.inner.list_projects().await
     }

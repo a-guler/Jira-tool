@@ -432,6 +432,20 @@ flight, and on 429 / 503 a shared pause (`Retry-After`, else a doubling back-off
 `lead_cache`); when a project cannot be read they are shown under `stale` with the time they were read,
 and `jira_error_text` puts the error in a few words.
 
+### Reading Jira once for several pages (`jira_cache.rs`)
+`build_backends` wraps the Jira client (and the demo) in `Cached`, under `Audited`. It keeps answers
+in a map of `key → (read at, ttl, Arc<dyn Any>)`: issue types, versions, components, priorities,
+severities, link types, fields, the precondition field, sprints, projects and you for `META_TTL`
+(10 min); list searches, execution runs, run dates, test steps and test set members for `READ_TTL`
+(90 s). A search by key (`key in (…)` / `key =`) is never kept: it is cheap, and `Audited` reads the
+value before a change for Undo with it. Every write clears all but the metadata (comments and user
+lookups change no list). `JiraApi::forget` clears everything: the `guard` middleware calls it for a
+request with the `X-Jira-Fresh` header (`api(path, {fresh: true})` on every "Read Jira again"),
+`lead_data` with `fresh=1`, and `run_job` before an analysis. At most 400 entries: expired ones go
+first, then every list. Only answers that succeeded are kept. The sign-off reads its executions' runs
+6 at a time (in order), the execution view reads the tests and defects alongside the earlier
+executions' results, and the sprint view the linked bugs alongside the last runs.
+
 ### Navigation
 The pages are a side menu (`nav.tabs` in `.shell`, 212 px) in groups (`.nav-h`: Analyse, Write,
 Run & verify, which starts with Sprint), Jira changes and Settings under a line; every page is one click away. Below 1100 px
@@ -575,10 +589,19 @@ shapes, or Zephyr `teststep`), else from its description (a step table, or a num
 what the tester saw, the environment (else Project knowledge's), the story (a requirement linked to
 the test, from either side) and the project's severities (most severe first, as in field review),
 priorities and components to the AI (`BUG_SYSTEM`); values Jira does not know are dropped. It
-also returns up to 5 bugs / NCRs of the project that look alike (embeddings, else word overlap).
+also returns up to 5 bugs / NCRs of the project that look alike (embeddings, else word overlap);
+the project's NCR types besides the bug types (`ncr_types`, so a nonconformity can be reported as an
+NCR); label suggestions with their reason (`bug_label_suggestions`: labels of the similar issues,
+labels on at least 2 bugs / NCRs of the same components, the story's labels that bugs also use,
+labels on at least 3 bugs / NCRs; at most 6) and the labels in use (`labels_known`); the project's
+versions (unreleased first) and the Affects Version/s to start from: the execution's
+`release_versions()` (Fix Version, then Affects Version), else the story's Fix Version
+(`affects_from`: "execution" / "story" / "").
 `create_bug` takes the write guard, writes the description in wiki markup (steps to reproduce,
 expected, actual, environment, "Found by test … in …"), creates the issue with label
-`found-by-test`, sets severity and components, links it to the test and story (`Relates` when it
+the labels chosen (`NewBug.labels`; none sent: `found-by-test`; cleaned by `clean_labels`: spaces to
+`_`, no duplicates), sets severity, components and Affects Version/s (`FieldChange::AffectsVersions`,
+Jira's `versions` field, undoable), links it to the test and story (`Relates` when it
 exists, else the test link type) and calls `add_run_defect` (Xray Server / DC: the run from
 `/rest/raven/1.0/api/testrun?testExecIssueKey&testIssueKey`, then `POST …/testrun/{id}/defect`,
 else `PUT …/testrun/{id}` with `defects.add`). Steps after creating the issue only add warnings.
@@ -651,7 +674,11 @@ shows text to copy when the clipboard is not available and `adminHeaders` asks f
 Each message part is translated whole with `tr1` (marked `translate="no"`, so it is not translated
 twice); the title and buttons are translated as they appear. Enter accepts (Ctrl+Enter in a
 multi-line field), Esc cancels, an empty required field is refused, and a destructive action
-(`danger`) has a red button and starts with the focus on Cancel.
+(`danger`) has a red button and starts with the focus on Cancel. A keyboard click on a button in the
+first 400 ms is ignored: the Enter that opened the dialog from a field of the page must not also
+press it. Every action that writes to Jira goes through such a dialog first (nothing changes in Jira
+with one click): field suggestions, links, comments, test sets, epics, new tests, bugs, executions,
+sign-off, assignees, NCR comments and undo.
 
 ### Stored data and project reset (`store.rs`)
 `Store::project_counts` / `reset_project` list and delete, in one transaction, what is kept per project: reports,

@@ -133,8 +133,11 @@ impl Default for DemoJira {
             issue("SHOP-4", "Story", "Apply discount code at checkout",
                   "A valid code reduces the order total. Codes can expire and have usage limits.",
                   "- Expired code shows error\n- Only one code per order\n- Total never below 0", &["Checkout"], "Highest", &[]),
-            issue("SHOP-5", "Bug", "Cart total wrong when quantity changed twice quickly",
-                  "Double-clicking + updates the quantity but the total only increments once.", "", &["Cart"], "High", &[]),
+            Issue {
+                labels: vec!["cart".into(), "race-condition".into()],
+                ..issue("SHOP-5", "Bug", "Cart total wrong when quantity changed twice quickly",
+                      "Double-clicking + updates the quantity but the total only increments once.", "", &["Cart"], "High", &[])
+            },
             issue("SHOP-6", "Story", "Search products by name",
                   "Shoppers search the catalogue from the header search box.",
                   "- Matching products are listed\n- No results shows a friendly message\n- Search is case-insensitive",
@@ -153,6 +156,7 @@ impl Default for DemoJira {
             },
             // Older NCRs: one closed and linked to its bug, one open about the account lockout
             Issue {
+                labels: vec!["cart".into(), "customer-impact".into()],
                 status: "Closed".into(),
                 done: true,
                 severity: "Major".into(),
@@ -166,6 +170,7 @@ impl Default for DemoJira {
                     "", &["Cart"], "High", &[])
             },
             Issue {
+                labels: vec!["security".into(), "mobile".into()],
                 status: "Open".into(),
                 severity: "Critical".into(),
                 details: vec![
@@ -191,6 +196,7 @@ impl Default for DemoJira {
                     "", &["Checkout"], "Medium", &[])
             },
             Issue {
+                labels: vec!["security".into()],
                 status: "Closed".into(),
                 done: true,
                 severity: "Major".into(),
@@ -892,6 +898,7 @@ impl JiraApi for DemoJira {
             FieldChange::Priority(p) => i.priority = p.clone(),
             FieldChange::Severity(s) => i.severity = s.clone(),
             FieldChange::Labels(l) => i.labels = l.clone(),
+            FieldChange::AffectsVersions(v) => i.affects_versions = v.clone(),
         }
         Ok(())
     }

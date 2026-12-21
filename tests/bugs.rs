@@ -111,6 +111,60 @@ async fn a_failed_test_becomes_a_linked_bug() {
 }
 
 #[tokio::test]
+async fn a_bug_can_be_an_ncr_with_labels_and_the_execution_version() {
+    let base = serve(false).await;
+    let c = reqwest::Client::new();
+    let d = draft(&c, &base).await;
+    // NCR types are offered next to the bug types
+    assert_eq!(d["ncr_types"], json!(["NCR"]), "{d}");
+    // found-by-test by default, and labels bugs of the same component use
+    assert_eq!(d["labels"], json!(["found-by-test"]));
+    let sug: Vec<&str> = d["label_suggestions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["label"].as_str().unwrap())
+        .collect();
+    assert!(sug.contains(&"security"), "{d}");
+    assert!(d["labels_known"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|l| l == "cart"));
+    // the version under test comes from the execution; unreleased versions first
+    assert_eq!(d["affects_versions"], json!(["2.4"]), "{d}");
+    assert_eq!(d["affects_from"], "execution");
+    assert_eq!(d["versions"][0]["released"], false, "{d}");
+    assert!(d["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["name"] == "2.3"));
+
+    let mut b = new_bug(&d);
+    b["issue_type"] = json!("NCR");
+    b["labels"] = json!(["found-by-test", "security", "needs triage", "security", " "]);
+    b["affects_versions"] = json!(["2.4"]);
+    let (s, r) = post(&c, format!("{base}/api/projects/SHOP/bugs"), b).await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["type"], "NCR");
+    assert_eq!(
+        r["labels"],
+        json!(["found-by-test", "security", "needs_triage"])
+    );
+    assert_eq!(r["affects_versions"], json!(["2.4"]));
+    assert_eq!(r["warnings"], json!([]), "{r}");
+    let log = get(&c, format!("{base}/api/jira-log?project=SHOP")).await;
+    assert!(
+        log.as_array().unwrap().iter().any(|r| r["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Affects versions → 2.4")),
+        "{log}"
+    );
+}
+
+#[tokio::test]
 async fn bug_requests_are_checked() {
     let base = serve(true).await;
     let c = reqwest::Client::new();

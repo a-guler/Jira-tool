@@ -246,6 +246,7 @@
   .bug-step { display:flex; gap:8px; align-items:baseline; font-size:13px; padding:3px 6px; border-radius:6px; cursor:pointer; } .bug-step:hover { background:var(--subtle); } .bug-step.on { background:var(--bad-soft); color:var(--bad-ink); } .bug-step.on .muted { color:inherit; opacity:.8; }
   .bug-grid { display:grid; grid-template-columns:1fr 170px; gap:12px; } .bug-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .bug-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
   @media (max-width:700px) { .bug-grid, .bug-grid2, .bug-grid3 { grid-template-columns:1fr; } }
+  .bug-meta .pub-labels { min-height:30px; } .bug-meta input.pub-add { width:110px; } select.bug-addv { width:auto; min-height:26px; padding:2px 26px 2px 8px; font-size:12px; border-radius:12px; }
   .bug-comps { display:flex; flex-wrap:wrap; gap:4px 16px; } .bug-comps label { display:inline-flex; align-items:center; gap:4px; font-size:13px; }
   .bug-similar { background:var(--warn-soft); color:var(--warn-ink); border:1px solid var(--warn-line); border-radius:8px; padding:8px 12px; font-size:13px; } .bug-similar ul { margin:4px 0; padding-left:18px; } .bug-similar .muted { color:inherit; opacity:.8; }
   .bug-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:2px; } .bug-actions .muted { font-size:12px; } .bug-links { margin:0; font-size:13px; }
@@ -725,8 +726,11 @@ function fill(node, ...kids) {
   node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false).map(k => k instanceof Node ? k : String(k)));
   return node;
 }
+// fresh: read Jira again instead of using what the server read from it shortly before
 async function api(path, opts = {}) {
-  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const { fresh, ...o } = opts;
+  const headers = { "Content-Type": "application/json", ...(fresh ? { "X-Jira-Fresh": "1" } : {}), ...(o.headers || {}) };
+  const r = await fetch(path, { ...o, headers });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -941,8 +945,10 @@ function dialogBox(o) {
       answer = field ? field.value : true;
       dlg.close();
     };
-    const okBtn = el("button", { class: "primary" + (o.danger ? " destructive" : ""), onclick: accept }, o.ok || "OK");
-    const noBtn = o.cancel === null ? null : el("button", { onclick: () => dlg.close() }, o.cancel || "Cancel");
+    // the Enter that opened the dialog (in a field of the page) must not also press its button
+    const opened = performance.now(), fresh = e => e.detail === 0 && performance.now() - opened < 400;
+    const okBtn = el("button", { class: "primary" + (o.danger ? " destructive" : ""), onclick: e => fresh(e) || accept() }, o.ok || "OK");
+    const noBtn = o.cancel === null ? null : el("button", { onclick: e => fresh(e) || dlg.close() }, o.cancel || "Cancel");
     dlg.addEventListener("close", () => { dlg.remove(); resolve(answer); });
     dlg.addEventListener("keydown", e => {
       if (e.key !== "Enter" || e.isComposing || e.target.tagName === "BUTTON") return;
@@ -1911,7 +1917,7 @@ async function trendCard(key) {
 
 // ------------------------------------------------------------ field suggestions
 const FIELDS = { component: "Component", priority: "Priority", severity: "Severity", labels: "Labels", link: "Test link" };
-const fieldsState = { field: "", kind: "", status: "open", sel: new Set(), timer: null, pending: new Map() };
+const fieldsState = { field: "", kind: "", status: "open", sel: new Set(), timer: null };
 const isNcrType = t => (CFG.ncr_types || []).some(n => n.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase() === t.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase())
   || /^ncr|non.?conform|uygunsuz/i.test(t);
 const kindOf = s => s.issue_type === CFG.test_issue_type ? "test" : isNcrType(s.issue_type) ? "ncr" : "story";
@@ -1993,11 +1999,14 @@ async function loadFields() {
       el("span", { class: "old" + (none ? " none" : "") }, none ? (s.field === "link" ? "not linked" : "empty") : s.current),
       el("span", { class: "new" }, (s.field === "link" ? "→ link to " : "→ ") + s.suggested));
   };
-  const statusCell = s => fieldsState.pending.has(s.id) ? el("div", { class: "actions pending-apply" },
-      el("span", { class: "muted" }, "Writing to Jira in a few seconds…"),
-      el("button", { class: "small", onclick: () => { clearTimeout(fieldsState.pending.get(s.id)); fieldsState.pending.delete(s.id); loadFields(); } }, "Undo"))
-    : s.status === "open" ? el("div", { class: "actions" },
-      el("button", { class: "small", onclick: () => { fieldsState.pending.set(s.id, setTimeout(() => { fieldsState.pending.delete(s.id); act(s, "apply"); }, 5000)); loadFields(); }, title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply"),
+  const statusCell = s => s.status === "open" ? el("div", { class: "actions" },
+      el("button", { class: "small", onclick: async () => {
+        const link = s.field === "link", none = !s.current || s.current === "-";
+        const ok = await ask(link ? `Link ${s.issue_key} to ${s.suggested} in Jira?`
+          : [`${FIELDS[s.field]} of ${s.issue_key}: ${none ? "empty" : s.current} → ${s.suggested}.`],
+          { title: link ? "Link in Jira" : `Change ${FIELDS[s.field]} in Jira?`, ok: link ? "Link" : "Apply in Jira" });
+        if (ok) act(s, "apply");
+      }, title: s.field === "link" ? `Link ${s.issue_key} to ${s.suggested} in Jira` : `Set ${FIELDS[s.field]} of ${s.issue_key} in Jira` }, "Apply…"),
       el("button", { class: "small", onclick: () => act(s, "dismiss"), title: "Incorrect: do not suggest this again" }, "Dismiss"))
     : el("div", {}, el("span", { class: "status " + (s.status === "applied" ? "approved" : s.status === "dismissed" ? "rejected" : "failed") }, s.status),
         s.note ? el("div", { class: "muted", style: "font-size:12px" }, s.note) : null,
@@ -2364,7 +2373,7 @@ async function loadTracking(force) {
   fill(box, el("div", { class: "empty" }, "Reading test executions and NCRs from Jira…"));
   if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => []);
   const q = `days=${trkState.days}` + (trkState.version ? `&version=${encodeURIComponent(trkState.version)}` : "");
-  try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`); }
+  try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`, { fresh: force }); }
   catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
   if (key !== project()) return;
   trkState.data.read_at = new Date().toISOString();
@@ -2384,7 +2393,7 @@ async function openExecution(execKey, force) {
   if (trkState.burn) delete trkState.burn[execKey];
   fill(box, el("div", { class: "empty" }, `Reading ${execKey} and its test results from Jira…`));
   try {
-    const [d] = await Promise.all([api(`/api/projects/${key}/executions/${encodeURIComponent(execKey)}`),
+    const [d] = await Promise.all([api(`/api/projects/${key}/executions/${encodeURIComponent(execKey)}`, { fresh: force }),
       trkState.data ? null : loadTrackingData(key)]);
     if (key !== project()) return;
     trkState.execData = { ...d, read_at: new Date().toISOString() };
@@ -2567,7 +2576,7 @@ async function loadSignoff(fresh) {
   renderSignoff(`Reading ${sgnState.version} from Jira: its stories, tests, executions and bugs…`);
   const version = sgnState.version;
   try {
-    const d = await api(`/api/projects/${key}/signoff?version=${encodeURIComponent(version)}`);
+    const d = await api(`/api/projects/${key}/signoff?version=${encodeURIComponent(version)}`, { fresh });
     if (key !== project() || version !== sgnState.version) return;
     sgnState.data = d;
   } catch (e) { sgnState.error = e.message; }
@@ -2935,7 +2944,7 @@ async function loadSuite(force) {
   if (suiState.project !== key) Object.assign(suiState, { project: key, data: null, open: new Set(), done: new Set() });
   if (!suiState.data || force) {
     fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
-    try { suiState.data = await api(`/api/projects/${key}/suite`); suiState.done = new Set(); }
+    try { suiState.data = await api(`/api/projects/${key}/suite`, { fresh: force }); suiState.done = new Set(); }
     catch (e) { return fill($("#suite"), el("div", { class: "banner" }, e.message)); }
     if (key !== project()) return;
   }
@@ -2977,6 +2986,7 @@ function suiteCheck(c) {
   const keys = c.items.map(i => i.key);
   const copy = () => { const t = keys.join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(keys.length, "test key")} copied.`), () => copyBox(t)); };
   const link = async (it, btn) => {
+    if (!(await ask(`Link ${it.key} to ${it.story} in Jira?`, { title: "Link in Jira", ok: "Link" }))) return;
     btn.disabled = true; btn.textContent = "Linking…";
     try {
       const r = await api(`/api/projects/${key}/links`, { method: "POST", body: JSON.stringify({ test: it.key, requirement: it.story }) });
@@ -3076,7 +3086,7 @@ async function loadSprint(force) {
   if (sprState.project !== key) Object.assign(sprState, { project: key, list: null, id: "", data: null, filter: "all", open: new Set() });
   if (!sprState.list || force) {
     fill(box, el("div", { class: "empty" }, "Reading the project's sprints from Jira…"));
-    try { sprState.list = await api(`/api/projects/${key}/sprints`); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    try { sprState.list = await api(`/api/projects/${key}/sprints`, { fresh: force }); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
     if (key !== project()) return;
     const s = sprState.list.sprints;
     if (!sprState.id || !s.some(x => String(x.id) === sprState.id)) sprState.id = String((s.find(x => x.state === "active") || s.find(x => x.state === "future") || {}).id || "open");
@@ -3184,9 +3194,11 @@ function sprDetail(s, key, fromAi, problems) {
     try { const r = await api(`/api/projects/${key}/readiness/${s.key}?force=true`, { method: "POST", body: "{}" }); s.ai = r.ai; renderSprint(); }
     catch (e) { msg("Error: " + e.message); btn.disabled = false; btn.textContent = "Check again with AI"; }
   };
-  const ask = () => {
+  const compose = () => {
     const ta = el("textarea", { rows: Math.min(10, questions.length + 3) }, tr1(`Questions about ${s.key} before testing:`) + "\n" + questions.map(q => "# " + q).join("\n"));
     const post = el("button", { class: "primary", onclick: async () => {
+      if (!ta.value.trim()) return ta.focus();
+      if (!(await ask(`The comment is added to ${s.key} and is visible to everyone with access to the story.`, { title: "Add the comment in Jira?", ok: "Add comment" }))) return;
       post.disabled = true;
       try {
         const r = await api(`/api/projects/${key}/readiness/${s.key}/comment`, { method: "POST", body: JSON.stringify({ text: ta.value }) });
@@ -3205,7 +3217,7 @@ function sprDetail(s, key, fromAi, problems) {
       : el("p", { class: "muted" }, fromAi ? "The AI found nothing that stops writing tests." : "The quick check found nothing. The AI looks deeper: missing limits, error cases, conflicts."),
     el("div", { class: "bug-actions" },
       el("button", { onclick: e => check(e.target) }, fromAi ? "Check again with AI" : "Check with AI"),
-      questions.length ? el("button", { onclick: ask, title: "Post the questions as a comment on the story in Jira; you can edit them first" }, "Ask in Jira…") : null,
+      questions.length ? el("button", { onclick: compose, title: "Post the questions as a comment on the story in Jira; you can edit them first" }, "Ask in Jira…") : null,
       !s.done ? el("span", { class: "muted" }, `${plural(s.criteria, "acceptance criterion", "acceptance criteria")}`) : null),
     askBox);
 }
@@ -3282,11 +3294,16 @@ async function bugDialog(x, t) {
   // 2. check and create
   function review(d) {
     const dr = d.draft, comps = new Set(dr.components);
+    const labels = [...(d.labels || [])], affects = [...(d.affects_versions || [])];
     const opts = (list, cur, none) => [...(none ? [["", none]] : []), ...list.map(v => [v, v])]
       .map(([v, l]) => el("option", { value: v, translate: v ? "no" : null, ...(v === cur ? { selected: "" } : {}) }, l));
+    const ncrTypes = d.ncr_types || [];
     const f = {
       summary: el("input", { maxlength: 250, value: dr.summary, translate: "no" }),
-      type: el("select", {}, opts(d.issue_types, d.issue_type)),
+      // bug types, and the project's NCR types for a nonconformity found by the test
+      type: el("select", { onchange: () => idle() }, ncrTypes.length
+        ? [el("optgroup", { label: "Bugs" }, opts(d.issue_types, d.issue_type)), el("optgroup", { label: "NCRs" }, opts(ncrTypes, d.issue_type))]
+        : opts(d.issue_types, d.issue_type)),
       steps: el("textarea", { rows: Math.min(8, Math.max(3, dr.steps.length + 1)), translate: "no" }, dr.steps.join("\n")),
       expected: el("textarea", { rows: 3, translate: "no" }, dr.expected),
       actual: el("textarea", { rows: 3, translate: "no" }, dr.actual),
@@ -3294,14 +3311,59 @@ async function bugDialog(x, t) {
       severity: d.severities.length ? el("select", {}, opts(d.severities, dr.severity, "(not set)")) : null,
       priority: d.priorities.length ? el("select", {}, opts(d.priorities, dr.priority, "(Jira's default)")) : null,
     };
-    const create = el("button", { class: "primary", onclick: send }, "Create bug in Jira");
-    const idle = () => { create.disabled = false; create.textContent = "Create bug in Jira"; };
+    const create = el("button", { class: "primary" });
+    create.onclick = send;
+    function idle() { create.disabled = false; create.textContent = `Create ${f.type.value} in Jira…`; }
+    idle();
+
+    // labels and Affects Version/s: chips to remove, suggestions to add, and a field for any other
+    const chip = (text, title, onRemove) => el("span", { class: "chip", title }, el("span", { translate: "no" }, text),
+      el("button", { type: "button", title: "Remove", "aria-label": "Remove " + text, onclick: onRemove }, "×"));
+    const sugChip = (text, why, onclick) => el("button", { type: "button", class: "pub-sug", title: why, onclick }, "+ ", el("span", { translate: "no" }, text));
+    const meta = el("div", { class: "bug-grid2 bug-meta" });
+    function drawMeta(focus) {
+      const addLabel = v => { v = v.trim().replace(/\s+/g, "_"); if (v && !labels.includes(v)) labels.push(v); drawMeta("label"); };
+      const addL = el("input", { class: "pub-add", placeholder: "+ label", list: "bug-labels-known", "aria-label": "Add a label", translate: "no",
+        onchange: e => addLabel(e.target.value),
+        oninput: e => { if (!e.inputType || e.inputType === "insertReplacementText") addLabel(e.target.value); } });
+      const sug = (d.label_suggestions || []).filter(l => !labels.includes(l.label));
+      const free = (d.versions || []).filter(v => !affects.includes(v.name));
+      const vOpt = v => el("option", { value: v.name, translate: "no" }, v.name);
+      const addV = free.length ? el("select", { class: "bug-addv", "aria-label": "Add an affected version",
+        onchange: e => { if (e.target.value) { affects.push(e.target.value); drawMeta("version"); } } },
+        el("option", { value: "" }, "+ version"),
+        free.some(v => !v.released) ? el("optgroup", { label: "Unreleased" }, free.filter(v => !v.released).map(vOpt)) : null,
+        free.some(v => v.released) ? el("optgroup", { label: "Released" }, free.filter(v => v.released).map(vOpt)) : null) : null;
+      const from = !affects.length ? (d.affects_from ? "Choose the version you tested." : "The execution and the story have no version: choose the one you tested.")
+        : { execution: `From the test execution ${x.key}.`, story: `From the story ${d.story?.key || ""}: the execution has no version.` }[d.affects_from] || "";
+      fill(meta,
+        el("div", { class: "bug-f" }, el("span", {}, "Labels"),
+          el("div", { class: "pub-labels" }, labels.map(l => chip("# " + l, "Label", () => { labels.splice(labels.indexOf(l), 1); drawMeta(); })), addL),
+          el("datalist", { id: "bug-labels-known" }, (d.labels_known || []).filter(l => !labels.includes(l)).map(l => el("option", { value: l }))),
+          sug.length ? el("div", { class: "pub-hints" }, el("span", { class: "muted" }, "✦ Suggested"),
+            sug.map(l => sugChip("# " + l.label, `${tr1("Suggested:")} ${tr1(l.why)}`, () => { labels.push(l.label); drawMeta(); }))) : null),
+        el("div", { class: "bug-f" }, el("span", {}, "Affects Version/s"),
+          d.versions?.length ? el("div", { class: "pub-labels" }, affects.map(v => chip(v, "Affects Version/s", () => { affects.splice(affects.indexOf(v), 1); drawMeta(); })), addV)
+            : el("span", { class: "muted" }, "The project has no versions in Jira."),
+          d.versions?.length && from ? el("small", { class: "muted" }, from) : null));
+      if (focus === "label") meta.querySelector("input.pub-add")?.focus();
+      if (focus === "version") (meta.querySelector("select.bug-addv") || meta.querySelector(".chip:last-of-type button"))?.focus();
+    }
+    drawMeta();
+
     async function send() {
       const b = { test: t.test, execution: x.key, story: d.story?.key || "", issue_type: f.type.value,
         summary: f.summary.value.trim(), steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean),
         expected: f.expected.value.trim(), actual: f.actual.value.trim(), environment: f.environment.value.trim(),
-        severity: f.severity?.value || "", priority: f.priority?.value || "", components: [...comps], reason: dr.reason };
+        severity: f.severity?.value || "", priority: f.priority?.value || "", components: [...comps], reason: dr.reason,
+        labels: [...labels], affects_versions: [...affects] };
       if (!b.summary) { f.summary.focus(); return msg("The bug needs a summary."); }
+      const ok = await ask([`"${b.summary}"`,
+        `Linked to the test ${t.test}${b.story ? ` and the story ${b.story}` : ""}, and added to the run of ${t.test} in ${x.key} where Xray allows it.`,
+        b.labels.length ? `Labels: ${b.labels.join(", ")}.` : "No labels.",
+        b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s."],
+        { title: `Create ${b.issue_type} in Jira?`, ok: "Create in Jira" });
+      if (!ok) return;
       create.disabled = true; create.textContent = "Creating in Jira…";
       try {
         const r = await api(`/api/projects/${key}/bugs`, { method: "POST", body: JSON.stringify(b) });
@@ -3326,6 +3388,7 @@ async function bugDialog(x, t) {
       d.components.length ? el("div", { class: "bug-f" }, el("span", {}, "Components"),
         el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
           el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null,
+      meta,
       el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", jk(t.test), " ", el("span", {}, "(test)"),
         d.story ? [", ", jk(d.story.key), " ", el("span", {}, "(story)")] : [" ", el("span", {}, "(no story found)")],
         " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
@@ -3716,8 +3779,17 @@ async function suggestEpics() {
   epState.busy = null; renderEpics();
 }
 async function epicAction(g, action) {
-  epState.busy = g.id; renderEpics();
   const items = g.items.filter(i => epState.sel[g.id]?.[i.ref] !== false).map(i => i.ref);
+  if (action === "apply") {
+    const picked = g.items.filter(i => items.includes(i.ref)), gaps = picked.filter(i => i.kind === "gap").length;
+    const keys = picked.filter(i => i.kind !== "gap").map(i => i.key);
+    const ok = await ask([g.new ? `A new epic "${(epState.names[g.id] ?? g.name).trim()}" is created.` : "",
+      keys.length ? `Moved under it: ${keys.join(", ")}.` : "",
+      gaps ? `${plural(gaps, "missing story", "missing stories")} created under it.` : ""],
+      { title: g.new ? "Create the epic in Jira?" : `Move the stories under ${g.epic} in Jira?`, ok: g.new ? "Create and move" : "Move" });
+    if (!ok) return;
+  }
+  epState.busy = g.id; renderEpics();
   try {
     const r = await api(`/api/projects/${project()}/epics/${g.id}/${action}`, { method: "POST", body: JSON.stringify(action === "apply" ? { items, name: epState.names[g.id] ?? g.name } : {}) });
     if (r.dry_run) msg(`Dry run: would put ${r.items.join(", ")} under ${r.epic}. Nothing was changed in Jira.`);
@@ -4079,7 +4151,8 @@ async function loadSets() {
   if (!setState.view) {
     renderSets("Reading test sets from Jira…");
     try {
-      const [v, sg] = await Promise.all([api(`/api/projects/${key}/testsets`), api(`/api/projects/${key}/testsets/suggestions`)]);
+      const [v, sg] = await Promise.all([api(`/api/projects/${key}/testsets`, { fresh: setState.fresh }), api(`/api/projects/${key}/testsets/suggestions`)]);
+      setState.fresh = false;
       if (key !== project()) return;
       setState.view = v; setState.sugg = sg;
     } catch (e) { msg(e.message); renderSets(); return; }
@@ -4088,7 +4161,7 @@ async function loadSets() {
   watchSets();
 }
 
-async function reloadSets() { setState.view = null; await loadSets(); }
+async function reloadSets() { setState.view = null; setState.fresh = true; await loadSets(); }
 
 async function startGroup() {
   try { await api(`/api/projects/${project()}/testsets/suggest`, { method: "POST" }); } catch (e) { msg(e.message); }
@@ -4168,7 +4241,7 @@ function setCard(s) {
            || v.tests.filter(x => x.summary.toLowerCase().includes(q.toLowerCase())).find(x => !inSet.has(x.key));
     if (!t) return msg(`No test matches "${q}".`);
     if (inSet.has(t.key)) return msg(`${t.key} is already in ${s.key}.`);
-    changeSet(s.key, [t.key], []);
+    ask(`Add ${t.key} ("${t.summary}") to ${s.key} in Jira?`, { title: "Add to test set", ok: "Add" }).then(y => y && changeSet(s.key, [t.key], []));
   };
   input.onkeydown = e => { if (e.key === "Enter") add(); };
   return el("div", { class: "card" },
@@ -4188,11 +4261,12 @@ function newSetForm() {
   const keys = el("input", { placeholder: "Test keys, comma separated (optional)", style: "min-width:320px" });
   return el("div", { class: "card" }, el("b", {}, "New test set"),
     el("div", { class: "fbar", style: "margin:8px 0 0" }, name, desc, keys,
-      el("button", { class: "primary", onclick: () => {
+      el("button", { class: "primary", onclick: async () => {
         if (!name.value.trim()) return msg("Enter a name for the set.");
         const ts = keys.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
         const bad = ts.filter(k => !v.tests.some(t => t.key === k));
         if (bad.length) return msg(`Not tests of this project: ${bad.join(", ")}`);
+        if (!(await ask(ts.length ? `Tests: ${ts.join(", ")}.` : "The set starts empty.", { title: `Create the test set "${name.value.trim()}" in Jira?`, ok: "Create in Jira" }))) return;
         setState.adding = null; newSet(name.value.trim(), desc.value.trim(), ts);
       } }, "Create in Jira"),
       el("button", { onclick: () => { setState.adding = null; renderSets(); } }, "Cancel")));
@@ -4204,9 +4278,12 @@ function suggCard(s) {
   const reasons = Object.fromEntries((s.reasons || []).map(r => [r.test, r.reason]));
   const title = { new_set: "New set", add: `Add to ${s.set}`, remove: `Remove from ${s.set}` }[s.kind];
   const chosen = () => s.tests.filter(t => sel.tests.has(t));
-  const apply = () => {
+  const apply = async () => {
     const ts = chosen();
     if (!ts.length) return msg("Select at least one test.");
+    const name = sel.name.trim() || s.name;
+    const q = { new_set: [`Create the test set "${name}" in Jira?`, "Create in Jira"], add: [`Add the tests to ${s.set} in Jira?`, "Add"], remove: [`Remove the tests from ${s.set} in Jira?`, "Remove"] }[s.kind];
+    if (!(await ask(`Tests: ${ts.join(", ")}.`, { title: q[0], ok: q[1], danger: s.kind === "remove" }))) return;
     if (s.kind === "new_set") newSet(sel.name.trim() || s.name, s.purpose || "", ts, s.id);
     else if (s.kind === "add") changeSet(s.set, ts, [], s.id);
     else changeSet(s.set, [], ts, s.id);
@@ -5075,7 +5152,7 @@ async function knImportApply(mode) {
   if (!imp) return;
   if (mode === "replace") {
     const r = imp.p.replace;
-    if (!(await ask(`Replace your knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} will be removed.` : ""),
+    if (!(await ask(`Replace the project knowledge of ${key} with this file?` + (r.removed ? `\n\n${plural(r.removed, "entry", "entries")} will be removed.` : ""),
       { title: "Replace project knowledge", ok: "Replace", danger: true }))) return;
   }
   knState.busy = "import"; renderKnowledge();
@@ -5109,22 +5186,22 @@ function knImportPreview() {
   if (!imp) return null;
   const p = imp.p, f = p.file, m = p.merge, busy = knState.busy === "import";
   const cancel = el("button", { class: "linkish", onclick: () => { knState.imp = null; renderKnowledge(); } }, p.same ? "Close" : "Cancel");
-  const replace = el("button", { class: "linkish", onclick: () => knImportApply("replace"), title: "The project knowledge is replaced by the file: entries not in the file are removed",
+  const replace = el("button", { class: "linkish", onclick: () => knImportApply("replace"), title: "Replaces the project knowledge with the file. Entries that are not in the file are removed.",
     ...(busy || p.same ? { disabled: "" } : {}) }, "Replace with this file");
   return el("div", { class: "kn-imp" },
     el("p", { class: "kn-imp-file" }, el("b", { translate: "no" }, imp.name),
       f.exported_by ? [el("span", {}, " · from "), el("b", { translate: "no" }, f.exported_by)] : null,
       f.exported_at ? el("span", {}, ` · exported ${ago(f.exported_at)}`) : null,
       el("span", {}, ` · ${plural(f.entries, "entry", "entries")}`)),
-    p.other_project ? el("p", { class: "kn-imp-warn" }, `⚠ This file is the knowledge of ${f.project}, not of ${key}.`) : null,
+    p.other_project ? el("p", { class: "kn-imp-warn" }, `⚠ This file contains the knowledge of project ${f.project}, not ${key}.`) : null,
     p.same ? el("p", { class: "kn-ok" }, "✓ The file matches the current knowledge.")
       : !p.changes ? el("p", {}, "The file contains nothing new.")
-      : [el("p", {}, el("b", {}, `Importing it: ${knChanges(m)}.`), m.conflicts ? el("span", { class: "muted" }, ` ${plural(m.conflicts, "entry", "entries")} changed on both sides: yours is kept.`) : null),
+      : [el("p", {}, el("b", {}, `Changes on import: ${knChanges(m)}.`), m.conflicts ? el("span", { class: "muted" }, ` ${plural(m.conflicts, "entry", "entries")} changed on both sides; your version is kept.`) : null),
         knImpGroup(m.details, "added", "New"),
-        knImpGroup(m.details, "changed", "Changed", "yours → theirs"),
-        knImpGroup(m.details, "removed", "Removed", "removed in the file and not changed here"),
-        knImpGroup(m.details, "conflict", "Changed on both sides: yours is kept", "yours → theirs")],
-    !p.same && !p.common ? el("p", { class: "muted kn-share-note" }, "This file does not come from a version you exported or imported before, so nothing of yours is removed, and where you both have an entry, yours is kept.") : null,
+        knImpGroup(m.details, "changed", "Changed", "your version → file version"),
+        knImpGroup(m.details, "removed", "Removed", "removed in the file and unchanged in this project"),
+        knImpGroup(m.details, "conflict", "Changed on both sides (your version is kept)", "your version → file version")],
+    !p.same && !p.common ? el("p", { class: "muted kn-share-note" }, "This file is not based on a version you exported or imported earlier. None of your entries are removed, and where both versions contain an entry, yours is kept.") : null,
     el("div", { class: "row kn-imp-acts" },
       p.changes ? el("button", { class: "primary", onclick: () => knImportApply("merge"), ...(busy ? { disabled: "" } : {}) }, busy ? "Importing…" : "Import") : null,
       replace, el("span", { class: "grow" }), cancel));
@@ -5133,18 +5210,18 @@ function knImportPreview() {
 function knShareCard(fileInput) {
   const d = knState.data, key = project(), s = d.sharing || {}, ex = s.exported, im = s.imported;
   const exp = el("a", { class: "button" + (s.unshared ? " primary" : ""), href: `/api/projects/${key}/knowledge/export`, download: "",
-    title: "A file with the knowledge on this page, to post in your team's chat, an email or a shared folder",
+    title: "Downloads the project knowledge as a file to distribute through your team's usual channel: Teams, email or a shared folder.",
     onclick: () => setTimeout(async () => { try { if (key === project()) { knState.data = await api(`/api/projects/${key}/knowledge`); renderKnowledge(); } } catch {} }, 1500) },
-    "Export for the team");
-  const imp = el("button", { onclick: () => fileInput.click(), title: "Merge a colleague's knowledge file into yours: you see what changes before anything is changed" }, "Import a colleague's file…");
+    "Export knowledge file");
+  const imp = el("button", { onclick: () => fileInput.click(), title: "Merges a knowledge file from a team member into this project. All changes are shown for review before they are applied." }, "Import knowledge file…");
   return el("div", { class: "card kn-share" + (s.unshared || knState.imp ? " incoming" : "") },
-    el("div", { class: "row kn-share-h" }, el("h3", {}, "Share with the team"), el("span", { class: "grow" }), imp, exp),
-    el("p", { class: "muted kn-share-note" }, "Export the knowledge as a file and post it where your team keeps things: a Teams chat, an email or a shared folder. A colleague imports it: what they added stays, and your corrections and removals reach them. They send theirs back the same way. Nothing is written to Jira."),
+    el("div", { class: "row kn-share-h" }, el("h3", {}, "Knowledge sharing"), el("span", { class: "grow" }), imp, exp),
+    el("p", { class: "muted kn-share-note" }, "Project knowledge is shared as a file. Export it and distribute it through your team's usual channel, such as Teams, email or a shared folder. When a team member imports the file, their own additions are retained and your corrections and removals are applied. Their updates reach you the same way. Jira is not changed."),
     el("p", { class: "kn-share-in" },
       ex ? [el("span", {}, `Last exported ${ago(ex.at)}`), el("span", { class: "muted" }, ` (${plural(ex.entries, "entry", "entries")})`)] : el("span", { class: "muted" }, "Not exported yet."),
       im ? [el("span", {}, ` · last imported ${ago(im.at)}`), im.by ? [el("span", {}, ", from "), el("b", { translate: "no" }, im.by)] : null] : null),
-    s.unshared ? el("p", {}, el("b", {}, ex || im ? "You have changes that are in no file yet: export to share them." : "Export it to share it with your team.")) : null,
-    !s.entries && !ex && !im && !knState.imp ? el("p", { class: "muted" }, "Nothing to share yet: add a glossary term, a rule or an answer below, or import a colleague's file.") : null,
+    s.unshared ? el("p", {}, el("b", {}, ex || im ? "Some changes have not been exported yet. Export the file to share them." : "Export the knowledge file to share it with your team.")) : null,
+    !s.entries && !ex && !im && !knState.imp ? el("p", { class: "muted" }, "There is nothing to share yet. Add a glossary term, a rule or an answer below, or import a knowledge file from a team member.") : null,
     knImportPreview());
 }
 
@@ -5188,9 +5265,11 @@ function knField([f, label]) {
 }
 
 // The assistant's questions: one line each, one open at a time; a suggested answer saves in one click.
-function knAnswerQ(q, text) {
+async function knAnswerQ(q, text) {
   const ans = knState.answers[q.id] ||= { text: "", comment: false };
   if (!text.trim()) return msg("Write an answer first.");
+  if (ans.comment && (q.stories || []).length && !(await ask(`The question and your answer are added as a comment to ${q.stories.join(", ")}.`,
+    { title: "Add the comment in Jira?", ok: "Save and comment" }))) return;
   knState.busy = q.id; renderKnowledge();
   knCall(`/questions/${q.id}/answer`, { body: JSON.stringify({ answer: text, comment: ans.comment }) }, r => {
     delete knState.answers[q.id]; knState.openQ = null;
@@ -5694,7 +5773,7 @@ async function loadPubSuggestions(again) {
   if (!again && pubPanel.sugg && approved.every(d => pubPanel.suggFor.has(d.covers))) return;
   pubPanel.loading = true; pubPanel.err = ""; renderPubPanel();
   try {
-    const r = await api(`/api/projects/${p}/new-tests/suggestions?ids=${approved.map(d => d.id).join(",")}`);
+    const r = await api(`/api/projects/${p}/new-tests/suggestions?ids=${approved.map(d => d.id).join(",")}`, { fresh: again });
     if (pubPanel.project !== p) return;
     pubPanel.sugg = r; pubPanel.suggFor = new Set(approved.map(d => d.covers));
   } catch (e) { pubPanel.err = e.message; }
@@ -5845,7 +5924,11 @@ function renderPubPanel() {
     left ? el("div", { class: "muted pub-note" }, `At most ${limit} at a time (Settings → Max issues per publish): ${left} more stay approved for the next round.`) : null,
     el("div", { class: "actions" },
       el("button", { onclick: () => { pubPanel.open = false; loadDrafts(); } }, "Cancel"),
-      el("button", { class: "primary", onclick: () => publishApproved(true) }, `Create ${plural(rows.length, "test")} in Jira`))));
+      el("button", { class: "primary", onclick: async () => {
+        const v = pubVersion.choice;
+        if (await ask([`Each test is linked to its story${v === "story" ? " and gets the story's Fix Version" : v ? ` and gets the Fix Version ${v}` : ""}, with the assignee, labels and test set chosen above.`],
+          { title: `Create ${plural(rows.length, "test")} in Jira?`, ok: "Create in Jira" })) publishApproved(true);
+      } }, `Create ${plural(rows.length, "test")} in Jira…`))));
 }
 // Drafts grouped by the story they cover; a group can be folded and approved at once.
 const draftClosed = new Set();

@@ -1,0 +1,473 @@
+//! Reading Jira once for several pages: what the app read from Jira is kept for a short time.
+//!
+//! Jira answers each request in a few hundred milliseconds, and a page asks for the same things
+//! again and again: the project's issue types three or four times per request, its versions,
+//! components and priorities, and the last test executions' runs on the sprint, tracking,
+//! regression and sign-off pages alike. [`Cached`] keeps those answers:
+//! - what rarely changes (issue types, versions, components, priorities, severities, link types,
+//!   fields, sprints, you) for [`META_TTL`];
+//! - lists of issues and test results for [`READ_TTL`], and none of them after the app changes
+//!   anything in Jira.
+//!
+//! Reading one issue by key is never kept: it is cheap, and a change must start from what Jira
+//! has now (the Jira changes log records the value before it for Undo). "Read Jira again" in the
+//! app forgets everything ([`JiraApi::forget`]).
+use std::any::Any;
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use async_trait::async_trait;
+
+use crate::jira::{FieldChange, JiraApi};
+use crate::models::{Issue, JiraUser, Project, Sprint, TestRun, TestStep, Version};
+
+/// How long what rarely changes is kept.
+pub const META_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long lists of issues and test results are kept.
+pub const READ_TTL: Duration = Duration::from_secs(90);
+/// Entries kept at most; past it the expired ones go, then every list.
+const MAX_ENTRIES: usize = 400;
+
+type Entry = (Instant, Duration, Arc<dyn Any + Send + Sync>);
+
+pub struct Cached {
+    inner: Arc<dyn JiraApi>,
+    entries: Mutex<HashMap<String, Entry>>,
+}
+
+impl Cached {
+    pub fn wrap(inner: Arc<dyn JiraApi>) -> Arc<dyn JiraApi> {
+        Arc::new(Self::new(inner))
+    }
+
+    pub fn new(inner: Arc<dyn JiraApi>) -> Self {
+        Self {
+            inner,
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The answer kept under `key` while it is fresh, else `read`'s (kept when it succeeds).
+    async fn get<T, F>(&self, key: String, ttl: Duration, read: F) -> Result<T>
+    where
+        T: Clone + Send + Sync + 'static,
+        F: Future<Output = Result<T>>,
+    {
+        if let Some((at, ttl, v)) = self.entries.lock().unwrap().get(&key) {
+            if at.elapsed() < *ttl {
+                if let Some(v) = v.downcast_ref::<T>() {
+                    return Ok(v.clone());
+                }
+            }
+        }
+        let v = read.await?;
+        let mut m = self.entries.lock().unwrap();
+        if m.len() >= MAX_ENTRIES {
+            m.retain(|_, (at, ttl, _)| at.elapsed() < *ttl);
+            if m.len() >= MAX_ENTRIES {
+                m.retain(|k, _| k.starts_with("meta:"));
+            }
+        }
+        m.insert(key, (Instant::now(), ttl, Arc::new(v.clone())));
+        Ok(v)
+    }
+
+    fn meta<T, F>(&self, key: String, read: F) -> impl Future<Output = Result<T>> + '_
+    where
+        T: Clone + Send + Sync + 'static,
+        F: Future<Output = Result<T>> + 'static,
+    {
+        self.get(format!("meta:{key}"), META_TTL, read)
+    }
+
+    /// After a change in Jira: lists and test results are read again.
+    fn changed(&self) {
+        self.entries
+            .lock()
+            .unwrap()
+            .retain(|k, _| k.starts_with("meta:"));
+    }
+
+    /// Entries kept now (for tests).
+    pub fn len(&self) -> usize {
+        self.entries.lock().unwrap().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// A search for given issues by key: read each time.
+fn by_key(jql: &str) -> bool {
+    let j = jql.trim_start().to_lowercase();
+    j.starts_with("key in") || j.starts_with("key =") || j.starts_with("issuekey")
+}
+
+#[allow(clippy::too_many_arguments)]
+#[async_trait]
+impl JiraApi for Cached {
+    fn forget(&self) {
+        self.entries.lock().unwrap().clear();
+        self.inner.forget();
+    }
+    async fn list_projects(&self) -> Result<Vec<Project>> {
+        let inner = self.inner.clone();
+        self.meta(
+            "projects".into(),
+            async move { inner.list_projects().await },
+        )
+        .await
+    }
+    async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        if by_key(jql) {
+            return self.inner.search(jql, limit).await;
+        }
+        self.get(
+            format!("search:{limit}:{jql}"),
+            READ_TTL,
+            self.inner.search(jql, limit),
+        )
+        .await
+    }
+    async fn create_issue(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+    ) -> Result<String> {
+        let r = self
+            .inner
+            .create_issue(project, issue_type, summary, description, labels, priority)
+            .await;
+        self.changed();
+        r
+    }
+    async fn create_test(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fix_versions: &[String],
+    ) -> Result<(String, Vec<String>)> {
+        let r = self
+            .inner
+            .create_test(
+                project,
+                issue_type,
+                summary,
+                description,
+                labels,
+                priority,
+                fix_versions,
+            )
+            .await;
+        self.changed();
+        r
+    }
+    async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        let r = self.inner.add_test_steps(key, steps).await;
+        self.changed();
+        r
+    }
+    async fn set_description(&self, key: &str, description: &str) -> Result<()> {
+        let r = self.inner.set_description(key, description).await;
+        self.changed();
+        r
+    }
+    async fn set_cucumber(&self, key: &str, steps: &str) -> Result<bool> {
+        let r = self.inner.set_cucumber(key, steps).await;
+        self.changed();
+        r
+    }
+    async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
+        let r = self.inner.link(test_key, requirement_key, link_type).await;
+        self.changed();
+        r
+    }
+    async fn unlink(&self, a: &str, b: &str, link_type: &str) -> Result<()> {
+        let r = self.inner.unlink(a, b, link_type).await;
+        self.changed();
+        r
+    }
+    async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
+        self.get(
+            format!("runs:{execution_key}"),
+            READ_TTL,
+            self.inner.execution_runs(execution_key),
+        )
+        .await
+    }
+    async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
+        self.get(format!("steps:{key}"), READ_TTL, self.inner.test_steps(key))
+            .await
+    }
+    async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
+        self.get(
+            format!("dates:{execution_key}"),
+            READ_TTL,
+            self.inner.run_dates(execution_key),
+        )
+        .await
+    }
+    async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
+        let r = self.inner.add_run_defect(execution, test, defect).await;
+        self.changed();
+        r
+    }
+    async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
+        let (inner, p) = (self.inner.clone(), project.to_string());
+        self.meta(format!("sprints:{project}"), async move {
+            inner.sprints(&p).await
+        })
+        .await
+    }
+    async fn add_tests_to_execution(
+        &self,
+        execution_key: &str,
+        tests: &[String],
+        link_type: &str,
+    ) -> Result<&'static str> {
+        let r = self
+            .inner
+            .add_tests_to_execution(execution_key, tests, link_type)
+            .await;
+        self.changed();
+        r
+    }
+    async fn components(&self, project: &str) -> Result<Vec<String>> {
+        let (inner, p) = (self.inner.clone(), project.to_string());
+        self.meta(format!("components:{project}"), async move {
+            inner.components(&p).await
+        })
+        .await
+    }
+    async fn severities(&self) -> Result<Vec<String>> {
+        let inner = self.inner.clone();
+        self.meta("severities".into(), async move { inner.severities().await })
+            .await
+    }
+    async fn priorities(&self) -> Result<Vec<String>> {
+        let inner = self.inner.clone();
+        self.meta("priorities".into(), async move { inner.priorities().await })
+            .await
+    }
+    async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
+        let (inner, p) = (self.inner.clone(), project.to_string());
+        self.meta(format!("types:{project}"), async move {
+            inner.issue_types(&p).await
+        })
+        .await
+    }
+    async fn versions(&self, project: &str) -> Result<Vec<Version>> {
+        let (inner, p) = (self.inner.clone(), project.to_string());
+        self.meta(format!("versions:{project}"), async move {
+            inner.versions(&p).await
+        })
+        .await
+    }
+    async fn link_types(&self) -> Result<Vec<String>> {
+        let inner = self.inner.clone();
+        self.meta("link_types".into(), async move { inner.link_types().await })
+            .await
+    }
+    async fn fields(&self) -> Result<Vec<(String, String)>> {
+        let inner = self.inner.clone();
+        self.meta("fields".into(), async move { inner.fields().await })
+            .await
+    }
+    async fn precondition_field(&self) -> Result<Option<(String, String)>> {
+        let inner = self.inner.clone();
+        self.meta("precondition_field".into(), async move {
+            inner.precondition_field().await
+        })
+        .await
+    }
+    async fn create_precondition(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        conditions: &str,
+    ) -> Result<Option<String>> {
+        let r = self
+            .inner
+            .create_precondition(project, issue_type, summary, conditions)
+            .await;
+        self.changed();
+        r
+    }
+    async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
+        let r = self.inner.add_precondition(precondition, test).await;
+        self.changed();
+        r
+    }
+    async fn me(&self) -> Result<String> {
+        let inner = self.inner.clone();
+        self.meta("me".into(), async move { inner.me().await })
+            .await
+    }
+    async fn myself(&self) -> Result<Option<JiraUser>> {
+        let inner = self.inner.clone();
+        self.meta("myself".into(), async move { inner.myself().await })
+            .await
+    }
+    async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
+        // a comment changes no list or result
+        self.inner.add_comment(key, body).await
+    }
+    async fn test_set_tests(&self, set_key: &str) -> Result<Option<Vec<String>>> {
+        self.get(
+            format!("set:{set_key}"),
+            READ_TTL,
+            self.inner.test_set_tests(set_key),
+        )
+        .await
+    }
+    async fn change_test_set(
+        &self,
+        set_key: &str,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<()> {
+        let r = self.inner.change_test_set(set_key, add, remove).await;
+        self.changed();
+        r
+    }
+    async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
+        let r = self.inner.set_field(key, change).await;
+        self.changed();
+        r
+    }
+    async fn find_users(&self, query: &str) -> Result<Vec<JiraUser>> {
+        self.inner.find_users(query).await
+    }
+    async fn assign(&self, key: &str, user_id: &str, name: &str) -> Result<()> {
+        let r = self.inner.assign(key, user_id, name).await;
+        self.changed();
+        r
+    }
+    async fn create_epic(
+        &self,
+        project: &str,
+        issue_type: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<String> {
+        let r = self
+            .inner
+            .create_epic(project, issue_type, name, description)
+            .await;
+        self.changed();
+        r
+    }
+    async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
+        let r = self.inner.set_epic(key, epic).await;
+        self.changed();
+        r
+    }
+    async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
+        let r = self.inner.set_text(key, field, text).await;
+        self.changed();
+        r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Counts the reads that reach "Jira".
+    #[derive(Default)]
+    struct Counting {
+        reads: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl JiraApi for Counting {
+        async fn list_projects(&self) -> Result<Vec<Project>> {
+            Ok(vec![])
+        }
+        async fn search(&self, _jql: &str, _limit: usize) -> Result<Vec<Issue>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![Issue {
+                key: "P-1".into(),
+                ..Default::default()
+            }])
+        }
+        async fn create_issue(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &[String],
+            _: Option<&str>,
+        ) -> Result<String> {
+            Ok("P-2".into())
+        }
+        async fn link(&self, _: &str, _: &str, _: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn issue_types(&self, _project: &str) -> Result<Vec<String>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(vec!["Story".into()])
+        }
+        async fn execution_runs(&self, _: &str) -> Result<Option<Vec<TestRun>>> {
+            let n = self.reads.fetch_add(1, Ordering::SeqCst);
+            if n > 100 {
+                anyhow::bail!("down")
+            }
+            Ok(Some(vec![]))
+        }
+    }
+
+    #[tokio::test]
+    async fn jira_is_read_once_until_something_changes() {
+        let inner = Arc::new(Counting::default());
+        let c = Cached::new(inner.clone());
+        let n = || inner.reads.load(Ordering::SeqCst);
+        for _ in 0..3 {
+            c.issue_types("P").await.unwrap();
+            c.search("project = P", 50).await.unwrap();
+            c.execution_runs("P-9").await.unwrap();
+        }
+        assert_eq!(n(), 3);
+        // another project, another limit: read
+        c.issue_types("Q").await.unwrap();
+        c.search("project = P", 51).await.unwrap();
+        assert_eq!(n(), 5);
+        // one issue by key: always read
+        c.search("key in (P-1)", 1).await.unwrap();
+        c.search("key in (P-1)", 1).await.unwrap();
+        assert_eq!(n(), 7);
+        // a change: lists and runs are read again, issue types are kept
+        c.link("P-1", "P-3", "Tests").await.unwrap();
+        c.issue_types("P").await.unwrap();
+        c.search("project = P", 50).await.unwrap();
+        c.execution_runs("P-9").await.unwrap();
+        assert_eq!(n(), 9);
+        // Read Jira again: everything is read again
+        c.forget();
+        assert!(c.is_empty());
+        c.issue_types("P").await.unwrap();
+        assert_eq!(n(), 10);
+    }
+
+    #[test]
+    fn searches_by_key_are_recognised() {
+        assert!(by_key("key in (A-1, A-2)"));
+        assert!(by_key(" KEY = A-1"));
+        assert!(!by_key("project = A AND key > A-1"));
+    }
+}

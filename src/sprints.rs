@@ -300,24 +300,28 @@ impl Analyzer {
             .flatten()
             .filter_map(|x| Some((x["key"].as_str()?.to_string(), x)))
             .collect();
-        let last = self.recent_runs(project).await;
         let linked_bugs: BTreeSet<String> = stories
             .iter()
             .flat_map(|s| s.links.iter())
             .filter(|l| is_bug(&l.issue_type))
             .map(|l| l.key.clone())
             .collect();
-        let mut bug_info: BTreeMap<String, Issue> = BTreeMap::new();
         let keys: Vec<String> = linked_bugs.into_iter().collect();
-        for chunk in keys.chunks(100) {
-            if let Ok(found) = self
-                .jira
-                .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
-                .await
-            {
-                bug_info.extend(found.into_iter().map(|i| (i.key.clone(), i)));
+        // the bugs linked to the stories, and the tests' last results: read side by side
+        let read_bugs = async {
+            let mut bug_info: BTreeMap<String, Issue> = BTreeMap::new();
+            for chunk in keys.chunks(100) {
+                if let Ok(found) = self
+                    .jira
+                    .search(&format!("key in ({})", chunk.join(", ")), chunk.len())
+                    .await
+                {
+                    bug_info.extend(found.into_iter().map(|i| (i.key.clone(), i)));
+                }
             }
-        }
+            bug_info
+        };
+        let (last, mut bug_info) = tokio::join!(self.recent_runs(project), read_bugs);
         for b in &bugs {
             bug_info.insert(b.key.clone(), b.clone());
         }

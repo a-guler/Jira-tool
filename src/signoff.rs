@@ -939,8 +939,19 @@ impl Analyzer {
         let mut latest: BTreeMap<String, (String, String)> = BTreeMap::new();
         let mut progress = vec![];
         let mut results = true;
-        for e in &execs {
-            let runs = match self.jira.execution_runs(&e.key).await {
+        // read side by side (Jira answers each in its own time), used in the executions' order
+        let read: Vec<Result<Option<Vec<TestRun>>>> = {
+            use futures::StreamExt;
+            let jira = &self.jira;
+            let keys: Vec<String> = execs.iter().map(|e| e.key.clone()).collect();
+            futures::stream::iter(keys)
+                .map(|k| async move { jira.execution_runs(&k).await })
+                .buffered(6)
+                .collect()
+                .await
+        };
+        for (e, runs) in execs.iter().zip(read) {
+            let runs = match runs {
                 Ok(Some(r)) => r,
                 Ok(None) => {
                     results = false;

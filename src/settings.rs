@@ -583,10 +583,14 @@ pub fn build_backends(
         )
     };
     if s.demo_mode {
-        return Ok((demo_jira.clone(), metered(Arc::new(DemoAi))));
+        // kept like real Jira's answers, so the demo behaves the same
+        return Ok((
+            crate::jira_cache::Cached::wrap(demo_jira.clone()),
+            metered(Arc::new(DemoAi)),
+        ));
     }
     let jira: Arc<dyn JiraApi> = if jira_configured(s) {
-        Arc::new(JiraClient::new(s)?)
+        crate::jira_cache::Cached::wrap(Arc::new(JiraClient::new(s)?))
     } else {
         Arc::new(NotConfigured(
             "Jira is not configured yet: open Settings and enter the Jira address and API token",

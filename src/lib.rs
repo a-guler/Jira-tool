@@ -13,6 +13,7 @@ pub mod export;
 pub mod gherkin;
 pub mod hygiene;
 pub mod jira;
+pub mod jira_cache;
 pub mod knowledge;
 pub mod lead;
 pub mod limits;
