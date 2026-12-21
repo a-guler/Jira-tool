@@ -580,6 +580,8 @@ match.
 
 **Draft with AI** writes a user story, a description and acceptance criteria. Every criterion
 names the test, NCR or epic sentence it comes from; open questions are listed instead of guessed.
+If the AI answer comes back without acceptance criteria, the draft is asked for once more; drafts
+saved by an earlier version with the answer inside the user story are repaired when shown.
 The draft is checked before you create it: criteria without an observable result (*Then …*), vague
 words (*quickly, user-friendly…*), criteria that no evidence backs and stories that already exist.
 Edit it, then **Create in Jira**: the story gets the `documented-behaviour` label, its epic, a

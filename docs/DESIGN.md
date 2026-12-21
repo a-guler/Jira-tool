@@ -38,7 +38,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
 | Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC), parse issues and links, create issues, create links |
-| AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round |
+| AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round; answers in Python style (single quotes, `True`/`None`) or with the rest of the answer quoted inside one field (`fix_mixed_quotes`) are read; `complete_json_with(…, true)` makes every schema field required |
 | Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
@@ -251,7 +251,9 @@ story is within the duplicate threshold. Gap ids are fingerprints, so statuses
 (open/drafted/published/dismissed) survive a re-run. Saved as setting `stories:{project}`.
 Drafting (`STORY_SYSTEM`) gets the evidence, the epic and its sibling stories and house-style
 examples; `check_draft` flags criteria without a *Then*, vague words, criteria without evidence and
-near-duplicate stories. Publishing creates the story type (first non-bug requirement type) with
+near-duplicate stories. The draft schema requires every field and at least one criterion; an answer
+without criteria or user story is asked again once. Saved drafts whose fields hold the rest of the
+answer (`','description':…`) are repaired when read (`repair_draft`). Publishing creates the story type (first non-bug requirement type) with
 label `documented-behaviour`, `set_epic` (Cloud: `parent`; Server: *Epic Link*), the AC field via
 `set_text` when configured, and links to every evidence issue; dry run writes nothing.
 

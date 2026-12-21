@@ -2,6 +2,7 @@
 //!
 //! `AI_API_STYLE=openai`    -> `POST {AI_BASE_URL}/chat/completions`
 //! `AI_API_STYLE=anthropic` -> `POST {AI_BASE_URL}/v1/messages` (Anthropic Messages API)
+use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -168,8 +169,218 @@ pub fn extract_json(text: &str) -> Result<Value> {
         return Ok(v);
     }
     match (t.find('{'), t.rfind('}')) {
-        (Some(a), Some(b)) if b > a => Ok(serde_json::from_str(&t[a..=b])?),
+        (Some(a), Some(b)) if b > a => {
+            let obj = &t[a..=b];
+            serde_json::from_str(obj).or_else(|e| {
+                // a Python-style answer ('single quotes', True/None) is read too
+                serde_json::from_str(&balance(&pythonish_to_json(obj))).map_err(|_| e.into())
+            })
+        }
         _ => bail!("no JSON object in model answer"),
+    }
+}
+
+/// Python-style literals ('single quotes', True / False / None, a comma before ] or }) as JSON.
+/// Some models switch to this in the middle of an answer. A single quote ends a string only
+/// before , : ] } or the end, so an apostrophe in a word ("Jira'da") stays part of the text.
+pub fn pythonish_to_json(s: &str) -> String {
+    let ch: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 16);
+    let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
+    let mut i = 0;
+    while i < ch.len() {
+        let c = ch[i];
+        if c == '"' {
+            // a JSON string: as it is
+            out.push('"');
+            i += 1;
+            while i < ch.len() {
+                let d = ch[i];
+                out.push(d);
+                i += 1;
+                if d == '\\' && i < ch.len() {
+                    out.push(ch[i]);
+                    i += 1;
+                } else if d == '"' {
+                    break;
+                }
+            }
+        } else if c == '\'' {
+            out.push('"');
+            i += 1;
+            while i < ch.len() {
+                let d = ch[i];
+                if d == '\\' && i + 1 < ch.len() {
+                    match ch[i + 1] {
+                        '\'' => out.push('\''),
+                        n => {
+                            out.push('\\');
+                            out.push(n);
+                        }
+                    }
+                    i += 2;
+                    continue;
+                }
+                if d == '\'' {
+                    let next = ch[i + 1..].iter().find(|c| !c.is_whitespace());
+                    if matches!(next, None | Some(',' | ':' | ']' | '}')) {
+                        i += 1;
+                        break;
+                    }
+                }
+                match d {
+                    '"' => out.push_str("\\\""),
+                    '\n' => out.push_str("\\n"),
+                    '\r' | '\t' => out.push(' '),
+                    _ => out.push(d),
+                }
+                i += 1;
+            }
+            out.push('"');
+        } else {
+            let at = |w: &str| {
+                let n = w.chars().count();
+                ch[i..].iter().take(n).copied().eq(w.chars())
+                    && !word(i.checked_sub(1).and_then(|j| ch.get(j)))
+                    && !word(ch.get(i + n))
+            };
+            if let Some((w, j)) = [("True", "true"), ("False", "false"), ("None", "null")]
+                .into_iter()
+                .find(|(w, _)| at(w))
+            {
+                out.push_str(j);
+                i += w.len();
+                continue;
+            }
+            if c == ']' || c == '}' {
+                // a trailing comma
+                let kept = out.trim_end().len();
+                if out[..kept].ends_with(',') {
+                    out.truncate(kept - 1);
+                }
+            }
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Close what a cut-off JSON text left open: a string, then its arrays and objects.
+pub fn balance(s: &str) -> String {
+    let mut stack = vec![];
+    let (mut in_str, mut esc) = (false, false);
+    for c in s.chars() {
+        if in_str {
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, '\\') => esc = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' => stack.push('}'),
+            '[' => stack.push(']'),
+            '}' | ']' => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    let mut out = s.trim_end().trim_end_matches(',').to_string();
+    if in_str {
+        out.push('"');
+    }
+    while let Some(c) = stack.pop() {
+        out.push(c);
+    }
+    out
+}
+
+/// The property names of a JSON schema, at every depth.
+fn schema_keys(schema: &Value, keys: &mut BTreeSet<String>) {
+    match schema {
+        Value::Object(o) => {
+            if let Some(Value::Object(props)) = o.get("properties") {
+                keys.extend(props.keys().cloned());
+            }
+            o.values().for_each(|v| schema_keys(v, keys));
+        }
+        Value::Array(a) => a.iter().for_each(|v| schema_keys(v, keys)),
+        _ => {}
+    }
+}
+
+/// A model that switches from JSON to Python-style quotes in the middle of an answer, under a
+/// JSON grammar, leaves the rest of the answer inside one string:
+/// `"user_story": "As a … .','description':'…','acceptance_criteria':[{'text': …}]}"`.
+/// Such a string is read again and its fields are put in place (the string itself, and the
+/// fields that are missing or empty). Objects at every depth are checked.
+pub fn fix_mixed_quotes(v: &mut Value, keys: &BTreeSet<String>) {
+    if keys.is_empty() {
+        return;
+    }
+    let alt = keys
+        .iter()
+        .map(|k| regex::escape(k))
+        .collect::<Vec<_>>()
+        .join("|");
+    let Ok(re) = Regex::new(&format!(r#"['"]\s*,\s*['"]({alt})['"]\s*:"#)) else {
+        return;
+    };
+    fix_mixed(v, keys, &re);
+}
+fn fix_mixed(v: &mut Value, keys: &BTreeSet<String>, re: &Regex) {
+    match v {
+        Value::Object(obj) => {
+            let mixed: Vec<String> = obj
+                .iter()
+                .filter(|(_, x)| x.as_str().is_some_and(|s| re.is_match(s)))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for f in mixed {
+                let text = obj[&f].as_str().unwrap_or_default().to_string();
+                let py = format!("{{'{f}':'{text}");
+                let Ok(Value::Object(found)) =
+                    serde_json::from_str::<Value>(&balance(&pythonish_to_json(&py)))
+                else {
+                    continue;
+                };
+                for (k, x) in found {
+                    let empty = match obj.get(&k) {
+                        None | Some(Value::Null) => true,
+                        Some(Value::String(t)) => k == f || t.trim().is_empty(),
+                        Some(Value::Array(a)) => a.is_empty(),
+                        _ => false,
+                    };
+                    if empty && keys.contains(&k) {
+                        obj.insert(k, x);
+                    }
+                }
+            }
+            obj.values_mut().for_each(|x| fix_mixed(x, keys, re));
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| fix_mixed(x, keys, re)),
+        _ => {}
+    }
+}
+
+/// Mark every property of every object in a schema as required, so a server that turns the
+/// schema into a grammar cannot let the model leave a field out.
+pub fn require_all(schema: &mut Value) {
+    match schema {
+        Value::Object(o) => {
+            if let Some(Value::Object(props)) = o.get("properties") {
+                let names: Vec<Value> = props.keys().map(|k| json!(k)).collect();
+                o.insert("required".into(), Value::Array(names));
+            }
+            o.values_mut().for_each(require_all);
+        }
+        Value::Array(a) => a.iter_mut().for_each(require_all),
+        _ => {}
     }
 }
 
@@ -192,19 +403,40 @@ pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
     user: &str,
     redact_pii: bool,
 ) -> Result<T> {
+    complete_json_with(ai, system, user, redact_pii, false).await
+}
+
+/// [`complete_json`]; with `all_required` every field of the schema is required, so a JSON
+/// grammar makes the model write each one (a story draft without its acceptance criteria).
+pub async fn complete_json_with<T: DeserializeOwned + JsonSchema>(
+    ai: &dyn Ai,
+    system: &str,
+    user: &str,
+    redact_pii: bool,
+    all_required: bool,
+) -> Result<T> {
     let user = if redact_pii {
         redact(user)
     } else {
         user.to_string()
     };
-    let schema = json_schema_for::<T>();
+    let mut schema = json_schema_for::<T>();
+    if all_required {
+        require_all(&mut schema);
+    }
+    let mut keys = BTreeSet::new();
+    schema_keys(&schema, &mut keys);
+    let read = |text: &str| {
+        extract_json(text).and_then(|mut v| {
+            fix_mixed_quotes(&mut v, &keys);
+            serde_json::from_value::<T>(v).map_err(Into::into)
+        })
+    };
     let system = format!(
         "{system}\n\nRespond with a single JSON object only, matching this JSON schema:\n{schema}"
     );
     let text = ai.complete(&system, &user, Some(&schema)).await?;
-    let first =
-        extract_json(&text).and_then(|v| serde_json::from_value::<T>(v).map_err(Into::into));
-    match first {
+    match read(&text) {
         Ok(v) => Ok(v),
         Err(e) => {
             tracing::warn!("invalid JSON from model, asking it to repair: {e}");
@@ -212,8 +444,7 @@ pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
             let repair = format!("{user}\n\nYour previous answer did not match the schema.\nError: {e}\n\
                                   Previous answer:\n{snippet}\nReturn the corrected JSON object only.");
             let text = ai.complete(&system, &repair, Some(&schema)).await?;
-            Ok(serde_json::from_value(extract_json(&text)?)
-                .context("model answer did not match schema")?)
+            read(&text).context("model answer did not match schema")
         }
     }
 }
@@ -696,5 +927,91 @@ mod busy_tests {
         assert!(!temporarily_blocked(500, &tr));
         let big = serde_json::json!({"error":{"message":"too many tokens in the prompt","type":"invalid_request_error"}});
         assert!(!temporarily_blocked(400, &big));
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+
+    fn keys(k: &[&str]) -> BTreeSet<String> {
+        k.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn rest_of_the_answer_inside_one_field_is_put_back() {
+        // what a model wrote under a JSON grammar after switching to Python quotes
+        let mut v = json!({
+            "summary": "RYB hattını kaldırma",
+            "user_story": "Harita kullanıcısı olarak, haritada sergilenen bir RYB hattını kaldırabilmek istiyorum; böylece artık ihtiyaç duymadığım hattı görünümden temizleyebilirim.','description':'Kullanıcı, haritada sergilenen bir RYB hattını kaldırabiliyor. Bu davranış KASIFW-488 numaralı test ile doğrulanmaktadır; halihazırda kullanıcı hikâyesi olarak belgelenmemiştir.','acceptance_criteria':[{ 'text': 'Diyelim ki haritada sergilenen bir RYB hattı var, kullanıcı hattı kaldırma işlemini gerçekleştirdiğinde, o zaman hat haritadan kaldırılır.', 'evidence': ['CXX-488']}],'open_questions':['RYB hattı kaldırma işlemi hangi kullanıcı eylemiyle (menü, sağ tık, araç çubuğu vb.) tetikleniyor?','Kaldırılan hat kalıcı olarak siliniyor mu, yoksa yalnızca görünümden mi kaldırılıyor?','Kaldırma işleminde kullanıcıya onay mesajı gösteriliyor mu?','Kaldırma işlemi geri alınabilir mi?'],'split':[]}"
+        });
+        let k = keys(&[
+            "summary",
+            "user_story",
+            "description",
+            "acceptance_criteria",
+            "open_questions",
+            "split",
+            "text",
+            "evidence",
+        ]);
+        fix_mixed_quotes(&mut v, &k);
+        assert_eq!(v["summary"], "RYB hattını kaldırma");
+        assert!(v["user_story"]
+            .as_str()
+            .unwrap()
+            .ends_with("görünümden temizleyebilirim."));
+        assert!(v["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("Kullanıcı, haritada"));
+        assert_eq!(v["acceptance_criteria"][0]["evidence"], json!(["CXX-488"]));
+        assert!(v["acceptance_criteria"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("kaldırılır."));
+        assert_eq!(v["open_questions"].as_array().unwrap().len(), 4);
+        assert_eq!(v["split"], json!([]));
+        // a cut-off answer is closed and read as far as it goes
+        let mut cut = json!({"summary": "S", "user_story": "As a user, I want x.','description':'Shown on the map','acceptance_criteria':[{'text': 'Given a line"});
+        fix_mixed_quotes(&mut cut, &k);
+        assert_eq!(cut["user_story"], "As a user, I want x.");
+        assert_eq!(cut["description"], "Shown on the map");
+        assert_eq!(cut["acceptance_criteria"][0]["text"], "Given a line");
+        // a normal answer is left alone, apostrophes included
+        let mut fine =
+            json!({"summary": "Jira'da hat kaldırma", "user_story": "As a user, I can't, can I?"});
+        let before = fine.clone();
+        fix_mixed_quotes(&mut fine, &k);
+        assert_eq!(fine, before);
+    }
+
+    #[test]
+    fn python_style_answers_are_read() {
+        let v = extract_json(
+            "{'summary': 'Hattı Jira'da kaldır', 'ok': True, 'n': None, 'tags': ['a', 'b',],}",
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({"summary": "Hattı Jira'da kaldır", "ok": true, "n": null, "tags": ["a", "b"]})
+        );
+        // double quotes inside single-quoted text, and an escaped quote
+        let v = extract_json(r#"{'t': 'say "hi"', 'u': 'it\'s'}"#).unwrap();
+        assert_eq!(v, json!({"t": "say \"hi\"", "u": "it's"}));
+        // words that only contain True/None stay as they are
+        assert_eq!(
+            pythonish_to_json("{'a': 'Nonetheless', 'b': TrueColor}"),
+            "{\"a\": \"Nonetheless\", \"b\": TrueColor}"
+        );
+    }
+
+    #[test]
+    fn every_field_can_be_required() {
+        let mut s = json!({"type": "object", "properties": {"a": {"type": "string"},
+            "b": {"type": "array", "items": {"type": "object", "properties": {"x": {}, "y": {}}}}}});
+        require_all(&mut s);
+        assert_eq!(s["required"], json!(["a", "b"]));
+        assert_eq!(s["properties"]["b"]["items"]["required"], json!(["x", "y"]));
     }
 }

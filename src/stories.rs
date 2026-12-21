@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Tier};
+use crate::ai::{complete_json, complete_json_with, Tier};
 use crate::analyzer::{
     clip, coverage_map, fingerprint, language_rule, shorten, wait_cancelled, Analyzer,
 };
@@ -230,6 +230,57 @@ pub struct EpicGap {
     pub quote: String,
 }
 
+/// A draft saved before the model's mixed quotes were read correctly: the rest of the answer in
+/// its user story or description is put back into the fields it belongs to.
+fn repair_draft(d: &mut Value) {
+    let text_of = |k: &str| d[k].as_str().unwrap_or_default().to_string();
+    if !["summary", "user_story", "description"]
+        .iter()
+        .any(|k| text_of(k).contains("','") || text_of(k).contains("', '"))
+    {
+        return;
+    }
+    let mut v = json!({
+        "summary": d["summary"], "user_story": d["user_story"], "description": d["description"],
+        "acceptance_criteria": d["criteria"], "open_questions": d["questions"], "split": d["split"],
+    });
+    let keys: std::collections::BTreeSet<String> = [
+        "summary",
+        "user_story",
+        "description",
+        "acceptance_criteria",
+        "open_questions",
+        "split",
+        "text",
+        "evidence",
+    ]
+    .iter()
+    .map(|k| k.to_string())
+    .collect();
+    crate::ai::fix_mixed_quotes(&mut v, &keys);
+    if v["user_story"] == d["user_story"]
+        && v["summary"] == d["summary"]
+        && v["description"] == d["description"]
+    {
+        return;
+    }
+    for (from, to) in [
+        ("summary", "summary"),
+        ("user_story", "user_story"),
+        ("description", "description"),
+        ("acceptance_criteria", "criteria"),
+        ("open_questions", "questions"),
+        ("split", "split"),
+    ] {
+        d[to] = v[from].clone();
+    }
+    // the checks were made on the broken draft
+    let has_criteria = d["criteria"].as_array().is_some_and(|c| !c.is_empty());
+    if let Some(checks) = d["checks"].as_array_mut() {
+        checks.retain(|c| !(has_criteria && c == "No acceptance criteria."));
+    }
+}
+
 #[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct StoryDraft {
     pub summary: String,
@@ -238,6 +289,7 @@ pub struct StoryDraft {
     #[serde(default)]
     pub description: String,
     #[serde(default)]
+    #[schemars(length(min = 1))]
     pub acceptance_criteria: Vec<Criterion>,
     #[serde(default)]
     pub open_questions: Vec<String>,
@@ -367,7 +419,13 @@ impl Analyzer {
 
     /// The saved result of the last search, with drafts.
     pub fn missing_stories(&self, project: &str) -> Result<Option<Value>> {
-        self.store.get_setting(&setting_key(project))
+        let mut v: Option<Value> = self.store.get_setting(&setting_key(project))?;
+        if let Some(gaps) = v.as_mut().and_then(|v| v["gaps"].as_array_mut()) {
+            gaps.iter_mut()
+                .filter(|g| g["draft"].is_object())
+                .for_each(|g| repair_draft(&mut g["draft"]));
+        }
+        Ok(v)
     }
 
     /// Look for behaviour without a story. Keeps the gaps already drafted, published or dismissed.
@@ -1020,7 +1078,8 @@ impl Analyzer {
             "{SPLIT_SYSTEM}{told}{}",
             language_rule(&self.s.output_language)
         );
-        let s: Split = complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        let s: Split =
+            complete_json_with(self.ai.as_ref(), &system, &user, self.s.redact_pii, true).await?;
         // every item in at least one part (it may show several features): unknown keys dropped,
         // items left out go to the part whose text shares the most words with them, and a part
         // without items gets the item closest to it
@@ -1679,10 +1738,38 @@ impl Analyzer {
             "{STORY_SYSTEM}{told}{}",
             language_rule(&self.s.output_language)
         );
-        let mut d: StoryDraft =
-            complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
-        d.summary = clip(d.summary.trim(), 255);
+        // every field required: a JSON grammar cannot let the model leave the criteria out
+        let ask = |user: String| {
+            let system = system.clone();
+            async move {
+                complete_json_with::<StoryDraft>(
+                    self.ai.as_ref(),
+                    &system,
+                    &user,
+                    self.s.redact_pii,
+                    true,
+                )
+                .await
+            }
+        };
+        let mut d = ask(user.clone()).await?;
         d.acceptance_criteria.retain(|c| !c.text.trim().is_empty());
+        if d.acceptance_criteria.is_empty() || d.user_story.trim().is_empty() {
+            // an answer without criteria (or with the rest of it in one field): asked once more
+            tracing::warn!("story draft for {id} came back incomplete; asking again");
+            let again = format!(
+                "{user}\n\nYour previous answer was incomplete: every field must be filled, with \
+                 2-8 acceptance criteria as objects {{\"text\": …, \"evidence\": […]}}. Use double \
+                 quotes for every JSON string."
+            );
+            if let Ok(mut e) = ask(again).await {
+                e.acceptance_criteria.retain(|c| !c.text.trim().is_empty());
+                if !e.acceptance_criteria.is_empty() {
+                    d = e;
+                }
+            }
+        }
+        d.summary = clip(d.summary.trim(), 255);
         let checks = self.check_draft(&d, &keys, &stories).await;
         self.update_gap(project, id, |g| {
             g["draft"] = json!({
@@ -1948,6 +2035,57 @@ impl Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn story_draft_schema_needs_every_field_and_a_criterion() {
+        let mut s = crate::ai::json_schema_for::<StoryDraft>();
+        crate::ai::require_all(&mut s);
+        assert_eq!(s["properties"]["acceptance_criteria"]["minItems"], 1);
+        let req: Vec<&str> = s["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| x.as_str())
+            .collect();
+        for k in [
+            "summary",
+            "user_story",
+            "description",
+            "acceptance_criteria",
+            "open_questions",
+            "split",
+        ] {
+            assert!(req.contains(&k), "{k} required");
+        }
+        assert_eq!(
+            s["properties"]["acceptance_criteria"]["items"]["required"],
+            json!(["evidence", "text"])
+        );
+    }
+
+    #[test]
+    fn saved_draft_with_mixed_quotes_is_repaired() {
+        let mut d = json!({
+            "summary": "RYB hattını kaldırma",
+            "user_story": "Harita kullanıcısı olarak, RYB hattını kaldırabilmek istiyorum.','description':'Kullanıcı hattı kaldırabiliyor.','acceptance_criteria':[{ 'text': 'Diyelim ki bir hat var, o zaman hat kaldırılır.', 'evidence': ['CXX-488']}],'open_questions':['Geri alınabilir mi?'],'split':[]}",
+            "description": "", "criteria": [], "questions": [], "split": [],
+            "checks": ["No acceptance criteria.", "Something else."],
+        });
+        repair_draft(&mut d);
+        assert_eq!(
+            d["user_story"],
+            "Harita kullanıcısı olarak, RYB hattını kaldırabilmek istiyorum."
+        );
+        assert_eq!(d["description"], "Kullanıcı hattı kaldırabiliyor.");
+        assert_eq!(d["criteria"][0]["evidence"], json!(["CXX-488"]));
+        assert_eq!(d["questions"], json!(["Geri alınabilir mi?"]));
+        assert_eq!(d["checks"], json!(["Something else."]));
+        // a good draft is left as it is
+        let good = json!({"summary": "S", "user_story": "As a user, I can't, can I?", "description": "", "criteria": [{"text": "x"}]});
+        let mut g = good.clone();
+        repair_draft(&mut g);
+        assert_eq!(g, good);
+    }
 
     #[test]
     fn words_and_ids() {
