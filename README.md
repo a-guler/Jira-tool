@@ -568,10 +568,12 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 - **Business rules**, **Out of scope** and **Test environment and data**: added to the instructions
   of every story.
 - **Questions from the assistant**: at the end of each analysis the AI lists up to 12 things it had to
-  guess (conflicts, missing limits, unclear terms, roles, missing rules), most important first, with
-  likely answers to pick from. Your answer is kept and used from the next analysis on; a question
-  you answer or mark *Not relevant* is not asked again. *Ask again* asks now. The tab shows the number
-  of open questions (❓).
+  guess (conflicts, missing limits, unclear terms, roles, missing rules), most important first. They
+  are listed one per line (a coloured dot for how important); one is open at a time. Click a likely
+  answer to save it in one click, or write your own and press Enter; the next question then opens.
+  Your answer is kept and used from the next analysis on; a question you answer or mark *Not
+  relevant* is not asked again. *Ask again* asks now. **Your answers** fold out below the questions,
+  to edit or delete. The tab shows the number of open questions (❓).
 - **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
   and your answer are also added as a comment on the stories it concerns (not in dry run).
 

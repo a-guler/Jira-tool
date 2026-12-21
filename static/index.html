@@ -441,6 +441,25 @@
   .kn-list { margin:4px 0; padding-left:20px; } .kn-list li { margin:2px 0; }
   .kn-prop { margin-top:8px; padding:8px 10px; border-radius:6px; background:var(--accent-soft); border:1px solid var(--accent-line); }
   .kn-q { padding:10px 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; }
+  .kn-qhead { display:flex; gap:8px; align-items:center; } .kn-qhead h3 { margin:0; } .kn-qhead .grow { flex:1; } .kn-qintro { font-size:13px; margin:6px 0 8px; }
+  .kn-qs { border-bottom:1px solid var(--line); } .kn-q2 { border-top:1px solid var(--line); }
+  button.kn-qrow { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:none; border:none; border-radius:0; padding:9px 6px; }
+  button.kn-qrow:hover { background:var(--subtle); } .kn-qrow .q { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .kn-q2.open .kn-qrow .q { white-space:normal; font-weight:600; } .kn-qrow .keys { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .kn-qrow .chev { color:var(--muted); font-size:11px; transition:transform .15s; } .kn-q2.open .kn-qrow .chev { transform:rotate(90deg); }
+  .kn-dot { width:9px; height:9px; border-radius:50%; background:var(--c); flex:none; }
+  .kn-qbody { padding:0 6px 14px 25px; display:flex; flex-direction:column; gap:8px; }
+  .kn-qmeta { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted); } .kn-why { font-size:13px; color:var(--muted); }
+  .kn-opts { display:flex; flex-wrap:wrap; gap:6px; } button.kn-opt { border-radius:16px; padding:4px 12px; }
+  button.kn-opt:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+  .kn-own { display:flex; gap:8px; max-width:720px; } .kn-own input { flex:1; min-width:0; }
+  .kn-qfoot { display:flex; gap:10px; align-items:center; font-size:13px; max-width:720px; } .kn-qfoot .grow { flex:1; } .kn-qfoot label { color:var(--muted); }
+  details.kn-answered { margin-top:12px; } details.kn-answered > summary { cursor:pointer; display:flex; gap:8px; align-items:center; font-weight:600; }
+  details.kn-answered > summary .muted { font-weight:400; font-size:12px; } details.kn-answered > summary::-webkit-details-marker { display:none; }
+  details.kn-answered > summary { list-style:none; } details.kn-answered > summary .chev { color:var(--muted); font-size:11px; transition:transform .15s; } details.kn-answered[open] > summary .chev { transform:rotate(90deg); }
+  .kn-a { padding:8px 0 8px 2px; border-top:1px solid var(--line); } details.kn-answered[open] > summary { margin-bottom:8px; }
+  .kn-a-q { font-size:13px; color:var(--muted); } .kn-a-row { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; } .kn-a-row .grow { flex:1; }
+  .kn-a-meta { font-size:12px; }
   .kn-qt { font-weight:600; }
   .split-ed { border:1px solid var(--accent-line); background:var(--accent-soft); border-radius:8px; padding:10px 12px; margin:8px 0; display:flex; flex-direction:column; gap:6px; }
   .split-part > .grow { flex:1; min-width:0; }
@@ -4744,7 +4763,7 @@ async function loadReport() {
 // What the AI knows about the project, which you can correct: the brief (your fields are kept
 // at later analyses), the glossary, rules, out of scope, test environment, and the AI's
 // questions after an analysis.
-const knState = { data: null, edit: null, busy: null, answers: {}, imp: null };
+const knState = { data: null, edit: null, busy: null, answers: {}, imp: null, openQ: null, showAnswers: false };
 const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
 const KN_LISTS = [
   ["story_rules", "How to write stories here", "How the team wants user stories cut and written, used by Missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
@@ -4758,7 +4777,7 @@ const KN_IMP = { high: ["Important", "var(--bad)"], medium: ["Medium", "var(--wa
 async function loadKnowledge() {
   const key = project();
   if (!key) return fill($("#knowledge"), el("div", { class: "empty" }, "Pick a project first."));
-  if (knState.data?.project !== key) { knState.data = null; knState.edit = null; knState.answers = {}; knState.imp = null; }
+  if (knState.data?.project !== key) { knState.data = null; knState.edit = null; knState.answers = {}; knState.imp = null; knState.openQ = null; }
   if (!knState.data) fill($("#knowledge"), el("div", { class: "empty" }, "Loading…"));
   try { knState.data = await api(`/api/projects/${key}/knowledge`); } catch (e) { return fill($("#knowledge"), el("div", { class: "empty" }, "Error: " + e.message)); }
   renderKnowledge();
@@ -4894,55 +4913,81 @@ function knField([f, label]) {
         el("button", { class: "linkish", onclick: () => knCall(`/proposals/${f}/dismiss`, {}, "Kept yours.") }, "Keep mine"))) : null);
 }
 
-function knQuestion(q) {
-  const d = knState.data, ans = knState.answers[q.id] ||= { text: "", comment: false };
-  const ta = el("textarea", { rows: 2, style: "width:100%", placeholder: "Your answer (or pick one above)", oninput: e => { ans.text = e.target.value; } }, ans.text);
+// The assistant's questions: one line each, one open at a time; a suggested answer saves in one click.
+function knAnswerQ(q, text) {
+  const ans = knState.answers[q.id] ||= { text: "", comment: false };
+  if (!text.trim()) return msg("Write an answer first.");
+  knState.busy = q.id; renderKnowledge();
+  knCall(`/questions/${q.id}/answer`, { body: JSON.stringify({ answer: text, comment: ans.comment }) }, r => {
+    delete knState.answers[q.id]; knState.openQ = null;
+    return r.warnings?.length ? "Saved. " + r.warnings.join(" ") : r.dry_run ? "Saved. Dry run: no comment was added in Jira."
+      : r.answer.commented?.length ? `Saved and commented on ${r.answer.commented.join(", ")}.` : "Saved. The next analysis uses it.";
+  });
+}
+
+function knQuestion(q, open) {
+  const ans = knState.answers[q.id] ||= { text: "", comment: false };
   const [imp, col] = KN_IMP[q.importance] || KN_IMP.low;
-  return el("div", { class: "kn-q" },
-    el("div", { class: "row" },
-      el("span", { class: "badge", style: `--c:${col}` }, imp), el("span", { class: "muted", style: "font-size:12px" }, KN_KIND[q.kind] || "Question"),
-      q.stories?.length ? el("span", { style: "font-size:12px" }, q.stories.map(k => [jk(k), " "])) : el("span", { class: "muted", style: "font-size:12px" }, "whole project")),
-    el("div", { class: "kn-qt", translate: "no" }, q.question),
-    q.why ? el("div", { class: "muted", style: "font-size:13px", translate: "no" }, q.why) : null,
-    q.options?.length ? el("div", { class: "fbar" }, q.options.map(o => el("button", { class: "kn-opt", translate: "no", onclick: () => { ans.text = o; ta.value = o; ta.focus(); } }, o))) : null,
-    ta,
-    el("div", { class: "fbar" },
-      el("button", { class: "primary", ...(knState.busy === q.id ? { disabled: "" } : {}), onclick: () => {
-          if (!ans.text.trim()) return msg("Write an answer first.");
-          knState.busy = q.id; renderKnowledge();
-          knCall(`/questions/${q.id}/answer`, { body: JSON.stringify({ answer: ans.text, comment: ans.comment }) }, r => {
-            delete knState.answers[q.id];
-            return r.warnings?.length ? "Saved. " + r.warnings.join(" ") : r.dry_run ? "Saved. Dry run: no comment was added in Jira."
-              : r.answer.commented?.length ? `Saved and commented on ${r.answer.commented.join(", ")}.` : "Saved. The next analysis uses it.";
-          });
-        } }, "Save answer"),
-      q.stories?.length ? el("label", { class: "muted", style: "font-size:13px", title: "Off by default: the answer is then kept in this app only" },
-        el("input", { type: "checkbox", ...(ans.comment ? { checked: "" } : {}), onchange: e => { ans.comment = e.target.checked; } }),
-        " ", "Also post it as a comment in Jira on:", " ", el("span", { translate: "no" }, q.stories.join(", ")), CFG.dry_run ? [" ", "(dry run: nothing is written)"] : "") : null,
-      el("span", { class: "grow" }),
-      el("button", { class: "linkish", title: "Not relevant: it is not asked again", onclick: () => knCall(`/questions/${q.id}/dismiss`, {}, "Not asked again.") }, "Not relevant")));
+  const busy = knState.busy === q.id, keys = q.stories || [];
+  const head = el("button", { class: "kn-qrow", "aria-expanded": String(open), onclick: () => { knState.openQ = open ? "none" : q.id; renderKnowledge(); } },
+    el("span", { class: "kn-dot", style: `--c:${col}`, title: imp }),
+    el("span", { class: "q", translate: "no" }, q.question),
+    keys.length && !open ? el("span", { class: "keys", translate: "no" }, keys.slice(0, 2).join(", ") + (keys.length > 2 ? ` +${keys.length - 2}` : "")) : null,
+    el("span", { class: "chev", "aria-hidden": "true" }, "▸"));
+  if (!open) return el("div", { class: "kn-q2" }, head);
+  const input = el("input", { type: "text", placeholder: "Or write your own answer…", value: ans.text, "aria-label": "Your answer",
+    oninput: e => { ans.text = e.target.value; }, onkeydown: e => { if (e.key === "Enter") knAnswerQ(q, ans.text); } });
+  return el("div", { class: "kn-q2 open" }, head,
+    el("div", { class: "kn-qbody" },
+      el("div", { class: "kn-qmeta" }, el("span", { class: "badge", style: `--c:${col}` }, imp), el("span", {}, KN_KIND[q.kind] || "Question"),
+        keys.length ? el("span", {}, keys.map(k => [jk(k), " "])) : el("span", {}, "whole project")),
+      q.why ? el("div", { class: "kn-why", translate: "no" }, q.why) : null,
+      q.options?.length ? el("div", { class: "kn-opts" }, q.options.map(o => el("button", { class: "kn-opt", translate: "no", title: "Answer with this",
+        ...(busy ? { disabled: "" } : {}), onclick: () => knAnswerQ(q, o) }, o))) : null,
+      el("div", { class: "kn-own" }, input, el("button", { class: "primary", ...(busy ? { disabled: "" } : {}), onclick: () => knAnswerQ(q, ans.text) }, busy ? "Saving…" : "Save")),
+      el("div", { class: "kn-qfoot" },
+        keys.length ? el("label", { title: "Off by default: the answer is then kept in this app only" },
+          el("input", { type: "checkbox", ...(ans.comment ? { checked: "" } : {}), onchange: e => { ans.comment = e.target.checked; } }),
+          " ", "Also post it as a comment in Jira", CFG.dry_run ? [" ", "(dry run: nothing is written)"] : "") : null,
+        el("span", { class: "grow" }),
+        el("button", { class: "linkish", title: "Not relevant: it is not asked again", onclick: () => { knState.openQ = null; knCall(`/questions/${q.id}/dismiss`, {}, "Not asked again."); } }, "Not relevant"))));
+}
+
+function knQuestionsCard() {
+  const d = knState.data, qs = d.questions || [], answers = d.answers || [];
+  const open = knState.openQ === "none" ? null : qs.some(q => q.id === knState.openQ) ? knState.openQ : qs[0]?.id;
+  const asking = knState.busy === "ask";
+  return el("div", { class: "card kn-qcard" },
+    el("div", { class: "kn-qhead" }, el("h3", {}, "Questions from the assistant"), qs.length ? el("span", { class: "seg-n" }, qs.length) : null, el("span", { class: "grow" }),
+      el("button", { class: "linkish", ...(asking ? { disabled: "" } : {}), title: "Ask the AI now what it had to guess (it also asks at the end of every analysis)",
+        onclick: () => { knState.busy = "ask"; renderKnowledge(); knCall("/questions/ask", {}, x => x.questions?.length ? plural(x.questions.length, "question") + " to answer." : "No new questions."); } },
+        asking ? "Asking…" : "Ask again")),
+    qs.length ? [el("p", { class: "muted kn-qintro" }, "What the AI had to guess at the last analysis. Pick an answer or write your own: the next analysis uses it."),
+        el("div", { class: "kn-qs" }, qs.map(q => knQuestion(q, q.id === open)))]
+      : el("div", { class: "muted" }, d.questions_at ? "No open questions." : d.has_brief ? "No questions yet: click Ask again." : "Analyse the project first: the AI asks its questions at the end of the analysis."),
+    answers.length ? el("details", { class: "kn-answered", ...(knState.showAnswers ? { open: "" } : {}), ontoggle: e => { knState.showAnswers = e.target.open; } },
+      el("summary", {}, el("span", { class: "chev", "aria-hidden": "true" }, "▸"), el("span", {}, "Your answers"), el("span", { class: "seg-n" }, answers.length), el("span", { class: "muted" }, "the AI uses them in every analysis")),
+      answers.map(knAnswer)) : null);
 }
 
 function knAnswer(a) {
   const editing = knState.edit === "a:" + a.id;
   const ta = editing ? el("textarea", { rows: 2, style: "width:100%" }, a.answer) : null;
-  return el("div", { class: "kn-q" },
-    el("div", { class: "kn-qt", translate: "no" }, a.question),
+  return el("div", { class: "kn-a" },
+    el("div", { class: "kn-a-q", translate: "no" }, a.question),
     editing ? el("div", {}, ta, el("div", { class: "fbar" },
         el("button", { class: "primary", onclick: async () => {
           try { knState.data = await api(`/api/projects/${project()}/knowledge/answers/${a.id}`, { method: "PUT", body: JSON.stringify({ answer: ta.value }) }); knState.edit = null; msg("Saved."); } catch (e) { msg("Error: " + e.message); }
           renderKnowledge(); } }, "Save"),
         el("button", { onclick: () => { knState.edit = null; renderKnowledge(); } }, "Cancel")))
-      : el("div", {}, "→ ", el("b", { translate: "no" }, a.answer)),
-    el("div", { class: "row muted", style: "font-size:12px" },
-      a.stories?.length ? [el("span", {}, "Stories:"), a.stories.map(k => [jk(k), " "])] : "Whole project",
-      a.commented?.length ? el("span", {}, "·") : null, a.commented?.length ? el("span", {}, "commented in Jira") : null,
-      el("span", {}, "·"), el("span", {}, ago(a.at)), el("span", { class: "grow" }),
-      editing ? null : el("button", { class: "linkish", onclick: () => { knState.edit = "a:" + a.id; renderKnowledge(); } }, "Edit"),
-      el("button", { class: "linkish", onclick: async () => {
-        if (!confirm("Delete this answer? The AI will no longer use it.")) return;
-        try { knState.data = await api(`/api/projects/${project()}/knowledge/answers/${a.id}`, { method: "DELETE" }); } catch (e) { msg("Error: " + e.message); }
-        renderKnowledge(); } }, "Delete")));
+      : el("div", { class: "kn-a-row" }, el("b", { translate: "no" }, a.answer), el("span", { class: "grow" }),
+        el("span", { class: "muted kn-a-meta" }, a.stories?.length ? el("span", { translate: "no" }, a.stories.join(", ")) : el("span", {}, "Whole project"),
+          a.commented?.length ? el("span", {}, " · ", "commented in Jira") : null, el("span", {}, ` · ${ago(a.at)}`)),
+        el("button", { class: "linkish", onclick: () => { knState.edit = "a:" + a.id; renderKnowledge(); } }, "Edit"),
+        el("button", { class: "linkish", onclick: async () => {
+          if (!confirm("Delete this answer? The AI will no longer use it.")) return;
+          try { knState.data = await api(`/api/projects/${project()}/knowledge/answers/${a.id}`, { method: "DELETE" }); } catch (e) { msg("Error: " + e.message); }
+          renderKnowledge(); } }, "Delete")));
 }
 
 // Rejected test drafts: what the AI learned from them.
@@ -5005,7 +5050,6 @@ function renderKnowledge() {
   const d = knState.data, key = project(), box = $("#knowledge");
   if (!d) return;
   $("#kn-count").textContent = d.questions?.length ? "❓" + d.questions.length : "";
-  const qs = d.questions || [];
   const file = el("input", { type: "file", accept: ".json,application/json", hidden: "", onchange: e => { const f = e.target.files[0]; e.target.value = ""; f && knImport(f); } });
   fill(box,
     el("div", { class: "card" },
@@ -5015,20 +5059,13 @@ function renderKnowledge() {
       el("div", { class: "fbar" }, file,
         d.updated_at ? el("span", { class: "muted", style: "font-size:12px" }, "Changed:", " ", ago(d.updated_at)) : null)),
     knShareCard(file),
-    el("div", { class: "card" },
-      el("div", { class: "row", style: "display:flex; gap:8px; align-items:center" }, el("h3", { style: "margin:0" }, qs.length ? `Questions from the assistant (${qs.length})` : "Questions from the assistant"), el("span", { class: "grow" }),
-        el("button", { ...(knState.busy === "ask" ? { disabled: "" } : {}), title: "Ask the AI now what it had to guess (it also asks at the end of every analysis)",
-          onclick: () => { knState.busy = "ask"; renderKnowledge(); knCall("/questions/ask", {}, x => x.questions?.length ? plural(x.questions.length, "question") + " to answer." : "No new questions."); } },
-          knState.busy === "ask" ? "Asking…" : "Ask again")),
-      el("p", { class: "muted", style: "font-size:13px" }, "What the AI had to guess at the last analysis. Answers are kept and used from the next analysis on; a question you answer or mark not relevant is not asked again."),
-      qs.length ? qs.map(knQuestion) : el("div", { class: "muted" }, d.questions_at ? "No open questions." : d.has_brief ? "No questions yet: click Ask again." : "Analyse the project first: the AI asks its questions at the end of the analysis.")),
+    knQuestionsCard(),
     el("div", { class: "card" }, el("h3", {}, "Project brief"),
       d.has_brief ? el("p", { class: "muted", style: "font-size:13px; margin-top:0" }, "The AI writes it from the stories at each analysis. What you edit is kept; when the AI later writes something else, you choose.") : null,
       d.has_brief ? KN_FIELDS.map(knField) : el("div", { class: "muted" }, "Analyse the project first: the AI writes the brief then.")),
     knLessons(),
     knGlossary(),
-    KN_LISTS.map(knListCard),
-    d.answers?.length ? el("div", { class: "card" }, el("h3", {}, `Your answers (${d.answers.length})`), d.answers.map(knAnswer)) : null);
+    KN_LISTS.map(knListCard));
 }
 
 // ------------------------------------------------------------ analysis progress
