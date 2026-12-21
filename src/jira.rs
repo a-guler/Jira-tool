@@ -149,6 +149,11 @@ pub trait JiraApi: Send + Sync {
         Ok(String::new())
     }
 
+    /// You as a Jira user (None when unknown), e.g. to assign new tests to yourself.
+    async fn myself(&self) -> Result<Option<JiraUser>> {
+        Ok(None)
+    }
+
     /// Add a comment to an issue.
     async fn add_comment(&self, _key: &str, _body: &str) -> Result<()> {
         anyhow::bail!("comments are not supported by this Jira connection")
@@ -1558,6 +1563,22 @@ impl JiraApi for JiraClient {
             .send(self.req(reqwest::Method::GET, "/rest/api/2/myself"))
             .await?;
         Ok(v["displayName"].as_str().unwrap_or_default().to_string())
+    }
+
+    async fn myself(&self) -> Result<Option<JiraUser>> {
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/myself"))
+            .await?;
+        let id = if self.s.jira_deployment == JiraDeployment::Cloud {
+            str_at(&v, &["accountId"])
+        } else {
+            str_at(&v, &["name"])
+        };
+        Ok((!id.is_empty()).then(|| JiraUser {
+            id: id.to_string(),
+            name: str_at(&v, &["displayName"]).to_string(),
+            email: str_at(&v, &["emailAddress"]).to_string(),
+        }))
     }
 
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {

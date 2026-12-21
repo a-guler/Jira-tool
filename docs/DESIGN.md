@@ -42,7 +42,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
-| Publisher | `src/publisher.rs` | Turns approved drafts into Jira issues and links; dry-run and per-run cap |
+| Publisher | `src/publisher.rs`, `src/publish_fields.rs` | Turns approved drafts into Jira issues and links, assigned and in their test set; dry-run and per-run cap; suggestions for the fields |
 | API + UI | `src/server.rs`, `static/index.html` | REST endpoints (axum); the one-page review UI is compiled into the binary |
 | Demo mode | `src/demo.rs` | Fake Jira and fake AI so the app runs with no credentials |
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
@@ -592,6 +592,24 @@ Center (`/rest/raven/1.0/api/testexec/{key}/test`), Xray Cloud, or issue links.
 (not in the AI schema, and left out of the stored JSON when empty, so cached AI answers stay valid).
 Labels are added to `test_labels` on publish; components are set right after the test is created.
 
+### Assignee, test set and suggestions for new tests (`publish_fields.rs`)
+`SuggestedTest.assignee` (`JiraUser`) and `test_set` (`TestSetRef`) are reviewer-set too: `None`
+means the project's default, an empty id or key means nobody / no set. The defaults are one setting
+per project (`new-test-defaults:{project}`), changed in the *Add to Jira* panel. On publish the test
+is assigned right after it is linked (`JiraApi::assign`, logged and undoable); the new tests join
+their sets after the loop, one `change_test_set` per set, so the audit reads each set once. A
+failure is a warning on the created test, never a failed draft.
+
+Suggestions are rules, no AI: `load_sets(project, false)` (sets and members without NCRs) gives the
+coverage map; an existing test is *near* the story when it tests the story (weight 3), a story of
+the same epic (2), or shares a component, its stories' or its own (1). A label is suggested when it
+is on at least half of the story's own tests, or on two near tests carrying 30% of the weight; the
+story's labels too when tests in the project use them. A set is suggested when its near tests weigh
+3 or more and make up at least half of it (a big catch-all set is not). The assignee is the one of
+most of the story's tests, else of 40% of the near weight. `test_labels` are never suggested.
+`GET …/new-tests/suggestions` also lists the sets, the people the tests are assigned to (top 15)
+and `JiraApi::myself` (5 s timeout) for the pickers.
+
 ### Stored data and project reset (`store.rs`)
 `Store::project_counts` / `reset_project` list and delete, in one transaction, what is kept per project: reports,
 history, cached AI answers (`analysis_cache`), unpublished drafts, field suggestions, story snapshots, test reviews,
@@ -679,6 +697,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `PUT /api/drafts/{id}` | Edit a draft (title, steps, …) |
 | `POST /api/drafts/{id}/approve` / `reject` / `reopen` | Review |
 | `POST /api/projects/{key}/publish` | Create approved drafts in Jira |
+| `POST …/drafts/fields`, `GET/PUT …/new-tests/defaults`, `GET …/new-tests/suggestions` | Assignee, test set, labels and components of new tests; project defaults; suggestions |
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
 | `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}`, `POST …/knowledge/lessons/learn`, `POST …/knowledge/lessons/{id}/{accept\|dismiss}` | Project knowledge and the AI's questions |

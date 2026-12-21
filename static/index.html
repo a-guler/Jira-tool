@@ -290,6 +290,27 @@
   .jl-created { background:var(--accent-soft); color:var(--accent); } .jl-undone td:not(:last-child) { opacity:.6; } .jl-undone td:nth-child(4) { text-decoration:line-through; } .jl-field-changed, .jl-commented { background:rgba(232,140,0,.14); }
   .bulk-card .bulk-grid { display:grid; grid-template-columns:140px minmax(200px, 420px); gap:8px 12px; align-items:center; }
   .bulk-comp { display:flex; gap:8px; } .bulk-comp input { flex:1; }
+  .pub-card { margin:0 0 12px; } .pub-head { display:flex; align-items:center; gap:8px; } .pub-head h3 { margin:0; } .pub-head .grow, .pub-list-h .grow { flex:1; }
+  .pub-all { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:flex-end; margin-top:10px; padding:10px 12px; background:var(--subtle); border:1px solid var(--line); border-radius:8px; }
+  .pub-all-h { width:100%; font-weight:600; font-size:13px; }
+  .pub-all label, .pub-fields label { display:flex; flex-direction:column; gap:2px; font-size:12px; }
+  .pub-all select, .pub-fields select { max-width:250px; } .pub-all input { width:150px; }
+  .pub-note { font-size:12px; margin:6px 0 0; }
+  .pub-list-h { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:14px 0 2px; font-size:13px; }
+  .pub-row { border-top:1px solid var(--line); padding:8px 0; } .pub-list .pub-row:last-child { border-bottom:1px solid var(--line); margin-bottom:10px; }
+  .pub-title { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:14px; } .pub-title b { font-weight:600; } .pub-title .muted { font-size:12px; }
+  .pub-fields { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:flex-end; margin-top:4px; }
+  .pub-fields select { min-height:30px; padding:3px 28px 3px 8px; font-size:13px; }
+  .pub-labels { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:30px; }
+  input.pub-add { width:90px; min-height:26px; padding:2px 8px; font-size:12px; border-radius:12px; }
+  .pub-hints { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; font-size:12px; }
+  button.pub-sug { border:1px dashed var(--accent-line); background:none; color:var(--accent); border-radius:10px; padding:1px 8px; font-size:12px; cursor:pointer; min-height:0; }
+  button.pub-sug:hover { background:var(--accent-soft); }
+  .pp, .pp-find { position:relative; display:inline-flex; gap:6px; align-items:center; } .pp-find input { width:190px; }
+  .pp-results { position:absolute; top:100%; left:0; z-index:30; min-width:280px; margin-top:2px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 4px 12px var(--shadow); padding:4px 0; }
+  .pp-results:empty { display:none; } .pp-results > div { padding:6px 10px; font-size:13px; }
+  button.pp-hit { display:flex; gap:8px; align-items:baseline; width:100%; text-align:left; border:none; background:none; border-radius:0; padding:6px 10px; font-size:13px; cursor:pointer; min-height:0; }
+  button.pp-hit:hover, button.pp-hit:focus { background:var(--neutral-soft); }
   .dsel { margin-right:8px; } .dmeta { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 4px; }
   .trk-bar .modes button { display:inline-flex; gap:6px; align-items:center; font-size:14px; padding:6px 14px; }
   .seg-n { font-size:11px; font-weight:600; min-width:18px; padding:0 5px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); text-align:center; }
@@ -5381,13 +5402,197 @@ async function loadDrafts() {
         ["xlsx", "csv", "feature"].map(f => el("a", { href: `/api/projects/${project()}/drafts/export?format=${f}&status=${st}`,
           title: f === "csv" ? "One row per step, grouped by TCID: the layout the Xray and Zephyr test case importers read" : f === "feature" ? "A Cucumber feature file: one scenario per test, tagged with its story" : "Excel: one sheet with a row per test, one with a row per step" },
           f === "csv" ? "CSV" : f === "feature" ? ".feature" : "Excel"))),
-      el("label", { style: "margin-left:auto", title: "Fix version set on the new test cases in Jira" }, "Fix version ", versionSelect()),
-      el("button", { class: "primary", onclick: publishApproved, ...(approved && !pubRun ? {} : { disabled: "" }) }, pubRun ? "Creating in Jira…" : `Add ${approved} approved to Jira`)),
+      el("span", { class: "grow" }),
+      el("button", { class: "primary", title: "Choose the fix version, assignee, test set and labels, then create the tests in Jira", onclick: openPubPanel,
+        ...(approved && !pubRun && !pubPanel.open ? {} : { disabled: "" }) }, pubRun ? "Creating in Jira…" : `Add ${approved} approved to Jira…`)),
     pubRun ? el("div", { class: "card pub-run", role: "status" },
       el("b", {}, `Creating test cases in Jira: ${pubRun.done} of ${pubRun.total}`),
       el("div", { class: "bar" }, el("div", { style: `width:${Math.max(3, 100 * pubRun.done / pubRun.total)}%` }))) : null,
+    el("div", { id: "pub-panel" }),
     el("div", { id: "bulk-panel" }),
     ...(ds.length ? draftGroups(ds, catOf, compact) : [el("div", { class: "empty" }, all.length ? "No drafts match this filter." : "No drafts yet. Run an analysis first.")]));
+  lastDrafts = all;
+  if (pubPanel.project !== project()) Object.assign(pubPanel, { project: project(), open: false, sugg: null, suggFor: new Set(), defaults: null, err: "" });
+  if (pubPanel.open && !approved && !pubRun) pubPanel.open = false;
+  renderPubPanel();
+}
+
+// ---- adding the approved tests to Jira: fix version, assignee, test set and labels, with
+// suggestions from the tests that already exist for the same story, epic or component
+const pubPanel = { project: null, open: false, sugg: null, suggFor: new Set(), loading: false, err: "", defaults: null, team: null, found: [] };
+let lastDrafts = [];
+const isSel = c => c ? { selected: "" } : {};
+// a draft's own choice: default (the one for every test), none, or set
+const choiceOf = (v, idKey = "id") => v == null ? { mode: "default" } : !v[idKey] ? { mode: "none" } : { mode: "set", id: v[idKey], name: v.name || "" };
+async function openPubPanel() {
+  const p = project();
+  pubPanel.open = true;
+  renderPubPanel();
+  $("#pub-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const [def, team] = await Promise.all([api(`/api/projects/${p}/new-tests/defaults`).catch(() => ({})), pubPanel.team ? pubPanel.team : api("/api/team").catch(() => [])]);
+  if (pubPanel.project !== p) return;
+  Object.assign(pubPanel, { defaults: def, team });
+  renderPubPanel();
+  loadPubSuggestions();
+}
+// suggestions read Jira: once per panel, again only for stories not seen yet (or on "Look again")
+async function loadPubSuggestions(again) {
+  const p = project(), approved = lastDrafts.filter(d => d.status === "approved");
+  if (!again && pubPanel.sugg && approved.every(d => pubPanel.suggFor.has(d.covers))) return;
+  pubPanel.loading = true; pubPanel.err = ""; renderPubPanel();
+  try {
+    const r = await api(`/api/projects/${p}/new-tests/suggestions?ids=${approved.map(d => d.id).join(",")}`);
+    if (pubPanel.project !== p) return;
+    pubPanel.sugg = r; pubPanel.suggFor = new Set(approved.map(d => d.covers));
+  } catch (e) { pubPanel.err = e.message; }
+  pubPanel.loading = false;
+  renderPubPanel();
+}
+// people to choose from: you, your team, those the project's tests are assigned to, people found
+function pubPeople(extra) {
+  const S = pubPanel.sugg || {}, out = [], seen = new Set();
+  const add = (u, note) => { if (u?.id && !seen.has(u.id)) { seen.add(u.id); out.push({ id: u.id, name: u.name || u.id, note }); } };
+  add(S.me, "you");
+  (pubPanel.team || []).forEach(m => add(m, m.role || "your team"));
+  (S.people || []).forEach(u => add(u, plural(u.tests, "test")));
+  pubPanel.found.forEach(u => add(u, ""));
+  if (extra) add(extra, "");
+  return out;
+}
+// a select of people; "Someone else…" swaps it for a Jira user search
+function personSelect(cur, inherit, label, onPick) {
+  const people = pubPeople(cur.mode === "set" ? cur : null);
+  const wrap = el("span", { class: "pp" });
+  const sel = el("select", { "aria-label": label, onchange: e => {
+      const v = e.target.value;
+      if (v === "@find") return fill(wrap, userFinder(u => { pubPanel.found.push(u); onPick({ mode: "set", id: u.id, name: u.name }); }, () => { sel.value = cur.mode === "set" ? cur.id : "@" + cur.mode; fill(wrap, sel); }));
+      onPick(v === "@default" ? { mode: "default" } : v === "@none" ? { mode: "none" } : { mode: "set", id: v, name: people.find(u => u.id === v)?.name || v });
+    } },
+    inherit != null ? el("option", { value: "@default", ...isSel(cur.mode === "default") }, inherit ? `As for every test (${inherit})` : "As for every test (nobody)") : null,
+    el("option", { value: "@none", ...isSel(cur.mode === "none") }, "Nobody"),
+    people.map(u => el("option", { value: u.id, translate: "no", ...isSel(cur.mode === "set" && cur.id === u.id) }, u.name + (u.note ? ` · ${tr1(u.note)}` : ""))),
+    el("option", { value: "@find" }, "Someone else…"));
+  wrap.append(sel);
+  return wrap;
+}
+function userFinder(onPick, onCancel) {
+  const results = el("div", { class: "pp-results" });
+  let timer = null;
+  const input = el("input", { type: "search", placeholder: "Name or email in Jira…", "aria-label": "Find a Jira user",
+    onkeydown: e => { if (e.key === "Escape") onCancel(); },
+    oninput: e => { clearTimeout(timer); const q = e.target.value.trim(); timer = setTimeout(async () => {
+      if (q.length < 2) return fill(results);
+      try {
+        const us = await api(`/api/jira/users?q=${encodeURIComponent(q)}`);
+        fill(results, us.length ? us.map(u => el("button", { type: "button", class: "pp-hit", onclick: () => onPick(u) },
+          el("b", { translate: "no" }, u.name), u.email ? el("span", { class: "muted", translate: "no" }, u.email) : null)) : el("div", { class: "muted" }, "No Jira user found."));
+      } catch (err) { fill(results, el("div", { class: "s-bad" }, err.message)); }
+    }, 300); } });
+  setTimeout(() => input.focus());
+  return el("span", { class: "pp-find" }, input, el("button", { type: "button", class: "small", onclick: onCancel }, "Cancel"), results);
+}
+function setSelect(cur, inherit, label, onPick) {
+  const sets = [...(pubPanel.sugg?.sets || [])];
+  if (cur.mode === "set" && !sets.some(x => x.key === cur.id)) sets.unshift({ key: cur.id, name: cur.name });
+  return el("select", { "aria-label": label, onchange: e => { const v = e.target.value;
+      onPick(v === "@default" ? { mode: "default" } : v === "@none" ? { mode: "none" } : { mode: "set", id: v, name: sets.find(x => x.key === v)?.name || "" }); } },
+    inherit != null ? el("option", { value: "@default", ...isSel(cur.mode === "default") }, inherit ? `As for every test (${inherit})` : "As for every test (none)") : null,
+    el("option", { value: "@none", ...isSel(cur.mode === "none") }, "None"),
+    sets.map(x => el("option", { value: x.key, translate: "no", ...isSel(cur.mode === "set" && cur.id === x.key) }, `${x.key} ${x.name}`.trim())));
+}
+async function saveDraftFields(list) {
+  if (!list.length) return;
+  try { await api(`/api/projects/${project()}/drafts/fields`, { method: "POST", body: JSON.stringify({ drafts: list }) }); }
+  catch (e) { msg("Error: " + e.message); }
+  loadDrafts();
+}
+async function saveNewTestDefaults(body) {
+  try { pubPanel.defaults = await api(`/api/projects/${project()}/new-tests/defaults`, { method: "PUT", body: JSON.stringify(body) }); }
+  catch (e) { msg("Error: " + e.message); }
+  renderPubPanel();
+}
+// what the suggestions would change on a draft (null: nothing)
+function pubSuggested(d) {
+  const t = d.test, sg = pubPanel.sugg?.stories?.[t.covers], def = pubPanel.defaults || {};
+  if (!sg) return null;
+  const out = { id: d.id }, own = t.labels || [], conf = CFG.test_labels || [];
+  const a = choiceOf(t.assignee), effA = a.mode === "default" ? def.assignee?.id : a.mode === "set" ? a.id : "";
+  if (sg.assignee && effA !== sg.assignee.id) out.assignee = { mode: "set", id: sg.assignee.id, name: sg.assignee.name };
+  const st = choiceOf(t.test_set, "key"), effS = st.mode === "default" ? def.test_set?.key : st.mode === "set" ? st.id : "";
+  if (sg.test_set && effS !== sg.test_set.key) out.test_set = { mode: "set", id: sg.test_set.key, name: sg.test_set.name };
+  const add = (sg.labels || []).filter(l => !own.includes(l.label) && !conf.includes(l.label));
+  if (add.length) out.labels = add;
+  if (!(t.components || []).length && (sg.components || []).length) out.components = sg.components;
+  return Object.keys(out).length > 1 ? out : null;
+}
+function renderPubPanel() {
+  const box = $("#pub-panel"); if (!box) return;
+  if (!pubPanel.open || pubRun) return fill(box);
+  const approved = lastDrafts.filter(d => d.status === "approved");
+  const limit = CFG.max_publish_per_run || 25, rows = approved.slice(0, limit), left = approved.length - rows.length;
+  const S = pubPanel.sugg, def = pubPanel.defaults || {};
+  const sets = (S?.sets || []).length || def.test_set || rows.some(d => d.test.test_set?.key);
+  const defA = def.assignee?.name || "", defS = def.test_set?.key || "";
+  const sugChip = (text, why, onclick) => el("button", { type: "button", class: "pub-sug", title: why, onclick }, "+ ", el("span", { translate: "no" }, text));
+  const chip = (text, title, onRemove) => el("span", { class: "chip", title }, el("span", { translate: "no" }, text), el("button", { type: "button", title: "Remove", "aria-label": "Remove " + text, onclick: onRemove }, "×"));
+  const all = rows.map(pubSuggested).filter(Boolean);
+  const nSug = all.reduce((n, x) => n + (x.assignee ? 1 : 0) + (x.test_set ? 1 : 0) + (x.labels?.length || 0) + (x.components ? 1 : 0), 0);
+  const useAll = () => saveDraftFields(all.map(x => {
+    const d = rows.find(r => r.id === x.id), o = { id: x.id };
+    if (x.assignee) o.assignee = x.assignee;
+    if (x.test_set) o.test_set = x.test_set;
+    if (x.labels) o.labels = [...(d.test.labels || []), ...x.labels.map(l => l.label)];
+    if (x.components) o.components = x.components;
+    return o;
+  }));
+  const row = d => {
+    const t = d.test, x = pubSuggested(d) || {}, own = t.labels || [], comps = t.components || [];
+    const save = f => saveDraftFields([{ id: d.id, ...f }]);
+    const addL = el("input", { class: "pub-add", placeholder: "+ label", "aria-label": `Add a label to ${t.title}`,
+      onkeydown: e => { const v = e.target.value.trim().replace(/\s+/g, "_"); if (e.key === "Enter" && v) save({ labels: [...own, v] }); } });
+    const hints = [
+      x.assignee ? sugChip("👤 " + x.assignee.name, `${tr1("Suggested:")} ${tr1(pubPanel.sugg.stories[t.covers].assignee.why)}`, () => save({ assignee: x.assignee })) : null,
+      x.test_set ? sugChip(`▣ ${x.test_set.id} ${x.test_set.name}`, `${tr1("Suggested:")} ${tr1(pubPanel.sugg.stories[t.covers].test_set.why)}`, () => save({ test_set: x.test_set })) : null,
+      ...(x.labels || []).map(l => sugChip("# " + l.label, `${tr1("Suggested:")} ${tr1(l.why)}`, () => save({ labels: [...own, l.label] }))),
+      x.components ? sugChip("◆ " + x.components.join(", "), tr1("The story's component"), () => save({ components: x.components })) : null].filter(Boolean);
+    return el("div", { class: "pub-row" },
+      el("div", { class: "pub-title" }, el("b", {}, t.title), el("span", { class: "muted", translate: "no" }, t.covers)),
+      el("div", { class: "pub-fields" },
+        el("label", {}, el("span", { class: "muted" }, "Assignee"), personSelect(choiceOf(t.assignee), defA, `Assignee of ${t.title}`, c => save({ assignee: c }))),
+        sets ? el("label", {}, el("span", { class: "muted" }, "Test set"), setSelect(choiceOf(t.test_set, "key"), defS, `Test set of ${t.title}`, c => save({ test_set: c }))) : null,
+        el("span", { class: "pub-labels" },
+          comps.map(c => chip("◆ " + c, "Component", () => save({ components: comps.filter(y => y !== c) }))),
+          own.map(l => chip("# " + l, "Label", () => save({ labels: own.filter(y => y !== l) }))), addL)),
+      hints.length ? el("div", { class: "pub-hints" }, el("span", { class: "muted" }, "✦ Suggested"), hints) : null);
+  };
+  const allLabel = el("input", { placeholder: "e.g. sprint-42", "aria-label": "Add a label to every test",
+    onkeydown: e => { const v = e.target.value.trim().replace(/\s+/g, "_"); if (e.key === "Enter" && v) saveDraftFields(rows.filter(d => !(d.test.labels || []).includes(v)).map(d => ({ id: d.id, labels: [...(d.test.labels || []), v] }))); } });
+  const conf = CFG.test_labels || [];
+  fill(box, el("div", { class: "card pub-card" },
+    el("div", { class: "pub-head" }, el("h3", {}, `Add ${plural(rows.length, "approved test")} to Jira`), el("span", { class: "grow" }),
+      el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: () => { pubPanel.open = false; loadDrafts(); } }, "×")),
+    el("div", { class: "pub-all" },
+      el("span", { class: "pub-all-h" }, "For every test"),
+      el("label", { title: "Fix version set on the new test cases in Jira" }, el("span", { class: "muted" }, "Fix version"), versionSelect()),
+      el("label", {}, el("span", { class: "muted" }, "Assign to"), personSelect(def.assignee?.id ? { mode: "set", id: def.assignee.id, name: def.assignee.name } : { mode: "none" }, null, "Assign every test to", c => saveNewTestDefaults({ assignee: c }))),
+      sets ? el("label", {}, el("span", { class: "muted" }, "Test set"), setSelect(def.test_set?.key ? { mode: "set", id: def.test_set.key, name: def.test_set.name } : { mode: "none" }, null, "Test set of every test", c => saveNewTestDefaults({ test_set: c }))) : null,
+      el("label", {}, el("span", { class: "muted" }, "Add a label"), allLabel)),
+    el("div", { class: "muted pub-note" }, "The assignee and test set for every test are kept for the next tests of this project.",
+      conf.length ? [" ", `Every test also gets the label ${conf.join(", ")} (Settings → Labels for new tests).`] : ""),
+    el("div", { class: "pub-list-h" },
+      el("b", {}, "Each test"),
+      pubPanel.loading ? el("span", { class: "muted" }, "Looking at the project's tests for suggestions…")
+        : pubPanel.err ? el("span", { class: "s-bad" }, "No suggestions: " + pubPanel.err)
+        : S ? el("span", { class: "muted" }, nSug ? plural(nSug, "suggestion") + " from the tests of the same story, epic or component" : "No suggestions: no similar tests found.") : null,
+      el("span", { class: "grow" }),
+      !pubPanel.loading && S ? el("button", { type: "button", class: "linkish", title: "Read the project's tests and test sets again", onclick: () => loadPubSuggestions(true) }, "Look again") : null,
+      nSug ? el("button", { type: "button", class: "small", onclick: useAll }, "✦ Use all suggestions") : null),
+    S?.note && !S.can_use_sets ? el("div", { class: "muted pub-note" }, S.note) : null,
+    el("div", { class: "pub-list" }, rows.map(row)),
+    left ? el("div", { class: "muted pub-note" }, `At most ${limit} at a time (Settings → Max issues per publish): ${left} more stay approved for the next round.`) : null,
+    el("div", { class: "actions" },
+      el("button", { onclick: () => { pubPanel.open = false; loadDrafts(); } }, "Cancel"),
+      el("button", { class: "primary", onclick: () => publishApproved(true) }, `Create ${plural(rows.length, "test")} in Jira`))));
 }
 // Drafts grouped by the story they cover; a group can be folded and approved at once.
 const draftClosed = new Set();
@@ -5477,7 +5682,9 @@ function draftCard(d, cat, compact) {
       el("div", {},
         el("h3", {}, locked ? null : el("input", { type: "checkbox", class: "dsel", title: "Select for changing several drafts at once", ...(draftSel.has(d.id) ? { checked: "" } : {}),
           onchange: e => { e.target.checked ? draftSel.add(d.id) : draftSel.delete(d.id); loadDrafts(); } }), t.title),
-        (t.labels || []).length || (t.components || []).length ? el("div", { class: "dmeta" },
+        (t.labels || []).length || (t.components || []).length || t.assignee?.id || t.test_set?.key ? el("div", { class: "dmeta" },
+          t.assignee?.id ? el("span", { class: "ftype", title: "Assignee in Jira" }, "👤 ", el("span", { translate: "no" }, t.assignee.name || t.assignee.id)) : null,
+          t.test_set?.key ? el("span", { class: "ftype", title: "Test set it joins in Jira" }, "▣ ", el("span", { translate: "no" }, `${t.test_set.key} ${t.test_set.name || ""}`.trim())) : null,
           (t.components || []).map(c => el("span", { class: "ftype", title: "Component" }, "◆ " + c)),
           (t.labels || []).map(l => el("span", { class: "ftype", title: "Label" }, "# " + l))) : null,
         el("div", { class: "muted" }, `Covers ${t.covers} `, cat ? badge(cat) : "", ` · ${t.type} · ${t.priority} `, el("span", { class: "status " + d.status }, d.status),
@@ -5586,9 +5793,7 @@ async function publishApproved() {
   const ids = all.filter(d => d.status === "approved").map(d => d.id);
   if (!ids.length) return loadDrafts();
   const limit = CFG.max_publish_per_run || 25, take = ids.slice(0, limit), left = ids.length - take.length;
-  const v = pubVersion.choice === "story" ? "the fix version of its story" : pubVersion.choice ? `fix version ${pubVersion.choice}` : "no fix version";
-  if (!confirm(`Create ${plural(take.length, "approved test case")} in Jira, link them to their stories and give each ${v}?` +
-    (left ? `\n\nAt most ${limit} at a time (Settings → Max issues per publish): ${left} more stay approved for the next click.` : ""))) return;
+  pubPanel.open = false;
   pubRun = { done: 0, total: take.length, created: [], failed: [], dry: false };
   loadDrafts();
   try {
@@ -5601,14 +5806,17 @@ async function publishApproved() {
     const { created: c, failed } = pubRun;
     const steps = [...new Set(c.map(x => x.steps).filter(Boolean))];
     const vers = [...new Set(c.flatMap(x => x.fix_versions))];
+    const who = [...new Set(c.map(x => x.assignee).filter(Boolean))], sets = [...new Set(c.map(x => x.test_set).filter(Boolean))];
     const warn = c.flatMap(x => x.warnings.map(w => `${x.jira_key}: ${w}`));
     msg(pubRun.dry ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
       : [`Created ${c.length}${failed.length ? `, failed ${failed.length}` : ""}.`,
          steps.length ? "Steps: " + steps.map(x => ({ xray: "as Xray test steps", zephyr: "as Zephyr test steps", description: "in the description" }[x] || x)).join(" / ") + "." : "",
          vers.length ? `Fix version: ${vers.join(", ")}.` : "",
+         who.length ? `Assigned to ${who.join(", ")}.` : "",
+         sets.length ? `Test set: ${sets.join(", ")}.` : "",
          failed.length ? "Failed: " + failed.map(f => f.error).join("; ") : "",
-         warn.length ? "⚠ " + warn.join("; ") : "",
-         left ? `${left} more approved are waiting: click Add again.` : ""].filter(Boolean).join(" "));
+         left ? `${left} more approved are waiting: click Add again.` : ""].filter(Boolean).map(x => tr1(x))
+        .concat(warn.length ? ["⚠ " + warn.map(w => tr1(w)).join("; ")] : []).join(" "));
   } catch (e) { msg("Error: " + e.message); }
   pubRun = null;
   loadDrafts();

@@ -1,5 +1,5 @@
 //! Creates approved drafts as Jira test issues and links them to their requirement.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -23,6 +23,10 @@ pub struct Created {
     pub fix_versions: Vec<String>,
     /// Where the steps went: "xray", "zephyr" or "description"
     pub steps: String,
+    /// Who the test is assigned to (empty: nobody)
+    pub assignee: String,
+    /// The test set it joined (empty: none)
+    pub test_set: String,
     /// Problems that did not stop the test from being created
     pub warnings: Vec<String>,
 }
@@ -165,12 +169,19 @@ pub async fn publish_with(
         }
     }
 
+    let defaults = crate::publish_fields::defaults(store, project)?;
     let mut res = PublishResult {
         dry_run: s.dry_run,
         ..Default::default()
     };
+    // draft id -> its note, written once the tests have joined their sets
+    let mut notes: Vec<(i64, Vec<String>)> = vec![];
+    // test set -> the new tests (index in res.created) that join it
+    let mut joins: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for d in candidates {
         let t = &d.test;
+        let assignee = crate::publish_fields::assignee_of(&t.assignee, &defaults.assignee);
+        let set = crate::publish_fields::test_set_of(&t.test_set, &defaults.test_set);
         if s.dry_run {
             tracing::info!(
                 "[dry-run] would create {project} test '{}' linked to {}",
@@ -182,6 +193,8 @@ pub async fn publish_with(
                 jira_key: None,
                 fix_versions: versions_for(&choice, &t.covers, &of_story),
                 steps: String::new(),
+                assignee: assignee.map(|u| u.name.clone()).unwrap_or_default(),
+                test_set: set.map(|x| x.key.clone()).unwrap_or_default(),
                 warnings: vec![],
             });
             continue;
@@ -263,7 +276,21 @@ pub async fn publish_with(
                     tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
                     warnings.push(format!("link failed: {e}"));
                 }
+                let mut assigned = String::new();
+                if let Some(u) = assignee {
+                    let who = if u.name.is_empty() { &u.id } else { &u.name };
+                    match jira.assign(&key, &u.id, &u.name).await {
+                        Ok(()) => assigned = who.clone(),
+                        Err(e) => {
+                            tracing::warn!("{key}: assigning to {who} failed: {e:#}");
+                            warnings.push(format!("not assigned to {who}: {e}"));
+                        }
+                    }
+                }
                 let mut note: Vec<String> = vec![];
+                if !assigned.is_empty() {
+                    note.push(format!("assigned to {assigned}"));
+                }
                 if !versions.is_empty() {
                     note.push(format!("fix version {}", versions.join(", ")));
                 }
@@ -276,14 +303,20 @@ pub async fn publish_with(
                     )),
                 }
                 note.extend(warnings.iter().cloned());
-                if !note.is_empty() {
-                    store.set_status(d.id, "published", None, Some(&note.join(" · ")))?;
+                if let Some(x) = set {
+                    joins
+                        .entry(x.key.clone())
+                        .or_default()
+                        .push(res.created.len());
                 }
+                notes.push((d.id, note));
                 res.created.push(Created {
                     draft: d.id,
                     jira_key: Some(key),
                     fix_versions: versions,
                     steps,
+                    assignee: assigned,
+                    test_set: String::new(),
                     warnings,
                 });
             }
@@ -296,6 +329,44 @@ pub async fn publish_with(
                     error: msg,
                 });
             }
+        }
+    }
+    // the new tests join their sets, one change per set
+    for (set, at) in joins {
+        let keys: Vec<String> = at
+            .iter()
+            .filter_map(|i| res.created[*i].jira_key.clone())
+            .collect();
+        let r = jira.change_test_set(&set, &keys, &[]).await;
+        if let Err(e) = &r {
+            tracing::warn!("adding {} to test set {set} failed: {e:#}", keys.join(", "));
+        }
+        for i in at {
+            let c = &mut res.created[i];
+            let note = notes
+                .iter_mut()
+                .find(|(id, _)| *id == c.draft)
+                .map(|(_, n)| n);
+            match &r {
+                Ok(()) => {
+                    c.test_set = set.clone();
+                    if let Some(n) = note {
+                        n.push(format!("in test set {set}"));
+                    }
+                }
+                Err(e) => {
+                    let w = format!("not added to test set {set}: {e}");
+                    if let Some(n) = note {
+                        n.push(w.clone());
+                    }
+                    c.warnings.push(w);
+                }
+            }
+        }
+    }
+    for (id, note) in notes {
+        if !note.is_empty() {
+            store.set_status(id, "published", None, Some(&note.join(" · ")))?;
         }
     }
     Ok(res)

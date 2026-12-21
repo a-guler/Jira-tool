@@ -183,6 +183,11 @@ impl Analyzer {
 
     /// Read the sets, their members, the tests, stories (every status) and NCRs.
     pub async fn load_test_sets(&self, project: &str) -> Result<SetData> {
+        self.load_sets(project, true).await
+    }
+
+    /// [`Self::load_test_sets`]; `with_ncrs` false: without reading the NCRs.
+    pub async fn load_sets(&self, project: &str, with_ncrs: bool) -> Result<SetData> {
         let (set_type, note) = self.test_set_type_for(project).await;
         let types = jql_list(&self.requirement_types_for(project).await);
         let q_reqs = format!("project = \"{project}\" AND issuetype in ({types}) ORDER BY key");
@@ -193,7 +198,13 @@ impl Analyzer {
         let (reqs, tests, ncrs) = tokio::try_join!(
             self.jira.search(&q_reqs, 5000),
             self.jira.search(&q_tests, 5000),
-            self.fetch_ncrs_all(project),
+            async {
+                if with_ncrs {
+                    self.fetch_ncrs_all(project).await
+                } else {
+                    Ok(vec![])
+                }
+            },
         )?;
         let mut tests = tests;
         tests.sort_by_key(|a| key_order(&a.key));

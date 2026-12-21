@@ -145,9 +145,26 @@ instead of hiding buttons.
 - In **Field suggestions**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
   about, to apply them together.
 
-## Adding test cases to Jira: steps and fix version
+## Adding test cases to Jira: steps, fix version, assignee, test set and labels
 
-**Add N approved to Jira** creates the approved drafts as test issues, links each to its story and:
+**Add N approved to Jira…** opens a panel with the approved tests. Choose there, then click
+**Create N tests in Jira**:
+
+- **For every test**: the fix version, who the tests are assigned to, the test set they join and a
+  label to add to all of them. The assignee and test set are kept for the project's next tests.
+- **Each test**: its own assignee and test set (or *As for every test*), its labels and components
+  (× removes one, *+ label* adds one).
+- **✦ Suggested**: what the tests that already exist for the same story, the same epic or the same
+  component have in common: a test set that holds them (at least half of the set is such tests), a
+  label most of them have, the person most of them are assigned to, and the story's components.
+  Hover a suggestion to see why (*on both tests of SHOP-2*, *holds 3 tests of the same epic*);
+  click it to take it, or **✦ Use all suggestions**. The suggestions read the project's tests and
+  test sets from Jira once when the panel opens (**Look again** reads them again). The labels every
+  new test gets anyway (*Settings → Jira → Labels for new tests*) are not suggested.
+- People to choose from: you, your team (*Portfolio → Team & test runs*), the people the project's tests are
+  assigned to, or **Someone else…** to search Jira.
+
+Each test is then created as a test issue, linked to its story, and:
 
 - writes the steps as **real test steps** (they show in the test's Steps section and in test runs):
   through **Xray** or **Zephyr Squad** on Jira Data Center / Server, found automatically, or
@@ -160,15 +177,19 @@ instead of hiding buttons.
   steps in *Cucumber Scenario*); elsewhere the scenario goes in the description as a `gherkin` code
   block.
 - sets the **Fix Version**: by default the fix version of the story the test covers. Pick another
-  (or none) next to the button, or change the default in *Settings → Jira → Fix version of new
+  (or none) in the panel, or change the default in *Settings → Jira → Fix version of new
   tests*. A version Jira refuses is left out and the test is still created.
+- is **assigned** to the person chosen, and joins the **test set** chosen (one change per set, through
+  Xray where it keeps the set's tests, else as issue links). If either fails, the test is still
+  created and the problem is shown. Both are in *Changes in Jira*, where they can be undone.
 
-Each draft shows the version it will get (*Fix version 2.4*); after publishing it shows the Jira key, the
-fix version and where the steps went.
+Each draft shows the version it will get (*Fix version 2.4*), and its own assignee and test set;
+after publishing it shows the Jira key, the fix version, who it is assigned to, its test set and
+where the steps went.
 
 The tests are created a few at a time with a progress bar (*Creating test cases in Jira: 10 of 25*);
 the button is disabled meanwhile. At most *Settings → Max issues per publish* (25) are created per
-click: the confirmation says so, and the message afterwards says how many are still waiting. Only
+round: the panel says so, and the message afterwards says how many are still waiting. Only
 one Jira write runs per project at a time: a second click, or the same button in another window,
 gets *Still busy in Jira for SHOP … Try again when it has finished* instead of creating the same
 issues twice. The same holds for creating a missing story, applying an epic suggestion, a test
@@ -996,6 +1017,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/stale/reviewed` | a test was checked against its changed story (`{"test","story","hash"}`) |
 | POST | `/api/projects/{key}/links` | link an existing test to a story (`{"test":"P-9","requirement":"P-1"}`) |
 | POST | `/api/projects/{key}/publish` | create approved drafts in Jira (`{"draft_ids":[1,2]}` optional) |
+| POST | `/api/projects/{key}/drafts/fields` | Jira fields of drafts before they are created: `{"drafts":[{"id":1,"labels":["smoke"],"components":["Checkout"],"assignee":{"mode":"set","id":"ayse","name":"Ayşe"},"test_set":{"mode":"none"}}]}` (each field optional; mode `default`, `none` or `set`) |
+| GET/PUT | `/api/projects/{key}/new-tests/defaults` | who new tests are assigned to and the test set they join: `{"assignee":{"mode":"set","id":"ayse","name":"Ayşe"},"test_set":{"mode":"none"}}` |
+| GET | `/api/projects/{key}/new-tests/suggestions` | suggested labels, test set, assignee and components per story of the approved drafts (`?ids=1,2` for others), with the project's test sets, the people its tests are assigned to and you; reads Jira |
 | GET | `/api/update` | app version and update status (desktop app only) |
 | POST | `/api/update/check` · `/install` | check for / install an update (desktop app only) |
 

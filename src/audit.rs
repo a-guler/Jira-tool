@@ -507,6 +507,9 @@ impl JiraApi for Audited {
     async fn me(&self) -> Result<String> {
         self.inner.me().await
     }
+    async fn myself(&self) -> Result<Option<crate::models::JiraUser>> {
+        self.inner.myself().await
+    }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.inner.add_comment(key, body).await?;
         self.log("commented", key, short(body.trim(), 200));

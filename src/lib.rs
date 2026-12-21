@@ -20,6 +20,7 @@ pub mod models;
 pub mod ncr;
 pub mod polite;
 pub mod progress;
+pub mod publish_fields;
 pub mod publisher;
 pub mod release;
 pub mod review;

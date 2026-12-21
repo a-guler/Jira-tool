@@ -236,6 +236,16 @@ impl Default for DemoJira {
         ];
         // test plans and executions of release 2.4 (dates are set below, relative to today)
         let mut issues = issues;
+        // who looks after the tests
+        for i in issues.iter_mut() {
+            let who = match i.key.as_str() {
+                "SHOP-101" | "SHOP-102" | "SHOP-103" => ("ayse.demir", "Ayşe Demir"),
+                "SHOP-104" | "SHOP-105" => ("mehmet.kaya", "Mehmet Kaya"),
+                _ => continue,
+            };
+            i.assignee_id = who.0.into();
+            i.assignee = who.1.into();
+        }
         let exec_links = |keys: &[&str]| -> Vec<Link> {
             keys.iter()
                 .map(|k| Link {
@@ -782,6 +792,13 @@ impl JiraApi for DemoJira {
     }
     async fn me(&self) -> Result<String> {
         Ok("Demo Tester".into())
+    }
+    async fn myself(&self) -> Result<Option<crate::models::JiraUser>> {
+        Ok(Some(crate::models::JiraUser {
+            id: "demo.tester".into(),
+            name: "Demo Tester".into(),
+            email: "demo.tester@example.com".into(),
+        }))
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.comments

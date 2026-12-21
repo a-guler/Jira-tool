@@ -98,6 +98,24 @@ pub struct SuggestedTest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(skip)]
     pub components: Vec<String>,
+    /// Who the test is assigned to in Jira, set by the reviewer. None: the project's default;
+    /// an empty id: nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub assignee: Option<JiraUser>,
+    /// The test set the test joins when it is created, set by the reviewer. None: the project's
+    /// default; an empty key: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub test_set: Option<TestSetRef>,
+}
+
+/// A test set, by key and name.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct TestSetRef {
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
 }
 fn default_type() -> String {
     "functional".into()

@@ -493,6 +493,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/report", get(report))
         .route("/api/projects/{key}/drafts", get(drafts).post(add_draft))
         .route("/api/projects/{key}/drafts/bulk", post(bulk_edit_drafts))
+        .route("/api/projects/{key}/drafts/fields", post(set_draft_fields))
+        .route(
+            "/api/projects/{key}/new-tests/defaults",
+            get(new_test_defaults).put(put_new_test_defaults),
+        )
+        .route(
+            "/api/projects/{key}/new-tests/suggestions",
+            get(new_test_suggestions),
+        )
         .route("/api/projects/{key}/publish", post(publish_drafts))
         .route("/api/drafts/{id}", put(edit_draft))
         .route("/api/drafts/{id}/approve", post(approve))
@@ -561,7 +570,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "severity_values": s.severity_values,
         // for links to issues; none in demo mode
         "test_fix_version": s.test_fix_version, "test_steps_mode": s.test_steps_mode,
-        "test_format": s.test_format,
+        "test_format": s.test_format, "test_labels": s.test_labels,
         "max_publish_per_run": s.max_publish_per_run,
         "jira_url": if s.demo_mode { String::new() } else { s.jira_base_url.trim_end_matches('/').to_string() },
         "jira_configured": crate::settings::jira_configured(s),
@@ -1567,6 +1576,179 @@ async fn bulk_edit_drafts(
         }
     }
     Ok(Json(json!({"changed": changed, "skipped": skipped})))
+}
+
+/// A choice of assignee or test set: "default" (the project's), "none", or "set" with its id
+/// (a Jira user id or a test set key) and name.
+#[derive(Deserialize)]
+struct Choice {
+    mode: String,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+impl Choice {
+    /// (id, name) for "set", ("", "") for "none", None for "default".
+    fn pick(&self) -> ApiResult<Option<(String, String)>> {
+        let (id, name) = (self.id.trim(), self.name.trim());
+        match self.mode.as_str() {
+            "default" => Ok(None),
+            "none" => Ok(Some((String::new(), String::new()))),
+            "set" if !id.is_empty() && id.len() <= 200 && name.chars().count() <= 300 => {
+                Ok(Some((id.to_string(), name.to_string())))
+            }
+            _ => Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "a choice is default, none, or set with an id".into(),
+            )),
+        }
+    }
+    fn user(&self) -> ApiResult<Option<crate::models::JiraUser>> {
+        Ok(self.pick()?.map(|(id, name)| crate::models::JiraUser {
+            id,
+            name,
+            email: String::new(),
+        }))
+    }
+    fn set(&self) -> ApiResult<Option<crate::models::TestSetRef>> {
+        Ok(self
+            .pick()?
+            .map(|(key, name)| crate::models::TestSetRef { key, name }))
+    }
+}
+
+#[derive(Deserialize)]
+struct DraftFields {
+    id: i64,
+    labels: Option<Vec<String>>,
+    components: Option<Vec<String>>,
+    assignee: Option<Choice>,
+    test_set: Option<Choice>,
+}
+
+#[derive(Deserialize)]
+struct FieldsBody {
+    drafts: Vec<DraftFields>,
+}
+
+/// Set the Jira fields of drafts before they are created in Jira: labels, components, assignee
+/// and test set (each only when given). Drafts already in Jira are left as they are.
+async fn set_draft_fields(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<FieldsBody>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let clean = |v: &[String]| -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for x in v.iter().map(|x| x.trim()).filter(|x| !x.is_empty()) {
+            if !out.iter().any(|o| o == x) {
+                out.push(x.to_string());
+            }
+        }
+        out
+    };
+    let (mut changed, mut skipped) = (0, 0);
+    for f in &b.drafts {
+        let Some(d) = a.store.get_draft(f.id)? else {
+            skipped += 1;
+            continue;
+        };
+        if d.project != key || d.status == "published" {
+            skipped += 1;
+            continue;
+        }
+        let mut t = d.test.clone();
+        if let Some(l) = &f.labels {
+            t.labels = clean(l);
+        }
+        if let Some(c) = &f.components {
+            t.components = clean(c);
+        }
+        if let Some(c) = &f.assignee {
+            t.assignee = c.user()?;
+        }
+        if let Some(c) = &f.test_set {
+            t.test_set = c.set()?;
+        }
+        if t != d.test {
+            a.store.update_test(f.id, &t)?;
+            changed += 1;
+        }
+    }
+    Ok(Json(json!({"changed": changed, "skipped": skipped})))
+}
+
+async fn new_test_defaults(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<crate::publish_fields::Defaults>> {
+    Ok(Json(crate::publish_fields::defaults(&app.store, &key)?))
+}
+
+#[derive(Deserialize)]
+struct DefaultsBody {
+    assignee: Option<Choice>,
+    test_set: Option<Choice>,
+}
+
+/// Change who new tests are assigned to and the test set they join (each only when given;
+/// "default" and "none" both clear it).
+async fn put_new_test_defaults(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<DefaultsBody>,
+) -> ApiResult<Json<crate::publish_fields::Defaults>> {
+    let mut d = crate::publish_fields::defaults(&app.store, &key)?;
+    if let Some(c) = &b.assignee {
+        d.assignee = c.user()?.filter(|u| !u.id.is_empty());
+    }
+    if let Some(c) = &b.test_set {
+        d.test_set = c.set()?.filter(|s| !s.key.is_empty());
+    }
+    crate::publish_fields::put_defaults(&app.store, &key, &d)?;
+    Ok(Json(d))
+}
+
+#[derive(Deserialize)]
+struct SuggestQuery {
+    /// Draft ids, comma-separated (default: the approved drafts).
+    #[serde(default)]
+    ids: String,
+}
+
+/// Suggested labels, test set, assignee and components for the stories of the drafts, with the
+/// project's test sets and the people its tests are assigned to. Reads Jira.
+async fn new_test_suggestions(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<SuggestQuery>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let ids: Vec<i64> = q
+        .ids
+        .split(',')
+        .filter_map(|x| x.trim().parse().ok())
+        .collect();
+    let mut stories: Vec<String> = a
+        .store
+        .list_drafts(
+            &key,
+            if ids.is_empty() {
+                Some("approved")
+            } else {
+                None
+            },
+        )?
+        .into_iter()
+        .filter(|d| ids.is_empty() || ids.contains(&d.id))
+        .map(|d| d.test.covers)
+        .collect();
+    stories.sort();
+    stories.dedup();
+    Ok(Json(a.field_suggestions(&key, &stories).await?))
 }
 
 /// Add a draft by hand, e.g. a suggestion the duplicate check skipped ("Create anyway").

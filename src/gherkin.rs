@@ -171,6 +171,8 @@ mod tests {
             steps: vec![step("Search 'shoe'", "", "Shoes are listed")],
             labels: vec![],
             components: vec![],
+            assignee: None,
+            test_set: None,
         };
         let (a, b) = (
             t("Search finds shoes", "SHOP-6"),
