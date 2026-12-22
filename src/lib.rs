@@ -31,6 +31,7 @@ pub mod limits;
 pub mod loose_json;
 pub mod models;
 pub mod ncr;
+pub mod news;
 pub mod notices;
 pub mod polite;
 pub mod preconditions;

@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use crate::config::{JiraDeployment, Settings};
 use crate::kept::Kept;
 use crate::models::{
-    Issue, JiraUser, Link, NewFile, Project, RunDetail, RunStatuses, RunStep, RunUpdate, Sprint,
-    TestRun, TestStep, Version,
+    FieldEdit, Issue, IssueComment, IssueNews, JiraUser, Link, NewFile, Project, RunDetail,
+    RunStatuses, RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::polite::{Gate, SendVia};
 
@@ -24,6 +24,16 @@ pub trait JiraApi: Send + Sync {
     fn forget(&self) {}
     async fn list_projects(&self) -> Result<Vec<Project>>;
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>>;
+    /// The issues `jql` finds with their history and comments. Without a history (a connection
+    /// that has none) the edits and comments are empty.
+    async fn news(&self, jql: &str, limit: usize) -> Result<Vec<IssueNews>> {
+        let found = self.search(jql, limit).await?;
+        let plain = |issue| IssueNews {
+            issue,
+            ..Default::default()
+        };
+        Ok(found.into_iter().map(plain).collect())
+    }
     async fn create_issue(
         &self,
         project: &str,
@@ -812,6 +822,61 @@ pub fn parse_issue_full(
     }
 }
 
+/// A user of a history entry or a comment: name and Jira id.
+fn person(v: &Value) -> (String, String) {
+    let id = ["accountId", "name", "key"]
+        .iter()
+        .map(|k| str_at(v, &[k]))
+        .find(|x| !x.is_empty());
+    let name = str_at(v, &["displayName"]).to_string();
+    (name, id.unwrap_or_default().to_string())
+}
+
+/// The history and comments of an issue read with `expand=changelog` and the comment field.
+/// `named`: (id or name of a field, the name it gets in [`FieldEdit::field`]).
+pub fn parse_news(raw: &Value, issue: Issue, named: &[(String, &str)]) -> IssueNews {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let mut edits = vec![];
+    for h in list(&raw["changelog"]["histories"]) {
+        let (by, by_id) = person(&h["author"]);
+        for i in list(&h["items"]) {
+            let (field, id) = (str_at(&i, &["field"]), str_at(&i, &["fieldId"]));
+            let known = named
+                .iter()
+                .find(|(n, _)| !n.is_empty() && (n == id || n.eq_ignore_ascii_case(field)));
+            edits.push(FieldEdit {
+                at: str_at(&h, &["created"]).to_string(),
+                by: by.clone(),
+                by_id: by_id.clone(),
+                field: known.map_or_else(|| field.to_lowercase(), |(_, n)| n.to_string()),
+                from: str_at(&i, &["fromString"]).to_string(),
+                to: str_at(&i, &["toString"]).to_string(),
+                to_id: str_at(&i, &["to"]).to_string(),
+            });
+        }
+    }
+    let comments = list(&raw["fields"]["comment"]["comments"])
+        .iter()
+        .map(|c| {
+            let (by, by_id) = person(&c["author"]);
+            IssueComment {
+                at: str_at(c, &["created"]).to_string(),
+                by,
+                by_id,
+                text: adf_to_text(&c["body"]),
+            }
+        })
+        .collect();
+    let (creator, creator_id) = person(&raw["fields"]["creator"]);
+    IssueNews {
+        issue,
+        creator,
+        creator_id,
+        edits,
+        comments,
+    }
+}
+
 pub struct JiraClient {
     http: Client,
     s: Settings,
@@ -1047,6 +1112,12 @@ impl JiraClient {
 
     /// One search, as it is.
     async fn search_once(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        let found = self.search_raw(jql, limit, false).await?;
+        Ok(found.into_iter().map(|(i, _)| i).collect())
+    }
+
+    /// One search: the issues, and as Jira sent them. `news`: with their history and comments.
+    async fn search_raw(&self, jql: &str, limit: usize, news: bool) -> Result<Vec<(Issue, Value)>> {
         let severity = self.severity_id().await?;
         let details = self.detail_fields().await?;
         let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
@@ -1067,6 +1138,10 @@ impl JiraClient {
         if !epic_link.is_empty() {
             fields.push(&epic_link);
         }
+        if news {
+            fields.extend(["comment", "creator"]);
+        }
+        let expand = if news { "changelog" } else { "" };
         let fields = fields.join(",");
         let mut raw: Vec<Value> = Vec::new();
         match self.s.jira_deployment {
@@ -1079,6 +1154,9 @@ impl JiraClient {
                         ("fields", fields.clone()),
                         ("maxResults", "100".into()),
                     ];
+                    if news {
+                        q.push(("expand", expand.into()));
+                    }
                     if let Some(t) = &token {
                         q.push(("nextPageToken", t.clone()));
                     }
@@ -1101,12 +1179,15 @@ impl JiraClient {
                 // time (the polite layer keeps at most MAX_PARALLEL requests open)
                 let want = SERVER_PAGE.min(limit.max(1));
                 let page_at = |start: usize| {
-                    let q = [
+                    let mut q = vec![
                         ("jql", jql.to_string()),
                         ("fields", fields.clone()),
                         ("startAt", start.to_string()),
                         ("maxResults", want.to_string()),
                     ];
+                    if news {
+                        q.push(("expand", expand.into()));
+                    }
                     async move {
                         let v = self
                             .send(
@@ -1140,15 +1221,15 @@ impl JiraClient {
         }
         raw.truncate(limit);
         Ok(raw
-            .iter()
+            .into_iter()
             .map(|r| {
                 let mut i =
-                    parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details);
+                    parse_issue_full(&r, &self.s.acceptance_criteria_field, &severity, &details);
                 i.end_date = end_date_of(&r["fields"], &ends);
                 if i.parent.is_empty() && !epic_link.is_empty() {
                     i.parent = str_at(&r["fields"], &[epic_link.as_str()]).to_string();
                 }
-                i
+                (i, if news { r } else { Value::Null })
             })
             .collect())
     }
@@ -1570,6 +1651,26 @@ impl JiraApi for JiraClient {
             .collect())
     }
 
+    async fn news(&self, jql: &str, limit: usize) -> Result<Vec<IssueNews>> {
+        let found = self.search_raw(jql, limit, true).await?;
+        // the history names custom fields by their names (some versions also by id)
+        let mut named = vec![];
+        for (set, name) in [
+            (&self.s.severity_field, "severity"),
+            (&self.s.acceptance_criteria_field, "acceptance criteria"),
+        ] {
+            let id = self.field_id(set).await?;
+            let all = self.field_list().await.unwrap_or_default();
+            if let Some([_, n, ..]) = all.iter().find(|[i, ..]| !id.is_empty() && *i == id) {
+                named.push((n.clone(), name));
+            }
+            named.push((id, name));
+        }
+        Ok(found
+            .into_iter()
+            .map(|(i, raw)| parse_news(&raw, i, &named))
+            .collect())
+    }
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         let mut found = self.search_once(jql, limit).await;
         // Jira refuses a whole list of issues when one of them was deleted or may not be seen:

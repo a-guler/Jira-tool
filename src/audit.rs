@@ -13,7 +13,8 @@ use serde_json::{json, Value};
 
 use crate::jira::{AnswerLost, FieldChange, JiraApi, SeverityField};
 use crate::models::{
-    Issue, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun, TestStep, Version,
+    Issue, IssueNews, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun,
+    TestStep, Version,
 };
 use crate::store::Store;
 
@@ -453,6 +454,9 @@ impl JiraApi for Audited {
     }
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         self.inner.search(jql, limit).await
+    }
+    async fn news(&self, jql: &str, limit: usize) -> Result<Vec<IssueNews>> {
+        self.inner.news(jql, limit).await
     }
     async fn create_issue(
         &self,

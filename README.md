@@ -19,8 +19,10 @@ A small Rust service that works through a Jira project for your QA team:
 3. **Finds missing tests**: untested acceptance criteria, negative paths, edge cases, regressions for bugs.
 4. **Drafts new test cases**: title, preconditions, steps and expected results, type and priority.
 5. **Adds them to Jira**: approved drafts become `Test` issues linked to their story (or all drafts, with auto mode).
-6. **Portfolio mode**: all your team's projects at once: health, releases coming up, test plans and runs,
-   and a status report (see [Portfolio mode](#portfolio-mode)).
+6. **Shows what changed**: Home lists what others added or changed in Jira, with the next step for each
+   (see [Home](#home-what-changed-and-what-to-do-next)).
+7. **Portfolio**: all your team's projects at once: health, releases coming up, test plans and runs,
+   and a status report (see [Portfolio](#portfolio)).
 
 AI calls go to **any OpenAI-compatible server**: a local model (Ollama, LM Studio, vLLM, llama.cpp, LocalAI),
 your company's AI gateway, or OpenRouter. The Anthropic Messages format is supported too.
@@ -30,7 +32,7 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture.
 
 ```bash
 DEMO_MODE=true cargo run
-# open http://127.0.0.1:8787 → Analyze project → Test case drafts → Approve → Add to Jira
+# open http://127.0.0.1:8787 → Analyze project → Tests → Approve → Add to Jira
 ```
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
@@ -54,7 +56,7 @@ The first time the app opens without Jira and an AI connected, a setup assistant
    is taken as `https://jira.yourcompany.com`, here and in Settings), and a token, with a link
    to the page where you create it (Data Center / Server: *Personal Access Token*). *Connect* checks it
    and lists the projects you can see.
-3. **Projects**: tick yours (they become ★ My projects). The assistant reads the first one's issue
+3. **Projects**: tick yours (they become ★ My projects, shown on Home). The assistant reads the first one's issue
    types, link types and fields and fills in the story types, the test case type, the link type
    (*Tests* when Xray is found), NCR types, the acceptance criteria and severity fields, and Xray's test
    sets, plans and executions. Check and change them there.
@@ -115,12 +117,24 @@ To build the desktop app locally: `npm ci && npm run tauri build` (Linux needs `
 
 ## Finding your way: the side menu
 
-Every page is in the menu on the left, one click away, in groups: **★ My projects**; **Analyse**
-(Coverage report, Project knowledge, Specifications, Field suggestions, Test suite); **Write** (Test case drafts,
-Missing stories); **Run & verify** (Sprint, Release regression, Release sign-off, Execution & NCRs, NCR verification,
-Test sets); then **🕘 Jira changes** and **⚙ Settings**. Portfolio mode lists its four pages the same
-way. In a narrow window the menu becomes a bar above the page. The top bar wraps onto a second row
-instead of hiding buttons.
+The menu on the left has one entry per kind of work; its pages are tabs at the top of the page:
+
+| Menu | Pages |
+|---|---|
+| **Home** | what changed in your projects and what waits for you |
+| **Coverage** | Report · Field suggestions |
+| **Stories** | Specifications · Missing stories · Epic grouping |
+| **Tests** | Drafts · Health checks · Automation · Test sets |
+| **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
+| **NCRs** | To verify & open · Check resolved |
+| **Project knowledge** | what the AI knows about the project |
+| **Portfolio** | Dashboard · Releases · Team & test runs · Status report |
+| **Jira changes**, **Settings** | at the bottom, with the language and light / dark |
+
+The project is chosen above its pages, with **Analyze project** below it (▾: analyze every story again).
+A number next to a page counts what is open there. At the top right of a page: when Jira was read, **↻** to
+read it again, and **?** for what the page is for. What is needed less often is in a menu (**Export ▾**, **⋯**)
+or in a line that opens. In a narrow window the menu becomes a bar above the page.
 
 Nothing is changed in Jira with a single click. Before anything that changes Jira or deletes data
 (creating issues, test sets and executions, linking, assigning, applying a field, commenting, moving
@@ -305,7 +319,7 @@ types**: each NCR is then analysed like a bug (it is not used as related knowled
 
 ## NCR verification: were resolved NCRs closed properly?
 
-Tab **NCR verification** → **Check resolved NCRs**. For every resolved or closed NCR:
+**NCRs → Check resolved** → **Check resolved NCRs**. For every resolved or closed NCR:
 
 | Check | How |
 |---|---|
@@ -329,7 +343,7 @@ field, old → new value) before anything is written. **Jira changes** can still
 
 ## Sprint: is the sprint ready to test?
 
-Tab **Sprint** shows a sprint from the tester's side. Select a sprint (active, upcoming, or one of the
+**Sprint & release → Sprint** shows a sprint from the tester's side. Select a sprint (active, upcoming, or one of the
 last three closed ones of the project's scrum boards), or **Open stories** for every story not done
 yet. Without Jira Software boards the open stories are shown.
 
@@ -355,7 +369,7 @@ yet. Without Jira Software boards the open stories are shown.
 
 ## Test suite: health checks and automation candidates
 
-Tab **Test suite** (under *Analyse*) looks at the test cases you already have, not at the stories.
+**Tests → Health checks** and **Tests → Automation** look at the test cases you already have, not at the stories.
 
 **Health checks** read the project's tests, test sets and the results of its test executions of the
 last 120 days (at most 15), and list the tests that need attention:
@@ -388,7 +402,7 @@ kept until the test changes.
 
 ## Release regression set
 
-Tab **Release regression**: select a fix version and click **Build regression set**. No AI is used.
+**Sprint & release → Regression set**: select a fix version. No AI is used.
 
 - **Must**: the tests of the stories in the release.
 - **Should**: tests of other stories in the same components when the story is high priority or the
@@ -409,7 +423,7 @@ list as CSV. Stories in the release without any test are listed separately.
 
 ## Release sign-off: is the release ready?
 
-Tab **Release sign-off**: select a version. The app reads its stories, tests, test executions and
+**Sprint & release → Sign-off**: select a version. The app reads its stories, tests, test executions and
 open bugs from Jira (no AI) and shows the result below. What belongs to the release: stories with
 the version in **Fix Version/s**; test executions, test plans and bugs with it in **Fix Version/s or
 Affects Version/s** (many teams record the release under test, or the release a bug was found in,
@@ -438,7 +452,7 @@ release's test plan or an execution, in Jira's own formatting (logged under Jira
 respected). Earlier sign-offs of the release stay listed. **Download report (.md)** in the toolbar
 gives the report before anyone signs.
 
-**Compare releases** (at the top of the tab) shows up to six releases side by side, by release date: stories,
+**Sprint & release → Compare releases** shows up to six releases side by side, by release date: stories,
 stories done and with tests, coverage score, tests, tests run and pass rate, bugs and NCRs found (critical,
 still open, found after the release), the suggested decision and the sign-off. ▲ and ▼ compare each release
 with the one to its left. It only reads Jira.
@@ -448,7 +462,7 @@ Language → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), and in
 kept earlier is written in the language set when you copy, download or post it. Jira's own values
 (summaries, statuses, types) stay as Jira has them.
 
-Each test execution (Execution & NCRs → one execution) shows its own **burndown**: tests not run yet
+Each test execution (Test executions → one execution) has its own **burndown** (a line that opens): tests not run yet
 per day, with a plan line to its due date (or end date, your planned date, or the release date).
 
 ## Xray on Jira Cloud
@@ -488,8 +502,8 @@ extra copies and click *Handled*; a new copy later shows the group again.
 
 ## Execution & NCR tracking
 
-Tab **Execution & NCRs** (Project mode) is laid out for the person running the tests. It has two
-views, switched at the top. No AI is used, except to draft a bug report.
+Two pages for the person running the tests: **Sprint & release → Test executions** and
+**NCRs → To verify & open**. No AI is used, except to draft a bug report.
 
 **▶ Test executions**
 
@@ -571,10 +585,10 @@ JUnit logger…):
 - What you accept is recorded in the app like your own results, with the failure messages as the comment. It goes
   to Xray when you click **Send results to Xray**. No new tests are created.
 
-**⚠ NCRs**
+**NCRs: to verify & open**
 
 - **To verify**: resolved NCRs not marked verified yet, newest first, with the severity, when it
-  was resolved and what the last verification check found. The button opens NCR verification.
+  was resolved and what the last verification check found. The button opens *Check resolved*.
 - **Open NCRs**: all of them, oldest first, with severity, status, assignee and how long they have
   been open (over 30 days in red); filter by severity or search. NCRs opened in the period are marked *new*.
   **Attach files…** adds screenshots or logs to an NCR, after you confirm.
@@ -846,6 +860,25 @@ istiyorum; böylece …"* and *"Diyelim ki …, … olduğunda, o zaman …"* in
 Jira values stay as they are: component, priority and label names and issue keys are not translated.
 Empty means English. After a change, the next analysis writes each story again once in the new language.
 
+## Home: what changed and what to do next
+
+Home reads from Jira what was added or changed in your pinned projects (*My projects*; without one, the
+project you used last), and puts it in three groups:
+
+- **Needs you now**: a comment that mentions you, a test execution assigned to you, a new critical NCR or one
+  whose severity became critical, a bug or NCR that was reopened;
+- **Do next**: a story that is new or whose text changed (analyse it, check its tests, review its drafts), a
+  fixed bug to test again, a closed NCR whose fix to check, a finished execution, a new NCR;
+- **Good to know**: the other changes, e.g. a story moved to another release.
+
+Each row says what changed (old → new), who did it and when, why it matters to you, and has a button for
+the next step. Open a row to see every change, with the lines added to and removed from a text.
+**✓** marks it as done: it leaves the list and comes back when somebody changes the issue again. This is
+kept in the app; Jira is not changed. Select the period (1 to 30 days), one project or one issue type; your own
+changes are left out unless you tick *My changes too*. The page reads Jira again every ten minutes while it is open.
+
+On the right: the open issues **assigned to you**, what is **waiting in the app**, and **my projects**.
+
 ## My projects: a tool for the long run
 
 Projects live for years, so the app remembers the ones you work on:
@@ -853,14 +886,11 @@ Projects live for years, so the app remembers the ones you work on:
 - **Project picker with search.** Type part of a key or name, then use the arrow keys and Enter.
   Click ☆ to pin a project. Pinned projects come first, then the ones analysed recently. The app
   reopens on the last project you used.
-- **★ My projects tab.** One card per pinned project shows:
-  - coverage and its change since the run before;
-  - stories without tests;
-  - what changed (new stories, stories that declined or improved);
-  - drafts waiting for review;
-  - **what waits for you**: resolved NCRs that need attention, open NCRs, tests that may need
-    updating, field suggestions and test set suggestions. Each one opens the tab where you handle it;
-  - when it was last analysed, or how far the current run has got.
+- **My projects on Home.** One row per pinned project: the share of stories with a test and its change since
+  the run before, when it was last analysed (or how far the current run has got) and **Analyze**.
+  **Waiting in the app** lists what waits for you in them: resolved NCRs that need attention, open NCRs, tests
+  that may need updating, drafts to review, approved drafts to add to Jira, questions from the AI, field and
+  test set suggestions. Each one opens the page where you handle it.
 - **Automatic analysis.** In Settings → *Keeping my projects up to date*, set how often to re-analyse
   pinned projects (`AUTO_ANALYZE_HOURS`, e.g. 24 = daily, 0 = off). It runs while the app is open,
   one project at a time. Unchanged stories re-use their earlier result, so only new or changed
@@ -877,17 +907,17 @@ Projects live for years, so the app remembers the ones you work on:
   - stories that improved;
   - stories that were removed or closed.
 - **Coverage over time.** A chart of every analysis of the project, with a table view.
-- **Dark mode.** The button at the right of the top bar switches between *same as the system*
+- **Dark mode.** The button at the bottom of the menu switches between *same as the system*
   (the default, which follows Windows/macOS as it changes), light and dark. The choice is saved
   with your other preferences.
 - **History stays small.** The app keeps a short summary of every analysis for good. It keeps the
   full reports only for the latest 20 runs of each project.
 
-## Portfolio mode
+## Portfolio
 
-Switch between **Project** and **Portfolio** at the top left; the choice is remembered. **Project** mode
-works on one project in depth. **Portfolio** mode covers all the projects you follow, which are
-the same as ★ My projects (**Choose projects** at the top of the Dashboard).
+The four pages under **Portfolio** cover all the projects you follow, which are the same as ★ My projects
+(**Choose projects** at the top of the Dashboard). To open the app there instead of on Home, set
+**Settings → Language & start page → Start page**.
 
 - **Dashboard** (the main page): what needs you first.
   - Five figures: projects on track, stories with a test, releases in the next 14 days (and how many
@@ -896,7 +926,7 @@ the same as ★ My projects (**Choose projects** at the top of the Dashboard).
   - **Needs your attention**, most urgent first: releases at risk, recurring NCRs, overdue test
     plans and executions, executions with failed tests, plans and executions nobody is assigned to
     and due soon, and projects at risk. Each has one button that takes you there (an execution opens
-    in Project mode with every test's result). Work waiting inside a project is in the projects table.
+    with every test's result). Work waiting inside a project is in the projects table.
   - **Coming up in the next 14 days**: releases, test plans and executions grouped by day, overdue
     first, each marked *Release*, *Plan* or *Execution*, with its status or how many of its tests have run.
   - **Projects**: one row per project, those at risk first: its status and why, the share of stories
@@ -918,7 +948,7 @@ the same as ★ My projects (**Choose projects** at the top of the Dashboard).
   it is overdue, more than 30% of its stories have no test, or it is a week away with untested
   stories, open bugs or failed test runs; failed runs further away, or runs not done a week before,
   are worth a look (*Watch*). **Sign-off** opens the release sign-off of that version,
-  **Regression set** the release regression, **Coverage report** the project.
+  **Regression set** its regression set, **Coverage report** the project's report.
 - **Team & test runs**: **＋ Add your team** (later **Manage team**): find people by name or email in
   Jira and add them, with an optional role such as "Test engineer". The team is kept in the app;
   removing someone changes nothing in Jira. *Your team* then shows a card per member, also those with
@@ -935,8 +965,8 @@ the same as ★ My projects (**Choose projects** at the top of the Dashboard).
   Date", "Planned End Date", Advanced Roadmaps' "Target end"), **your date**, else the **release date**
   of its fix version. The source is shown under the date. Where Jira has no date, **Set date** (or ✎)
   sets your own: it is kept in this app and Jira is not changed. Overdue, due this week, the
-  dashboard and the report all use these dates. Also in Project → Execution & NCRs.
-  **⚠ Ends N days after the release** marks a plan or execution that ends later than the release it is
+  dashboard and the report all use these dates. Also under Sprint & release → Test executions.
+  **⚠ N days after release …** marks a plan or execution that ends later than the release it is
   for (its first unreleased fix or affects version with a date): under its date, in **Needs attention**,
   among the reasons of the release, and in the report.
 - **Status report**: for your manager or the team. It starts with a **Summary** (projects on track,
@@ -952,7 +982,7 @@ with automatic analysis (Settings → Keeping my projects up to date).
 
 **Reading Jira once for several pages.** Pages ask Jira for the same things again and again: the
 project's issue types, versions, components and priorities, and the last test executions' results
-(Sprint, Execution & NCRs, Release regression and Release sign-off all use them). The app keeps what
+(Sprint, Test executions, Regression set and Sign-off all use them). The app keeps what
 rarely changes (issue types, versions, components, priorities, severities, link types, fields,
 sprints) for 10 minutes, and lists of issues and test results for 90 seconds; the executions of a
 sign-off are read side by side. Any change the app makes in Jira, and every **Read Jira again**, reads
@@ -1245,6 +1275,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
 | GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |
 | GET | `/api/lead/report?format=md\|xlsx` | Portfolio: the status report as Markdown or Excel |
+| GET | `/api/news?days=7&own=&fresh=` | what others added or changed in the pinned projects, with the next step for each issue, and the open issues assigned to you |
+| POST | `/api/news/done` | `{marks: {KEY: time}}`: mark issues as done up to that time; an empty time takes it back |
 | GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status, what waits (`attention`) and any running analysis |
 | GET | `/api/projects/{key}/history?limit=100` | summary of every analysis, oldest first |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |

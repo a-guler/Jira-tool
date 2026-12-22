@@ -391,6 +391,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects", get(projects))
         .route("/api/prefs", get(get_prefs).put(put_prefs))
         .route("/api/overview", get(overview))
+        .route("/api/news", get(news))
+        .route("/api/news/done", post(news_done))
         .route("/api/lead/portfolio", get(lead_portfolio))
         .route("/api/lead/releases", get(lead_releases))
         .route("/api/lead/plans", get(lead_plans))
@@ -1188,6 +1190,86 @@ async fn put_prefs(
     Ok(Json(serde_json::from_value(saved)?))
 }
 
+#[derive(Deserialize)]
+struct NewsQuery {
+    days: Option<i64>,
+    /// Your own changes too
+    #[serde(default)]
+    own: bool,
+    /// Ask Jira again
+    #[serde(default)]
+    fresh: bool,
+}
+
+/// What others added or changed in your projects and what to do about it, and your open issues.
+/// A project that could not be read does not hide the others.
+async fn news(State(app): State<AppState>, Query(q): Query<NewsQuery>) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    if q.fresh {
+        a.jira.forget();
+    }
+    let days = q.days.unwrap_or(7).clamp(1, crate::news::MAX_DAYS);
+    let prefs = app.prefs();
+    let mut keys: Vec<String> = prefs.pinned.iter().map(|p| p.key.clone()).collect();
+    if keys.is_empty() {
+        keys.extend(prefs.last);
+    }
+    // without your name every change counts as somebody else's
+    let me = match a.jira.myself().await {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::warn!("your Jira user not read: {e:#}");
+            None
+        }
+    };
+    let marks = crate::news::done_marks(&app.store)?;
+    let now = jiff::Timestamp::now();
+    let read = keys
+        .iter()
+        .map(|k| a.project_news(k, days, q.own, me.as_ref(), &marks, now));
+    let (found, mine) = tokio::join!(futures::future::join_all(read), async {
+        if keys.is_empty() || me.is_none() {
+            return Ok(vec![]);
+        }
+        a.my_open_issues(&keys, crate::dates::today()).await
+    });
+    let (mut items, mut problems) = (vec![], vec![]);
+    for (k, r) in keys.iter().zip(found) {
+        match r {
+            Ok(v) => items.extend(v),
+            Err(e) => problems.push(json!({"project": k, "error": format!("{e:#}")})),
+        }
+    }
+    crate::news::sort(&mut items);
+    let mine = mine.unwrap_or_else(|e| {
+        problems.push(json!({"project": "", "error": format!("{e:#}")}));
+        vec![]
+    });
+    Ok(Json(json!({
+        "days": days, "projects": keys, "items": items, "mine": mine, "problems": problems,
+        "me": me.map(|m| m.name), "read_at": crate::dates::stamp(),
+    })))
+}
+
+#[derive(Deserialize)]
+struct NewsDone {
+    /// issue -> the time of its last change that was seen; empty: not done after all
+    marks: std::collections::BTreeMap<String, String>,
+}
+
+/// Mark news as done (kept in the app, Jira is not changed).
+async fn news_done(State(app): State<AppState>, Json(b): Json<NewsDone>) -> ApiResult<Json<Value>> {
+    let bad = |at: &String| !at.is_empty() && crate::dates::time(at).is_none();
+    if b.marks.len() > 5000 || b.marks.keys().any(|k| k.len() > 100) || b.marks.values().any(bad) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "each mark needs an issue key and the time of its last change".into(),
+        ));
+    }
+    crate::news::mark_done(&app.store, &b.marks, jiff::Timestamp::now())?;
+    Ok(Json(json!({"ok": true})))
+}
+
 /// One card per pinned project: latest numbers, what changed, drafts waiting, running analysis.
 async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let prefs = app.prefs();
@@ -1673,6 +1755,9 @@ fn needs_work(app: &App, key: &str) -> anyhow::Result<Value> {
         .as_ref()
         .and_then(|r| r["ncr"]["open"].as_u64())
         .unwrap_or(0);
+    let questions = a.knowledge_raw(key)?["questions"]
+        .as_array()
+        .map_or(0, Vec::len);
     let sets = a.test_set_suggestions(key)?.map_or(0, |v| {
         v["suggestions"]
             .as_array()
@@ -1680,7 +1765,7 @@ fn needs_work(app: &App, key: &str) -> anyhow::Result<Value> {
     });
     Ok(json!({
         "field_suggestions": fields, "ncrs_to_check": ncrs, "open_ncrs": open_ncrs,
-        "tests_to_update": stale, "test_set_suggestions": sets,
+        "tests_to_update": stale, "test_set_suggestions": sets, "questions": questions,
     }))
 }
 

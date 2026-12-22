@@ -10,8 +10,8 @@ use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
 use crate::jira::{FieldChange, JiraApi};
 use crate::models::{
-    Issue, Link, NewFile, Project, RunDetail, RunStatuses, RunStep, RunUpdate, Sprint, TestRun,
-    TestStep, Version,
+    FieldEdit, Issue, IssueComment, IssueNews, Link, NewFile, Project, RunDetail, RunStatuses,
+    RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::review::REVIEW_SYSTEM;
 use crate::stories::{EPIC_SYSTEM, NAME_SYSTEM, STORY_SYSTEM};
@@ -183,6 +183,8 @@ impl Default for DemoJira {
                 labels: vec!["security".into(), "mobile".into()],
                 status: "Open".into(),
                 severity: "Critical".into(),
+                assignee: "Demo Tester".into(),
+                assignee_id: "demo.tester".into(),
                 details: vec![
                     ("Root cause".into(), "The mobile login endpoint does not count failed attempts, so the lockout never triggers.".into()),
                     ("Containment action".into(), "Rate limit on the mobile login endpoint at the gateway.".into()),
@@ -432,6 +434,65 @@ impl Default for DemoJira {
     }
 }
 
+/// What the team did with the demo's issues in the last days.
+fn demo_news(issue: Issue) -> IssueNews {
+    let mut n = IssueNews {
+        creator: "Demo Tester".into(),
+        creator_id: "demo.tester".into(),
+        issue,
+        ..Default::default()
+    };
+    let (ayse, mehmet) = (("Ayşe Demir", "ayse.demir"), ("Mehmet Kaya", "mehmet.kaya"));
+    let edit = |days: i64, who: (&str, &str), field: &str, from: &str, to: &str| FieldEdit {
+        at: demo_stamp(-days),
+        by: who.0.into(),
+        by_id: who.1.into(),
+        field: field.into(),
+        from: from.into(),
+        to: to.into(),
+        to_id: String::new(),
+    };
+    let comment = |days: i64, who: (&str, &str), text: &str| IssueComment {
+        at: demo_stamp(-days),
+        by: who.0.into(),
+        by_id: who.1.into(),
+        text: text.into(),
+    };
+    let now = (n.issue.status.clone(), n.issue.acceptance_criteria.clone());
+    match n.issue.key.as_str() {
+        "SHOP-3" => {
+            let before = now.1.replace("- Quantity 1-99\n", "- Quantity 1-10\n");
+            n.edits = vec![edit(1, mehmet, "acceptance criteria", &before, &now.1)];
+        }
+        "SHOP-4" => n.edits = vec![edit(2, ayse, "fix version", "2.3", "2.4")],
+        "SHOP-7" => n.edits = vec![edit(3, mehmet, "status", "Open", &now.0)],
+        "SHOP-9" => {
+            n.edits = vec![edit(1, ayse, "severity", "Major", "Critical")];
+            let ask = "[~demo.tester] the gateway limit is live on staging, can you try it again?";
+            n.comments = vec![comment(1, ayse, ask)];
+        }
+        "SHOP-10" => n.edits = vec![edit(2, mehmet, "status", "In Progress", &now.0)],
+        "SHOP-20" => {
+            let before = n.issue.description.replace(
+                ", and delete their account and personal data on request (GDPR)",
+                "",
+            );
+            n.edits = vec![edit(4, ayse, "description", &before, &n.issue.description)];
+        }
+        "SHOP-401" => n.comments = vec![comment(2, mehmet, "SHOP-103 fails on Safari only.")],
+        "SHOP-104" => {
+            n.edits = vec![edit(3, mehmet, "assignee", "", "Mehmet Kaya")];
+        }
+        "PORTAL-3" => {
+            n.issue.created = demo_stamp(-2);
+            (n.creator, n.creator_id) = (ayse.0.into(), ayse.1.into());
+        }
+        "PORTAL-4" => n.edits = vec![edit(1, mehmet, "status", "To Do", &now.0)],
+        _ => {}
+    }
+    n
+}
+
 /// Today plus `days` at 10:00, as Jira gives times.
 fn demo_stamp(days: i64) -> String {
     format!("{}T10:00:00.000+0000", demo_day(days))
@@ -490,6 +551,11 @@ impl DemoJira {
                 .cloned()
                 .collect());
         }
+        if jql.contains("assignee = currentUser()") && jql.starts_with("project in") {
+            let mut mine = self.issues.locked().clone();
+            mine.retain(|i| i.assignee_id == "demo.tester" && !i.done);
+            return Ok(mine);
+        }
         // understands `issuetype = "X"` and `issuetype in ("X", "Y")`
         let types: Vec<String> =
             Regex::new(r#"issuetype (?:=|in) \(?([^)]*?)\)?(?: AND| ORDER|$)"#)
@@ -534,6 +600,10 @@ impl JiraApi for DemoJira {
             return Ok(all);
         }
         self.search_all(jql, limit).await
+    }
+    async fn news(&self, jql: &str, limit: usize) -> Result<Vec<IssueNews>> {
+        let found = self.search(jql, limit).await?;
+        Ok(found.into_iter().map(demo_news).collect())
     }
     async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
         // the 2.4 regression run: SHOP-101 and SHOP-102 passed last week, SHOP-103 failed since

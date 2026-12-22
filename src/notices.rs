@@ -178,7 +178,7 @@ pub fn of_ncrs(project: &str, ncrs: &[Issue]) -> Vec<Notice> {
     let base = Notice {
         kind: "ncr",
         project: project.into(),
-        tab: "tracking",
+        tab: "ncrs",
         urgent: true,
         ..Default::default()
     };

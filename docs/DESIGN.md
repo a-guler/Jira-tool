@@ -429,8 +429,8 @@ a snapshot and returns the knowledge view. `knowledge_view` carries `sharing`
 Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 `{data, mode: preview|merge|replace}`.
 
-### Portfolio mode (`lead.rs`)
-A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects.
+### Portfolio (`lead.rs`)
+Four pages over the pinned projects.
 - **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
   (`needs_work`), the last NCR verification and draft counts. `project_health` turns these into
   risk / watch / good / unknown with the reasons, using fixed thresholds (`STALE_DAYS`, `COVERAGE_*`).
@@ -476,10 +476,10 @@ A second mode of the UI (`prefs.mode`: engineer | lead) over the pinned projects
   `needsAttention` (ranked items from releases, plans, runs and project health, each with one
   action), the 14-day agenda and a card per project. **Releases** (`renderReleases`) and **Team & test
   runs** (`renderPlans`: people cards from `workload`, items grouped by due date) work from the same
-  cached data. An execution opens in Project mode (`openExec`).
+  cached data. An execution opens on its own page (`openExec`).
 
 ### Execution & NCR tracking (`tracking.rs`)
-An engineer-view tab for one project over a period (`days`, 1–365). `execution_stats` sums the run
+Two pages (*Test executions*, *NCRs*) for one project over a period (`days`, 1–365). `execution_stats` sums the run
 counts of the test executions `test_plans_since` returns (open ones and those updated in the period,
 optionally one fix version), with the pass rate (pass / (pass + fail)), the executed share and the
 failing tests: `JiraApi::execution_runs` returns each run's test key with its status. `ncr_stats`
@@ -531,11 +531,24 @@ first, then every list. Only answers that succeeded are kept. The sign-off reads
 executions' results, and the sprint view the linked bugs alongside the last runs.
 
 ### Navigation
-The pages are a side menu (`nav.tabs` in `.shell`, 212 px) in groups (`.nav-h`: Analyse, Write,
-Run & verify, which starts with Sprint), Jira changes and Settings under a line; every page is one click away. Below 1100 px
-the menu is a wrapped bar above the page (no *More* menu, no scroll bar). Buttons keep
-`.tab[data-tab]`; a click shows `.pages > section#name`. The header stays on one row from 1280 px
-and wraps below.
+One page with a side menu (`nav.side`, 208 px) and one `main.pages`. `NAV` lists the menu entries with their
+pages; an entry with several pages shows them as tabs in the page head (`#page-head`: `drawHead`), next to when
+Jira was read (`setRead(page, at, again)`), and the text behind **?** (`HELP`). `showTab(name)` shows a page and loads it
+(`TAB_LOAD`). Some pages share a section: `SECTION` maps a page to its section, `VIEW` sets which half is
+shown (epics in *stories*, automation in *suite*, compare in *signoff*, ncrs in *tracking*). `setCount(page, n)`
+puts the number of open items on the tab and the menu entry. `menuBtn` holds what is not needed all the time;
+`folds(foldRow(…))` are lines that open; a finished job is one line (`jobRow`). The start page is
+`prefs.mode` (engineer: Home, lead: Portfolio). Below 900 px the menu is a wrapped bar above the page.
+
+### Home: news (`news.rs`)
+`Jira::news` searches the issues updated in the period with `expand=changelog` and their comments; `parse_news`
+keeps edits of the fields that matter (`FieldEdit`) and comments. `GET /api/news?days=&own=&fresh=` gives, for the pinned
+projects, `items` (events, `acts`, level) and `mine` (open issues assigned to you). `item` turns the events of one issue into
+**acts**, the next steps, from its kind, the user, and what the app knows (`Known`: analysed stories with their
+tests, stale tests, drafts, verified NCRs): each has a page it opens, a level (3 now, 2 next, 1 good to
+know) and a reason. Done is a time per issue (`news_done` in the settings table, `POST /api/news/done {marks}`): events up to it are
+hidden, a later one brings the issue back. Your own changes are left out unless `own`. One project that cannot be read
+is named in `problems`; the others are shown.
 
 ### One Jira write per project
 `Store::begin_write(project, what)` returns a guard that holds the project until it is dropped; a
@@ -978,6 +991,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | Method & path | Purpose |
 |---|---|
 | `GET /api/projects` | List Jira projects (with pinned flag and last analysis time) |
+| `GET /api/news`, `POST /api/news/done` | What changed in the pinned projects and the next step for each issue; marking as done |
 | `GET/PUT /api/prefs`, `GET /api/overview`, `GET /api/projects/{key}/history` | Pinned projects, their overview, coverage history |
 | `POST /api/projects/{key}/analyze` | Run the full pipeline; returns the report and creates drafts |
 | `GET /api/projects/{key}/report?format=md` | Latest report as JSON or Markdown |

@@ -23,8 +23,8 @@ use async_trait::async_trait;
 
 use crate::jira::{FieldChange, JiraApi, SeverityField};
 use crate::models::{
-    Issue, JiraUser, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun,
-    TestStep, Version,
+    Issue, IssueNews, JiraUser, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint,
+    TestRun, TestStep, Version,
 };
 use crate::sync::Locked;
 
@@ -143,6 +143,14 @@ impl JiraApi for Cached {
             format!("search:{limit}:{jql}"),
             READ_TTL,
             self.inner.search(jql, limit),
+        )
+        .await
+    }
+    async fn news(&self, jql: &str, limit: usize) -> Result<Vec<IssueNews>> {
+        self.get(
+            format!("news:{limit}:{jql}"),
+            READ_TTL,
+            self.inner.news(jql, limit),
         )
         .await
     }

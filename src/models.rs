@@ -80,6 +80,40 @@ impl Issue {
     }
 }
 
+/// A change somebody made to a field of an issue.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct FieldEdit {
+    pub at: String,
+    /// Who made it: the name, and the Jira id
+    pub by: String,
+    pub by_id: String,
+    /// The field in lower case as Jira's history names it ("status", "fix version", …);
+    /// "severity" and "acceptance criteria" whatever those fields are called.
+    pub field: String,
+    pub from: String,
+    pub to: String,
+    /// The Jira id of the new value (the user of an assignee)
+    pub to_id: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct IssueComment {
+    pub at: String,
+    pub by: String,
+    pub by_id: String,
+    pub text: String,
+}
+
+/// An issue with what was done to it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct IssueNews {
+    pub issue: Issue,
+    pub creator: String,
+    pub creator_id: String,
+    pub edits: Vec<FieldEdit>,
+    pub comments: Vec<IssueComment>,
+}
+
 /// JQL for the issues of a release: those whose Fix Version/s or Affects Version/s is it.
 /// Stories count as the release's work only by Fix Version/s ([`Issue::affects_only`]); bugs,
 /// test executions and test plans by either.
