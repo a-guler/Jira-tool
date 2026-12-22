@@ -1,8 +1,10 @@
 //! Jira Test Assistant: learn a Jira project, report missing test coverage,
 //! draft new test cases with the company AI gateway, and add approved ones to Jira.
 pub mod access;
+pub mod addressed;
 pub mod ai;
 pub mod ai_trouble;
+pub mod ai_work;
 pub mod analyzer;
 pub mod answer;
 pub mod audit;
@@ -13,6 +15,7 @@ pub mod catalog;
 pub mod changes;
 pub mod config;
 pub mod confluence;
+pub mod criteria;
 pub mod dates;
 pub mod demo;
 pub mod embed;

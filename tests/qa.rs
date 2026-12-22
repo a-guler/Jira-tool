@@ -196,16 +196,23 @@ async fn traceability_workbook() {
     let (a, _) = analyzer(|_| {});
     a.run("SHOP").await.unwrap();
     let bytes = a.traceability_xlsx("SHOP").await.unwrap();
-    // an .xlsx is a zip with the four sheets
+    // an .xlsx is a zip with the five sheets
     assert_eq!(&bytes[..2], b"PK");
     let text = String::from_utf8_lossy(&bytes);
-    for n in 1..=4 {
+    for n in 1..=5 {
         assert!(
             text.contains(&format!("xl/worksheets/sheet{n}.xml")),
             "sheet {n}"
         );
     }
-    assert!(!text.contains("xl/worksheets/sheet5.xml"));
+    assert!(!text.contains("xl/worksheets/sheet6.xml"));
+    let mut book = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let mut words = String::new();
+    let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
+    std::io::Read::read_to_string(&mut strings, &mut words).unwrap();
+    for w in ["Criterion", "Password min 8 chars, 1 digit", "Not covered"] {
+        assert!(words.contains(&format!(">{w}<")), "{w}");
+    }
 }
 
 #[tokio::test]

@@ -161,6 +161,8 @@ pub struct Settings {
     pub ai_max_tokens: Option<u32>,
     /// Extra fields merged into every OpenAI-style request body, e.g. {"temperature":0.2}.
     pub ai_extra_body: serde_json::Map<String, serde_json::Value>,
+    /// "low", "medium" or "high" for a kind of work ([`crate::ai_work`]); without: the usual one
+    pub ai_thinking: std::collections::BTreeMap<String, String>,
     pub ai_anthropic_fallbacks: bool,
     /// Ask the server to cache the shared start of prompts: `prompt_cache_key` (OpenAI style),
     /// `cache_control` (Anthropic style).
@@ -316,6 +318,14 @@ impl Settings {
             ai_max_tokens: env::var("AI_MAX_TOKENS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok()),
+            ai_thinking: crate::ai_work::Work::ALL
+                .iter()
+                .map(|w| {
+                    let set = s(&format!("AI_THINKING_{}", w.name().to_uppercase()), "");
+                    (w.name().to_string(), set)
+                })
+                .filter_map(|(w, l)| Some((w, crate::ai_work::level(&l)?.to_string())))
+                .collect(),
             ai_extra_body: {
                 let raw = s("AI_EXTRA_BODY", "{}");
                 serde_json::from_str(if raw.trim().is_empty() { "{}" } else { &raw })

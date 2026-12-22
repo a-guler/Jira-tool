@@ -1,5 +1,5 @@
 //! Pipeline: fetch -> project brief -> coverage map -> gap analysis -> report + drafts.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -11,7 +11,7 @@ use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::fit;
 use crate::jira::JiraApi;
 use crate::limits::estimate_tokens;
-use crate::models::{Category, GapAnalysis, Issue, ProjectBrief, StoryGap};
+use crate::models::{Category, CriterionCheck, GapAnalysis, Issue, ProjectBrief, StoryGap};
 use crate::progress::{Stage, Tracker};
 use crate::store::Store;
 
@@ -24,14 +24,18 @@ failed: use them to sharpen key_risks, and list in known_problems the recurring 
 
 pub const GAP_SYSTEM: &str = "You are a senior QA engineer reviewing test coverage for Jira requirements.
 For each requirement you get its description, acceptance criteria and the existing linked test cases.
-1. Judge how well the existing tests cover the requirement (coverage_score 0-100; 0 if no tests).
-2. List the missing scenarios concretely: unverified acceptance criteria, negative paths, boundary values,
+1. `criteria`: one entry for each acceptance criterion (C1, C2 …), in their order, with an empty `text`.
+   `verdict` is \"covered\" when the steps and expected results of the existing tests check all of it, \"partial\"
+   when they check only a part or only a title points to it, otherwise \"missing\". `tests`: the keys of those tests.
+   A requirement without numbered criteria: the behaviours it states (at most 10), each in one sentence in `text`.
+2. Judge how well the existing tests cover the requirement as a whole (coverage_score 0-100; 0 if no tests).
+3. List the missing scenarios concretely: unverified acceptance criteria, negative paths, boundary values,
    permissions/roles, error handling, data validation, integration points, regressions for bugs.
-3. Write suggested_tests ONLY for missing scenarios; never duplicate an existing test.
+4. Write suggested_tests ONLY for missing scenarios; never duplicate an existing test.
    Each test: clear title (<= 120 chars), preconditions, 3-10 concrete steps each with an expected result
    and in `data` the exact values to use in that step (empty when it needs none),
    type (functional|negative|edge|security|performance|regression), priority (Highest|High|Medium|Low).
-   Set `covers` to the requirement key. At most 5 suggested tests per requirement, most valuable first.
+   Set `covers` to the requirement key and `criteria` to the numbers of the criteria it checks. At most 5 suggested tests per requirement, most valuable first.
 Return one entry in `stories` for every requirement you were given.
 Do not invent behaviour that contradicts the requirement; when something is ambiguous, test the stated
 requirement and mention the ambiguity in `scenario`.";
@@ -80,7 +84,7 @@ mod language_tests {
 }
 
 /// Raise when prompts or the result format change, so earlier cached results are not re-used.
-const CACHE_VERSION: &str = "1";
+const CACHE_VERSION: &str = "2";
 
 pub use crate::progress::Cancelled;
 
@@ -129,9 +133,9 @@ impl std::fmt::Display for BudgetReached {
 impl std::error::Error for BudgetReached {}
 
 /// Tokens kept free for each story's answer when sizing batches, if no answer limit is set.
-const ANSWER_TOKENS_PER_STORY: u64 = 800;
+const ANSWER_TOKENS_PER_STORY: u64 = 1000;
 /// Typical answer size per story, for the up-front estimate.
-const TYPICAL_ANSWER_TOKENS: u64 = 450;
+const TYPICAL_ANSWER_TOKENS: u64 = 600;
 
 /// Cut `text` to about `tokens` tokens.
 fn clip_tokens(text: &str, tokens: u64) -> String {
@@ -215,6 +219,18 @@ pub struct StoryContext<'a> {
     pub comments: BTreeMap<String, Vec<String>>,
     /// What the team told about the project (glossary, rules, answers).
     pub knowledge: crate::knowledge::Knowledge,
+}
+
+impl StoryContext<'_> {
+    /// The keys of the tests the AI sees with a story: linked, and possibly about it.
+    fn shown_tests(&self, key: &str) -> Vec<&str> {
+        let linked = self.cov.get(key).into_iter().flatten().map(|t| &t.key);
+        let maybe = self.possible.get(key).into_iter().flatten();
+        linked
+            .chain(maybe.map(|(t, _)| &t.key))
+            .map(String::as_str)
+            .collect()
+    }
 }
 
 /// Requirement key -> tests linked to it (links may be stored on either side).
@@ -482,9 +498,10 @@ impl Analyzer {
         let mut cut = false;
         let mut clip = |t: &str, most: usize| {
             cut |= t.trim().chars().count() > most;
-            clip(t, most)
+            clip(&crate::addressed::plain(t), most)
         };
         let (cov, possible) = (&ctx.cov, &ctx.possible);
+        let criteria = crate::criteria::of(r);
         let ncrs = ctx
             .related
             .get(&r.key)
@@ -497,12 +514,12 @@ impl Analyzer {
             r.summary,
             r.priority,
             r.components.join(", "),
-            clip(&r.description, fit::STORY)
+            clip(&criteria.rest, fit::STORY)
         )];
-        if !r.acceptance_criteria.is_empty() {
+        if !criteria.list.is_empty() {
             p.push(format!(
                 "Acceptance criteria:\n{}",
-                clip(&r.acceptance_criteria, fit::CRITERIA)
+                clip(&crate::criteria::numbered(&criteria.list), fit::CRITERIA)
             ));
         }
         let existing = cov.get(&r.key).map(Vec::as_slice).unwrap_or_default();
@@ -760,19 +777,23 @@ impl Analyzer {
                     got.push(match answers.found.remove(&i) {
                         Some(sg) => {
                             let mut sg = sg.of(&t.key);
+                            if let Some(r) = reqs.iter().find(|r| r.key == t.key) {
+                                let shown = ctx.shown_tests(&r.key);
+                                crate::criteria::judge(
+                                    &mut sg,
+                                    &crate::criteria::of(r).list,
+                                    &shown,
+                                );
+                            }
                             sg.cut = t.cut || answers.cut.contains(&i);
                             self.keep_story(project, t, &sg);
                             sg
                         }
                         None if ended => continue,
                         None => StoryGap {
-                            key: t.key.clone(),
-                            coverage_score: 0,
                             missing_scenarios: vec![why.clone()],
-                            suggested_tests: vec![],
                             failed: true,
-                            earlier: false,
-                            cut: false,
+                            ..StoryGap::empty(&t.key)
                         },
                     });
                 }
@@ -1041,6 +1062,19 @@ impl Analyzer {
             .map(|g| g.key.clone())
             .collect();
         warnings.extend(Some(fit::told(&cut)).filter(|w| !w.is_empty()));
+        // also of stories that were analysed earlier: a person should look at them
+        let speaks = |t: &str| crate::addressed::words(t).is_some();
+        let mut addressed: BTreeSet<String> = BTreeSet::new();
+        for r in &reqs {
+            let comments = ctx.comments.get(&r.key).into_iter().flatten();
+            let texts = [&r.summary, &r.description, &r.acceptance_criteria];
+            if texts.into_iter().chain(comments).any(|t| speaks(t)) {
+                addressed.insert(r.key.clone());
+            }
+        }
+        let of_tests = tests.iter().filter(|t| speaks(&t.test_text()));
+        addressed.extend(of_tests.map(|t| t.key.clone()));
+        warnings.extend(Some(crate::addressed::told(&addressed)).filter(|w| !w.is_empty()));
         let reused = tracker.snapshot().reused;
 
         // Save drafts, skipping exact and (with embeddings) near-duplicates of existing tests,
@@ -1177,6 +1211,10 @@ impl Analyzer {
                         "description": t.description.chars().take(400).collect::<String>(),
                     })).collect::<Vec<_>>()).unwrap_or_default(),
                     "coverage_score": g.coverage_score,
+                    "criteria": g.criteria,
+                    // the story has no criteria: these are the behaviours its text states
+                    "criteria_from_text": !g.criteria.is_empty()
+                        && find(&g.key).is_some_and(|r| crate::criteria::of(r).list.is_empty()),
                     "earlier_result": g.earlier,
                     "missing_scenarios": g.missing_scenarios,
                     "possible_tests": maybe.iter().map(|(t, sim)| json!({
@@ -1591,6 +1629,27 @@ pub fn report_to_markdown(rep: &Value) -> String {
             if !ncrs.is_empty() {
                 out.push("**Related non-conformance reports:**".into());
                 out.extend(ncrs.iter().map(|m| format!("- {m}")));
+            }
+            let criteria: Vec<CriterionCheck> =
+                serde_json::from_value(r["criteria"].clone()).unwrap_or_default();
+            if !criteria.is_empty() {
+                let covered = criteria.iter().filter(|c| c.verdict == "covered").count();
+                let what = match r["criteria_from_text"] == true {
+                    true => "Behaviours stated in the text",
+                    false => "Acceptance criteria",
+                };
+                out.push(format!(
+                    "**{what} ({covered} of {} covered):**",
+                    criteria.len()
+                ));
+                out.extend(criteria.iter().map(|c| {
+                    let tests = match c.tests.is_empty() {
+                        true => String::new(),
+                        false => format!(" — {}", c.tests.join(", ")),
+                    };
+                    let text = c.text.replace('\n', "; ");
+                    format!("- {}: {text}{tests}", c.label())
+                }));
             }
             let missing: Vec<String> = r["missing_scenarios"]
                 .as_array()

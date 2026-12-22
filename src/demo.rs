@@ -2695,6 +2695,7 @@ impl Ai for DemoAi {
         let n_re = Regex::new(r"Existing tests \((\d+)\)").unwrap();
         let ac_re = Regex::new(r"(?s)Acceptance criteria:\n(.*?)\nExisting tests").unwrap();
         let ncr_re = Regex::new(r"\n  - (\S+) \[[^\]]*\] (.+)").unwrap();
+        let test_re = Regex::new(r"\n  - ([A-Z][A-Z0-9]*-\d+): ").unwrap();
         let mut stories = vec![];
         for block in user.split("\n=== ").skip(1) {
             let key = block.split_whitespace().next().unwrap_or_default();
@@ -2706,7 +2707,7 @@ impl Ai for DemoAi {
                 .captures(block)
                 .map(|c| {
                     c[1].lines()
-                        .map(|l| l.trim_start_matches(['-', ' ']).trim().to_string())
+                        .map(|l| l.split_once(". ").map_or(l, |(_, t)| t).trim().to_string())
                         .filter(|l| !l.is_empty())
                         .collect()
                 })
@@ -2725,6 +2726,7 @@ impl Ai for DemoAi {
                     else { "functional" };
                 json!({
                     "title": format!("{key}: verify {}", lower), "covers": key, "scenario": m,
+                    "criteria": criteria.iter().position(|c| c == m).map(|i| vec![format!("C{}", i + 1)]).unwrap_or_default(),
                     "type": ty, "priority": "High", "preconditions": "Test environment with seeded demo data",
                     "steps": [
                         {"action": format!("Set up the preconditions for: {m}"), "expected": "System is ready"},
@@ -2757,8 +2759,23 @@ impl Ai for DemoAi {
             } else {
                 100 * covered / criteria.len()
             };
+            // the first criteria are checked by one test each
+            let keys: Vec<&str> = test_re
+                .captures_iter(block)
+                .map(|c| c.get(1).unwrap().as_str())
+                .collect();
+            let checks: Vec<serde_json::Value> = match ac_re.is_match(block) {
+                false => vec![],
+                true => (0..criteria.len())
+                    .map(|i| {
+                        let by = keys.get(i).filter(|_| i < n);
+                        json!({"id": format!("C{}", i + 1), "text": "", "verdict": if by.is_some() { "covered" } else { "missing" },
+                            "tests": by.map(|k| vec![k]).unwrap_or_default()})
+                    })
+                    .collect(),
+            };
             stories.push(json!({
-                "key": key, "coverage_score": score,
+                "key": key, "coverage_score": score, "criteria": checks,
                 "missing_scenarios": missing.iter().map(|m| format!("Not tested: {m}")).collect::<Vec<_>>(),
                 "suggested_tests": tests
             }));

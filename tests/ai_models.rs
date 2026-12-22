@@ -66,7 +66,7 @@ fn refusal(kind: &str, b: &Value, prompt: usize) -> Option<Response> {
         "strict-schema" if b["response_format"]["type"] == "json_schema" => Some(refuse(400, "Invalid schema for response_format 'response': In context=(), 'additionalProperties' is required to be supplied and to be false.")),
         "crash-on-format" if has("response_format") => Some(refuse(500, "Internal Server Error")),
         "bare" if b.as_object()?.keys().any(|k| k != "model" && k != "messages") => Some(refuse(400, "Bad Request")),
-        "small-context" if prompt > 5200 => Some(refuse(400, "This model's maximum context length is 8192 tokens. However, your messages resulted in 9120 tokens. Please reduce the length of the messages.")),
+        "small-context" if prompt > 6700 => Some(refuse(400, "This model's maximum context length is 8192 tokens. However, your messages resulted in 9120 tokens. Please reduce the length of the messages.")),
         "proxy-timeout" if prompt > 5200 && b["stream"] != true => Some((StatusCode::GATEWAY_TIMEOUT, "<html><body>504 Gateway Time-out</body></html>").into_response()),
         _ => None,
     }
@@ -665,7 +665,7 @@ async fn features(up: &Up) -> BTreeMap<&'static str, Result<Value, String>> {
         let r = up.get("/report").await;
         let d = up.get("/drafts").await;
         Ok(json!({
-            "brief": r["brief"], "stories": pick(&r["requirements"], &["key", "category", "coverage_score", "missing_scenarios"]),
+            "brief": r["brief"], "stories": pick(&r["requirements"], &["key", "category", "coverage_score", "criteria", "missing_scenarios"]),
             "drafts": pick(&d, &["test/covers", "test/title", "test/type", "test/priority", "test/preconditions", "test/steps"]),
         }))
     };

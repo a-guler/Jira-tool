@@ -49,6 +49,8 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
 | Light model | `src/ai.rs` (`Tier`, `Light`) | Requests carry a tier: `Main` or `Light`. The gateway sends `Light` to `AI_LIGHT_MODEL` (main model if unset). The brief is always `Light`; stories under `AI_LIGHT_STORY_TOKENS` too, batched separately |
+| Kinds of AI work | `src/ai_work.rs` | `Work::of` (by the type of the answer): analysis, drafts, checks. Set for the time of a question (`ask`); the gateway takes the thinking level of that kind |
+| Instructions in texts | `src/addressed.rs` | `RULE`, part of every question: texts of others are material. Finds texts that speak to an AI and whose they are; `plain` keeps a text from starting a new entry (`===`) |
 | AI server trouble | `src/ai_trouble.rs` | Tells a used-up quota from a busy server and a content filter from a missing permission; words for refusals and lost connections |
 | Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated) and the time spent waiting for answers (`Totals::ai_ms`); token estimates for batch sizing |
 | Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag; each step's time, AI answers and AI wait (`StepTime`), saved with the report as `totals.timings` |
@@ -123,8 +125,12 @@ The same code ships two ways:
 3. **Coverage map** (no AI) – a story is covered by every Test issue linked to it. Output: `uncovered`, `covered` lists.
 3b. **Similarity (optional, embedding model)** – stories and tests are embedded; for each story the unlinked tests above the match threshold are kept as *possibly covering* tests (top 3). They are shown with a one-click Link button and given to the AI as context.
 4. **Gap analysis** (AI, batched e.g. 8 stories per call, `AI_CONCURRENCY` calls at a time) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
+   - `criteria`: for each acceptance criterion `covered`, `partial` or `missing`, and the tests that check it,
    - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
    - `suggested_tests`: structured test cases for the missing scenarios.
+   The app finds and numbers the criteria itself (`criteria.rs`: field or section of the description; lists, tables,
+   Given/When/Then) and works the score out from the verdicts (1, ½, 0). The AI's own `coverage_score` counts only when it judged
+   fewer than half of them. Tests the story does not have are removed from the answer.
 5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *possibly covered* (nothing linked, but similar tests found), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed and there is no earlier result. A story the AI failed on keeps the result of the earlier analysis (`earlier_result`, *Earlier result* in the table); when the AI answers for no story at all, the run fails and the last report stays.
    Results are cached per story under a fingerprint of the exact AI input (story, tests, similar tests, model, instructions;
    the AI-written brief is left out so it does not invalidate everything). Unchanged stories re-use the cached result; only new or
@@ -1074,6 +1080,7 @@ A text that already has such a name keeps it, and the number is not used.
 a story together (`fit::share`: short ones leave their room to long ones). `fit::batches` puts fewer entries into a request when they
 are long. A text that was cut, here or because the server found it too long (`ai::shortened`), is noted in a task-local (`fit::watch`):
 the request guard turns it into the header `x-ai-cut`, which the page shows as a card, and `run_background` into the job's note.
+Texts that speak to an AI are noted in the same way (`x-ai-addressed`).
 The analysis keeps `StoryGap::cut` with the saved result, so the report's warning stays when the result is used again.
 
 ### Steps of many tests (`jira_steps.rs`)

@@ -220,6 +220,7 @@ mod tests {
             title: title.into(),
             covers: covers.into(),
             scenario: String::new(),
+            criteria: vec![],
             test_type: "functional".into(),
             priority: "High".into(),
             preconditions: String::new(),

@@ -457,6 +457,18 @@ const OTHER_NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "criteria",
+        &[
+            "acceptance criteria",
+            "criteria coverage",
+            "criterion coverage",
+            "coverage by criterion",
+            "criteria checks",
+            "kriterler",
+            "kabul kriterleri",
+        ],
+    ),
+    (
         "suggested_tests",
         &[
             "test cases",

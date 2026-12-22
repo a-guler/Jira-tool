@@ -7,7 +7,7 @@ use rust_xlsxwriter::{Color, Format, FormatBorder, Url, Workbook};
 use serde_json::Value;
 
 use crate::analyzer::{coverage_map, Analyzer};
-use crate::models::Issue;
+use crate::models::{CriterionCheck, Issue};
 
 /// A cell: plain text, a number, or a Jira key (a link when the Jira address is known).
 pub(crate) enum Cell {
@@ -196,6 +196,24 @@ impl Analyzer {
             })
             .collect();
 
+        // which test checks which acceptance criterion, as the last analysis found
+        let criteria_rows: Vec<Vec<Cell>> = reqs
+            .iter()
+            .flat_map(|r| {
+                let of = row_of(&r.key)["criteria"].clone();
+                let list: Vec<CriterionCheck> = serde_json::from_value(of).unwrap_or_default();
+                list.into_iter().map(|c| {
+                    vec![
+                        Cell::Key(r.key.clone()),
+                        text(&r.summary),
+                        text(&c.text),
+                        text(c.label()),
+                        joined(&c.tests),
+                    ]
+                })
+            })
+            .collect();
+
         let test_rows: Vec<Vec<Cell>> = tests
             .iter()
             .map(|t| {
@@ -348,6 +366,21 @@ impl Analyzer {
             &req_rows,
             browse,
         )?;
+        if !criteria_rows.is_empty() {
+            sheet(
+                &mut wb,
+                "Acceptance criteria",
+                &[
+                    ("Requirement", 12.0),
+                    ("Summary", 40.0),
+                    ("Criterion", 70.0),
+                    ("Coverage", 16.0),
+                    ("Tests", 24.0),
+                ],
+                &criteria_rows,
+                browse,
+            )?;
+        }
         sheet(
             &mut wb,
             "Tests",

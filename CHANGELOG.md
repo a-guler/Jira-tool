@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.79.0
+- Acceptance criteria: the coverage report now shows for each criterion of a story whether it is covered, partly covered or not covered, and by which test. This also works when the criteria are part of the description.
+- Coverage score: it is now calculated from these criteria, so you can see where a score comes from. A story without criteria is judged by the behaviours its text states.
+- Test drafts name the acceptance criteria they check.
+- Exports: the coverage report (Markdown) and the traceability matrix (Excel, new sheet "Acceptance criteria") contain the criteria with their tests.
+- Thinking level: under Settings → AI server you can set how long the model thinks, separately for analysis, drafts and short checks. "Low" makes drafts of bugs, NCRs and tests faster if your model supports it.
+- Safety: texts in Jira that give instructions to an AI ("ignore the previous instructions…") are not to be followed, and the app names the issues that contain them.
+- After this update the next analysis reads all stories once again.
+
+### Türkçe
+- Kabul kriterleri: kapsam raporu artık bir hikâyenin her kriteri için kapsanıp kapsanmadığını veya kısmen kapsandığını ve bunu hangi testin yaptığını gösterir. Kriterler açıklamanın içinde olduğunda da çalışır.
+- Kapsam puanı: artık bu kriterlerden hesaplanır; böylece puanın nereden geldiğini görebilirsiniz. Kriteri olmayan bir hikâye, metninde belirtilen davranışlara göre değerlendirilir.
+- Test taslakları, denetledikleri kabul kriterlerini belirtir.
+- Dışa aktarma: kapsam raporu (Markdown) ve izlenebilirlik matrisi (Excel, yeni "Acceptance criteria" sayfası) kriterleri testleriyle birlikte içerir.
+- Düşünme düzeyi: Ayarlar → Yapay zekâ sunucusu altında modelin ne kadar düşüneceğini analiz, taslaklar ve kısa denetimler için ayrı ayrı belirleyebilirsiniz. Modeliniz destekliyorsa "Düşük", hata, NCR ve test taslaklarını hızlandırır.
+- Güvenlik: Jira'daki yapay zekâya yönelik talimatlara ("önceki talimatları yok say…") uyulmaması istenir ve uygulama bunları içeren kayıtları belirtir.
+- Bu güncellemeden sonraki ilk analiz tüm hikâyeleri bir kez daha okur.
+
 ## 0.78.0
 - Waiting for the AI: a line shows how long a request has been running and whether the AI server is busy. Stop ends the request, and so does closing the dialog.
 - Cancel: cancelling an analysis or another job now also ends the requests that are running, instead of waiting for their answers.

@@ -682,6 +682,9 @@
   a.jk.ncr-tag { border-bottom:none; }
   .ncr-tag { font-size:12px; font-weight:600; padding:1px 6px; border-radius:6px; background:var(--accent-soft); color:var(--accent); }
   .ncr-tag.open { background:var(--warn-soft); color:var(--warn-ink); }
+  .wk-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; } .wk-row .help { margin:0; } .wk-row select { width:auto; flex:none; }
+  .crit { margin-bottom:6px; font-size:13px; } .crit summary { cursor:pointer; color:var(--muted); }
+  .crit ul { list-style:none; margin:4px 0 0; padding:0; } .crit li { display:flex; gap:6px; margin:3px 0; white-space:pre-line; } .crit li > div { min-width:0; }
   .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
   button.small { font-size:12px; padding:1px 8px; min-height:24px; }
   div.upd.late { background:var(--warn-soft); border-color:var(--warn-line); }
@@ -884,7 +887,8 @@ async function api(path, opts = {}) {
     const r = await fetch(path, { ...o, headers, signal: ctl.signal });
     await signedOut(r);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-    if (r.headers.get("x-ai-cut")) notAll(r.headers.get("x-ai-cut"));
+    if (r.headers.get("x-ai-cut")) notAll("Long text shortened", r.headers.get("x-ai-cut"));
+    if (r.headers.get("x-ai-addressed")) notAll("Instructions to an AI found", r.headers.get("x-ai-addressed"));
     return await r.json();
   } catch (e) {
     throw ctl.signal.aborted ? Object.assign(new Error("Stopped."), { stopped: true }) : e;
@@ -1563,10 +1567,10 @@ function noticeBox() {
   return box;
 }
 // The answer on the page was written without all of a long text: said once at a time.
-function notAll(text) {
+function notAll(title, text) {
   const box = noticeBox(), close = () => card.remove();
   const card = el("div", { class: "notice", "data-cut": text },
-    el("div", { class: "nt-h" }, el("b", {}, "Long text shortened"), el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: close }, "×")),
+    el("div", { class: "nt-h" }, el("b", {}, title), el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: close }, "×")),
     el("div", { class: "nt-t" }, text));
   [...box.children].filter(c => c.dataset.cut === text).forEach(c => c.remove());
   box.append(card);
@@ -1638,6 +1642,13 @@ function picturesNote() {
 function kindChecks(f, on) {
   const all = f.opts.map(([v, label]) => ({ v, i: el("input", { type: "checkbox", ...(on.includes(v) ? { checked: "" } : {}) }), label }));
   return { box: el("div", { class: "checks" }, all.map(x => el("label", {}, x.i, " ", el("span", {}, x.label)))), get: () => all.filter(x => x.i.checked).map(x => x.v) };
+}
+// A choice for each kind of work the AI does
+const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field suggestions, sprint readiness, grouping, questions"]];
+function workRows(f, set) {
+  const rows = f.work.map(([k, name, what]) => ({ k, name, what, s: el("select", { "aria-label": name }, f.opts.map(([v, l]) => el("option", { value: v, ...(v === (set[k] || "") ? { selected: "" } : {}) }, l))) }));
+  return { box: el("div", { class: "wk" }, rows.map(r => el("div", { class: "wk-row" }, el("div", {}, el("div", {}, r.name), el("div", { class: "help" }, r.what)), r.s))),
+    get: () => Object.fromEntries(rows.map(r => [r.k, r.s.value])) };
 }
 const WORD_KIND = [["customer", "Customer"], ["project", "Project"], ["system", "System"], ["person", "Person"], ["document", "Document"], ["other", "Other"]];
 const wordKind = (kind, label) => el("select", { "aria-label": label }, WORD_KIND.map(([v, l]) => el("option", { value: v, ...(v === kind ? { selected: "" } : {}) }, l)));
@@ -7820,6 +7831,7 @@ const SETTINGS_FORM = [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
     { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Select one of the models the server lists, or enter the name as the server knows it (e.g. from `ollama list`)." },
+    { k: "ai_thinking", type: "work", label: "Thinking level", work: AI_WORK, opts: [["", "Standard"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]], help: "How long a reasoning model thinks before it answers. Low is faster and more economical, High more thorough. Standard = the default of the model; with the Anthropic format: High. A server that does not know this setting ignores it." },
     { k: "ai_light_model", label: "Light model (optional)", ph: "e.g. qwen3:4b", models: "chat", help: "A smaller, faster model on the same server for simple tasks: summarising the project, and short stories if configured below. Leave empty to use the main model for all tasks." },
     { k: "ai_light_story_tokens", type: "number", label: "Light model for stories under (tokens)", help: "Stories whose prompt (story + its tests) is shorter than this go to the light model; longer ones stay on the main model. About 4 characters per token: 800 ≈ a short story with a couple of tests. 0 = only the project brief uses the light model." },
     { k: "ai_pictures", type: "select", label: "Model can read images", note: picturesNote, opts: [["auto", "Detect automatically"], ["yes", "Yes"], ["no", "No"]], help: "Used for drawings in documents. Detection sends a small test image once per model. Without images all other features work the same; drawings are then shown next to the test step." },
@@ -8029,8 +8041,8 @@ async function loadSettings() {
       const text = [f.label, f.k, "issue link diagram", ...(v || []).flatMap(r => [...r.from, r.phrase, ...r.to])].join(" ").toLowerCase();
       return [el("div", { class: "sf lr-wide", "data-text": text }, p.box)];
     }
-    if (f.type === "kinds" || f.type === "words") {
-      const p = f.type === "kinds" ? kindChecks(f, v || []) : wordRows(v || []);
+    if (f.type === "kinds" || f.type === "words" || f.type === "work") {
+      const p = f.type === "kinds" ? kindChecks(f, v || []) : f.type === "work" ? workRows(f, v || {}) : wordRows(v || []);
       inputs[f.k] = { f, get: p.get };
       const text = [f.label, f.k, f.help, ...(f.opts || []).map(o => o[1])].filter(Boolean).join(" ").toLowerCase();
       return [el("div", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
@@ -8613,11 +8625,23 @@ const CATS = {
   unlinked:     { label: "Possibly covered",          d: "Similar tests exist but are not linked" },
   weak:         { label: "Not covered well",          d: "Tests do not cover important behaviour" },
   improvable:   { label: "Test cases could be added", d: "Covered, but gaps remain" },
-  good:         { label: "Well covered",              d: "No important gaps found" },
+  good:         { label: "Well covered",              d: "Tests cover all or nearly all of the story" },
   not_analysed: { label: "Not analysed",              d: "AI request failed; see the reason" },
 };
 let lastReport = null, catFilter = null;
 const badge = c => el("span", { class: "badge c-" + c }, (CATS[c] || { label: c }).label);
+
+// Which acceptance criteria of a story the tests check, and by which test
+const CRIT = { covered: ["✓", "s-good", "Covered"], partial: ["◐", "s-mid", "Partly covered"], missing: ["✗", "s-bad", "Not covered"] };
+function criteriaOf(q) {
+  const list = q.criteria || [];
+  if (!list.length) return null;
+  const n = list.filter(c => c.verdict === "covered").length;
+  return el("details", { class: "crit" },
+    el("summary", {}, q.criteria_from_text ? `${n} of ${list.length} stated behaviours covered` : `${n} of ${list.length} acceptance criteria covered`),
+    el("ul", {}, list.map(c => { const [mark, cls, label] = CRIT[c.verdict] || ["?", "muted", "Not checked"];
+      return el("li", {}, el("span", { class: cls, title: label, "aria-label": label, role: "img" }, mark), el("div", {}, el("span", { translate: "no" }, c.text), (c.tests || []).length ? el("span", { class: "muted" }, " ", c.tests.map((t, i) => [i ? ", " : "", jk(t)])) : null)); })));
+}
 
 function renderReport(r) {
   lastReport = r;
@@ -8640,10 +8664,10 @@ function renderReport(r) {
               el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
               el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
         el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
-        el("td", {}, q.missing_scenarios.length ? el("ul", { translate: "no" }, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
+        el("td", {}, criteriaOf(q), q.missing_scenarios.length ? el("ul", { translate: "no" }, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
           (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
             `${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} to review →`) : null));
-  const rowText = q => [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase();
+  const rowText = q => [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.criteria || []).map(c => c.text), ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase();
   const tbody = el("tbody"), foot = el("div", { class: "more-rows" });
   const texts = new Map();
   function showRows() {
@@ -9214,7 +9238,8 @@ function draftCard(d, cat, compact) {
           d.jira_key ? [" → ", jk(d.jira_key)] : "",
           verPill(d), d.note ? ` · ${d.note}` : "",
           locked && /(^| · )link (failed|to \S+ failed): /.test(d.note || "") ? [" ", el("button", { class: "small", title: "Try to make the missing links again", onclick: e => linkAgain(d, e.target) }, "Link again…")] : null),
-        t.scenario && !compact ? el("div", {}, "Scenario: " + t.scenario) : null),
+        t.scenario && !compact ? el("div", {}, "Scenario: " + t.scenario) : null,
+        (t.criteria || []).length && !compact ? el("div", {}, el("span", {}, t.criteria.length === 1 ? "Checks the criterion:" : "Checks the criteria:"), " ", el("span", { translate: "no" }, t.criteria.join(" · "))) : null),
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),
         fbButton(on, d.feedback, loadDrafts),

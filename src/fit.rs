@@ -3,7 +3,8 @@
 //! The lengths leave room for long stories and still fit a common context window; a text that is
 //! too long for the model all the same is shortened when the server says so ([`crate::ai`]).
 //! Either way [`cut`] notes whose text it was, and [`watch`] hands the notes to whoever shows the
-//! answer: the page (in a header of the response), or the note at the end of a job.
+//! answer: the page (in a header of the response), or the note at the end of a job. Texts that
+//! give instructions to an AI are noted in the same way.
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -24,10 +25,32 @@ pub const FIELD: usize = 2_000;
 /// Tokens of the entries in one request where the model's context window is not known.
 pub const ENTRIES: u64 = 30_000;
 
-type Cut = Arc<Mutex<BTreeSet<String>>>;
+/// What a person should know about the questions behind an answer.
+#[derive(Clone, Default)]
+pub struct Notes {
+    /// Whose texts were cut
+    cut: BTreeSet<String>,
+    /// Whose texts give instructions to an AI ([`crate::addressed`])
+    addressed: BTreeSet<String>,
+}
+
+impl Notes {
+    /// About texts that were cut; empty: none was.
+    pub fn cut(&self) -> String {
+        told(&self.cut.iter().cloned().collect::<Vec<_>>())
+    }
+    pub fn addressed(&self) -> String {
+        crate::addressed::told(&self.addressed)
+    }
+}
 
 tokio::task_local! {
-    static CUT: Cut;
+    static NOTES: Arc<Mutex<Notes>>;
+}
+
+/// The text of the issue `of` gives instructions to an AI.
+pub fn addressed(of: &str) {
+    let _ = NOTES.try_with(|n| n.locked().addressed.insert(of.to_string()));
 }
 
 /// Not all of a text is sent; `of`: whose it is (a Jira key), or nothing.
@@ -37,14 +60,14 @@ pub fn cut(of: &str) {
         true => of,
         false => "",
     };
-    let _ = CUT.try_with(|c| c.locked().insert(of.to_string()));
+    let _ = NOTES.try_with(|n| n.locked().cut.insert(of.to_string()));
 }
 
-/// `work`, and whose texts were cut for it.
-pub async fn watch<F: std::future::Future>(work: F) -> (F::Output, Vec<String>) {
-    let all = Cut::default();
-    let out = CUT.scope(all.clone(), work).await;
-    let all = all.locked().iter().cloned().collect();
+/// `work`, and what there is to know about its questions.
+pub async fn watch<F: std::future::Future>(work: F) -> (F::Output, Notes) {
+    let all = Arc::new(Mutex::new(Notes::default()));
+    let out = NOTES.scope(all.clone(), work).await;
+    let all = all.locked().clone();
     (out, all)
 }
 
@@ -54,7 +77,7 @@ pub fn text(of: &str, t: &str, most: usize) -> String {
     if t.chars().count() > most {
         cut(of);
     }
-    crate::analyzer::clip(t, most)
+    crate::analyzer::clip(&crate::addressed::plain(t), most)
 }
 
 /// What each of several texts may have at most, so that all of them fit: short ones leave their
@@ -118,16 +141,17 @@ mod tests {
 
     #[tokio::test]
     async fn what_was_cut_is_told() {
-        let (t, cut) = watch(async {
+        let (t, notes) = watch(async {
             text("SHOP-2", "short", 10);
             cut("3");
+            addressed("SHOP-4");
             text("SHOP-1", "a long text of a story", 6)
         })
         .await;
         assert_eq!(t, "a long …[truncated]");
-        assert_eq!(cut, ["", "SHOP-1"]);
-        assert!(told(&cut).ends_with("sent: SHOP-1"), "{}", told(&cut));
-        assert!(told(&cut[..1]).starts_with("A text was"));
+        assert!(notes.cut().ends_with("sent: SHOP-1"), "{}", notes.cut());
+        assert!(notes.addressed().ends_with(": SHOP-4"));
+        assert!(told(&[String::new()]).starts_with("A text was"));
         assert_eq!(told(&[]), "");
         // where nobody watches, nothing is noted
         cut_outside();

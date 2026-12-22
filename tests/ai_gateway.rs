@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use jira_test_assistant::ai::{complete_json, Ai, Entries, Gateway, Learned, Tier, TooBig};
+use jira_test_assistant::ai_work::Work;
 use jira_test_assistant::config::{ApiStyle, Settings};
 use jira_test_assistant::limits::{Meter, Metered};
 use jira_test_assistant::models::ProjectBrief;
@@ -686,4 +687,88 @@ async fn a_server_that_never_marks_the_end() {
     assert_eq!(seen.lock().unwrap().len(), 3);
     assert_eq!(brief(&ai).await.unwrap().modules, ["Cart"]);
     assert_eq!(seen.lock().unwrap().len(), 4, "known from then on");
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[allow(dead_code)]
+struct StoryDraft {
+    title: String,
+}
+
+#[tokio::test]
+async fn each_kind_of_work_has_its_thinking_level() {
+    let set = |s: &mut Settings| {
+        s.ai_thinking = [("drafts", "low"), ("checks", "medium")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+    };
+    let answer = |(_, _, b): &Asked, _: usize| {
+        let system = b["messages"][0]["content"].as_str().unwrap_or_default();
+        let draft = system.contains("StoryDraft") || b["system"].to_string().contains("StoryDraft");
+        let text = if draft { r#"{"title": "A"}"# } else { BRIEF };
+        match b.get("max_tokens").is_some() {
+            true => Json(
+                json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}),
+            )
+            .into_response(),
+            false => chat(text),
+        }
+    };
+    let (url, seen) = server(answer).await;
+    let ai = gateway(&settings(&url, set));
+    let _: StoryDraft = complete_json(&ai, "Write it.", "A cart.").await.unwrap();
+    brief(&ai).await.unwrap();
+    Work::Checks
+        .during(ai.complete("s", "u", None))
+        .await
+        .unwrap();
+    let levels = |field: fn(&Value) -> &Value| -> Vec<Value> {
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        seen.iter().map(|(_, _, b)| field(b).clone()).collect()
+    };
+    let sent = levels(|b| &b["reasoning_effort"]);
+    assert_eq!(sent, [json!("low"), Value::Null, json!("medium")]);
+
+    // the Anthropic format thinks a lot unless told otherwise
+    let ai = gateway(&settings(&url, |s| {
+        set(s);
+        s.ai_api_style = ApiStyle::Anthropic;
+    }));
+    let _: StoryDraft = complete_json(&ai, "Write it.", "A cart.").await.unwrap();
+    brief(&ai).await.unwrap();
+    let sent = levels(|b| &b["output_config"]["effort"]);
+    assert_eq!(sent, [json!("low"), json!("high")]);
+
+    // a field given by hand wins
+    let ai = gateway(&settings(&url, |s| {
+        set(s);
+        s.ai_extra_body = json!({"reasoning_effort": "minimal"})
+            .as_object()
+            .unwrap()
+            .clone();
+    }));
+    let _: StoryDraft = complete_json(&ai, "Write it.", "A cart.").await.unwrap();
+    assert_eq!(levels(|b| &b["reasoning_effort"]), [json!("minimal")]);
+}
+
+#[tokio::test]
+async fn a_model_without_thinking_levels_is_asked_without() {
+    let (url, seen) = server(|(_, _, b), _| match b.get("reasoning_effort") {
+        Some(_) => refuse(
+            400,
+            "Unrecognized request argument supplied: reasoning_effort",
+        ),
+        None => chat(BRIEF),
+    })
+    .await;
+    let ai = gateway(&settings(&url, |s| {
+        s.ai_thinking = [("analysis".to_string(), "high".to_string())].into();
+    }));
+    brief(&ai).await.unwrap();
+    brief(&ai).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 3);
+    assert!(ai
+        .adapted(Tier::Main)
+        .join(" ")
+        .contains("reasoning_effort"));
 }

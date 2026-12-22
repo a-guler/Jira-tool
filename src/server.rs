@@ -830,12 +830,14 @@ async fn guard(
             ..Default::default()
         };
         let work = crate::privacy::about(what, next.run(req));
-        let (mut r, cut) = crate::fit::watch(work).await;
-        if !cut.is_empty() {
-            // the page says so next to the answer
-            let told = crate::fit::told(&cut);
-            if let Ok(v) = HeaderValue::from_str(&told) {
-                r.headers_mut().insert("x-ai-cut", v);
+        let (mut r, notes) = crate::fit::watch(work).await;
+        // the page says so next to the answer
+        for (name, told) in [
+            ("x-ai-cut", notes.cut()),
+            ("x-ai-addressed", notes.addressed()),
+        ] {
+            if let (false, Ok(v)) = (told.is_empty(), HeaderValue::from_str(&told)) {
+                r.headers_mut().insert(name, v);
             }
         }
         r
@@ -927,12 +929,12 @@ where
     tokio::spawn(async move {
         let end = EndJob(&t);
         let work = crate::progress::job(&t, crate::privacy::about(about, work));
-        let (done, cut) = crate::fit::watch(work).await;
+        let (done, notes) = crate::fit::watch(work).await;
         match done {
             Ok(note) => {
-                let cut = crate::fit::told(&cut);
-                let both = [note.as_str(), &cut].into_iter().filter(|t| !t.is_empty());
-                t.set_note(&both.collect::<Vec<_>>().join("\n"));
+                let mut all = vec![note, notes.cut(), notes.addressed()];
+                all.retain(|t| !t.is_empty());
+                t.set_note(&all.join("\n"));
                 t.finish(JobState::Done, None);
             }
             Err(e) => {

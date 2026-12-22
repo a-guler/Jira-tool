@@ -18,6 +18,7 @@ use crate::ai::{
     cache_key, retry_wait, temporarily_blocked, Ai, Busy, Declined, Picture, Tier, TooBig,
 };
 use crate::ai_trouble::{self, declined, UsedUp};
+use crate::ai_work::{self, Work};
 use crate::config::{ApiStyle, JsonMode, Settings};
 use crate::limits::{estimate_tokens, TokenUsage, PICTURE_TOKENS};
 use crate::sync::Locked;
@@ -163,6 +164,12 @@ impl Gateway {
         }
     }
 
+    /// The thinking level set for the kind of question that is being asked.
+    fn thinking(&self) -> Option<&'static str> {
+        let set = self.s.ai_thinking.get(Work::now().name())?;
+        ai_work::level(set)
+    }
+
     /// The tokens a request has at most, going by what the server counted earlier.
     fn at_most(&self, model: &str, estimate: u64) -> u64 {
         let each = self.counts.locked().get(model).copied();
@@ -255,6 +262,12 @@ impl Gateway {
         if self.s.ai_prompt_cache {
             b["prompt_cache_key"] = json!(cache_key(model, system));
         }
+        if let Some(l) = self.thinking() {
+            match w.responses {
+                true => b["reasoning"] = json!({"effort": l}),
+                false => b["reasoning_effort"] = json!(l),
+            }
+        }
         for (k, v) in &self.s.ai_extra_body {
             b[k] = v.clone();
         }
@@ -310,7 +323,7 @@ impl Gateway {
             "max_tokens": self.room(w, input),
             "system": system,
             "messages": [{"role": "user", "content": content}],
-            "output_config": {"effort": "high"},
+            "output_config": {"effort": self.thinking().unwrap_or("high")},
         });
         if self.s.ai_prompt_cache && !w.without.contains("cache_control") {
             // cache the instructions; the user message starts with what batches share (the brief)

@@ -95,6 +95,7 @@ fn description_rendering() {
         title: "t".into(),
         covers: "X-1".into(),
         scenario: "s".into(),
+        criteria: vec![],
         test_type: "edge".into(),
         priority: "High".into(),
         preconditions: "p".into(),

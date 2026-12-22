@@ -17,6 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 pub use crate::ai_trouble::UsedUp;
+use crate::ai_work::Work;
 use crate::answer::{self, End, Read, Unread};
 pub use crate::gateway::Gateway;
 use crate::limits::{estimate_tokens, Meter, Problem, TokenUsage};
@@ -627,9 +628,14 @@ async fn ask<T: JsonSchema>(
     if all_required {
         require_all(&mut strict);
     }
+    let rule = crate::addressed::RULE;
     let system = format!(
-        "{system}\n\nRespond with a single JSON object only, matching this JSON schema:\n{strict}"
+        "{system}\n\n{rule}\n\nRespond with a single JSON object only, matching this JSON schema:\n{strict}"
     );
+    for of in crate::addressed::whose(&user) {
+        crate::fit::addressed(&of);
+    }
+    let work = Work::of(&T::schema_name());
     let mut question = user.clone();
     let mut part: Option<Read<T>> = None;
     let mut bad: Vec<Problem> = vec![];
@@ -656,7 +662,7 @@ async fn ask<T: JsonSchema>(
                     }
                 }
             };
-            let answer = or_cancelled(asked).await;
+            let answer = work.during(or_cancelled(asked)).await;
             let e = match answer {
                 Ok(t) => break t,
                 Err(e) => e,

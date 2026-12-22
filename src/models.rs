@@ -246,6 +246,9 @@ pub struct SuggestedTest {
     /// Which missing scenario this test addresses
     #[serde(default)]
     pub scenario: String,
+    /// The acceptance criteria this test checks, by their number (C1, C2 …)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub criteria: Vec<String>,
     /// functional | negative | edge | security | performance | regression
     #[serde(default = "default_type", rename = "type")]
     #[schemars(extend("enum" = ["functional", "negative", "edge", "security", "performance", "regression"]))]
@@ -328,9 +331,41 @@ fn default_priority() -> String {
     "Medium".into()
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+/// Whether the tests check one acceptance criterion.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+pub struct CriterionCheck {
+    /// C1, C2 … as numbered in the requirement
+    #[serde(default)]
+    pub id: String,
+    /// Empty for a numbered criterion. Otherwise the behaviour the requirement states, in one sentence
+    #[serde(default)]
+    pub text: String,
+    /// covered | partial | missing
+    #[serde(default)]
+    #[schemars(extend("enum" = ["covered", "partial", "missing"]))]
+    pub verdict: String,
+    /// Keys of the existing tests that check it
+    #[serde(default)]
+    pub tests: Vec<String>,
+}
+
+impl CriterionCheck {
+    pub fn label(&self) -> &'static str {
+        match self.verdict.as_str() {
+            "covered" => "Covered",
+            "partial" => "Partly covered",
+            "missing" => "Not covered",
+            _ => "Not checked",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct StoryGap {
     pub key: String,
+    /// One entry for each acceptance criterion, in their order
+    #[serde(default)]
+    pub criteria: Vec<CriterionCheck>,
     /// 0-100: how well existing tests cover the requirement (0 = no tests)
     #[schemars(range(min = 0, max = 100))]
     pub coverage_score: u8,
@@ -351,6 +386,13 @@ pub struct StoryGap {
 }
 
 impl StoryGap {
+    pub fn empty(key: &str) -> Self {
+        Self {
+            key: key.into(),
+            ..Default::default()
+        }
+    }
+
     /// The answer for the story `key`, without tests that say nothing.
     pub fn of(mut self, key: &str) -> Self {
         self.key = key.into();

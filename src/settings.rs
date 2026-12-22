@@ -3,7 +3,7 @@
 //! `.env` / environment variables give the defaults; values saved in the UI are stored in the
 //! SQLite database and override them. Secrets (Jira token, AI key) are never sent back to the
 //! browser: the UI only learns whether they are set.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
@@ -83,6 +83,8 @@ pub struct SettingsPatch {
     /// 0 = server default
     pub ai_max_tokens: Option<u32>,
     pub ai_extra_body: Option<Map<String, Value>>,
+    /// "analysis", "drafts", "checks" -> "low", "medium", "high"; "" = the usual one
+    pub ai_thinking: Option<BTreeMap<String, String>>,
     pub ai_anthropic_fallbacks: Option<bool>,
     pub ai_prompt_cache: Option<bool>,
     pub ai_session_header: Option<String>,
@@ -434,6 +436,18 @@ impl SettingsPatch {
             }
             s.ai_concurrency = c;
         }
+        if let Some(all) = &p.ai_thinking {
+            for (work, level) in all {
+                if !crate::ai_work::Work::ALL.iter().any(|w| w.name() == work) {
+                    bail!("Unknown kind of work: {work}");
+                }
+                match crate::ai_work::level(level) {
+                    Some(l) => drop(s.ai_thinking.insert(work.clone(), l.into())),
+                    None if level.trim().is_empty() => drop(s.ai_thinking.remove(work)),
+                    None => bail!("The thinking level is low, medium or high, not \"{level}\""),
+                }
+            }
+        }
         if let Some(m) = &p.ai_light_model {
             s.ai_light_model = m.trim().to_string();
         }
@@ -686,6 +700,7 @@ pub fn public_view(s: &Settings) -> Value {
     });
     // (the json! macro has a size limit)
     v["ai_light_model"] = json!(s.ai_light_model);
+    v["ai_thinking"] = json!(s.ai_thinking);
     v["ai_pictures"] = json!(s.ai_pictures);
     v["ai_picture_model"] = json!(s.ai_picture_model);
     v["mask_kinds"] = json!(s.mask_kinds);
