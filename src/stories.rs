@@ -434,12 +434,15 @@ impl Analyzer {
         tracker.stage(Stage::Fetch);
         // stories, tests, NCRs and epics at the same time
         let (fetched, ncrs, epics) = tokio::join!(
-            self.fetch(project),
+            self.fetch_all(project),
             self.fetch_ncrs_with_note(project),
             self.epics_of(project)
         );
-        let (reqs, tests) = fetched?;
-        let mut notes: Vec<String> = crate::analyzer::limit_warnings(reqs.len(), tests.len());
+        let fetched = fetched?;
+        let mut notes: Vec<String> = fetched.notes.clone();
+        // behaviour with a finished story has a story
+        let all = fetched.all();
+        let (reqs, tests) = (fetched.reqs, fetched.tests);
         let ncrs = match ncrs {
             Ok((n, note)) => {
                 notes.extend(note);
@@ -452,7 +455,7 @@ impl Analyzer {
         };
         let epic_keys: HashSet<&str> = epics.iter().map(|e| e.key.as_str()).collect();
         let ncr_keys: HashSet<String> = ncrs.iter().map(|n| n.key.clone()).collect();
-        let stories: Vec<&Issue> = reqs
+        let stories: Vec<&Issue> = all
             .iter()
             .filter(|r| {
                 !is_bug(r) && !ncr_keys.contains(&r.key) && !epic_keys.contains(r.key.as_str())
@@ -466,7 +469,7 @@ impl Analyzer {
                     .iter()
                     .any(|s| s.links.iter().any(|l| l.key == i.key))
         };
-        let cov = coverage_map(&reqs, &tests);
+        let cov = coverage_map(&all, &tests);
         let tested: HashSet<&str> = cov
             .iter()
             .filter(|(k, _)| story_keys.contains(k.as_str()))
@@ -1627,8 +1630,7 @@ impl Analyzer {
                 )
                 .await?
         };
-        let (reqs, _) = self.fetch(project).await?;
-        let stories = Self::project_stories(reqs);
+        let stories = Self::project_stories(self.fetch_all(project).await?.all());
         let epic_key = gap["epic"].as_str().unwrap_or("").to_string();
         let mut user = format!(
             "Project {project}.\nMISSING STORY: {}\n",
@@ -1816,8 +1818,8 @@ impl Analyzer {
             .flatten()
             .filter_map(|e| e["key"].as_str().map(String::from))
             .collect();
-        let stories = match self.fetch(project).await {
-            Ok((reqs, _)) => Self::project_stories(reqs),
+        let stories = match self.fetch_all(project).await {
+            Ok(f) => Self::project_stories(f.all()),
             Err(_) => vec![],
         };
         let mut d = d;

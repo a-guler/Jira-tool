@@ -1045,6 +1045,114 @@ impl JiraClient {
         Ok((new_key(status, &v)?, dropped))
     }
 
+    /// One search, as it is.
+    async fn search_once(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        let severity = self.severity_id().await?;
+        let details = self.detail_fields().await?;
+        let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
+        if !self.s.acceptance_criteria_field.is_empty() {
+            fields.push(&self.s.acceptance_criteria_field);
+        }
+        if !severity.is_empty() {
+            fields.push(&severity);
+        }
+        fields.extend(details.iter().map(|(_, id)| id.as_str()));
+        let ends = self.end_date_fields().await?;
+        fields.extend(ends.iter().map(String::as_str));
+        // Server / DC keep the epic in the "Epic Link" field (Cloud: parent)
+        let epic_link = match self.s.jira_deployment {
+            JiraDeployment::Server => self.field_id("Epic Link").await?,
+            JiraDeployment::Cloud => String::new(),
+        };
+        if !epic_link.is_empty() {
+            fields.push(&epic_link);
+        }
+        let fields = fields.join(",");
+        let mut raw: Vec<Value> = Vec::new();
+        match self.s.jira_deployment {
+            JiraDeployment::Cloud => {
+                // Enhanced search with token pagination (the old /search is retired on Cloud)
+                let mut token: Option<String> = None;
+                while raw.len() < limit {
+                    let mut q = vec![
+                        ("jql", jql.to_string()),
+                        ("fields", fields.clone()),
+                        ("maxResults", "100".into()),
+                    ];
+                    if let Some(t) = &token {
+                        q.push(("nextPageToken", t.clone()));
+                    }
+                    let v = self
+                        .send(
+                            self.req(reqwest::Method::GET, "/rest/api/2/search/jql")
+                                .query(&q),
+                        )
+                        .await
+                        .context("Jira search failed")?;
+                    raw.extend(v["issues"].as_array().cloned().unwrap_or_default());
+                    token = v["nextPageToken"].as_str().map(String::from);
+                    if token.is_none() || v["isLast"].as_bool() == Some(true) {
+                        break;
+                    }
+                }
+            }
+            JiraDeployment::Server => {
+                // the first page says how many there are; the other pages are read at the same
+                // time (the polite layer keeps at most MAX_PARALLEL requests open)
+                let want = SERVER_PAGE.min(limit.max(1));
+                let page_at = |start: usize| {
+                    let q = [
+                        ("jql", jql.to_string()),
+                        ("fields", fields.clone()),
+                        ("startAt", start.to_string()),
+                        ("maxResults", want.to_string()),
+                    ];
+                    async move {
+                        let v = self
+                            .send(
+                                self.req(reqwest::Method::GET, "/rest/api/2/search")
+                                    .query(&q),
+                            )
+                            .await
+                            .context("Jira search failed")?;
+                        let total = v["total"].as_u64().unwrap_or(0) as usize;
+                        anyhow::Ok((v["issues"].as_array().cloned().unwrap_or_default(), total))
+                    }
+                };
+                let (first, total) = page_at(0).await?;
+                // Jira may send fewer than asked (its own maximum): the pages follow its size
+                let starts = later_pages(first.len(), total, limit);
+                raw.extend(first);
+                if !starts.is_empty() {
+                    let pages: Vec<Result<(Vec<Value>, usize)>> = stream::iter(starts)
+                        .map(page_at)
+                        .buffered(crate::polite::MAX_PARALLEL)
+                        .collect()
+                        .await;
+                    for p in pages {
+                        raw.extend(p?.0);
+                    }
+                    // an issue moved between pages while they were read is kept once
+                    let mut seen = std::collections::HashSet::new();
+                    raw.retain(|i| seen.insert(i["key"].as_str().unwrap_or_default().to_string()));
+                }
+            }
+        }
+        raw.truncate(limit);
+        Ok(raw
+            .iter()
+            .map(|r| {
+                let mut i =
+                    parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details);
+                i.end_date = end_date_of(&r["fields"], &ends);
+                if i.parent.is_empty() && !epic_link.is_empty() {
+                    i.parent = str_at(&r["fields"], &[epic_link.as_str()]).to_string();
+                }
+                i
+            })
+            .collect())
+    }
+
     /// The fields on the screen on which `issue_type` is created. An error when Jira does not say
     /// (an old version, or no right to create issues).
     async fn create_fields(&self, project: &str, issue_type: &str) -> Result<Vec<CreateField>> {
@@ -1362,15 +1470,63 @@ const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_secs(300);
 const XRAY_PAGE: usize = 200;
 const XRAY_PAGES: usize = 50;
 
+/// Jira answered with an error status.
+#[derive(Debug)]
+struct Refused {
+    status: StatusCode,
+    text: String,
+}
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text: String = self.text.chars().take(500).collect();
+        write!(f, "Jira returned {}: {text}", self.status)
+    }
+}
+impl std::error::Error for Refused {}
+
+/// The issues of a `key in (A-1, A-2)` search, and what follows the list (ORDER BY …).
+fn keys_of(jql: &str) -> Option<(Vec<String>, String)> {
+    let (list, rest) = jql.strip_prefix("key in (")?.split_once(')')?;
+    let more = rest.trim_start().to_uppercase();
+    if !(more.is_empty() || more.starts_with("ORDER BY")) {
+        return None;
+    }
+    let keys = list.split(',').map(|k| k.trim().to_string());
+    Some((keys.filter(|k| !k.is_empty()).collect(), rest.to_string()))
+}
+
+/// Which of `keys` Jira says it does not know: its messages (in the user's language) name one
+/// issue each. A message with several of them says something else.
+fn missing_keys(e: &anyhow::Error, keys: &[String]) -> Vec<String> {
+    let Some(r) = e
+        .downcast_ref::<Refused>()
+        .filter(|r| r.status == StatusCode::BAD_REQUEST)
+    else {
+        return vec![];
+    };
+    let v: Value = serde_json::from_str(&r.text).unwrap_or_default();
+    let mut gone: Vec<String> = vec![];
+    for m in v["errorMessages"].as_array().into_iter().flatten() {
+        let words: Vec<String> = m
+            .as_str()
+            .unwrap_or_default()
+            .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .map(str::to_uppercase)
+            .collect();
+        let mut named = keys.iter().filter(|k| words.contains(&k.to_uppercase()));
+        if let (Some(k), None) = (named.next(), named.next()) {
+            gone.push(k.clone());
+        }
+    }
+    gone
+}
+
 /// The JSON of an answer (Null when empty), or an error with its status and text.
 async fn json_of(resp: reqwest::Response) -> Result<Value> {
     let status = resp.status();
     let text = resp.text().await?;
     if !status.is_success() {
-        anyhow::bail!(
-            "Jira returned {status}: {}",
-            text.chars().take(500).collect::<String>()
-        );
+        bail!(Refused { status, text });
     }
     Ok(if text.is_empty() {
         Value::Null
@@ -1415,110 +1571,26 @@ impl JiraApi for JiraClient {
     }
 
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
-        let severity = self.severity_id().await?;
-        let details = self.detail_fields().await?;
-        let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
-        if !self.s.acceptance_criteria_field.is_empty() {
-            fields.push(&self.s.acceptance_criteria_field);
-        }
-        if !severity.is_empty() {
-            fields.push(&severity);
-        }
-        fields.extend(details.iter().map(|(_, id)| id.as_str()));
-        let ends = self.end_date_fields().await?;
-        fields.extend(ends.iter().map(String::as_str));
-        // Server / DC keep the epic in the "Epic Link" field (Cloud: parent)
-        let epic_link = match self.s.jira_deployment {
-            JiraDeployment::Server => self.field_id("Epic Link").await?,
-            JiraDeployment::Cloud => String::new(),
+        let mut found = self.search_once(jql, limit).await;
+        // Jira refuses a whole list of issues when one of them was deleted or may not be seen:
+        // leave out those it names and read the others
+        let Some((mut keys, order)) = keys_of(jql) else {
+            return found;
         };
-        if !epic_link.is_empty() {
-            fields.push(&epic_link);
-        }
-        let fields = fields.join(",");
-        let mut raw: Vec<Value> = Vec::new();
-        match self.s.jira_deployment {
-            JiraDeployment::Cloud => {
-                // Enhanced search with token pagination (the old /search is retired on Cloud)
-                let mut token: Option<String> = None;
-                while raw.len() < limit {
-                    let mut q = vec![
-                        ("jql", jql.to_string()),
-                        ("fields", fields.clone()),
-                        ("maxResults", "100".into()),
-                    ];
-                    if let Some(t) = &token {
-                        q.push(("nextPageToken", t.clone()));
-                    }
-                    let v = self
-                        .send(
-                            self.req(reqwest::Method::GET, "/rest/api/2/search/jql")
-                                .query(&q),
-                        )
-                        .await
-                        .context("Jira search failed")?;
-                    raw.extend(v["issues"].as_array().cloned().unwrap_or_default());
-                    token = v["nextPageToken"].as_str().map(String::from);
-                    if token.is_none() || v["isLast"].as_bool() == Some(true) {
-                        break;
-                    }
-                }
+        while let Err(e) = &found {
+            let gone = missing_keys(e, &keys);
+            if gone.is_empty() || keys.len() == 1 {
+                break;
             }
-            JiraDeployment::Server => {
-                // the first page says how many there are; the other pages are read at the same
-                // time (the polite layer keeps at most MAX_PARALLEL requests open)
-                let want = SERVER_PAGE.min(limit.max(1));
-                let page_at = |start: usize| {
-                    let q = [
-                        ("jql", jql.to_string()),
-                        ("fields", fields.clone()),
-                        ("startAt", start.to_string()),
-                        ("maxResults", want.to_string()),
-                    ];
-                    async move {
-                        let v = self
-                            .send(
-                                self.req(reqwest::Method::GET, "/rest/api/2/search")
-                                    .query(&q),
-                            )
-                            .await
-                            .context("Jira search failed")?;
-                        let total = v["total"].as_u64().unwrap_or(0) as usize;
-                        anyhow::Ok((v["issues"].as_array().cloned().unwrap_or_default(), total))
-                    }
-                };
-                let (first, total) = page_at(0).await?;
-                // Jira may send fewer than asked (its own maximum): the pages follow its size
-                let starts = later_pages(first.len(), total, limit);
-                raw.extend(first);
-                if !starts.is_empty() {
-                    let pages: Vec<Result<(Vec<Value>, usize)>> = stream::iter(starts)
-                        .map(page_at)
-                        .buffered(crate::polite::MAX_PARALLEL)
-                        .collect()
-                        .await;
-                    for p in pages {
-                        raw.extend(p?.0);
-                    }
-                    // an issue moved between pages while they were read is kept once
-                    let mut seen = std::collections::HashSet::new();
-                    raw.retain(|i| seen.insert(i["key"].as_str().unwrap_or_default().to_string()));
-                }
+            tracing::info!("not in Jira: {}", gone.join(", "));
+            keys.retain(|k| !gone.contains(k));
+            if keys.is_empty() {
+                return Ok(vec![]);
             }
+            let jql = format!("key in ({}){order}", keys.join(", "));
+            found = self.search_once(&jql, limit).await;
         }
-        raw.truncate(limit);
-        Ok(raw
-            .iter()
-            .map(|r| {
-                let mut i =
-                    parse_issue_full(r, &self.s.acceptance_criteria_field, &severity, &details);
-                i.end_date = end_date_of(&r["fields"], &ends);
-                if i.parent.is_empty() && !epic_link.is_empty() {
-                    i.parent = str_at(&r["fields"], &[epic_link.as_str()]).to_string();
-                }
-                i
-            })
-            .collect())
+        found
     }
 
     async fn create_issue(
@@ -2741,5 +2813,41 @@ mod paging_tests {
         assert_eq!(later_pages(250, 9000, 600), vec![250, 500]);
         assert!(later_pages(250, 250, 5000).is_empty());
         assert!(later_pages(0, 10, 5000).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod key_search_tests {
+    use super::*;
+
+    #[test]
+    fn issues_jira_does_not_know_are_found_in_its_message() {
+        let (keys, order) = keys_of("key in (P-1, P-12, p-3) ORDER BY key").unwrap();
+        assert_eq!(keys, ["P-1", "P-12", "p-3"]);
+        assert_eq!(order, " ORDER BY key");
+        assert!(keys_of("key in (P-1) AND status = Open").is_none());
+        assert!(keys_of("project = P").is_none());
+        let says = |status: StatusCode, m: &[&str]| {
+            let text = json!({"errorMessages": m, "errors": {}}).to_string();
+            missing_keys(&anyhow::Error::from(Refused { status, text }), &keys)
+        };
+        let bad = StatusCode::BAD_REQUEST;
+        assert_eq!(
+            says(
+                bad,
+                &["An issue with key 'P-1' does not exist for field 'key'."]
+            ),
+            ["P-1"]
+        );
+        assert_eq!(
+            says(
+                bad,
+                &["'P-12' anahtarlı kayıt yok.", "'P-3' anahtarlı kayıt yok."]
+            ),
+            ["P-12", "p-3"]
+        );
+        // not about one issue, or not a refusal
+        assert!(says(bad, &["Error in the JQL query 'key in (P-1, P-12)'."]).is_empty());
+        assert!(says(StatusCode::UNAUTHORIZED, &["'P-1'"]).is_empty());
     }
 }

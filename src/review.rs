@@ -288,8 +288,10 @@ impl Analyzer {
     pub async fn review_fields(&self, project: &str, tracker: &Tracker) -> Result<Value> {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
-        let (reqs, tests) = self.fetch(project).await?;
-        let mut issues: Vec<Issue> = reqs.clone();
+        let fetched = self.fetch_all(project).await?;
+        // the fields of the stories to work on are checked; a test may belong to a finished one
+        let mut issues: Vec<Issue> = fetched.reqs.clone();
+        let (reqs, tests) = (fetched.all(), fetched.tests);
         let (ncr_types, _) = self.ncr_types_for(project).await;
         let ncr_types: Vec<String> = ncr_types
             .into_iter()

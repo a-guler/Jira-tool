@@ -109,6 +109,9 @@ The same code ships two ways:
 
 1. **Fetch** (Jira, no AI)
    - Requirements: `project = KEY AND issuetype in (Story, Bug) AND statusCategory != Done` (JQL configurable).
+     The extra filter says which stories are analyzed, not which exist: whatever looks for something that is
+     *missing* (test links in field review, missing stories, specifications, NCR verification) uses
+     `fetch_all`, which also reads the stories the filter leaves out (`Fetched.others`, the newest 5000).
    - Tests: `project = KEY AND issuetype = Test` (issue type configurable; Xray/Zephyr use `Test` too).
    - For each issue: summary, description, acceptance-criteria custom field (optional), components, labels, parent/epic, issue links.
 2. **Project brief** (1 AI call) – the model gets a compact listing of epics/stories and returns: domain summary, main modules, user roles, key risks. Cached per project and reused in every later prompt so the model "knows" the project.
@@ -221,7 +224,9 @@ layout), written with the traceability sheet helper.
 Xray Server/DC steps (`PUT /rest/raven/1.0/api/test/{key}/step`) or Zephyr Squad steps
 (`POST /rest/zapi/latest/teststep/{issueId}`); in auto mode the API is probed once on the first new
 test. When steps were written, the description is replaced by one without the steps table. The
-story fix versions come from one `key in (…)` search. The fix version choice (`publish_with`,
+story fix versions come from one `key in (…)` search (Jira refuses such a list when one of the issues was
+deleted: `JiraClient::search` leaves out the ones its message names and asks again; a test whose story is
+gone gets a warning instead of a version). The fix version choice (`publish_with`,
 `versions_for`) is `story-next` (default: the story's versions that Jira has not released; when all
 of them are released, `next_unreleased`: the unreleased version with the earliest release date, else
 the first unreleased one in Jira's order; the project's versions are read once per publish), `story`

@@ -187,6 +187,7 @@ pub async fn publish_with(
     // the covered stories' fix versions, in one search
     let mut of_story: HashMap<String, Vec<String>> = HashMap::new();
     let by_story = matches!(choice.trim(), "story" | "story-next");
+    let mut unread = String::new();
     if by_story && !candidates.is_empty() && !s.dry_run {
         let keys: BTreeSet<&str> = candidates.iter().map(|d| d.test.covers.as_str()).collect();
         let jql = format!(
@@ -195,7 +196,10 @@ pub async fn publish_with(
         );
         match jira.search(&jql, keys.len()).await {
             Ok(found) => of_story.extend(found.into_iter().map(|i| (i.key, i.fix_versions))),
-            Err(e) => tracing::warn!("reading the stories' fix versions failed: {e:#}"),
+            Err(e) => {
+                tracing::warn!("reading the stories' fix versions failed: {e:#}");
+                unread = format!("the story could not be read: {e:#}");
+            }
         }
     }
     // which versions are released, for "story-next"
@@ -268,6 +272,13 @@ pub async fn publish_with(
                         versions.join(", ")
                     ));
                     versions.clear();
+                }
+                if by_story && !of_story.contains_key(&t.covers) {
+                    let why = match unread.as_str() {
+                        "" => format!("{} was not found in Jira", t.covers),
+                        e => e.to_string(),
+                    };
+                    warnings.push(format!("no fix version set: {why}"));
                 }
                 // The issue exists even if a later step fails: keep the key, record the problem.
                 let mut placed: Option<crate::preconditions::Placed> = None;

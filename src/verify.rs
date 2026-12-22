@@ -203,8 +203,10 @@ impl Analyzer {
     pub async fn verify_ncrs(&self, project: &str, tracker: &Tracker) -> Result<Value> {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
-        let (fetched, ncrs) = tokio::join!(self.fetch(project), self.fetch_ncrs_noted(project));
-        let ((reqs, tests), (ncrs, type_note)) = (fetched?, ncrs?);
+        let (fetched, ncrs) = tokio::join!(self.fetch_all(project), self.fetch_ncrs_noted(project));
+        let (fetched, (ncrs, type_note)) = (fetched?, ncrs?);
+        // a bug fixed since counts as well
+        let (reqs, tests) = (fetched.all(), fetched.tests);
         let resolved: Vec<&Issue> = ncrs.iter().filter(|n| n.done).collect();
         // what can show a problem came back: NCRs and bugs
         let later: Vec<&Issue> = ncrs

@@ -249,6 +249,26 @@ pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Iss
 /// At most this many stories (and bugs) and test cases are read from a project.
 pub const MAX_REQUIREMENTS: usize = 2000;
 pub const MAX_TESTS: usize = 5000;
+/// At most this many stories are read to compare with (see [`Analyzer::fetch_all`]).
+pub const MAX_OTHERS: usize = 5000;
+
+/// The stories and tests of a project.
+pub struct Fetched {
+    /// The stories to work on.
+    pub reqs: Vec<Issue>,
+    /// Those the extra JQL filter leaves out: finished stories, unless it was changed.
+    pub others: Vec<Issue>,
+    pub tests: Vec<Issue>,
+    /// What was not read, for the reader.
+    pub notes: Vec<String>,
+}
+
+impl Fetched {
+    /// Every story, those to work on first.
+    pub fn all(&self) -> Vec<Issue> {
+        self.reqs.iter().chain(&self.others).cloned().collect()
+    }
+}
 
 /// Warnings when a project has more stories or tests than are read.
 pub fn limit_warnings(reqs: usize, tests: usize) -> Vec<String> {
@@ -267,20 +287,10 @@ pub fn limit_warnings(reqs: usize, tests: usize) -> Vec<String> {
 }
 
 impl Analyzer {
+    /// The stories to work on (those the extra JQL filter leaves) and the tests.
     pub async fn fetch(&self, project: &str) -> Result<(Vec<Issue>, Vec<Issue>)> {
-        let types = crate::types::jql_list(&self.requirement_types_for(project).await);
-        let extra = if self.s.extra_jql.is_empty() {
-            String::new()
-        } else {
-            format!(" AND {}", self.s.extra_jql)
-        };
+        let (reqs_jql, _, tests_jql) = self.fetch_jql(project).await;
         // stories and tests at the same time
-        let reqs_jql =
-            format!("project = \"{project}\" AND issuetype in ({types}){extra} ORDER BY key");
-        let tests_jql = format!(
-            "project = \"{project}\" AND issuetype = \"{}\" ORDER BY key",
-            self.s.test_issue_type
-        );
         let (reqs, tests) = tokio::join!(
             self.jira.search(&reqs_jql, MAX_REQUIREMENTS),
             self.jira.search(&tests_jql, MAX_TESTS),
@@ -292,6 +302,55 @@ impl Analyzer {
             tests.len()
         );
         Ok((reqs, tests))
+    }
+
+    /// [`Analyzer::fetch`], and the stories the filter leaves out. Finished stories are not
+    /// analysed, but their tests have a story and their behaviour is described: whatever looks
+    /// for what is missing has to know them.
+    pub async fn fetch_all(&self, project: &str) -> Result<Fetched> {
+        let (reqs_jql, all_jql, _) = self.fetch_jql(project).await;
+        let others = async {
+            if all_jql == reqs_jql {
+                return Ok(vec![]);
+            }
+            // the newest ones when there are too many
+            self.jira
+                .search(&format!("{all_jql} DESC"), MAX_OTHERS)
+                .await
+        };
+        let (fetched, others) = tokio::join!(self.fetch(project), others);
+        let ((reqs, tests), mut others) = (fetched?, others?);
+        let mut notes = limit_warnings(reqs.len(), tests.len());
+        if others.len() >= MAX_OTHERS {
+            notes.push(format!(
+                "Only the newest {MAX_OTHERS} stories were compared: a test of an older story can look as if it had none."
+            ));
+        }
+        let have: HashSet<&str> = reqs.iter().map(|r| r.key.as_str()).collect();
+        others.retain(|o| !have.contains(o.key.as_str()));
+        Ok(Fetched {
+            reqs,
+            others,
+            tests,
+            notes,
+        })
+    }
+
+    /// The searches for the stories to work on, for every story, and for the tests.
+    async fn fetch_jql(&self, project: &str) -> (String, String, String) {
+        let types = crate::types::jql_list(&self.requirement_types_for(project).await);
+        let of = format!("project = \"{project}\" AND issuetype");
+        let stories = format!("{of} in ({types})");
+        let all = format!("{stories} ORDER BY key");
+        let extra = self.s.extra_jql.trim();
+        let reqs = if extra.is_empty() {
+            all.clone()
+        } else {
+            // in brackets: a filter with OR stays in the project
+            format!("{stories} AND ({extra}) ORDER BY key")
+        };
+        let tests = format!("{of} = \"{}\" ORDER BY key", self.s.test_issue_type);
+        (reqs, all, tests)
     }
 
     pub async fn project_brief(

@@ -220,7 +220,12 @@ pub struct Settings {
 
 impl Settings {
     pub fn from_env() -> anyhow::Result<Self> {
-        let _ = dotenvy::dotenv();
+        match dotenvy::dotenv() {
+            Err(e) if !e.not_found() => {
+                tracing::warn!("the .env file is read only up to a line that is not valid (a value with spaces needs quotes): {e}");
+            }
+            _ => {}
+        }
         let style = s("AI_API_STYLE", "openai").to_lowercase();
         let headers_json = s("AI_EXTRA_HEADERS", "{}");
         Ok(Self {
@@ -348,5 +353,21 @@ impl Settings {
         s.ai_batch_size = 8;
         s.max_publish_per_run = 25;
         s
+    }
+}
+
+#[cfg(test)]
+mod env_example_tests {
+    #[test]
+    fn every_line_of_the_example_is_read() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/.env.example");
+        let vars: Vec<(String, String)> = dotenvy::from_path_iter(path)
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let of = |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(of("JIRA_EXTRA_JQL"), Some("statusCategory != Done"));
+        // a line after it
+        assert_eq!(of("JIRA_TEST_LABELS"), Some("ai-generated"));
     }
 }
