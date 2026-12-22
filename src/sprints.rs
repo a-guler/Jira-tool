@@ -43,6 +43,7 @@ pub const KINDS: &[&str] = &[
 
 #[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Problem {
+    #[schemars(extend("enum" = KINDS))]
     pub kind: String,
     pub text: String,
     #[serde(default)]
@@ -51,6 +52,7 @@ pub struct Problem {
 
 #[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Readiness {
+    #[schemars(extend("enum" = ["ready", "needs_work", "not_ready"]))]
     pub verdict: String,
     #[serde(default)]
     pub summary: String,

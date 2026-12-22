@@ -1,0 +1,1209 @@
+//! Requests to the AI server. Servers and models differ in what they accept and where they put the
+//! answer: a parameter with another name, no system role, no enforced JSON, answers as a stream,
+//! thoughts in a field of their own. What a server refuses is learnt from its message and
+//! remembered per model ([`Way`]), so only the first request pays for it.
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use async_trait::async_trait;
+use regex::Regex;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::Client;
+use serde_json::{json, Value};
+
+use crate::ai::{cache_key, retry_wait, temporarily_blocked, Ai, Busy, Declined, Tier, TooBig};
+use crate::config::{ApiStyle, JsonMode, Settings};
+use crate::limits::{estimate_tokens, TokenUsage};
+use crate::sync::Locked;
+
+/// How a model on this server wants its requests.
+#[derive(Clone, Debug, PartialEq)]
+struct Way {
+    /// Only the newer "responses" address knows the model
+    responses: bool,
+    /// The address needs "/v1" added
+    v1: bool,
+    format: JsonMode,
+    role: Role,
+    /// The name of the limit for the answer's length
+    limit: &'static str,
+    /// Room for the answer when what is set (or the server's own limit) was too little
+    room: Option<u32>,
+    /// The longest answer the model can give
+    most: Option<u32>,
+    /// Tokens the model can read and write in one request
+    context: Option<u32>,
+    stream: bool,
+    /// Parts of the request the server refused
+    without: BTreeSet<String>,
+}
+
+/// Who gives the instructions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Role {
+    System,
+    Developer,
+    /// No such role: they are at the start of the user's text
+    User,
+}
+
+/// An answer this long needs no more room.
+const ROOM: u32 = 16_000;
+/// Changes to one request before giving up; a normal one needs none.
+const MOST_TRIES: usize = 24;
+
+pub struct Gateway {
+    http: Client,
+    s: Settings,
+    ways: Mutex<HashMap<String, Way>>,
+    /// Models that have answered, with the format they were asked in
+    proven: Mutex<BTreeSet<(String, String)>>,
+    /// Models for which leaving parts out did not help
+    hopeless: Mutex<BTreeSet<String>>,
+    /// The first wait before asking again after a server error; it doubles
+    pause: Duration,
+}
+
+/// What a server's refusal says.
+enum Learnt {
+    /// The server named what it does not accept
+    Known(Way, &'static str),
+    /// It did not say: a simpler request may work
+    Try(Way),
+    No,
+}
+
+impl Gateway {
+    pub fn new(s: &Settings) -> Result<Self> {
+        let mut h = HeaderMap::new();
+        for (k, v) in &s.ai_extra_headers {
+            h.insert(
+                HeaderName::from_bytes(k.as_bytes())?,
+                HeaderValue::from_str(v)?,
+            );
+        }
+        // Local servers (Ollama, LM Studio, ...) usually need no key: then send no auth header.
+        if !s.ai_api_key.is_empty() {
+            let mut auth = HeaderValue::from_str(&format!("{}{}", s.ai_auth_prefix, s.ai_api_key))?;
+            auth.set_sensitive(true);
+            h.insert(HeaderName::from_bytes(s.ai_auth_header.as_bytes())?, auth);
+        }
+        let http = crate::http::builder()
+            .default_headers(h)
+            .timeout(Duration::from_secs(s.ai_timeout_s))
+            .build()?;
+        Ok(Self {
+            http,
+            s: s.clone(),
+            ways: Default::default(),
+            proven: Default::default(),
+            hopeless: Default::default(),
+            pause: Duration::from_secs(2),
+        })
+    }
+
+    /// The first wait before asking again after a server error.
+    pub fn with_pause(mut self, d: Duration) -> Self {
+        self.pause = d;
+        self
+    }
+
+    fn anthropic(&self) -> bool {
+        self.s.ai_api_style == ApiStyle::Anthropic
+    }
+
+    /// The usual way, before the server refused anything.
+    fn usual(&self) -> Way {
+        Way {
+            responses: false,
+            v1: false,
+            format: self.s.ai_json_mode,
+            role: Role::System,
+            limit: "max_tokens",
+            room: None,
+            most: None,
+            context: None,
+            stream: false,
+            without: BTreeSet::new(),
+        }
+    }
+
+    fn way(&self, model: &str) -> Way {
+        let w = self.ways.locked().get(model).cloned();
+        w.unwrap_or_else(|| self.usual())
+    }
+
+    fn learn(&self, model: &str, w: &Way, what: &str) {
+        tracing::warn!("requests to {model} adapted: {what}");
+        self.ways.locked().insert(model.into(), w.clone());
+    }
+
+    /// The model for `tier`: the light model when one is set, otherwise the main model.
+    fn model_for(&self, tier: Tier) -> &str {
+        match tier {
+            Tier::Light if !self.s.ai_light_model.is_empty() => &self.s.ai_light_model,
+            _ => &self.s.ai_model,
+        }
+    }
+
+    /// Room for the answer to a request of `input` tokens (None: the server decides).
+    fn room(&self, w: &Way, input: u64) -> Option<u32> {
+        let set = match (w.room, self.s.ai_max_tokens) {
+            (Some(a), b) => Some(a.max(b.unwrap_or(0))),
+            (None, b) => b.or(self.anthropic().then_some(32_000)),
+        }?;
+        let mut n = set.min(w.most.unwrap_or(u32::MAX));
+        if let Some(c) = w.context {
+            // the estimate of the input can be too low
+            let left = i64::from(c) - (input as i64) * 5 / 4 - 64;
+            n = n.min(left.clamp(256, i64::from(u32::MAX)) as u32);
+        }
+        Some(n)
+    }
+
+    fn chat_request(
+        &self,
+        w: &Way,
+        model: &str,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+        input: u64,
+    ) -> Value {
+        let messages = match w.role {
+            Role::User => json!([{"role": "user", "content": format!("{system}\n\n{user}")}]),
+            r => json!([
+                {"role": if r == Role::System { "system" } else { "developer" }, "content": system},
+                {"role": "user", "content": user}
+            ]),
+        };
+        let mut b = json!({"model": model});
+        if w.responses {
+            b["input"] = messages;
+        } else {
+            b["messages"] = messages;
+        }
+        let limit = if w.responses {
+            "max_output_tokens"
+        } else {
+            w.limit
+        };
+        if let Some(n) = self.room(w, input) {
+            b[limit] = json!(n);
+        }
+        if self.s.ai_prompt_cache {
+            b["prompt_cache_key"] = json!(cache_key(model, system));
+        }
+        for (k, v) in &self.s.ai_extra_body {
+            b[k] = v.clone();
+        }
+        if let Some(sch) = schema {
+            let format = match w.format {
+                JsonMode::Schema if w.responses => {
+                    json!({"type": "json_schema", "name": "response", "schema": sch, "strict": false})
+                }
+                JsonMode::Schema => json!({"type": "json_schema",
+                    "json_schema": {"name": "response", "schema": sch, "strict": false}}),
+                JsonMode::Object => json!({"type": "json_object"}),
+                JsonMode::Off => Value::Null,
+            };
+            if !format.is_null() {
+                if w.responses {
+                    b["text"] = json!({"format": format});
+                } else {
+                    b["response_format"] = format;
+                }
+            }
+        }
+        if w.stream {
+            b["stream"] = json!(true);
+            if !w.responses {
+                b["stream_options"] = json!({"include_usage": true});
+            }
+        }
+        b
+    }
+
+    fn anthropic_request(
+        &self,
+        w: &Way,
+        model: &str,
+        system: &str,
+        user: &str,
+        input: u64,
+    ) -> (Value, Vec<(&'static str, &'static str)>) {
+        let mut b = json!({
+            "model": model,
+            "max_tokens": self.room(w, input),
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            "output_config": {"effort": "high"},
+        });
+        if self.s.ai_prompt_cache && !w.without.contains("cache_control") {
+            // cache the instructions; the user message starts with what batches share (the brief)
+            b["system"] =
+                json!([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]);
+        }
+        let old = w.without.contains("anthropic-version");
+        let mut extra = vec![(
+            "anthropic-version",
+            if old { "2023-06-01" } else { "2026-10-21" },
+        )];
+        if self.s.ai_anthropic_fallbacks && !w.without.contains("fallbacks") {
+            // On a policy decline, the API re-runs the request on a fallback model in the same call.
+            b["fallbacks"] = json!("default");
+            extra.push(("anthropic-beta", "server-side-fallback-2026-07-01"));
+        }
+        if w.stream {
+            b["stream"] = json!(true);
+        }
+        (b, extra)
+    }
+
+    /// One POST. A busy gateway (429, 503, 529) is returned as a [`Busy`] error with the wait it
+    /// asked for: the caller ([`crate::limits::Metered`]) pauses every request and retries for
+    /// longer.
+    async fn post(
+        &self,
+        url: &str,
+        body: &Value,
+        extra: &[(&str, &str)],
+    ) -> Result<(u16, Value, Option<Duration>)> {
+        let mut rb = self.http.post(url).json(body);
+        for (k, v) in extra {
+            rb = rb.header(*k, *v);
+        }
+        let resp = rb
+            .send()
+            .await
+            .with_context(|| format!("AI gateway unreachable: {url}"))?;
+        let status = resp.status().as_u16();
+        let headers = resp.headers().clone();
+        let text = resp
+            .text()
+            .await
+            .with_context(|| format!("the connection to the AI gateway broke off: {url}"))?;
+        let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        // some gateways put an error into an answer that says it is fine
+        let inside = error_inside(&v);
+        let status = match (status, inside) {
+            (200..300, Some(code)) => code,
+            _ => status,
+        };
+        let wait = retry_wait(&headers, &v);
+        if matches!(status, 429 | 503 | 529) || temporarily_blocked(status, &v) {
+            return Err(Busy {
+                status,
+                wait,
+                detail: said(&v),
+            }
+            .into());
+        }
+        Ok((status, v, wait))
+    }
+
+    async fn ask(
+        &self,
+        model: &str,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        let input = estimate_tokens(system) + estimate_tokens(user);
+        let session = self.s.ai_session_header.trim().to_string();
+        let key = cache_key(model, system);
+        let base = &self.s.ai_base_url;
+        let mut way = self.way(model);
+        // a change the server did not ask for by name: kept only if it helps
+        let mut trying = false;
+        let (mut broken, mut errors, mut empty, mut grown) = (0u32, 0u32, 0, 0);
+        let mut first_refusal: Option<String> = None;
+        for _ in 0..MOST_TRIES {
+            let (url, body, mut extra) = if self.anthropic() {
+                // Base URL may or may not already end in /v1
+                let (b, extra) = self.anthropic_request(&way, model, system, user, input);
+                (
+                    format!("{}/v1/messages", base.trim_end_matches("/v1")),
+                    b,
+                    extra,
+                )
+            } else {
+                let b = self.chat_request(&way, model, system, user, schema, input);
+                let v1 = if way.v1 { "/v1" } else { "" };
+                let end = if way.responses {
+                    "responses"
+                } else {
+                    "chat/completions"
+                };
+                (format!("{base}{v1}/{end}"), b, vec![])
+            };
+            let mut body = body;
+            if let Some(o) = body.as_object_mut() {
+                way.without.iter().for_each(|k| drop(o.remove(k)));
+            }
+            if !session.is_empty() {
+                extra.push((&session, &key));
+            }
+            let format = format_of(&body);
+            let known = |s: &Self| s.proven.locked().contains(&(model.into(), format.clone()));
+
+            let (status, v, wait) = match self.post(&url, &body, &extra).await {
+                Ok(r) => r,
+                Err(e) => {
+                    let net = e.downcast_ref::<reqwest::Error>();
+                    if net.is_none() {
+                        return Err(e);
+                    }
+                    if net.is_some_and(|n| n.is_timeout() && !n.is_connect()) {
+                        return Err(e.context(TooBig::answer(format!(
+                            "the AI did not answer within {} seconds",
+                            self.s.ai_timeout_s
+                        ))));
+                    }
+                    broken += 1;
+                    if broken > 2 {
+                        return Err(e);
+                    }
+                    tokio::time::sleep(self.pause * broken / 2).await;
+                    continue;
+                }
+            };
+
+            if (200..300).contains(&status) {
+                let a = Said::read(&v);
+                let usage = usage_of(&v).or(a.usage);
+                if let Some(why) = a.declined {
+                    return Err(anyhow!("model declined the request: {why}").context(Declined));
+                }
+                let sent = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+                    .iter()
+                    .find_map(|k| body[*k].as_u64());
+                if a.cut && grown < 2 {
+                    // all of it went into thinking, or the server's own limit is small
+                    let used = usage.map_or_else(|| estimate_tokens(&a.text), |u| u.output);
+                    let want = match (a.text.trim().is_empty(), sent) {
+                        (true, Some(n)) => Some((n * 4).max(ROOM.into())),
+                        (true, None) => Some(u64::from(ROOM) * 2),
+                        (false, None) if used < 12_000 => Some(ROOM.into()),
+                        _ => None,
+                    };
+                    let before = self.room(&way, input);
+                    if let Some(n) = want {
+                        let mut w = way.clone();
+                        w.room = Some(n.min(100_000) as u32);
+                        if self.room(&w, input) > before {
+                            grown += 1;
+                            self.learn(model, &w, "more room for the answer");
+                            way = w;
+                            continue;
+                        }
+                    }
+                }
+                if !a.text.trim().is_empty() {
+                    self.proven.locked().insert((model.into(), format));
+                    if trying {
+                        self.learn(model, &way, "a simpler request");
+                    }
+                    return Ok((a.text, usage));
+                }
+                if a.cut {
+                    let n = sent.map_or(String::new(), |n| format!(" ({n})"));
+                    return Err(anyhow!(
+                        "the model used its whole answer limit{n} for thinking and wrote no answer"
+                    )
+                    .context(TooBig::answer("raise \"Max answer tokens\" in Settings → AI, or choose a model that thinks less")));
+                }
+                if let Value::String(t) = &v {
+                    if t.trim_start().starts_with('<') {
+                        bail!("the address answered with a web page instead of an AI answer; check it in Settings → AI (it often ends in /v1): {url}");
+                    }
+                }
+                empty += 1;
+                tracing::warn!("empty answer from {model}: {}", clip(&v.to_string(), 500));
+                match empty {
+                    1 | 2 => tokio::time::sleep(self.pause / 4).await,
+                    // enforcing the form can leave a model with nothing to say
+                    3 if format != "-" => {
+                        way.format = JsonMode::Off;
+                        trying = true;
+                    }
+                    _ => bail!(
+                        "empty or unexpected answer from the model server: {}",
+                        clip(&v.to_string(), 600)
+                    ),
+                }
+                continue;
+            }
+
+            let text = said(&v);
+            // another request learnt it in the meantime
+            let now = self.way(model);
+            let started = self.ways.locked().contains_key(model);
+            if !trying && started && now != way && matches!(status, 400 | 404 | 422) {
+                way = now;
+                continue;
+            }
+            match status {
+                // a proxy that does not wait for a long answer passes one on that comes in pieces
+                408 | 504 | 524 => {
+                    errors += 1;
+                    if !way.stream && !way.without.contains("stream") {
+                        way.stream = true;
+                        trying = true;
+                    } else if errors > 2 {
+                        return Err(anyhow!("AI gateway returned {status}: {text}").context(
+                            TooBig::answer("the AI needed longer than the gateway waits"),
+                        ));
+                    } else {
+                        tokio::time::sleep(self.pause).await;
+                    }
+                    continue;
+                }
+                413 => {
+                    return Err(anyhow!("AI gateway returned {status}: {text}")
+                        .context(TooBig::text("the request is too long for the AI gateway")))
+                }
+                500 | 502 | 520..=523 => {
+                    errors += 1;
+                    // some servers fail on a format they do not know instead of refusing it
+                    if errors == 2 && format != "-" && !known(self) {
+                        way.format = way.format.weaker().unwrap_or(JsonMode::Off);
+                        trying = true;
+                        errors = 0;
+                    } else if errors > 3 {
+                        bail!("AI gateway returned {status}: {text}");
+                    } else {
+                        let wait = wait
+                            .unwrap_or(self.pause * 2u32.pow(errors - 1))
+                            .min(Duration::from_secs(60));
+                        tracing::warn!("gateway returned {status}, retrying in {wait:?}");
+                        tokio::time::sleep(wait).await;
+                    }
+                    continue;
+                }
+                400 | 404 | 405 | 415 | 422 | 501 => {}
+                _ => bail!("AI gateway returned {status}: {text}"),
+            }
+            if declined(&text) {
+                return Err(anyhow!("AI gateway returned {status}: {text}").context(Declined));
+            }
+            first_refusal.get_or_insert_with(|| format!("AI gateway returned {status}: {text}"));
+            let proven = self.proven.locked().iter().any(|(m, _)| m == model);
+            let hopeless = proven || self.hopeless.locked().contains(model);
+            match self.after_refusal(&way, &body, status, &text, input, hopeless)? {
+                Learnt::Known(w, what) => {
+                    if !trying {
+                        self.learn(model, &w, what);
+                    }
+                    way = w;
+                }
+                Learnt::Try(w) => {
+                    trying = true;
+                    way = w;
+                }
+                Learnt::No => {
+                    if trying {
+                        self.hopeless.locked().insert(model.into());
+                    }
+                    bail!(first_refusal.unwrap_or(text));
+                }
+            }
+        }
+        bail!(first_refusal.unwrap_or_else(|| "the AI gateway did not answer".into()))
+    }
+
+    /// What to change after a refusal, from the server's message.
+    fn after_refusal(
+        &self,
+        way: &Way,
+        body: &Value,
+        status: u16,
+        text: &str,
+        input: u64,
+        hopeless: bool,
+    ) -> Result<Learnt> {
+        let t = text.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+        let mut w = way.clone();
+        let limit = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+            .into_iter()
+            .find(|k| body.get(*k).is_some());
+        let sent = limit.and_then(|k| body[k].as_u64()).unwrap_or(0);
+        let no = has(&[
+            "not support",
+            "unsupported",
+            "unrecognized",
+            "unrecognised",
+            "unknown",
+            "not permitted",
+            "not allowed",
+            "unexpected",
+            "extra input",
+            "deprecated",
+            "not enabled",
+            "instead",
+            "invalid",
+            "desteklenm",
+        ]);
+        let about_room = has(&[
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+            "max_new_tokens",
+            "completion tokens",
+            "output tokens",
+        ]);
+
+        // the request and the room for the answer together are more than the model can hold
+        if let Some(c) = context_size(&t) {
+            let room = limit.is_some() || t.contains("in the completion");
+            if room && way.context != Some(c) && input + 300 < u64::from(c) {
+                w.context = Some(c);
+                w.room = w.room.or(limit.is_none().then_some(ROOM));
+                return Ok(Learnt::Known(w, "the model's context size"));
+            }
+        }
+        if too_long(&t) && !(about_room && has(&["at most", "maximum allowed number of output"])) {
+            return Err(anyhow!("AI gateway returned {status}: {text}")
+                .context(TooBig::text("the request is too long for the model")));
+        }
+        if about_room {
+            // "this model supports at most 8192 completion tokens"
+            let most = numbers(&t)
+                .into_iter()
+                .filter(|n| (256..sent).contains(n))
+                .max();
+            if let Some(n) = most.filter(|_| limit.is_some()) {
+                w.most = Some(n as u32);
+                return Ok(Learnt::Known(w, "shorter answers"));
+            }
+            if limit.is_none() && has(&["required", "missing", "must be"]) {
+                w.room = Some(ROOM);
+                w.without.remove(w.limit);
+                return Ok(Learnt::Known(w, "a limit for the answer"));
+            }
+            if let (Some(k), true, false) = (limit, no, self.anthropic()) {
+                if k == "max_tokens" && !way.without.contains("max_completion_tokens") {
+                    w.limit = "max_completion_tokens";
+                    // set by hand in the extra parameters
+                    if self.s.ai_extra_body.contains_key(k) {
+                        w.without.insert(k.into());
+                        w.room = self.s.ai_extra_body[k].as_u64().map(|n| n as u32);
+                    }
+                } else {
+                    w.without.insert(k.into());
+                }
+                return Ok(Learnt::Known(w, "the answer limit under its other name"));
+            }
+        }
+        if !self.anthropic() && !way.responses && has(&["v1/responses", "responses api"]) {
+            w.responses = true;
+            return Ok(Learnt::Known(w, "the \"responses\" address"));
+        }
+        // the instructions' role
+        let role = has(&["system", "developer", "role"])
+            && has(&[
+                "role",
+                "system message",
+                "system instruction",
+                "system prompt",
+            ])
+            && (no || has(&["only", "must", "expected", "one of"]));
+        if role && !self.anthropic() && way.role != Role::User {
+            w.role = if has(&["developer"]) && way.role == Role::System {
+                Role::Developer
+            } else {
+                Role::User
+            };
+            return Ok(Learnt::Known(w, "the instructions in another role"));
+        }
+        let format = body.get("response_format").is_some() || body.get("text").is_some();
+        if format
+            && has(&[
+                "response_format",
+                "response format",
+                "json_schema",
+                "json_object",
+                "json schema",
+                "json mode",
+                "json_mode",
+                "structured",
+                "guided",
+                "grammar",
+                "schema",
+                "text.format",
+            ])
+        {
+            w.format = way.format.weaker().unwrap_or(JsonMode::Off);
+            return Ok(Learnt::Known(w, "a weaker or no enforced answer format"));
+        }
+        if self.anthropic() {
+            for (words, part) in [
+                (&["cache_control"][..], "cache_control"),
+                (&["anthropic-version"], "anthropic-version"),
+                (&["fallback", "anthropic-beta", "beta header"], "fallbacks"),
+                (&["output_config", "effort"], "output_config"),
+            ] {
+                if has(words) && w.without.insert(part.into()) {
+                    return Ok(Learnt::Known(w, "without a newer parameter"));
+                }
+            }
+        }
+        // any other part it names, the longest name first ("stream_options" before "stream")
+        let mut parts: Vec<&String> = body
+            .as_object()
+            .into_iter()
+            .flat_map(|o| o.keys())
+            .filter(|k| !["model", "messages", "input", "system"].contains(&k.as_str()))
+            .collect();
+        parts.sort_by_key(|k| std::cmp::Reverse(k.len()));
+        if let Some(k) = parts.into_iter().find(|k| names(&t, k)) {
+            w.without.insert(k.clone());
+            if k == "stream" {
+                w.stream = false;
+            }
+            return Ok(Learnt::Known(w, "without a parameter it does not know"));
+        }
+        if matches!(status, 404 | 405) {
+            // the address without its "/v1"
+            let base = &self.s.ai_base_url;
+            let model = has(&["model", "deployment"]);
+            if !self.anthropic() && !model && !way.v1 && !base.ends_with("/v1") && !hopeless {
+                w.v1 = true;
+                return Ok(Learnt::Try(w));
+            }
+            return Ok(Learnt::No);
+        }
+        let model = has(&["model"]) && has(&["not found", "not exist", "unknown model", "no such"]);
+        if hopeless || model {
+            return Ok(Learnt::No);
+        }
+        // "Bad Request" and no more: leave out what not every server knows, one kind at a time
+        if format {
+            w.format = way.format.weaker().unwrap_or(JsonMode::Off);
+            return Ok(Learnt::Try(w));
+        }
+        let keep = ["model", "messages", "input", "system", "max_tokens"];
+        let more: Vec<String> = body
+            .as_object()
+            .into_iter()
+            .flat_map(|o| o.keys())
+            .filter(|k| !keep.contains(&k.as_str()))
+            .cloned()
+            .collect();
+        if !more.is_empty() || (self.anthropic() && !way.without.contains("cache_control")) {
+            w.without.extend(more);
+            w.without.insert("cache_control".into());
+            w.stream = false;
+            return Ok(Learnt::Try(w));
+        }
+        if !self.anthropic() {
+            if limit.is_some() {
+                w.without.insert("max_tokens".into());
+                return Ok(Learnt::Try(w));
+            }
+            if way.role != Role::User {
+                w.role = Role::User;
+                return Ok(Learnt::Try(w));
+            }
+        }
+        Ok(Learnt::No)
+    }
+}
+
+/// The enforced format of a request, "-" for none.
+fn format_of(body: &Value) -> String {
+    let f = [&body["response_format"], &body["text"]["format"]];
+    f.iter()
+        .find_map(|f| f["type"].as_str())
+        .unwrap_or("-")
+        .to_string()
+}
+
+/// Whether a message names a parameter, as a word of its own.
+fn names(text: &str, param: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    text.match_indices(param)
+        .any(|(i, m)| !word(text[..i].chars().last()) && !word(text[i + m.len()..].chars().next()))
+}
+
+/// The numbers of a message, "8,192" included.
+fn numbers(t: &str) -> Vec<u64> {
+    static N: OnceLock<Regex> = OnceLock::new();
+    let n = N.get_or_init(|| Regex::new(r"\d{1,3}(?:,\d{3})+|\d+").unwrap());
+    n.find_iter(t)
+        .filter_map(|m| m.as_str().replace(',', "").parse().ok())
+        .collect()
+}
+
+/// "maximum context length is 8192 tokens".
+fn context_size(t: &str) -> Option<u32> {
+    static C: OnceLock<Regex> = OnceLock::new();
+    let c = C.get_or_init(|| {
+        Regex::new(r"(?:context (?:length|window|size)|n_ctx|context_length)[^\d]{0,40}(\d[\d,]*)")
+            .unwrap()
+    });
+    let n: u32 = c.captures(t)?[1].replace(',', "").parse().ok()?;
+    (n >= 512).then_some(n)
+}
+
+fn too_long(t: &str) -> bool {
+    [
+        "context length",
+        "context window",
+        "context_length",
+        "context size",
+        "maximum context",
+        "exceed_context",
+        "n_ctx",
+        "too long",
+        "too many tokens",
+        "too many input tokens",
+        "input tokens exceed",
+        "reduce the length",
+        "request too large",
+        "payload too large",
+        "token limit",
+        "çok uzun",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// A filter of the company or the provider did not let the text through.
+fn declined(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "content_filter",
+        "content filter",
+        "content management policy",
+        "content policy",
+        "responsibleai",
+        "safety system",
+        "guardrail",
+        "data loss prevention",
+        "içerik filtre",
+        "içerik politika",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+fn clip(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        s.chars().take(n).collect::<String>() + "…"
+    }
+}
+
+/// The message of an error answer, without the JSON around it.
+pub fn said(v: &Value) -> String {
+    let text = match v {
+        // a web page of a proxy: its text
+        Value::String(s) if s.trim_start().starts_with('<') => {
+            static T: OnceLock<Regex> = OnceLock::new();
+            let tags = T.get_or_init(|| {
+                Regex::new(r"(?is)<(?:script|style)\b.*?</(?:script|style)>|<[^>]*>").unwrap()
+            });
+            let t = tags.replace_all(s, " ");
+            t.split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+        Value::String(s) => s.trim().to_string(),
+        v => {
+            let e = &v["error"];
+            let message = [
+                &e["message"],
+                e,
+                &v["message"],
+                &v["detail"],
+                &v["errors"][0]["message"],
+                &v["msg"],
+                &v["error_description"],
+            ]
+            .into_iter()
+            .find_map(|m| m.as_str().filter(|m| !m.trim().is_empty()));
+            match message {
+                Some(m) => {
+                    let code = e["code"].as_str().or(e["type"].as_str());
+                    // what is behind a gateway's own message says more
+                    let raw = e["metadata"]["raw"]
+                        .as_str()
+                        .or(e["innererror"]["message"].as_str());
+                    let mut t = m.to_string();
+                    for more in [code, raw, e["param"].as_str()].into_iter().flatten() {
+                        if !t.contains(more) {
+                            t.push_str(&format!(" ({more})"));
+                        }
+                    }
+                    t
+                }
+                None => v.to_string(),
+            }
+        }
+    };
+    clip(&text, 600)
+}
+
+/// The status of an error inside an answer with status 200.
+fn error_inside(v: &Value) -> Option<u16> {
+    let e = v.get("error").filter(|e| !e.is_null())?;
+    let fine = v["choices"].as_array().is_some_and(|c| !c.is_empty()) || v["content"].is_array();
+    if fine || e == &json!(false) || e == &json!("") {
+        return None;
+    }
+    let code = [&e["code"], &e["status"], &v["code"], &v["status"]]
+        .into_iter()
+        .find_map(|c| c.as_u64().or_else(|| c.as_str()?.parse().ok()))
+        .filter(|c| (400..600).contains(c));
+    let limited = said(v).to_lowercase().contains("rate limit");
+    Some(code.map_or(if limited { 429 } else { 502 }, |c| c as u16))
+}
+
+/// What an answer says, wherever the server put it.
+#[derive(Debug, Default)]
+struct Said {
+    text: String,
+    /// It ended at the limit for its length
+    cut: bool,
+    declined: Option<String>,
+    usage: Option<TokenUsage>,
+}
+
+/// The text of a message's content: a text, or parts of which some are thoughts.
+fn content(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .filter(|p| {
+                !matches!(
+                    p["type"].as_str(),
+                    Some("thinking" | "reasoning" | "redacted_thinking" | "tool_use")
+                ) && p["thought"] != true
+            })
+            .map(|p| match p {
+                Value::String(s) => s.clone(),
+                p => match &p["text"] {
+                    Value::Null => content(&p["content"]),
+                    // {"text": {"value": …}}
+                    Value::Object(o) => content(o.get("value").unwrap_or(&Value::Null)),
+                    t => content(t),
+                },
+            })
+            .collect(),
+        // the JSON itself instead of its text
+        Value::Object(o) if !o.is_empty() => match (&v["text"], &v["parts"]) {
+            (Value::String(s), _) => s.clone(),
+            (_, p @ Value::Array(_)) => content(p),
+            _ => v.to_string(),
+        },
+        _ => String::new(),
+    }
+}
+
+/// The arguments of a function the model called instead of answering.
+fn arguments(m: &Value) -> String {
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Object(_) => v.to_string(),
+        _ => String::new(),
+    };
+    let call = &m["tool_calls"][0]["function"]["arguments"];
+    let old = &m["function_call"]["arguments"];
+    let part = m["content"]
+        .as_array()
+        .and_then(|a| a.iter().find(|p| p["type"] == "tool_use"))
+        .map_or(&Value::Null, |p| &p["input"]);
+    [call, old, part]
+        .into_iter()
+        .map(text)
+        .find(|t| !t.is_empty())
+        .unwrap_or_default()
+}
+
+impl Said {
+    fn read(v: &Value) -> Self {
+        if let Value::String(s) = v {
+            return Self::pieces(s);
+        }
+        let roots = [
+            v,
+            &v["data"],
+            &v["result"],
+            &v["response"],
+            &v["body"],
+            &v[0],
+        ];
+        for r in roots {
+            let a = Self::one(r);
+            if !a.text.trim().is_empty() || a.cut || a.declined.is_some() {
+                return a;
+            }
+        }
+        Self::default()
+    }
+
+    fn one(v: &Value) -> Self {
+        let c = &v["choices"][0];
+        let google = &v["candidates"][0];
+        let m = [&c["message"], &c["delta"], &v["message"]]
+            .into_iter()
+            .find(|m| m.is_object())
+            .unwrap_or(v);
+        let ended = [
+            &c["finish_reason"],
+            &c["native_finish_reason"],
+            &v["stop_reason"],
+            &v["done_reason"],
+            &google["finishReason"],
+            &v["incomplete_details"]["reason"],
+        ]
+        .into_iter()
+        .filter_map(Value::as_str)
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
+        let is = |w: &[&str]| ended.iter().any(|e| w.contains(&e.as_str()));
+        let mut text = content(&m["content"]);
+        if text.trim().is_empty() {
+            text = arguments(m);
+        }
+        if text.trim().is_empty() {
+            text = [
+                &m["parsed"],
+                &c["text"],
+                &v["output_text"],
+                &google["content"],
+                &v["generated_text"],
+                &v["completion"],
+            ]
+            .into_iter()
+            .map(content)
+            .find(|t| !t.trim().is_empty())
+            .unwrap_or_default();
+        }
+        if text.trim().is_empty() {
+            // the "responses" address: messages among other output
+            text = v["output"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|o| o["type"] != "reasoning")
+                .map(|o| content(&o["content"]))
+                .collect();
+        }
+        if text.trim().is_empty() {
+            text = v["response"].as_str().unwrap_or_default().to_string();
+        }
+        let cut = is(&["length", "max_tokens", "max_output_tokens", "model_length"]);
+        // some servers take the whole answer for a thought
+        if text.trim().is_empty() && !cut {
+            text = ["reasoning_content", "reasoning", "thinking"]
+                .iter()
+                .filter_map(|k| m[*k].as_str())
+                .find(|t| t.contains('{') && t.contains('}'))
+                .unwrap_or_default()
+                .to_string();
+        }
+        let refusal = m["refusal"]
+            .as_str()
+            .filter(|r| !r.is_empty() && text.trim().is_empty())
+            .map(String::from);
+        let filtered = is(&["refusal", "content_filter", "safety", "prohibited_content"])
+            .then(|| match &v["stop_details"] {
+                Value::Null => "its content filter stopped the answer".to_string(),
+                d => said(d),
+            })
+            .filter(|_| text.trim().is_empty() || is(&["refusal"]));
+        Self {
+            text,
+            cut,
+            declined: refusal.or(filtered),
+            usage: usage_of(v),
+        }
+    }
+
+    /// An answer in pieces: `data: {…}` lines of a stream, or one JSON object per line.
+    fn pieces(s: &str) -> Self {
+        let lines: Vec<&str> = s
+            .lines()
+            .map(|l| l.trim())
+            .map(|l| l.strip_prefix("data:").map_or(l, str::trim))
+            .collect();
+        let parts: Vec<Value> = lines
+            .iter()
+            .filter(|l| l.starts_with('{'))
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        let chat = |p: &Value| {
+            [
+                "choices",
+                "message",
+                "delta",
+                "response",
+                "type",
+                "candidates",
+            ]
+            .iter()
+            .any(|k| p.get(*k).is_some())
+        };
+        if !parts.iter().any(chat) {
+            // the answer itself, without anything around it
+            let page = s.trim_start().starts_with('<') && !s.trim_start().starts_with("<think");
+            return Self {
+                text: if page { String::new() } else { s.to_string() },
+                ..Default::default()
+            };
+        }
+        let mut out = Self::default();
+        let (mut thoughts, mut args) = (String::new(), String::new());
+        let mut done = String::new();
+        for p in &parts {
+            // the last event repeats the whole answer
+            if p["type"] == "response.completed" || p["type"] == "response.incomplete" {
+                let a = Self::one(&p["response"]);
+                (done, out.cut) = (a.text, a.cut);
+                out.usage = a.usage;
+                continue;
+            }
+            let c = &p["choices"][0];
+            let d = [&c["delta"], &c["message"], &p["message"], &p["delta"]]
+                .into_iter()
+                .find(|d| !d.is_null())
+                .unwrap_or(&Value::Null);
+            match d {
+                Value::String(t) if p["type"] == "response.output_text.delta" => out.text += t,
+                d => {
+                    if d["type"] != "thinking_delta" {
+                        out.text += &content(if d["content"].is_null() {
+                            &d["text"]
+                        } else {
+                            &d["content"]
+                        });
+                    }
+                    for k in ["reasoning_content", "reasoning", "thinking"] {
+                        thoughts += d[k].as_str().unwrap_or_default();
+                    }
+                    args += d["tool_calls"][0]["function"]["arguments"]
+                        .as_str()
+                        .or(d["partial_json"].as_str())
+                        .unwrap_or_default();
+                }
+            }
+            out.text += c["text"].as_str().unwrap_or_default();
+            out.text += p["response"].as_str().unwrap_or_default();
+            out.text += &content(&p["candidates"][0]["content"]);
+            let ended = [&c["finish_reason"], &d["stop_reason"], &p["done_reason"]];
+            out.cut |= ended
+                .iter()
+                .any(|e| matches!(e.as_str(), Some("length" | "max_tokens")));
+            if let Some(u) = usage_of(p).or_else(|| usage_of(&p["message"])) {
+                let before = out.usage.unwrap_or_default();
+                out.usage = Some(TokenUsage {
+                    input: u.input.max(before.input),
+                    output: u.output.max(before.output),
+                    cached: u.cached.max(before.cached),
+                });
+            }
+        }
+        for other in [done, args, thoughts] {
+            if out.text.trim().is_empty() && (!out.cut || other.contains('{')) {
+                out.text = other;
+            }
+        }
+        out
+    }
+}
+
+/// Usage from an OpenAI (`prompt_tokens`/`completion_tokens`) or Anthropic
+/// (`input_tokens`/`output_tokens`) response.
+pub(crate) fn usage_of(v: &Value) -> Option<TokenUsage> {
+    let u = v.get("usage")?;
+    let n = |a: &str, b: &str| u.get(a).or_else(|| u.get(b)).and_then(Value::as_u64);
+    Some(TokenUsage {
+        input: n("prompt_tokens", "input_tokens")?,
+        output: n("completion_tokens", "output_tokens").unwrap_or(0),
+        // OpenAI: prompt_tokens_details.cached_tokens (part of prompt_tokens); Anthropic:
+        // cache_read_input_tokens (not part of input_tokens, so added to it)
+        cached: u["prompt_tokens_details"]["cached_tokens"]
+            .as_u64()
+            .or_else(|| u["cache_read_input_tokens"].as_u64())
+            .unwrap_or(0),
+    })
+    .map(|mut t| {
+        if u.get("cache_read_input_tokens").is_some()
+            || u.get("cache_creation_input_tokens").is_some()
+        {
+            t.input += u["cache_read_input_tokens"].as_u64().unwrap_or(0)
+                + u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+        }
+        t
+    })
+}
+
+#[async_trait]
+impl Ai for Gateway {
+    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+        Ok(self.complete_usage(system, user, schema).await?.0)
+    }
+
+    async fn complete_tier(
+        &self,
+        tier: Tier,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        self.ask(self.model_for(tier), system, user, schema).await
+    }
+
+    fn model_name(&self, tier: Tier) -> String {
+        self.model_for(tier).to_string()
+    }
+
+    fn adapted(&self, tier: Tier) -> Vec<String> {
+        let model = self.model_for(tier);
+        let Some(w) = self.ways.locked().get(model).cloned() else {
+            return vec![];
+        };
+        let usual = self.usual();
+        let mut out: Vec<String> = vec![];
+        if w.responses {
+            out.push("it is asked at the \"responses\" address".into());
+        }
+        if w.v1 {
+            out.push("\"/v1\" is added to the address".into());
+        }
+        if w.format != usual.format {
+            out.push(match w.format {
+                JsonMode::Off => "the server cannot enforce the form of an answer".into(),
+                _ => "the server enforces JSON, but not its fields".into(),
+            });
+        }
+        if w.role != usual.role {
+            out.push("the instructions are sent in another role".into());
+        }
+        if w.limit != usual.limit {
+            out.push(format!("the answer limit is sent as {}", w.limit));
+        }
+        if let Some(n) = w.room {
+            out.push(format!("answers get room for {n} tokens"));
+        }
+        if let Some(n) = w.most {
+            out.push(format!("answers have at most {n} tokens"));
+        }
+        if let Some(n) = w.context {
+            out.push(format!("the model holds {n} tokens"));
+        }
+        if w.stream {
+            out.push("answers are read as a stream".into());
+        }
+        if !w.without.is_empty() {
+            let l: Vec<&str> = w.without.iter().map(String::as_str).collect();
+            out.push(format!("not sent: {}", l.join(", ")));
+        }
+        out
+    }
+}

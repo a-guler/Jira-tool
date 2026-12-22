@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Tier};
+use crate::ai::{Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::jira::FieldChange;
 use crate::models::Issue;
@@ -60,13 +60,21 @@ pub struct IssueReview {
 #[derive(Debug, Deserialize, JsonSchema, serde::Serialize, Clone)]
 pub struct FieldFix {
     /// component | priority | severity | labels | link
+    #[schemars(extend("enum" = ["component", "priority", "severity", "labels", "link"]))]
     pub field: String,
     /// The corrected value; for component and labels the full list, comma-separated; for link a story key
     pub suggested: String,
     /// One concrete sentence: why
     pub reason: String,
     /// 0-100
+    #[serde(default = "likely")]
+    #[schemars(range(min = 0, max = 100))]
     pub confidence: i64,
+}
+
+/// How sure the AI is when it does not say.
+fn likely() -> i64 {
+    60
 }
 
 /// What the project allows, sent with every request.
@@ -479,71 +487,76 @@ impl Analyzer {
 
         let batches: Vec<Vec<(String, String, String)>> =
             todo.chunks(BATCH).map(|c| c.to_vec()).collect();
-        let (context, system) = (&context, system.as_str());
-        let fresh: Vec<Vec<IssueReview>> =
-            stream::iter(batches)
-                .map(|batch| async move {
-                    if tracker.cancelled() || tracker.over_budget() {
-                        return vec![];
-                    }
-                    let mut p = vec![context.clone(), "\nISSUES TO CHECK".into()];
-                    p.extend(batch.iter().map(|b| b.1.clone()));
-                    let user = p.join("\n");
-                    let call = complete_json::<FieldReview>(
-                        self.ai.as_ref(),
-                        system,
-                        &user,
-                        self.s.redact_pii,
-                    );
-                    let result = tokio::select! {
-                        r = call => r,
-                        _ = wait_cancelled(tracker) => return vec![],
+        let head = format!("{context}\n\nISSUES TO CHECK");
+        let (head, system, learned) = (head.as_str(), system.as_str(), &Learned::default());
+        // the reviews of a batch, the issues without one, and why
+        type Batch = (Vec<IssueReview>, Vec<String>, Option<anyhow::Error>);
+        let fresh: Vec<Batch> = stream::iter(batches)
+            .map(|batch| async move {
+                let stop = || tracker.cancelled() || tracker.over_budget();
+                let keys = || batch.iter().map(|b| b.0.clone()).collect::<Vec<_>>();
+                if stop() {
+                    return (vec![], keys(), None);
+                }
+                let question = Entries {
+                    ai: self.ai.as_ref(),
+                    system,
+                    head,
+                    entries: batch.iter().map(|b| (b.0.clone(), b.1.clone())).collect(),
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &stop,
+                };
+                let call = question.each(true, |r: FieldReview| {
+                    let named = |x: IssueReview| (x.key.clone(), x);
+                    r.issues.into_iter().map(named).collect()
+                });
+                let mut answers = tokio::select! {
+                    r = call => r,
+                    _ = wait_cancelled(tracker) => return (vec![], keys(), None),
+                };
+                let (mut got, mut failed) = (vec![], vec![]);
+                for (i, (key, _, fp)) in batch.iter().enumerate() {
+                    let suggestions = match answers.found.remove(&i) {
+                        Some(r) => r.suggestions,
+                        // an issue the AI has nothing to say about is fine
+                        None if answers.silent.contains(&i) => vec![],
+                        None => {
+                            failed.push(key.clone());
+                            continue;
+                        }
                     };
-                    let mut got = vec![];
-                    match result {
-                        Ok(r) => {
-                            let by_key: HashMap<String, IssueReview> = r
-                                .issues
-                                .into_iter()
-                                .map(|x| (x.key.to_uppercase(), x))
-                                .collect();
-                            for (key, _, fp) in &batch {
-                                // an issue the AI left out counts as fine
-                                let rev = by_key.get(&key.to_uppercase()).cloned().unwrap_or(
-                                    IssueReview {
-                                        key: key.clone(),
-                                        suggestions: vec![],
-                                    },
-                                );
-                                if let Ok(v) = serde_json::to_value(&rev) {
-                                    let _ = self.store.put_cached_result(
-                                        project,
-                                        &format!("review:{key}"),
-                                        fp,
-                                        &v,
-                                    );
-                                }
-                                got.push(IssueReview {
-                                    key: key.clone(),
-                                    ..rev
-                                });
-                            }
-                            tracker.batch_done(batch.len(), 0);
-                        }
-                        Err(e) => {
-                            tracing::warn!("field review batch failed: {e:#}");
-                            tracker.batch_done(0, batch.len());
-                        }
+                    let key = key.clone();
+                    let rev = IssueReview { key, suggestions };
+                    if let Ok(v) = serde_json::to_value(&rev) {
+                        let item = format!("review:{}", rev.key);
+                        let _ = self.store.put_cached_result(project, &item, fp, &v);
                     }
-                    got
-                })
-                .buffer_unordered(self.s.ai_concurrency.max(1))
-                .collect()
-                .await;
+                    got.push(rev);
+                }
+                tracker.batch_done(got.len(), failed.len());
+                (got, failed, answers.error)
+            })
+            .buffer_unordered(self.s.ai_concurrency.max(1))
+            .collect()
+            .await;
         if tracker.cancelled() {
             return Err(Cancelled.into());
         }
-        results.extend(fresh.into_iter().flatten());
+        let (mut unchecked, mut why) = (vec![], None);
+        for (got, failed, e) in fresh {
+            results.extend(got);
+            unchecked.extend(failed);
+            why = why.or(e);
+        }
+        if results.is_empty() && !unchecked.is_empty() && !tracker.over_budget() {
+            return Err(NoAnswers {
+                what: "issues",
+                of: unchecked.len(),
+                why: why.map_or_else(String::new, |e| format!("{e:#}")),
+            }
+            .into());
+        }
 
         // Check every suggestion against the issue and what the project allows
         let by_key: HashMap<&str, &Issue> = issues.iter().map(|i| (i.key.as_str(), i)).collect();
@@ -575,7 +588,7 @@ impl Analyzer {
                 .cmp(&a.confidence)
                 .then(a.issue_key.cmp(&b.issue_key))
         });
-        let saved = self.store.replace_suggestions(project, &out)?;
+        let saved = self.store.replace_suggestions(project, &out, &unchecked)?;
         let mut by_field: BTreeMap<&str, usize> = BTreeMap::new();
         for s in &out {
             *by_field.entry(s.field.as_str()).or_default() += 1;
@@ -586,6 +599,8 @@ impl Analyzer {
             "issues_checked": issues.len(),
             "reused": issues.len() - todo.len(),
             "suggestions": saved,
+            "failed": unchecked.len(),
+            "why": why.map(|e| format!("{e:#}")),
             "by_field": by_field,
             "severity_used": severity_on,
         }))

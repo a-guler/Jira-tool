@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-use crate::ai::complete_json_with;
+use crate::ai::complete_read;
 use crate::analyzer::{language_rule, Analyzer};
 use crate::bug_answer::{fill_in, known_value, BugAnswer};
 use crate::jira::{FieldChange, SeverityField};
@@ -725,12 +725,13 @@ impl Analyzer {
         let asked = std::time::Instant::now();
         let ai = async {
             // every field is required: a server that keeps to the schema makes the model write each
-            let d = complete_json_with::<BugAnswer>(
+            let d = complete_read::<BugAnswer>(
                 self.ai.as_ref(),
                 &system,
                 &user,
                 self.s.redact_pii,
                 true,
+                BugAnswer::from_answer,
             )
             .await;
             (d, asked.elapsed())

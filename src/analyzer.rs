@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Ai, Light, Tier};
+use crate::ai::{complete_json, Ai, Entries, Learned, Light, Tier};
 use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::jira::JiraApi;
@@ -655,14 +655,14 @@ impl Analyzer {
                 .sum(),
         );
         let n_batches = batches.len();
-        let context = &context;
+        let head = format!("{context}\n\nREQUIREMENTS TO REVIEW");
+        let (head, learned) = (head.as_str(), &Learned::default());
         let results: Vec<Vec<StoryGap>> = stream::iter(batches.into_iter().enumerate())
             .map(|(n, batch)| async move {
-                if tracker.cancelled() || tracker.over_budget() {
+                let stop = || tracker.cancelled() || tracker.over_budget();
+                if stop() {
                     return vec![];
                 }
-                let mut p = vec![context.clone(), "\nREQUIREMENTS TO REVIEW".into()];
-                p.extend(batch.iter().map(|t| t.prompt.clone()));
                 let light = Light(self.ai.as_ref());
                 let ai: &dyn Ai = if batch[0].tier == Tier::Light {
                     &light
@@ -674,63 +674,50 @@ impl Analyzer {
                     n + 1,
                     batch.len()
                 );
-                let user = p.join("\n");
-                let call = complete_json::<GapAnalysis>(ai, gap_system, &user, self.s.redact_pii);
-                let result = tokio::select! {
+                let question = Entries {
+                    ai,
+                    system: gap_system,
+                    head,
+                    entries: batch
+                        .iter()
+                        .map(|t| (t.key.clone(), t.prompt.clone()))
+                        .collect(),
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &stop,
+                };
+                let call = question.each(false, |g: GapAnalysis| {
+                    let named = |sg: StoryGap| (sg.key.clone(), sg);
+                    g.stories.into_iter().map(named).collect()
+                });
+                let mut answers = tokio::select! {
                     r = call => r,
                     _ = wait_cancelled(tracker) => return vec![],
                 };
+                // over the budget in the middle: the run ends, finished stories are saved
+                let ended = answers.error.is_none() && stop();
+                let why = match &answers.error {
+                    Some(e) => format!("(analysis failed: {e:#})"),
+                    None => "(not analysed: model skipped this requirement)".into(),
+                };
                 let mut got = Vec::new();
-                match result {
-                    Ok(g) => {
-                        let mut by_key: BTreeMap<String, StoryGap> = g
-                            .stories
-                            .into_iter()
-                            .map(|mut sg| {
-                                sg.coverage_score = sg.coverage_score.min(100);
-                                (sg.key.clone(), sg)
-                            })
-                            .collect();
-                        for Todo { key, fp, .. } in &batch {
-                            match by_key.remove(key) {
-                                Some(sg) => {
-                                    if let Ok(v) = serde_json::to_value(&sg) {
-                                        if let Err(e) =
-                                            self.store.put_cached_result(project, key, fp, &v)
-                                        {
-                                            tracing::warn!(
-                                                "could not cache the result for {key}: {e:#}"
-                                            );
-                                        }
-                                    }
-                                    got.push(sg);
-                                }
-                                None => got.push(StoryGap {
-                                    key: key.clone(),
-                                    coverage_score: 0,
-                                    missing_scenarios: vec![
-                                        "(not analysed: model skipped this requirement)".into(),
-                                    ],
-                                    suggested_tests: vec![],
-                                    failed: true,
-                                    earlier: false,
-                                }),
-                            }
+                for (i, t) in batch.iter().enumerate() {
+                    got.push(match answers.found.remove(&i) {
+                        Some(sg) => {
+                            let sg = sg.of(&t.key);
+                            self.keep_story(project, t, &sg);
+                            sg
                         }
-                    }
-                    Err(e) => {
-                        tracing::error!("batch failed: {e:#}");
-                        for Todo { key, .. } in &batch {
-                            got.push(StoryGap {
-                                key: key.clone(),
-                                coverage_score: 0,
-                                missing_scenarios: vec![format!("(analysis failed: {e})")],
-                                failed: true,
-                                earlier: false,
-                                suggested_tests: vec![],
-                            });
-                        }
-                    }
+                        None if ended => continue,
+                        None => StoryGap {
+                            key: t.key.clone(),
+                            coverage_score: 0,
+                            missing_scenarios: vec![why.clone()],
+                            suggested_tests: vec![],
+                            failed: true,
+                            earlier: false,
+                        },
+                    });
                 }
                 let failed = got.iter().filter(|g| g.failed).count();
                 tracker.batch_done(got.len() - failed, failed);
@@ -774,6 +761,16 @@ impl Analyzer {
             .collect();
         out.sort_by_key(|g| order.get(g.key.as_str()).copied().unwrap_or(usize::MAX));
         Ok(out)
+    }
+
+    /// Save the AI's answer about a story, so an unchanged story is not asked about again.
+    fn keep_story(&self, project: &str, t: &Todo, sg: &StoryGap) {
+        let saved = serde_json::to_value(sg)
+            .map_err(anyhow::Error::from)
+            .and_then(|v| self.store.put_cached_result(project, &t.key, &t.fp, &v));
+        if let Err(e) = saved {
+            tracing::warn!("could not cache the result for {}: {e:#}", t.key);
+        }
     }
 
     /// (match, duplicate) similarity thresholds. The demo bag-of-words embedder scores lower

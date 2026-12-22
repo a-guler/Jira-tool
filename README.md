@@ -1036,6 +1036,27 @@ Use that to tune the *match* (default 0.70) and *duplicate* (default 0.90) thres
 Vectors are cached in the database, so later runs only embed new or changed issues.
 If the embedding server fails, the analysis still runs without it and shows a warning.
 
+### Any model
+
+The app works with models that differ a lot in how they answer. You do not have to choose settings for this:
+
+- **Requests adapt.** When a server refuses a part of a request (the JSON format, `max_tokens`, `temperature`, the
+  system role, an unknown field) or asks for another address (`/v1`, the *responses* address), the app changes that
+  part, asks again, and keeps the way that worked for the rest of the session.
+- **Answers are read in any form**: with text or thoughts around the JSON, in other field names, as a list or by issue
+  key, with numbers as words, in Python style, one entry per line, or cut off in the middle.
+- **Only what is missing is asked again**: if an answer leaves out some stories, the app asks for those; if a request
+  is too long for the model, it is split.
+- **An outage changes nothing**: when the AI answers nothing, the job fails with the reason and the earlier results
+  stay. When it leaves some issues out, the note says how many and why; run the check again to add them.
+
+**Test AI connection** also gives the model a small sample, and says whether its answers can be read and what was
+adapted for it. **Answers of the model** below it (Settings → AI server) counts the answers since the app started and
+lists the last ones that could not be used as they were, with a **Copy all** button for your IT team or the developer.
+They contain texts of your project and are kept only until the app is closed.
+
+A small model may still give weak content: choose a larger one if the sample does not come back complete.
+
 ### Using a local model
 
 The `openai` mode speaks the standard `POST /v1/chat/completions` API, so any OpenAI-compatible server works.
@@ -1051,13 +1072,14 @@ Leave `AI_API_KEY` empty and no auth header is sent.
 
 Tips for local models:
 - **Structured output.** `AI_JSON_MODE=json_schema` (default) sends the exact schema, so the server forces valid JSON.
-  If a server rejects it, the app falls back to `json_object` and then to plain prompting.
+  If a server rejects it, the app falls back to `json_object` and then to plain prompting (see *Any model*).
 - **Context size matters most.** Each request holds the project brief plus `AI_BATCH_SIZE` stories with their tests.
   For 7–14B models use `AI_BATCH_SIZE=2`–`4`, and give the server a context of at least 16k tokens
   (Ollama: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`; llama.cpp: `-c 16384`; vLLM: `--max-model-len 16384`).
   Ollama's default context is small and it silently cuts long prompts.
 - **Model size.** 14B+ instruction models (e.g. Qwen3 14B/32B, Llama 3.3 70B, Mistral Small) give noticeably better test cases than 7–8B.
-- **Reasoning models** (Qwen3, DeepSeek-R1) are fine: `<think>…</think>` text is stripped before parsing.
+- **Reasoning models** (Qwen3, DeepSeek-R1) are fine: their thoughts are left out. If one uses its whole answer for
+  thinking, the app says so: raise **Max answer tokens**.
 - **Slow hardware.** `AI_TIMEOUT_S` (default 600) is per request; raise it on CPU-only machines.
 - `REDACT_PII=false` is reasonable when the model runs on your own machine and the data never leaves it.
 - In Docker, reach a model on the host with `AI_BASE_URL=http://host.docker.internal:11434/v1`.
@@ -1237,6 +1259,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/notices?after=` | finished jobs and new critical NCRs since that id; without `after` only the last id |
 | POST | `/api/projects/{key}/specs/confluence` | read a specification from Confluence: `{"page":"https://…","children":true}` |
 | GET | `/api/projects/{key}/specs/{doc}/changes` | how many of its Confluence pages changed since it was read |
+| GET | `/api/settings/ai-answers` | how many answers of the AI could be read, the last that could not, what was adapted for the model |
 | POST | `/api/settings/test-confluence` | try the Confluence address and token |
 | GET | `/api/backup` | everything the app keeps as one file, without tokens |
 | POST | `/api/backup/check` · `/restore` | what is in a backup (the body is the file) / replace everything with it (`{"id": "…"}` from the check) |
@@ -1259,7 +1282,10 @@ src/
   config.rs     settings from env
   jira.rs       Jira REST client (JiraApi trait)
   jira_cache.rs what was read from Jira, kept for a short time
-  ai.rs         AI gateway client (Ai trait), redaction, JSON repair
+  ai.rs         Ai trait, questions with a checked answer, questions about many entries, redaction
+  gateway.rs    AI gateway client: request formats, what each model accepts, where its answer is
+  answer.rs     reads an answer in any form as the fields asked for
+  loose_json.rs JSON with the mistakes models make
   analyzer.rs   analysis pipeline + Markdown report
   publisher.rs  approved drafts → Jira issues + links
   store.rs      SQLite: reports and drafts

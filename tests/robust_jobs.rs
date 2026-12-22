@@ -248,7 +248,7 @@ async fn accepting_a_suggestion_keeps_newer_changes_in_jira() {
         sug("labels", "web", "web, login"),
         sug("priority", "Medium", "Highest"),
     ];
-    up.store.replace_suggestions("SHOP", &new).unwrap();
+    up.store.replace_suggestions("SHOP", &new, &[]).unwrap();
     // a colleague changes both in Jira after the check
     set(FieldChange::Labels(v(&["web", "release-blocker"]))).await;
     set(FieldChange::Priority("Low".into())).await;

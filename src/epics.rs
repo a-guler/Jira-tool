@@ -7,8 +7,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::complete_json;
+use crate::ai::{Entries, Learned, NoAnswers};
 use crate::analyzer::{fingerprint, language_rule, Analyzer};
+use crate::answer::jira_key;
 use crate::models::Issue;
 use crate::types::match_types;
 
@@ -39,7 +40,7 @@ pub struct EpicAnswer {
     #[serde(default)]
     pub new_epics: Vec<NewEpic>,
 }
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct Placement {
     pub item: String,
     #[serde(default)]
@@ -49,7 +50,7 @@ pub struct Placement {
     #[serde(default)]
     pub reason: String,
 }
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct NewEpic {
     pub name: String,
     #[serde(default)]
@@ -220,6 +221,8 @@ impl Analyzer {
         );
         let mut placements: Vec<Placement> = Vec::new();
         let mut new_epics: Vec<NewEpic> = Vec::new();
+        let learned = Learned::default();
+        let (mut failed, mut why) = (0, None);
         for chunk in items.chunks(ITEMS_PER_CALL) {
             let mut user = format!(
                 "Project {project}.\nEPICS\n{}\n",
@@ -239,22 +242,53 @@ impl Analyzer {
                         .join(" · ")
                 ));
             }
-            user.push_str("ITEMS\n");
-            for it in chunk {
-                user.push_str(&format!("- {} {}\n", it.r, clip(&it.text, 300)));
-            }
-            let a: EpicAnswer =
-                complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
-            for n in a.new_epics {
-                if !n.name.trim().is_empty()
-                    && !new_epics
-                        .iter()
-                        .any(|x| x.name.eq_ignore_ascii_case(n.name.trim()))
-                {
-                    new_epics.push(n);
+            user.push_str("ITEMS");
+            let entry = |it: &Item| (it.r.clone(), format!("- {} {}", it.r, clip(&it.text, 300)));
+            let question = Entries {
+                ai: self.ai.as_ref(),
+                system: &system,
+                head: &user,
+                entries: chunk.iter().map(entry).collect(),
+                redact_pii: self.s.redact_pii,
+                learned: &learned,
+                stop: &|| false,
+            };
+            // an item left out fits nowhere; the new epics' descriptions come with their items
+            type Placed = (Placement, Vec<NewEpic>);
+            let r = question
+                .each(true, |a: EpicAnswer| -> Vec<(String, Placed)> {
+                    let new = a.new_epics;
+                    let about = |p: &Placement| -> Vec<NewEpic> {
+                        let same = |n: &&NewEpic| n.name.trim() == p.new_epic.trim();
+                        new.iter().filter(same).cloned().collect()
+                    };
+                    a.placements
+                        .into_iter()
+                        .map(|p| (p.item.clone(), (Placement { ..p.clone() }, about(&p))))
+                        .collect()
+                })
+                .await;
+            failed += chunk.len() - r.found.len() - r.silent.len();
+            why = why.or(r.error);
+            for (i, (p, new)) in r.found {
+                for n in new {
+                    let known = |x: &NewEpic| x.name.eq_ignore_ascii_case(n.name.trim());
+                    if !n.name.trim().is_empty() && !new_epics.iter().any(known) {
+                        new_epics.push(n);
+                    }
                 }
+                let item = chunk[i].r.clone();
+                placements.push(Placement { item, ..p });
             }
-            placements.extend(a.placements);
+        }
+        let why = why.map_or_else(String::new, |e| format!("{e:#}"));
+        if failed > 0 && failed == items.len() {
+            return Err(NoAnswers {
+                what: "items",
+                of: failed,
+                why,
+            }
+            .into());
         }
         // group the placements by their target; unknown items and epics are dropped
         let by_ref: HashMap<&str, &Item> = items.iter().map(|i| (i.r.as_str(), i)).collect();
@@ -269,7 +303,7 @@ impl Analyzer {
             if !seen.insert(it.r.clone()) {
                 continue;
             }
-            let target = if let Some(e) = epic_keys.get(&p.epic.trim().to_uppercase()) {
+            let target = if let Some(e) = epic_keys.get(&jira_key(&p.epic)) {
                 format!("epic:{}", e.key)
             } else if !p.new_epic.trim().is_empty() {
                 format!("new:{}", clip(p.new_epic.trim(), 80))
@@ -324,7 +358,8 @@ impl Analyzer {
         let v = json!({
             "at": crate::dates::stamp_exact(),
             "groups": groups,
-            "counts": {"items": items.len(), "placed": placed, "epics": epics.len()},
+            "counts": {"items": items.len(), "placed": placed, "epics": epics.len(), "failed": failed},
+            "why": why,
         });
         self.store.put_setting(&setting_key(project), &v)?;
         Ok(v)

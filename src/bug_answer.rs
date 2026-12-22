@@ -2,6 +2,7 @@
 //! for the fields, write a list as one text, or put the whole report, with headings, into the
 //! summary or a description. The fields are found again here; what the model left out is filled
 //! in from the test ([`fill_in`]).
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -10,6 +11,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::analyzer::clip;
+use crate::answer::{self, End, Read, Unread};
 use crate::bugs::BugDraft;
 use crate::models::TestStep;
 
@@ -22,6 +24,72 @@ impl JsonSchema for BugAnswer {
     }
     fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
         BugDraft::json_schema(g)
+    }
+}
+
+impl BugAnswer {
+    /// How much of a report there is.
+    fn filled(&self) -> usize {
+        let d = &self.0;
+        let texts = [&d.expected, &d.actual, &d.environment, &d.severity];
+        texts.iter().filter(|t| !t.is_empty()).count()
+            + usize::from(!d.steps.is_empty())
+            + usize::from(!d.reason.is_empty())
+    }
+
+    /// The report in a model's answer. Read with this module's own names and headings, as the
+    /// general reading would take steps written as objects or a text with headings apart.
+    pub fn from_answer(text: &str, schema: &Value) -> Result<Read<Self>, Unread> {
+        let mut keys = BTreeSet::new();
+        answer::schema_keys(schema, &mut keys);
+        let mut best: Option<Read<Self>> = None;
+        let mut take = |value: Self, end: End| {
+            if best
+                .as_ref()
+                .is_none_or(|b| value.filled() > b.value.filled())
+            {
+                best = Some(Read { value, end });
+            }
+        };
+        for (mut v, end) in answer::candidates(text, &keys) {
+            crate::ai::fix_mixed_quotes(&mut v, &keys);
+            let mut open = vec![(&v, 0)];
+            while let Some((v, depth)) = open.pop() {
+                if let Some(d) = read(v) {
+                    take(Self(d), end);
+                }
+                // a report inside another object or list
+                if depth < 3 {
+                    match v {
+                        Value::Object(o) => open.extend(o.values().map(|x| (x, depth + 1))),
+                        Value::Array(a) => open.extend(a.iter().map(|x| (x, depth + 1))),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let why = match answer::read::<Self>(text, schema) {
+            Ok(r) => {
+                take(r.value, r.end);
+                None
+            }
+            Err(e) => Some(e),
+        };
+        // no JSON: a report with headings, but not a sentence about one
+        if best.is_none() {
+            let t = answer::thoughtless(text);
+            let whole = serde_json::json!({ "summary": t.trim() });
+            if let Some(value) = read(&whole).map(Self).filter(|d| d.filled() > 1) {
+                let end = End::Complete;
+                return Ok(Read { value, end });
+            }
+        }
+        best.ok_or_else(|| {
+            why.unwrap_or(Unread {
+                why: "no report in the answer".into(),
+                cut: false,
+            })
+        })
     }
 }
 

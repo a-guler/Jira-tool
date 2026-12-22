@@ -85,6 +85,73 @@ pub struct Meter {
     paused_until_ms: AtomicU64,
     /// Requests per minute the app slowed itself down to after the gateway's limit (0 = not).
     slowed_rpm: AtomicU64,
+    /// How the model's answers could be read.
+    pub answers: Answers,
+}
+
+/// How well the model's answers could be read, and the last ones that could not at first: they
+/// tell what to change for a model. Kept in memory only, as they hold the project's texts.
+#[derive(Default)]
+pub struct Answers {
+    read: AtomicU64,
+    again: AtomicU64,
+    unreadable: AtomicU64,
+    last: std::sync::Mutex<VecDeque<Problem>>,
+}
+
+/// An answer that could not be used as it was.
+#[derive(Clone, Debug, Serialize)]
+pub struct Problem {
+    pub at: String,
+    pub model: String,
+    /// The start of the instructions: which feature asked
+    pub about: String,
+    pub why: String,
+    pub answer: String,
+    /// Asking again gave a usable answer
+    pub solved: bool,
+}
+
+const KEEP_PROBLEMS: usize = 20;
+
+impl Problem {
+    pub fn new(model: &str, system: &str, why: &str, answer: &str) -> Self {
+        let start = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        Self {
+            at: crate::dates::stamp_exact(),
+            model: model.into(),
+            about: start(system.lines().next().unwrap_or_default(), 120),
+            why: start(why, 300),
+            answer: start(answer, 6000),
+            solved: false,
+        }
+    }
+}
+
+impl Answers {
+    /// A question is settled: the answers that could not be used, and whether one could at last.
+    pub fn note(&self, bad: Vec<Problem>, solved: bool) {
+        let count = match (bad.is_empty(), solved) {
+            (true, _) => &self.read,
+            (false, true) => &self.again,
+            (false, false) => &self.unreadable,
+        };
+        count.fetch_add(1, Ordering::Relaxed);
+        let mut last = self.last.locked();
+        for p in bad {
+            last.push_front(Problem { solved, ..p });
+        }
+        last.truncate(KEEP_PROBLEMS);
+    }
+
+    pub fn view(&self) -> Value {
+        serde_json::json!({
+            "read": self.read.load(Ordering::Relaxed),
+            "again": self.again.load(Ordering::Relaxed),
+            "unreadable": self.unreadable.load(Ordering::Relaxed),
+            "problems": *self.last.locked(),
+        })
+    }
 }
 
 impl Meter {
@@ -428,6 +495,10 @@ impl Ai for Metered {
 
     fn model_name(&self, tier: Tier) -> String {
         self.inner.model_name(tier)
+    }
+
+    fn adapted(&self, tier: Tier) -> Vec<String> {
+        self.inner.adapted(tier)
     }
 }
 

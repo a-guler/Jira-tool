@@ -1322,12 +1322,18 @@ impl Store {
     /// Replace the open suggestions of a project with `new`. Suggestions the user dismissed or
     /// applied before (same issue, field and value) are not offered again. Returns how many were
     /// saved.
-    pub fn replace_suggestions(&self, project: &str, new: &[FieldSuggestion]) -> Result<usize> {
+    pub fn replace_suggestions(
+        &self,
+        project: &str,
+        new: &[FieldSuggestion],
+        unchecked: &[String],
+    ) -> Result<usize> {
         let mut db = self.db.locked();
         let tx = db.transaction()?;
         tx.execute(
-            "DELETE FROM field_suggestions WHERE project = ?1 AND status IN ('open', 'failed')",
-            [project],
+            "DELETE FROM field_suggestions WHERE project = ?1 AND status IN ('open', 'failed') \
+             AND issue_key NOT IN (SELECT value FROM json_each(?2))",
+            params![project, serde_json::to_string(unchecked)?],
         )?;
         let mut saved = 0;
         for s in new {

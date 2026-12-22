@@ -383,6 +383,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/test-jira", post(test_jira))
         .route("/api/settings/test-confluence", post(test_confluence))
         .route("/api/settings/test-ai", post(test_ai))
+        .route("/api/settings/ai-answers", get(ai_answers))
         .route("/api/settings/test-embedding", post(test_embedding))
         .route("/api/settings/models", post(list_models))
         .route("/api/settings/discover", post(discover_jira))
@@ -832,6 +833,15 @@ where
         }
         drop(end);
     });
+}
+
+/// What the AI left unchecked in a job that otherwise worked, and why.
+fn not_checked(n: u64, why: &Value, more: &str) -> String {
+    if n == 0 {
+        return String::new();
+    }
+    let why = why.as_str().unwrap_or("it gave no answer about them");
+    format!("\nNot checked by the AI: {n}.{more} Run the check again to add them.\nReason: {why}")
 }
 
 /// Remember that the project's analysis ended without a report (`None`: it left one, or it goes
@@ -1448,7 +1458,10 @@ struct LeadQuery {
 /// A Jira error in a few words: a rate limit or an unreachable Jira is said plainly.
 fn jira_error_text(e: &anyhow::Error) -> String {
     let full = format!("{e:#}");
-    if full.contains("429") {
+    // the same status from the AI server is not Jira's
+    if crate::ai::from_ai(e) {
+        full.chars().take(900).collect()
+    } else if full.contains("429") {
         "Jira is limiting requests right now (429 Too Many Requests); it was asked again several times".into()
     } else if full.contains("503") {
         "Jira is overloaded right now (503)".into()
@@ -2315,7 +2328,10 @@ async fn test_jira(
 /// Turn common connection errors into advice; keep the technical detail after it.
 fn explain(e: &anyhow::Error, what: &str, url: &str) -> String {
     let raw = format!("{e:#}");
-    let hint = if raw.contains("error sending request") || raw.contains("Connect") {
+    let ai = what.contains("AI");
+    let hint = if ai && (raw.contains("401") || raw.contains("Incorrect API key")) {
+        format!("{what} rejected the API key (401). Check the key, and the auth header and prefix.")
+    } else if raw.contains("error sending request") || raw.contains("Connect") {
         format!("Could not reach {what} at {url}. Check the address, and that this machine can reach it (VPN, proxy, firewall).")
     } else if raw.contains("401") {
         format!("{what} rejected the credentials (401). Check the email and token.")
@@ -2332,6 +2348,82 @@ fn explain(e: &anyhow::Error, what: &str, url: &str) -> String {
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 struct Pong {
     reply: String,
+}
+
+/// A small job of the kind the app gives the model: an entry for each test, with fixed words
+/// and a list.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct TryOut {
+    tests: Vec<TryTest>,
+}
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct TryTest {
+    /// The key of the test
+    key: String,
+    #[schemars(extend("enum" = ["High", "Medium", "Low"]))]
+    priority: String,
+    /// 2 short steps
+    steps: Vec<String>,
+}
+
+const TRY_OUT: [(&str, &str); 3] = [
+    ("TEST-1", "Log in with a valid password"),
+    ("TEST-2", "Add a product to the cart"),
+    ("TEST-3", "Change the colour of the logo"),
+];
+
+/// Whether the model's answers can be read, and what was adapted for it, in a few lines.
+async fn try_out(ai: &dyn crate::ai::Ai) -> Vec<String> {
+    let learned = Default::default();
+    let question = crate::ai::Entries {
+        ai,
+        system:
+            "You are a tester. For each test case give its key, its priority and 2 short steps.",
+        head: "TEST CASES",
+        entries: TRY_OUT
+            .iter()
+            .map(|(k, t)| (k.to_string(), format!("- {k}: {t}")))
+            .collect(),
+        redact_pii: false,
+        learned: &learned,
+        stop: &|| false,
+    };
+    let r = question
+        .each(false, |t: TryOut| {
+            t.tests.into_iter().map(|t| (t.key.clone(), t)).collect()
+        })
+        .await;
+    let filled = |t: &&TryTest| !t.priority.is_empty() && !t.steps.is_empty();
+    let good = r.found.values().filter(filled).count();
+    let of = TRY_OUT.len();
+    let mut lines = vec![if good == of {
+        format!(
+            "Its answers can be read: {good} of {of} test cases of a sample came back complete."
+        )
+    } else {
+        let why = r.error.map_or_else(String::new, |e| format!(" ({e:#})"));
+        format!(
+            "⚠ Only {good} of {of} test cases of a sample came back complete{why}. Results of this \
+             model may be incomplete: choose a larger model, or fewer stories per AI request."
+        )
+    }];
+    lines.extend(
+        ai.adapted(Tier::Main)
+            .into_iter()
+            .map(|a| format!("Adapted: {a}.")),
+    );
+    lines
+}
+
+/// How well the answers of the AI could be read since the app started, and the last ones that
+/// could not at first.
+async fn ai_answers(State(app): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let a = app.get();
+    let mut v = a.ai.meter().map_or(json!({}), |m| m.answers.view());
+    v["model"] = json!(a.ai.model_name(Tier::Main));
+    v["adapted"] = json!(a.ai.adapted(Tier::Main));
+    Ok(Json(v))
 }
 
 /// Send a tiny request to the AI server with the settings in the form.
@@ -2378,19 +2470,28 @@ async fn test_ai(
             "Model"
         };
         match r {
-            Ok(p) => lines.push(format!(
-                "{which} '{model}' answered in {:.1}s: \"{}\"",
-                t.elapsed().as_secs_f64(),
-                p.reply.chars().take(80).collect::<String>()
-            )),
+            Ok(p) => {
+                lines.push(format!(
+                    "{which} '{model}' answered in {:.1}s: \"{}\"",
+                    t.elapsed().as_secs_f64(),
+                    p.reply.chars().take(80).collect::<String>()
+                ));
+                if !s.demo_mode {
+                    lines.extend(try_out(target).await);
+                }
+            }
             Err(e) => {
                 let msg = explain(&e, "the AI server", &s.ai_base_url);
                 lines.push(format!("{which} '{model}' failed: {msg}"));
-                return Ok(Json(json!({"ok": false, "message": lines.join("\n")})));
+                return Ok(Json(
+                    json!({"ok": false, "message": lines.join("\n"), "lines": lines}),
+                ));
             }
         }
     }
-    Ok(Json(json!({"ok": true, "message": lines.join("\n")})))
+    Ok(Json(
+        json!({"ok": true, "message": lines.join("\n"), "lines": lines}),
+    ))
 }
 
 /// Send one short text to the embedding model with the settings in the form.
@@ -2557,11 +2658,13 @@ async fn start_review(State(app): State<AppState>, Path(key): Path<String>) -> A
     let what = format!("field review of {key}");
     run_background(t.clone(), what, async move {
         let r = a.review_fields(&key, &job).await?;
+        let failed = r["failed"].as_u64().unwrap_or(0);
         Ok(format!(
-            "Checked {} issues: {} suggestion{}.",
-            r["issues_checked"],
+            "Checked {} issues: {} suggestion{}.{}",
+            r["issues_checked"].as_u64().unwrap_or(0) - failed,
             r["suggestions"],
-            if r["suggestions"] == 1 { "" } else { "s" }
+            if r["suggestions"] == 1 { "" } else { "s" },
+            not_checked(failed, &r["why"], " Their earlier suggestions are kept.")
         ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
@@ -2917,10 +3020,11 @@ async fn start_verify(State(app): State<AppState>, Path(key): Path<String>) -> A
             .map(|k| c[*k].as_u64().unwrap_or(0))
             .sum::<u64>();
         Ok(format!(
-            "Checked {} resolved NCRs: {attention} need attention, {} new verification test draft{}.",
+            "Checked {} resolved NCRs: {attention} need attention, {} new verification test draft{}.{}",
             r["resolved"],
             r["new_drafts"],
-            if r["new_drafts"] == 1 { "" } else { "s" }
+            if r["new_drafts"] == 1 { "" } else { "s" },
+            not_checked(r["not_checked_by_ai"].as_u64().unwrap_or(0), &r["why"], "")
         ))
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())

@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Tier};
+use crate::ai::{Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::models::{Issue, SuggestedTest};
 use crate::ncr::{score, words};
@@ -50,8 +50,10 @@ pub struct Verdict {
     /// Jira key of the NCR
     pub key: String,
     /// clear | vague | missing
+    #[schemars(extend("enum" = ["clear", "vague", "missing"]))]
     pub root_cause: String,
     /// concrete | vague | missing
+    #[schemars(extend("enum" = ["concrete", "vague", "missing"]))]
     pub corrective_action: String,
     pub addresses_root_cause: bool,
     /// One concrete sentence
@@ -274,64 +276,47 @@ impl Analyzer {
 
         let batches: Vec<Vec<(String, String, String)>> =
             blocks.chunks(BATCH).map(|c| c.to_vec()).collect();
-        let system = system.as_str();
-        let fresh: Vec<Vec<Verdict>> = stream::iter(batches)
+        let head = format!("Project {project}. RESOLVED NCRS TO CHECK");
+        let (head, system, learned) = (head.as_str(), system.as_str(), &Learned::default());
+        let fresh: Vec<(Vec<Verdict>, usize, Option<anyhow::Error>)> = stream::iter(batches)
             .map(|batch| async move {
-                if tracker.cancelled() || tracker.over_budget() {
-                    return vec![];
+                let stop = || tracker.cancelled() || tracker.over_budget();
+                if stop() {
+                    return (vec![], batch.len(), None);
                 }
-                let user = format!(
-                    "Project {project}. RESOLVED NCRS TO CHECK\n{}",
-                    batch
-                        .iter()
-                        .map(|b| b.1.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                );
-                let call =
-                    complete_json::<Verdicts>(self.ai.as_ref(), system, &user, self.s.redact_pii);
-                let result = tokio::select! {
-                    r = call => r,
-                    _ = wait_cancelled(tracker) => return vec![],
+                let question = Entries {
+                    ai: self.ai.as_ref(),
+                    system,
+                    head,
+                    entries: batch.iter().map(|b| (b.0.clone(), b.1.clone())).collect(),
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &stop,
                 };
-                match result {
-                    Ok(r) => {
-                        let by_key: HashMap<String, Verdict> = r
-                            .ncrs
-                            .into_iter()
-                            .map(|v| (v.key.to_uppercase(), v))
-                            .collect();
-                        let mut got = vec![];
-                        let mut missing = 0;
-                        for (key, _, fp) in &batch {
-                            match by_key.get(&key.to_uppercase()) {
-                                Some(v) => {
-                                    let v = Verdict {
-                                        key: key.clone(),
-                                        ..v.clone()
-                                    };
-                                    if let Ok(j) = serde_json::to_value(&v) {
-                                        let _ = self.store.put_cached_result(
-                                            project,
-                                            &format!("verify:{key}"),
-                                            fp,
-                                            &j,
-                                        );
-                                    }
-                                    got.push(v);
-                                }
-                                None => missing += 1,
-                            }
-                        }
-                        tracker.batch_done(batch.len() - missing, missing);
-                        got
+                let call = question.each(false, |r: Verdicts| {
+                    let named = |v: Verdict| (v.key.clone(), v);
+                    r.ncrs.into_iter().map(named).collect()
+                });
+                let answers = tokio::select! {
+                    r = call => r,
+                    _ = wait_cancelled(tracker) => return (vec![], batch.len(), None),
+                };
+                let mut got = vec![];
+                for (i, v) in answers.found {
+                    let (key, _, fp) = &batch[i];
+                    let v = Verdict {
+                        key: key.clone(),
+                        ..v
+                    };
+                    if let Ok(j) = serde_json::to_value(&v) {
+                        let item = format!("verify:{key}");
+                        let _ = self.store.put_cached_result(project, &item, fp, &j);
                     }
-                    Err(e) => {
-                        tracing::warn!("NCR verification batch failed: {e:#}");
-                        tracker.batch_done(0, batch.len());
-                        vec![]
-                    }
+                    got.push(v);
                 }
+                let failed = batch.len() - got.len();
+                tracker.batch_done(got.len(), failed);
+                (got, failed, answers.error)
             })
             .buffer_unordered(self.s.ai_concurrency.max(1))
             .collect()
@@ -339,8 +324,21 @@ impl Analyzer {
         if tracker.cancelled() {
             return Err(Cancelled.into());
         }
-        for v in fresh.into_iter().flatten() {
-            verdicts.insert(v.key.clone(), v);
+        let (mut unchecked, mut why) = (0, None);
+        for (got, failed, e) in fresh {
+            verdicts.extend(got.into_iter().map(|v| (v.key.clone(), v)));
+            unchecked += failed;
+            why = why.or(e);
+        }
+
+        let item = format!("verify:{project}");
+        if verdicts.is_empty() && unchecked > 0 && self.store.get_setting(&item)?.is_some() {
+            return Err(NoAnswers {
+                what: "NCRs",
+                of: unchecked,
+                why: why.map_or_else(String::new, |e| format!("{e:#}")),
+            }
+            .into());
         }
 
         // Add the verdicts; draft a verification test where none is linked
@@ -400,13 +398,13 @@ impl Analyzer {
             "resolved": resolved.len(),
             "open": ncrs.len() - resolved.len(),
             "not_checked_by_ai": rows.iter().filter(|r| r["verdict"].is_null()).count(),
+            "why": why.map(|e| format!("{e:#}")),
             "new_drafts": new_drafts,
             "verification_fields": self.s.ncr_verification_fields,
             "type_note": type_note,
             "ncrs": rows,
         });
-        self.store
-            .put_setting(&format!("verify:{project}"), &result)?;
+        self.store.put_setting(&item, &result)?;
         tracker.stage(Stage::Finished);
         Ok(with_marks(result, &self.store.ncr_marks(project)?))
     }

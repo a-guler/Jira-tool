@@ -18,8 +18,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Tier};
+use crate::ai::{complete_json, Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, fingerprint, is_turkish, language_rule, Analyzer};
+use crate::answer::jira_key;
 use crate::models::{Issue, ProjectBrief};
 
 pub const QUESTION_SYSTEM: &str = "You are a senior QA engineer who has just analysed a Jira \
@@ -152,8 +153,10 @@ pub struct Question {
     #[serde(default)]
     pub options: Vec<String>,
     #[serde(default)]
+    #[schemars(extend("enum" = ["conflict", "limit", "term", "role", "rule", "other"]))]
     pub kind: String,
     #[serde(default)]
+    #[schemars(extend("enum" = ["high", "medium", "low"]))]
     pub importance: String,
 }
 
@@ -830,14 +833,16 @@ impl Analyzer {
                 head.push_str(&format!("- {} {}\n", n.key, clip(&n.summary, 120)));
             }
         }
-        let calls: Vec<String> = reqs
+        head.push_str(&format!(
+            "\nAt most {QUESTIONS_PER_CALL} questions.\n\nSTORIES"
+        ));
+        let calls: Vec<Vec<(String, String)>> = reqs
             .chunks(STORIES_PER_CALL)
             .take(MAX_CALLS)
             .map(|chunk| {
-                let mut user = format!("{head}\nSTORIES\n");
-                for r in chunk {
-                    user.push_str(&format!(
-                        "=== {} [{}] {}\n{}\n",
+                let entry = |r: &Issue| {
+                    let text = format!(
+                        "=== {} [{}] {}\n{}",
                         r.key,
                         r.issue_type,
                         r.summary,
@@ -846,60 +851,71 @@ impl Analyzer {
                                 .replace('\n', " "),
                             400
                         )
-                    ));
-                }
-                user.push_str(&format!("\nAt most {QUESTIONS_PER_CALL} questions."));
-                user
+                    );
+                    (r.key.clone(), text)
+                };
+                chunk.iter().map(entry).collect()
             })
             .collect();
         let system = format!(
             "{QUESTION_SYSTEM}{}",
             language_rule(&self.s.output_language)
         );
-        let answers: Vec<Vec<Question>> = stream::iter(calls)
-            .map(|user| {
-                let system = &system;
-                async move {
-                    let fp = self.fingerprint(
-                        Tier::Main,
-                        &format!("{QUESTIONS_VERSION}{system}"),
-                        &user,
-                    );
-                    let item = format!("questions:{}", &fp[..16]);
-                    if let Ok(Some(v)) = self.store.cached_result(project, &item, &fp) {
-                        return serde_json::from_value::<Questions>(v)
-                            .map(|q| q.questions)
-                            .unwrap_or_default();
-                    }
-                    match complete_json::<Questions>(
-                        self.ai.as_ref(),
-                        system,
-                        &user,
-                        self.s.redact_pii,
-                    )
-                    .await
-                    {
-                        Ok(q) => {
-                            let _ = self.store.put_cached_result(project, &item, &fp, &json!(q));
-                            q.questions
-                        }
-                        Err(e) => {
-                            tracing::warn!("questions: AI request failed: {e:#}");
-                            vec![]
-                        }
-                    }
+        let (head, system, learned) = (&head, &system, &Learned::default());
+        // the questions, the stories the AI did not answer about, and why
+        type Answered = (Vec<Question>, usize, Option<anyhow::Error>);
+        let answers: Vec<Answered> = stream::iter(calls)
+            .map(|entries| async move {
+                let question = Entries {
+                    ai: self.ai.as_ref(),
+                    system,
+                    head,
+                    entries,
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &|| false,
+                };
+                let user = question.whole();
+                let fp =
+                    self.fingerprint(Tier::Main, &format!("{QUESTIONS_VERSION}{system}"), &user);
+                let item = format!("questions:{}", &fp[..16]);
+                let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
+                if let Some(q) = saved.and_then(|v| serde_json::from_value::<Questions>(v).ok()) {
+                    return (q.questions, 0, None);
                 }
+                let r = question.together::<Questions>().await;
+                let questions: Vec<Question> =
+                    r.answers.into_iter().flat_map(|q| q.questions).collect();
+                if r.failed == 0 {
+                    let v = json!({ "questions": questions });
+                    let _ = self.store.put_cached_result(project, &item, &fp, &v);
+                }
+                (questions, r.failed, r.error)
             })
             .buffer_unordered(2)
             .collect()
             .await;
+        let of = reqs.len().min(STORIES_PER_CALL * MAX_CALLS);
+        let failed: usize = answers.iter().map(|a| a.1).sum();
+        let (mut new, mut why) = (vec![], None);
+        for (questions, _, e) in answers {
+            new.extend(questions);
+            why = why.or(e);
+        }
+        if failed == of {
+            return Err(NoAnswers {
+                what: "stories",
+                of,
+                why: why.map_or_else(String::new, |e| format!("{e:#}")),
+            }
+            .into());
+        }
         let keys: HashSet<&str> = reqs.iter().map(|r| r.key.as_str()).collect();
         let rank = |q: &Question| match q.importance.trim().to_lowercase().as_str() {
             "high" => 0,
             "medium" => 1,
             _ => 2,
         };
-        let mut new: Vec<Question> = answers.into_iter().flatten().collect();
         new.sort_by_key(rank);
         let asked_before = |text: &str| {
             closed
@@ -927,7 +943,7 @@ impl Analyzer {
             let stories: Vec<String> = q
                 .stories
                 .iter()
-                .map(|s| s.trim().to_uppercase())
+                .map(|s| jira_key(s))
                 .filter(|s| keys.contains(s.as_str()))
                 .collect();
             let kind = match q.kind.trim().to_lowercase().as_str() {
@@ -951,6 +967,15 @@ impl Analyzer {
                 "kind": kind, "importance": importance, "status": "open", "asked_at": at,
             }));
             open += 1;
+        }
+        // the AI did not answer about some stories: the questions from earlier stay
+        for o in old.iter().filter(|o| failed > 0 && o["status"] == "open") {
+            let text = o["question"].as_str().unwrap_or("");
+            let same = |q: &Value| similar(q["question"].as_str().unwrap_or(""), text) >= 0.6;
+            if open < MAX_OPEN && !out.iter().any(same) {
+                out.push(o.clone());
+                open += 1;
+            }
         }
         let mut v = self.knowledge_raw(project)?;
         v["questions"] = json!(out);

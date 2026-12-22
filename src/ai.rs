@@ -1,22 +1,24 @@
-//! Client for the company AI gateway.
+//! Questions to the AI. The requests are made by [`Gateway`]:
 //!
 //! `AI_API_STYLE=openai`    -> `POST {AI_BASE_URL}/chat/completions`
 //! `AI_API_STYLE=anthropic` -> `POST {AI_BASE_URL}/v1/messages` (Anthropic Messages API)
-use std::collections::BTreeSet;
+//!
+//! Answers are read by [`crate::answer`], however the model wrote them.
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use regex::Regex;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::Client;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-use crate::config::{ApiStyle, JsonMode, Settings};
-use crate::limits::{Meter, TokenUsage};
+use crate::answer::{self, End, Read, Unread};
+pub use crate::gateway::Gateway;
+use crate::limits::{Meter, Problem, TokenUsage};
 
 /// A text-completion backend. Implemented by [`Gateway`] and the demo fake.
 #[async_trait]
@@ -53,6 +55,11 @@ pub trait Ai: Send + Sync {
     /// Token counters, when this backend keeps them (see [`crate::limits::Metered`]).
     fn meter(&self) -> Option<Arc<Meter>> {
         None
+    }
+
+    /// What was changed in the requests because the server or model refused it.
+    fn adapted(&self, _tier: Tier) -> Vec<String> {
+        vec![]
     }
 }
 
@@ -94,32 +101,9 @@ impl Ai for Light<'_> {
     fn model_name(&self, _tier: Tier) -> String {
         self.0.model_name(Tier::Light)
     }
-}
-
-/// Usage from an OpenAI (`prompt_tokens`/`completion_tokens`) or Anthropic
-/// (`input_tokens`/`output_tokens`) response.
-fn usage_of(v: &Value) -> Option<TokenUsage> {
-    let u = v.get("usage")?;
-    let n = |a: &str, b: &str| u.get(a).or_else(|| u.get(b)).and_then(Value::as_u64);
-    Some(TokenUsage {
-        input: n("prompt_tokens", "input_tokens")?,
-        output: n("completion_tokens", "output_tokens").unwrap_or(0),
-        // OpenAI: prompt_tokens_details.cached_tokens (part of prompt_tokens); Anthropic:
-        // cache_read_input_tokens (not part of input_tokens, so added to it)
-        cached: u["prompt_tokens_details"]["cached_tokens"]
-            .as_u64()
-            .or_else(|| u["cache_read_input_tokens"].as_u64())
-            .unwrap_or(0),
-    })
-    .map(|mut t| {
-        if u.get("cache_read_input_tokens").is_some()
-            || u.get("cache_creation_input_tokens").is_some()
-        {
-            t.input += u["cache_read_input_tokens"].as_u64().unwrap_or(0)
-                + u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
-        }
-        t
-    })
+    fn adapted(&self, _tier: Tier) -> Vec<String> {
+        self.0.adapted(Tier::Light)
+    }
 }
 
 /// Requests whose instructions (system prompt) are the same share a cache key: the server can
@@ -152,36 +136,13 @@ pub fn redact(text: &str) -> String {
     })
 }
 
-/// Parse a JSON object out of a model answer, tolerating ```json fences or surrounding prose.
+/// The JSON object of a model answer, whatever is around it: thoughts, prose, ```json fences.
 pub fn extract_json(text: &str) -> Result<Value> {
-    // Reasoning models (Qwen3, DeepSeek-R1, ...) may prefix the answer with <think>...</think>.
-    static THINK: OnceLock<Regex> = OnceLock::new();
-    let think = THINK.get_or_init(|| Regex::new(r"(?s)<think>.*?(</think>|$)").unwrap());
-    let stripped = think.replace_all(text, "");
-    let text = stripped.as_ref();
-    // as it is first: a code block may be inside one of its texts
-    if let Ok(v @ Value::Object(_)) = serde_json::from_str(text.trim()) {
-        return Ok(v);
-    }
-    static FENCE: OnceLock<Regex> = OnceLock::new();
-    let fence = FENCE.get_or_init(|| Regex::new(r"(?s)```(?:json)?\s*(.*?)```").unwrap());
-    let t = fence
-        .captures(text)
-        .map(|c| c[1].to_string())
-        .unwrap_or_else(|| text.trim().to_string());
-    if let Ok(v) = serde_json::from_str(&t) {
-        return Ok(v);
-    }
-    match (t.find('{'), t.rfind('}')) {
-        (Some(a), Some(b)) if b > a => {
-            let obj = &t[a..=b];
-            serde_json::from_str(obj).or_else(|e| {
-                // a Python-style answer ('single quotes', True/None) is read too
-                serde_json::from_str(&balance(&pythonish_to_json(obj))).map_err(|_| e.into())
-            })
-        }
-        _ => bail!("no JSON object in model answer"),
-    }
+    answer::candidates(text, &BTreeSet::new())
+        .into_iter()
+        .next_back()
+        .map(|c| c.0)
+        .ok_or_else(|| anyhow!("no JSON object in model answer"))
 }
 
 /// Python-style literals ('single quotes', True / False / None, a comma before ] or }) as JSON.
@@ -306,20 +267,6 @@ pub fn balance(s: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// The property names of a JSON schema, at every depth.
-fn schema_keys(schema: &Value, keys: &mut BTreeSet<String>) {
-    match schema {
-        Value::Object(o) => {
-            if let Some(Value::Object(props)) = o.get("properties") {
-                keys.extend(props.keys().cloned());
-            }
-            o.values().for_each(|v| schema_keys(v, keys));
-        }
-        Value::Array(a) => a.iter().for_each(|v| schema_keys(v, keys)),
-        _ => {}
-    }
 }
 
 /// Some models put the rest of the answer, or all of it, inside one string:
@@ -502,7 +449,64 @@ pub fn json_schema_for<T: JsonSchema>() -> Value {
     serde_json::to_value(gen.into_root_schema_for::<T>()).unwrap_or_default()
 }
 
-/// Ask for JSON matching `T`'s schema; one repair round-trip if the answer doesn't validate.
+/// The request (its text, its answer or the time it takes) is too big for the model or the server;
+/// a smaller one may work.
+#[derive(Clone, Debug)]
+pub struct TooBig {
+    pub why: String,
+    /// It is the text of the request that is too long
+    pub text: bool,
+}
+
+impl TooBig {
+    pub fn text(why: &str) -> Self {
+        let (why, text) = (why.into(), true);
+        Self { why, text }
+    }
+    pub fn answer(why: impl Into<String>) -> Self {
+        let (why, text) = (why.into(), false);
+        Self { why, text }
+    }
+}
+
+/// A filter of the model, the provider or the company turned the request down.
+#[derive(Clone, Debug)]
+pub struct Declined;
+
+/// Whether an error is about the AI (and not about Jira, which a feature reads too).
+pub fn from_ai(e: &anyhow::Error) -> bool {
+    let typed = e.downcast_ref::<TooBig>().is_some()
+        || e.downcast_ref::<Declined>().is_some()
+        || e.downcast_ref::<BadAnswer>().is_some()
+        || e.downcast_ref::<NoAnswers>().is_some()
+        || e.downcast_ref::<Busy>().is_some();
+    typed || format!("{e:#}").contains("AI gateway")
+}
+
+/// The model answered, but not in a form that can be read, also when asked again.
+#[derive(Clone, Debug)]
+pub struct BadAnswer(pub String);
+
+impl std::fmt::Display for TooBig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+impl std::fmt::Display for Declined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a content filter turned the request down")
+    }
+}
+impl std::fmt::Display for BadAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the AI's answer could not be read: {}", self.0)
+    }
+}
+
+/// Reads an answer as a `T`; gets the text and the JSON schema of `T`.
+pub type Reader<T> = fn(&str, &Value) -> Result<Read<T>, Unread>;
+
+/// Ask for JSON matching `T`'s schema. An answer that cannot be read is asked for again.
 pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
     ai: &dyn Ai,
     system: &str,
@@ -521,280 +525,440 @@ pub async fn complete_json_with<T: DeserializeOwned + JsonSchema>(
     redact_pii: bool,
     all_required: bool,
 ) -> Result<T> {
-    let user = if redact_pii {
+    complete_read(ai, system, user, redact_pii, all_required, answer::read).await
+}
+
+/// [`complete_json_with`], with a reader for answers of its own.
+pub async fn complete_read<T: JsonSchema>(
+    ai: &dyn Ai,
+    system: &str,
+    user: &str,
+    redact_pii: bool,
+    all_required: bool,
+    read: Reader<T>,
+) -> Result<T> {
+    let r = ask(ai, system, user, redact_pii, all_required, read, Of::One).await?;
+    Ok(r.value)
+}
+
+/// What a question is about, which decides what to do when it is too big.
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    /// One thing: its text is shortened
+    One,
+    /// Several entries together: asked in halves
+    Together,
+    /// Several entries, each with its answer: what is missing is asked again
+    Each,
+}
+
+/// Less of a text that is too long for the model: its start, and some of its end, where the
+/// question often is.
+fn shortened(t: &str) -> String {
+    let n = t.chars().count();
+    let (start, end) = (n * 2 / 5, n / 10);
+    let first: String = t.chars().take(start).collect();
+    let last: String = t.chars().skip(n - end).collect();
+    format!("{first}\n[… left out, as the text is too long …]\n{last}")
+}
+
+/// How often one question is asked in all, when the answer cannot be read or is cut off.
+const ROUNDS: usize = 3;
+
+async fn ask<T: JsonSchema>(
+    ai: &dyn Ai,
+    system: &str,
+    user: &str,
+    redact_pii: bool,
+    all_required: bool,
+    read: Reader<T>,
+    of: Of,
+) -> Result<Read<T>> {
+    let mut user = if redact_pii {
         redact(user)
     } else {
         user.to_string()
     };
-    let mut schema = json_schema_for::<T>();
+    let schema = json_schema_for::<T>();
+    let mut strict = schema.clone();
     if all_required {
-        require_all(&mut schema);
+        require_all(&mut strict);
     }
-    let mut keys = BTreeSet::new();
-    schema_keys(&schema, &mut keys);
-    let read = |text: &str| {
-        extract_json(text).and_then(|mut v| {
-            fix_mixed_quotes(&mut v, &keys);
-            serde_json::from_value::<T>(v).map_err(Into::into)
-        })
-    };
     let system = format!(
-        "{system}\n\nRespond with a single JSON object only, matching this JSON schema:\n{schema}"
+        "{system}\n\nRespond with a single JSON object only, matching this JSON schema:\n{strict}"
     );
-    let text = ai.complete(&system, &user, Some(&schema)).await?;
-    match read(&text) {
-        Ok(v) => Ok(v),
-        Err(e) => {
-            tracing::warn!("invalid JSON from model, asking it to repair: {e}");
-            let snippet: String = text.chars().take(4000).collect();
-            let repair = format!("{user}\n\nYour previous answer did not match the schema.\nError: {e}\n\
-                                  Previous answer:\n{snippet}\nReturn the corrected JSON object only.");
-            let text = ai.complete(&system, &repair, Some(&schema)).await?;
-            read(&text).context("model answer did not match schema")
+    let mut question = user.clone();
+    let mut part: Option<Read<T>> = None;
+    let mut bad: Vec<Problem> = vec![];
+    let mut why = String::new();
+    let model = ai.model_name(Tier::Main);
+    let meter = ai.meter();
+    let note = |bad: Vec<Problem>, solved: bool| {
+        if let Some(m) = &meter {
+            m.answers.note(bad, solved);
         }
-    }
-}
-
-pub struct Gateway {
-    http: Client,
-    s: Settings,
-    /// The server refused `prompt_cache_key`: not sent again.
-    no_cache_key: std::sync::atomic::AtomicBool,
-}
-
-impl Gateway {
-    pub fn new(s: &Settings) -> Result<Self> {
-        let mut h = HeaderMap::new();
-        for (k, v) in &s.ai_extra_headers {
-            h.insert(
-                HeaderName::from_bytes(k.as_bytes())?,
-                HeaderValue::from_str(v)?,
-            );
-        }
-        // Local servers (Ollama, LM Studio, ...) usually need no key: then send no auth header.
-        if !s.ai_api_key.is_empty() {
-            let mut auth = HeaderValue::from_str(&format!("{}{}", s.ai_auth_prefix, s.ai_api_key))?;
-            auth.set_sensitive(true);
-            h.insert(HeaderName::from_bytes(s.ai_auth_header.as_bytes())?, auth);
-        }
-        let http = crate::http::builder()
-            .default_headers(h)
-            .timeout(Duration::from_secs(s.ai_timeout_s))
-            .build()?;
-        Ok(Self {
-            http,
-            s: s.clone(),
-            no_cache_key: Default::default(),
-        })
-    }
-
-    /// POST with a few quick retries on 500 / 502 / 504. A busy gateway (429, 503, 529) is
-    /// returned as a [`Busy`] error with the wait it asked for: the caller ([`crate::limits::Metered`])
-    /// pauses every request and retries for longer.
-    async fn post(&self, url: &str, body: &Value, extra: &[(&str, &str)]) -> Result<(u16, Value)> {
-        let mut attempt = 0u32;
-        loop {
-            let mut rb = self.http.post(url).json(body);
-            for (k, v) in extra {
-                rb = rb.header(*k, *v);
-            }
-            let resp = rb
-                .send()
-                .await
-                .with_context(|| format!("AI gateway unreachable: {url}"))?;
-            let status = resp.status().as_u16();
-            let headers = resp.headers().clone();
-            let text = resp.text().await.unwrap_or_default();
-            let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
-            if matches!(status, 429 | 503 | 529) || temporarily_blocked(status, &v) {
-                return Err(Busy {
-                    status,
-                    wait: retry_wait(&headers, &v),
-                    detail: v.to_string(),
-                }
-                .into());
-            }
-            if matches!(status, 500 | 502 | 504) && attempt < 3 {
-                let wait = retry_wait(&headers, &v)
-                    .unwrap_or(Duration::from_secs(2u64.pow(attempt + 1)))
-                    .min(Duration::from_secs(60));
-                tracing::warn!("gateway returned {status}, retrying in {wait:?}");
-                tokio::time::sleep(wait).await;
-                attempt += 1;
+    };
+    for round in 1..=ROUNDS {
+        // the last time without an enforced form: enforcing it can spoil an answer
+        let form = (round < ROUNDS).then_some(&strict);
+        let mut shorter = 0;
+        let text = loop {
+            let e = match ai.complete(&system, &question, form).await {
+                Ok(t) => break t,
+                Err(e) => e,
+            };
+            let long = e.downcast_ref::<TooBig>().is_some_and(|t| t.text);
+            if long && of == Of::One && round == 1 && shorter < 3 && user.len() > 2000 {
+                shorter += 1;
+                user = shortened(&user);
+                question = user.clone();
+                let why = "the text was too long for the model: only part of it was sent";
+                tracing::warn!("{why} ({} characters)", user.len());
+                bad.push(Problem::new(&model, &system, why, ""));
                 continue;
             }
-            return Ok((status, v));
-        }
-    }
-
-    /// The model for `tier`: the light model when one is set, otherwise the main model.
-    fn model_for(&self, tier: Tier) -> &str {
-        match tier {
-            Tier::Light if !self.s.ai_light_model.is_empty() => &self.s.ai_light_model,
-            _ => &self.s.ai_model,
-        }
-    }
-
-    async fn openai(
-        &self,
-        model: &str,
-        system: &str,
-        user: &str,
-        schema: Option<&Value>,
-    ) -> Result<(String, Option<TokenUsage>)> {
-        let url = format!("{}/chat/completions", self.s.ai_base_url);
-        let mut base = json!({
-            "model": model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        });
-        if let Some(m) = self.s.ai_max_tokens {
-            base["max_tokens"] = json!(m);
-        }
-        let key = cache_key(model, system);
-        if self.s.ai_prompt_cache && !self.no_cache_key.load(std::sync::atomic::Ordering::Relaxed) {
-            base["prompt_cache_key"] = json!(key);
-        }
-        for (k, v) in &self.s.ai_extra_body {
-            base[k] = v.clone();
-        }
-        let session = self.s.ai_session_header.trim();
-        let extra: Vec<(&str, &str)> = if session.is_empty() {
-            vec![]
-        } else {
-            vec![(session, key.as_str())]
+            note(bad, part.is_some());
+            return part.ok_or(e);
         };
-        let mut mode = Some(self.s.ai_json_mode);
-        loop {
-            let mut body = base.clone();
-            match (mode, schema) {
-                (Some(JsonMode::Schema), Some(sch)) => {
-                    body["response_format"] = json!({
-                        "type": "json_schema",
-                        "json_schema": {"name": "response", "schema": sch, "strict": false},
-                    });
+        let (end, problem) = match read(&text, &schema) {
+            Ok(r) if r.end == End::Complete => {
+                note(bad, true);
+                return Ok(r);
+            }
+            Ok(r) => {
+                let end = r.end;
+                // the fullest one is kept
+                if part.is_none() || end == End::SomeMissing {
+                    part = Some(r);
                 }
-                (Some(JsonMode::Schema | JsonMode::Object), _) => {
-                    body["response_format"] = json!({"type": "json_object"});
-                }
-                _ => {}
+                (Some(end), "the answer was cut off".to_string())
             }
-            let (status, v) = self.post(&url, &body, &extra).await?;
-            // Server doesn't know prompt_cache_key: send without it from now on.
-            if (status == 400 || status == 422)
-                && body.get("prompt_cache_key").is_some()
-                && v.to_string().contains("prompt_cache_key")
-            {
-                tracing::warn!("server refused prompt_cache_key; not sending it again");
-                self.no_cache_key
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-                base.as_object_mut().map(|o| o.remove("prompt_cache_key"));
-                continue;
+            Err(u) if u.cut => (Some(End::Partial), "the answer was cut off".to_string()),
+            Err(u) => (None, u.why),
+        };
+        tracing::warn!("answer {round} of {ROUNDS} not usable as it is: {problem}");
+        bad.push(Problem::new(&model, &system, &problem, &text));
+        why = problem;
+        if end.is_some() {
+            if of != Of::One || round > 1 {
+                break;
             }
-            // Server doesn't support this response_format: fall back to a weaker one.
-            let rejected = (status == 400 || status == 422)
-                && body.get("response_format").is_some()
-                && v.to_string().to_lowercase().contains("response_format");
-            if rejected {
-                let current = if body["response_format"]["type"] == "json_schema" {
-                    JsonMode::Schema
-                } else {
-                    JsonMode::Object
-                };
-                tracing::warn!("server rejected response_format {current:?}; trying a weaker mode");
-                mode = current.weaker();
-                continue;
-            }
-            if !(200..300).contains(&status) {
-                bail!("AI gateway returned {status}: {v}");
-            }
-            let msg = &v["choices"][0]["message"];
-            if v["choices"][0]["finish_reason"] == "length" {
-                tracing::warn!("answer hit the max answer tokens limit and may be cut off");
-            }
-            let text = msg["content"]
-                .as_str()
-                .filter(|c| !c.trim().is_empty())
-                .map(String::from)
-                .ok_or_else(|| anyhow!("empty or unexpected answer from the model server: {v}"))?;
-            return Ok((text, usage_of(&v)));
+            question = format!(
+                "{user}\n\nYour previous answer was too long and was cut off. Answer again, shorter: \
+                 one short sentence per text, no extra spaces or line breaks, only the most \
+                 important entries."
+            );
+            continue;
         }
+        let shape = answer::outline(&schema);
+        let previous = if text.contains(['{', '[']) {
+            let t: String = text.chars().take(4000).collect();
+            format!("\nPrevious answer:\n{t}\n")
+        } else {
+            String::new()
+        };
+        question = format!(
+            "{user}\n\nYour previous answer did not match the schema.\nError: {why}\n{previous}\
+             Return only the corrected JSON object, in this form and with these names, without \
+             any text before or after it:\n{shape}"
+        );
     }
-
-    async fn anthropic(
-        &self,
-        model: &str,
-        system: &str,
-        user: &str,
-    ) -> Result<(String, Option<TokenUsage>)> {
-        // Base URL may or may not already end in /v1
-        let base = self.s.ai_base_url.trim_end_matches("/v1");
-        let url = format!("{base}/v1/messages");
-        let mut body = json!({
-            "model": model,
-            "max_tokens": self.s.ai_max_tokens.unwrap_or(32000),
-            "system": system,
-            "messages": [{"role": "user", "content": user}],
-            "output_config": {"effort": "high"},
-        });
-        if self.s.ai_prompt_cache {
-            // cache the instructions; the user message starts with what batches share (the brief)
-            body["system"] =
-                json!([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]);
-        }
-        let key = cache_key(model, system);
-        let session = self.s.ai_session_header.trim();
-        let mut extra = vec![("anthropic-version", "2026-10-21")];
-        if !session.is_empty() {
-            extra.push((session, key.as_str()));
-        }
-        if self.s.ai_anthropic_fallbacks {
-            // On a policy decline, the API re-runs the request on a fallback model in the same call.
-            body["fallbacks"] = json!("default");
-            extra.push(("anthropic-beta", "server-side-fallback-2026-07-01"));
-        }
-        let (status, v) = self.post(&url, &body, &extra).await?;
-        if !(200..300).contains(&status) {
-            bail!("AI gateway returned {status}: {v}");
-        }
-        match v["stop_reason"].as_str() {
-            Some("refusal") => bail!("model declined the request: {}", v["stop_details"]),
-            Some("max_tokens") => tracing::warn!("answer hit max_tokens and may be truncated"),
-            _ => {}
-        }
-        let text = v["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect();
-        Ok((text, usage_of(&v)))
+    let usable = part.as_ref().is_some_and(|p| match of {
+        Of::One => true,
+        Of::Together => false,
+        Of::Each => p.end == End::SomeMissing,
+    });
+    note(bad, usable);
+    match part {
+        Some(p) if usable => Ok(p),
+        Some(_) => Err(anyhow!(TooBig::answer(why))),
+        None if why.contains("cut off") => Err(anyhow!(TooBig::answer(why))),
+        None => Err(anyhow!(BadAnswer(why))),
     }
 }
 
-#[async_trait]
-impl Ai for Gateway {
-    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
-        Ok(self.complete_usage(system, user, schema).await?.0)
+/// What the batches of one run learnt about the model, so later ones start with it.
+#[derive(Default)]
+pub struct Learned {
+    /// Requests longer than this did not work (characters; 0: no limit known)
+    longest: AtomicUsize,
+    /// Entries it says nothing about have nothing to say: asked again without a result
+    omits: AtomicBool,
+}
+
+impl Learned {
+    fn too_long(&self, text: &str) -> bool {
+        let n = self.longest.load(Relaxed);
+        n > 0 && text.len() > n
     }
 
-    async fn complete_tier(
-        &self,
-        tier: Tier,
-        system: &str,
-        user: &str,
-        schema: Option<&Value>,
-    ) -> Result<(String, Option<TokenUsage>)> {
-        let model = self.model_for(tier);
-        match self.s.ai_api_style {
-            ApiStyle::OpenAi => self.openai(model, system, user, schema).await,
-            ApiStyle::Anthropic => self.anthropic(model, system, user).await,
+    /// A request of this length did not work.
+    fn shorter_than(&self, text: &str) {
+        let less = text.len() * 2 / 3;
+        let _ = self
+            .longest
+            .fetch_update(Relaxed, Relaxed, |l| (l == 0 || less < l).then_some(less));
+    }
+}
+
+/// A question about several entries (stories, tests, requirements) in one request. A request that
+/// is too big for the model, or that a filter turned down, is asked again in halves, so one entry
+/// does not take the others with it.
+pub struct Entries<'a> {
+    pub ai: &'a dyn Ai,
+    pub system: &'a str,
+    /// The text before the entries
+    pub head: &'a str,
+    /// What the model calls each entry (a Jira key, a number), and its text
+    pub entries: Vec<(String, String)>,
+    pub redact_pii: bool,
+    pub learned: &'a Learned,
+    /// Ask no more (cancelled, over the budget)
+    pub stop: &'a (dyn Fn() -> bool + Sync),
+}
+
+/// The answers about each entry of a question.
+pub struct Each<V> {
+    /// By the entry's place in the question
+    pub found: BTreeMap<usize, V>,
+    /// Entries the model says nothing about, also when asked again
+    pub silent: BTreeSet<usize>,
+    /// Why the first entry without an answer has none
+    pub error: Option<anyhow::Error>,
+}
+
+/// The answers about the entries together, one per request that was needed.
+pub struct Together<T> {
+    pub answers: Vec<T>,
+    /// Entries without an answer
+    pub failed: usize,
+    pub error: Option<anyhow::Error>,
+}
+
+/// What to do after a request that failed.
+enum Next {
+    Halves,
+    Skip,
+    /// The server is down or refuses everything: the rest would fail too
+    Stop,
+}
+
+impl Entries<'_> {
+    fn text(&self, of: &[usize]) -> String {
+        let mut t = self.head.to_string();
+        for i in of {
+            t.push('\n');
+            t.push_str(&self.entries[*i].1);
+        }
+        t
+    }
+
+    /// The question about all entries.
+    pub fn whole(&self) -> String {
+        self.text(&(0..self.entries.len()).collect::<Vec<_>>())
+    }
+
+    fn after(&self, e: &anyhow::Error, user: &str, several: bool, halved: usize) -> Next {
+        let big = e.downcast_ref::<TooBig>().is_some();
+        let declined = e.downcast_ref::<Declined>().is_some();
+        let bad = e.downcast_ref::<BadAnswer>().is_some();
+        if big && several {
+            // the next requests need not try it
+            self.learned.shorter_than(user);
+        }
+        match (big || declined, bad) {
+            (true, _) if several => Next::Halves,
+            // a shorter answer may be easier to get right; much shorter ones are not
+            (_, true) if several && halved == 0 => Next::Halves,
+            (false, false) => Next::Stop,
+            _ => Next::Skip,
         }
     }
 
-    fn model_name(&self, tier: Tier) -> String {
-        self.model_for(tier).to_string()
+    /// An answer about each entry. What the answer leaves out is asked again; `may_omit`: the
+    /// model may leave out entries it has nothing to say about, so it is not asked again for
+    /// them in every request. `split`: an answer's entries with their names.
+    pub async fn each<T: DeserializeOwned + JsonSchema, V>(
+        &self,
+        may_omit: bool,
+        split: fn(T) -> Vec<(String, V)>,
+    ) -> Each<V> {
+        let mut out = Each {
+            found: BTreeMap::new(),
+            silent: BTreeSet::new(),
+            error: None,
+        };
+        // the entries of a request, whether they were asked before, and halved as unreadable
+        let mut open = vec![((0..self.entries.len()).collect::<Vec<_>>(), false, 0usize)];
+        while let Some((batch, again, halved)) = open.pop() {
+            if batch.is_empty() {
+                continue;
+            }
+            if (self.stop)() {
+                break;
+            }
+            let several = batch.len() > 1;
+            let mut halves = |halved: usize| {
+                let (a, b) = batch.split_at(batch.len().div_ceil(2));
+                open.push((b.to_vec(), again, halved));
+                open.push((a.to_vec(), again, halved));
+            };
+            let user = self.text(&batch);
+            if several && self.learned.too_long(&user) {
+                halves(halved);
+                continue;
+            }
+            let r = ask::<T>(
+                self.ai,
+                self.system,
+                &user,
+                self.redact_pii,
+                false,
+                answer::read,
+                if several { Of::Each } else { Of::One },
+            )
+            .await;
+            let r = match r {
+                Ok(r) => r,
+                Err(e) => {
+                    let next = self.after(&e, &user, several, halved);
+                    if matches!(next, Next::Halves) {
+                        let bad = e.downcast_ref::<BadAnswer>().is_some();
+                        halves(halved + usize::from(bad));
+                        continue;
+                    }
+                    tracing::warn!("no answer about {} entries: {e:#}", batch.len());
+                    out.error.get_or_insert(e);
+                    if matches!(next, Next::Stop) {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let mut left = batch.clone();
+            let mut unnamed = vec![];
+            for (name, v) in split(r.value) {
+                match left
+                    .iter()
+                    .position(|i| is_named(&self.entries[*i].0, &name))
+                {
+                    Some(p) => drop(out.found.insert(left.remove(p), v)),
+                    None => unnamed.push(v),
+                }
+            }
+            // the only entry, whatever it is called
+            if let ([i], false, 1) = (left.as_slice(), several, unnamed.len()) {
+                out.found.extend(unnamed.pop().map(|v| (*i, v)));
+                left.clear();
+            }
+            if left.is_empty() {
+                continue;
+            }
+            let complete = r.end == End::Complete;
+            let none = left.len() == batch.len();
+            if complete && may_omit && self.learned.omits.load(Relaxed) {
+                out.silent.extend(left);
+            } else if none && again {
+                if complete {
+                    self.learned.omits.store(true, Relaxed);
+                    out.silent.extend(left);
+                }
+            } else {
+                open.push((left, true, halved));
+            }
+        }
+        out
     }
+
+    /// Answers about the entries together, such as groups of them. Entries that had to be asked
+    /// apart are not compared with each other.
+    pub async fn together<T: DeserializeOwned + JsonSchema>(&self) -> Together<T> {
+        let mut out = Together {
+            answers: vec![],
+            failed: 0,
+            error: None,
+        };
+        let mut open = vec![((0..self.entries.len()).collect::<Vec<_>>(), 0usize)];
+        while let Some((batch, halved)) = open.pop() {
+            if (self.stop)() {
+                out.failed += batch.len() + open.iter().map(|b| b.0.len()).sum::<usize>();
+                break;
+            }
+            let several = batch.len() > 1;
+            let mut halves = |halved: usize| {
+                let (a, b) = batch.split_at(batch.len().div_ceil(2));
+                open.push((b.to_vec(), halved));
+                open.push((a.to_vec(), halved));
+            };
+            let user = self.text(&batch);
+            if several && self.learned.too_long(&user) {
+                halves(halved);
+                continue;
+            }
+            let of = if several { Of::Together } else { Of::One };
+            let (ai, pii) = (self.ai, self.redact_pii);
+            match ask::<T>(ai, self.system, &user, pii, false, answer::read, of).await {
+                Ok(r) => out.answers.push(r.value),
+                Err(e) => {
+                    let next = self.after(&e, &user, several, halved);
+                    if matches!(next, Next::Halves) {
+                        let bad = e.downcast_ref::<BadAnswer>().is_some();
+                        halves(halved + usize::from(bad));
+                        continue;
+                    }
+                    tracing::warn!("no answer about {} entries: {e:#}", batch.len());
+                    out.failed += batch.len();
+                    out.error.get_or_insert(e);
+                    if matches!(next, Next::Stop) {
+                        out.failed += open.iter().map(|b| b.0.len()).sum::<usize>();
+                        break;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The AI answered about none of the entries: what was found earlier is kept.
+#[derive(Debug)]
+pub struct NoAnswers {
+    /// "issues", "stories"
+    pub what: &'static str,
+    pub of: usize,
+    pub why: String,
+}
+impl std::fmt::Display for NoAnswers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the AI could not check any of the {} {}, so the earlier results are kept. {}",
+            self.of, self.what, self.why
+        )
+    }
+}
+impl std::error::Error for NoAnswers {}
+
+/// Whether an answer's name means this entry: "SHOP-1", "shop-1: Register", "Group 3", "3.0".
+pub fn is_named(entry: &str, name: &str) -> bool {
+    let (e, n) = (entry.trim().to_uppercase(), name.trim().to_uppercase());
+    if e == n {
+        return true;
+    }
+    let number = |s: &str| {
+        let digits: String = s
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse::<u64>().ok()
+    };
+    if e.chars().all(|c| c.is_ascii_digit()) {
+        return number(&n) == number(&e);
+    }
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_');
+    n.match_indices(&e)
+        .any(|(i, m)| !word(n[..i].chars().last()) && !word(n[i + m.len()..].chars().next()))
 }
 
 /// The gateway is busy: rate limited (429) or overloaded (503 / 529). `wait` is how long it asked
@@ -951,6 +1115,7 @@ fn wait_in_text(msg: &str) -> Option<Duration> {
 #[cfg(test)]
 mod busy_tests {
     use super::*;
+    use crate::gateway::usage_of;
     use reqwest::header::{HeaderMap, HeaderValue};
 
     fn hm(k: &'static str, v: &str) -> HeaderMap {

@@ -513,6 +513,7 @@
   .secret-row input { flex:1; }
   .set { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--ok-soft); color:var(--ok); white-space:nowrap; }
   .unset { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
+  .ai-answers h4 { margin:16px 0 4px; } .ai-answers p { margin:4px 0; font-size:13px; } .ai-bad { margin:6px 0 6px 12px; font-size:13px; } .ai-bad pre { max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:12px; }
   .test-result { margin-top:10px; font-size:13px; padding:8px 12px; border-radius:6px; }
   .test-result.ok { background:var(--ok-soft); color:var(--ok-ink); } .test-result.bad { background:var(--bad-soft); color:var(--bad-ink); white-space:pre-wrap; word-break:break-word; }
   .model-row { display:flex; gap:6px; align-items:center; max-width:560px; } .form .model-row input { flex:1 1 0; min-width:0; } .form .model-row select { flex:1 1 0; min-width:0; }
@@ -1202,6 +1203,30 @@ async function tellComputer(title, text, open) {
   } catch { return false; }
 }
 // Settings → Notifications: try one, and the browser's permission
+// How well the model's answers could be read, and the last ones that could not at first.
+function aiAnswersBox(headers) {
+  const box = el("div", { class: "ai-answers" });
+  const load = async () => {
+    let v; try { v = await api("/api/settings/ai-answers", { headers: headers() }); } catch { return; }
+    const list = v.problems || [], n = (v.read || 0) + (v.again || 0) + (v.unreadable || 0);
+    if (!n && !(v.adapted || []).length) return fill(box);
+    const text = list.map(p => `${p.at} · ${p.model}\n${p.about}\n${p.why}${p.solved ? "" : " (not solved)"}\n${p.answer}`).join("\n\n---\n\n");
+    const copy = () => { navigator.clipboard?.writeText(text).then(() => msg("Answers copied. They contain texts of your project."), () => copyBox(text)); };
+    fill(box, el("h4", {}, "Answers of the model"),
+      n ? el("p", { class: "muted" }, "Since the app started: ", el("b", {}, `${v.read || 0} read at once`), ", ", el("span", {}, `${v.again || 0} asked again`), ", ",
+        el("span", { class: v.unreadable ? "s-bad" : "" }, `${v.unreadable || 0} could not be read`), ".") : null,
+      (v.adapted || []).length ? el("p", { class: "muted" }, "Adapted for this model: ", v.adapted.map((a, i) => [i ? "; " : "", el("span", {}, a)]), ".") : null,
+      list.length ? el("details", {}, el("summary", {}, `Last answers that could not be used as they were (${list.length})`),
+        el("div", { class: "fbar", style: "margin:8px 0" }, el("button", { type: "button", onclick: copy }, "Copy all"), el("button", { type: "button", onclick: load }, "Reload"),
+          el("span", { class: "muted" }, "For your IT team or the developer. Kept only until the app is closed.")),
+        list.map(p => el("details", { class: "ai-bad" },
+          el("summary", {}, el("span", { class: p.solved ? "s-ok" : "s-bad" }, p.solved ? "Solved" : "Not solved"), " · ", el("span", {}, p.why), " · ", el("span", { class: "muted", translate: "no" }, `${p.model} · ${p.at}`)),
+          el("div", { class: "muted", translate: "no" }, p.about),
+          p.answer ? el("pre", { translate: "no" }, p.answer) : null))) : null);
+  };
+  load();
+  return box;
+}
 function notifyRow() {
   const box = el("div", { style: "margin-top:12px" });
   const draw = said => {
@@ -2192,6 +2217,12 @@ async function startReview() {
   watchReview();
 }
 
+// A note of a job: each line on its own.
+const reasonOf = l => l.startsWith("Reason: ") ? [el("span", {}, "Reason:"), " ", el("span", {}, l.slice(8))] : l;
+// Notes as banners; the reason of a note stands in the same banner.
+const noteBanners = notes => notes.map((n, i) => n.startsWith("Reason: ") ? null
+  : el("div", { class: "banner" }, n, notes[i + 1]?.startsWith("Reason: ") ? el("div", {}, reasonOf(notes[i + 1])) : null));
+const noteLines = note => (note || "").split("\n").filter(Boolean).map(l => el("div", { style: "margin-top:4px" }, reasonOf(l)));
 async function watchReview() {
   clearTimeout(fieldsState.timer);
   const key = project();
@@ -2210,7 +2241,7 @@ async function watchReview() {
       el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} issues` : "", p.reused ? `${p.reused} unchanged since the last check` : "",
         p.failed ? `${p.failed} could not be checked` : "", `${dur(p.elapsed_s)}`, used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
-      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      noteLines(p.note),
       stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/review/cancel`, { method: "POST" }) }, "Cancel")
@@ -2358,7 +2389,7 @@ async function watchVerify() {
       el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} resolved NCRs` : "", p.reused ? `${p.reused} unchanged since the last check` : "",
         p.failed ? `${p.failed} could not be checked` : "", dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
-      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      noteLines(p.note),
       stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/verify/cancel`, { method: "POST" }) }, "Cancel")
@@ -4421,7 +4452,7 @@ async function watchStories() {
     el("div", { class: "grow" },
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Search finished", cancelled: "Search cancelled", failed: "✗ Search failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
-      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      noteLines(p.note),
       stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/stories/cancel`, { method: "POST" }) }, "Cancel")
@@ -4765,6 +4796,7 @@ function renderEpics() {
       el("h3", {}, "Epic grouping"),
       el("p", { class: "muted", style: "max-width:820px; margin-top:0" }, "Stories, and missing stories found here, that belong to no epic. The AI puts each one under an existing epic, or suggests a new epic for a group of them. Nothing changes in Jira until you accept a suggestion; untick what does not belong."),
       d.at ? el("p", { class: "muted", style: "font-size:13px" }, `Checked ${ago(d.at)}: ${plural(c.items || 0, "story", "stories")} without an epic, ${c.placed || 0} placed in a suggestion.`) : null,
+      c.failed ? el("div", { class: "banner" }, el("div", {}, `Not checked by the AI: ${c.failed}. Suggest again to add them.`), d.why ? el("div", {}, reasonOf("Reason: " + d.why)) : null) : null,
       el("button", { class: "primary", ...(epState.busy === "suggest" ? { disabled: "" } : {}), onclick: suggestEpics }, epState.busy === "suggest" ? "Generating suggestions…" : d.at ? "Suggest again" : "Suggest epics")),
     d.groups.length ? el("div", { class: "fbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" },
       [["open", "To do"], ["applied", "Done"], ["dismissed", "Dismissed"]].map(([v, l]) => el("button", { type: "button", class: epState.view === v ? "on" : "", "aria-pressed": String(epState.view === v), onclick: () => { epState.view = v; renderEpics(); } }, l, " ", el("span", { class: "seg-n" }, by(v).length))))) : null,
@@ -4797,7 +4829,7 @@ function renderStories() {
       el("span", {}, `Linked to no story: ${plural(c.orphan_tests || 0, "test")}, ${plural(c.orphan_reports || 0, "NCR or bug", "NCRs or bugs")}.`), " ",
       el("span", {}, `Compared with ${plural(c.stories || 0, "story", "stories")} and ${plural(c.epics || 0, "epic")}.`),
       d.with_embeddings ? null : [" ", el("span", {}, "Compared by shared words: an embedding model in Settings → AI compares more accurately.")]),
-    (d.notes || []).map(n => el("div", { class: "banner" }, n)),
+    noteBanners(d.notes || []),
     el("div", { class: "fbar" },
       el("div", { class: "modes", role: "group", "aria-label": "Show" }, views.map(([v, l, n]) =>
         el("button", { type: "button", class: stState.view === v ? "on" : "", "aria-pressed": stState.view === v, onclick: () => { stState.view = v; renderStories(); } }, l, " ", el("span", { class: "seg-n" }, n)))),
@@ -4982,7 +5014,7 @@ async function watchSpecs() {
     el("div", { class: "grow" },
       el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Check finished", cancelled: "Check cancelled", failed: "✗ Check failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
-      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      noteLines(p.note),
       stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/specs/cancel`, { method: "POST" }) }, "Cancel")
@@ -5099,7 +5131,7 @@ function renderSpecs() {
         kpi(c.untested, "Covered, no test", "s-mid", "A story describes it, but no test of that story checks it"))
         : el("p", { class: "muted", style: "font-size:13px; margin:8px 0 0" }, "Review the list: ignore items that are not requirements of this project, then click Check against stories."),
       pageNews(spState.changes[doc.id]),
-      [...(doc.notes || []), ...(doc.check_notes || [])].map(n => el("div", { class: "banner" }, n)),
+      noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
       doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
     el("div", { id: "specs-job" }),
     el("div", { class: "fbar" },
@@ -5164,7 +5196,7 @@ async function watchSets() {
       el("div", { class: "muted", style: "margin-top:4px" }, [p.total ? `${p.done} of ${p.total} parts` : "", p.reused ? `${p.reused} unchanged since the previous run` : "",
         p.failed ? `${p.failed} failed` : "", dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · ")),
       running && p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy. Waiting ${dur(p.busy_wait_s)}, then continuing automatically.`) : null,
-      p.note ? el("div", { style: "margin-top:4px" }, p.note) : null,
+      noteLines(p.note),
       stepTimes(p.steps),
       p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null),
     running ? el("button", { onclick: () => api(`/api/projects/${key}/testsets/cancel`, { method: "POST" }) }, "Cancel")
@@ -5307,6 +5339,7 @@ function renderSets(busy) {
     setState.adding ? newSetForm() : null,
     g ? el("div", {},
       el("h3", {}, "Suggestions", el("span", { class: "muted", style: "font-weight:normal; font-size:13px" }, ` · made ${ago(g.checked_at)}${g.failed_parts ? ` · ${g.failed_parts} part(s) failed` : ""}`)),
+      g.failed_parts && g.why ? el("div", { class: "banner" }, reasonOf("Reason: " + g.why)) : null,
       open.length ? open.map(suggCard) : el("div", { class: "muted", style: "margin-bottom:12px" }, "No open suggestions."),
       done.length ? el("details", {}, el("summary", { class: "muted" }, `${done.length} applied or dismissed`), done.map(suggCard)) : null)
       : el("div", { class: "empty" }, "Click ", el("b", {}, "Suggest groups"), " to get suggestions: new sets grouped by feature or flow, tests to add to an existing set, tests that do not belong in their set, a smoke set (one test per high-priority story) and an NCR regression set. You can rename a suggestion and untick tests before anything goes to Jira."),
@@ -5599,7 +5632,8 @@ async function openSetup() {
 function closeSetup() { $("#setup").hidden = true; document.body.classList.remove("setup-open"); }
 const suHeaders = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": SU.token } : {}) });
 const suPost = (path, body) => api(path, { method: "POST", headers: suHeaders(), body: JSON.stringify(body ?? SU.p) });
-const suResult = (ok, text) => el("div", { class: "test-result " + (ok ? "ok" : "bad") }, el("span", { "aria-hidden": "true" }, ok ? "✓ " : "✗ "), el("span", {}, text));
+const suResult = (ok, text, lines) => el("div", { class: "test-result " + (ok ? "ok" : "bad") }, el("span", { "aria-hidden": "true" }, ok ? "✓ " : "✗ "),
+  ok && lines ? lines.map((l, i) => i ? el("div", {}, l) : el("span", {}, l)) : el("span", {}, text));
 
 function renderSetup() {
   const steps = el("ol", { class: "su-steps" }, SETUP_STEPS.map((s, i) =>
@@ -5796,7 +5830,7 @@ function suAi() {
   const test = async ev => {
     if (!p.ai_model) return fill(res, suResult(false, "Select or enter a model first."));
     ev.target.disabled = true; fill(res, suResult(true, "Sending a short test request…"));
-    try { const r = await suPost("/api/settings/test-ai"); SU.ok.ai = r.ok; SU.note.ai = suResult(r.ok, r.message); }
+    try { const r = await suPost("/api/settings/test-ai"); SU.ok.ai = r.ok; SU.note.ai = suResult(r.ok, r.message, r.lines); }
     catch (e) { SU.note.ai = suResult(false, e.message); }
     renderSetup();
   };
@@ -5930,7 +5964,7 @@ const SETTINGS_FORM = [
     { k: "test_plan_types", type: "list", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans, comma-separated. If none exists in a project, a type named like a test plan is used." },
     { k: "test_execution_types", type: "list", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
     { k: "lead_release_days", type: "number", label: "Releases ahead (days)", help: "The Releases tab shows unreleased versions due within this many days, and overdue ones (7–365)." } ] },
-  { title: "AI server", test: "ai", fields: [
+  { title: "AI server", test: "ai", extra: aiAnswersBox, fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
     { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Select one of the models the server lists, or enter the name as the server knows it (e.g. from `ollama list`)." },
@@ -5939,7 +5973,7 @@ const SETTINGS_FORM = [
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
     { k: "ai_auth_header", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
     { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
-    { k: "ai_json_mode", type: "select", label: "JSON mode", opts: [["json_schema", "json_schema (best for local models)"], ["json_object", "json_object"], ["off", "off (prompt only)"]] },
+    { k: "ai_json_mode", type: "select", label: "JSON mode", opts: [["json_schema", "json_schema (best for local models)"], ["json_object", "json_object"], ["off", "off (prompt only)"]], help: "How the server is asked to enforce the form of an answer. If it refuses, the app goes on with the next one by itself." },
     { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." },
     { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "How many requests run at the same time. A gateway or vLLM handles 4–8; a single local GPU (Ollama, LM Studio) 1–2." },
     { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
@@ -6099,12 +6133,13 @@ async function loadSettings() {
     return p;
   };
   const headers = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": tokenInput.value } : {}) });
-  const show = (box, ok, text) => fill(box, el("div", { class: "test-result " + (ok ? "ok" : "bad") }, (ok ? "✓ " : "✗ ") + text));
+  const show = (box, ok, text, lines) => fill(box, el("div", { class: "test-result " + (ok ? "ok" : "bad") },
+    ok && lines ? lines.map((l, i) => el("div", {}, (i ? "" : "✓ ") + l)) : (ok ? "✓ " : "✗ ") + text));
   const test = async which => {
     show(result[which], true, "Testing…");
     try {
       const r = await api(`/api/settings/test-${which}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
-      show(result[which], r.ok, r.message);
+      show(result[which], r.ok, r.message, r.lines);
     } catch (e) { show(result[which], false, e.message); }
   };
   const save = async () => {
@@ -6146,7 +6181,7 @@ async function loadSettings() {
       sec.test ? el("div", { style: "margin-top:12px" },
         el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model", confluence: "Test Confluence connection" }[sec.test]),
         result[sec.test]) : null,
-      sec.extra?.())),
+      sec.extra?.(headers))),
     el("div", { class: "savebar" },
       CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
       el("button", { class: "primary", onclick: save }, "Save settings"),
@@ -6578,7 +6613,7 @@ function renderJob(p) {
       return el("span", { class: i === cur ? "now" : i < cur ? "past" : "", title: t && t.ai_requests ? aiEach(t) : null },
         (i < cur ? "✓ " : "") + label, t && (t.secs >= 1 || i === cur) ? el("small", {}, " ", tSec(t.secs)) : null);
     })) : stepTimes(p.steps),
-    p.note ? el("div", { class: "muted", style: "margin-top:6px;font-size:13px" }, p.note) : null,
+    p.note ? el("div", { class: "muted", style: "margin-top:2px;font-size:13px" }, noteLines(p.note)) : null,
     p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null));
 }
 

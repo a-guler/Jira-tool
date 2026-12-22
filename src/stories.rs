@@ -17,10 +17,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, complete_json_with, Tier};
+use crate::ai::{complete_json_with, Entries, Learned, NoAnswers, Tier, Together};
 use crate::analyzer::{
     clip, coverage_map, fingerprint, language_rule, shorten, wait_cancelled, Analyzer,
 };
+use crate::answer::jira_key;
 use crate::embed::{cosine, embed_cached, issue_text};
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
@@ -184,6 +185,7 @@ pub struct Naming {
 }
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct NamedGap {
+    /// The group's number
     pub group: u32,
     #[serde(default)]
     pub covered_by: String,
@@ -194,6 +196,7 @@ pub struct NamedGap {
     #[serde(default)]
     pub why: String,
     #[serde(default)]
+    #[schemars(extend("enum" = ["high", "medium", "low"]))]
     pub confidence: String,
     #[serde(default)]
     pub epic: String,
@@ -548,13 +551,15 @@ impl Analyzer {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        // system, user, kind (0 groups, 1 epics, 2 checklist)
-        let mut calls: Vec<(String, String, u8)> = Vec::new();
+        // system, text before the entries, entries, kind (0 groups, 1 epics, 2 checklist)
+        type Call = (String, String, Vec<(String, String)>, u8);
+        let mut calls: Vec<Call> = Vec::new();
         for (c, chunk) in groups.chunks(GROUPS_PER_CALL).enumerate() {
-            let mut user = format!("Project {project}.\nEPICS\n{epics_text}\n\nGROUPS\n");
+            let head = format!("Project {project}.\nEPICS\n{epics_text}\n\nGROUPS");
+            let mut entries = vec![];
             for (g, members) in chunk.iter().enumerate() {
                 let no = c * GROUPS_PER_CALL + g + 1;
-                user.push_str(&format!("=== Group {no}\nEvidence:\n"));
+                let mut user = format!("=== Group {no}\nEvidence:\n");
                 for m in members {
                     user.push_str(&format!("- {}\n", evidence_text(evidence[*m])));
                 }
@@ -571,8 +576,9 @@ impl Analyzer {
                 if seen.is_empty() {
                     user.push_str("(none)\n");
                 }
+                entries.push((no.to_string(), user.trim_end().to_string()));
             }
-            calls.push((name_system.clone(), user, 0));
+            calls.push((name_system.clone(), head, entries, 0));
         }
         let children = |e: &Issue| -> Vec<&Issue> {
             stories
@@ -590,9 +596,10 @@ impl Analyzer {
             .filter(|e| e.description.trim().chars().count() >= 40)
             .collect();
         for chunk in described.chunks(EPICS_PER_CALL) {
-            let mut user = format!("Project {project}.\n");
+            let mut entries = vec![];
             for e in chunk {
                 let kids = children(e);
+                let mut user = String::new();
                 user.push_str(&format!(
                     "=== EPIC {} {}\nDescription:\n{}\nStories under it ({}):\n",
                     e.key,
@@ -603,8 +610,14 @@ impl Analyzer {
                 for k in kids.iter().take(60) {
                     user.push_str(&format!("- {} {}\n", k.key, clip(&k.summary, 120)));
                 }
+                entries.push((e.key.clone(), user.trim_end().to_string()));
             }
-            calls.push((epic_system.clone(), user, 1));
+            calls.push((
+                epic_system.clone(),
+                format!("Project {project}."),
+                entries,
+                1,
+            ));
         }
         // the checklist: per component, the stories and the tests, NCRs and bugs about it
         let mut comps: BTreeMap<String, Vec<&Issue>> = BTreeMap::new();
@@ -632,8 +645,9 @@ impl Analyzer {
         };
         let category_system = format!("{CATEGORY_SYSTEM}{lang}");
         for chunk in comps.chunks(COMPONENTS_PER_CALL) {
-            let mut user = format!("Project {project}.\n");
+            let mut entries = vec![];
             for (c, st) in chunk {
+                let mut user = String::new();
                 user.push_str(&format!(
                     "=== COMPONENT {}\nStories ({}):\n",
                     if c.is_empty() { "(whole project)" } else { c },
@@ -655,63 +669,86 @@ impl Analyzer {
                         clip(&i.summary, 120)
                     ));
                 }
+                entries.push((c.clone(), user.trim_end().to_string()));
             }
-            calls.push((category_system.clone(), user, 2));
+            calls.push((
+                category_system.clone(),
+                format!("Project {project}."),
+                entries,
+                2,
+            ));
         }
         tracker.set_total(calls.len());
         tracker.stage(Stage::Stories);
-        let answers: Vec<(u8, Option<Value>)> = stream::iter(calls)
-            .map(|(system, user, is_epic)| async move {
-                if tracker.cancelled() || tracker.over_budget() {
-                    return (is_epic, None);
+        let learned = &Learned::default();
+        // the kind, the answer, the entries without one, and why
+        type Answered = (u8, Value, usize, Option<anyhow::Error>);
+        let answers: Vec<Answered> = stream::iter(calls)
+            .map(|(system, head, entries, kind)| async move {
+                let stop = || tracker.cancelled() || tracker.over_budget();
+                let of = entries.len();
+                if stop() {
+                    return (kind, Value::Null, of, None);
                 }
+                let question = Entries {
+                    ai: self.ai.as_ref(),
+                    system: &system,
+                    head: &head,
+                    entries,
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &stop,
+                };
+                let user = question.whole() + "\n";
                 let fp = self.fingerprint(Tier::Main, &format!("{STORIES_VERSION}{system}"), &user);
                 let item = format!("stories:{}", &fp[..16]);
                 if let Ok(Some(v)) = self.store.cached_result(project, &item, &fp) {
                     tracker.batch_done(1, 0);
-                    return (is_epic, Some(v));
+                    return (kind, v, 0, None);
                 }
+                fn gaps<T>(t: Together<T>, list: fn(T) -> Vec<Value>) -> Answer {
+                    let all: Vec<Value> = t.answers.into_iter().flat_map(list).collect();
+                    (json!({ "gaps": all }), t.failed, t.error)
+                }
+                type Answer = (Value, usize, Option<anyhow::Error>);
                 let call = async {
-                    if is_epic == 2 {
-                        complete_json::<CategoryGaps>(
-                            self.ai.as_ref(),
-                            &system,
-                            &user,
-                            self.s.redact_pii,
-                        )
-                        .await
-                        .map(|g| json!(g))
-                    } else if is_epic == 1 {
-                        complete_json::<EpicGaps>(
-                            self.ai.as_ref(),
-                            &system,
-                            &user,
-                            self.s.redact_pii,
-                        )
-                        .await
-                        .map(|g| json!(g))
-                    } else {
-                        complete_json::<Naming>(self.ai.as_ref(), &system, &user, self.s.redact_pii)
-                            .await
-                            .map(|g| json!(g))
+                    match kind {
+                        2 => gaps(question.together::<CategoryGaps>().await, |g| {
+                            g.gaps.into_iter().map(|g| json!(g)).collect()
+                        }),
+                        1 => gaps(question.together::<EpicGaps>().await, |g| {
+                            g.gaps.into_iter().map(|g| json!(g)).collect()
+                        }),
+                        _ => {
+                            let r = question
+                                .each(false, |n: Naming| {
+                                    let named = |g: NamedGap| (g.group.to_string(), g);
+                                    n.gaps.into_iter().map(named).collect()
+                                })
+                                .await;
+                            let failed = of - r.found.len();
+                            let all: Vec<Value> = r
+                                .found
+                                .into_iter()
+                                .map(|(i, g)| {
+                                    let group = question.entries[i].0.parse().unwrap_or(g.group);
+                                    json!(NamedGap { group, ..g })
+                                })
+                                .collect();
+                            (json!({ "gaps": all }), failed, r.error)
+                        }
                     }
                 };
-                let r = tokio::select! {
+                let (v, failed, why) = tokio::select! {
                     r = call => r,
-                    _ = wait_cancelled(tracker) => return (is_epic, None),
+                    _ = wait_cancelled(tracker) => return (kind, Value::Null, of, None),
                 };
-                match r {
-                    Ok(v) => {
-                        let _ = self.store.put_cached_result(project, &item, &fp, &v);
-                        tracker.batch_done(1, 0);
-                        (is_epic, Some(v))
-                    }
-                    Err(e) => {
-                        tracing::warn!("missing stories: AI request failed: {e:#}");
-                        tracker.batch_done(0, 1);
-                        (is_epic, None)
-                    }
+                if failed == 0 {
+                    let _ = self.store.put_cached_result(project, &item, &fp, &v);
                 }
+                let none = usize::from(failed == of);
+                tracker.batch_done(1 - none, none);
+                (kind, v, failed, why)
             })
             .buffer_unordered(3)
             .collect()
@@ -722,32 +759,64 @@ impl Analyzer {
         let mut named: BTreeMap<usize, NamedGap> = BTreeMap::new();
         let mut epic_gaps: Vec<EpicGap> = Vec::new();
         let mut category_gaps: Vec<CategoryGap> = Vec::new();
-        let mut failed = 0;
-        for (is_epic, v) in answers {
-            match (is_epic, v) {
-                (2, Some(v)) => category_gaps.extend(
-                    serde_json::from_value::<CategoryGaps>(v)
-                        .unwrap_or_default()
-                        .gaps,
-                ),
-                (0, Some(v)) => {
+        let mut failed = [0; 3];
+        let (asked, mut answered, mut why) = (answers.len(), 0, None);
+        for (kind, v, n, e) in answers {
+            failed[kind as usize] += n;
+            why = why.or(e);
+            if v.is_null() {
+                continue;
+            }
+            answered += usize::from(n == 0 || v["gaps"].as_array().is_some_and(|g| !g.is_empty()));
+            match kind {
+                0 => {
                     for g in serde_json::from_value::<Naming>(v).unwrap_or_default().gaps {
                         named.insert(g.group as usize, g);
                     }
                 }
-                (_, Some(v)) => epic_gaps.extend(
+                1 => epic_gaps.extend(
                     serde_json::from_value::<EpicGaps>(v)
                         .unwrap_or_default()
                         .gaps,
                 ),
-                (_, None) => failed += 1,
+                _ => category_gaps.extend(
+                    serde_json::from_value::<CategoryGaps>(v)
+                        .unwrap_or_default()
+                        .gaps,
+                ),
             }
         }
-        if failed > 0 {
+        let why = why.map_or_else(String::new, |e| format!("{e:#}"));
+        if asked > 0 && answered == 0 && self.store.get_setting(&setting_key(project))?.is_some() {
+            return Err(NoAnswers {
+                what: "groups, epics and components",
+                of: failed.iter().sum(),
+                why,
+            }
+            .into());
+        }
+        let failed_kinds: Vec<usize> = (0..3).filter(|k| failed[*k] > 0).collect();
+        let without = [
+            (failed[0], "groups are named after their first item"),
+            (failed[1], "epics were not compared with their stories"),
+            (
+                failed[2],
+                "components were not checked for missing categories",
+            ),
+        ];
+        let without: Vec<String> = without
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| format!("{n} {what}"))
+            .collect();
+        if !without.is_empty() {
             notes.push(format!(
-                "{failed} AI request{} failed; those groups are named after their first item.",
-                if failed == 1 { "" } else { "s" }
+                "Without an answer of the AI: {}. Search again to complete the list.",
+                without.join("; ")
             ));
+            if !why.is_empty() {
+                notes.push(format!("Reason: {why}"));
+            }
         }
 
         let today = crate::dates::today().to_string();
@@ -755,7 +824,7 @@ impl Analyzer {
         let mut covered_by_ai = 0;
         for (g, members) in groups.iter().enumerate() {
             let ng = named.remove(&(g + 1)).unwrap_or_default();
-            let covered_key = ng.covered_by.trim().to_uppercase();
+            let covered_key = jira_key(&ng.covered_by);
             if !covered_key.is_empty() && story_keys.contains(covered_key.as_str()) {
                 covered_by_ai += 1;
                 continue;
@@ -768,7 +837,7 @@ impl Analyzer {
             } else {
                 shorten(&ng.title, 100)
             };
-            let epic = ng.epic.trim().to_uppercase();
+            let epic = jira_key(&ng.epic);
             let mut near: Vec<Value> = Vec::new();
             let mut seen = BTreeSet::new();
             for m in members {
@@ -815,7 +884,7 @@ impl Analyzer {
             .filter_map(|g| {
                 let e = described
                     .iter()
-                    .find(|e| e.key.eq_ignore_ascii_case(g.epic.trim()))?;
+                    .find(|e| e.key.eq_ignore_ascii_case(&jira_key(&g.epic)))?;
                 let quote = squash(&g.quote);
                 (!quote.is_empty()
                     && !g.title.trim().is_empty()
@@ -875,7 +944,7 @@ impl Analyzer {
                     .filter(|i| {
                         g.evidence
                             .iter()
-                            .any(|k| k.trim().eq_ignore_ascii_case(&i.key))
+                            .any(|k| jira_key(k).eq_ignore_ascii_case(&i.key))
                     })
                     .collect();
                 g.component = c.clone();
@@ -955,8 +1024,13 @@ impl Analyzer {
         }
         // gaps from specification documents are not found here: they always stay
         // nor are the stories a gap was split into
+        // nor are those of a part the AI did not answer about this time
         out.extend(old.into_iter().filter(|o| {
-            (o["status"] != "open" || o["source"] == "spec" || !o["split_from"].is_null())
+            (o["status"] != "open"
+                || o["source"] == "spec"
+                || !o["split_from"].is_null()
+                || (failed_kinds.contains(&1) && o["source"] == "epic")
+                || (failed_kinds.contains(&2) && o["source"] == "category"))
                 && !ids.contains(o["id"].as_str().unwrap_or_default())
         }));
         let rank = |g: &Value| {

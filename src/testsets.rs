@@ -12,8 +12,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Tier};
+use crate::ai::{Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, coverage_map, language_rule, wait_cancelled, Analyzer, Cancelled};
+use crate::answer::jira_key;
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
 use crate::types::{jql_list, match_types};
@@ -399,7 +400,9 @@ impl Analyzer {
             buckets.entry(c).or_default().push(t);
         }
         let system = format!("{GROUP_SYSTEM}{}", language_rule(&self.s.output_language));
-        let mut chunks: Vec<(String, String)> = Vec::new(); // prompt, fingerprint
+        // text before the tests, tests, fingerprint
+        type Chunk = (String, Vec<(String, String)>, String);
+        let mut chunks: Vec<Chunk> = Vec::new();
         let mut cached: Vec<Grouping> = Vec::new();
         for (comp, tests) in &buckets {
             for (i, chunk) in tests.chunks(CHUNK).enumerate() {
@@ -430,11 +433,11 @@ impl Analyzer {
                         )
                     })
                     .collect();
-                let user = format!(
-                    "Project {project}.\nEXISTING TEST SETS\n{sets_text}\n\nTESTS (component: {comp}{})\n{}",
+                let head = format!(
+                    "Project {project}.\nEXISTING TEST SETS\n{sets_text}\n\nTESTS (component: {comp}{})",
                     if tests.len() > CHUNK { format!(", part {}", i + 1) } else { String::new() },
-                    lines.join("\n")
                 );
+                let user = format!("{head}\n{}", lines.join("\n"));
                 let fp = self.fingerprint(Tier::Main, &format!("{GROUP_VERSION}{system}"), &user);
                 let item = format!("group:{}", &fp[..16]);
                 match self
@@ -443,44 +446,52 @@ impl Analyzer {
                     .and_then(|v| serde_json::from_value::<Grouping>(v).ok())
                 {
                     Some(g) => cached.push(g),
-                    None => chunks.push((user, fp)),
+                    None => {
+                        let keys = chunk.iter().map(|t| t.key.clone());
+                        chunks.push((head, keys.zip(lines).collect(), fp));
+                    }
                 }
             }
         }
         tracker.set_total(chunks.len() + cached.len());
         tracker.reused(cached.len());
         tracker.stage(Stage::Group);
-        let system = system.as_str();
-        let fresh: Vec<Option<Grouping>> = stream::iter(chunks)
-            .map(|(user, fp)| async move {
-                if tracker.cancelled() || tracker.over_budget() {
-                    return None;
+        let (system, learned) = (system.as_str(), &Learned::default());
+        // the groupings of a part, whether tests are missing in it, and why
+        type Answered = (Vec<Grouping>, bool, Option<anyhow::Error>);
+        let fresh: Vec<Answered> = stream::iter(chunks)
+            .map(|(head, entries, fp)| async move {
+                let stop = || tracker.cancelled() || tracker.over_budget();
+                if stop() {
+                    return (vec![], true, None);
                 }
-                let call =
-                    complete_json::<Grouping>(self.ai.as_ref(), system, &user, self.s.redact_pii);
-                let r = tokio::select! {
-                    r = call => r,
-                    _ = wait_cancelled(tracker) => return None,
+                let question = Entries {
+                    ai: self.ai.as_ref(),
+                    system,
+                    head: &head,
+                    entries,
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &stop,
                 };
-                match r {
-                    Ok(g) => {
-                        if let Ok(v) = serde_json::to_value(&g) {
-                            let _ = self.store.put_cached_result(
-                                project,
-                                &format!("group:{}", &fp[..16]),
-                                &fp,
-                                &v,
-                            );
-                        }
-                        tracker.batch_done(1, 0);
-                        Some(g)
+                let r = tokio::select! {
+                    r = question.together::<Grouping>() => r,
+                    _ = wait_cancelled(tracker) => return (vec![], true, None),
+                };
+                if r.failed == 0 {
+                    let (mut groups, mut misplaced) = (vec![], vec![]);
+                    for g in &r.answers {
+                        groups.extend(g.groups.iter().cloned());
+                        misplaced.extend(g.misplaced.iter().cloned());
                     }
-                    Err(e) => {
-                        tracing::warn!("test set grouping failed: {e:#}");
-                        tracker.batch_done(0, 1);
-                        None
+                    if let Ok(v) = serde_json::to_value(Grouping { groups, misplaced }) {
+                        let item = format!("group:{}", &fp[..16]);
+                        let _ = self.store.put_cached_result(project, &item, &fp, &v);
                     }
                 }
+                let none = usize::from(r.answers.is_empty());
+                tracker.batch_done(1 - none, none);
+                (r.answers, r.failed > 0, r.error)
             })
             .buffer_unordered(self.s.ai_concurrency.max(1))
             .collect()
@@ -488,11 +499,22 @@ impl Analyzer {
         if tracker.cancelled() {
             return Err(Cancelled.into());
         }
-        let failed = fresh.iter().filter(|g| g.is_none()).count();
-        let groupings: Vec<Grouping> = cached
-            .into_iter()
-            .chain(fresh.into_iter().flatten())
-            .collect();
+        let failed = fresh.iter().filter(|r| r.1).count();
+        let mut groupings = cached;
+        let mut why = None;
+        for (g, _, e) in fresh {
+            groupings.extend(g);
+            why = why.or(e);
+        }
+        let why = why.map(|e| format!("{e:#}"));
+        if groupings.is_empty() && failed > 0 && !tracker.over_budget() {
+            return Err(NoAnswers {
+                what: "tests",
+                of: d.tests.len(),
+                why: why.unwrap_or_default(),
+            }
+            .into());
+        }
 
         // Turn the AI's groups into checked suggestions
         let set_keys: BTreeSet<&str> = d.sets.iter().map(|s| s.key.as_str()).collect();
@@ -503,12 +525,12 @@ impl Analyzer {
                 let tests: Vec<String> = grp
                     .tests
                     .iter()
-                    .map(|k| k.trim().to_uppercase())
+                    .map(|k| jira_key(k))
                     .filter(|k| test_keys.contains(k))
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect();
-                let existing = grp.existing_set.trim().to_uppercase();
+                let existing = jira_key(&grp.existing_set);
                 if set_keys.contains(existing.as_str()) {
                     let m = d.members.get(&existing).cloned().unwrap_or_default();
                     let missing: Vec<String> =
@@ -525,7 +547,7 @@ impl Analyzer {
                 }
             }
             for m in &g.misplaced {
-                let (t, s) = (m.test.trim().to_uppercase(), m.set.trim().to_uppercase());
+                let (t, s) = (jira_key(&m.test), jira_key(&m.set));
                 if d.members.get(&s).is_some_and(|v| v.contains(&t)) {
                     let e = remove.entry(s).or_default();
                     if !e.iter().any(|(x, _)| x == &t) {
@@ -576,7 +598,7 @@ impl Analyzer {
             "project": project,
             "checked_at": crate::dates::stamp(),
             "set_type": d.set_type, "note": d.note,
-            "tests": d.tests.len(), "sets": d.sets.len(), "failed_parts": failed,
+            "tests": d.tests.len(), "sets": d.sets.len(), "failed_parts": failed, "why": why,
             "summaries": summary,
             "suggestions": out,
         });

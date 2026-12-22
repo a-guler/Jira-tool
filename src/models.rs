@@ -178,6 +178,7 @@ pub struct SuggestedTest {
     pub scenario: String,
     /// functional | negative | edge | security | performance | regression
     #[serde(default = "default_type", rename = "type")]
+    #[schemars(extend("enum" = ["functional", "negative", "edge", "security", "performance", "regression"]))]
     pub test_type: String,
     /// Highest | High | Medium | Low
     #[serde(default = "default_priority")]
@@ -223,6 +224,7 @@ fn default_priority() -> String {
 pub struct StoryGap {
     pub key: String,
     /// 0-100: how well existing tests cover the requirement (0 = no tests)
+    #[schemars(range(min = 0, max = 100))]
     pub coverage_score: u8,
     #[serde(default)]
     pub missing_scenarios: Vec<String>,
@@ -234,6 +236,20 @@ pub struct StoryGap {
     /// Set by the analyzer: the AI call failed now, and this is the earlier analysis' result.
     #[serde(skip)]
     pub earlier: bool,
+}
+
+impl StoryGap {
+    /// The answer for the story `key`, without tests that say nothing.
+    pub fn of(mut self, key: &str) -> Self {
+        self.key = key.into();
+        self.coverage_score = self.coverage_score.min(100);
+        self.missing_scenarios.retain(|m| !m.trim().is_empty());
+        self.suggested_tests.retain(|t| !t.title.trim().is_empty());
+        for t in &mut self.suggested_tests {
+            t.covers = key.into();
+        }
+        self
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

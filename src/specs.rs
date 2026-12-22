@@ -20,8 +20,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Tier};
+use crate::ai::{Entries, Learned, Tier};
 use crate::analyzer::{clip, coverage_map, fingerprint, wait_cancelled, Analyzer};
+use crate::answer::jira_key;
 use crate::embed::issue_text;
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
@@ -55,7 +56,9 @@ pub struct SpecVerdicts {
 }
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct SpecVerdict {
+    /// The requirement's number
     pub n: u32,
+    #[schemars(extend("enum" = ["covered", "partial", "missing", "not_requirement"]))]
     pub verdict: String,
     #[serde(default)]
     pub stories: Vec<String>,
@@ -875,17 +878,19 @@ impl Analyzer {
             .filter(|i| items[*i]["ignored"] != true && !nearest[*i].is_empty())
             .collect();
         let system = SPEC_SYSTEM.to_string();
-        let calls: Vec<(Vec<usize>, String)> = ask
+        let head = format!(
+            "Project {project}. Specification: {}",
+            doc["name"].as_str().unwrap_or("")
+        );
+        // the requirements of a request, and the text of each under its number
+        type Call = (Vec<usize>, Vec<(String, String)>);
+        let calls: Vec<Call> = ask
             .chunks(REQS_PER_CALL)
             .map(|chunk| {
-                let mut user = format!(
-                    "Project {project}. Specification: {}\n",
-                    doc["name"].as_str().unwrap_or("")
-                );
-                for (k, i) in chunk.iter().enumerate() {
+                let entry = |(k, i): (usize, &usize)| {
                     let r = &items[*i];
-                    user.push_str(&format!(
-                        "=== Requirement {} [{}]{}\n{}\nCandidate stories:\n",
+                    let mut text = format!(
+                        "=== Requirement {} [{}]{}\n{}\nCandidate stories:",
                         k + 1,
                         r["id"].as_str().unwrap_or(""),
                         match r["section"].as_str() {
@@ -893,7 +898,7 @@ impl Analyzer {
                             _ => String::new(),
                         },
                         r["text"].as_str().unwrap_or("")
-                    ));
+                    );
                     for (s, _) in &nearest[*i] {
                         let st = stories[*s];
                         let body = clip(
@@ -901,56 +906,71 @@ impl Analyzer {
                                 .replace('\n', " "),
                             300,
                         );
-                        user.push_str(&format!(
-                            "- {} {} | {}\n",
+                        text.push_str(&format!(
+                            "\n- {} {} | {}",
                             st.key,
                             clip(&st.summary, 120),
                             body
                         ));
                     }
-                }
-                (chunk.to_vec(), user)
+                    ((k + 1).to_string(), text)
+                };
+                (
+                    chunk.to_vec(),
+                    chunk.iter().enumerate().map(entry).collect(),
+                )
             })
             .collect();
         tracker.set_total(calls.len());
         tracker.stage(Stage::Specs);
-        let answers: Vec<(Vec<usize>, Option<SpecVerdicts>)> = stream::iter(calls)
-            .map(|(chunk, user)| {
-                let system = &system;
-                async move {
-                    if tracker.cancelled() || tracker.over_budget() {
-                        return (chunk, None);
-                    }
-                    let fp =
-                        self.fingerprint(Tier::Main, &format!("{SPECS_VERSION}{system}"), &user);
-                    let item = format!("specs:{}", &fp[..16]);
-                    if let Ok(Some(v)) = self.store.cached_result(project, &item, &fp) {
-                        tracker.batch_done(1, 0);
-                        return (chunk, serde_json::from_value(v).ok());
-                    }
-                    let call = complete_json::<SpecVerdicts>(
-                        self.ai.as_ref(),
-                        system,
-                        &user,
-                        self.s.redact_pii,
-                    );
-                    let r = tokio::select! {
-                        r = call => r,
-                        _ = wait_cancelled(tracker) => return (chunk, None),
-                    };
-                    match r {
-                        Ok(v) => {
-                            let _ = self.store.put_cached_result(project, &item, &fp, &json!(v));
-                            tracker.batch_done(1, 0);
-                            (chunk, Some(v))
-                        }
-                        Err(e) => {
-                            tracing::warn!("specification check: AI request failed: {e:#}");
-                            tracker.batch_done(0, 1);
-                            (chunk, None)
-                        }
-                    }
+        let (head, system, learned) = (head.as_str(), system.as_str(), &Learned::default());
+        type Answered = (Vec<usize>, SpecVerdicts, Option<anyhow::Error>);
+        let answers: Vec<Answered> = stream::iter(calls)
+            .map(|(chunk, entries)| async move {
+                let nothing = SpecVerdicts::default;
+                let stop = || tracker.cancelled() || tracker.over_budget();
+                if stop() {
+                    return (chunk, nothing(), None);
                 }
+                let question = Entries {
+                    ai: self.ai.as_ref(),
+                    system,
+                    head,
+                    entries,
+                    redact_pii: self.s.redact_pii,
+                    learned,
+                    stop: &stop,
+                };
+                let user = question.whole() + "\n";
+                let fp = self.fingerprint(Tier::Main, &format!("{SPECS_VERSION}{system}"), &user);
+                let item = format!("specs:{}", &fp[..16]);
+                let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
+                if let Some(v) = saved.and_then(|v| serde_json::from_value(v).ok()) {
+                    tracker.batch_done(1, 0);
+                    return (chunk, v, None);
+                }
+                let call = question.each(false, |r: SpecVerdicts| {
+                    let named = |v: SpecVerdict| (v.n.to_string(), v);
+                    r.items.into_iter().map(named).collect()
+                });
+                let answers = tokio::select! {
+                    r = call => r,
+                    _ = wait_cancelled(tracker) => return (chunk, nothing(), None),
+                };
+                let found = answers.found.into_iter();
+                let items = found.map(|(i, v)| SpecVerdict {
+                    n: i as u32 + 1,
+                    ..v
+                });
+                let v = SpecVerdicts {
+                    items: items.collect(),
+                };
+                if v.items.len() == chunk.len() {
+                    let _ = self.store.put_cached_result(project, &item, &fp, &json!(v));
+                }
+                let none = usize::from(v.items.is_empty());
+                tracker.batch_done(1 - none, none);
+                (chunk, v, answers.error)
             })
             .buffer_unordered(3)
             .collect()
@@ -968,42 +988,38 @@ impl Analyzer {
         };
         let mut verdicts: HashMap<usize, (String, Vec<String>, String, &'static str)> =
             HashMap::new();
-        let mut failed = 0;
-        for (chunk, v) in answers {
-            match v {
-                Some(v) => {
-                    for a in v.items {
-                        let Some(i) = (a.n as usize).checked_sub(1).and_then(|k| chunk.get(k))
-                        else {
-                            continue;
-                        };
-                        let allowed: Vec<&str> = nearest[*i]
-                            .iter()
-                            .map(|(s, _)| stories[*s].key.as_str())
-                            .collect();
-                        let keys: Vec<String> = a
-                            .stories
-                            .iter()
-                            .map(|k| k.trim().to_uppercase())
-                            .filter(|k| allowed.contains(&k.as_str()))
-                            .collect();
-                        let mut verdict = a.verdict.trim().to_lowercase().replace([' ', '-'], "_");
-                        if !matches!(
-                            verdict.as_str(),
-                            "covered" | "partial" | "missing" | "not_requirement"
-                        ) {
-                            continue;
-                        }
-                        // "covered" with no real story is not covered
-                        if matches!(verdict.as_str(), "covered" | "partial") && keys.is_empty() {
-                            verdict = "missing".into();
-                        }
-                        verdicts.insert(*i, (verdict, keys, clip(a.missing.trim(), 300), "ai"));
-                    }
+        let mut why = None;
+        for (chunk, v, e) in answers {
+            why = why.or(e);
+            for a in v.items {
+                let Some(i) = (a.n as usize).checked_sub(1).and_then(|k| chunk.get(k)) else {
+                    continue;
+                };
+                let allowed: Vec<&str> = nearest[*i]
+                    .iter()
+                    .map(|(s, _)| stories[*s].key.as_str())
+                    .collect();
+                let keys: Vec<String> = a
+                    .stories
+                    .iter()
+                    .map(|k| jira_key(k))
+                    .filter(|k| allowed.contains(&k.as_str()))
+                    .collect();
+                let mut verdict = a.verdict.trim().to_lowercase().replace([' ', '-'], "_");
+                if !matches!(
+                    verdict.as_str(),
+                    "covered" | "partial" | "missing" | "not_requirement"
+                ) {
+                    continue;
                 }
-                None => failed += chunk.len(),
+                // "covered" with no real story is not covered
+                if matches!(verdict.as_str(), "covered" | "partial") && keys.is_empty() {
+                    verdict = "missing".into();
+                }
+                verdicts.insert(*i, (verdict, keys, clip(a.missing.trim(), 300), "ai"));
             }
         }
+        let failed = ask.iter().filter(|i| !verdicts.contains_key(i)).count();
         let mut out: Vec<Value> = Vec::with_capacity(n);
         for (i, r) in items.iter().enumerate() {
             let mut r = r.clone();
@@ -1053,6 +1069,9 @@ impl Analyzer {
                 "The AI could not check {failed} requirement{}: they were judged by similarity only.",
                 if failed == 1 { "" } else { "s" }
             ));
+            if let Some(e) = why {
+                notes.push(format!("Reason: {e:#}"));
+            }
         }
         let with_embeddings = vecs.embedded();
         let stories_n = stories.len();

@@ -38,7 +38,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
 | Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC; on Server/DC the pages after the first are read in parallel, `later_pages`, in Jira's own page size, `SERVER_PAGE` asked), parse issues and links, create issues, create links |
-| AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round; answers in Python style (single quotes, `True`/`None`) or with the rest of the answer, or all of it, inside one field, in single or escaped double quotes (`fix_mixed_quotes`; each field on its own when the whole cannot be parsed), are read; `complete_json_with(…, true)` makes every schema field required |
+| AI gateway client | `src/ai.rs`, `src/gateway.rs`, `src/answer.rs`, `src/loose_json.rs` | `Ai` trait; `Gateway` with OpenAI-compatible, Responses and Anthropic Messages adapters that learns what each model accepts; a reader that takes an answer in any form; `Entries` for questions about many issues (§ Any model); retries, timeouts, redaction |
 | Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
@@ -864,8 +864,33 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - **`openai` style** – also covers **local model servers** (Ollama, LM Studio, vLLM, llama.cpp, LocalAI) and OpenRouter; no auth header is sent when `AI_API_KEY` is empty, `json_schema` structured output is used where supported (falling back to `json_object`, then prompt-only), and `<think>` blocks from reasoning models are stripped.
   Gateway use: `POST {base}/chat/completions` with JSON-mode. Works with LiteLLM, Azure APIM, Portkey, Kong AI Gateway and most in-house gateways.
 - **`anthropic` style** – `POST {base}/v1/messages` (Anthropic Messages API, `anthropic-version: 2026-10-21`), Claude Opus 5.5 by default, with server-side refusal fallbacks (`AI_ANTHROPIC_FALLBACKS=false` turns them off if the gateway strips beta headers). There is no official Anthropic Rust SDK, so this adapter uses plain HTTP.
-- Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); an invalid answer is retried once with the validation error included.
+- Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); see *Any model* for what happens with other answers.
 - **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.
+
+### Any model (`gateway.rs`, `answer.rs`, `loose_json.rs`)
+
+- **Requests** (`Gateway`): each model has a `Way`: address (chat or responses, with or without `/v1`), JSON format (schema, object,
+  none), role of the instructions, name and size of the answer limit, stream, and the fields left out. A refusal is read
+  (`after_refusal`): what it names is changed (`Known`), an unclear one tries a simpler request (`Try`), and what has nothing to
+  do with the request (key, unknown model, filter) is an error at once (`No`). A way that worked is kept; one that worked before
+  is not changed by an unrelated refusal. The answer is taken from wherever the server puts it (content, parts, tool call,
+  Responses, Ollama, Gemini, event stream).
+- **Reading** (`answer::read`): finds the JSON in the text (without the thoughts before it), reads it with `loose_json` if it is
+  not strict, and fits it to the schema of the Rust type (`Fitter`): names by similarity and synonyms (also Turkish), entries as
+  a list, by key, alone or one per line, fixed words by meaning, numbers in texts, lists as text. The result says whether it is
+  complete, lacks entries, or ends in the middle of the only one (`End`). `BugAnswer` and `Script` have their own readers.
+- **Asking again** (`ask`): 3 rounds: as asked; with the problem and an outline of the form; without an enforced format. A cut-off
+  answer is asked for shorter; a text that is too long for the model is shortened (one entry) or split (several).
+- **Many entries** (`Entries`): `each` returns what was found per entry and asks again only for missing ones, in halves when a
+  request is too long or a filter refuses it, so one bad entry costs only itself. `together` is for questions about a whole
+  (epics, categories, questions). What a model can take (`Learned`) is used for the rest of the job.
+- **Failures**: `NoAnswers` when nothing was answered and earlier results exist: the job fails and they stay
+  (`tests/ai_outage.rs`). Otherwise the job counts what is missing and gives the reason. `from_ai` keeps an error of the AI
+  apart from one of Jira with the same status.
+- **Diagnostics**: `Meter.answers` counts answers read at once, asked again and unreadable, and keeps the last 20 problems in
+  memory only (they hold project texts). The connection test asks for a sample of 3 entries.
+- **Measured** by `tests/ai_models.rs`: 14 features with 38 kinds of models (other names, by key, prose, cut off, refused
+  parameters, …) must give what a model without faults gives.
 
 ### Setup assistant (`setup.rs`, `#setup` in the page)
 

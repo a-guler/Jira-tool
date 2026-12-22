@@ -11,8 +11,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::complete_json;
+use crate::ai::complete_read;
 use crate::analyzer::{clip, coverage_map, fingerprint, language_rule, Analyzer};
+use crate::answer::{self, End, Read, Unread};
 use crate::bugs::steps_from_description;
 use crate::models::{Issue, TestRun, TestStep};
 use crate::release::{failed, is_result};
@@ -209,6 +210,38 @@ pub struct Script {
     pub file_name: String,
     #[serde(default)]
     pub notes: Vec<String>,
+}
+
+impl Script {
+    /// The code in a model's answer; many models write it in a Markdown fence and not as JSON.
+    fn from_answer(text: &str, schema: &Value) -> Result<Read<Self>, Unread> {
+        let e = match answer::read(text, schema) {
+            Ok(r) => return Ok(r),
+            Err(e) => e,
+        };
+        let t = answer::thoughtless(text);
+        // the longest block; a short one may be a command to run
+        let mut blocks = vec![];
+        let mut rest = t.as_str();
+        while let Some((_, after)) = rest.split_once("```") {
+            let body = after.split_once('\n').map_or("", |(_, b)| b);
+            let (code, next) = body.split_once("```").unwrap_or((body, ""));
+            blocks.push((code.trim_end(), body.contains("```")));
+            rest = next;
+        }
+        let longest = blocks.into_iter().max_by_key(|(c, _)| c.len());
+        let Some((code, closed)) = longest.filter(|(c, _)| c.lines().count() > 2) else {
+            return Err(e);
+        };
+        Ok(Read {
+            value: Self {
+                code: code.into(),
+                file_name: String::new(),
+                notes: vec![],
+            },
+            end: if closed { End::Complete } else { End::Partial },
+        })
+    }
 }
 
 /// One test's facts for the checks.
@@ -706,8 +739,16 @@ impl Analyzer {
         if let Some(v) = self.store.cached_result(project, &item, &fp)? {
             return Ok(v);
         }
-        let mut s: Script =
-            complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        let ai = self.ai.as_ref();
+        let mut s: Script = complete_read(
+            ai,
+            &system,
+            &user,
+            self.s.redact_pii,
+            false,
+            Script::from_answer,
+        )
+        .await?;
         s.code = strip_fence(&s.code);
         if s.code.trim().is_empty() {
             bail!("the AI wrote no code; try again");
