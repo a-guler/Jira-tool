@@ -557,7 +557,7 @@ pub async fn complete_read<T: JsonSchema>(
     all_required: bool,
     read: Reader<T>,
 ) -> Result<T> {
-    let r = ask(ai, system, user, &[], all_required, read, Of::One).await?;
+    let (r, _) = ask(ai, system, user, &[], all_required, read, Of::One).await?;
     Ok(r.value)
 }
 
@@ -568,7 +568,7 @@ pub async fn complete_pictures<T: DeserializeOwned + JsonSchema>(
     user: &str,
     pictures: &[Picture],
 ) -> Result<T> {
-    let r = ask(ai, system, user, pictures, true, answer::read, Of::One).await?;
+    let (r, _) = ask(ai, system, user, pictures, true, answer::read, Of::One).await?;
     Ok(r.value)
 }
 
@@ -596,6 +596,7 @@ fn shortened(t: &str) -> String {
 /// How often one question is asked in all, when the answer cannot be read or is cut off.
 const ROUNDS: usize = 3;
 
+/// The answer, and whether the text had to be shortened for it.
 async fn ask<T: JsonSchema>(
     ai: &dyn Ai,
     system: &str,
@@ -604,7 +605,7 @@ async fn ask<T: JsonSchema>(
     all_required: bool,
     read: Reader<T>,
     of: Of,
-) -> Result<Read<T>> {
+) -> Result<(Read<T>, bool)> {
     let mut user = user.to_string();
     let schema = json_schema_for::<T>();
     let mut strict = schema.clone();
@@ -625,6 +626,7 @@ async fn ask<T: JsonSchema>(
             m.answers.note(bad, solved);
         }
     };
+    let mut less = false;
     for round in 1..=ROUNDS {
         // the last time without an enforced form: enforcing it can spoil an answer
         let form = (round < ROUNDS).then_some(&strict);
@@ -644,6 +646,10 @@ async fn ask<T: JsonSchema>(
             let long = e.downcast_ref::<TooBig>().is_some_and(|t| t.text);
             if long && of == Of::One && round == 1 && shorter < 3 && user.len() > 2000 {
                 shorter += 1;
+                if !less {
+                    less = true;
+                    crate::fit::cut("");
+                }
                 user = shortened(&user);
                 question = user.clone();
                 let why = "the text was too long for the model: only part of it was sent";
@@ -652,12 +658,12 @@ async fn ask<T: JsonSchema>(
                 continue;
             }
             note(bad, part.is_some());
-            return part.ok_or(e);
+            return part.map(|p| (p, less)).ok_or(e);
         };
         let (end, problem) = match read(&text, &schema) {
             Ok(r) if r.end == End::Complete => {
                 note(bad, true);
-                return Ok(r);
+                return Ok((r, less));
             }
             Ok(r) => {
                 let end = r.end;
@@ -704,7 +710,7 @@ async fn ask<T: JsonSchema>(
     });
     note(bad, usable);
     match part {
-        Some(p) if usable => Ok(p),
+        Some(p) if usable => Ok((p, less)),
         Some(_) => Err(anyhow!(TooBig::answer(why))),
         None if why.contains("cut off") => Err(anyhow!(TooBig::answer(why))),
         None => Err(anyhow!(BadAnswer(why))),
@@ -756,6 +762,8 @@ pub struct Each<V> {
     pub found: BTreeMap<usize, V>,
     /// Entries the model says nothing about, also when asked again
     pub silent: BTreeSet<usize>,
+    /// Entries of which it saw only a part
+    pub cut: BTreeSet<usize>,
     /// Why the first entry without an answer has none
     pub error: Option<anyhow::Error>,
 }
@@ -819,6 +827,7 @@ impl Entries<'_> {
         let mut out = Each {
             found: BTreeMap::new(),
             silent: BTreeSet::new(),
+            cut: BTreeSet::new(),
             error: None,
         };
         // the entries of a request, whether they were asked before, and halved as unreadable
@@ -852,7 +861,13 @@ impl Entries<'_> {
             )
             .await;
             let r = match r {
-                Ok(r) => r,
+                Ok((r, less)) => {
+                    if let (true, [i]) = (less, batch.as_slice()) {
+                        crate::fit::cut(&self.entries[*i].0);
+                        out.cut.insert(*i);
+                    }
+                    r
+                }
                 Err(e) => {
                     let next = self.after(&e, &user, several, halved);
                     if matches!(next, Next::Halves) {
@@ -930,7 +945,7 @@ impl Entries<'_> {
             }
             let of = if several { Of::Together } else { Of::One };
             match ask::<T>(self.ai, self.system, &user, &[], false, answer::read, of).await {
-                Ok(r) => out.answers.push(r.value),
+                Ok((r, _)) => out.answers.push(r.value),
                 Err(e) => {
                     let next = self.after(&e, &user, several, halved);
                     if matches!(next, Next::Halves) {

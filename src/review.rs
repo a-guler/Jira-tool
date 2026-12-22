@@ -10,7 +10,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::ai::{Entries, Learned, NoAnswers, Tier};
-use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, Cancelled};
+use crate::analyzer::{language_rule, wait_cancelled, Analyzer, Cancelled};
+use crate::fit;
 use crate::jira::FieldChange;
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
@@ -39,7 +40,7 @@ Return one entry in `issues` for every issue you were given; `suggestions` may b
 are fine: suggest nothing for them.";
 
 /// Bump when the prompt or the result format changes, so cached reviews are not re-used.
-const REVIEW_VERSION: &str = "review-1";
+const REVIEW_VERSION: &str = "review-2";
 /// Suggestions below this confidence are not shown.
 const MIN_CONFIDENCE: i64 = 50;
 /// Issues per AI request.
@@ -299,7 +300,7 @@ impl Analyzer {
         let fetched = self.fetch_all(project).await?;
         // the fields of the stories to work on are checked; a test may belong to a finished one
         let mut issues: Vec<Issue> = fetched.reqs.clone();
-        let (reqs, tests) = (fetched.all(), fetched.tests);
+        let (reqs, mut tests) = (fetched.all(), fetched.tests);
         let (ncr_types, _) = self.ncr_types_for(project).await;
         let ncr_types: Vec<String> = ncr_types
             .into_iter()
@@ -341,6 +342,9 @@ impl Analyzer {
                 }
             }
         }
+        // the steps say what a test is about, where its description does not
+        let with_story = linked.keys().cloned().collect();
+        let _ = self.read_steps(&mut tests, &with_story).await;
         issues.extend(tests.iter().cloned());
 
         // What the project allows
@@ -426,7 +430,7 @@ impl Analyzer {
                 if !severity_on { "(not used)" } else if i.severity.is_empty() { "(none)" } else { &i.severity },
                 if i.components.is_empty() { "(none)".into() } else { i.components.join(", ") },
                 if i.labels.is_empty() { "(none)".into() } else { i.labels.join(", ") },
-                clip(&i.description, 1200),
+                fit::text(&i.key, &i.test_text(), fit::ISSUE),
             );
             if i.issue_type.eq_ignore_ascii_case(&self.s.test_issue_type) {
                 let links = linked.get(&i.key).cloned().unwrap_or_default();
@@ -444,7 +448,7 @@ impl Analyzer {
                     }
                 }
                 // a few stories that look related, for link suggestions
-                let mine = words(&format!("{} {}", i.summary, i.description));
+                let mine = words(&format!("{} {}", i.summary, i.test_text()));
                 let mut cand: Vec<(usize, &String, &String)> = story_words
                     .iter()
                     .map(|(k, s, w)| (w.intersection(&mine).count(), k, s))
@@ -486,7 +490,7 @@ impl Analyzer {
         tracker.stage(Stage::Review);
 
         let batches: Vec<Vec<(String, String, String)>> =
-            todo.chunks(BATCH).map(|c| c.to_vec()).collect();
+            fit::batches(todo.clone(), BATCH, |b| &b.1);
         let head = format!("{context}\n\nISSUES TO CHECK");
         let (head, system, learned) = (head.as_str(), system.as_str(), &Learned::default());
         // the reviews of a batch, the issues without one, and why

@@ -1,7 +1,7 @@
 //! What leaves this computer for the AI. Every request, also to the embedding model, passes
 //! through here: personal data, secrets and the words the user names are replaced before it is
-//! sent, and put back into the answer, so a draft reads as if nothing had been hidden. Secrets
-//! are not put back. What was sent is written down ([`SentLog`]).
+//! sent, and put back into the answer, so a draft reads as if nothing had been hidden. What was
+//! sent is written down ([`SentLog`]).
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -72,20 +72,8 @@ macro_rules! pattern {
         static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($re).expect("a valid pattern"));
     };
 }
-// on the same line only: "password\n=== Group 2" is a word at a line end, not a secret
-pattern!(
-    SECRET,
-    r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key|şifre|parola)[ \t]*[:=][ \t]*([^\s=]\S*)"
-);
-pattern!(
-    KEY,
-    r"\b(?:eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[\w-]{16,})\b"
-);
-// "Password: at least 8 characters" describes a password, it is none
-pattern!(
-    SAYS_WHAT,
-    r#"(?i)^["'(]?(at|min|minimum|max|maximum|must|shall|should|is|are|the|an?|not|no|required|optional|mandatory|field|text|string|en|az|fazla|asgari|azami|zorunlu|gerekli|boş|alan|metin|bir)\b"#
-);
+mod find;
+
 pattern!(EMAIL, r"[\w.+-]+@[\w-]+\.[\w.-]*\w");
 pattern!(DOTTED, r"\d+(?:\.\d+)+");
 pattern!(
@@ -117,7 +105,6 @@ struct Hit {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Label {
-    /// Never put back
     Secret,
     Email,
     Ip,
@@ -285,14 +272,8 @@ impl Masks {
             }
         };
         if on("secrets") {
-            for c in SECRET.captures_iter(text) {
-                let m = c.get(1).expect("the value");
-                if !SAYS_WHAT.is_match(m.as_str()) {
-                    add(m.start(), m.end(), Label::Secret);
-                }
-            }
-            for m in KEY.find_iter(text) {
-                add(m.start(), m.end(), Label::Secret);
+            for (from, to) in find::secrets(text) {
+                add(from, to, Label::Secret);
             }
         }
         if on("emails") {
@@ -372,21 +353,112 @@ impl Masks {
             taken: HashSet::new(),
             next: HashMap::new(),
             counts: BTreeMap::new(),
+            keep_secrets: false,
         }
     }
 
     /// Hidden for good, the same word always in the same way: for texts that are only compared.
     pub fn plain(&self, text: &str) -> String {
-        if self.nothing() {
-            return text.to_string();
-        }
-        replace(text, &self.hits(text), |h| match h.label {
+        self.hide(text, |label, _| match label {
             Label::Secret => "[HIDDEN]".into(),
             Label::Email => "[EMAIL]".into(),
             Label::Ip => "[IP]".into(),
             Label::Number => "[NUMBER]".into(),
             Label::Word(i) => format!("[{}_{}]", self.words[i].label, self.words[i].n),
         })
+    }
+
+    /// A text with other names for what is hidden in it.
+    fn hide(&self, text: &str, mut name: impl FnMut(Label, &str) -> String) -> String {
+        if self.nothing() {
+            return text.to_string();
+        }
+        let secrets = self.kinds.contains("secrets");
+        each_text(text, &mut |t, secret| match secret && secrets {
+            true => name(Label::Secret, t),
+            false => replace(t, &self.hits(t), |h| name(h.label, &t[h.from..h.to])),
+        })
+    }
+}
+
+/// Where JSON may begin at or after `at`: `{"`, `["` or `[{`.
+fn json_from(text: &str, mut at: usize) -> Option<usize> {
+    loop {
+        let i = at + text[at..].find(['{', '['])?;
+        let next = text[i + 1..].trim_start().chars().next();
+        let object = text[i..].starts_with('{');
+        if next == Some('"') || (!object && matches!(next, Some('{' | '['))) {
+            return Some(i);
+        }
+        at = i + 1;
+    }
+}
+
+/// Goes through a text and through the texts in its JSON, those without their escapes: in JSON
+/// a value ends where its quotes end, and "\nAcme" is Acme at the start of a line. `change` also
+/// gets whether the text is the value of a field that holds a secret.
+fn each_text(text: &str, change: &mut dyn FnMut(&str, bool) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    // what was not written yet, where to look, and how often it was no JSON
+    let (mut from, mut at, mut wrong) = (0, 0, 0);
+    while let Some(i) = json_from(text, at).filter(|_| wrong < 50) {
+        let mut json =
+            serde_json::Deserializer::from_str(&text[i..]).into_iter::<serde::de::IgnoredAny>();
+        if !matches!(json.next(), Some(Ok(_))) {
+            (at, wrong) = (i + 1, wrong + 1);
+            continue;
+        }
+        let end = i + json.byte_offset();
+        out.push_str(&change(&text[from..i], false));
+        in_json(&text[i..end], change, &mut out);
+        (from, at) = (end, end);
+    }
+    out.push_str(&change(&text[from..], false));
+    out
+}
+
+fn in_json(json: &str, change: &mut dyn FnMut(&str, bool) -> String, out: &mut String) {
+    let mut field = String::new();
+    let mut at = 0;
+    while let Some(i) = json[at..].find('"') {
+        // numbers and signs between the texts
+        let between = &json[at..at + i];
+        match between.contains(|c: char| c.is_ascii_digit()) {
+            true => out.push_str(&change(between, false)),
+            false => out.push_str(between),
+        }
+        let start = at + i;
+        let mut escaped = false;
+        let len = json[start + 1..].find(|c| {
+            let end = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            end
+        });
+        let end = len.map_or(json.len(), |n| start + n + 2);
+        let raw = &json[start..end];
+        at = end;
+        let Ok(text) = serde_json::from_str::<String>(raw) else {
+            out.push_str(raw);
+            continue;
+        };
+        let name = json[end..].trim_start().starts_with(':');
+        let new = match !name && find::in_field(&field, &text) {
+            true => change(&text, true),
+            // JSON in a text of JSON
+            false => each_text(&text, change),
+        };
+        match new == text {
+            true => out.push_str(raw),
+            false => out.push_str(&json!(new).to_string()),
+        }
+        if name {
+            field = text;
+        }
+    }
+    let rest = &json[at..];
+    match rest.contains(|c: char| c.is_ascii_digit()) {
+        true => out.push_str(&change(rest, false)),
+        false => out.push_str(rest),
     }
 }
 
@@ -424,11 +496,60 @@ fn replace(text: &str, hits: &[Hit], mut with: impl FnMut(&Hit) -> String) -> St
     out
 }
 
-// how a hidden text can come back: [EMAIL_1], also without its brackets or in small letters
+macro_rules! hidden {
+    () => {
+        "(EMAIL|IP|NUMBER|SECRET|CUSTOMER|PROJECT|SYSTEM|PERSON|DOCUMENT|NAME)"
+    };
+}
+// how a hidden text can come back: [EMAIL_1], [ email 1 ], EMAIL_1. "Customer 1" without the
+// brackets are the model's own words.
 pattern!(
     HIDDEN_NAME,
-    r"(?i)\[?\s?\b(EMAIL|IP|NUMBER|CUSTOMER|PROJECT|SYSTEM|PERSON|DOCUMENT|NAME)[_ -]?(\d+)([a-z]?)\b\s?\]?"
+    concat!(
+        r"(?i)\[\s?",
+        hidden!(),
+        r"[_ -]?(\d+)([a-z]?)\s?\]|\[?\b",
+        hidden!(),
+        r"_(\d+)([a-z]?)\b\]?"
+    )
 );
+pattern!(
+    LEFT_OVER,
+    concat!(r"\[(?:HIDDEN|", hidden!(), r"_\d+[a-z]?)\]")
+);
+
+/// A name in a text that stands for something hidden.
+pub fn left_over(text: &str) -> Option<&str> {
+    LEFT_OVER.find(text).map(|m| m.as_str())
+}
+
+/// A text for Jira still has a name that stands for something hidden.
+#[derive(Debug)]
+pub struct StillHidden(pub String);
+
+impl std::fmt::Display for StillHidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = match self.0.as_str() {
+            "[HIDDEN]" => "a hidden password",
+            t if t.starts_with("[SECRET") => "a hidden password",
+            _ => "a hidden name or number",
+        };
+        write!(
+            f,
+            "not written to Jira: the text contains {}, which stands for {what}. Enter the real value first",
+            self.0
+        )
+    }
+}
+impl std::error::Error for StillHidden {}
+
+/// An error when one of the texts must not go to Jira.
+pub fn check_whole<'a>(texts: impl IntoIterator<Item = &'a str>) -> Result<()> {
+    match texts.into_iter().find_map(left_over) {
+        Some(n) => Err(StillHidden(n.to_string()).into()),
+        None => Ok(()),
+    }
+}
 
 /// What is hidden in one question.
 pub struct Session<'a> {
@@ -440,6 +561,8 @@ pub struct Session<'a> {
     taken: HashSet<String>,
     next: HashMap<&'static str, usize>,
     counts: BTreeMap<&'static str, usize>,
+    /// Secrets are not put back
+    keep_secrets: bool,
 }
 
 impl Session<'_> {
@@ -450,16 +573,18 @@ impl Session<'_> {
         for c in HIDDEN_NAME.captures_iter(text) {
             self.taken.insert(core(&c));
         }
-        let hits = self.masks.hits(text);
-        replace(text, &hits, |h| self.name(h.label, &text[h.from..h.to]))
+        let masks = self.masks;
+        masks.hide(text, |label, t| self.name(label, t))
+    }
+
+    /// Secrets stay hidden in the answer: for code, which is kept in places many can read.
+    pub fn keep_secrets(&mut self) {
+        self.keep_secrets = true;
     }
 
     fn name(&mut self, label: Label, text: &str) -> String {
         let (kind, name, n) = match label {
-            Label::Secret => {
-                *self.counts.entry("secrets").or_default() += 1;
-                return "[HIDDEN]".into();
-            }
+            Label::Secret => ("secrets", "SECRET", 0),
             Label::Email => ("emails", "EMAIL", 0),
             Label::Ip => ("ips", "IP", 0),
             Label::Number => ("numbers", "NUMBER", 0),
@@ -512,16 +637,25 @@ impl Session<'_> {
         if self.back.is_empty() {
             return answer.to_string();
         }
-        let json = answer.contains('{');
-        let put = |c: &regex::Captures| match self.back.get(&core(c)) {
-            Some(t) if json => {
-                let quoted = json!(t).to_string();
-                spaced(&c[0], &quoted[1..quoted.len() - 1])
+        each_text(answer, &mut |t, _| self.put_back(t))
+    }
+
+    fn put_back(&self, text: &str) -> String {
+        // the texts of whole JSON come without its quotes; this is JSON that is cut off or wrong
+        let json = text.contains("{\"") || text.contains("\":") || text.contains("{'");
+        let put = |c: &regex::Captures| {
+            let name = core(c);
+            match self.back.get(&name) {
+                Some(_) if self.keep_secrets && name.starts_with("SECRET") => "[HIDDEN]".into(),
+                Some(t) if json => {
+                    let quoted = json!(t).to_string();
+                    quoted[1..quoted.len() - 1].to_string()
+                }
+                Some(t) => t.clone(),
+                None => c[0].to_string(),
             }
-            Some(t) => spaced(&c[0], t),
-            None => c[0].to_string(),
         };
-        HIDDEN_NAME.replace_all(answer, put).into_owned()
+        HIDDEN_NAME.replace_all(text, put).into_owned()
     }
 
     /// How often something of each kind was hidden.
@@ -538,19 +672,11 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The spaces around a hidden name stay when it had no brackets there.
-fn spaced(found: &str, text: &str) -> String {
-    let left = found.starts_with(char::is_whitespace);
-    let right = found.ends_with(char::is_whitespace);
-    format!(
-        "{}{text}{}",
-        if left { " " } else { "" },
-        if right { " " } else { "" }
-    )
-}
-
 fn core(c: &regex::Captures) -> String {
-    format!("{}_{}{}", c[1].to_uppercase(), &c[2], c[3].to_lowercase())
+    // the groups with the brackets, or those without
+    let g = if c.get(1).is_some() { 1 } else { 4 };
+    let (kind, more) = (c[g].to_uppercase(), c[g + 2].to_lowercase());
+    format!("{kind}_{}{more}", &c[g + 1])
 }
 
 /// Hide what is to be hidden in a text and nothing more, as the default settings do.
@@ -667,6 +793,8 @@ pub fn host_of(url: &str) -> String {
     host.rsplit('@').next().unwrap_or_default().to_string()
 }
 
+const AUTOMATION: &str = "Test automation";
+
 /// Which feature asks, from the form of the answer it wants.
 fn purpose(system: &str) -> String {
     let schema = system.rsplit_once("JSON schema:\n").map(|x| x.1);
@@ -679,7 +807,7 @@ fn purpose(system: &str) -> String {
         "BugDraft" => "Bug or NCR draft",
         "EpicAnswer" | "EpicGaps" => "Epics",
         "RevisedTest" | "RevisedStory" | "RevisedReport" => "Feedback on a draft",
-        "Script" => "Test automation",
+        "Script" => AUTOMATION,
         "Lessons" => "Learning from rejected drafts",
         "Questions" => "Questions about the project",
         "Readiness" => "Story readiness",
@@ -737,7 +865,7 @@ impl Private {
 
 /// Told to the model when something was hidden.
 const KEEP_NAMES: &str =
-    "\n\nNames in square brackets such as [CUSTOMER_1] or [EMAIL_1] stand for \
+    "\n\nNames in square brackets such as [CUSTOMER_1], [EMAIL_1] or [SECRET_1] stand for \
 texts that were hidden. Use them exactly as they are written.";
 
 #[async_trait]
@@ -766,6 +894,10 @@ impl Ai for Private {
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
         let mut session = self.masks.session();
+        let purpose = purpose(system);
+        if purpose == AUTOMATION {
+            session.keep_secrets();
+        }
         // the instructions first: their names stay the same from request to request
         let hidden_system = session.mask(system);
         let mut hidden_user = session.mask(user);
@@ -773,7 +905,7 @@ impl Ai for Private {
             hidden_user.push_str(KEEP_NAMES);
         }
         let sent = Sent {
-            purpose: purpose(system),
+            purpose,
             server: self.server.clone(),
             model: match pictures.is_empty() {
                 true => self.inner.model_name(tier),
@@ -944,6 +1076,158 @@ mod tests {
         let t = "Password: at least 8 characters\nParola: en az 8 karakter";
         assert_eq!(redact(t), t);
         assert!(redact("use sk-abcdefghijklmnop1234").ends_with("[HIDDEN]"));
+    }
+
+    #[test]
+    fn secrets_as_people_and_programs_write_them() {
+        for t in [
+            "Password: Test1234!",
+            "*Password:* Test1234!",
+            "Password (admin): Test1234!",
+            "Password for admin: Test1234!",
+            r#""password": "Test1234!""#,
+            r#"{"user":"ali","password":"Test1234!"}"#,
+            r#"{"user": {"dbPassword": "Test 1234!"}}"#,
+            r#"the body {"api_key": "Test1234!"} is sent"#,
+            r#"[{"text": "User: ali\nPassword: Test1234!\nRole: admin"}]"#,
+            r#"{"text": "Password: Test1234!\nThis JSON is cut o"#,
+            "db_password=Test1234!",
+            "api_key=Test1234",
+            "token = Test1234",
+            "client_secret=Test1234!",
+            "access_token: Test1234!",
+            "password=Test1234!&user=ali",
+            "Authorization: Bearer Test1234567",
+            "Authorization: Basic YWxpOlRlc3QxMjM0",
+            "https://ali:Test1234!@db.example.com/x",
+            "-----BEGIN RSA PRIVATE KEY-----\nTest1234!\n-----END RSA PRIVATE KEY-----",
+            "xoxb-123456789012-Test1234",
+            "ATATT3xFfGF0Test1234klmnop",
+            "log in with the password Test1234!, then continue",
+            "The password is 'Test1234!'.",
+            "Kullanıcı şifresi: Test1234!",
+            "ŞİFRE: Test1234!",
+            "Parolanız: Test1234!",
+            "Test1234! şifresi ile giriş yapın",
+            "\"Test1234!\" parolasıyla giriş yapın",
+            "<password>Test1234!</password>",
+            "pwd 'Test1234!'",
+            "PASSWORD = 'Test1234! abc'",
+            "||Password|Test1234!||",
+            "||User||Password||\n|ali|Test1234!|\n|veli|Test1234!|",
+            "| User | Password |\n|---|---|\n| ali | Test1234! |",
+            "PIN: 1234",
+        ] {
+            let hidden = redact(t);
+            assert!(hidden.contains("[HIDDEN]"), "{t} → {hidden}");
+            for gone in ["Test1234", "Test 1234", "YWxp", "1234"] {
+                assert!(!hidden.contains(gone), "{t} → {hidden}");
+            }
+        }
+        // short ones and those without a digit
+        for t in [
+            "token = x9",
+            "client_secret: abcdefghijkl",
+            r#"{"apiKey": "abcdefgh"}"#,
+        ] {
+            assert!(redact(t).contains("[HIDDEN]"), "{t} → {}", redact(t));
+        }
+        assert_eq!(
+            redact("Password: Test1234!, then Enter."),
+            "Password: [HIDDEN], then Enter."
+        );
+    }
+
+    #[test]
+    fn what_is_no_secret() {
+        for t in [
+            "Password: 8-64 characters",
+            "Password: 12 characters or more",
+            "Şifre: 8 karakter",
+            "password: <your password>",
+            "password: ${PASSWORD}",
+            r#"{"token": null, "user": "ali"}"#,
+            r#"{"password": "", "user": "ali"}"#,
+            r#"{"password": "The user enters a password with 8 characters"}"#,
+            "The password SHA256 hash is stored",
+            "The secretary: Ayşe",
+            "Token expires after 24h",
+            "tokens: 500 per request",
+            "The password field, see SHOP-1234",
+            "Şifreleme: AES-256",
+            "||Password||Role||",
+            "Forgot password\nTest1234 is the order",
+            "Basic authentication is used",
+            "Reset the password with order12345678 open",
+        ] {
+            let hidden = redact(t);
+            // hidden without need is no harm where a name follows the word
+            if !t.starts_with("Reset") {
+                assert_eq!(hidden, t);
+            }
+        }
+    }
+
+    #[test]
+    fn a_draft_stays_whole() {
+        let m = all(&[("Acme", "customer")]);
+        let mut s = m.session();
+        let draft = json!({
+            "preconditions": "User: ali\nAcme is open\nPassword: Test1234!",
+            "steps": [
+                {"action": "Sign in", "data": "Password: Test1234!", "expected": "The home page"},
+                {"action": "Open", "data": "Token: a1b2c3d4", "expected": "\"Acme\" is there"},
+            ],
+            "password": "Other5678",
+        });
+        let sent = s.mask(&format!("THE DRAFT\n{draft}\nMake it shorter"));
+        for gone in ["Acme", "Test1234", "a1b2", "Other"] {
+            assert!(!sent.contains(gone), "{sent}");
+        }
+        let v: Value = serde_json::from_str(sent.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(v["steps"][0]["data"], "Password: [SECRET_2]", "{sent}");
+        assert_eq!(v["steps"][0]["expected"], "The home page");
+        assert_eq!(
+            v["preconditions"],
+            "User: ali\n[CUSTOMER_1] is open\nPassword: [SECRET_2]"
+        );
+        // the same comes back
+        let back: Value = serde_json::from_str(&s.restore(&v.to_string())).unwrap();
+        assert_eq!(back, draft);
+        // also from an answer that is cut off
+        let cut = r#"{"steps": [{"data": "Password: [SECRET_2]", "expected": "[CUSTOMER_1"#;
+        assert!(s
+            .restore(cut)
+            .contains(r#""Password: Test1234!", "expected": "Acme"#));
+        // but not into code
+        s.keep_secrets();
+        assert_eq!(
+            s.restore("fill('[SECRET_1]', [CUSTOMER_1])"),
+            "fill('[HIDDEN]', Acme)"
+        );
+    }
+
+    #[test]
+    fn the_models_own_words_stay() {
+        let m = all(&[("Acme", "customer"), ("Atlas", "system")]);
+        let mut s = m.session();
+        s.mask("Acme uses Atlas, card 4111 1111 1111 1111");
+        for t in [
+            "Select customer 1 in the list",
+            "Open System 1",
+            "Enter number 1",
+            "customer-1 and document 1",
+        ] {
+            assert_eq!(s.restore(t), t);
+        }
+        assert_eq!(s.restore("CUSTOMER_1, [system 1]"), "Acme, Atlas");
+    }
+
+    #[test]
+    fn names_that_are_left_over() {
+        assert_eq!(left_over("Password: [HIDDEN]"), Some("[HIDDEN]"));
+        assert_eq!(left_over("mail [EMAIL_2] now"), Some("[EMAIL_2]"));
+        assert_eq!(left_over("[NAME] and [x_1] are fields"), None);
     }
 
     #[test]

@@ -38,6 +38,8 @@ struct Way {
     /// Tokens the model can read and write in one request
     context: Option<u32>,
     stream: bool,
+    /// Its answers in pieces never say that they are finished
+    endless: bool,
     /// Parts of the request the server refused
     without: BTreeSet<String>,
 }
@@ -128,6 +130,7 @@ impl Gateway {
             most: None,
             context: None,
             stream: false,
+            endless: false,
             without: BTreeSet::new(),
         }
     }
@@ -319,7 +322,10 @@ impl Gateway {
             .text()
             .await
             .with_context(|| format!("the connection to the AI gateway broke off: {url}"))?;
-        let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        let v: Value = serde_json::from_str(&text)
+            .ok()
+            .or_else(|| error_in_pieces(&text))
+            .unwrap_or(Value::String(text));
         // some gateways put an error into an answer that says it is fine
         let inside = error_inside(&v);
         let status = match (status, inside) {
@@ -355,7 +361,7 @@ impl Gateway {
         let mut way = self.way(model);
         // a change the server did not ask for by name: kept only if it helps
         let mut trying = false;
-        let (mut broken, mut errors, mut empty, mut grown) = (0u32, 0u32, 0, 0);
+        let (mut broken, mut errors, mut empty, mut grown, mut open) = (0u32, 0u32, 0, 0, 0u32);
         let mut first_refusal: Option<String> = None;
         for _ in 0..MOST_TRIES {
             let (url, body, mut extra) = if self.anthropic() {
@@ -413,6 +419,24 @@ impl Gateway {
                 let usage = usage_of(&v).or(a.usage);
                 if let Some(why) = a.declined {
                     return Err(anyhow!("model declined the request: {why}").context(Declined));
+                }
+                // the connection ended in the middle of the answer, unless this server never
+                // says that an answer is finished
+                if a.open && !way.endless && !a.cut {
+                    open += 1;
+                    let whole = finished(&a.text);
+                    if open <= 2 {
+                        tracing::warn!("the answer of {model} broke off; asking again");
+                        tokio::time::sleep(self.pause * open / 4).await;
+                        continue;
+                    }
+                    if !whole {
+                        bail!("the connection to the AI gateway broke off in the middle of the answer, {open} times: {url}");
+                    }
+                    let mut w = way.clone();
+                    w.endless = true;
+                    self.learn(model, &w, "answers without an end mark");
+                    way = w;
                 }
                 let sent = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
                     .iter()
@@ -888,16 +912,59 @@ pub fn said(v: &Value) -> String {
 /// The status of an error inside an answer with status 200.
 fn error_inside(v: &Value) -> Option<u16> {
     let e = v.get("error").filter(|e| !e.is_null())?;
-    let fine = v["choices"].as_array().is_some_and(|c| !c.is_empty()) || v["content"].is_array();
-    if fine || e == &json!(false) || e == &json!("") {
+    let whole = |c: &Value| c["finish_reason"] != "error" && c["error"].is_null();
+    let answered = v["choices"].as_array().is_some_and(|c| c.iter().any(whole));
+    if answered || v["content"].is_array() || e == &json!(false) || e == &json!("") {
         return None;
     }
     let code = [&e["code"], &e["status"], &v["code"], &v["status"]]
         .into_iter()
         .find_map(|c| c.as_u64().or_else(|| c.as_str()?.parse().ok()))
         .filter(|c| (400..600).contains(c));
-    let limited = said(v).to_lowercase().contains("rate limit");
-    Some(code.map_or(if limited { 429 } else { 502 }, |c| c as u16))
+    let kind = e["type"].as_str().or(e["code"].as_str());
+    let kind = kind.unwrap_or_default().to_lowercase();
+    let status = match () {
+        _ if kind.contains("overloaded") => 529,
+        _ if kind.contains("rate_limit") || said(v).to_lowercase().contains("rate limit") => 429,
+        _ if kind.contains("content_filter") || kind == "invalid_request_error" => 400,
+        _ => 502,
+    };
+    Some(code.map_or(status, |c| c as u16))
+}
+
+/// The parts of an answer in pieces: `data: {…}` lines, or one JSON object per line.
+fn parts(s: &str) -> Vec<Value> {
+    s.lines()
+        .map(str::trim)
+        .map(|l| l.strip_prefix("data:").map_or(l, str::trim))
+        .filter(|l| l.starts_with('{'))
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// The error an answer in pieces ends with: what came before it is not the whole answer.
+fn error_in_pieces(s: &str) -> Option<Value> {
+    let error = |p: Value| {
+        let e = [
+            &p["error"],
+            &p["response"]["error"],
+            &p["choices"][0]["error"],
+        ]
+        .into_iter()
+        .find(|e| e.is_object() || e.as_str().is_some_and(|t| !t.is_empty()))?;
+        Some(json!({"error": e, "code": p["code"], "status": p["status"]}))
+    };
+    parts(s).into_iter().find_map(error)
+}
+
+/// Why an answer ends when a filter stopped it.
+const FILTERED: &[&str] = &["refusal", "content_filter", "safety", "prohibited_content"];
+const STOPPED: &str = "its content filter stopped the answer";
+
+/// Whether a text holds an answer up to its end.
+fn finished(text: &str) -> bool {
+    let end = text.trim_end().trim_end_matches('`').trim_end();
+    end.ends_with('}') && crate::ai::extract_json(text).is_ok()
 }
 
 /// What an answer says, wherever the server put it.
@@ -908,6 +975,8 @@ struct Said {
     cut: bool,
     declined: Option<String>,
     usage: Option<TokenUsage>,
+    /// It came in pieces, and the one that says it is finished is missing
+    open: bool,
 }
 
 /// The text of a message's content: a text, or parts of which some are thoughts.
@@ -1049,32 +1118,24 @@ impl Said {
             .as_str()
             .filter(|r| !r.is_empty() && text.trim().is_empty())
             .map(String::from);
-        let filtered = is(&["refusal", "content_filter", "safety", "prohibited_content"])
+        let filtered = is(FILTERED)
             .then(|| match &v["stop_details"] {
-                Value::Null => "its content filter stopped the answer".to_string(),
+                Value::Null => STOPPED.to_string(),
                 d => said(d),
             })
-            .filter(|_| text.trim().is_empty() || is(&["refusal"]));
+            .filter(|_| !finished(&text) || is(&["refusal"]));
         Self {
             text,
             cut,
             declined: refusal.or(filtered),
             usage: usage_of(v),
+            open: false,
         }
     }
 
     /// An answer in pieces: `data: {…}` lines of a stream, or one JSON object per line.
     fn pieces(s: &str) -> Self {
-        let lines: Vec<&str> = s
-            .lines()
-            .map(|l| l.trim())
-            .map(|l| l.strip_prefix("data:").map_or(l, str::trim))
-            .collect();
-        let parts: Vec<Value> = lines
-            .iter()
-            .filter(|l| l.starts_with('{'))
-            .filter_map(|l| serde_json::from_str(l).ok())
-            .collect();
+        let parts = parts(s);
         let chat = |p: &Value| {
             [
                 "choices",
@@ -1098,12 +1159,14 @@ impl Said {
         let mut out = Self::default();
         let (mut thoughts, mut args) = (String::new(), String::new());
         let mut done = String::new();
+        let (mut ended, mut filtered) = (s.trim_end().ends_with("[DONE]"), false);
         for p in &parts {
             // the last event repeats the whole answer
             if p["type"] == "response.completed" || p["type"] == "response.incomplete" {
                 let a = Self::one(&p["response"]);
-                (done, out.cut) = (a.text, a.cut);
+                (done, out.cut, out.declined) = (a.text, a.cut, a.declined);
                 out.usage = a.usage;
+                ended = true;
                 continue;
             }
             let c = &p["choices"][0];
@@ -1133,10 +1196,17 @@ impl Said {
             out.text += c["text"].as_str().unwrap_or_default();
             out.text += p["response"].as_str().unwrap_or_default();
             out.text += &content(&p["candidates"][0]["content"]);
-            let ended = [&c["finish_reason"], &d["stop_reason"], &p["done_reason"]];
-            out.cut |= ended
-                .iter()
-                .any(|e| matches!(e.as_str(), Some("length" | "max_tokens")));
+            let why = [
+                &c["finish_reason"],
+                &d["stop_reason"],
+                &p["done_reason"],
+                &p["candidates"][0]["finishReason"],
+            ];
+            let why = why.into_iter().find_map(Value::as_str);
+            let why = why.unwrap_or_default().to_lowercase();
+            out.cut |= matches!(why.as_str(), "length" | "max_tokens");
+            filtered |= FILTERED.contains(&why.as_str());
+            ended |= !why.is_empty() || p["done"] == true || p["type"] == "message_stop";
             if let Some(u) = usage_of(p).or_else(|| usage_of(&p["message"])) {
                 let before = out.usage.unwrap_or_default();
                 out.usage = Some(TokenUsage {
@@ -1151,6 +1221,10 @@ impl Said {
                 out.text = other;
             }
         }
+        if filtered && !finished(&out.text) {
+            out.declined = Some(STOPPED.into());
+        }
+        out.open = !ended;
         out
     }
 }

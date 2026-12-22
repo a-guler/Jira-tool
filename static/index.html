@@ -877,6 +877,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, { ...o, headers });
   await signedOut(r);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (r.headers.get("x-ai-cut")) notAll(r.headers.get("x-ai-cut"));
   return r.json();
 }
 // Message at the bottom: shown for a while, then cleared. A short confirmation ("Draft saved.")
@@ -1510,14 +1511,28 @@ function openNotice(n) {
   if (!PROJECTS.some(p => p.key === n.project)) return openSettings();
   openProject(n.project, n.tab);
 }
+function noticeBox() {
+  let box = $("#notices");
+  if (!box) document.body.append(box = el("div", { id: "notices", role: "region", "aria-label": "Notifications", "aria-live": "polite" }));
+  return box;
+}
+// The answer on the page was written without all of a long text: said once at a time.
+function notAll(text) {
+  const box = noticeBox(), close = () => card.remove();
+  const card = el("div", { class: "notice", "data-cut": text },
+    el("div", { class: "nt-h" }, el("b", {}, "Long text shortened"), el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: close }, "×")),
+    el("div", { class: "nt-t" }, text));
+  [...box.children].filter(c => c.dataset.cut === text).forEach(c => c.remove());
+  box.append(card);
+  setTimeout(close, 20000);
+}
 function showNotice(n) {
   const away = !document.hasFocus();
   // looking at the page that shows it already
   if (!away && n.kind === "job" && project() === n.project && onPage(n.tab)) return;
   const text = n.key ? `${n.key} ${n.text}` : n.text;
   if (away) tellComputer(tr1(n.title), n.key ? text : tr1(text), () => openNotice(n));
-  let box = $("#notices");
-  if (!box) document.body.append(box = el("div", { id: "notices", role: "region", "aria-label": "Notifications", "aria-live": "polite" }));
+  const box = noticeBox();
   const card = el("div", { class: "notice" + (n.urgent ? " urgent" : "") },
     el("div", { class: "nt-h" }, el("b", {}, n.title), el("button", { type: "button", class: "icon-btn", title: "Close", "aria-label": "Close", onclick: () => card.remove() }, "×")),
     n.key ? el("div", {}, jk(n.key), " ", el("span", { translate: "no" }, n.text)) : n.text ? el("div", { class: "nt-t" }, n.text) : null,
@@ -7778,7 +7793,7 @@ const SETTINGS_FORM = [
     { k: "emb_dup_threshold", type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." } ] },
   { title: "Privacy", extra: privacyBox, note: "Applies to all text sent to the AI server and the embedding model. Texts in Jira and in the app are not changed.", fields: [
     { k: "redact_pii", type: "bool", label: "Mask before sending", help: "Replaces the data selected below in every request. Can be turned off for a model on your own computer." },
-    { k: "mask_kinds", type: "kinds", label: "What is masked", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
+    { k: "mask_kinds", type: "kinds", label: "What is masked", help: "The AI gets a placeholder such as [SECRET_1] or [EMAIL_1]; the original text is put back into its answer.", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
     { k: "standards_sending", type: "select", opts: [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]], label: "Text of new standards sent to the AI", help: "Default for standards you import; it can be changed for each standard. Nothing is sent of a document with a classification marking until you permit it." },
     { k: "mask_words", type: "words", label: "Names to mask", help: "Names of customers, projects, systems or people, and document numbers. The AI gets a placeholder such as [CUSTOMER_1]; the name is put back into its answer. # stands for a digit and * for any letters or digits, e.g. DOC-####." } ] },
   { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token).", fields: [

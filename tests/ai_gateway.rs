@@ -587,3 +587,103 @@ async fn answers_that_could_not_be_read_are_listed_in_the_settings() {
     );
     assert_eq!(p["answer"], "I need more details.");
 }
+
+fn stream(lines: &[Value], end: &str) -> Response {
+    let mut t: String = lines.iter().map(|l| format!("data: {l}\n\n")).collect();
+    t.push_str(end);
+    ([("content-type", "text/event-stream")], t).into_response()
+}
+fn piece(text: &str) -> Value {
+    json!({"choices": [{"delta": {"content": text}, "finish_reason": null}]})
+}
+
+/// An answer that breaks off is not the answer: it is asked for again.
+#[tokio::test]
+async fn half_a_streamed_answer_is_not_taken_for_the_answer() {
+    const HALF: &str = r#"{"summary": "Half", "modules": ["Ca"#;
+    let whole = || {
+        stream(
+            &[
+                piece(BRIEF),
+                json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+            ],
+            "data: [DONE]\n\n",
+        )
+    };
+    let error = |message: &str, code: Value| json!({"error": {"message": message, "code": code}});
+    let sorts = [
+        ("nothing more came", vec![piece(HALF)]),
+        ("an error", vec![piece(HALF), error("internal", json!(500))]),
+        (
+            "an error without a number",
+            vec![piece(HALF), error("upstream failed", json!("bad_gateway"))],
+        ),
+        (
+            "an error in a choice",
+            vec![
+                piece(HALF),
+                json!({"error": {"message": "lost"}, "choices": [{"delta": {"content": ""}, "finish_reason": "error"}]}),
+            ],
+        ),
+        (
+            "an event",
+            vec![
+                json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": HALF}}),
+                json!({"type": "error", "error": {"type": "api_error", "message": "internal"}}),
+            ],
+        ),
+    ];
+    for (what, first) in sorts {
+        let (url, seen) = server(move |_, n| match n {
+            0 => stream(&first, ""),
+            _ => whole(),
+        })
+        .await;
+        let got = brief(&gateway(&settings(&url, |_| {}))).await.unwrap();
+        assert_eq!(got.summary, "A shop", "{what}");
+        assert_eq!(seen.lock().unwrap().len(), 2, "{what}");
+    }
+    // always half: said plainly
+    let (url, seen) = server(|_, _| stream(&[piece(HALF)], "")).await;
+    let e = brief(&gateway(&settings(&url, |_| {}))).await.unwrap_err();
+    assert!(
+        format!("{e:#}").contains("broke off in the middle"),
+        "{e:#}"
+    );
+    assert_eq!(seen.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_busy_server_and_a_filter_in_a_stream() {
+    let busy =
+        json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}});
+    let (url, _) = server(move |_, _| stream(&[piece("{"), busy.clone()], "")).await;
+    let e = brief(&gateway(&settings(&url, |_| {}))).await.unwrap_err();
+    let b = e.downcast_ref::<jira_test_assistant::ai::Busy>();
+    assert_eq!(b.map(|b| b.status), Some(529), "{e:#}");
+
+    let stopped = json!({"choices": [{"delta": {}, "finish_reason": "content_filter"}]});
+    let refused = json!({"type": "message_delta", "delta": {"stop_reason": "refusal"}});
+    for end in [stopped, refused] {
+        let (url, seen) =
+            server(move |_, _| stream(&[piece("{\"summary\": \"A"), end.clone()], "")).await;
+        let e = brief(&gateway(&settings(&url, |_| {}))).await.unwrap_err();
+        assert!(
+            e.downcast_ref::<jira_test_assistant::ai::Declined>()
+                .is_some(),
+            "{e:#}"
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+}
+
+/// A server that never says that an answer is finished is believed when the answer is whole.
+#[tokio::test]
+async fn a_server_that_never_marks_the_end() {
+    let (url, seen) = server(|_, _| stream(&[piece(BRIEF)], "")).await;
+    let ai = gateway(&settings(&url, |_| {}));
+    assert_eq!(brief(&ai).await.unwrap().modules, ["Cart"]);
+    assert_eq!(seen.lock().unwrap().len(), 3);
+    assert_eq!(brief(&ai).await.unwrap().modules, ["Cart"]);
+    assert_eq!(seen.lock().unwrap().len(), 4, "known from then on");
+}

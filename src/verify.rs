@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::{Entries, Learned, NoAnswers, Tier};
-use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, Cancelled};
+use crate::analyzer::{language_rule, wait_cancelled, Analyzer, Cancelled};
+use crate::fit;
 use crate::models::{Issue, Link, SuggestedTest};
 use crate::ncr::{score, words};
 use crate::progress::{Stage, Tracker};
@@ -28,11 +29,12 @@ pub const VERIFY_SYSTEM: &str = "You are a quality engineer checking that non-co
 - verification_test: when the NCR has NO linked verification test, write one test case that proves \
   the problem cannot happen again: the situation of the NCR including the conditions named in the \
   root cause. title (<= 120 chars), covers = the NCR key, scenario, type \"regression\", priority, \
-  preconditions, 3-8 steps each with an expected result. Otherwise null.
+  preconditions, 3-8 steps each with an expected result and in data the exact values to use \
+  (empty when it needs none). Otherwise null.
 Return one entry in `ncrs` for every NCR you were given.";
 
 /// Bump when the prompt or the result format changes, so cached verdicts are not re-used.
-const VERIFY_VERSION: &str = "verify-1";
+const VERIFY_VERSION: &str = "verify-2";
 /// How alike a later NCR or bug must be to count as the same problem coming back: 4 shared
 /// significant words, or 3 and the same component, with 2 shared title words (stricter than
 /// "related", which only adds context). A later issue linked to the NCR always counts.
@@ -243,10 +245,10 @@ impl Analyzer {
                 if n.resolved.is_empty() { "?" } else { &n.resolved[..n.resolved.len().min(10)] },
                 if n.severity.is_empty() { "(none)" } else { &n.severity },
                 if n.components.is_empty() { "(none)".into() } else { n.components.join(", ") },
-                clip(&n.description, 1200),
+                fit::text(&n.key, &n.description, fit::ISSUE),
             );
             for (l, v) in &n.details {
-                b.push_str(&format!("\n{l}: {}", clip(v, 600)));
+                b.push_str(&format!("\n{l}: {}", fit::text(&n.key, v, fit::FIELD)));
             }
             b.push_str("\nLinked verification tests: ");
             if linked.is_empty() {
@@ -282,8 +284,7 @@ impl Analyzer {
         tracker.reused(resolved.len() - blocks.len());
         tracker.stage(Stage::Verify);
 
-        let batches: Vec<Vec<(String, String, String)>> =
-            blocks.chunks(BATCH).map(|c| c.to_vec()).collect();
+        let batches: Vec<Vec<(String, String, String)>> = fit::batches(blocks, BATCH, |b| &b.1);
         let head = format!("Project {project}. RESOLVED NCRS TO CHECK");
         let (head, system, learned) = (head.as_str(), system.as_str(), &Learned::default());
         let fresh: Vec<(Vec<Verdict>, usize, Option<anyhow::Error>)> = stream::iter(batches)

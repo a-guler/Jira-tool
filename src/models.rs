@@ -68,9 +68,35 @@ pub struct Issue {
     /// Planned end (YYYY-MM-DD) from a field such as Xray's "End Date" or "Target end"; empty = none.
     #[serde(default)]
     pub end_date: String,
+    /// The steps of a test, where they were read ([`crate::jira::JiraApi::steps_of`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<TestStep>,
 }
 
 impl Issue {
+    /// What a test does: its description, and its steps where the description does not have them.
+    pub fn test_text(&self) -> String {
+        let mut t = self.description.trim().to_string();
+        let there = |s: &TestStep| !s.action.is_empty() && t.contains(s.action.trim());
+        if self.steps.is_empty() || self.steps.iter().all(there) {
+            return t;
+        }
+        if !t.is_empty() {
+            t.push('\n');
+        }
+        t.push_str("Steps:");
+        for (i, s) in self.steps.iter().enumerate() {
+            t.push_str(&format!("\n{}. {}", i + 1, s.action.trim()));
+            if !s.data.trim().is_empty() {
+                t.push_str(&format!(" | data: {}", s.data.trim()));
+            }
+            if !s.expected.trim().is_empty() {
+                t.push_str(&format!(" | expected: {}", s.expected.trim()));
+            }
+        }
+        t
+    }
+
     /// The releases a test execution or test plan belongs to: its Fix Version/s, then its
     /// Affects Version/s, as teams record the release under test in either.
     pub fn release_versions(&self) -> Vec<String> {
@@ -205,11 +231,10 @@ pub struct NewFile {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct TestStep {
     pub action: String,
-    pub expected: String,
-    /// Test data for the step (Xray's "Data" column), filled in by the reviewer.
+    /// The values to use in this step, e.g. "Quantity: 0"; empty when it needs none
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    #[schemars(skip)]
     pub data: String,
+    pub expected: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -319,6 +344,10 @@ pub struct StoryGap {
     /// Set by the analyzer: the AI call failed now, and this is the earlier analysis' result.
     #[serde(skip)]
     pub earlier: bool,
+    /// Set by the analyzer: the model saw only a part of the story or its tests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub cut: bool,
 }
 
 impl StoryGap {

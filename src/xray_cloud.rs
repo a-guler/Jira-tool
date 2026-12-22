@@ -3,6 +3,7 @@
 //! Xray Cloud keeps these outside Jira, behind its own GraphQL API, which takes an API key
 //! (client id and secret, created in Xray's global settings → API Keys). Issues are named by
 //! their Jira issue id, not their key.
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -126,6 +127,42 @@ impl XrayCloud {
             }
         }
         Ok(runs)
+    }
+
+    /// The steps of tests by their keys; a Gherkin scenario or another definition is one step.
+    pub async fn steps_of(&self, keys: &[String]) -> Result<HashMap<String, Vec<TestStep>>> {
+        let q = "query($jql: String) { getTests(jql: $jql, limit: 100) { results { \
+                 jira(fields: [\"key\"]) gherkin unstructured steps { action data result } } } }";
+        let mut out = HashMap::new();
+        for chunk in keys.chunks(PAGE) {
+            let jql = format!("key in ({})", chunk.join(", "));
+            let d = self.gql(q, json!({ "jql": jql })).await?;
+            for t in d["getTests"]["results"].as_array().into_iter().flatten() {
+                let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+                let step = |s: &Value| TestStep {
+                    action: text(&s["action"]),
+                    data: text(&s["data"]),
+                    expected: text(&s["result"]),
+                };
+                let mut steps: Vec<TestStep> = t["steps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(step)
+                    .collect();
+                if steps.is_empty() {
+                    let whole = [&t["gherkin"], &t["unstructured"]].map(text);
+                    let whole = whole.into_iter().find(|w| !w.is_empty());
+                    steps.extend(whole.map(|action| TestStep {
+                        action,
+                        data: String::new(),
+                        expected: String::new(),
+                    }));
+                }
+                out.insert(text(&t["jira"]["key"]), steps);
+            }
+        }
+        Ok(out)
     }
 
     /// A test's run in an execution, with its steps.

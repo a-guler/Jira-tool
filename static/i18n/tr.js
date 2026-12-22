@@ -26,6 +26,9 @@ window.I18N_TR = {
     "Replaces the data selected below in every request. Can be turned off for a model on your own computer.": "Aşağıda seçilen verileri her istekte değiştirir. Kendi bilgisayarınızdaki bir model için kapatılabilir.",
     "What is masked": "Maskelenenler",
     "Passwords, tokens and keys": "Parolalar, token'lar ve anahtarlar",
+    "The AI gets a placeholder such as [SECRET_1] or [EMAIL_1]; the original text is put back into its answer.": "Yapay zekâya [SECRET_1] veya [EMAIL_1] gibi bir yer tutucu gönderilir; asıl metin, yanıtına geri konur.",
+    "Long text shortened": "Uzun metin kısaltıldı",
+    "A text was too long for the AI: only part of it was sent.": "Bir metin yapay zekâ için çok uzundu: yalnızca bir bölümü gönderildi.",
     "Email addresses": "E-posta adresleri",
     "IP addresses": "IP adresleri",
     "Card, bank account, ID and phone numbers": "Kart, banka hesabı, kimlik ve telefon numaraları",
@@ -1858,6 +1861,11 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^NCR issue type (.+) does not exist in (\S+), so NCRs are not used\. Set the right name in Settings → Jira → NCR issue types \(this project has: (.+)\)\.$/, "$2 projesinde $1 adlı bir NCR kayıt türü yok; bu yüzden NCR'lar kullanılmıyor. Ayarlar → Jira → NCR kayıt türleri bölümünde doğru adı girin (bu projedeki türler: $3)."],
+    [/^Too long to send to the AI as a whole, only part of it was sent: (.+)$/, "Tamamı yapay zekâya gönderilemeyecek kadar uzun, yalnızca bir bölümü gönderildi: $1"],
+    [/^The steps of the tests were not read, so the AI sees only their titles and descriptions: (.+)$/s, (m, e) => `Testlerin adımları okunamadı; yapay zekâ yalnızca başlıklarını ve açıklamalarını görüyor: ${tr1(e)}`],
+    [/^The steps of (\d+) tests were not read; the AI sees only their titles and descriptions\.$/, "$1 testin adımları okunamadı; yapay zekâ yalnızca başlıklarını ve açıklamalarını görüyor."],
+    [/^((?:Error: )?)not written to Jira: the text contains (\S+), which stands for a hidden (password|name or number)\. Enter the real value first$/, (m, e, n, w) => `${e ? "Hata: " : ""}Jira'ya yazılmadı: metinde ${n} geçiyor; bu, gizlenmiş bir ${w === "password" ? "parolanın" : "adın veya numaranın"} yerini tutuyor. Önce gerçek değeri girin`],
     // link rules (0.72)
     [/^Not changed: (.*)$/s, "Değiştirilemeyen: $1"],
     [/^(\S+) is a (.+), not a (.+)$/, "$1 kaydının türü $2; beklenen: $3"], [/^(\S+) is a (.+): no link rule fits$/, "$1 kaydının türü $2: uyan bağlantı kuralı yok"], [/^([A-Z][A-Z0-9_]+-\d+) was not found in Jira$/, "$1 Jira'da bulunamadı"],

@@ -23,6 +23,7 @@ use crate::analyzer::{
 };
 use crate::answer::jira_key;
 use crate::embed::{cosine, embed_cached, issue_text};
+use crate::fit;
 use crate::jira::NewIssue;
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
@@ -147,7 +148,7 @@ pub struct CategoryGap {
 }
 
 /// Bump when the prompts or the result formats change, so cached answers are not re-used.
-const STORIES_VERSION: &str = "stories-2";
+const STORIES_VERSION: &str = "stories-3";
 /// Most groups and epics per AI request.
 const GROUPS_PER_CALL: usize = 15;
 const EPICS_PER_CALL: usize = 8;
@@ -391,7 +392,7 @@ fn gap_id(keys: &[String], extra: &str) -> String {
 
 fn evidence_text(i: &Issue) -> String {
     let mut t = format!("{} [{}] {}", i.key, i.issue_type, clip(&i.summary, 160));
-    let body = clip(&i.description.replace('\n', " "), 300);
+    let body = clip(&i.test_text().replace('\n', " "), 1000);
     if !body.is_empty() {
         t.push_str(" | ");
         t.push_str(&body);
@@ -450,7 +451,9 @@ impl Analyzer {
         let mut notes: Vec<String> = fetched.notes.clone();
         // behaviour with a finished story has a story
         let all = fetched.all();
-        let (reqs, tests) = (fetched.reqs, fetched.tests);
+        let (reqs, mut tests) = (fetched.reqs, fetched.tests);
+        // what a test shows is often only in its steps
+        notes.extend(self.read_steps(&mut tests, &HashSet::new()).await);
         let ncrs = match ncrs {
             Ok((n, note)) => {
                 notes.extend(note);
@@ -559,31 +562,31 @@ impl Analyzer {
         // system, text before the entries, entries, kind (0 groups, 1 epics, 2 checklist)
         type Call = (String, String, Vec<(String, String)>, u8);
         let mut calls: Vec<Call> = Vec::new();
-        for (c, chunk) in groups.chunks(GROUPS_PER_CALL).enumerate() {
-            let head = format!("Project {project}.\nEPICS\n{epics_text}\n\nGROUPS");
-            let mut entries = vec![];
-            for (g, members) in chunk.iter().enumerate() {
-                let no = c * GROUPS_PER_CALL + g + 1;
-                let mut user = format!("=== Group {no}\nEvidence:\n");
-                for m in members {
-                    user.push_str(&format!("- {}\n", evidence_text(evidence[*m])));
-                }
-                user.push_str("Nearest existing stories:\n");
-                let mut seen = BTreeSet::new();
-                for m in members {
-                    for (s, _) in &nearest[*m] {
-                        if seen.insert(*s) {
-                            let st = stories[*s];
-                            user.push_str(&format!("- {} {}\n", st.key, clip(&st.summary, 120)));
-                        }
+        let head = format!("Project {project}.\nEPICS\n{epics_text}\n\nGROUPS");
+        let mut entries = vec![];
+        for (g, members) in groups.iter().enumerate() {
+            let no = g + 1;
+            let mut user = format!("=== Group {no}\nEvidence:\n");
+            for m in members {
+                user.push_str(&format!("- {}\n", evidence_text(evidence[*m])));
+            }
+            user.push_str("Nearest existing stories:\n");
+            let mut seen = BTreeSet::new();
+            for m in members {
+                for (s, _) in &nearest[*m] {
+                    if seen.insert(*s) {
+                        let st = stories[*s];
+                        user.push_str(&format!("- {} {}\n", st.key, clip(&st.summary, 120)));
                     }
                 }
-                if seen.is_empty() {
-                    user.push_str("(none)\n");
-                }
-                entries.push((no.to_string(), user.trim_end().to_string()));
             }
-            calls.push((name_system.clone(), head, entries, 0));
+            if seen.is_empty() {
+                user.push_str("(none)\n");
+            }
+            entries.push((no.to_string(), user.trim_end().to_string()));
+        }
+        for entries in fit::batches(entries, GROUPS_PER_CALL, |e| &e.1) {
+            calls.push((name_system.clone(), head.clone(), entries, 0));
         }
         let children = |e: &Issue| -> Vec<&Issue> {
             stories
@@ -609,7 +612,7 @@ impl Analyzer {
                     "=== EPIC {} {}\nDescription:\n{}\nStories under it ({}):\n",
                     e.key,
                     e.summary,
-                    clip(&e.description, 2000),
+                    fit::text(&e.key, &e.description, fit::ISSUE),
                     kids.len()
                 ));
                 for k in kids.iter().take(60) {
@@ -1723,7 +1726,7 @@ impl Analyzer {
         if keys.is_empty() && !checklist {
             bail!("this gap has no evidence");
         }
-        let items = if jira_keys.is_empty() {
+        let mut items = if jira_keys.is_empty() {
             vec![]
         } else {
             self.jira
@@ -1733,6 +1736,18 @@ impl Analyzer {
                 )
                 .await?
         };
+        let tests: Vec<String> = items
+            .iter()
+            .filter(|i| i.issue_type.eq_ignore_ascii_case(&self.s.test_issue_type))
+            .map(|i| i.key.clone())
+            .collect();
+        if !tests.is_empty() {
+            // read when they can be: the descriptions are there anyway
+            let mut steps = self.jira.steps_of(&tests).await.unwrap_or_default();
+            for i in &mut items {
+                i.steps = steps.remove(&i.key).unwrap_or_default();
+            }
+        }
         let stories = Self::project_stories(self.fetch_all(project).await?.all());
         let epic_key = gap["epic"].as_str().unwrap_or("").to_string();
         let mut user = format!(
@@ -1795,16 +1810,19 @@ impl Analyzer {
                 i.key,
                 i.issue_type,
                 i.summary,
-                clip(&i.description, 1500)
+                fit::text(&i.key, &i.test_text(), fit::ISSUE)
             ));
             if !i.acceptance_criteria.trim().is_empty() {
                 user.push_str(&format!(
                     "Acceptance criteria: {}\n",
-                    clip(&i.acceptance_criteria, 600)
+                    fit::text(&i.key, &i.acceptance_criteria, fit::ISSUE)
                 ));
             }
             for (label, text) in &i.details {
-                user.push_str(&format!("{label}: {}\n", clip(text, 400)));
+                user.push_str(&format!(
+                    "{label}: {}\n",
+                    fit::text(&i.key, text, fit::FIELD)
+                ));
             }
         }
         if !epic_key.is_empty() {
@@ -1819,7 +1837,7 @@ impl Analyzer {
                     "\nEPIC {} {}\n{}\nStories already under it:\n",
                     e.key,
                     e.summary,
-                    clip(&e.description, 1500)
+                    fit::text(&e.key, &e.description, fit::ISSUE)
                 ));
                 for s in stories.iter().filter(|s| s.parent == e.key).take(30) {
                     user.push_str(&format!("- {} {}\n", s.key, clip(&s.summary, 120)));

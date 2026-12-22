@@ -19,6 +19,7 @@ use crate::models::{
     Issue, IssueComment, IssueNews, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint,
     TestRun, TestStep, Version,
 };
+use crate::privacy::check_whole;
 use crate::store::Store;
 
 /// Issues the app created more than once (e.g. a double click before 0.38): the same type and
@@ -525,6 +526,12 @@ pub fn describe(change: &FieldChange) -> String {
     }
 }
 
+fn step_texts(steps: &[TestStep]) -> impl Iterator<Item = &str> {
+    steps
+        .iter()
+        .flat_map(|s| [s.action.as_str(), &s.data, &s.expected])
+}
+
 #[async_trait]
 impl JiraApi for Audited {
     fn forget(&self) {
@@ -548,6 +555,7 @@ impl JiraApi for Audited {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String> {
+        check_whole([summary, description])?;
         self.create_once(
             project,
             issue_type,
@@ -572,6 +580,12 @@ impl JiraApi for Audited {
         .await
     }
     async fn create(&self, new: &NewIssue) -> Result<Made> {
+        let texts = new.texts.iter().map(|t| t.1.as_str());
+        check_whole(
+            texts
+                .chain([new.summary.as_str(), &new.description])
+                .chain(step_texts(&new.steps)),
+        )?;
         let found = |key: String| Made {
             found: true,
             ..Made::new(&key)
@@ -639,6 +653,7 @@ impl JiraApi for Audited {
         self.inner.severity_field(project, issue_type).await
     }
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        check_whole(step_texts(steps))?;
         let r = self.inner.add_test_steps(key, steps).await?;
         if let Some(api) = r {
             self.log("test steps", key, steps_written(steps.len(), api));
@@ -646,9 +661,11 @@ impl JiraApi for Audited {
         Ok(r)
     }
     async fn set_description(&self, key: &str, description: &str) -> Result<()> {
+        check_whole([description])?;
         self.inner.set_description(key, description).await
     }
     async fn set_cucumber(&self, key: &str, steps: &str) -> Result<bool> {
+        check_whole([steps])?;
         let done = self.inner.set_cucumber(key, steps).await?;
         if done {
             self.log(
@@ -708,6 +725,9 @@ impl JiraApi for Audited {
     }
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         self.inner.test_steps(key).await
+    }
+    async fn steps_of(&self, keys: &[String]) -> Result<HashMap<String, Vec<TestStep>>> {
+        self.inner.steps_of(keys).await
     }
     async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
         self.inner.sprints(project).await
@@ -835,6 +855,7 @@ impl JiraApi for Audited {
         summary: &str,
         conditions: &str,
     ) -> Result<Option<String>> {
+        check_whole([summary, conditions])?;
         self.create_once(project, issue_type, summary, Some, move || {
             async move {
                 let key = self
@@ -882,6 +903,7 @@ impl JiraApi for Audited {
         Ok(())
     }
     async fn replace_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        check_whole(step_texts(steps))?;
         let old = self.inner.test_steps(key).await?;
         let r = self.inner.replace_steps(key, steps).await;
         // some steps may be written although the last one was refused: undo puts those back too
@@ -899,6 +921,7 @@ impl JiraApi for Audited {
         r
     }
     async fn change_description(&self, key: &str, description: &str) -> Result<()> {
+        check_whole([description])?;
         let before = self.before(key).await;
         self.inner.change_description(key, description).await?;
         let undo = before.map(
@@ -927,6 +950,7 @@ impl JiraApi for Audited {
         self.inner.token_ends().await
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
+        check_whole([body])?;
         self.inner.add_comment(key, body).await?;
         self.log("commented", key, short(body.trim(), 200));
         Ok(())
@@ -981,6 +1005,7 @@ impl JiraApi for Audited {
         name: &str,
         description: &str,
     ) -> Result<String> {
+        check_whole([name, description])?;
         self.create_once(
             project,
             issue_type,
@@ -1019,6 +1044,7 @@ impl JiraApi for Audited {
         Ok(())
     }
     async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
+        check_whole([text])?;
         self.inner.set_text(key, field, text).await?;
         self.log(
             "field changed",

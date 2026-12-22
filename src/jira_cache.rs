@@ -254,6 +254,11 @@ impl JiraApi for Cached {
         self.get(format!("steps:{key}"), READ_TTL, self.inner.test_steps(key))
             .await
     }
+    async fn steps_of(&self, keys: &[String]) -> Result<HashMap<String, Vec<TestStep>>> {
+        let all: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let name = format!("steps-of:{}", crate::analyzer::fingerprint(&all));
+        self.get(name, READ_TTL, self.inner.steps_of(keys)).await
+    }
     async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
         self.get(
             format!("dates:{execution_key}"),

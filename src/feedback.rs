@@ -15,6 +15,7 @@ use crate::ai::complete_json_with;
 use crate::analyzer::{clip, language_rule, Analyzer};
 use crate::answer::{plain, without_marker};
 use crate::bug_answer::known_value;
+use crate::fit;
 use crate::knowledge::similar;
 use crate::models::{Issue, SuggestedTest, TestStep};
 use crate::specplan::{DesignedStep, PlanCriterion};
@@ -554,12 +555,15 @@ fn shown(kind: Kind, d: &Value) -> Value {
 fn issue_about(i: &Issue) -> String {
     let mut t = format!("{} [{}] {}", i.key, i.issue_type, i.summary);
     if !i.description.trim().is_empty() {
-        t.push_str(&format!("\n{}", clip(i.description.trim(), 2500)));
+        t.push_str(&format!(
+            "\n{}",
+            fit::text(&i.key, &i.description, fit::STORY)
+        ));
     }
     if !i.acceptance_criteria.trim().is_empty() {
         t.push_str(&format!(
             "\nAcceptance criteria:\n{}",
-            clip(i.acceptance_criteria.trim(), 2500)
+            fit::text(&i.key, &i.acceptance_criteria, fit::CRITERIA)
         ));
     }
     t

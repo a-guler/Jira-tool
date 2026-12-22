@@ -26,6 +26,8 @@ use create::Extra;
 pub use create::{own_priority, Made, NewIssue, NotSet};
 #[path = "jira_more.rs"]
 mod more;
+#[path = "jira_steps.rs"]
+mod steps;
 pub use more::{Transition, TEST_PLAN};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
@@ -164,6 +166,15 @@ pub trait JiraApi: Send + Sync {
     /// Empty: none there (they may be in the description).
     async fn test_steps(&self, _key: &str) -> Result<Vec<TestStep>> {
         Ok(vec![])
+    }
+    /// The steps of many tests, by their keys, where a test tool keeps them (also a Gherkin
+    /// scenario, as one step). Tests without any may be left out.
+    async fn steps_of(&self, keys: &[String]) -> Result<HashMap<String, Vec<TestStep>>> {
+        let mut out = HashMap::new();
+        for k in keys {
+            out.insert(k.clone(), self.test_steps(k).await?);
+        }
+        Ok(out)
     }
     /// When each test of an execution was run: (test, day YYYY-MM-DD) for the runs that have a
     /// result. None: the test tool does not say.
@@ -954,6 +965,7 @@ pub fn parse_issue_full(
             .to_string(),
         due_date: str_at(f, &["duedate"]).to_string(),
         end_date: String::new(),
+        steps: vec![],
     }
 }
 
@@ -1019,6 +1031,10 @@ const BY_TYPE: &[(&str, &str)] = &[
         more::TEST_PLAN,
         "com.xpandit.plugins.xray:test-plan-custom-field",
     ),
+    (
+        steps::MANUAL_STEPS,
+        "com.xpandit.plugins.xray:manual-test-steps-custom-field",
+    ),
 ];
 
 pub struct JiraClient {
@@ -1042,6 +1058,8 @@ pub struct JiraClient {
     moved: Mutex<HashMap<String, Option<String>>>,
     /// The test step API found in auto mode (None: none)
     steps_api: Kept<Option<&'static str>>,
+    /// Where the steps of many tests are read.
+    steps_read: Mutex<Option<steps::From>>,
     /// Xray Cloud's API, on Jira Cloud with an Xray API key.
     xray: Option<crate::xray_cloud::XrayCloud>,
     /// Few requests at a time; waits and retries when Jira says it is busy (429 / 503).
@@ -1076,6 +1094,7 @@ impl JiraClient {
             priority_list: Default::default(),
             moved: Default::default(),
             steps_api: Default::default(),
+            steps_read: Default::default(),
             gate: Gate::default(),
         })
     }
@@ -2967,6 +2986,9 @@ impl JiraApi for JiraClient {
     }
     async fn comments(&self, keys: &[String]) -> Result<HashMap<String, Vec<IssueComment>>> {
         self.read_comments(keys).await
+    }
+    async fn steps_of(&self, keys: &[String]) -> Result<HashMap<String, Vec<TestStep>>> {
+        self.read_many_steps(keys).await
     }
     async fn add_to_plan(&self, execution: &str, plan: &str) -> Result<()> {
         self.join_plan(execution, plan).await

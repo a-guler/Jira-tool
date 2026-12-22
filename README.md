@@ -1159,7 +1159,10 @@ the Settings page shows where tokens are kept. The web server version always use
 documents and the project knowledge. Jira and the app itself keep the original texts.
 
 - **What is masked**: passwords, tokens and keys; email addresses; IP addresses; card, bank account, ID and phone numbers.
-  Each can be turned off. Numbers of clauses and versions (`5.3.1.1`) are not mistaken for IP addresses.
+  Each can be turned off. Numbers of clauses and versions (`5.3.1.1`) are not mistaken for IP addresses. The AI gets a
+  placeholder such as `[SECRET_1]`; the original text is put back into its answer (not into generated automation code).
+- **Before anything is written to Jira** the app looks for placeholders that are left in the text and stops there, so a test
+  never says `[HIDDEN]` where the password belongs.
 - **Names to mask**: your own list of customers, projects, systems, people and document numbers. The AI gets a placeholder
   such as `[CUSTOMER_1]`, and the name is put back into its answer, so drafts read as usual. `#` stands for a digit and `*`
   for any letters or digits (`DOC-####`). Capital letters, line breaks inside a name and the Turkish ı/i do not matter.

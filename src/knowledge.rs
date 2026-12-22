@@ -1013,7 +1013,7 @@ impl Analyzer {
                         clip(
                             &format!("{} {}", r.description, r.acceptance_criteria)
                                 .replace('\n', " "),
-                            400
+                            1200
                         )
                     );
                     (r.key.clone(), text)

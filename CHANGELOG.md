@@ -2,6 +2,26 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.77.0
+- Test steps: the analysis, the field review and the search for missing stories now read the steps Xray stores for a test. Before, the AI saw only its title and description.
+- Long texts: stories are sent to the AI up to 30,000 characters (3,000 before), acceptance criteria up to 15,000, and tests in full in most cases. If something still has to be shortened, the app names the stories.
+- Test data: suggested tests now come with the values to use in each step.
+- Passwords: more ways of writing passwords, tokens and keys are recognized and masked, also in tables, JSON and Turkish texts. They are put back into the AI's answer, so a draft no longer shows [HIDDEN].
+- Safety: a text in which a placeholder such as [HIDDEN] is left is not written to Jira. The app asks for the real value instead.
+- Feedback on drafts: a password in a draft no longer damages the other fields.
+- Answers: words such as "customer 1" are no longer mistaken for a masked name, and an answer that breaks off halfway is requested again instead of being used.
+- After this update the next analysis reads all stories once again, as the AI now gets more information.
+
+### Türkçe
+- Test adımları: analiz, alan incelemesi ve eksik hikâye araması artık Xray'in bir test için sakladığı adımları da okur. Önceden yapay zekâ yalnızca başlığı ve açıklamayı görüyordu.
+- Uzun metinler: hikâyeler yapay zekâya 30.000 karaktere kadar (önceden 3.000), kabul kriterleri 15.000 karaktere kadar, testler ise çoğu durumda tam olarak gönderilir. Yine de kısaltma gerekirse uygulama ilgili hikâyeleri belirtir.
+- Test verisi: önerilen testler artık her adımda kullanılacak değerlerle gelir.
+- Parolalar: parola, token ve anahtarların daha fazla yazım biçimi tanınır ve gizlenir; tablolarda, JSON içinde ve Türkçe metinlerde de. Yapay zekânın yanıtına geri konurlar, böylece taslaklarda artık [HIDDEN] görünmez.
+- Güvenlik: içinde [HIDDEN] gibi bir yer tutucu kalan metin Jira'ya yazılmaz. Uygulama bunun yerine gerçek değeri ister.
+- Taslaklara geri bildirim: taslaktaki bir parola artık diğer alanları bozmaz.
+- Yanıtlar: "müşteri 1" gibi sözler artık gizlenmiş bir adla karıştırılmaz; yarıda kesilen bir yanıt kullanılmaz, yeniden istenir.
+- Bu güncellemeden sonraki ilk analiz tüm hikâyeleri bir kez yeniden okur, çünkü yapay zekâ artık daha fazla bilgi alır.
+
 ## 0.76.0
 - Status of NCRs: "Mark verified" can now also change the status of the NCR in Jira. The app offers the changes your workflow allows and asks for the fields they require. "Change status…" does the same for NCRs that are already verified.
 - Test plans: a new test execution can be put into an Xray test plan. Tests that the plan does not contain yet are added to it.

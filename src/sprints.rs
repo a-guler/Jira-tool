@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::ai::complete_json;
 use crate::analyzer::{fingerprint, language_rule, Analyzer};
+use crate::fit;
 use crate::models::{Issue, Sprint};
 use crate::types::{jql_list, match_types};
 
@@ -182,14 +183,6 @@ pub fn quick_verdict(p: &[Problem]) -> &'static str {
 /// The text the readiness check reads (a change makes the saved check out of date).
 pub fn story_fp(i: &Issue) -> String {
     fingerprint(&[&i.summary, &i.description, &i.acceptance_criteria])
-}
-
-fn clip(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        s.to_string()
-    } else {
-        format!("{}…", s.chars().take(n).collect::<String>())
-    }
 }
 
 /// What a story's tests show: none, unlinked (tests look like they cover it), not run, failing,
@@ -471,11 +464,11 @@ impl Analyzer {
             } else {
                 format!(" · Components: {}", s.components.join(", "))
             },
-            clip(s.description.trim(), 3000),
+            fit::text(&s.key, &s.description, fit::STORY),
             if s.acceptance_criteria.trim().is_empty() {
                 "(none)".to_string()
             } else {
-                clip(s.acceptance_criteria.trim(), 3000)
+                fit::text(&s.key, &s.acceptance_criteria, fit::CRITERIA)
             },
         );
         if !s.parent.is_empty() {

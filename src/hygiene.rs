@@ -15,6 +15,7 @@ use crate::ai::complete_read;
 use crate::analyzer::{clip, coverage_map, fingerprint, language_rule, Analyzer};
 use crate::answer::{self, End, Read, Unread};
 use crate::bugs::steps_from_description;
+use crate::fit;
 use crate::models::{Issue, TestRun, TestStep};
 use crate::release::{failed, is_result};
 
@@ -686,7 +687,7 @@ impl Analyzer {
         if steps.is_empty() {
             user.push_str(&format!(
                 "Description:\n{}\n",
-                clip(t.description.trim(), 3000)
+                fit::text(&t.key, &t.description, fit::TEST)
             ));
         } else {
             let pre = t
@@ -700,7 +701,7 @@ impl Analyzer {
             if !from_description && !thin(&pre) {
                 user.push_str(&format!(
                     "Description / preconditions:\n{}\n",
-                    clip(pre.trim(), 1500)
+                    fit::text(&t.key, &pre, fit::ISSUE)
                 ));
             }
             user.push_str("Steps:\n");
@@ -720,7 +721,7 @@ impl Analyzer {
                 "\nSTORY {}: {}\nAcceptance criteria:\n{}\n",
                 s.key,
                 s.summary,
-                clip(s.acceptance_criteria.trim(), 1500)
+                fit::text(&s.key, &s.acceptance_criteria, fit::CRITERIA)
             ));
         }
         if !kn.environment.is_empty() {

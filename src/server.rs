@@ -361,6 +361,10 @@ fn busy(e: &anyhow::Error) -> Option<ApiError> {
             e.downcast_ref::<crate::audit::ChangedSince>()
                 .map(|c| ApiError(StatusCode::CONFLICT, c.to_string()))
         })
+        .or_else(|| {
+            e.downcast_ref::<crate::privacy::StillHidden>()
+                .map(|h| ApiError(StatusCode::BAD_REQUEST, h.to_string()))
+        })
 }
 
 pub fn router(state: AppState) -> Router {
@@ -824,7 +828,16 @@ async fn guard(
             project: crate::privacy::project_in(req.uri().path()),
             ..Default::default()
         };
-        crate::privacy::about(what, next.run(req)).await
+        let work = crate::privacy::about(what, next.run(req));
+        let (mut r, cut) = crate::fit::watch(work).await;
+        if !cut.is_empty() {
+            // the page says so next to the answer
+            let told = crate::fit::told(&cut);
+            if let Ok(v) = HeaderValue::from_str(&told) {
+                r.headers_mut().insert("x-ai-cut", v);
+            }
+        }
+        r
     }
 }
 
@@ -912,9 +925,12 @@ where
     let about = crate::privacy::now_about();
     tokio::spawn(async move {
         let end = EndJob(&t);
-        match crate::privacy::about(about, work).await {
+        let (done, cut) = crate::fit::watch(crate::privacy::about(about, work)).await;
+        match done {
             Ok(note) => {
-                t.set_note(&note);
+                let cut = crate::fit::told(&cut);
+                let both = [note.as_str(), &cut].into_iter().filter(|t| !t.is_empty());
+                t.set_note(&both.collect::<Vec<_>>().join("\n"));
                 t.finish(JobState::Done, None);
             }
             Err(e) => {

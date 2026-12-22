@@ -1036,9 +1036,17 @@ from `from` (`outward`, `inward`, `both` when the link type has the same words o
 Features do not mask texts themselves. `build_backends` wraps the metered gateway in `Private` and the embedder in
 `PrivateEmbedder`, so the system prompt (with the project knowledge), the user prompt and the texts for similarity search
 all pass the same `Masks`. A `Session` per request numbers what it hides (`[EMAIL_1]`, `[CUSTOMER_1]`), and puts it back into
-the answer, also when the model drops the brackets or changes the case; values are escaped when the answer is JSON.
+the answer, also as `CUSTOMER_1` or `[customer 1]`; "customer 1" without brackets are the model's own words.
 `[CUSTOMER_1]` always stands for the spelling in the user's list, another spelling in the text gets `[CUSTOMER_1b]`.
-A text that already has such a name keeps it, and the number is not used. Secrets become `[HIDDEN]` and never come back.
+A text that already has such a name keeps it, and the number is not used.
+
+- **Secrets** (`privacy/find.rs`) are found by the name in front of, behind or above them (`"password": …`, `db_password=`,
+  `şifresi:`, a table's column) or by their form (keys of known services, `Bearer …`, private keys). A name without a sign
+  after it counts only when letters and digits are mixed. They come back as `[SECRET_1]`; code for test automation and
+  texts for similarity search have `[HIDDEN]` instead.
+- **JSON in a text** (drafts in feedback) is found and each of its texts is masked on its own (`each_text`), so a value ends
+  where its quotes end and the draft stays readable.
+- **Writes to Jira**: `audit.rs` checks the texts of every write with `check_whole`; a placeholder that is left stops it.
 
 - **Addresses and clause numbers**: four numbers with dots are an IP address when the text says so (server, host, ping, a port,
   a scheme, a mask), when they are in a private range, or when a part is larger than clause numbers get; not after
@@ -1047,6 +1055,20 @@ A text that already has such a name keeps it, and the number is not used. Secret
 - **List of requests** (`ai_sent`): purpose (from the title of the answer's schema), project and document (`privacy::about`,
   a task-local set by the request guard, the job runner and features that read documents), server, model, size, how much
   was masked. The texts of the last 50 are in memory only.
+
+### Long texts (`fit.rs`)
+
+`fit::text` cuts at one place's limits: 30,000 characters of a story, 15,000 of its criteria, 6,000 of a test and 40,000 of all tests of
+a story together (`fit::share`: short ones leave their room to long ones). `fit::batches` puts fewer entries into a request when they
+are long. A text that was cut, here or because the server found it too long (`ai::shortened`), is noted in a task-local (`fit::watch`):
+the request guard turns it into the header `x-ai-cut`, which the page shows as a card, and `run_background` into the job's note.
+The analysis keeps `StoryGap::cut` with the saved result, so the report's warning stays when the result is used again.
+
+### Steps of many tests (`jira_steps.rs`)
+
+`JiraApi::steps_of` reads the steps Xray keeps outside the description: with a search for the field "Manual Test Steps", else with Xray's
+export (`/api/test?keys=`), else test by test (at most 1,000). The first tests decide which way works. Xray Cloud: `getTests`.
+`Issue::test_text` is the description with these steps; analysis, field review, missing stories and similarity search use it.
 
 ### Images (`pictures.rs`)
 

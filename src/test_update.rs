@@ -6,8 +6,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::ai::complete_json_with;
-use crate::analyzer::{clip, language_rule, Analyzer};
+use crate::analyzer::{language_rule, Analyzer};
 use crate::config::JiraDeployment;
+use crate::fit;
 use crate::models::{Issue, TestStep};
 use crate::specplan::DesignedStep;
 use crate::stale::line_diff;
@@ -134,12 +135,12 @@ fn question(
         "STORY {}: {}\n{}",
         story.key,
         story.summary,
-        clip(&story.description, 4000)
+        fit::text(&story.key, &story.description, fit::STORY)
     )];
     if !story.acceptance_criteria.trim().is_empty() {
         p.push(format!(
             "Acceptance criteria:\n{}",
-            clip(&story.acceptance_criteria, 3000)
+            fit::text(&story.key, &story.acceptance_criteria, fit::CRITERIA)
         ));
     }
     if let Some(c) = change {

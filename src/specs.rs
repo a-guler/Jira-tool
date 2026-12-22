@@ -692,7 +692,7 @@ impl Analyzer {
                         let body = clip(
                             &format!("{} {}", st.description, st.acceptance_criteria)
                                 .replace('\n', " "),
-                            300,
+                            1500,
                         );
                         text.push_str(&format!(
                             "\n- {} {} | {}",

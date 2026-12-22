@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use crate::ai::{complete_json, Ai, Entries, Learned, Light, Tier};
 use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
+use crate::fit;
 use crate::jira::JiraApi;
 use crate::limits::estimate_tokens;
 use crate::models::{Category, GapAnalysis, Issue, ProjectBrief, StoryGap};
@@ -27,7 +28,8 @@ For each requirement you get its description, acceptance criteria and the existi
 2. List the missing scenarios concretely: unverified acceptance criteria, negative paths, boundary values,
    permissions/roles, error handling, data validation, integration points, regressions for bugs.
 3. Write suggested_tests ONLY for missing scenarios; never duplicate an existing test.
-   Each test: clear title (<= 120 chars), preconditions, 3-10 concrete steps each with an expected result,
+   Each test: clear title (<= 120 chars), preconditions, 3-10 concrete steps each with an expected result
+   and in `data` the exact values to use in that step (empty when it needs none),
    type (functional|negative|edge|security|performance|regression), priority (Highest|High|Medium|Low).
    Set `covers` to the requirement key. At most 5 suggested tests per requirement, most valuable first.
 Return one entry in `stories` for every requirement you were given.
@@ -98,6 +100,8 @@ struct Todo {
     /// Fingerprint of the input, for the result cache.
     fp: String,
     tier: Tier,
+    /// The prompt does not hold all of the story or its tests.
+    cut: bool,
 }
 
 /// The AI answered for none of the stories: there is nothing new to report.
@@ -448,8 +452,47 @@ impl Analyzer {
         out
     }
 
+    /// The steps of the tests, put into them: Xray keeps them outside the description. `first`:
+    /// the tests that matter most, when not all can be read. Says what was not read.
+    pub async fn read_steps(&self, tests: &mut [Issue], first: &HashSet<String>) -> Option<String> {
+        let mut keys: Vec<String> = tests.iter().map(|t| t.key.clone()).collect();
+        keys.sort_by_key(|k| !first.contains(k));
+        if keys.is_empty() {
+            return None;
+        }
+        let mut found = match self.jira.steps_of(&keys).await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("steps of the tests not read: {e:#}");
+                return Some(format!(
+                    "The steps of the tests were not read, so the AI sees only their titles and descriptions: {}",
+                    crate::trouble::text(&e)
+                ));
+            }
+        };
+        if found.is_empty() {
+            return None;
+        }
+        let mut missing = 0;
+        for t in tests {
+            match found.remove(&t.key) {
+                Some(s) => t.steps = s,
+                None => missing += 1,
+            }
+        }
+        (missing > 0).then(|| {
+            format!("The steps of {missing} tests were not read; the AI sees only their titles and descriptions.")
+        })
+    }
+
     /// The text the AI gets for one story: the story, its tests and possibly related tests.
-    fn story_prompt(&self, r: &Issue, ctx: &StoryContext) -> String {
+    /// Also whether something of them was left out.
+    fn story_prompt(&self, r: &Issue, ctx: &StoryContext) -> (String, bool) {
+        let mut cut = false;
+        let mut clip = |t: &str, most: usize| {
+            cut |= t.trim().chars().count() > most;
+            clip(t, most)
+        };
         let (cov, possible) = (&ctx.cov, &ctx.possible);
         let ncrs = ctx
             .related
@@ -463,37 +506,46 @@ impl Analyzer {
             r.summary,
             r.priority,
             r.components.join(", "),
-            clip(&r.description, 3000)
+            clip(&r.description, fit::STORY)
         )];
         if !r.acceptance_criteria.is_empty() {
             p.push(format!(
                 "Acceptance criteria:\n{}",
-                clip(&r.acceptance_criteria, 2000)
+                clip(&r.acceptance_criteria, fit::CRITERIA)
             ));
         }
         let existing = cov.get(&r.key).map(Vec::as_slice).unwrap_or_default();
+        let maybe = possible.get(&r.key).map(Vec::as_slice).unwrap_or_default();
+        let texts: Vec<String> = existing
+            .iter()
+            .chain(maybe.iter().map(|m| &m.0))
+            .map(Issue::test_text)
+            .collect();
+        let most = fit::share(texts.iter().map(|t| t.chars().count()));
+        let (theirs, others) = texts.split_at(existing.len());
+        let mut test_text = |t: &str| clip(t, most).replace('\n', "\n    ");
         p.push(format!("Existing tests ({}):", existing.len()));
-        for t in existing {
+        for (t, text) in existing.iter().zip(theirs) {
             p.push(format!(
                 "  - {}: {}\n    {}",
                 t.key,
                 t.summary,
-                clip(&t.description, 600)
+                test_text(text)
             ));
         }
-        if let Some(maybe) = possible.get(&r.key).filter(|m| !m.is_empty()) {
+        if !maybe.is_empty() {
             p.push(format!(
                 "Possibly related tests NOT linked to this requirement ({}), found by similarity. \
                  Count them as coverage only if they really test this requirement:",
                 maybe.len()
             ));
-            for (t, sim) in maybe {
+            for ((t, sim), text) in maybe.iter().zip(others) {
                 p.push(format!(
                     "  - {}: {} (similarity {:.2})\n    {}",
                     t.key,
                     t.summary,
                     sim,
-                    clip(&t.description, 400)
+                    test_text(text)
                 ));
             }
         }
@@ -515,7 +567,7 @@ impl Analyzer {
                 p.push(section);
             }
         }
-        p.join("\n")
+        (p.join("\n"), cut)
     }
 
     /// Identifies the AI input for a cached result: the same story text, tests, model and
@@ -600,9 +652,11 @@ impl Analyzer {
         // The stories the AI has to look at
         let mut todo: Vec<Todo> = Vec::new();
         for r in reqs {
-            let mut prompt = self.story_prompt(r, ctx);
+            let (mut prompt, mut cut) = self.story_prompt(r, ctx);
             if window > 0 {
-                prompt = clip_tokens(&prompt, max_story);
+                let fits = clip_tokens(&prompt, max_story);
+                cut |= fits != prompt;
+                prompt = fits;
             }
             let tier = self.tier_for(&prompt);
             let fp = self.fingerprint(tier, gap_system, &prompt);
@@ -617,6 +671,7 @@ impl Analyzer {
                     prompt,
                     fp,
                     tier,
+                    cut,
                 }),
             }
         }
@@ -639,7 +694,10 @@ impl Analyzer {
         for item in todo {
             let t = estimate_tokens(&item.prompt);
             let n = cur.len() as u64 + 1;
-            let too_big = window > 0 && fixed + cur_tokens + t + answer_room(n) > window;
+            let too_big = match window {
+                0 => cur_tokens + t > fit::ENTRIES,
+                _ => fixed + cur_tokens + t + answer_room(n) > window,
+            };
             let other_model = cur.first().is_some_and(|c| c.tier != item.tier);
             if !cur.is_empty() && (cur.len() >= self.s.ai_batch_size || too_big || other_model) {
                 batches.push(std::mem::take(&mut cur));
@@ -710,7 +768,8 @@ impl Analyzer {
                 for (i, t) in batch.iter().enumerate() {
                     got.push(match answers.found.remove(&i) {
                         Some(sg) => {
-                            let sg = sg.of(&t.key);
+                            let mut sg = sg.of(&t.key);
+                            sg.cut = t.cut || answers.cut.contains(&i);
                             self.keep_story(project, t, &sg);
                             sg
                         }
@@ -722,6 +781,7 @@ impl Analyzer {
                             suggested_tests: vec![],
                             failed: true,
                             earlier: false,
+                            cut: false,
                         },
                     });
                 }
@@ -846,7 +906,7 @@ impl Analyzer {
         tracker.stage(Stage::Fetch);
         // stories, tests and NCRs at the same time
         let (fetched, ncrs) = tokio::join!(self.fetch(project), self.fetch_ncrs_with_note(project));
-        let (reqs, tests) = fetched?;
+        let (reqs, mut tests) = fetched?;
         let mut warnings: Vec<String> = limit_warnings(reqs.len(), tests.len());
         let ncrs = match ncrs {
             Ok((n, note)) => {
@@ -881,6 +941,21 @@ impl Analyzer {
             .iter()
             .map(|(k, v)| (k.clone(), v.iter().map(|n| n.key.clone()).collect()))
             .collect();
+        let linked: HashSet<String> = coverage_map(&reqs, &tests)
+            .into_values()
+            .flatten()
+            .map(|t| t.key)
+            .collect();
+        if self.embedder.is_some() {
+            // any test may be about a story
+            warnings.extend(self.read_steps(&mut tests, &linked).await);
+        } else {
+            let (mut some, rest): (Vec<Issue>, Vec<Issue>) =
+                tests.into_iter().partition(|t| linked.contains(&t.key));
+            warnings.extend(self.read_steps(&mut some, &linked).await);
+            some.extend(rest);
+            tests = some;
+        }
         let cov = coverage_map(&reqs, &tests);
         let (possible, test_vecs) = match &self.embedder {
             Some(e) if !reqs.is_empty() => {
@@ -952,6 +1027,12 @@ impl Analyzer {
                 if none == 1 { "it" } else { "them" },
             ));
         }
+        let cut: Vec<String> = gaps
+            .iter()
+            .filter(|g| g.cut)
+            .map(|g| g.key.clone())
+            .collect();
+        warnings.extend(Some(fit::told(&cut)).filter(|w| !w.is_empty()));
         let reused = tracker.snapshot().reused;
 
         // Save drafts, skipping exact and (with embeddings) near-duplicates of existing tests,

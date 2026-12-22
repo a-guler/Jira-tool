@@ -28,7 +28,7 @@ pub trait Embedder: Send + Sync {
 /// Text that represents an issue for similarity search.
 pub fn issue_text(i: &Issue) -> String {
     let mut t = i.summary.clone();
-    for part in [&i.description, &i.acceptance_criteria] {
+    for part in [&i.test_text(), &i.acceptance_criteria] {
         if !part.trim().is_empty() {
             t.push('\n');
             t.push_str(part.trim());

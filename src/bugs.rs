@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use crate::ai::complete_read;
 use crate::analyzer::{language_rule, Analyzer};
 use crate::bug_answer::{fill_in, known_value, title_of, BugAnswer};
+use crate::fit;
 use crate::jira::{FieldChange, NewIssue, SeverityField};
 use crate::linkrules::{rule_for, types_of, wording};
 use crate::models::{Issue, TestStep};
@@ -666,7 +667,7 @@ impl Analyzer {
             "TEST {}: {}\n{}\n",
             test.key,
             test.summary,
-            clip(&test.description, 600)
+            fit::text(&test.key, &test.description, fit::ISSUE)
         );
         if !steps.is_empty() {
             user.push_str("STEPS\n");
@@ -703,8 +704,8 @@ impl Analyzer {
                 "STORY {}: {}\n{}\nAcceptance criteria: {}\n",
                 s.key,
                 s.summary,
-                clip(&s.description, 600),
-                clip(&s.acceptance_criteria, 600)
+                fit::text(&s.key, &s.description, fit::ISSUE),
+                fit::text(&s.key, &s.acceptance_criteria, fit::ISSUE)
             ));
         }
         user.push_str(&format!(
