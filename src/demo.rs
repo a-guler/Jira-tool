@@ -1548,6 +1548,100 @@ fn demo_story(user: &str) -> String {
 }
 
 /// A small specification for the demo: some requirements the stories describe, some partly, some not.
+/// Tests for the written rules of the sample standard. For another one: its rules as they are.
+fn demo_rules(user: &str) -> String {
+    type Known = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static [(&'static str, &'static str)],
+        &'static [&'static str],
+    );
+    const KNOWN: &[Known] = &[
+        ("4.1", "Order list shows status sign, order number and status text together", "functional", &[
+            ("Open the order list with orders in several states.", "Each row shows the status sign and the order number of the same order."),
+            ("Look at the text beside the sign.", "The name of the status stands next to its sign."),
+            ("Sort the list by order number.", "Sign, number and text of each order stay together."),
+        ], &["Is the text of the status also required where there is no room for it, for example in a map or a small list?"]),
+        ("4.2", "Translated interface keeps the status codes", "functional", &[
+            ("Switch the interface to another language.", "The names of the states are translated."),
+            ("Compare the codes with the original language.", "Every code is unchanged, for example SNT."),
+            ("Export the order.", "The exported order has the original code."),
+        ], &[]),
+        ("5.1", "An order without a status is shown as new", "edge", &[
+            ("Send an order message whose status is empty.", "The message is accepted."),
+            ("Open the order.", "It is shown with the status New (NEW)."),
+        ], &["How is an order shown whose status is not one of the codes of TABLE I?"]),
+        ("5.2", "Status sign has the specified form and colour", "functional", &[
+            ("Open one order of each group: open, active, closed and problem.", "Each order has a sign."),
+            ("Compare form, colour and outline of each sign with TABLE II.", "All of them are as in the table."),
+        ], &[]),
+        ("5.3", "Message with a missing field is refused", "negative", &[
+            ("Send an order message without the customer name.", "The message is refused with a reason code of TABLE A-I."),
+            ("Open the order list.", "The order is not in the list."),
+        ], &[]),
+        ("5.5", "Steps of sending an order are carried out in order", "functional", &[
+            ("Send an order and record the exchange between the systems.", "The connection is made before the message is sent."),
+            ("Look at the answer of the receiving system.", "It comes after the check against TABLE III: a confirmation or a reason code."),
+        ], &["How long does the sending system wait for the answer, and does it send the message again?"]),
+        ("5.6", "Printed list shows the status signs in colour", "functional", &[
+            ("Print the list of orders on a colour printer.", "Each status sign has the colour of TABLE II."),
+        ], &[]),
+        ("5.7", "Parts of an order are placed as in the figure", "functional", &[
+            ("Open an order in the list.", "Status sign, order number and text are visible."),
+            ("Compare their places with FIGURE 1.", "Each part is where the figure shows it."),
+        ], &[]),
+        ("A.1", "Refused message is answered with a reason code", "negative", &[
+            ("Send an order message with an invalid order number.", "The message is refused."),
+            ("Read the answer.", "It has one of the reason codes of TABLE A-I that fits the error."),
+        ], &[]),
+    ];
+    let mut out = vec![];
+    for part in user.split("=== ").skip(1) {
+        let (name, rest) = part.split_once(": ").unwrap_or((part, ""));
+        let head = rest.lines().next().unwrap_or_default();
+        let number = head.split_whitespace().next().unwrap_or_default();
+        let rules: Vec<&str> = rest
+            .lines()
+            .filter(|l| {
+                l.contains("(mandatory)") || l.contains("(recommended)") || l.contains("(optional)")
+            })
+            .collect();
+        let step = |(a, e): (&str, &str)| json!({"action": a, "data": "", "expected": e});
+        let known = KNOWN
+            .iter()
+            .find(|k| k.0 == number && user.contains("XS-4100"));
+        let tests: Vec<serde_json::Value> = match known {
+            Some((_, title, kind, steps, _)) => {
+                vec![
+                    json!({"title": title, "rules": (1..=rules.len()).map(|n| n.to_string()).collect::<Vec<_>>(), "technique": "use case", "type": kind,
+                    "preconditions": "Orders in all states exist.", "steps": steps.iter().copied().map(step).collect::<Vec<_>>()}),
+                ]
+            }
+            None => {
+                let one = |(n, r): (usize, &&str)| {
+                    let said = r.split_once(") ").map_or(*r, |x| x.1);
+                    json!({"title": format!("{}: {}", head.split_once(' ').map_or(head, |h| h.1), crate::analyzer::clip(said, 90)), "rules": [(n + 1).to_string()], "technique": "use case", "type": "functional", "preconditions": "",
+                        "steps": [step(("Bring the product into the situation the clause describes.", "The situation is there.")), step(("Compare what the product does with the clause.", said))]})
+                };
+                rules.iter().enumerate().map(one).collect()
+            }
+        };
+        out.push(json!({"clause": name, "tests": tests, "questions": known.map(|k| k.4).unwrap_or_default()}));
+    }
+    json!({ "clauses": out }).to_string()
+}
+
+/// A made-up standard (`scripts/sample-standard.py`), and its next edition.
+pub const SAMPLE_STANDARD: (&str, &[u8]) = (
+    "XS-4100A.pdf",
+    include_bytes!("../static/demo/XS-4100A.pdf"),
+);
+pub const NEXT_STANDARD: (&str, &[u8]) = (
+    "XS-4100B.pdf",
+    include_bytes!("../static/demo/XS-4100B.pdf"),
+);
+
 pub const SAMPLE_SPEC: &str = "Web Shop - System Requirements Specification v1.2
 
 1 Introduction
@@ -2288,6 +2382,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::specplan::WRITE_SYSTEM) {
             return Ok(demo_write(user));
+        }
+        if system.starts_with(crate::standards::work::RULES_SYSTEM) {
+            return Ok(demo_rules(user));
         }
         if system.starts_with(crate::specplan::TESTS_SYSTEM) {
             return Ok(demo_design(user));

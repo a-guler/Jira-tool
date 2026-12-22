@@ -50,7 +50,7 @@ fn number(version: &str) -> Vec<u32> {
 
 impl Store {
     /// A file next to the database, named after it: another database may be in the same folder.
-    fn beside(&self, name: &str) -> PathBuf {
+    pub(crate) fn beside(&self, name: &str) -> PathBuf {
         match self.path() {
             Some(db) => {
                 let stem = db.file_stem().unwrap_or_default().to_string_lossy();

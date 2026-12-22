@@ -184,6 +184,8 @@ pub struct Knowledge {
     pub story_rules: Vec<String>,
     /// Rejected test drafts: (story, title, why).
     pub rejected: Vec<(String, String, String)>,
+    /// What the standards the project uses say.
+    pub clauses: crate::standards::cite::Clauses,
 }
 
 fn setting_key(project: &str) -> String {
@@ -229,7 +231,7 @@ fn same_text(entry: &Value, text: &str) -> bool {
 }
 
 /// Does `text` mention `term` as a word (case ignored)?
-fn mentions(text: &str, term: &str) -> bool {
+pub(crate) fn mentions(text: &str, term: &str) -> bool {
     let t = term.trim().to_lowercase();
     if t.is_empty() {
         return false;
@@ -388,6 +390,10 @@ impl Knowledge {
         if !facts.is_empty() {
             out.push(facts);
         }
+        let clauses = self.clauses.text_for(text);
+        if !clauses.is_empty() {
+            out.push(clauses);
+        }
         let answers: Vec<String> = self
             .answers
             .iter()
@@ -438,6 +444,10 @@ impl Knowledge {
         let facts = self.application_text(text);
         if !facts.is_empty() {
             s.push_str(&format!("\n{facts}"));
+        }
+        let clauses = self.clauses.text_for(text);
+        if !clauses.is_empty() {
+            s.push_str(&format!("\n{clauses}"));
         }
         if !answers.is_empty() {
             s.push_str(&format!(
@@ -534,7 +544,11 @@ impl Analyzer {
                 return Knowledge::default();
             }
         };
-        Knowledge {
+        let clauses = self.store.clauses_of(project).unwrap_or_else(|e| {
+            tracing::warn!("the standards of {project} not read: {e:#}");
+            Default::default()
+        });
+        let mut k = Knowledge {
             glossary: v["glossary"]
                 .as_array()
                 .into_iter()
@@ -587,7 +601,15 @@ impl Analyzer {
                     ))
                 })
                 .collect(),
+            clauses,
+        };
+        // the team's own meaning of a term comes first
+        for (t, m) in std::mem::take(&mut k.clauses.terms) {
+            if !k.glossary.iter().any(|(x, _)| x.eq_ignore_ascii_case(&t)) {
+                k.glossary.push((t, m));
+            }
         }
+        k
     }
 
     /// Keep the AI's brief, and return the brief to use: the user's fields where they set them.

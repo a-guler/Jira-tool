@@ -189,7 +189,7 @@
   .icon-b[aria-expanded=true] { background:var(--accent-soft); color:var(--accent); }
   .page-help { font-size:13px; color:var(--muted); padding:0 0 10px; max-width:920px; } .page-help p { margin:0 0 6px; } .page-help p:last-child { margin:0; }
   .menu { position:relative; display:inline-flex; } .menu-list { position:absolute; z-index:30; top:calc(100% + 4px); left:0; min-width:200px; max-width:340px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:4px; }
-  .menu-list.right { left:auto; right:0; } .menu-list hr { border:none; border-top:1px solid var(--line); margin:4px 0; }
+  .menu-list hr { border:none; border-top:1px solid var(--line); margin:4px 0; }
   .menu-list > a, .menu-list > button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:6px 10px; color:var(--ink); text-decoration:none; font-weight:400; white-space:normal; min-height:0; }
   .menu-list > :is(a, button):hover:not(:disabled), .menu-list > :is(a, button):focus-visible { background:var(--neutral-soft); } .menu-list small { display:block; color:var(--muted); font-size:12px; } .menu-list > .danger { color:var(--bad); }
   .card.folds { padding:0; } .fold-b > .card { border:none; padding:0; margin:0; } .fold + .fold { border-top:1px solid var(--line); } .fold > summary { display:flex; gap:8px; align-items:center; padding:6px 14px; cursor:pointer; list-style:none; } .fold > summary:hover { background:var(--subtle); }
@@ -209,7 +209,7 @@
   dialog.askdlg h2 { margin:0 0 8px; font-size:17px; }
   .ask-msg p { margin:0 0 8px; line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; }
   .ask-label { display:block; margin-top:6px; } .ask-label > span { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
-  .ask-field { width:100%; box-sizing:border-box; } textarea.ask-field { font:inherit; font-size:13px; resize:vertical; }
+  .ask-note { display:block; margin-top:2px; } .ask-field { width:100%; box-sizing:border-box; } textarea.ask-field { font:inherit; font-size:13px; resize:vertical; }
   .ask-field.invalid { border-color:var(--bad); box-shadow:0 0 0 3px var(--bad-soft); }
   .ask-hint { font-size:11px; margin-top:4px; text-align:right; }
   .ask-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
@@ -475,6 +475,25 @@
   .pl-group { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 14px; background:var(--subtle); border-bottom:1px solid var(--line); font-size:14px; }
   .pl-acts { flex:none; white-space:nowrap; } .pl-reqs { margin:6px 0; padding-left:20px; font-size:13px; } .pl-reqs li { margin:2px 0; } #specs .gr-title { white-space:normal; }
   @media (max-width: 1000px) { .pl-steps { grid-template-columns:repeat(3, minmax(0, 1fr)); } } @media (max-width: 560px) { .pl-steps { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  .std-steps { grid-template-columns:repeat(4, minmax(0, 1fr)); } .std-steps .pl-step .pl-s { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } @media (max-width:760px) { .std-steps { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  .std-name { font-weight:600; text-align:left; } #standards .gap-head select { max-width:240px; } #standards .gap-head > .sp-info { flex:1 1 220px; font-size:12px; } #standards h3 { margin:0 0 6px; font-size:13px; } #standards h3:not(:first-child) { margin-top:12px; }
+  .std-ways { display:flex; flex-wrap:wrap; gap:4px 18px; } .std-ways .check, .std-rel, .std-head .check { display:inline-flex; gap:6px; align-items:center; font-size:13px; } .std-set { display:grid; grid-template-columns:1fr 1fr; gap:20px; } .std-set .std-ways { flex-direction:column; } @media (max-width:760px) { .std-set { grid-template-columns:1fr; } }
+  .std-grid { display:grid; grid-template-columns:minmax(200px, 290px) minmax(0, 1fr); gap:12px; align-items:start; } .std-grid.with-page { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } @media (max-width:900px) { .std-grid, .std-grid.with-page { grid-template-columns:minmax(0, 1fr); } }
+  .std-tree { padding:8px; position:sticky; top:52px; max-height:calc(100vh - 64px); overflow:auto; } .std-tree input[type=search] { width:100%; } .std-all { text-align:right; } @media (max-width:900px) { .std-tree { position:static; max-height:300px; } }
+  .std-ch { display:flex; align-items:center; gap:6px; border-radius:6px; padding:0 4px; } .std-ch.l2 { padding-left:18px; } .std-ch.l3 { padding-left:32px; } .std-ch.on { background:var(--accent-soft); } .std-ch:not(.on):hover { background:var(--subtle); } .std-nocb { width:13px; flex:none; }
+  .std-chb { flex:1; min-width:0; display:flex; gap:6px; align-items:center; border:none; background:none; padding:3px 0; text-align:left; font-size:13px; min-height:0; } .std-chb > span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .std-ch.l1 .std-chb { font-weight:600; } .std-ch.info .std-chb { color:var(--muted); font-weight:400; }
+  .std-head { display:flex; gap:8px; align-items:center; margin:2px 0 8px; font-size:14px; } .linkish + .std-pg { margin-left:6px; } .std-pg { border:1px solid var(--line); background:var(--card); border-radius:5px; padding:0 5px; font-size:11px; min-height:18px; line-height:16px; color:var(--muted); white-space:nowrap; } .std-pg:hover { border-color:var(--accent); color:var(--accent); }
+  .std-item { padding:8px 12px; } .std-item.off { opacity:.62; } .std-item.std-found { box-shadow:0 0 0 2px var(--accent); } .std-ih { display:flex; gap:8px; align-items:center; font-size:13px; } .std-ih select { font-size:12px; min-height:24px; padding:0 22px 0 6px; }
+  .std-text { font-size:13px; margin-top:4px; white-space:pre-line; overflow-wrap:anywhere; } .std-text mark { color:inherit; background:none; box-shadow:inset 0 -2px 0 var(--bad); } .std-text mark.std-should { box-shadow:inset 0 -2px 0 var(--warn); } .std-text mark.std-may { box-shadow:inset 0 -2px 0 var(--line); }
+  .std-tbl { overflow:auto; max-height:480px; margin-top:6px; border:1px solid var(--line); border-radius:6px; } .std-tbl table { border:none; } .std-tbl th { position:sticky; top:0; z-index:1; } .std-tbl td, .std-tbl th { font-size:12px; padding:3px 8px; vertical-align:top; white-space:pre-line; } .std-role { font-weight:400; font-size:11px; opacity:.85; } .std-skip { opacity:.55; } .std-group td { background:var(--subtle); font-weight:600; }
+  .std-pen { padding:0 !important; opacity:0; min-height:0 !important; line-height:1; font-size:12px !important; } tr:hover .std-pen, .std-pen:focus { opacity:1; } .std-sign { display:block; max-width:110px; max-height:80px; background:#fff; border-radius:3px; } .std-fig { display:block; max-width:100%; max-height:420px; margin-top:6px; background:#fff; border:1px solid var(--line); border-radius:6px; }
+  .std-page { position:sticky; top:52px; max-height:calc(100vh - 64px); overflow:auto; padding:8px; } .std-page img { width:100%; background:#fff; border:1px solid var(--line); } .std-warn { background:var(--warn-soft); color:var(--warn-ink); border-color:transparent; font-size:13px; } .std-warn > div { margin-top:4px; }
+  .std-hit { padding:8px 14px; border-top:1px solid var(--line); font-size:13px; } .std-small { font-size:12px; color:var(--muted); margin-top:2px; } .std-clamp { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; } .std-test { font-size:12px; margin:0 0 3px; min-width:200px; }
+  .std-cases { margin-top:8px; font-size:13px; } .std-cases > summary { cursor:pointer; font-weight:600; } .std-src { margin-top:8px; font-size:13px; } .std-pics { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; align-items:center; } .std-pics img { max-width:180px; max-height:110px; background:#fff; border:1px solid var(--line); border-radius:4px; display:block; }
+  .std-ai { display:inline-flex !important; gap:6px; align-items:center; margin-left:10px; vertical-align:middle; }
+  .std-plan { border:none; } .std-plan td { vertical-align:top; border:none; padding:3px 12px 3px 0; } .std-plan td:first-child { text-align:right; width:44px; font-size:15px; } .std-kinds { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; } .std-sent { max-height:260px; overflow:auto; font-size:12px; white-space:pre-line; } .std-sent > div { padding:4px 0; border-bottom:1px solid var(--line); }
+  .std-q { padding:8px 0; border-top:1px solid var(--line); font-size:13px; } .std-q .toolbar { margin:4px 0 0; } .std-q input { flex:1; } .std-rel { display:flex; padding:2px 0; } .std-rel.l2 { padding-left:22px; } .std-cols { display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; }
+  .std-ba { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:4px; font-size:12px; } .std-ba del { background:var(--bad-soft); color:var(--bad-ink); text-decoration:none; } .std-ba ins { background:var(--ok-soft); color:var(--ok-ink); text-decoration:none; } .std-mx .std-clamp { -webkit-line-clamp:2; }
   .sp-zone .toolbar { justify-content:center; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
   .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
   .gap-ev summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:4px; } .gap-ev ul { margin:6px 0 0; padding-left:18px; font-size:13px; } .gap-ev li { margin:2px 0; }
@@ -733,6 +752,7 @@
   <section id="drafts" hidden></section>
   <section id="stories" hidden></section>
   <section id="specs" hidden></section>
+  <section id="standards" hidden></section>
   <section id="knowledge" hidden></section>
   <section id="fields" hidden></section>
   <section id="suite" hidden></section>
@@ -1122,7 +1142,7 @@ function askForm(o, fields, read) {
     dlg.querySelector(o.focus || "textarea, input, select")?.focus();
   });
 }
-const askField = (label, field, hint) => el("label", { class: "ask-label" }, el("span", {}, label), field, hint ? el("small", { class: "muted" }, hint) : null);
+const askField = (label, field, hint) => el("label", { class: "ask-label" }, el("span", {}, label), field, hint ? el("small", { class: "muted ask-note" }, hint) : null);
 // When the clipboard cannot be written: the text in a box to copy by hand.
 const copyBox = text => dialogBox({ title: "Copy", message: "The clipboard is not available here: select the text and copy it.",
   input: { multiline: true, readonly: true, value: text, rows: Math.min(12, 2 + Math.ceil(text.length / 60)) }, ok: "Close", cancel: null });
@@ -1178,7 +1198,7 @@ const icon = id => { const s = document.createElementNS("http://www.w3.org/2000/
 const NAV = [
   ["home", "Home", "top", [["overview"]]],
   ["coverage", "Coverage", "project", [["report", "Report"], ["fields", "Field suggestions"]]],
-  ["stories", "Stories", "project", [["specs", "Specifications"], ["stories", "Missing stories"], ["epics", "Epic grouping"]]],
+  ["stories", "Stories", "project", [["specs", "Specifications"], ["standards", "Standards"], ["stories", "Missing stories"], ["epics", "Epic grouping"]]],
   ["tests", "Tests", "project", [["drafts", "Drafts"], ["suite", "Health checks"], ["automation", "Automation"], ["sets", "Test sets"]]],
   ["release", "Sprint & release", "project", [["sprint", "Sprint"], ["tracking", "Test executions"], ["release", "Regression set"], ["signoff", "Sign-off"], ["compare", "Compare releases"]]],
   ["ncrs", "NCRs", "project", [["ncrs", "To verify & open"], ["ncr", "Check resolved"]]],
@@ -1196,7 +1216,7 @@ const VIEW = { stories: () => stState.mode = "gaps", epics: () => stState.mode =
 const TAB_LOAD = {
   overview: () => loadOverview(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
   sprint: () => loadSprint(), suite: () => loadSuite(), automation: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
-  sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 // What a page is for and how it works: behind the "?" in the page head.
@@ -1207,6 +1227,8 @@ const HELP = {
   fields: ["Identifies incorrect or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story.", "Every change requires your review before it is written to Jira."],
   specs: ["Takes a specification through the complete test process: coverage of its requirements by stories, draft stories for uncovered requirements, draft tests for every acceptance criterion, end-to-end tests, and grouping into epics and test sets. You review each step; nothing is created in Jira without your approval.",
     "Requirements are recognised as sentences with shall, must or should (-malıdır, -melidir), as items with a number or ID such as REQ-012, or as rows of a requirements table. Only the requirements are stored, not the file."],
+  standards: ["Imports a standard that the product must comply with (for example MIL-STD or STANAG), with its rules, code tables, field formats, limits, procedures and figures. You select the chapters that apply; tests are designed for them with the clause and page they verify, and the conformance matrix shows the result of every clause.",
+    "Tables, limits and procedures are turned into tests by fixed rules on this computer. AI is used only for written rules, and only for text that you allow to be sent. All tests are drafts until you approve them."],
   stories: ["Identifies behaviour that no story describes: tests, NCRs and bugs without a linked story, epics whose description goes beyond their stories, and quality aspects (error handling, security, limits) that no story of a component covers.",
     "Behaviour already described by a story is excluded. Stories are drafted only for the gaps you select, based on their evidence; nothing is created in Jira until you select Create in Jira."],
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
@@ -1269,24 +1291,30 @@ function setCount(page, n) { if ((COUNTS[page] || 0) !== (n || 0)) { COUNTS[page
 // When a page's data was read from Jira, and how to read it again.
 function setRead(page, at, again, busy = false) { READS[page] = { at, again, busy }; if (PAGE === page) drawHead(); }
 setInterval(() => { if (READS[PAGE]?.at && !READS[PAGE].busy) drawHead(); }, 60000);
-// A button with a small menu, for what is not needed all the time: [{ label, hint, href | onclick, ... }]
+// Puts an open list over the page beside its button, so that no table or card cuts it off:
+// below the button, or above it when there is more room.
 function overPage(list, btn) {
-  if (!btn.closest(".side")) return;
-  const r = btn.getBoundingClientRect();
-  Object.assign(list.style, { position: "fixed", right: "auto", top: `${r.bottom + 4}px`, left: `${Math.max(8, Math.min(r.left, innerWidth - list.offsetWidth - 8))}px` });
+  Object.assign(list.style, { position: "fixed", right: "auto", bottom: "auto", top: "0", left: "0", maxHeight: "" });
+  const r = btn.getBoundingClientRect(), w = list.offsetWidth, h = list.offsetHeight, below = innerHeight - r.bottom - 12, above = r.top - 12;
+  const up = h > below && above > below, room = Math.max(80, up ? above : below);
+  const left = r.left + w > innerWidth - 8 ? r.right - w : r.left;
+  Object.assign(list.style, { left: `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`, top: `${up ? Math.max(8, r.top - 4 - Math.min(h, room)) : r.bottom + 4}px`,
+    ...(h > room ? { maxHeight: `${room}px`, overflowY: "auto" } : { overflowY: "" }) });
 }
+// A button with a small menu, for what is not needed all the time: [{ label, hint, href | onclick, ... }]
 function menuBtn(label, items, { cls = "", title = null, aria = null } = {}) {
-  const shut = e => { if (e.type === "keydown" ? e.key === "Escape" : !box.contains(e.target)) close(); };
-  const close = () => { list.hidden = true; btn.setAttribute("aria-expanded", "false"); document.removeEventListener("mousedown", shut); document.removeEventListener("keydown", shut); };
+  // a menu is over the page and does not move with it: scrolling closes it
+  const shut = e => { if (e.type === "keydown" ? e.key === "Escape" : e.type === "scroll" ? !list.contains(e.target) : !box.contains(e.target)) close(); };
+  const on = [[document, "mousedown"], [document, "keydown"], [document, "scroll", true], [window, "resize"]];
+  const close = () => { list.hidden = true; btn.setAttribute("aria-expanded", "false"); for (const [t, k, c] of on) t.removeEventListener(k, shut, c); };
   const list = el("div", { class: "menu-list", role: "menu", hidden: "" }, items.filter(Boolean).map(i => i === "-" ? el("hr")
     : el(i.href ? "a" : "button", { role: "menuitem", class: i.danger ? "danger" : null, ...(i.href ? { href: i.href, download: i.download ?? null, target: i.target || null } : { type: "button" }), ...(i.disabled ? { disabled: "" } : {}), id: i.id || null,
       onclick: e => { close(); i.onclick?.(e); } }, el("span", {}, i.label), i.hint ? el("small", {}, i.hint) : null)));
   const btn = el("button", { type: "button", class: cls, title, "aria-label": aria, "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => {
     if (!list.hidden) return close();
-    list.hidden = false; list.classList.remove("right"); btn.setAttribute("aria-expanded", "true");
-    if (list.getBoundingClientRect().right > innerWidth - 8) list.classList.add("right");
+    list.hidden = false; btn.setAttribute("aria-expanded", "true");
     overPage(list, btn);
-    document.addEventListener("mousedown", shut); document.addEventListener("keydown", shut);
+    for (const [t, k, c] of on) t.addEventListener(k, shut, c);
   } }, label);
   const box = el("div", { class: "menu" }, btn, list);
   return box;
@@ -6021,6 +6049,424 @@ function renderSpecs() {
   watchSpecs(); lookForChanges(doc);
 }
 
+// ------------------------------------------------------------ standards
+// The library of standards is the same for all projects; which chapters apply, the tests and their
+// results belong to the project.
+const stdState = { project: null, list: null, id: null, doc: null, view: "contents", ch: null, chap: null, page: 0, q: "", hits: null, timer: null, shown: {}, closed: {}, prev: null, mx: null, mf: "", cmp: null, full: {}, at: null };
+const STD_WAYS = [["shows", "Displays it to users"], ["creates", "Lets users create or edit it"], ["reads", "Reads or receives it"], ["writes", "Writes or sends it"], ["follows", "Performs its procedures"]];
+const STD_SEND = [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]];
+const STD_TYPE = [["info", "Not tested"], ["rules", "Rules"], ["limits", "Limits"], ["conditions", "Conditions"], ["procedure", "Procedure"], ["codes", "Codes or values"], ["fields", "Fields"], ["pictures", "Pictures"], ["values", "Other table"]];
+const STD_ROLE = [["code", "Code"], ["name", "Name"], ["description", "Description"], ["picture", "Picture"], ["type", "Data type"], ["length", "Length"], ["min", "Minimum"], ["max", "Maximum"], ["required", "Required or optional"], ["unit", "Unit"], ["other", "Shown with the case"], ["skip", "Not used"]];
+const STD_KIND = { values: "Allowed values", "not-listed": "Values not listed", pictures: "Comparison with pictures", picture: "Comparison with figures", fields: "Field formats", "fields-wrong": "Invalid field values", order: "Order of fields",
+  rows: "Table rows", combined: "Combinations", limits: "Limits", steps: "Procedures", "steps-wrong": "Procedures with errors", conditions: "Conditions", rule: "Written rules" };
+const STD_STATE = { failed: ["Failed", "bad"], partly: ["Partly tested", "mid"], none: ["No test", "mid"], drafts: ["Drafted", ""], not_run: ["Not run", ""], passed: ["Passed", "ok"] };
+const STD_FORCE = { must: ["Mandatory", "bad"], should: ["Recommended", "mid"], may: ["Optional", ""] };
+const STD_NOTICE = { no_text: "This page is a picture without text: nothing was read from it.", signs: "Some characters on this page could not be read.", gap: "A clause number seems to be missing before this page.",
+  contents: "A chapter of the table of contents was not found.", columns: "The columns of a table on this page may be assigned incorrectly.", no_table: "The table announced here was not found.", no_figure: "The figure announced here was not found." };
+const stdPath = (rest = "") => `/api/standards/${stdState.id}${rest}`, stdUse = (rest = "") => `/api/projects/${project()}/standards/${stdState.id}${rest}`;
+const stdPic = (id, page, part, scale = 1.5) => `/api/standards/${id}/page/${page}?scale=${scale}${part ? `&part=${part.map(x => Math.round(x * 10) / 10).join(",")}` : ""}`;
+const stdSel = (list, value, attrs) => el("select", attrs, list.map(([v, l]) => el("option", { value: v, ...isSel(v === value) }, l)));
+const post = (path, body, method = "POST") => api(path, { method, body: JSON.stringify(body) });
+
+async function loadStandards() {
+  const key = project();
+  if (!key) return fill($("#standards"), el("div", { class: "empty" }, "Select a project first."));
+  if (stdState.project !== key) Object.assign(stdState, { project: key, list: null, doc: null, chap: null, prev: null, mx: null, cmp: null, full: {} });
+  try { stdState.list = await api(`/api/standards?project=${key}`); } catch (e) { msg(e.message); }
+  if (key !== project()) return;
+  if (stdState.id && !stdState.list?.standards.some(s => s.id === stdState.id)) stdState.id = null;
+  if (stdState.id && !stdState.doc) await readStd(); else renderStandards();
+  watchStd();
+}
+async function readStd() {
+  const id = stdState.id, key = project();
+  let d; try { d = await api(stdPath(`?project=${key}`)); } catch (e) { msg(e.message); stdState.id = null; return renderStandards(); }
+  if (id !== stdState.id || key !== project()) return;
+  stdState.doc = d;
+  if (!d.chapters.some(c => c.id === stdState.ch)) stdState.ch = (d.chapters.find(c => c.part === "main") || d.chapters[0])?.id || null;
+  renderStandards();
+}
+function openStd(id, view = "contents") {
+  Object.assign(stdState, { id, doc: null, view, ch: null, chap: null, page: 0, q: "", hits: null, prev: null, mx: null, mf: "", cmp: null, full: {} });
+  id ? readStd() : renderStandards();
+}
+// After a change of the scope, the corrections or what may be sent: what depends on it is read again.
+async function stdChanged() { Object.assign(stdState, { chap: null, prev: null, mx: null }); await readStd(); }
+async function stdDo(work, said) {
+  try { const r = await work(); if (said) msg(said); await stdChanged(); return r ?? true; } catch (e) { msg("Error: " + e.message); renderStandards(); return null; }
+}
+const stdView = v => { stdState.view = v; stdState.page = 0; renderStandards(); };
+
+// ---- import
+const stdChecks = (list, on) => el("div", { class: "std-ways" }, list.map(([v, l]) => el("label", { class: "check" }, el("input", { type: "checkbox", value: v, ...(on?.includes(v) ? { checked: "" } : {}) }), el("span", {}, l))));
+const stdChecked = box => [...box.querySelectorAll("input:checked")].map(i => i.value);
+async function importStd(file, over) {
+  if (!file) return;
+  const q = new URLSearchParams({ name: file.name });
+  if (over) q.set("over", over);
+  else {
+    const ways = stdChecks(STD_WAYS, ["shows"]), send = stdSel(STD_SEND, stdState.list?.default || "all", {});
+    const a = await askForm({ title: "Import a standard", ok: "Import", message: file.name }, [
+      el("div", { class: "ask-label" }, el("span", {}, "What does the product do with the content of this standard?"), ways, el("small", { class: "muted" }, "Determines which tests are designed. It can be changed later.")),
+      askField("Text that may be sent to the AI server", send, "If the document has a classification marking, nothing is sent until you release it.")], () => ({ ways: stdChecked(ways).join(","), sending: send.value }));
+    if (!a) return;
+    q.set("project", project()); q.set("ways", a.ways); q.set("sending", a.sending);
+  }
+  stdState.open = !over;
+  msg(`Uploading ${file.name}…`);
+  try { await api(`/api/standards?${q}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } }); msg(""); } catch (e) { return msg("Error: " + e.message); }
+  watchStd();
+}
+async function sampleStd() { stdState.open = true; try { await post(`/api/standards/sample?project=${project()}`, {}); } catch (e) { return msg("Error: " + e.message); } watchStd(); }
+
+// The import of a document and the test design of the project, while they run and when they ended.
+async function watchStd() {
+  clearTimeout(stdState.timer);
+  const key = project();
+  let jobs; try { jobs = await Promise.all([api("/api/standards/progress"), api(`/api/projects/${key}/standards/progress`)]); } catch { return; }
+  const box = $("#std-jobs");
+  if (key !== project() || !box) return;
+  const id = p => p.state === "idle" ? "" : `${p.stage || ""}${p.started_at}`.replace(/^[a-z_]+/, "");
+  const cancel = ["/api/standards/cancel", `/api/projects/${key}/standards/cancel`];
+  fill(box, jobs.map((p, i) => {
+    const at = i + id(p);
+    if (p.state === "idle" || stdState.closed[at]) return null;
+    // what ended before the page was opened is not news
+    if (p.state !== "running" && !(at in stdState.shown)) return null;
+    // the result of an import stands at the content, the one of a design run at the tests
+    if (p.state === "done" && stdState.id && stdState.view !== (i ? "tests" : "contents")) return null;
+    return jobRow(p, { done: i ? "✓ Test design finished" : "✓ Import finished", cancelled: "Cancelled", failed: i ? "✗ Test design failed" : "✗ Import failed" }, [], cancel[i], () => { stdState.closed[at] = true; watchStd(); });
+  }));
+  const running = jobs.map(p => p.state === "running");
+  document.querySelectorAll("#standards .find-btn").forEach(b => b.disabled = running[1]);
+  document.querySelectorAll("#standards .imp-btn").forEach(b => b.disabled = running[0]);
+  let again = false;
+  for (const [i, p] of jobs.entries()) {
+    const at = i + id(p);
+    if (running[i]) stdState.shown[at] = false;
+    else if (stdState.shown[at] === false) {
+      stdState.shown[at] = true; again = true;
+      if (!i && p.state === "done" && p.about && (stdState.open || stdState.id === p.about)) Object.assign(stdState, { id: p.about, doc: null, ch: null, view: "contents", open: false });
+    }
+  }
+  if (again) { Object.assign(stdState, { doc: null, chap: null, prev: null, mx: null, full: {} }); await loadStandards(); }
+  else if (running[0] || running[1]) stdState.timer = setTimeout(watchStd, 1000);
+}
+
+// ---- the library
+function stdDrop(input) {
+  return { ondragover: e => { e.preventDefault(); e.currentTarget.classList.add("sp-drop"); }, ondragleave: e => e.currentTarget.classList.remove("sp-drop"),
+    ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("sp-drop"); importStd(e.dataTransfer.files[0]); } };
+}
+const stdFile = on => el("input", { type: "file", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.csv,.tsv", hidden: "", onchange: e => { on(e.target.files[0]); e.target.value = ""; } });
+// What may be sent of a standard, as a chip.
+function stdSendChip(s) {
+  if (s.marked && !s.allowed) return el("span", { class: "bchip bad", title: (s.markings || []).map(m => m.text).join(", ") }, "Locked by its marking");
+  return el("span", { class: "bchip" + (s.sending === "all" ? "" : " mid") }, s.sending === "all" ? "Entire text" : s.sending === "none" ? "Nothing" : `${plural(s.released?.length ?? s.released ?? 0, "chapter")} released`);
+}
+function stdLibrary(box) {
+  const list = stdState.list?.standards || [], input = stdFile(f => importStd(f)), drop = stdDrop(input);
+  if (!list.length) return fill(box, el("div", { class: "empty sp-zone", ...drop }, input,
+    el("p", {}, "Import a standard that the product must comply with. Select the chapters that apply, design tests for them and track conformance clause by clause."),
+    el("div", { class: "toolbar" }, el("button", { class: "primary imp-btn", onclick: () => input.click() }, "Import a standard"), CFG.demo_mode ? el("button", { class: "imp-btn", onclick: sampleStd }, "Load a sample standard") : null),
+    el("p", { class: "muted" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or CSV — or drop the file here")), el("div", { id: "std-jobs" }));
+  fill(box, el("div", { class: "toolbar" }, input, el("span", { class: "muted" }, "The library is shared by all projects on this computer; scope, tests and results belong to the project."), el("span", { class: "bar-r" },
+      CFG.demo_mode ? el("button", { class: "imp-btn", onclick: sampleStd }, "Load a sample standard") : null, el("button", { class: "primary imp-btn", onclick: () => input.click() }, "Import a standard"))),
+    el("div", { id: "std-jobs" }),
+    el("div", { class: "card", style: "padding:0; overflow:auto", ...drop }, el("table", { class: "sp-table" },
+      el("thead", {}, el("tr", {}, ["Standard", "Pages", "Applies to this project", "Tests", "Open questions", "Sent to the AI", ""].map(h => el("th", {}, h)))),
+      el("tbody", {}, list.map(s => el("tr", {},
+        el("td", {}, el("button", { class: "linkish std-name", translate: "no", onclick: () => openStd(s.id) }, s.name), s.title ? el("div", { class: "sp-sec", translate: "no" }, s.title) : null),
+        el("td", {}, s.pages || "–"), el("td", {}, s.applies ? plural(s.chapters, "chapter") : el("span", { class: "muted" }, "Not yet")),
+        el("td", {}, s.tests ? el("button", { class: "linkish", onclick: () => openStd(s.id, "matrix") }, s.tests) : "–"), el("td", {}, s.open_questions ? el("button", { class: "linkish", onclick: () => openStd(s.id, "tests") }, s.open_questions) : "–"),
+        el("td", {}, stdSendChip(s)), el("td", { class: "sp-acts" }, stdMenu(s))))))));
+}
+function stdMenu(s) {
+  const others = (stdState.list?.standards || []).filter(x => x.id !== s.id);
+  return menuBtn("⋯", [
+    s.applies ? { label: "Conformance matrix (Excel)", hint: "Clause → tests → latest result, with open questions and exclusions", href: `/api/projects/${project()}/standards/${s.id}/matrix.xlsx` } : null,
+    s.tests ? { label: "Test cases for automation (JSON)", hint: "The case tables of all designed tests, for data-driven tests", href: `/api/projects/${project()}/standards/${s.id}/cases.json` } : null,
+    others.length ? { label: "Compare with another standard…", hint: "Lists changed, added and removed clauses, e.g. between two editions", onclick: () => pickCompare(s, others) } : null,
+    { label: "Copy a structure report", hint: "Only counts and table layouts, without any text of the document. Use it to report a reading problem", onclick: async () => {
+      try { const t = (await api(`/api/standards/${s.id}/shape`)).text; if (navigator.clipboard) { await navigator.clipboard.writeText(t); msg("Copied."); } else copyBox(t); } catch (e) { msg("Error: " + e.message); } } },
+    s.file_here ? { label: "Read the document again", hint: "After an update of the app. Your corrections, scope and tests are kept", onclick: async () => { try { await post(`/api/standards/${s.id}/reread`, {}); watchStd(); } catch (e) { msg("Error: " + e.message); } } } : null,
+    { label: "Replace the file…", hint: "Reads this standard from another file. Your corrections, scope and tests are kept", onclick: () => { const i = stdFile(f => importStd(f, s.id)); document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000); } },
+    { label: "Remove from the app", danger: true, onclick: async () => {
+      const used = (s.used_in || []).filter(k => k !== project());
+      if (!(await ask([`Remove "${s.name}" from the app?`, used.length ? `It is also used in: ${used.join(", ")}.` : null, "Tests that were designed from it stay in the drafts and in Jira."], { title: "Remove standard", ok: "Remove", danger: true }))) return;
+      try { await api(`/api/standards/${s.id}`, { method: "DELETE" }); if (stdState.id === s.id) openStd(null); loadStandards(); } catch (e) { msg("Error: " + e.message); } } }], { title: "More", aria: "More" });
+}
+
+// ---- one standard
+function renderStandards() {
+  const box = $("#standards"), d = stdState.doc;
+  if (!stdState.id) { stdLibrary(box); return void watchStd(); }
+  if (!d) return fill(box, el("p", { class: "muted" }, "Loading…"), el("div", { id: "std-jobs" }));
+  const list = stdState.list?.standards || [], u = d.use, tests = Object.keys(u.tests).length, open = u.questions.filter(q => !q.answer).length;
+  const applies = d.chapters.reduce((n, c) => n + c.applies, 0), chapters = d.chapters.filter(c => c.applies).length;
+  const step = (v, n, label, state, cls) => el("button", { type: "button", class: "pl-step" + (stdState.view === v ? " on" : ""), "aria-pressed": String(stdState.view === v), onclick: () => stdView(v) },
+    el("span", { class: "pl-n" }, n), el("span", { class: "pl-l" }, label), el("span", { class: "pl-s" + (cls ? " " + cls : "") }, state));
+  const at = document.activeElement?.id, cur = document.activeElement?.selectionStart;
+  fill(box, el("div", { class: "card" }, el("div", { class: "gap-head" },
+      el("button", { class: "linkish", onclick: () => openStd(null) }, "‹ All standards"),
+      list.length > 1 ? stdSel(list.map(s => [s.id, s.name]), d.id, { "aria-label": "Standard", translate: "no", onchange: e => openStd(e.target.value, stdState.view === "compare" ? "contents" : stdState.view) }) : el("b", { translate: "no" }, d.name),
+      el("span", { class: "muted sp-info" }, el("span", { translate: "no" }, d.title), d.edition ? [" · ", el("span", { translate: "no" }, d.edition)] : null, d.pages ? [" · ", el("span", {}, plural(d.pages, "page"))] : null, " · ", el("span", {}, `imported ${ago(d.added_at)}`)),
+      stdMenu({ ...d, applies, tests }))),
+    el("div", { class: "pl-steps std-steps" },
+      step("contents", 1, "Content and scope", applies ? `${plural(applies, "item")} in ${plural(chapters, "chapter")} apply` : "Select what applies"),
+      step("tests", 2, "Test design", open ? plural(open, "open question") : tests ? `${plural(tests, "test")} designed` : "No tests yet", open ? "s-mid" : ""),
+      step("matrix", 3, "Conformance", "Result per clause"),
+      step("sending", 4, "Data sent to the AI", d.locked ? "Locked by its marking" : d.sending === "all" ? "The entire text" : d.sending === "none" ? "Nothing" : `${plural(d.chapters.filter(c => c.sent).length, "chapter")} released`, d.locked ? "s-mid" : "")),
+    el("div", { id: "std-jobs" }),
+    { contents: stdContents, tests: stdTests, matrix: stdMatrix, sending: stdSending, compare: stdCompare }[stdState.view](d));
+  if (at === "std-q") { const i = $("#std-q"); i?.focus(); i?.setSelectionRange(cur, cur); }
+  watchStd();
+}
+
+// ---- contents: chapters on the left, the open one on the right, the page of the document beside it
+const stdBelow = (d, c) => { const i = d.chapters.indexOf(c), out = [c]; for (let j = i + 1; j < d.chapters.length && d.chapters[j].level > c.level; j++) out.push(d.chapters[j]); return out; };
+const stdName = c => [c.number, c.title].filter(Boolean).join(" ") || c.id;
+function stdContents(d) {
+  const open = d.chapters.find(c => c.id === stdState.ch), top = open && [...d.chapters.slice(0, d.chapters.indexOf(open) + 1)].reverse().find(c => c.level === 1);
+  const inTop = top ? new Set(stdBelow(d, top)) : new Set();
+  const main = d.chapters.filter(c => c.level === 1 && c.part === "main");
+  const row = c => {
+    const below = stdBelow(d, c).filter(x => x.part === "main"), on = below.filter(x => x.on).length, n = below.reduce((a, x) => a + x.applies, 0), warn = stdBelow(d, c).reduce((a, x) => a + x.warnings, 0);
+    const cb = c.part === "main" ? el("input", { type: "checkbox", "aria-label": `Applies: ${stdName(c)}`, title: "Applies to the product", ...(on && on === below.length ? { checked: "" } : {}),
+      onchange: e => stdDo(() => post(stdUse("/scope"), { chapters: [c.id], on: e.target.checked })) }) : el("span", { class: "std-nocb" });
+    if (cb.type === "checkbox") cb.indeterminate = on < below.length && (on > 0 || n > 0);
+    return el("div", { class: `std-ch l${c.level}` + (c.id === stdState.ch && !stdState.hits ? " on" : "") + (c.part === "main" ? "" : " info") }, cb,
+      el("button", { type: "button", class: "std-chb", onclick: () => { Object.assign(stdState, { ch: c.id, chap: null, hits: null, q: "", at: null }); renderStandards(); } },
+        el("span", { translate: "no" }, stdName(c)), n ? el("span", { class: "seg-n", title: "Items that apply" }, n) : null,
+        warn ? el("span", { class: "s-mid", title: plural(warn, "reading problem") }, "⚠") : null, c.checked ? el("span", { class: "s-ok", title: "Reading confirmed" }, "✓") : null));
+  };
+  const all = main.length && main.every(c => stdBelow(d, c).filter(x => x.part === "main").every(x => x.on));
+  const tree = el("div", { class: "card std-tree" },
+    el("input", { type: "search", id: "std-q", placeholder: "Search in the standard", "aria-label": "Search in the standard", value: stdState.q, oninput: e => { stdState.q = e.target.value; clearTimeout(stdContents.t); stdContents.t = setTimeout(searchStd, 250); } }),
+    el("div", { class: "std-all" }, el("button", { class: "linkish", onclick: () => stdDo(() => post(stdUse("/scope"), { chapters: main.map(c => c.id), on: !all })) }, all ? "Clear the scope" : "Everything applies")),
+    d.chapters.filter(c => c.level === 1 || inTop.has(c)).map(row));
+  const right = el("div", { class: "std-main" }, stdState.hits ? stdHits(d) : open ? stdChapter(d, open) : null);
+  return el("div", { class: "std-grid" + (stdState.page ? " with-page" : "") }, stdState.page ? null : tree, right, stdState.page ? stdPage(d) : null);
+}
+async function searchStd() {
+  const q = stdState.q.trim();
+  if (!q) { stdState.hits = null; return renderStandards(); }
+  try { const r = await api(stdPath(`/search?q=${encodeURIComponent(q)}&project=${project()}`)); if (q === stdState.q.trim()) { stdState.hits = r; renderStandards(); } } catch (e) { msg(e.message); }
+}
+function goItem(chapter, id) { Object.assign(stdState, { view: "contents", ch: chapter, chap: null, hits: null, q: "", at: id }); renderStandards(); }
+function stdHits(d) {
+  const h = stdState.hits;
+  return el("div", { class: "card", style: "padding:0" }, el("div", { class: "pl-group" }, el("b", {}, h.total ? plural(h.total, "match", "matches") : "No matches."), h.total > h.hits.length ? el("span", { class: "muted" }, `The first ${h.hits.length} are shown`) : null),
+    h.hits.map(i => el("div", { class: "std-hit" }, el("button", { class: "linkish", translate: "no", onclick: () => goItem(i.chapter, i.id) }, [i.number, i.title].filter(Boolean).join(" ") || "…"), stdPageBtn(i.page),
+      i.text ? el("div", { class: "std-small", translate: "no" }, i.text) : null,
+      i.rows?.length ? el("div", { class: "std-tbl" }, el("table", { translate: "no" }, el("thead", {}, el("tr", {}, i.columns.map(c => el("th", {}, c)))), el("tbody", {}, i.rows.map(r => el("tr", {}, r.map(c => el("td", {}, c))))))) : null,
+      i.rows_found > 5 ? el("div", { class: "muted std-small" }, `${i.rows_found} rows match`) : null)));
+}
+const stdPageBtn = n => n ? el("button", { type: "button", class: "std-pg", title: "Show the page of the document beside the text", onclick: () => { stdState.page = n; stdState.view = "contents"; renderStandards(); } }, `p. ${n}`) : null;
+function stdPage(d) {
+  const go = n => { stdState.page = n; fill($("#std-page"), ...stdPageParts(d)); };
+  stdPage.go = go;
+  return el("div", { class: "card std-page", id: "std-page" }, stdPageParts(d));
+}
+function stdPageParts(d) {
+  const n = stdState.page;
+  return [el("div", { class: "toolbar" }, el("button", { "aria-label": "Previous page", title: "Previous page", ...(n > 1 ? {} : { disabled: "" }), onclick: () => stdPage.go(n - 1) }, "‹"),
+      el("span", {}, `Page ${n} of ${d.pages}`), el("button", { "aria-label": "Next page", title: "Next page", ...(n < d.pages ? {} : { disabled: "" }), onclick: () => stdPage.go(n + 1) }, "›"),
+      el("span", { class: "bar-r" }, el("button", { onclick: () => { stdState.page = 0; renderStandards(); } }, "Close page"))),
+    d.file_here ? el("a", { href: stdPic(d.id, n, null, 3), target: "_blank", rel: "noopener", title: "Open enlarged" }, el("img", { src: stdPic(d.id, n), alt: `Page ${n}` })) : el("p", { class: "muted" }, "The document is not on this computer. Import the file again to see its pages.")];
+}
+function stdChapter(d, c) {
+  const box = el("div", {}, el("p", { class: "muted" }, "Loading…"));
+  const draw = v => {
+    const items = v.items, list = el("div", {});
+    const foot = pagedList(list, items, i => stdItem(d, i), { page: Math.max(40, stdState.at ? items.findIndex(i => i.id === stdState.at) + 5 : 0) });
+    fill(box, el("div", { class: "std-head" }, el("b", { translate: "no" }, stdName(c)), stdPageBtn(c.page), d.pages && c.to > c.page ? el("span", { class: "muted" }, `to page ${c.to}`) : null,
+        el("span", { class: "bar-r" }, el("label", { class: "check", title: "Confirms that you compared the text and tables of this chapter with the document" }, el("input", { type: "checkbox", ...(c.checked ? { checked: "" } : {}), onchange: e => stdDo(() => post(stdPath("/checked"), { chapters: [c.id], on: e.target.checked })) }), el("span", {}, "Reading confirmed")))),
+      v.notices.length ? el("div", { class: "card std-warn" }, el("b", {}, "Compare with the document:"), v.notices.slice(0, 12).map(n => el("div", {}, stdPageBtn(n.page), " ", el("span", {}, STD_NOTICE[n.kind] || n.kind), n.detail && isNaN(n.detail) ? [" ", el("span", { translate: "no", class: "muted" }, n.detail)] : null)),
+        v.notices.length > 12 ? el("div", { class: "muted" }, `${v.notices.length - 12} more`) : null) : null,
+      items.length ? [list, foot] : el("div", { class: "empty" }, "This chapter has no text of its own."));
+    if (stdState.at) { const n = $("#std-i-" + stdState.at); stdState.at = null; if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("std-found"); } }
+  };
+  if (stdState.chap?.of === c.id) setTimeout(() => draw(stdState.chap));
+  else api(stdPath(`/chapter?id=${encodeURIComponent(c.id)}&project=${project()}`)).then(v => { v.of = c.id; stdState.chap = v; if (box.isConnected) draw(v); }).catch(e => fill(box, el("p", { class: "s-bad" }, e.message)));
+  return box;
+}
+// The text of a clause with its rules marked: mandatory, recommended, optional.
+function stdText(i) {
+  let rest = i.text; const out = [];
+  for (const r of i.rules || []) {
+    const n = rest.indexOf(r.text);
+    if (n < 0) continue;
+    out.push(rest.slice(0, n), el("mark", { class: "std-" + r.strength, title: tr1(STD_FORCE[r.strength][0]) }, r.text)); rest = rest.slice(n + r.text.length);
+  }
+  return el("div", { class: "std-text", translate: "no" }, out, rest);
+}
+// What a column contains, unless its name says so.
+function stdRole(c) {
+  const l = (STD_ROLE.find(r => r[0] === c.role) || STD_ROLE[10])[1];
+  return l.toLowerCase() === tNorm(c.name || "").toLowerCase() ? null : el("div", { class: "std-role" }, tr1(l));
+}
+function stdTable(d, i) {
+  const t = i.table, rows = (stdState.full[i.id] || t).rows, n = i.rows;
+  let group = "";
+  return [el("div", { class: "std-tbl" }, el("table", { translate: "no" },
+      el("thead", {}, el("tr", {}, el("th", {}), t.columns.map(c => el("th", { class: c.role === "skip" ? "std-skip" : null }, c.name || "–", stdRole(c))))),
+      el("tbody", {}, rows.flatMap((r, k) => {
+        const head = r.group && r.group !== group ? el("tr", { class: "std-group" }, el("td", { colspan: t.columns.length + 1 }, group = r.group)) : null;
+        return [head, el("tr", {}, el("td", {}, el("button", { class: "linkish std-pen", title: tr1("Correct this row"), "aria-label": tr1("Correct this row"), onclick: () => editStdRow(d, i, k, r) }, "✎")),
+          r.cells.map((c, x) => { const pic = (r.pictures || []).filter(p => p[0] === x); return el("td", { class: t.columns[x]?.role === "skip" ? "std-skip" : null }, c, d.file_here ? pic.map(p => el("img", { loading: "lazy", class: "std-sign", alt: "", src: stdPic(d.id, r.page || i.page, p[1], 1.3) })) : null); }))];
+      })))),
+    n > rows.length ? el("div", { class: "more-rows" }, el("span", { class: "muted" }, `Showing ${rows.length} of ${n}`), el("button", { onclick: async e => { e.target.disabled = true; try { stdState.full[i.id] = (await api(stdPath(`/items/${i.id}`))).table; renderStandards(); } catch (x) { msg(x.message); } } }, `Show all ${n}`)) : null];
+}
+function stdItem(d, i) {
+  const on = i.applies, tested = i.content !== "info", up = fillOnly => { const f = el("input", { type: "file", accept: ".xlsx,.xlsm,.xls,.ods,.csv,.tsv", hidden: "", onchange: e => stdTableFile(i, e.target.files[0], fillOnly) }); document.body.append(f); f.click(); setTimeout(() => f.remove(), 60000); };
+  return el("div", { class: "card std-item" + (tested && !on ? " off" : ""), id: "std-i-" + i.id },
+    el("div", { class: "std-ih" }, tested ? el("input", { type: "checkbox", title: "Applies to the product", "aria-label": "Applies to the product", ...(on ? { checked: "" } : {}), onchange: e => stdDo(() => post(stdUse("/scope"), { items: [i.id], on: e.target.checked })) }) : null,
+      el("b", { translate: "no" }, [i.number, i.title].filter(Boolean).join(" ") || "–"), stdPageBtn(i.page), i.was ? el("span", { class: "muted std-small", title: "Kept when the document is read again" }, "Corrected") : null,
+      el("span", { class: "bar-r" }, i.kind === "definition" ? el("span", { class: "bchip" }, "Definition") : stdSel(STD_TYPE, i.content, { title: "Type of content: determines how its tests are designed", "aria-label": "Type of content", onchange: e => stdDo(() => post(stdPath(`/items/${i.id}`), { content: e.target.value }, "PATCH")) }),
+        menuBtn("⋯", [{ label: "Correct…", hint: "Number, title and text", onclick: () => editStdItem(d, i) },
+          i.table ? { label: "Table as Excel", href: stdPath(`/items/${i.id}/table`) } : null,
+          i.table ? { label: "Replace the table from Excel or CSV…", onclick: () => up(false) } : null, i.table ? { label: "Add missing rows from Excel or CSV…", hint: "Existing rows stay as they are", onclick: () => up(true) } : null,
+          tested && on ? { label: "Design its tests again", hint: "Replaces its drafts that nobody has edited or approved", onclick: () => designStd([i.id]) } : null], { title: "More", aria: "More" }))),
+    i.text ? stdText(i) : null,
+    i.place && d.file_here ? el("a", { href: stdPic(d.id, i.page, i.place, 3), target: "_blank", rel: "noopener", title: "Open enlarged" }, el("img", { loading: "lazy", class: "std-fig", alt: "", src: stdPic(d.id, i.page, i.place, 1.5) })) : null,
+    i.table ? stdTable(d, i) : null);
+}
+async function stdTableFile(i, file, fillOnly) {
+  if (!file) return;
+  if (!fillOnly && !(await ask(`Replace all ${i.rows} rows of this table with the rows of ${file.name}?`, { title: "Replace the table", ok: "Replace" }))) return;
+  delete stdState.full[i.id];
+  const r = await stdDo(() => api(stdPath(`/items/${i.id}/table?name=${encodeURIComponent(file.name)}&fill=${fillOnly}`), { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } }));
+  if (r) msg(fillOnly ? `${plural(r.rows, "row")} added.` : `${plural(r.rows, "row")} read.`);
+}
+async function editStdItem(d, i) {
+  const num = el("input", { type: "text", value: i.number }), title = el("input", { type: "text", value: i.title }), text = el("textarea", { rows: Math.min(14, 3 + Math.ceil(i.text.length / 80)) });
+  text.value = i.text;
+  const cols = (i.table?.columns || []).map(c => [el("input", { type: "text", value: c.name }), stdSel(STD_ROLE, c.role, {})]);
+  const r = await askForm({ title: "Correct what was read" }, [askField("Number", num), askField("Title", title), i.table && !i.text ? null : askField("Text", text),
+    cols.length ? el("div", { class: "ask-label" }, el("span", {}, "Columns and what they contain"), el("div", { class: "std-cols" }, cols)) : null].filter(Boolean),
+    () => ({ number: num.value.trim(), title: title.value.trim(), text: text.value, ...(cols.length ? { columns: cols.map(c => c[0].value), roles: cols.map(c => c[1].value) } : {}) }));
+  if (r) { delete stdState.full[i.id]; stdDo(() => post(stdPath(`/items/${i.id}`), r, "PATCH"), "Saved."); }
+}
+async function editStdRow(d, i, k, row) {
+  const cells = row.cells.map(c => { const t = el("textarea", { class: "ask-field", rows: 1 + Math.min(5, Math.floor(c.length / 60) + c.split("\n").length - 1) }); t.value = c; return t; }), gone = el("input", { type: "checkbox" });
+  const r = await askForm({ title: "Correct this row" }, [...cells.map((t, x) => { const f = askField(i.table.columns[x]?.name || "–", t); f.firstChild.setAttribute("translate", "no"); return f; }),
+    el("label", { class: "check ask-check" }, gone, el("span", {}, "Remove this row"))], () => ({ rows: [[k, gone.checked ? null : cells.map(t => t.value)]] }));
+  if (r) { delete stdState.full[i.id]; stdDo(() => post(stdPath(`/items/${i.id}`), r, "PATCH"), "Saved."); }
+}
+
+// ---- test design
+async function designStd(only = [], ai = stdState.ai !== false) {
+  try { await post(stdUse("/design"), { only, ai }); stdState.view = "tests"; renderStandards(); } catch (e) { msg("Error: " + e.message); }
+}
+function stdTests(d) {
+  const u = d.use, p = stdState.prev, set = b => stdDo(() => post(stdUse("/scope"), b));
+  if (!p) api(stdUse("/design")).then(v => { stdState.prev = v; if (stdState.view === "tests" && stdState.doc === d) renderStandards(); }).catch(e => msg(e.message));
+  const ways = stdChecks(STD_WAYS, u.ways); ways.addEventListener("change", () => set({ ways: stdChecked(ways) }));
+  const link = el("input", { type: "text", value: u.link, placeholder: "e.g. SHOP-12", style: "width:140px", onchange: e => set({ link: e.target.value }) });
+  const made = Object.entries(u.tests), open = u.questions.filter(q => !q.answer), done = u.questions.filter(q => q.answer);
+  const ai = el("input", { type: "checkbox", ...(stdState.ai === false ? {} : { checked: "" }), onchange: e => { stdState.ai = e.target.checked; renderStandards(); } });
+  const kinds = p ? Object.entries(p.kinds).filter(([k]) => k !== "rule") : [];
+  const question = q => { const a = el("input", { type: "text", value: q.answer, placeholder: "Answer", "aria-label": "Answer" }), save = () => a.value.trim() === q.answer || stdDo(() => post(stdUse("/answer"), { question: q.id, answer: a.value.trim() }), "Answer saved. It is used the next time the tests are designed.");
+    return el("div", { class: "std-q" }, el("div", {}, el("button", { class: "linkish", translate: "no", title: tr1("Show in the standard"), onclick: () => stdGo(q.item) }, q.at), " ", el("span", { translate: "no" }, q.text)),
+      el("div", { class: "toolbar" }, a, el("button", { onclick: save }, "Save"), q.answer ? el("button", { class: "find-btn", onclick: () => designStd([q.item]) }, "Design its tests again") : null)); };
+  return [
+    el("div", { class: "card" }, el("div", { class: "std-set" },
+        el("div", {}, el("h3", {}, "What the product does with this content"), ways, u.ways.length ? null : el("p", { class: "muted std-small" }, "Nothing selected: only tests that supply data to the product are designed.")),
+        el("div", {}, el("h3", {}, "Tests are designed for"), stdSel([["must", "Mandatory rules only (shall)"], ["should", "Mandatory and recommended rules (should)"], ["may", "All rules, including optional ones (may)"]], u.from, { "aria-label": "Tests are designed for", onchange: e => set({ from: e.target.value }) }),
+          el("h3", { title: "Optional. New tests are linked to this issue when they are created in Jira" }, "Link new tests to the issue"), link))),
+    !p ? el("p", { class: "muted" }, "Loading…") : !p.applies ? el("div", { class: "empty" }, el("p", {}, "Select the chapters that apply to the product first."), el("button", { class: "primary", onclick: () => stdView("contents") }, "Go to content and scope")) :
+      el("div", { class: "card" }, el("h3", {}, "Next design run"),
+        p.new + p.written.clauses ? null : el("p", { class: "s-ok" }, "All items that apply have tests."),
+        el("table", { class: "std-plan" }, el("tbody", {},
+          !p.new ? null : el("tr", {}, el("td", {}, el("b", {}, p.new)), el("td", {}, el("span", {}, "new tests from tables, limits, conditions, procedures and figures, by fixed rules without AI"), kinds.length ? el("div", { class: "std-kinds" }, kinds.map(([k, n]) => el("span", { class: "bchip" }, el("span", {}, STD_KIND[k] || k), ` ${n}`))) : null)),
+          !p.written.clauses ? null : el("tr", {}, el("td", {}, el("b", {}, p.written.clauses)), el("td", {}, el("span", {}, "clauses with written rules"), " ", el("label", { class: "check std-ai" }, ai, el("span", {}, "Write their tests with AI")),
+            ai.checked && p.kept.clauses ? el("div", { class: "s-mid" }, `The text of ${plural(p.kept.clauses, "clause")} may not be sent to the AI server: they get templates to complete by hand.`) : null,
+            !ai.checked ? el("div", { class: "muted" }, "Each rule gets a template with one test that meets it and one that violates it, to complete by hand.") : null,
+            ai.checked && p.sent.clauses ? el("details", {}, el("summary", {}, "Text that will be sent"), el("div", { class: "std-sent", translate: "no" }, p.sent.texts.map(t => el("div", {}, el("b", {}, t.clause), " ", t.text)))) : null)))),
+        el("div", { class: "toolbar", style: "margin:10px 0 0" }, p.new + p.written.clauses ? [el("button", { class: "primary find-btn", onclick: () => designStd() }, made.length ? "Design missing tests" : "Design tests"),
+          el("span", { class: "muted" }, "The tests are added to the drafts for review. Nothing is created in Jira.")] : null, made.length ? el("span", { class: "bar-r" }, el("button", { onclick: () => openStdDrafts(d) }, `Review ${plural(made.length, "test")} ›`)) : null)),
+    open.length ? el("div", { class: "card" }, el("h3", {}, `Open questions (${open.length})`), el("p", { class: "muted" }, "The standard does not specify this. Answers are included when the tests are designed again."), open.map(question)) : null,
+    done.length ? folds(foldRow("std-answered", "Answered questions", done.length, null, done.map(question))) : null];
+}
+const stdGo = async item => { try { const i = await api(stdPath(`/items/${item}`)); goItem(i.chapter, item); } catch (e) { msg(e.message); } };
+function openStdDrafts(d) { draftFilter = { cat: "", story: "", std: { id: d.id, name: d.name }, view: draftFilter.view, status: "all" }; showTab("drafts"); }
+
+// ---- conformance
+function stdMatrix(d) {
+  const m = stdState.mx;
+  if (!m) { const id = d.id; api(stdUse("/matrix")).then(v => { stdState.mx = v; if (stdState.view === "matrix" && stdState.id === id) renderStandards(); }).catch(e => msg(e.message)); return el("p", { class: "muted" }, "Loading…"); }
+  if (!m.rows.length) return el("div", { class: "empty" }, el("p", {}, "Select the chapters that apply to the product first."), el("button", { class: "primary", onclick: () => stdView("contents") }, "Go to content and scope"));
+  const f = stdState.mf, seg = (v, l, n) => el("button", { type: "button", class: f === v ? "on" : "", "aria-pressed": String(f === v), onclick: () => { stdState.mf = v; renderStandards(); } }, l, " ", el("span", { class: "seg-n" }, n));
+  const rows = m.rows.filter(r => !f || (f === "changed" ? r.changed : r.state === f)), body = el("tbody", {}), n = m.rows.length, must = m.rows.filter(r => r.strength === "must"), ok = must.filter(r => r.state === "passed").length;
+  const foot = pagedList(body, rows, r => { const [l, c] = STD_STATE[r.state], s = STD_FORCE[r.strength];
+    return el("tr", {}, el("td", { class: "sp-id" }, el("button", { class: "linkish", translate: "no", title: tr1("Show in the standard"), onclick: () => goItem(r.chapter, r.item) }, r.clause || "–"), " ", stdPageBtn(r.page)),
+      el("td", { class: "sp-text" }, el("b", { translate: "no" }, r.title), r.rows ? el("span", { class: "muted" }, " ", el("span", {}, plural(r.rows, "row"))) : null, r.text ? el("div", { class: "std-small std-clamp", translate: "no", title: r.text }, r.text) : null,
+        r.changed ? el("div", { class: "s-mid std-small" }, "The clause was changed after its tests were designed") : null),
+      el("td", {}, s ? el("span", { class: "bchip " + s[1] }, s[0]) : null), el("td", {}, el("span", { class: "bchip " + c }, l)),
+      el("td", {}, r.tests.map(t => el("div", { class: "std-test" }, t.key ? jk(t.key) : null, t.result ? [" ", el("span", { class: "bchip " + (/pass/i.test(t.result) ? "ok" : /fail/i.test(t.result) ? "bad" : "") }, t.result)] : null, t.title ? [" ", el("span", { translate: "no" }, t.title)] : null,
+        t.status === "linked" ? [" ", el("button", { class: "linkish", title: "Removes the assignment in this app only. Jira is not changed", onclick: () => stdDo(() => post(stdUse("/link"), { item: r.item, key: t.key, on: false })) }, "Remove")] : null))),
+      el("td", { class: "sp-acts" }, menuBtn("⋯", [{ label: "Assign an existing test…", hint: "Uses the results of a test that is already in Jira. Jira is not changed", onclick: async () => { const k = await askText("Key of the test in Jira that verifies this clause:", "", { title: "Assign an existing test", ok: "Assign", input: { required: true, placeholder: "e.g. SHOP-12" } }); if (k) stdDo(() => post(stdUse("/link"), { item: r.item, key: k, on: true })); } },
+        { label: r.tests.length ? "Design its tests again" : "Design its tests", hint: r.tests.length ? "Replaces its drafts that nobody has edited or approved" : null, onclick: () => designStd([r.item]) },
+        { label: "Does not apply", onclick: () => stdDo(() => post(stdUse("/scope"), { items: [r.item], on: false })) }], { title: "More", aria: "More" }))); }, { page: 60 });
+  return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All", n), Object.entries(STD_STATE).filter(([k]) => m.totals[k]).map(([k, [l]]) => seg(k, l, m.totals[k])), m.changed ? seg("changed", "Changed", m.changed) : null),
+      must.length ? el("span", { class: "muted" }, `${ok} of ${must.length} mandatory clauses passed`) : null,
+      el("span", { class: "bar-r" }, el("a", { href: stdUse("/matrix.xlsx"), download: "" }, el("button", { tabindex: "-1" }, "Excel")))),
+    m.note ? el("p", { class: "s-mid" }, m.note) : null,
+    el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table std-mx" }, el("thead", {}, el("tr", {}, ["Clause", "Requirement", "Obligation", "Status", "Tests", ""].map(h => el("th", {}, h)))), body), foot)];
+}
+
+// ---- what may be sent
+function stdSending(d) {
+  const send = b => stdDo(() => post(stdPath("/sending"), b)), marks = d.markings || [];
+  return [el("div", { class: "card" }, el("h3", {}, "Text that may be sent to the AI server"),
+      el("div", { class: "std-ways" }, STD_SEND.map(([v, l]) => el("label", { class: "check" }, el("input", { type: "radio", name: "std-send", ...(d.sending === v ? { checked: "" } : {}), ...(d.locked ? { disabled: "" } : {}), onchange: () => send({ sending: v }) }), el("span", {}, l)))),
+      el("p", { class: "muted" }, "Applies to test design, the change request chat, the project analysis and defect reports. Names and data to mask (Settings → Privacy) are also masked in this text. Tests from tables, limits and procedures are always designed on this computer."),
+      marks.length ? el("div", { class: "card std-warn" }, el("b", {}, "Markings found in the document:"), marks.map(m => el("div", {}, el("b", { translate: "no" }, m.text), " ", el("span", { class: "muted" }, plural(m.pages?.length ?? m.pages ?? 1, "page")))),
+        d.marked ? d.allowed ? el("p", {}, el("span", {}, `Sending was permitted by ${d.allowed.by} on ${fmtDay(d.allowed.at.slice(0, 10))}.`), " ", el("button", { class: "linkish", onclick: () => send({ allow: false }) }, "Withdraw"))
+          : el("p", {}, el("span", {}, "Because of this marking, no text of this document is sent."), " ", el("button", { onclick: async () => {
+            const by = await askText(["Permit sending the text of this document to the AI server despite its marking?", "Name of the person who permits it:"], "", { title: "Permit sending", ok: "Permit", danger: true, input: { required: true } }); if (by) send({ allow: true, by }); } }, "Permit sending…")) : null) : null),
+    d.sending === "chapters" && !d.locked ? el("div", { class: "card" }, el("h3", {}, "Released chapters"), d.chapters.filter(c => c.level < 3).map(c => el("label", { class: `check std-rel l${c.level}` }, el("input", { type: "checkbox", ...(c.released ? { checked: "" } : {}), onchange: e => send({ chapters: [c.id], on: e.target.checked }) }), el("span", { translate: "no" }, stdName(c))))) : null];
+}
+
+// ---- comparing two standards
+async function pickCompare(s, others) {
+  // the same standard in another edition comes first
+  const stem = n => n.replace(/[A-Z]?(\(.*\))?$/i, ""), near = others.find(x => stem(x.name) === stem(s.name)) || others[0];
+  const pick = stdSel(others.map(x => [x.id, `${x.name} ${x.title}`.slice(0, 90)]), near.id, { translate: "no" });
+  const dir = stdSel([["old", "It is the previous edition"], ["new", "It is the newer edition"]], near.name > s.name ? "new" : "old", {});
+  const a = await askForm({ title: "Compare with another standard", ok: "Compare", message: `Compared with ${s.name}:`, focus: "select" }, [askField("Standard", pick), askField("Order", dir)], () => ({ other: pick.value, dir: dir.value }));
+  if (!a) return;
+  if (stdState.id !== s.id) openStd(s.id);
+  const [from, to] = a.dir === "old" ? [a.other, s.id] : [s.id, a.other];
+  stdState.cmp = { from, to, data: null }; stdView("compare");
+}
+function stdCompare(d) {
+  const c = stdState.cmp;
+  if (!c) { stdState.view = "contents"; return stdContents(d); }
+  if (!c.data) { api(`/api/standards/${c.from}/compare/${c.to}?project=${project()}`).then(v => { c.data = v; if (stdState.view === "compare") renderStandards(); }).catch(e => { msg(e.message); stdView("contents"); }); return el("p", { class: "muted" }, "Loading…"); }
+  const v = c.data, n = v.counts;
+  const line = (i, was) => el("div", { class: "std-hit" }, el("b", { translate: "no" }, [i.clause, i.title].filter(Boolean).join(" ")), " ", el("span", { class: "muted" }, `p. ${i.page}`), " ", i.tests ? el("span", { class: "bchip mid" }, `${plural(i.tests, "test")} affected`) : null, i.matters ? null : el("span", { class: "bchip" }, "Not tested"),
+    was && was.text !== i.text ? el("div", { class: "std-ba" }, el("div", {}, el("span", { class: "muted" }, "Before"), el("div", { translate: "no" }, stdDiff(was.text, i.text, "del"))), el("div", {}, el("span", { class: "muted" }, "Now"), el("div", { translate: "no" }, stdDiff(i.text, was.text, "ins")))) : was ? null : i.text ? el("div", { class: "std-small std-clamp", translate: "no" }, i.text) : null,
+    i.rows ? el("div", { class: "std-small" }, [["added", "Added rows"], ["removed", "Removed rows"], ["changed", "Changed rows"]].map(([k, l], x) => i.rows.counts[x] ? el("div", {}, el("span", { class: "muted" }, l), ` (${i.rows.counts[x]}): `, el("span", { translate: "no" }, (i.rows[k] || []).map(r => Array.isArray(r) ? r.join(" → ") : r).slice(0, 8).join("; "))) : null)) : null);
+  const list = (id, title, items, total, draw, open) => total ? foldRow("std-cmp-" + id, title, total, null, [...items.map(draw), items.length < total ? el("p", { class: "muted" }, `The first ${items.length} are shown`) : null], open) : null;
+  return [el("div", { class: "card" }, el("div", { class: "gap-head" }, el("b", { translate: "no" }, `${v.old.name} → ${v.new.name}`), el("span", { class: "muted" }, `${n.same} unchanged${n.moved ? `, ${n.moved} of them renumbered` : ""}`),
+      el("span", { class: "bar-r" }, v.used ? el("button", { class: "primary", title: "The same chapters apply in the newer edition, and tests of unchanged clauses are assigned to it", onclick: async () => {
+        if (!(await ask([`Use ${v.new.name} in ${project()} in place of ${v.old.name}?`, "The scope and the tests of unchanged clauses are taken over. Changed and new clauses are listed for test design. Jira is not changed."], { title: "Take over scope and tests", ok: "Take over" }))) return;
+        try { const r = await post(`/api/projects/${project()}/standards/${v.new.id}/takeover`, { from: v.old.id }); msg(`${plural(r.tests, "test")} taken over, ${r.left} to be reviewed.`); openStd(v.new.id, "matrix"); loadStandards(); } catch (e) { msg("Error: " + e.message); } } }, "Take over scope and tests…") : null, el("button", { onclick: () => stdView("contents") }, "Close")))),
+    folds(list("ch", "Changed", v.changed, n.changed, i => line(i, i.before), true), list("new", "Added", v.added, n.added, i => line(i)), list("gone", "Removed", v.removed, n.removed, i => line(i))) || el("div", { class: "empty" }, "No differences found.")];
+}
+// The words of `a` that are not at their place in `b`, marked.
+function stdDiff(a, b, tag) {
+  const x = a.split(/(\s+)/), y = b.split(/(\s+)/);
+  if (x.length * y.length > 400000) return a;
+  const L = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < x.length) { if (j < y.length && x[i] === y[j]) { out.push(x[i]); i++; j++; } else if (j < y.length && L[i][j + 1] >= L[i + 1][j]) j++; else { out.push(/\S/.test(x[i]) ? el(tag, {}, x[i]) : x[i]); i++; } }
+  return out;
+}
+
 // ------------------------------------------------------------ test sets
 const setState = { view: null, sugg: null, project: null, timer: null, shown: {}, closed: null, adding: null, sel: {} };
 
@@ -6880,6 +7326,7 @@ const SETTINGS_FORM = [
   { title: "Privacy", extra: privacyBox, note: "Applies to all text sent to the AI server and the embedding model. Texts in Jira and in the app are not changed.", fields: [
     { k: "redact_pii", type: "bool", label: "Mask before sending", help: "Replaces the data selected below in every request. Can be turned off for a model on your own computer." },
     { k: "mask_kinds", type: "kinds", label: "What is masked", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
+    { k: "standards_sending", type: "select", opts: [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]], label: "Text of new standards sent to the AI", help: "Default for standards you import; it can be changed for each standard. Nothing is sent of a document with a classification marking until you permit it." },
     { k: "mask_words", type: "words", label: "Names to mask", help: "Names of customers, projects, systems or people, and document numbers. The AI gets a placeholder such as [CUSTOMER_1]; the name is put back into its answer. # stands for a digit and * for any letters or digits, e.g. DOC-####." } ] },
   { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token).", fields: [
     { k: "ai_context_tokens", type: "number", label: "Context window (tokens)", ph: "0", help: "The model's context size, e.g. 8192, 32768 or 131072 (Ollama: num_ctx). Batches are made smaller so each request fits, and very long stories are cut. 0 = unknown, no check." },
@@ -7798,7 +8245,7 @@ async function loadDrafts() {
   }
   const st = draftFilter.status || "open";
   const inStatus = d => st === "all" || (st === "open" ? ["draft", "approved"].includes(d.status) : d.status === st);
-  const scoped = all.filter(d => (!draftFilter.cat || catOf[d.covers] === draftFilter.cat) && (!draftFilter.story || d.covers === draftFilter.story));
+  const scoped = all.filter(d => (!draftFilter.cat || catOf[d.covers] === draftFilter.cat) && (!draftFilter.story || d.covers === draftFilter.story) && (!draftFilter.std || d.test.source?.standard === draftFilter.std.id));
   const ds = scoped.filter(inStatus);
   const nStatus = k => scoped.filter(d => k === "all" || (k === "open" ? ["draft", "approved"].includes(d.status) : d.status === k)).length;
   const stSel = el("select", { onchange: e => { draftFilter.status = e.target.value; loadDrafts(); } },
@@ -7824,8 +8271,9 @@ async function loadDrafts() {
     pagedList(groupsBox, draftGroupList(list), g => draftGroup(g, catOf, compact), { page: 25, foot: groupsFoot, shown: draftFilter.shown });
   };
   fill($("#drafts"), 
-    el("div", { class: "toolbar dr-bar" }, stSel, sel,
+    el("div", { class: "toolbar dr-bar" }, stSel, draftFilter.std ? null : sel,
       draftFilter.story ? el("span", { class: "chip" }, el("span", { translate: "no" }, draftFilter.story), el("button", { title: "Show all stories", "aria-label": "Show all stories", onclick: () => { draftFilter.story = ""; loadDrafts(); } }, "×")) : null,
+      draftFilter.std ? el("span", { class: "chip" }, el("span", { translate: "no" }, draftFilter.std.name), el("button", { title: "Show all drafts", "aria-label": "Show all drafts", onclick: () => { draftFilter.std = null; loadDrafts(); } }, "×")) : null,
       el("select", { "aria-label": "Show the steps as", onchange: e => { const v = e.target.value; draftFilter.compact = v === "titles"; if (v !== "titles") draftFilter.view = v; loadDrafts(); } },
         [["titles", "Titles only"], ["steps", "With steps"], ["gherkin", "As Gherkin"]].map(([k, l]) => el("option", { value: k, ...((compact ? "titles" : draftView()) === k ? { selected: "" } : {}) }, l))),
       dataSearch("drafts-search", "Search drafts…", () => { draftFilter.shown = { n: 0 }; showDrafts(); }), el("span", { id: "drafts-hits", class: "s-mid" }),
@@ -7994,7 +8442,7 @@ function renderPubPanel() {
       ...(x.labels || []).map(l => sugChip("# " + l.label, `${tr1("Suggested:")} ${tr1(l.why)}`, () => save({ labels: [...own, l.label] }))),
       x.components ? sugChip("◆ " + x.components.join(", "), tr1("The story's component"), () => save({ components: x.components })) : null].filter(Boolean);
     return el("div", { class: "pub-row" },
-      el("div", { class: "pub-title" }, el("b", {}, t.title), el("span", { class: "muted", translate: "no" }, t.covers)),
+      el("div", { class: "pub-title" }, el("b", {}, t.title), el("span", { class: "muted", translate: "no" }, draftFor(d))),
       el("div", { class: "pub-fields" },
         el("label", {}, el("span", { class: "muted" }, "Assignee"), personSelect(choiceOf(t.assignee), defA, `Assignee of ${t.title}`, c => save({ assignee: c }))),
         sets ? el("label", {}, el("span", { class: "muted" }, "Test set"), setSelect(choiceOf(t.test_set, "key"), defS, `Test set of ${t.title}`, c => save({ test_set: c }))) : null,
@@ -8086,9 +8534,11 @@ function bulkEditPanel(all) {
   box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 // the drafts per story, in the order of the list: [story key, drafts]
+// What a draft is for: a story, or a clause of a standard.
+const draftFor = d => d.covers || (d.test.source ? `${d.test.source.name}, ${d.test.source.clause || `p. ${d.test.source.page}`}` : "–");
 function draftGroupList(ds) {
   const groups = new Map();
-  for (const d of ds) { if (!groups.has(d.covers)) groups.set(d.covers, []); groups.get(d.covers).push(d); }
+  for (const d of ds) { const k = draftFor(d); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
   return [...groups];
 }
 let storyTitles = { of: null, map: {} };
@@ -8132,7 +8582,7 @@ async function createAnyway(btn, key, d) {
                               : el("span", { class: "muted" }, "Already in the drafts"));
   } catch (e) { btn.disabled = false; msg("Error: " + e.message); }
 }
-const draftText = d => { const t = d.test; return [t.title, t.covers, t.scenario, t.type, t.preconditions, d.jira_key, ...t.steps.flatMap(s => [s.action, s.expected])].join(" ").toLowerCase(); };
+const draftText = d => { const t = d.test; return [t.title, t.covers, t.source?.name, t.source?.clause, t.scenario, t.type, t.preconditions, d.jira_key, ...t.steps.flatMap(s => [s.action, s.expected])].join(" ").toLowerCase(); };
 function draftCard(d, cat, compact) {
   const t = d.test;
   const locked = d.status === "published", on = "test:" + d.id, talks = !locked && fbState.open.has(on);
@@ -8161,12 +8611,32 @@ function draftCard(d, cat, compact) {
           el("button", { title: "Back to review", onclick: () => review(d.id, "reopen") }, "Undo")])),
     compact || (draftView() === "gherkin" && d.gherkin) ? null : t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
     compact ? null : draftView() === "gherkin" && d.gherkin ? el("pre", { class: "gherkin", translate: "no" }, d.gherkin) : stepsTable(t.steps),
+    compact || (draftView() === "gherkin" && d.gherkin) ? null : casesTable(t), compact || !t.source ? null : sourceLine(t.source),
     talks ? feedbackChat({ on, kind: "test", changed: loadDrafts,
-      others: () => lastDrafts.filter(x => x.id !== d.id && x.covers === d.covers && ["draft", "approved"].includes(x.status)).map(x => ({ on: "test:" + x.id, title: x.test.title })) }) : null);
+      others: () => lastDrafts.filter(x => x.id !== d.id && draftFor(x) === draftFor(d) && ["draft", "approved"].includes(x.status)).map(x => ({ on: "test:" + x.id, title: x.test.title })) }) : null);
   return card;
 }
 // Steps or Gherkin: the reviewer's choice, else the house format from Settings
 const draftView = () => draftFilter.view || (CFG.test_format === "gherkin" ? "gherkin" : "steps");
+// The cases a test is carried out with: each row once.
+function casesTable(t) {
+  if (!t.cases?.rows.length) return null;
+  const body = el("tbody", {}), foot = pagedList(body, t.cases.rows.map((r, i) => [i, r]), ([i, r]) => el("tr", {}, el("td", {}, i + 1), r.map(c => el("td", {}, c))), { page: 12 });
+  return el("details", { class: "std-cases", ...(t.cases.rows.length <= 12 ? { open: "" } : {}) }, el("summary", {}, `Cases (${t.cases.rows.length})`),
+    el("div", { class: "std-tbl" }, el("table", { translate: "no" }, el("thead", {}, el("tr", {}, el("th", {}, "#"), t.cases.columns.map(c => el("th", {}, c)))), body)), foot);
+}
+// The clause and page a test verifies, with the pictures it is compared with.
+function sourceLine(s) {
+  return el("div", { class: "std-src" }, el("span", { class: "muted" }, "Verifies"), " ", el("button", { class: "linkish", translate: "no", onclick: () => openClause(s) }, [s.name, s.clause, s.page ? `p. ${s.page}` : ""].filter(Boolean).join(", ")),
+    s.pictures?.length ? el("div", { class: "std-pics" }, s.pictures.slice(0, 12).map(p => el("a", { href: stdPic(s.standard, p.page, p.place, 3), target: "_blank", rel: "noopener", title: "Open enlarged" }, el("img", { loading: "lazy", alt: "", src: stdPic(s.standard, p.page, p.place, 1.3) }))), s.pictures.length > 12 ? el("span", { class: "muted" }, `${s.pictures.length - 12} more`) : null) : null);
+}
+async function openClause(s) {
+  try {
+    const r = await api(`/api/standards/${s.standard}/search?q=${encodeURIComponent(s.clause)}&project=${project()}`), i = r.hits.find(h => h.number === s.clause) || r.hits[0];
+    Object.assign(stdState, { id: s.standard, doc: null, chap: null, hits: null, q: "", prev: null, mx: null, page: s.page || 0, view: "contents", ch: i?.chapter || null, at: i?.id || null });
+    showTab("standards");
+  } catch (e) { msg("Error: " + e.message); }
+}
 function stepsTable(steps) {
   const withData = steps.some(s => (s.data || "").trim());
   return el("table", { class: "steps", style: "margin-top:8px" },

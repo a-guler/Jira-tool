@@ -196,6 +196,9 @@ pub struct Settings {
     /// Of [`crate::privacy::MASK_KINDS`]
     pub mask_kinds: Vec<String>,
     pub mask_words: Vec<crate::privacy::MaskWord>,
+    /// What may be sent of a standard that is imported: "all", "chapters" (released ones) or
+    /// "none". It can be changed for each standard.
+    pub standards_sending: String,
     /// Whether the model reads pictures: "auto" (tried out), "yes" or "no"
     pub ai_pictures: String,
     /// Another model for requests with pictures; empty = the main model
@@ -332,6 +335,10 @@ impl Settings {
             redact_pii: b("REDACT_PII", true),
             mask_kinds: list("MASK_KINDS", &crate::privacy::MASK_KINDS.join(",")),
             mask_words: crate::privacy::words_of(&s("MASK_WORDS", "")),
+            standards_sending: match s("STANDARDS_SENDING", "all").to_lowercase().as_str() {
+                m @ ("chapters" | "none") => m.to_string(),
+                _ => "all".to_string(),
+            },
             ai_pictures: match s("AI_PICTURES", "auto").to_lowercase().as_str() {
                 m @ ("yes" | "no") => m.to_string(),
                 _ => "auto".to_string(),

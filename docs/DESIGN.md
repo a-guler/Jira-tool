@@ -399,6 +399,27 @@ the pace of the last run (`specplan_pace`).
 tests (rows in the table of drafts, then `publish_now`, linked to every story through `SuggestedTest::also_covers`) → test sets.
 Each key is saved at once. A test waits when one of its stories could not be created, and three refusals in a row end the run.
 
+### Standards (`standards/`)
+
+A standard is a library entry of the whole app (`standards`: metadata, chapters, notices, markings; `standard_items`: one row per clause,
+table, figure or definition). What a project uses of it is a row in `standard_use` (`Use`: ways, chapters, exceptions, designed tests, questions).
+The file is kept beside the database (`{db}-standards/{id}.pdf`), not in it.
+
+- **Reading** (`page` → `layout` → `tables` → `read`): a PDF is read with `hayro` as words, ruled lines and drawings at their places. Repeated
+  headers and footers are removed (they give name and marking), turned pages are read upright, tables are built from their lines and continued over pages, numbers are
+  checked against the table of contents. `notices` say what the reader is unsure about. `other` reads Word, Excel and text.
+- **Correction**: a corrected item keeps a print of what was read (`Item::was`). A new reading keeps the correction where the document still says the same
+  (`compare::keep_corrections`), and the scope, tests and questions follow their items (`follow_items`).
+- **Sending**: `Standard::may_send(chapter)` is asked by every prompt that could contain text of a standard: design, pictures, chat on drafts, clauses for
+  other prompts, learning from edits (`Store::may_tell`). A marking (`LOCKED`) locks a document until someone permits it by name; another file has to be permitted again.
+- **Design** (`design`, `work`): the same item always gives the same tests, each with a key (`table:TABLE I|values|`), so a second run only adds what is missing and a rejected draft does not
+  return. Values that are not listed are made from listed ones and checked against the list; combinations are pairwise. The AI gets clauses in groups (`RULES_SYSTEM`)
+  and returns tests per clause; unknown clause names are dropped.
+- **Clauses in prompts** (`cite`): clauses named by number, codes (also with wildcards), then words weighted by rarity; at most 5 clauses and 2,600 characters.
+- **Conformance** (`matrix`): state per clause from the drafts, the issue keys and the last run (`tracking`). `compare` pairs the items of two editions by number, title and text.
+
+`static/demo/XS-4100A.pdf`, `XS-4100B.pdf` and `tests/files/XS-7700.pdf` are made up (`scripts/sample-standard.py`).
+
 ### Project knowledge (`knowledge.rs`)
 
 Setting `knowledge:{project}`: `brief` (the user's fields; null = follow the AI), `ai_brief` (the
@@ -1060,6 +1081,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}`, `POST …/knowledge/lessons/learn`, `POST …/knowledge/lessons/{id}/{accept\|dismiss}` | Project knowledge and the AI's questions |
 | `GET/POST …/specs` (raw file body, `?name=&replaces=&as=new\|ask`), `POST …/specs/{doc}/check?only=open`, `GET …/specs/stories`, `PUT/POST …/specs/{doc}/requirements` (status or ignore / edit, split, merge, add), `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
 | `GET …/specs/{doc}/plan`, `GET …/plan/estimate?steps=`, `POST …/plan/stories` `{ids}`, `POST …/plan/run` `{steps, only?}`, `POST …/plan/review` `{ids, status}`, `PUT/DELETE …/plan/items/{id}`, `POST …/plan/clear`, `POST …/plan/create` `{fix_version?, all?}` | From a specification to Jira: the drafts, run steps, approve or reject, edit, start over, create in Jira |
+| `GET/POST /api/standards`, `GET/DELETE /api/standards/{id}`, `…/chapter`, `…/items/{n}`, `…/page/{n}`, `…/search`, `…/sending`, `…/compare/{other}`; per project `…/standards/{id}/scope`, `/design`, `/answer`, `/matrix`, `/matrix.xlsx`, `/cases.json`, `/link`, `/takeover` | Standards: library, scope, test design, conformance |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |

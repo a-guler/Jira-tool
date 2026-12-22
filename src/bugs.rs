@@ -707,6 +707,10 @@ impl Analyzer {
                 components.join(", ")
             },
         ));
+        let clauses = kn.clauses.text_for(&user);
+        if !clauses.is_empty() {
+            user.push_str(&format!("\n{clauses}\n"));
+        }
         let system = format!(
             "{BUG_SYSTEM}{}{}",
             kn.system_text(),

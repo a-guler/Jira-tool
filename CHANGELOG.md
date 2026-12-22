@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.71.0
+- Standards: a new page under Stories for documents the product must comply with, such as MIL-STD or STANAG. PDF, Word and Excel files are read with chapters, clauses, code tables, figures and page numbers.
+- Standards: select the chapters that apply and design tests for them. Tables, limits, conditions and procedures become tests by fixed rules without AI, written rules with AI. Every test names its clause and page.
+- Standards: the conformance matrix shows the latest result of each clause, also as Excel. Two editions can be compared, and scope and tests taken over.
+- Standards: the text sent to the AI is set for each document: all, released chapters or nothing. Documents with a marking such as RESTRICTED are locked until someone permits it.
+- Standards: clauses that apply to a story, bug or NCR are given to the AI when it drafts.
+- Drafts: a test can have a table of cases. It is shown in the draft, in Jira, in Excel and in Gherkin.
+- Fixed: the ⋯ menus, for example on a requirement, were cut off by the table around them.
+
+### Türkçe
+- Standartlar: Ürünün uyması gereken MIL-STD veya STANAG gibi belgeler için Hikâyeler altında yeni bir sayfa. PDF, Word ve Excel dosyaları; bölümleri, maddeleri, kod tabloları, şekilleri ve sayfa numaralarıyla okunur.
+- Standartlar: Geçerli bölümleri seçin ve bunlar için test tasarlayın. Tablolar, sınırlar, koşullar ve yordamlar yapay zekâ olmadan sabit kurallarla, yazılı kurallar yapay zekâ ile teste dönüştürülür. Her test, maddesini ve sayfasını belirtir.
+- Standartlar: Uygunluk matrisi her maddenin son sonucunu gösterir ve Excel olarak alınabilir. İki sürüm karşılaştırılabilir, kapsam ve testler devralınabilir.
+- Standartlar: Yapay zekâya gönderilen metin her belge için ayarlanır: tümü, gönderime açılan bölümler veya hiçbiri. RESTRICTED gibi bir işaret taşıyan belgeler, izin verilene kadar kilitlidir.
+- Standartlar: Bir hikâye, hata veya NCR için geçerli maddeler, taslak hazırlanırken yapay zekâya verilir.
+- Taslaklar: Bir testin durum tablosu olabilir. Tablo taslakta, Jira'da, Excel'de ve Gherkin'de gösterilir.
+- Düzeltildi: ⋯ menüleri, örneğin bir gereksinimde, çevresindeki tablo tarafından kesiliyordu.
+
 ## 0.70.1
 - What's new: the button now opens the list of changes of the new version, also when the update is already downloaded. After an update, the app offers the list once. It is always available in Settings under About & updates.
 

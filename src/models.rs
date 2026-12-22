@@ -201,7 +201,7 @@ pub struct TestStep {
     pub data: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct SuggestedTest {
     /// Short, specific title (max 120 chars)
     pub title: String,
@@ -242,6 +242,40 @@ pub struct SuggestedTest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(skip)]
     pub also_covers: Vec<String>,
+    /// The cases the steps are carried out with: a table, one case in each row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub cases: Option<Cases>,
+    /// The clause of a standard the test comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub source: Option<StandardSource>,
+}
+
+/// A table of cases for one test.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Cases {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
+/// Where in a standard a test comes from.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct StandardSource {
+    /// The id of the standard in this app
+    pub standard: String,
+    /// "MIL-STD-2525C"
+    pub name: String,
+    /// The chapter it is in: whether its text may be sent is decided for each chapter
+    #[serde(default)]
+    pub chapter: String,
+    /// "5.3.4.10", "TABLE A-III"
+    pub clause: String,
+    #[serde(default)]
+    pub page: u32,
+    /// Parts of its pages that are attached to the test
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<crate::standards::Crop>,
 }
 
 /// A test set, by key and name.

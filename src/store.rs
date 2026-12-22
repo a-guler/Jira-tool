@@ -190,6 +190,27 @@ CREATE TABLE IF NOT EXISTS signoffs (
     signed_at TEXT NOT NULL,
     report TEXT NOT NULL
 );
+-- Standards: what was read from each document (standards/mod.rs), for all projects.
+CREATE TABLE IF NOT EXISTS standards (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL                       -- JSON: name, chapters, what may be sent
+);
+-- The clauses, tables, figures and definitions of a standard.
+CREATE TABLE IF NOT EXISTS standard_items (
+    standard TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    chapter TEXT NOT NULL,
+    words TEXT NOT NULL,                     -- lower case, to search in
+    body TEXT NOT NULL,                      -- JSON
+    PRIMARY KEY (standard, id)
+);
+-- How a project uses a standard: what applies, and the tests designed from it.
+CREATE TABLE IF NOT EXISTS standard_use (
+    project TEXT NOT NULL,
+    standard TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (project, standard)
+);
 "#;
 
 /// A change in the Jira history: (project, how to undo it, when it was undone).
@@ -215,6 +236,7 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("run_results", "run_results WHERE project = ?1"),
     ("run_files", "run_files WHERE project = ?1"),
     ("draft_feedback", "draft_feedback WHERE project = ?1"),
+    ("standard_use", "standard_use WHERE project = ?1"),
 ];
 
 /// A result recorded in the app: what was recorded, when, and when it was sent.
@@ -1554,6 +1576,179 @@ impl Store {
         Ok(())
     }
 
+    // ------------------------------------------------------------ standards
+
+    pub fn standards(&self) -> Result<Vec<(String, Value)>> {
+        let db = self.db.locked();
+        let mut st = db.prepare("SELECT id, body FROM standards ORDER BY rowid")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = vec![];
+        for r in rows {
+            let (id, body) = r?;
+            out.push((id, serde_json::from_str(&body)?));
+        }
+        Ok(out)
+    }
+
+    pub fn standard(&self, id: &str) -> Result<Option<Value>> {
+        let db = self.db.locked();
+        let sql = "SELECT body FROM standards WHERE id = ?1";
+        let body: Option<String> = db.query_row(sql, [id], |r| r.get(0)).optional()?;
+        Ok(body.map(|b| serde_json::from_str(&b)).transpose()?)
+    }
+
+    /// Save a standard, with all its items when they were read anew: (id, chapter, words to
+    /// search in, the item).
+    pub fn put_standard(
+        &self,
+        id: &str,
+        body: &Value,
+        items: Option<&[(u32, String, String, String)]>,
+    ) -> Result<()> {
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT INTO standards(id, body) VALUES (?1, ?2) \
+             ON CONFLICT(id) DO UPDATE SET body = excluded.body",
+            params![id, body.to_string()],
+        )?;
+        if let Some(items) = items {
+            tx.execute("DELETE FROM standard_items WHERE standard = ?1", [id])?;
+            let mut st = tx.prepare(
+                "INSERT INTO standard_items(standard, id, chapter, words, body) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for (n, chapter, words, body) in items {
+                st.execute(params![id, n, chapter, words, body])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Change a standard in one step: nothing written meanwhile is lost.
+    pub fn change_standard(
+        &self,
+        id: &str,
+        change: impl FnOnce(Value) -> Result<Value>,
+    ) -> Result<bool> {
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        let sql = "SELECT body FROM standards WHERE id = ?1";
+        let old: Option<String> = tx.query_row(sql, [id], |r| r.get(0)).optional()?;
+        let Some(old) = old else { return Ok(false) };
+        let new = change(serde_json::from_str(&old)?)?;
+        let sql = "UPDATE standards SET body = ?2 WHERE id = ?1";
+        tx.execute(sql, params![id, new.to_string()])?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn drop_standard(&self, id: &str) -> Result<bool> {
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        let n = tx.execute("DELETE FROM standards WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM standard_items WHERE standard = ?1", [id])?;
+        tx.execute("DELETE FROM standard_use WHERE standard = ?1", [id])?;
+        tx.commit()?;
+        Ok(n > 0)
+    }
+
+    /// The items of a standard as they were saved, in the order of the document. `chapters`: only
+    /// those of them.
+    pub fn standard_items(&self, id: &str, chapters: Option<&[String]>) -> Result<Vec<String>> {
+        let db = self.db.locked();
+        let mut st =
+            db.prepare("SELECT chapter, body FROM standard_items WHERE standard = ?1 ORDER BY id")?;
+        let rows = st.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        let mut out = vec![];
+        for r in rows {
+            let (chapter, body) = r?;
+            if chapters.is_none_or(|c| c.contains(&chapter)) {
+                out.push(body);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn standard_item(&self, id: &str, item: u32) -> Result<Option<String>> {
+        let db = self.db.locked();
+        let sql = "SELECT body FROM standard_items WHERE standard = ?1 AND id = ?2";
+        Ok(db
+            .query_row(sql, params![id, item], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn put_standard_item(
+        &self,
+        id: &str,
+        (n, chapter, words, body): &(u32, String, String, String),
+    ) -> Result<()> {
+        self.db.locked().execute(
+            "INSERT INTO standard_items(standard, id, chapter, words, body) \
+             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(standard, id) DO UPDATE SET \
+             chapter = excluded.chapter, words = excluded.words, body = excluded.body",
+            params![id, n, chapter, words, body],
+        )?;
+        Ok(())
+    }
+
+    /// The items whose words `hit` accepts: their ids, in the order of the document.
+    pub fn standard_hits(&self, id: &str, hit: impl Fn(&str) -> bool) -> Result<Vec<u32>> {
+        let db = self.db.locked();
+        let mut st =
+            db.prepare("SELECT id, words FROM standard_items WHERE standard = ?1 ORDER BY id")?;
+        let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = vec![];
+        for r in rows {
+            let (n, words) = r?;
+            if hit(&words) {
+                out.push(n);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn standard_use(&self, project: &str, id: &str) -> Result<Option<Value>> {
+        let db = self.db.locked();
+        let sql = "SELECT body FROM standard_use WHERE project = ?1 AND standard = ?2";
+        let body: Option<String> = db
+            .query_row(sql, params![project, id], |r| r.get(0))
+            .optional()?;
+        Ok(body.map(|b| serde_json::from_str(&b)).transpose()?)
+    }
+
+    /// The projects that use a standard.
+    pub fn standard_projects(&self, id: &str) -> Result<Vec<String>> {
+        let db = self.db.locked();
+        let sql = "SELECT project FROM standard_use WHERE standard = ?1 ORDER BY project";
+        let mut st = db.prepare(sql)?;
+        let rows = st.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn change_standard_use(
+        &self,
+        project: &str,
+        id: &str,
+        change: impl FnOnce(Option<Value>) -> Result<Value>,
+    ) -> Result<()> {
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        let sql = "SELECT body FROM standard_use WHERE project = ?1 AND standard = ?2";
+        let old: Option<String> = tx
+            .query_row(sql, params![project, id], |r| r.get(0))
+            .optional()?;
+        let old = old.map(|b| serde_json::from_str(&b)).transpose()?;
+        tx.execute(
+            "INSERT INTO standard_use(project, standard, body) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(project, standard) DO UPDATE SET body = excluded.body",
+            params![project, id, change(old)?.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Insert a draft. Returns `None` if the same test (project, requirement, title) already exists.
     pub fn add_draft(&self, project: &str, t: &SuggestedTest) -> Result<Option<i64>> {
         let db = self.db.locked();
@@ -1601,6 +1796,19 @@ impl Store {
             .locked()
             .query_row("SELECT * FROM drafts WHERE id = ?1", [id], Self::row)
             .optional()?)
+    }
+
+    /// Remove drafts for good, with the feedback on them.
+    pub fn delete_drafts(&self, project: &str, ids: &[i64]) -> Result<()> {
+        for id in ids {
+            self.delete_feedback(project, &format!("test:{id}"))?;
+            let db = self.db.locked();
+            db.execute(
+                "DELETE FROM drafts WHERE project = ?1 AND id = ?2",
+                params![project, id],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn update_test(&self, id: i64, t: &SuggestedTest) -> Result<()> {

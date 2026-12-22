@@ -57,6 +57,7 @@ pub mod specread;
 pub mod specs;
 pub mod sprints;
 pub mod stale;
+pub mod standards;
 pub mod store;
 pub mod stories;
 pub mod sync;

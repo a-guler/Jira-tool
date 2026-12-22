@@ -7,6 +7,26 @@ use rust_xlsxwriter::Workbook;
 use crate::store::Draft;
 use crate::traceability::{sheet, text, Cell};
 
+/// The cases of one test, for the file attached to it.
+pub fn cases_xlsx(c: &crate::models::Cases) -> Result<Vec<u8>> {
+    let mut wb = Workbook::new();
+    let headers: Vec<(&str, f64)> = c.columns.iter().map(|n| (n.as_str(), 26.0)).collect();
+    let rows: Vec<Vec<Cell>> = c
+        .rows
+        .iter()
+        .map(|r| r.iter().map(text).collect())
+        .collect();
+    sheet(&mut wb, "Cases", &headers, &rows, None)?;
+    Ok(wb.save_to_buffer()?)
+}
+
+/// What a test covers: its story, and the clause of a standard.
+fn covers(t: &crate::models::SuggestedTest) -> String {
+    let of = t.source.as_ref().map(crate::publisher::cited);
+    let both = [Some(t.covers.clone()).filter(|c| !c.is_empty()), of];
+    both.into_iter().flatten().collect::<Vec<_>>().join("; ")
+}
+
 const CSV_HEADER: [&str; 13] = [
     "TCID",
     "Summary",
@@ -56,7 +76,7 @@ fn step_rows(drafts: &[&Draft]) -> Vec<Vec<String>> {
             rows.push(vec![
                 id.clone(),
                 f(&t.title),
-                f(&t.covers),
+                f(&covers(t)),
                 f(&t.priority),
                 f(&t.test_type),
                 f(&t.scenario),
@@ -99,7 +119,10 @@ pub fn to_xlsx(drafts: &[&Draft], browse: Option<&str>) -> Result<Vec<u8>> {
                 .join("\n");
             vec![
                 text(&t.title),
-                Cell::Key(t.covers.clone()),
+                match &t.source {
+                    None => Cell::Key(t.covers.clone()),
+                    Some(_) => text(covers(t)),
+                },
                 text(&t.priority),
                 text(&t.test_type),
                 text(&t.scenario),
@@ -138,5 +161,37 @@ pub fn to_xlsx(drafts: &[&Draft], browse: Option<&str>) -> Result<Vec<u8>> {
         .map(|r| r.into_iter().map(Cell::Text).collect())
         .collect();
     sheet(&mut wb, "Steps", &headers, &steps, browse)?;
+    // one row per case, for data-driven tests: "Column: value" in each cell
+    let mut cases: Vec<Vec<Cell>> = vec![];
+    for (n, d) in drafts.iter().enumerate() {
+        for (i, r) in d.test.cases.iter().flat_map(|c| c.rows.iter().enumerate()) {
+            let names = d.test.cases.iter().flat_map(|c| &c.columns);
+            let cells: Vec<String> = names
+                .zip(r)
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(c, v)| format!("{c}: {v}"))
+                .collect();
+            cases.push(vec![
+                text((n + 1).to_string()),
+                text(&d.test.title),
+                Cell::Num((i + 1) as f64),
+                text(cells.join("\n")),
+            ]);
+        }
+    }
+    if !cases.is_empty() {
+        sheet(
+            &mut wb,
+            "Cases",
+            &[
+                ("TCID", 6.0),
+                ("Title", 44.0),
+                ("Case", 6.0),
+                ("Values", 90.0),
+            ],
+            &cases,
+            browse,
+        )?;
+    }
     Ok(wb.save_to_buffer()?)
 }

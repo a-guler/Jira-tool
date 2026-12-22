@@ -596,6 +596,16 @@ pub struct Said {
     pub undone: bool,
 }
 
+/// Whether two tests are for the same clause of a standard, or neither is for one.
+fn same_clause(a: &SuggestedTest, b: &SuggestedTest) -> bool {
+    let of = |t: &SuggestedTest| {
+        t.source
+            .as_ref()
+            .map(|s| (s.standard.clone(), s.clause.clone()))
+    };
+    of(a) == of(b)
+}
+
 impl Analyzer {
     /// A story in Jira, for a prompt; a draft can be changed without it.
     async fn told_story(&self, key: &str) -> String {
@@ -617,15 +627,23 @@ impl Analyzer {
                 if d.status == "published" {
                     bail!("this test is already in Jira");
                 }
+                if !self.store.may_tell(&d.test) {
+                    bail!("the text of this standard may not be sent to the AI server: release its chapter under Standards → Data sent to the AI, or edit the draft by hand");
+                }
                 let stories = std::iter::once(&d.covers).chain(&d.test.also_covers);
-                let mut about = String::from("THE STORY IT TESTS\n");
-                for k in stories.take(4) {
+                let stories: Vec<&String> = stories.filter(|k| !k.is_empty()).collect();
+                let mut about = self.store.told_clause(project, &d)?;
+                if !stories.is_empty() || about.is_empty() {
+                    about.push_str("THE STORY IT TESTS\n");
+                }
+                for k in stories.into_iter().take(4) {
                     about.push_str(&format!("{}\n", self.told_story(k).await));
                 }
                 let all = self.store.list_drafts(project, None)?;
                 let others = all
                     .iter()
-                    .filter(|o| o.id != d.id && o.covers == d.covers && o.status != "rejected");
+                    .filter(|o| o.id != d.id && o.covers == d.covers && o.status != "rejected")
+                    .filter(|o| same_clause(&o.test, &d.test));
                 about.push_str(&other_drafts(
                     "OTHER DRAFTS FOR THE STORY (do not repeat them)",
                     others.map(|o| o.test.title.as_str()).collect(),
@@ -758,7 +776,12 @@ impl Analyzer {
         let told = match s.kind {
             Kind::Story => k.text_for(&format!("{user}\n{text}")),
             _ => {
-                let facts = k.application_text(&format!("{user}\n{text}"));
+                let about = format!("{user}\n{text}");
+                let mut facts = k.application_text(&about);
+                // (a draft from a standard has its clause already)
+                if !s.about.starts_with("THE CLAUSE") {
+                    facts.push_str(&format!("\n{}", k.clauses.text_for(&about)));
+                }
                 format!("{}\n{facts}", k.system_text())
             }
         };

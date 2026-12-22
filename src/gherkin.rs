@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::models::{SuggestedTest, TestStep};
+use crate::models::{Cases, SuggestedTest, TestStep};
 
 /// One line of text without a Gherkin keyword, bullet or trailing full stop.
 fn clean(text: &str) -> String {
@@ -43,8 +43,54 @@ fn items(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The scenario's steps, one per line, without indentation.
-pub fn steps_body(preconditions: &str, steps: &[TestStep]) -> String {
+/// The most characters of a table of cases in a scenario: Jira takes 32,767 per field.
+const ROOM: usize = 22_000;
+
+/// The cases as a data table: names of the columns first. What has no room is counted below it.
+fn data_table(c: &Cases) -> Vec<String> {
+    let cell = |x: &String| {
+        x.replace('\\', "\\\\")
+            .replace('|', "\\|")
+            .replace('\n', "\\n")
+    };
+    let row = |r: &[String]| {
+        format!(
+            "  | {} |",
+            r.iter().map(cell).collect::<Vec<_>>().join(" | ")
+        )
+    };
+    let mut out = vec![row(&c.columns)];
+    let mut used = 0;
+    for r in &c.rows {
+        let l = row(r);
+        used += l.len();
+        if used > ROOM {
+            out.push(format!("  # {} more cases", c.rows.len() + 1 - out.len()));
+            break;
+        }
+        out.push(l);
+    }
+    out
+}
+
+/// The scenario's steps, one per line, without indentation. The cases of the test follow the
+/// first action as its data table.
+pub fn body(t: &SuggestedTest) -> String {
+    let text = steps_body(&t.preconditions, &t.steps);
+    let Some(c) = t.cases.as_ref().filter(|c| !c.rows.is_empty()) else {
+        return text;
+    };
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("When "))
+        .unwrap_or(0);
+    let after = (at + 1).min(lines.len());
+    lines.splice(after..after, data_table(c));
+    lines.join("\n")
+}
+
+fn steps_body(preconditions: &str, steps: &[TestStep]) -> String {
     let mut lines: Vec<String> = vec![];
     let mut last = "";
     for (n, p) in items(preconditions).into_iter().enumerate() {
@@ -91,25 +137,34 @@ pub fn scenario(t: &SuggestedTest, tags: &[String], indent: usize) -> String {
         "{pad}Scenario: {}\n",
         t.title.split_whitespace().collect::<Vec<_>>().join(" ")
     ));
-    for l in steps_body(&t.preconditions, &t.steps).lines() {
+    for l in body(t).lines() {
         out.push_str(&format!("{pad}  {l}\n"));
     }
     out
 }
 
+/// What the scenarios of a feature are grouped and tagged by: the story, or the clause of a
+/// standard.
+pub fn about(t: &SuggestedTest) -> String {
+    match &t.source {
+        Some(s) if t.covers.is_empty() => format!("{} {}", s.name, s.clause).trim().to_string(),
+        _ => t.covers.clone(),
+    }
+}
+
 /// One feature file: the tests of one story under its name, or of several stories with the story
 /// key as each scenario's tag (one feature per file is all Cucumber reads).
 pub fn feature(name: &str, tests: &[&SuggestedTest]) -> String {
-    let mut by_story: BTreeMap<&str, Vec<&SuggestedTest>> = BTreeMap::new();
+    let mut by_story: BTreeMap<String, Vec<&SuggestedTest>> = BTreeMap::new();
     for t in tests {
-        by_story.entry(t.covers.as_str()).or_default().push(t);
+        by_story.entry(about(t)).or_default().push(t);
     }
     let mut out = format!("Feature: {name}\n");
     for (story, ts) in by_story {
         out.push('\n');
         out.push_str(&format!("  # {story}\n"));
         for t in ts {
-            out.push_str(&scenario(t, std::slice::from_ref(&t.covers), 2));
+            out.push_str(&scenario(t, std::slice::from_ref(&story), 2));
             out.push('\n');
         }
     }
@@ -174,6 +229,8 @@ mod tests {
             assignee: None,
             test_set: None,
             also_covers: vec![],
+            cases: None,
+            source: None,
         };
         let (a, b) = (
             t("Search finds shoes", "SHOP-6"),
@@ -183,5 +240,34 @@ mod tests {
         assert!(f.starts_with("Feature: SHOP test cases\n\n  # SHOP-2\n  @SHOP-2\n  Scenario: Login works\n    When search 'shoe'\n    Then shoes are listed\n"));
         assert!(f.contains("  @SHOP-6\n  Scenario: Search finds shoes\n"));
         assert!(f.ends_with("Then shoes are listed\n"));
+    }
+
+    #[test]
+    fn cases_are_the_data_table_of_the_first_action() {
+        let row = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
+        let mut t: SuggestedTest = serde_json::from_value(serde_json::json!({
+            "title": "Codes", "covers": "", "scenario": "", "test_type": "functional", "priority": "High",
+            "preconditions": "Orders exist", "steps": [{"action": "Open each order", "expected": "The code is shown"}]
+        }))
+        .unwrap();
+        t.cases = Some(Cases {
+            columns: row("Code", "Meaning"),
+            rows: vec![
+                row("NEW", "New | not checked"),
+                row("CHK", "Checked\nby hand"),
+            ],
+        });
+        assert_eq!(
+            body(&t),
+            "Given orders exist\nWhen open each order\n  | Code | Meaning |\n  | NEW | New \\| not checked |\n  \
+             | CHK | Checked\\nby hand |\nThen the code is shown"
+        );
+        t.cases.as_mut().unwrap().rows = vec![row("NEW", &"x".repeat(990)); 30];
+        let b = body(&t);
+        assert!(
+            b.len() < 25_000 && b.contains("  # 9 more cases\nThen"),
+            "{}",
+            b.len()
+        );
     }
 }

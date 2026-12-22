@@ -141,7 +141,7 @@ pub struct DesignedStep {
 }
 
 /// The steps of a test, without empty ones.
-fn steps_of(steps: Vec<DesignedStep>) -> Vec<TestStep> {
+pub(crate) fn steps_of(steps: Vec<DesignedStep>) -> Vec<TestStep> {
     let steps = steps.into_iter().map(|s| TestStep {
         action: s.action.trim().to_string(),
         expected: or(&s.expected, "-"),
@@ -664,7 +664,7 @@ fn requirements_named<'a>(ids: &[&'a str], said: &str) -> Vec<&'a str> {
 }
 
 /// The numbers in "2", "AC2", "1, 3"; of a sentence such as "2: locked after 5 attempts" the first.
-fn numbers(said: &str) -> Vec<usize> {
+pub(crate) fn numbers(said: &str) -> Vec<usize> {
     let all: Vec<usize> = said
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|n| n.parse().ok())
@@ -689,7 +689,7 @@ fn stories_named<'a>(names: &[&'a str], said: &str) -> Vec<&'a str> {
     found.into_iter().map(|f| f.1).collect()
 }
 
-fn or(text: &str, default: &str) -> String {
+pub(crate) fn or(text: &str, default: &str) -> String {
     match text.trim() {
         "" => default.into(),
         t => t.into(),
@@ -714,14 +714,14 @@ fn keys(v: &Value) -> Vec<String> {
 }
 
 /// A request about several entries, as every step makes them.
-struct Question<'a> {
-    project: &'a str,
-    system: &'a str,
-    head: &'a str,
+pub(crate) struct Question<'a> {
+    pub project: &'a str,
+    pub system: &'a str,
+    pub head: &'a str,
     /// Ask again even when the same question was answered before
-    fresh: bool,
-    learned: &'a Learned,
-    tracker: &'a Tracker,
+    pub fresh: bool,
+    pub learned: &'a Learned,
+    pub tracker: &'a Tracker,
 }
 
 /// A story to write tests for: of the plan, or one in Jira that has no test yet.
@@ -778,7 +778,7 @@ impl Analyzer {
     }
 
     /// Cancelled, or over the token budget: what is saved stays.
-    fn go_on(&self, t: &Tracker) -> Result<()> {
+    pub(crate) fn go_on(&self, t: &Tracker) -> Result<()> {
         if t.cancelled() {
             return Err(Cancelled.into());
         }
@@ -847,7 +847,7 @@ impl Analyzer {
 
     /// Ask about entries, a few per request, and save each answer as it comes (`keep`). Returns
     /// how many entries have no answer, and why.
-    async fn ask_entries<T, V>(
+    pub(crate) async fn ask_entries<T, V>(
         &self,
         q: &Question<'_>,
         entries: Vec<(String, String)>,
@@ -1612,6 +1612,8 @@ impl Analyzer {
                         assignee: None,
                         test_set: None,
                         also_covers: vec![],
+                        cases: None,
+                        source: None,
                     },
                     status: "draft".into(),
                     edited: false,
@@ -1831,7 +1833,7 @@ impl Analyzer {
     }
 
     /// How long the AI took per request, for the next estimate.
-    fn remember_pace(&self, tracker: &Tracker) {
+    pub(crate) fn remember_pace(&self, tracker: &Tracker) {
         let t = tracker.tokens();
         if t.requests >= 3 && t.ai_ms > 0 {
             let each = json!({"ms": t.ai_ms / t.requests});
@@ -2506,14 +2508,18 @@ fn requirement_lines(r: &Value) -> String {
     t
 }
 
-fn no_answers(what: &'static str, of: usize, why: Option<anyhow::Error>) -> anyhow::Error {
+pub(crate) fn no_answers(
+    what: &'static str,
+    of: usize,
+    why: Option<anyhow::Error>,
+) -> anyhow::Error {
     let why = why.map(|e| format!("{e:#}"));
     let why = why.unwrap_or_else(|| "The answers of the AI could not be read.".into());
     NoAnswers { what, of, why }.into()
 }
 
 /// The note about entries without an answer, with the reason in a line of its own.
-fn left_out(n: usize, one: &str, many: &str, why: Option<anyhow::Error>) -> Vec<String> {
+pub(crate) fn left_out(n: usize, one: &str, many: &str, why: Option<anyhow::Error>) -> Vec<String> {
     if n == 0 {
         return vec![];
     }
@@ -2626,6 +2632,8 @@ fn add_story_test(p: &mut Plan, s: &Subject, t: DesignedTest, all: &BTreeMap<&st
         assignee: None,
         test_set: None,
         also_covers: vec![],
+        cases: None,
+        source: None,
     };
     let id = p.id('t');
     p.tests.push(PlanTest {

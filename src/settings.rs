@@ -112,6 +112,8 @@ pub struct SettingsPatch {
     /// Of "secrets", "emails", "ips", "numbers"
     pub mask_kinds: Option<Vec<String>>,
     pub mask_words: Option<Vec<crate::privacy::MaskWord>>,
+    /// "all" | "chapters" | "none"
+    pub standards_sending: Option<String>,
     /// "auto" | "yes" | "no"
     pub ai_pictures: Option<String>,
     /// Model for requests with pictures; empty = the main model.
@@ -476,6 +478,12 @@ impl SettingsPatch {
             }
             s.mask_words = words;
         }
+        if let Some(m) = &p.standards_sending {
+            if crate::standards::Sending::parse(m).is_none() {
+                bail!("What may be sent of standards must be 'all', 'chapters' or 'none'");
+            }
+            s.standards_sending = m.clone();
+        }
         if let Some(m) = &p.ai_pictures {
             let m = m.trim().to_lowercase();
             if !["auto", "yes", "no"].contains(&m.as_str()) {
@@ -630,6 +638,7 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_picture_model"] = json!(s.ai_picture_model);
     v["mask_kinds"] = json!(s.mask_kinds);
     v["mask_words"] = json!(s.mask_words);
+    v["standards_sending"] = json!(s.standards_sending);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
     v["notify_jobs"] = json!(s.notify_jobs);

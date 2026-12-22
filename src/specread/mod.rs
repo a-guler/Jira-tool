@@ -206,7 +206,20 @@ pub fn extract(name: &str, bytes: &[u8]) -> Result<Vec<Block>> {
     }
 }
 
+/// The sheets of a spreadsheet, or the rows of a CSV file, as they are: name and rows.
+pub(crate) fn rows_of(name: &str, bytes: &[u8]) -> Result<Vec<(String, Vec<Vec<String>>)>> {
+    match kind_of(name) {
+        Some("csv") => Ok(vec![(String::new(), table::csv(&decoded(bytes)))]),
+        Some("excel") => workbook(bytes),
+        _ => bail!("use an Excel (.xlsx, .xls, .ods) or CSV file"),
+    }
+}
+
 fn sheets(bytes: &[u8]) -> Result<Vec<Block>> {
+    Ok(table::sheets(workbook(bytes)?))
+}
+
+fn workbook(bytes: &[u8]) -> Result<Vec<(String, Vec<Vec<String>>)>> {
     use calamine::Reader;
     let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes.to_vec()))
         .map_err(|e| anyhow!("could not read this spreadsheet: {e}"))?;
@@ -218,7 +231,7 @@ fn sheets(bytes: &[u8]) -> Result<Vec<Block>> {
         let row = |r: &[calamine::Data]| r.iter().map(|c| squash(&c.to_string())).collect();
         all.push((name, range.rows().map(row).collect()));
     }
-    Ok(table::sheets(all))
+    Ok(all)
 }
 
 /// The text of a file: UTF-8, UTF-16 with its mark, else the Turkish Windows encoding (the same as

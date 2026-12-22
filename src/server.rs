@@ -27,6 +27,8 @@ use crate::store::{Draft, Store};
 use crate::sync::Locked;
 use crate::updates::{Phase, Updater};
 
+mod standards;
+
 const INDEX_HTML: &str = include_str!("../static/index.html");
 /// Turkish interface text (see the language switch in the page).
 const I18N_TR_JS: &str = include_str!("../static/i18n/tr.js");
@@ -336,7 +338,7 @@ impl IntoResponse for ApiError {
 impl<E: Into<anyhow::Error>> From<E> for ApiError {
     fn from(e: E) -> Self {
         let e = e.into();
-        if let Some(b) = busy(&e) {
+        if let Some(b) = busy(&e).or_else(|| standards::known(&e)) {
             return b;
         }
         tracing::error!("{e:#}");
@@ -449,6 +451,7 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/testsets",
             get(test_sets).post(create_test_set),
         )
+        .merge(standards::routes())
         .route(
             "/api/projects/{key}/specs",
             get(specs_saved)
@@ -2255,7 +2258,7 @@ async fn add_draft(
     Path(key): Path<String>,
     Json(t): Json<SuggestedTest>,
 ) -> ApiResult<Json<Value>> {
-    if t.title.trim().is_empty() || t.covers.trim().is_empty() {
+    if t.title.trim().is_empty() || (t.covers.trim().is_empty() && t.source.is_none()) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "A draft needs a title and the story it covers.".into(),
@@ -2285,8 +2288,10 @@ async fn edit_draft(
     let d = editable(&a, id)?;
     a.store.update_test(id, &t)?;
     // how the team corrects drafts is something the AI can learn from
-    if let Err(e) = a.note_edit(&d.project, id, &d.covers, &d.test, &t, "") {
-        tracing::warn!("draft correction not noted: {e:#}");
+    if a.store.may_tell(&d.test) {
+        if let Err(e) = a.note_edit(&d.project, id, &d.covers, &d.test, &t, "") {
+            tracing::warn!("draft correction not noted: {e:#}");
+        }
     }
     Ok(Json(a.store.get_draft(id)?))
 }
@@ -2322,7 +2327,8 @@ async fn reject(
 ) -> ApiResult<Json<Option<Draft>>> {
     let a = app.get();
     let d = editable(&a, id)?;
-    if let Some(reason) = r.reason.as_deref().filter(|x| !x.is_empty()) {
+    let reason = r.reason.as_deref().filter(|x| !x.is_empty());
+    if let Some(reason) = reason.filter(|_| a.store.may_tell(&d.test)) {
         a.note_rejection(
             &d.project,
             id,
@@ -5931,8 +5937,8 @@ async fn export_drafts(
         Some("feature") => {
             let tests: Vec<&crate::models::SuggestedTest> =
                 drafts.iter().map(|d| &d.test).collect();
-            let stories: std::collections::BTreeSet<&str> =
-                tests.iter().map(|t| t.covers.as_str()).collect();
+            let stories: std::collections::BTreeSet<String> =
+                tests.iter().map(|t| crate::gherkin::about(t)).collect();
             let name = match (stories.len(), stories.first()) {
                 (1, Some(s)) => format!("Test cases for {s}"),
                 _ => format!("{key} test cases"),

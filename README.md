@@ -128,7 +128,7 @@ The menu on the left has one entry per kind of work; its pages are tabs at the t
 |---|---|
 | **Home** | what changed in your projects and what waits for you |
 | **Coverage** | Report · Field suggestions |
-| **Stories** | Specifications · Missing stories · Epic grouping |
+| **Stories** | Specifications · Standards · Missing stories · Epic grouping |
 | **Tests** | Drafts · Health checks · Automation · Test sets |
 | **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
 | **NCRs** | To verify & open · Check resolved |
@@ -789,6 +789,41 @@ Up to 10 documents per project, 30 MB each.
 The portfolio dashboard shows, per project, the missing stories to do and how many requirements
 of its specifications the stories describe.
 
+## Standards: clauses → tests → conformance
+
+Project → **Standards** is for documents the product must comply with: military and NATO standards
+(MIL-STD, STANAG), ISO, or the rules of your company. Import a PDF with text, Word, Excel, CSV or text file
+(up to 150 MB; a document of 1,170 pages takes a few seconds). The library is shared by all projects on the computer; the scope,
+the tests and the results belong to the project. In the demo, *Load a sample standard* imports a small made-up one, and a second
+click its next edition.
+
+1. **Content and scope**: chapters with their clauses, tables, figures, definitions and page numbers. Click a page number to see
+   the page beside the text. Rules are underlined by obligation: mandatory (*shall*), recommended (*should*), optional (*may*).
+   Select the chapters that apply to the product. If something was read incorrectly, correct the text or a table row, or replace
+   or complete a table from Excel. Pages the app is unsure about are listed, and *Reading confirmed* marks a chapter you compared.
+   Corrections are kept when the document is read again. **⋯ → Copy a structure report** copies counts and table layouts without any
+   text of the document, to report a reading problem.
+2. **Test design**: say what the product does with the content (displays, creates, reads, writes, performs) and design the tests.
+   Tables, fields, limits, conditions, procedures and figures become tests by fixed rules, without AI: allowed values, values that
+   are not listed, minimum and maximum lengths, boundary values, combinations of values (pairwise), steps left out or swapped, comparison
+   with pictures. Similar checks are one test with a table of cases. Written rules get concrete steps from the AI, or a
+   template if their text may not be sent. What the standard leaves open is listed as a question; answers are used in the next design.
+3. **Conformance**: every clause with its tests and their latest results in Jira, also as Excel. An existing test can be
+   assigned to a clause, and *Test cases for automation (JSON)* exports all case tables.
+4. **Data sent to the AI**: the entire text, only released chapters, or nothing. The default is in Settings → Privacy. If the document
+   has a marking such as RESTRICTED, nothing is sent until someone permits it by name.
+
+The tests go to **Tests → Drafts**, where you review and approve them like all others. In Jira, their description names the clause
+and page (*Checks: MIL-STD-2525C, 5.3.4.10, page 29*), the pictures of the standard are attached, and long case tables are attached as Excel.
+
+**Compare with another standard…** lists changed, added and removed clauses and rows of two editions, and *Take over scope and tests*
+applies the scope and the tests of unchanged clauses to the newer one.
+
+Clauses that apply to the project and may be sent are also given to the AI when it analyzes a story, drafts tests, or writes a bug or NCR
+about the same subject.
+
+The document is stored in a folder next to the database and is not part of a backup; import the same file again after restoring.
+
 ## Project knowledge: correct the AI and answer its questions
 
 The **Project knowledge** tab shows what the AI knows about a project and lets you correct it:
@@ -1305,6 +1340,7 @@ does not wait; it reports a busy gateway at once. If this happens often, set *Re
 - `MAX_PUBLISH_PER_RUN=25`: upper limit per publish.
 - `REDACT_PII=true`: emails, tokens, IPs and card-like numbers are masked before text goes to the AI or the embedding model.
   `MASK_KINDS=secrets,emails,ips,numbers` selects the kinds, `MASK_WORDS=Acme = customer; Atlas = project` adds your own names.
+- `STANDARDS_SENDING=all`: what may be sent of an imported standard: `all`, `chapters` (released ones only) or `none`. It can be changed for each standard.
 - Every created issue gets the `ai-generated` label, so you can find or bulk-edit them later.
 
 Use a Jira service account that can only browse the projects, create issues and link issues.
@@ -1402,6 +1438,14 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/jira-lists?projects=A,B` | issue types, link types, fields and severity values of the Jira in the given (unsaved) values |
 | POST | `/api/projects/{key}/specs/confluence` | read a specification from Confluence: `{"page":"https://…","children":true}` |
 | GET | `/api/projects/{key}/specs/{doc}/changes` | how many of its Confluence pages changed since it was read |
+| GET / POST | `/api/standards?project=` / `?name=&project=&ways=shows,reads&sending=` | the library of standards / import one, the body is the file (`&over={id}`: read this standard from another file) |
+| GET / DELETE | `/api/standards/{id}?project=` | a standard with its chapters / remove it; also `/chapter?id=`, `/search?q=`, `/page/{n}`, `/shape`, `/compare/{other}` |
+| PATCH | `/api/standards/{id}/items/{n}` | correct a clause or table; `POST …/table?name=&fill=true` takes rows from Excel or CSV |
+| POST | `/api/standards/{id}/sending` | what may be sent: `{"sending":"chapters","chapters":["5"],"on":true}`, `{"allow":true,"by":"…"}` for a marked document |
+| POST | `/api/projects/{key}/standards/{id}/scope` | what applies: `{"chapters":["5"],"on":true}`, `{"ways":["shows"]}`, `{"from":"must"}` |
+| GET / POST | `/api/projects/{key}/standards/{id}/design` | what the next run would design / design tests: `{"only":[12],"ai":true}`; progress in `/standards/progress` |
+| GET | `/api/projects/{key}/standards/{id}/matrix` | clauses with tests and results; `/matrix.xlsx`, and `/cases.json` with all case tables |
+| POST | `/api/projects/{key}/standards/{id}/takeover` | use scope and tests of another edition: `{"from":"{id}"}` |
 | GET | `/api/settings/ai-answers` | how many answers of the AI could be read, the last that could not, what was adapted for the model |
 | POST | `/api/settings/test-confluence` | try the Confluence address and token |
 | GET | `/api/backup` | everything the app keeps as one file, without tokens |
@@ -1426,6 +1470,7 @@ src/
   jira.rs       Jira REST client (JiraApi trait)
   jira_cache.rs what was read from Jira, kept for a short time
   ai.rs         Ai trait, questions with a checked answer, questions about many entries
+  standards/    standards: reads a PDF by place on the page, tables, clauses, test design, conformance, editions
   privacy.rs    masks what is sent to the AI and the embedding model, puts names back, list of requests
   pictures.rs   whether the model reads images
   gateway.rs    AI gateway client: request formats, what each model accepts, where its answer is

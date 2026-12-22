@@ -108,6 +108,8 @@ fn description_rendering() {
         assignee: None,
         test_set: None,
         also_covers: vec![],
+        cases: None,
+        source: None,
     };
     let d = render_description(&t);
     assert!(d.contains("|1|a/b|c|") && d.contains("X-1"));

@@ -44,6 +44,10 @@ pub enum Stage {
     PlanStories,
     PlanTests,
     PlanJourneys,
+    StandardRead,
+    StandardRules,
+    StandardFigures,
+    StandardAi,
     Create,
     Finished,
 }
@@ -66,6 +70,10 @@ impl Stage {
             Stage::PlanStories => "Writing the stories",
             Stage::PlanTests => "Designing tests for the stories",
             Stage::PlanJourneys => "Designing end-to-end tests",
+            Stage::StandardRead => "Reading the standard",
+            Stage::StandardRules => "Designing tests from tables and limits",
+            Stage::StandardFigures => "Reading the figures",
+            Stage::StandardAi => "Designing tests from the written rules",
             Stage::Create => "Creating in Jira",
             Stage::Finished => "Finished",
         }
@@ -306,6 +314,10 @@ impl Tracker {
 
     pub fn set_total(&self, total: usize) {
         self.snap.locked().total = total;
+    }
+
+    pub fn set_done(&self, done: usize) {
+        self.snap.locked().done = done;
     }
 
     /// Stories re-used from an earlier run (counted as done).

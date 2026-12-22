@@ -84,6 +84,8 @@ pub fn of_job(s: &Snapshot) -> Option<Notice> {
         "verify" => ("NCR verification", "ncr"),
         "stories" => ("Search for missing stories", "stories"),
         "specs" => ("Work on the specification", "specs"),
+        "standards" => ("Test design from a standard", "standards"),
+        "library" => ("Import of the standard", "standards"),
         "testsets" => ("Test set grouping", "sets"),
         _ => return None,
     };
@@ -97,7 +99,10 @@ pub fn of_job(s: &Snapshot) -> Option<Notice> {
     Some(Notice {
         kind: "job",
         project: project.into(),
-        title: format!("{project}: {what} {end}"),
+        title: match project {
+            "" => format!("{what} {end}"),
+            _ => format!("{project}: {what} {end}"),
+        },
         text: text.cloned().unwrap_or_default(),
         tab,
         urgent: s.state != State::Done,

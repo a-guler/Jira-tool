@@ -955,7 +955,8 @@ impl Analyzer {
             &self.embedder,
             candidates.is_empty() || test_vecs.len() != tests.len(),
         ) {
-            let earlier = self.store.list_drafts(project, None)?;
+            let mut earlier = self.store.list_drafts(project, None)?;
+            earlier.retain(|d| self.store.may_tell(&d.test));
             let draft_text =
                 |t: &crate::models::SuggestedTest| format!("{}\n{}", t.title, t.scenario);
             let texts: Vec<String> = candidates.iter().map(draft_text).collect();

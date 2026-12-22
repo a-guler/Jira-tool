@@ -63,11 +63,18 @@ pub fn description(t: &SuggestedTest, steps: bool) -> String {
 /// [`description`]; `preconditions` false: without them (they are in a field of their own).
 pub fn description_with(t: &SuggestedTest, steps: bool, preconditions: bool) -> String {
     let cell = |s: &str| s.replace('|', "/").replace('\n', " ");
-    let mut l = vec![
-        format!("*Covers:* {}", t.covers),
-        format!("*Type:* {}    *Scenario:* {}", t.test_type, t.scenario),
-        String::new(),
-    ];
+    let mut l = vec![];
+    if let Some(of) = &t.source {
+        l.push(format!("*Checks:* {}", cited(of)));
+    }
+    if !t.covers.is_empty() || t.source.is_none() {
+        l.push(format!("*Covers:* {}", t.covers));
+    }
+    l.push(format!(
+        "*Type:* {}    *Scenario:* {}",
+        t.test_type, t.scenario
+    ));
+    l.push(String::new());
     if preconditions && !t.preconditions.is_empty() {
         l.extend([
             "h3. Preconditions".into(),
@@ -101,11 +108,129 @@ pub fn description_with(t: &SuggestedTest, steps: bool, preconditions: bool) -> 
             });
         }
     }
+    if let Some(c) = &t.cases {
+        l.extend([String::new(), "h3. Cases".into()]);
+        l.push(format!(
+            "||#||{}||",
+            c.columns
+                .iter()
+                .map(|x| plain(x))
+                .collect::<Vec<_>>()
+                .join("||")
+        ));
+        let shown = shown_cases(c);
+        for (i, r) in c.rows.iter().take(shown).enumerate() {
+            let r: Vec<String> = r
+                .iter()
+                .map(|x| {
+                    if x.trim().is_empty() {
+                        " ".into()
+                    } else {
+                        plain(x)
+                    }
+                })
+                .collect();
+            l.push(format!("|{}|{}|", i + 1, r.join("|")));
+        }
+        if shown < c.rows.len() {
+            l.push(format!(
+                "_The first {shown} of {} cases. All of them are in the attached file {CASES}._",
+                c.rows.len()
+            ));
+        }
+    }
+    let by = if t.source.is_some() { "" } else { " (AI)" };
     l.extend([
         String::new(),
-        "_Drafted by Jira Test Assistant (AI) and approved by a reviewer._".into(),
+        format!("_Drafted by Jira Test Assistant{by} and approved by a reviewer._"),
     ]);
     l.join("\n")
+}
+
+/// The file with all cases of a test, when its description has not the room for them.
+const CASES: &str = "cases.xlsx";
+
+/// "MIL-STD-2525C, 5.3.4.10, page 29"
+pub fn cited(of: &crate::models::StandardSource) -> String {
+    let mut t = of.name.clone();
+    if !of.clause.is_empty() {
+        t.push_str(&format!(", {}", of.clause));
+    }
+    if of.page > 0 {
+        t.push_str(&format!(", page {}", of.page));
+    }
+    t
+}
+
+/// A value as it is, without its signs being read as Jira's markup.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.split_whitespace().collect::<Vec<_>>().join(" ").chars() {
+        if "|*_-+^~{}[]!?#\\".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// How many cases have room in the description: Jira takes no more than 32,767 characters.
+fn shown_cases(c: &crate::models::Cases) -> usize {
+    let mut room = 14_000usize;
+    let fits = |r: &&Vec<String>| {
+        let n = r.iter().map(|x| x.len() + 6).sum::<usize>();
+        let fits = n <= room;
+        room = room.saturating_sub(n);
+        fits
+    };
+    let n = c.rows.iter().take_while(fits).count();
+    if n == c.rows.len() && n <= 60 {
+        n
+    } else {
+        n.min(25)
+    }
+}
+
+/// The files of a test: parts of the pages of its standard, and its cases when there are many.
+fn files_of(store: &Store, t: &SuggestedTest) -> (Vec<crate::models::NewFile>, Vec<String>) {
+    let (mut files, mut wrong) = (vec![], vec![]);
+    if let Some(c) = t.cases.as_ref().filter(|c| shown_cases(c) < c.rows.len()) {
+        match crate::export::cases_xlsx(c) {
+            Ok(data) => files.push(crate::models::NewFile {
+                name: CASES.into(),
+                mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".into(),
+                data,
+            }),
+            Err(e) => wrong.push(format!("the cases were not attached: {e:#}")),
+        }
+    }
+    let Some(of) = t.source.as_ref().filter(|s| !s.pictures.is_empty()) else {
+        return (files, wrong);
+    };
+    let drawn = store
+        .the_standard(&of.standard)
+        .and_then(|s| store.standard_pictures(&s, &of.pictures));
+    match drawn {
+        Ok(all) => files.extend(all.into_iter().zip(&of.pictures).enumerate().map(
+            |(n, (data, c))| crate::models::NewFile {
+                name: format!(
+                    "page-{}{}.png",
+                    c.page,
+                    if n > 0 && of.pictures[n - 1].page == c.page {
+                        format!("-{}", n + 1)
+                    } else {
+                        String::new()
+                    }
+                ),
+                mime: "image/png".into(),
+                data,
+            },
+        )),
+        Err(e) => wrong.push(format!(
+            "the pictures of the standard were not attached: {e:#}"
+        )),
+    }
+    (files, wrong)
 }
 
 /// The labels a new test gets: the configured ones plus the reviewer's, without repeats.
@@ -200,8 +325,10 @@ pub(crate) async fn publish_now(
     let mut of_story: HashMap<String, Vec<String>> = HashMap::new();
     let by_story = matches!(choice.trim(), "story" | "story-next");
     let mut unread = String::new();
-    if by_story && !candidates.is_empty() && !s.dry_run {
-        let keys: BTreeSet<&str> = candidates.iter().map(|d| d.test.covers.as_str()).collect();
+    let with_story = candidates.iter().any(|d| !d.test.covers.is_empty());
+    if by_story && with_story && !s.dry_run {
+        let keys = candidates.iter().map(|d| d.test.covers.as_str());
+        let keys: BTreeSet<&str> = keys.filter(|k| !k.is_empty()).collect();
         let jql = format!(
             "key in ({})",
             keys.iter().copied().collect::<Vec<_>>().join(", ")
@@ -285,7 +412,7 @@ pub(crate) async fn publish_now(
                     ));
                     versions.clear();
                 }
-                if by_story && !of_story.contains_key(&t.covers) {
+                if by_story && !t.covers.is_empty() && !of_story.contains_key(&t.covers) {
                     let why = match unread.as_str() {
                         "" => format!("{} was not found in Jira", t.covers),
                         e => e.to_string(),
@@ -295,7 +422,7 @@ pub(crate) async fn publish_now(
                 // The issue exists even if a later step fails: keep the key, record the problem.
                 let mut placed: Option<crate::preconditions::Placed> = None;
                 let steps = if gherkin {
-                    let body = crate::gherkin::steps_body(&t.preconditions, &t.steps);
+                    let body = crate::gherkin::body(t);
                     match jira.set_cucumber(&key, &body).await {
                         Ok(true) => {
                             // a Cucumber test now: the scenario is in its own field
@@ -347,9 +474,21 @@ pub(crate) async fn publish_now(
                         warnings.push(format!("components not set: {e}"));
                     }
                 }
-                if let Err(e) = jira.link(&key, &t.covers, &s.test_link_type).await {
-                    tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
-                    warnings.push(format!("link failed: {e}"));
+                if !t.covers.is_empty() {
+                    if let Err(e) = jira.link(&key, &t.covers, &s.test_link_type).await {
+                        tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
+                        warnings.push(format!("link failed: {e}"));
+                    }
+                }
+                if t.cases.is_some() || t.source.is_some() {
+                    let (files, wrong) = files_of(store, t);
+                    warnings.extend(wrong);
+                    for f in &files {
+                        if let Err(e) = jira.attach(&key, f).await {
+                            tracing::warn!("{key}: attaching {} failed: {e:#}", f.name);
+                            warnings.push(format!("{} not attached: {e}", f.name));
+                        }
+                    }
                 }
                 for k in &t.also_covers {
                     if let Err(e) = jira.link(&key, k, &s.test_link_type).await {
