@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
-use crate::jira::{FieldChange, JiraApi};
+use crate::jira::{CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, NotSet};
 use crate::models::{
     FieldEdit, Issue, IssueComment, IssueNews, Link, NewFile, Project, RunDetail, RunStatuses,
     RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
@@ -79,6 +79,10 @@ pub struct DemoJira {
     pub files: Mutex<Vec<(String, NewFile)>>,
     /// Issues with one of these texts in their summary are not created (none in the demo).
     pub refused: Mutex<Vec<String>>,
+    /// Fields this Jira requires for new issues: (issue type, field) (none in the demo).
+    pub required: Mutex<Vec<(String, CreateField)>>,
+    /// Those that got a value: (issue type, field id).
+    values: Mutex<Vec<(String, String)>>,
     next: Mutex<u32>,
 }
 
@@ -441,6 +445,8 @@ impl Default for DemoJira {
             results: Mutex::new(vec![]),
             files: Mutex::new(vec![]),
             refused: Mutex::default(),
+            required: Mutex::default(),
+            values: Mutex::default(),
             next: Mutex::new(200),
         }
     }
@@ -738,38 +744,91 @@ impl JiraApi for DemoJira {
         });
         Ok(key)
     }
-    async fn create_test(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fix_versions: &[String],
-    ) -> Result<(String, Vec<String>)> {
-        let key = self
-            .create_issue(project, issue_type, summary, description, labels, priority)
-            .await?;
-        // like Jira: a version that does not exist is refused
-        let known = ["2.3", "2.4"];
-        let ok = fix_versions.iter().all(|v| known.contains(&v.as_str()));
-        if ok {
-            if let Some(i) = self.issues.locked().iter_mut().find(|i| i.key == key) {
-                i.fix_versions = fix_versions.to_vec();
+    async fn create(&self, new: &NewIssue) -> Result<Made> {
+        let (labels, priority) = (&new.labels, new.priority.as_deref());
+        let (project, ty) = (&new.project, &new.issue_type);
+        // like Jira: a field it requires must have a value
+        let values = self.values.locked().clone();
+        for f in self.required.locked().iter().filter(|f| f.0 == *ty) {
+            if !values.iter().any(|(t, id)| t == ty && *id == f.1.id) {
+                anyhow::bail!("Jira did not create the {ty}: {} is required.", f.1.name);
             }
         }
-        Ok((
-            key,
-            if ok {
-                vec![]
-            } else {
-                vec![format!(
-                    "fix version {} not set: Jira does not have it",
-                    fix_versions.join(", ")
-                )]
-            },
-        ))
+        let key = self
+            .create_issue(
+                project,
+                ty,
+                &new.summary,
+                &new.description,
+                labels,
+                priority,
+            )
+            .await?;
+        let mut made = Made::new(&key);
+        // like Jira: a version that does not exist is refused
+        let known = ["2.3", "2.4"];
+        if !new.fix_versions.iter().all(|v| known.contains(&v.as_str())) {
+            made.not_set.push(NotSet {
+                field: "fixVersions".into(),
+                name: format!("fix version {}", new.fix_versions.join(", ")),
+                why: "Jira does not have it".into(),
+            });
+        } else if let Some(i) = self.issues.locked().iter_mut().find(|i| i.key == key) {
+            i.fix_versions = new.fix_versions.clone();
+        }
+        for f in &new.fields {
+            self.set_field(&key, f).await?;
+        }
+        for (field, text) in &new.texts {
+            self.set_text(&key, field, text).await?;
+        }
+        if let Some(u) = new.assignee.as_ref().filter(|u| !u.id.is_empty()) {
+            self.assign(&key, &u.id, &u.name).await?;
+            made.assigned = true;
+        }
+        // like Xray: the steps come with the new test
+        if !new.steps.is_empty() {
+            self.steps.locked().push((key.clone(), new.steps.clone()));
+            self.set_description(&key, &new.without_steps).await?;
+            made.steps = Some("xray");
+        }
+        Ok(made)
+    }
+    async fn create_screen(&self, _project: &str, issue_type: &str) -> Result<Vec<CreateField>> {
+        let all = self.required.locked();
+        let here = all.iter().filter(|(t, _)| t == issue_type);
+        Ok(here.map(|(_, f)| f.clone()).collect())
+    }
+    async fn server_info(&self) -> Result<crate::jira_check::ServerInfo> {
+        Ok(crate::jira_check::ServerInfo {
+            version: "10.3.6".into(),
+            cloud: None,
+        })
+    }
+    async fn permissions(&self, _project: &str) -> Result<Vec<(String, bool)>> {
+        let all = [
+            "BROWSE_PROJECTS",
+            "CREATE_ISSUES",
+            "EDIT_ISSUES",
+            "LINK_ISSUES",
+            "ADD_COMMENTS",
+            "CREATE_ATTACHMENTS",
+            "ASSIGN_ISSUES",
+            "TRANSITION_ISSUES",
+        ];
+        Ok(all.map(|p| (p.to_string(), true)).into())
+    }
+    async fn steps_go_to(
+        &self,
+        _project: &str,
+        _test_type: &str,
+    ) -> Result<Option<(&'static str, bool)>> {
+        Ok(Some(("Xray", true)))
+    }
+    fn use_values(&self, _project: &str, issue_type: &str, values: Vec<FieldValue>) {
+        let mut all = self.values.locked();
+        all.retain(|(t, _)| t != issue_type);
+        all.extend(values.into_iter().map(|v| (issue_type.to_string(), v.id)));
     }
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
         self.steps.locked().push((key.to_string(), steps.to_vec()));

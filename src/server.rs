@@ -404,6 +404,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/models", post(list_models))
         .route("/api/settings/discover", post(discover_jira))
         .route("/api/settings/jira-lists", post(jira_lists))
+        .route("/api/settings/jira-check", post(jira_check))
+        .route(
+            "/api/projects/{key}/new-issue",
+            get(new_issue_fields).put(put_new_issue_values),
+        )
         .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
         .route("/api/prefs", get(get_prefs).put(put_prefs))
@@ -2847,6 +2852,89 @@ async fn jira_lists(
             Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
         },
     ))
+}
+
+#[derive(Deserialize)]
+struct JiraCheckQuery {
+    #[serde(default)]
+    project: String,
+}
+
+/// Settings: what the app needs from this Jira and what of it is there, using the settings in the
+/// form.
+async fn jira_check(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<JiraCheckQuery>,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let (jira, ai) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
+    let url = s.jira_base_url.clone();
+    let a = Analyzer {
+        s,
+        jira,
+        ai,
+        store: app.store.clone(),
+        embedder: None,
+    };
+    let project = q.project.trim().to_uppercase();
+    Ok(Json(
+        match crate::polite::quick(a.check_jira(&project)).await {
+            Ok(mut v) => {
+                v["ok"] = json!(true);
+                v
+            }
+            Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &url)}),
+        },
+    ))
+}
+
+#[derive(Deserialize)]
+struct NewIssueQuery {
+    /// What is created, by commas: test, precondition, story, epic, execution, set, report.
+    #[serde(default)]
+    kinds: String,
+    /// The issue types of a report.
+    #[serde(default, rename = "type")]
+    issue_type: String,
+}
+
+/// The fields Jira requires for new issues that nothing in the app fills in.
+async fn new_issue_fields(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<NewIssueQuery>,
+) -> ApiResult<Json<Value>> {
+    let kinds: Vec<_> = q
+        .kinds
+        .split(',')
+        .filter_map(|k| crate::new_issue::Kind::parse(k.trim()))
+        .collect();
+    let a = app.get();
+    let fields = a.new_issue_fields(&key, &kinds, &q.issue_type);
+    Ok(Json(json!(crate::polite::quick(fields).await)))
+}
+
+#[derive(Deserialize)]
+struct NewIssueValues {
+    #[serde(rename = "type")]
+    issue_type: String,
+    /// Field id -> what was entered.
+    values: serde_json::Map<String, Value>,
+}
+
+/// Keep the values of required fields for the next issues of a type.
+async fn put_new_issue_values(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<NewIssueValues>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let kept = a.keep_new_issue_values(&key, &b.issue_type, &b.values);
+    kept.await.map_err(bad_request)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

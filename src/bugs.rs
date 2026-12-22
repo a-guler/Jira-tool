@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use crate::ai::complete_read;
 use crate::analyzer::{language_rule, Analyzer};
 use crate::bug_answer::{fill_in, known_value, BugAnswer};
-use crate::jira::{FieldChange, SeverityField};
+use crate::jira::{FieldChange, NewIssue, SeverityField};
 use crate::linkrules::{rule_for, types_of, wording};
 use crate::models::{Issue, TestStep};
 use crate::types::match_types;
@@ -963,18 +963,18 @@ impl Analyzer {
             fields.push(FieldChange::AffectsVersions(affects.clone()));
         }
         // the bug exists after this: later steps only add warnings
-        let (key, mut warnings) = self
-            .jira
-            .create_with(
-                project,
-                &issue_type,
-                summary,
-                &description,
-                &labels,
-                priority,
-                &fields,
-            )
-            .await?;
+        let new = NewIssue {
+            project: project.into(),
+            issue_type: issue_type.clone(),
+            summary: summary.into(),
+            description: description.clone(),
+            labels: labels.clone(),
+            priority: priority.map(String::from),
+            fields,
+            ..Default::default()
+        };
+        let made = self.jira.create(&new).await?;
+        let (key, mut warnings) = (made.key.clone(), made.warnings());
         self.store.just_made(&what, &key);
         for l in &links {
             let made = match l.onward {

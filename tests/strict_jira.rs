@@ -7,10 +7,13 @@ use axum::extract::{Query, State};
 use axum::http::{Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use jira_test_assistant::analyzer::Analyzer;
 use jira_test_assistant::audit::Audited;
 use jira_test_assistant::config::{JiraDeployment, Settings};
-use jira_test_assistant::jira::{FieldChange, JiraApi, JiraClient};
+use jira_test_assistant::demo::{DemoAi, DemoJira};
+use jira_test_assistant::jira::{FieldChange, JiraApi, JiraClient, NewIssue};
 use jira_test_assistant::models::TestStep;
+use jira_test_assistant::new_issue::Kind;
 use jira_test_assistant::store::Store;
 use serde_json::{json, Value};
 
@@ -21,6 +24,12 @@ struct World {
     /// Field ids on the create screen; None: Jira does not show it.
     screen: Option<Vec<&'static str>>,
     priorities: Vec<&'static str>,
+    /// More about these fields of the create screen, by id.
+    details: Value,
+    /// How Xray takes the steps in customfield_5 of a new test: "4" or "3" (the format of that
+    /// version), "none" (it says nothing and has none), "crash" (Jira fails), "crash after"
+    /// (Jira fails after it created the test).
+    xray: &'static str,
     /// Issues by key, as Jira sends them.
     issues: HashMap<String, Value>,
     /// Old key -> new key.
@@ -109,7 +118,11 @@ fn act(
                         "priority" => w.priorities.iter().map(|p| json!({ "name": p })).collect(),
                         _ => vec![],
                     };
-                    json!({"fieldId": id, "required": false, "allowedValues": values})
+                    let mut f = json!({"fieldId": id, "required": false, "allowedValues": values});
+                    for (k, v) in w.details[*id].as_object().into_iter().flatten() {
+                        f[k] = v.clone();
+                    }
+                    f
                 };
                 let all: Vec<Value> = ids.iter().map(one).collect();
                 Json(json!({"values": all, "isLast": true})).into_response()
@@ -126,13 +139,42 @@ fn act(
                     errors.insert(id.clone(), json!("The priority selected is invalid."));
                 }
             }
+            for (id, f) in w.details.as_object().into_iter().flatten() {
+                if f["required"] == true && sent["fields"].get(id).is_none() {
+                    let why = format!("{} is required.", f["name"].as_str().unwrap());
+                    errors.insert(id.clone(), json!(why));
+                }
+            }
+            let steps = &sent["fields"]["customfield_5"]["steps"];
+            let v4 = steps[0].get("fields").is_some();
+            match w.xray {
+                "4" | "3" if steps.is_array() && v4 != (w.xray == "4") => {
+                    errors.insert("customfield_5".into(), json!("Steps in a wrong format"));
+                }
+                "crash" if steps.is_array() => {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
+                _ => {}
+            }
             if !errors.is_empty() {
                 return refuse(Value::Object(errors));
+            }
+            if ["4", "3", "crash after"].contains(&w.xray) && steps.is_array() {
+                w.steps = steps.as_array().unwrap().iter().enumerate()
+                    .map(|(i, s)| match v4 {
+                        true => json!({"id": i, "step": s["fields"]["Action"], "result": s["fields"]["Expected Result"]}),
+                        false => json!({"id": i, "step": s["step"], "result": s["result"]}),
+                    })
+                    .collect();
             }
             let key = format!("P-{}", 100 + w.issues.len());
             let mut new = issue(&key, sent["fields"].clone());
             new["fields"]["issuetype"] = json!({"name": "Test"});
+            new["fields"]["created"] = json!(jiff::Timestamp::now().to_string());
             w.issues.insert(key.clone(), new);
+            if w.xray == "crash after" && steps.is_array() {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
             (StatusCode::CREATED, Json(json!({ "key": key }))).into_response()
         }
         "api/2/search" => {
@@ -178,7 +220,8 @@ fn act(
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
             let id = w.steps.len() + 1;
-            w.steps.push(json!({"id": id, "step": sent["step"]}));
+            w.steps
+                .push(json!({"id": id, "step": sent["step"], "result": sent["result"]}));
             Json(json!({ "id": id })).into_response()
         }
         p if p.contains("/step/") => {
@@ -250,6 +293,16 @@ fn steps(n: usize) -> Vec<TestStep> {
         .collect()
 }
 
+fn test(summary: &str) -> NewIssue {
+    NewIssue {
+        project: "P".into(),
+        issue_type: "Test".into(),
+        summary: summary.into(),
+        description: "d".into(),
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn a_new_issue_follows_the_projects_screen_and_priorities() {
     let labels = ["ai-generated".to_string()];
@@ -262,8 +315,13 @@ async fn a_new_issue_follows_the_projects_screen_and_priorities() {
             ..Default::default()
         })
         .await;
-        let made = j.create_test("P", "Test", "Login", "d", &labels, Some("High"), &[]);
-        let (key, not_set) = made.await.unwrap();
+        let new = NewIssue {
+            labels: labels.to_vec(),
+            priority: Some("High".into()),
+            ..test("Login")
+        };
+        let made = j.create(&new).await.unwrap();
+        let (key, not_set) = (made.key.clone(), made.warnings());
         assert!(not_set.is_empty(), "{not_set:?}");
         let w = w.lock().unwrap();
         let f = &w.issues[&key]["fields"];
@@ -288,8 +346,13 @@ async fn what_cannot_be_set_at_all_is_said() {
     })
     .await;
     let labels = ["a".to_string()];
-    let made = j.create_test("P", "Test", "Login", "d", &labels, Some("Acil"), &[]);
-    let (key, mut not_set) = made.await.unwrap();
+    let new = NewIssue {
+        labels: labels.to_vec(),
+        priority: Some("Acil".into()),
+        ..test("Login")
+    };
+    let made = j.create(&new).await.unwrap();
+    let (key, mut not_set) = (made.key.clone(), made.warnings());
     not_set.sort();
     assert_eq!(
         not_set,
@@ -395,16 +458,12 @@ async fn fields_are_found_in_a_translated_jira() {
     assert_eq!(found[1].severity, "2", "from the other field");
     // written to the one on the project's screens
     let severity = FieldChange::Severity("3".into());
-    let made = j.create_with(
-        "P",
-        "Test",
-        "x",
-        "d",
-        &[],
-        None,
-        std::slice::from_ref(&severity),
-    );
-    let (key, not_set) = made.await.unwrap();
+    let new = NewIssue {
+        fields: vec![severity.clone()],
+        ..test("x")
+    };
+    let made = j.create(&new).await.unwrap();
+    let (key, not_set) = (made.key.clone(), made.warnings());
     assert!(not_set.is_empty(), "{not_set:?}");
     j.set_field("P-1", &severity).await.unwrap();
     let w = w.lock().unwrap();
@@ -488,4 +547,181 @@ async fn leaving_a_test_set_keeps_the_other_links() {
         .collect();
     // T-2 is a member by its only link
     assert_eq!(gone, ["1", "3"]);
+}
+
+/// A create screen with Xray's fields for the steps and the type of a test.
+fn with_xray(xray: &'static str) -> World {
+    World {
+        screen: Some([&SCREEN[..], &["customfield_4", "customfield_5"]].concat()),
+        priorities: vec!["High"],
+        fields: json!([]),
+        details: json!({
+            "customfield_4": {"name": "Test Type", "allowedValues": [{"value": "Manual"}, {"value": "Cucumber"}]},
+            "customfield_5": {"name": "Manual Test Steps",
+                "schema": {"custom": "com.xpandit.plugins.xray:manual-test-steps-custom-field"}},
+        }),
+        xray,
+        ..Default::default()
+    }
+}
+
+fn with_steps(summary: &str) -> NewIssue {
+    NewIssue {
+        description: "with the table".into(),
+        without_steps: "short".into(),
+        steps: steps(3),
+        ..test(summary)
+    }
+}
+
+#[tokio::test]
+async fn the_steps_come_with_the_new_test() {
+    for xray in ["4", "3"] {
+        let (j, w) = up(with_xray(xray)).await;
+        for n in 0..3 {
+            let made = j.create(&with_steps(&format!("Test {n}"))).await.unwrap();
+            assert_eq!(made.steps, Some("xray"), "Xray {xray}");
+            assert!(made.not_set.is_empty(), "{:?}", made.not_set);
+            let w = w.lock().unwrap();
+            let f = &w.issues[&made.key]["fields"];
+            assert_eq!(f["description"], "short");
+            assert_eq!(f["customfield_4"]["value"], "Manual");
+            assert_eq!(w.steps.len(), 3);
+        }
+        let w = w.lock().unwrap();
+        // the format is found once and looked at once; then a test is one request
+        let first = w
+            .log
+            .iter()
+            .position(|l| l == "POST /rest/api/2/issue")
+            .unwrap();
+        let later = &w.log[first..];
+        let tries = if xray == "4" { 3 } else { 4 };
+        assert_eq!(
+            later.iter().filter(|l| l.starts_with("POST")).count(),
+            tries
+        );
+        assert_eq!(later.len(), tries + 2, "{later:?}");
+        assert!(!w
+            .log
+            .iter()
+            .any(|l| l.starts_with("PUT") && l.ends_with("/step")));
+    }
+}
+
+#[tokio::test]
+async fn an_xray_that_does_not_take_the_steps_gets_them_one_by_one() {
+    for xray in ["none", "crash", "crash after"] {
+        let (j, w) = up(with_xray(xray)).await;
+        let store = Arc::new(Store::open(":memory:").unwrap());
+        let j = Audited::wrap(Arc::new(j), store);
+        let made = j.create(&with_steps("Login")).await.unwrap();
+        assert_eq!(
+            (made.steps, made.found),
+            (None, xray == "crash after"),
+            "{xray}"
+        );
+        assert_eq!(w.lock().unwrap().issues.len(), 1, "{xray}: one test");
+        if xray == "crash after" {
+            assert_eq!(j.test_steps(&made.key).await.unwrap().len(), 3);
+            continue;
+        }
+        let text = w.lock().unwrap().issues[&made.key]["fields"]["description"].clone();
+        assert_eq!(text, "with the table", "{xray}");
+        assert_eq!(
+            j.add_test_steps(&made.key, &steps(3)).await.unwrap(),
+            Some("xray")
+        );
+        // and it is not tried again
+        let before = w.lock().unwrap().log.len();
+        assert_eq!(j.create(&with_steps("Logout")).await.unwrap().steps, None);
+        assert_eq!(w.lock().unwrap().log.len(), before + 1, "{xray}");
+    }
+}
+
+#[tokio::test]
+async fn required_fields_get_the_values_entered_for_the_project() {
+    let mut world = with_xray("4");
+    world
+        .screen
+        .as_mut()
+        .unwrap()
+        .extend(["customfield_7", "customfield_8"]);
+    let team = json!([{"id": "11", "value": "Red"}, {"id": "12", "value": "Blue"}]);
+    world.details["customfield_7"] = json!({"name": "Team", "required": true, "allowedValues": team, "schema": {"type": "option"}});
+    world.details["customfield_8"] =
+        json!({"name": "Phase", "required": false, "schema": {"type": "string"}});
+    let (j, w) = up(world).await;
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let a = Analyzer {
+        s: Settings {
+            test_issue_type: "Test".into(),
+            ..Settings::demo()
+        },
+        jira: Audited::wrap(Arc::new(j), store.clone()),
+        ai: Arc::new(DemoAi),
+        store,
+        embedder: None,
+    };
+    let fields = a.new_issue_fields("P", &[Kind::Test], "").await;
+    assert_eq!(fields.len(), 1);
+    let f = &fields[0]["fields"];
+    assert_eq!(f.as_array().unwrap().len(), 1, "{f}");
+    assert_eq!(
+        (&f[0]["name"], &f[0]["widget"]),
+        (&json!("Team"), &json!("select"))
+    );
+    assert_eq!(f[0]["input"], Value::Null);
+    let e = a.jira.create(&test("Login")).await.unwrap_err();
+    assert!(format!("{e:#}").contains("Team is required."), "{e:#}");
+    assert!(w.lock().unwrap().issues.is_empty());
+    let entered = json!({"customfield_7": "12"}).as_object().unwrap().clone();
+    a.keep_new_issue_values("P", "Test", &entered)
+        .await
+        .unwrap();
+    let f = a.new_issue_fields("P", &[Kind::Test], "").await;
+    assert_eq!(f[0]["fields"][0]["input"], "12", "entered last");
+    let made = a.jira.create(&test("Login")).await.unwrap();
+    let sent = w.lock().unwrap().issues[&made.key]["fields"].clone();
+    assert_eq!(sent["customfield_7"], json!({"id": "12"}));
+    assert!(sent.get("customfield_8").is_none());
+    // no longer required: not filled in either
+    w.lock().unwrap().details["customfield_7"]["required"] = json!(false);
+    a.jira.forget();
+    let made = a.jira.create(&test("Logout")).await.unwrap();
+    let w = w.lock().unwrap();
+    assert!(w.issues[&made.key]["fields"].get("customfield_7").is_none());
+}
+
+#[tokio::test]
+async fn the_check_names_what_is_missing() {
+    let a = |s: Settings| Analyzer {
+        s,
+        jira: Arc::new(DemoJira::default()),
+        ai: Arc::new(DemoAi),
+        store: Arc::new(Store::open(":memory:").unwrap()),
+        embedder: None,
+    };
+    let bad = |v: &Value| -> Vec<String> {
+        let groups = v["groups"].as_array().unwrap().iter();
+        groups
+            .flat_map(|g| g["rows"].as_array().unwrap())
+            .filter(|r| r["state"] == "bad")
+            .map(|r| r["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let fine = a(Settings::demo()).check_jira("SHOP").await.unwrap();
+    assert!(bad(&fine).is_empty(), "{fine}");
+    assert_eq!(fine["groups"].as_array().unwrap().len(), 6);
+    let wrong = Settings {
+        test_issue_type: "Prüfung".into(),
+        severity_field: "Schwere".into(),
+        test_link_type: "Prüft".into(),
+        ..Settings::demo()
+    };
+    let v = a(wrong).check_jira("SHOP").await.unwrap();
+    assert_eq!(
+        bad(&v),
+        ["Tests", "Severity", "Links from tests to stories"]
+    );
 }

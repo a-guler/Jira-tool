@@ -8,6 +8,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 use crate::analyzer::{coverage_map, Analyzer};
+use crate::jira::NewIssue;
 use crate::models::Issue;
 
 fn priority_weight(p: &str) -> u32 {
@@ -480,18 +481,17 @@ impl Analyzer {
         }
         let what = format!("{project} {summary} {versions:?} {tests:?}");
         self.store.not_just_made(&what)?;
-        let (key, dropped) = self
-            .jira
-            .create_test(
-                project,
-                &ty,
-                summary,
-                description,
-                &self.s.test_labels,
-                None,
-                versions,
-            )
-            .await?;
+        let new = NewIssue {
+            project: project.into(),
+            issue_type: ty.clone(),
+            summary: summary.into(),
+            description: description.into(),
+            labels: self.s.test_labels.clone(),
+            fix_versions: versions.to_vec(),
+            ..Default::default()
+        };
+        let made = self.jira.create(&new).await?;
+        let key = made.key.clone();
         self.store.just_made(&what, &key);
         let how = match self
             .jira
@@ -507,7 +507,7 @@ impl Analyzer {
         };
         Ok(json!({
             "key": key, "issue_type": ty, "how": how, "tests": tests.len(),
-            "fix_version": (dropped.is_empty() && !versions.is_empty()).then(|| versions.join(", ")),
+            "fix_version": (!made.lacks("fixVersions") && !versions.is_empty()).then(|| versions.join(", ")),
         }))
     }
 }

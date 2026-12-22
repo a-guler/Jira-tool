@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.75.0
+- Required fields: when your Jira requires a field that the app cannot fill in, for example "Team", the approval dialog now asks for it. The value is remembered for the next issues of the project and can be changed each time. This applies to tests, stories, epics, bugs, NCRs, test sets and test executions.
+- Faster creation of tests: steps, components, assignee and preconditions now go to Jira together with the new test. Five tests take about 18 requests instead of 36, and links are created in parallel.
+- Check Jira: a new button under Settings → Jira shows the Jira version, your permissions, the issue types and fields the app found, how priorities are matched, and the required fields with their values. It only reads.
+
+### Türkçe
+- Zorunlu alanlar: Jira, uygulamanın dolduramadığı bir alanı (örneğin "Ekip") zorunlu tutuyorsa onay penceresi artık bu alanı sorar. Değer, projenin sonraki kayıtları için saklanır ve her seferinde değiştirilebilir. Bu; testler, hikâyeler, epic'ler, hatalar, NCR'ler, test setleri ve test koşumları için geçerlidir.
+- Daha hızlı test oluşturma: adımlar, bileşenler, atanan kişi ve ön koşullar artık yeni testle birlikte Jira'ya gönderilir. Beş test için 36 yerine yaklaşık 18 istek yapılır ve bağlantılar paralel oluşturulur.
+- Jira kontrolü: Ayarlar → Jira altındaki yeni düğme; Jira sürümünü, yetkilerinizi, uygulamanın bulduğu kayıt türlerini ve alanları, önceliklerin nasıl eşleştiğini ve zorunlu alanları değerleriyle gösterir. Yalnızca okur.
+
 ## 0.74.0
 - Fixed: when Jira answered that it is busy just after creating an issue, the issue was created twice. The app now checks whether it exists before trying again.
 - Fixed: new issues get a priority also where the priorities have other names, for example Blocker, Critical, Major and Minor. A priority that cannot be set is reported.

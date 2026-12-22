@@ -4,28 +4,114 @@
 //! value it does not know. [`JiraClient::make`] looks at the screen first, leaves such a field out
 //! and writes it on the new issue afterwards; what cannot be set at all is said by name.
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 
-use super::{new_key, refusal, severity_forms, CreateField, FieldChange, JiraClient};
+use super::{
+    new_key, refusal, severity_forms, AnswerLost, CreateField, FieldChange, JiraApi, JiraClient,
+};
+use crate::config::JiraDeployment;
+use crate::models::{JiraUser, TestStep};
 use crate::sync::Locked;
 use crate::trouble;
 
-/// An issue to create.
-#[derive(Default)]
-pub(super) struct New<'a> {
-    pub project: &'a str,
-    pub issue_type: &'a str,
-    pub summary: &'a str,
-    pub description: &'a str,
-    pub labels: &'a [String],
-    pub priority: Option<&'a str>,
-    pub fix_versions: &'a [String],
-    pub fields: &'a [FieldChange],
-    pub more: Vec<Extra>,
+/// An issue to create, with all that can go with the request that creates it.
+#[derive(Clone, Debug, Default)]
+pub struct NewIssue {
+    pub project: String,
+    pub issue_type: String,
+    pub summary: String,
+    pub description: String,
+    pub labels: Vec<String>,
+    pub priority: Option<String>,
+    pub fix_versions: Vec<String>,
+    pub fields: Vec<FieldChange>,
+    /// Text for fields: the field's name or id, and the text.
+    pub texts: Vec<(String, String)>,
+    pub assignee: Option<JiraUser>,
+    /// The steps of a test, for a test tool that takes them with the request.
+    pub steps: Vec<TestStep>,
+    /// The description when the test tool keeps the steps.
+    pub without_steps: String,
+}
+
+/// Something of a new issue that could not be set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotSet {
+    /// The field's id in Jira, or the name it was given by.
+    pub field: String,
+    /// The field, for a message: "labels", "fix version 2.4".
+    pub name: String,
+    pub why: String,
+}
+
+impl fmt::Display for NotSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} not set: {}", self.name, self.why)
+    }
+}
+
+/// A new issue.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Made {
+    pub key: String,
+    pub not_set: Vec<NotSet>,
+    /// The test tool that has the steps already ("xray"); the description is without them then.
+    pub steps: Option<&'static str>,
+    /// The issue is assigned as wanted.
+    pub assigned: bool,
+    /// Jira's answer was lost and the issue was found afterwards: what it has is not known.
+    pub found: bool,
+}
+
+impl Made {
+    pub fn new(key: &str) -> Self {
+        Self {
+            key: key.into(),
+            ..Default::default()
+        }
+    }
+    /// The sentences on what could not be set.
+    pub fn warnings(&self) -> Vec<String> {
+        self.not_set.iter().map(NotSet::to_string).collect()
+    }
+    pub fn lacks(&self, field: &str) -> bool {
+        self.not_set.iter().any(|n| n.field == field)
+    }
+}
+
+/// How the test tool takes steps with the request that creates a test.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum StepsForm {
+    /// Not tried yet.
+    #[default]
+    Unknown,
+    /// In this one of [`step_forms`].
+    Works(usize),
+    /// Not at all: they are written afterwards.
+    Never,
+}
+
+/// Steps as Xray's field "Manual Test Steps" takes them: from version 4, and before.
+fn step_forms(steps: &[TestStep]) -> Vec<Value> {
+    let all = |one: &dyn Fn(usize, &TestStep) -> Value| json!({ "steps": steps.iter().enumerate().map(|(i, s)| one(i, s)).collect::<Vec<_>>() });
+    vec![
+        all(&|i, s| {
+            json!({"index": i + 1, "fields":
+                {"Action": s.action, "Data": s.data, "Expected Result": s.expected}})
+        }),
+        all(&|i, s| json!({"index": i, "step": s.action, "data": s.data, "result": s.expected})),
+    ]
+}
+
+/// The steps Jira shows for a new test are those that were sent.
+fn same_steps(there: &[TestStep], sent: &[TestStep]) -> bool {
+    let filled = |s: &TestStep| (s.action.trim().is_empty(), s.expected.trim().is_empty());
+    there.len() == sent.len() && there.iter().zip(sent).all(|(a, b)| filled(a) == filled(b))
 }
 
 /// A field that goes with the request that creates an issue.
@@ -39,6 +125,8 @@ pub(super) struct Extra {
     left: VecDeque<Value>,
     /// Why Jira refused it first.
     refused: Option<String>,
+    /// Nothing is said or tried when Jira does not take it: the caller sees to it.
+    quiet: bool,
 }
 
 impl Extra {
@@ -49,6 +137,13 @@ impl Extra {
             left: forms.iter().cloned().collect(),
             forms,
             refused: None,
+            quiet: false,
+        }
+    }
+    fn quiet(self) -> Self {
+        Self {
+            quiet: true,
+            ..self
         }
     }
 }
@@ -149,9 +244,9 @@ impl JiraClient {
         name
     }
 
-    /// Create an issue: its key, and what could not be set ("labels not set: …").
-    pub(super) async fn make(&self, new: New<'_>) -> Result<(String, Vec<String>)> {
-        let New {
+    /// Create an issue. `more`: further fields that go with it.
+    pub(super) async fn make(&self, new: &NewIssue, mut more: Vec<Extra>) -> Result<Made> {
+        let NewIssue {
             project,
             issue_type,
             ..
@@ -160,26 +255,42 @@ impl JiraClient {
         let on_screen = |id: &str| screen.as_ref().map(|s| s.iter().any(|f| f.id == id));
         let names =
             |v: &[String]| json!(v.iter().map(|n| json!({ "name": n })).collect::<Vec<_>>());
-        let mut not_set = vec![];
+        let mut made = Made::default();
         let mut body = json!({
             "project": {"key": project},
             "issuetype": {"name": issue_type},
             "summary": new.summary.chars().take(250).collect::<String>(),
         });
-        let mut more: Vec<Extra> = vec![];
-        if !new.description.is_empty() {
-            match new.description.chars().count() > LONGEST_TEXT {
-                true => body["description"] = json!(new.description),
-                false => {
-                    let text = vec![json!(new.description)];
-                    more.push(Extra::new("description", "description", text));
-                }
+        // the steps of a test, where the test tool takes them with the request
+        let form = *self.steps_form.locked();
+        let steps_field = self.steps_field(new, screen.as_ref().map(|s| s.as_slice()));
+        let forms = step_forms(&new.steps);
+        let steps_field = steps_field.filter(|_| form != StepsForm::Never);
+        if let Some((id, kind)) = &steps_field {
+            let tried = match form {
+                StepsForm::Works(i) => vec![forms[i].clone()],
+                _ => forms.clone(),
+            };
+            more.push(Extra::new(id, "steps", tried).quiet());
+            if let Some((id, manual)) = kind {
+                more.push(Extra::new(id, "type", vec![manual.clone()]).quiet());
             }
+        }
+        // the first time, the steps stay in the description until Xray is seen to have them
+        let short = steps_field.is_some() && form != StepsForm::Unknown;
+        let text = match short {
+            true => &new.without_steps,
+            false => &new.description,
+        };
+        if text.chars().count() > LONGEST_TEXT {
+            body["description"] = json!(text);
+        } else if !text.is_empty() {
+            more.push(Extra::new("description", "description", vec![json!(text)]));
         }
         if !new.labels.is_empty() {
             more.push(Extra::new("labels", "labels", vec![json!(new.labels)]));
         }
-        if let Some(p) = new.priority {
+        if let Some(p) = &new.priority {
             let p = self
                 .priority_name(screen.as_ref().map(|s| s.as_slice()), p)
                 .await;
@@ -191,10 +302,10 @@ impl JiraClient {
         }
         if !new.fix_versions.is_empty() {
             let name = format!("fix version {}", new.fix_versions.join(", "));
-            let forms = vec![names(new.fix_versions)];
+            let forms = vec![names(&new.fix_versions)];
             more.push(Extra::new("fixVersions", &name, forms));
         }
-        for change in new.fields {
+        for change in &new.fields {
             let (id, forms) = match change {
                 FieldChange::Components(c) => ("components".to_string(), vec![names(c)]),
                 FieldChange::AffectsVersions(v) => ("versions".to_string(), vec![names(v)]),
@@ -209,16 +320,44 @@ impl JiraClient {
                 }
             };
             if id.is_empty() {
-                not_set.push(format!(
-                    "{} not set: no such field is set in Settings → Jira",
-                    change.name()
-                ));
+                made.not_set.push(NotSet {
+                    field: change.name().into(),
+                    name: change.name().into(),
+                    why: "no such field is set in Settings → Jira".into(),
+                });
                 continue;
             }
             more.retain(|x| x.id != id);
             more.push(Extra::new(&id, change.name(), forms));
         }
-        more.extend(new.more);
+        // a text field that is not on this screen is looked for on the new issue
+        let mut later: Vec<&(String, String)> = vec![];
+        for t in &new.texts {
+            let ids = self.field_ids(&t.0).await.unwrap_or_default();
+            match ids.iter().find(|i| on_screen(i) == Some(true)) {
+                Some(id) => more.push(Extra::new(id, &t.0, vec![json!(t.1)])),
+                None => later.push(t),
+            }
+        }
+        if let Some(u) = new.assignee.as_ref().filter(|u| !u.id.is_empty()) {
+            if on_screen("assignee") == Some(true) {
+                let who = match self.s.jira_deployment {
+                    JiraDeployment::Cloud => json!({ "accountId": u.id }),
+                    JiraDeployment::Server => json!({ "name": u.id }),
+                };
+                more.push(Extra::new("assignee", "assignee", vec![who]).quiet());
+            }
+        }
+        // what Jira requires and nothing above fills in: the values entered for this project
+        let kept = (project.to_string(), issue_type.to_lowercase());
+        let kept = self.values.locked().get(&kept).cloned().unwrap_or_default();
+        for v in kept {
+            let field = screen.as_ref().map(|s| s.iter().find(|f| f.id == v.id));
+            let wanted = field.is_none_or(|f| f.is_some_and(|f| f.required));
+            if wanted && !more.iter().any(|x| x.id == v.id) {
+                more.push(Extra::new(&v.id, &v.name, vec![v.value]));
+            }
+        }
         for x in &mut more {
             if on_screen(&x.id) == Some(false) {
                 x.refused = Some(format!(
@@ -228,19 +367,133 @@ impl JiraClient {
                 body[&x.id] = form;
             }
         }
-        let key = self
+        let posted = self
             .post_until_taken(issue_type, &mut body, &mut more)
-            .await?;
+            .await;
+        made.key = match (posted, &steps_field) {
+            // perhaps an Xray that stumbles over the steps: look for the test, then without them
+            (Err(e), Some(_)) if form == StepsForm::Unknown => {
+                return Err(match e.downcast::<AnswerLost>() {
+                    Ok(lost) => {
+                        *self.steps_form.locked() = StepsForm::Never;
+                        AnswerLost { busy: true, ..lost }.into()
+                    }
+                    Err(e) => e,
+                });
+            }
+            (posted, _) => posted?,
+        };
+        let key = made.key.clone();
+        made.assigned = body.get("assignee").is_some();
+        if let Some((id, _)) = &steps_field {
+            let sent = body.get(id).and_then(|v| forms.iter().position(|f| f == v));
+            made.steps = self.steps_taken(new, &key, sent, short).await;
+        }
         // what the create screen did not take, the edit screen may
         for x in more.iter().filter(|x| body.get(&x.id).is_none()) {
-            if self.edit_any(&key, &x.id, &x.forms).await.is_ok() {
+            if x.quiet || self.edit_any(&key, &x.id, &x.forms).await.is_ok() {
                 continue;
             }
             let why = x.refused.as_deref().unwrap_or("Jira refused it");
-            tracing::warn!("{key}: {} not set: {why}", x.name);
-            not_set.push(format!("{} not set: {why}", x.name));
+            made.not_set.push(NotSet {
+                field: x.id.clone(),
+                name: x.name.clone(),
+                why: why.into(),
+            });
         }
-        Ok((key, not_set))
+        for (field, text) in later {
+            if let Err(e) = self.set_text(&key, field, text).await {
+                made.not_set.push(NotSet {
+                    field: field.clone(),
+                    name: field.clone(),
+                    why: trouble::text(&e),
+                });
+            }
+        }
+        for n in &made.not_set {
+            tracing::warn!("{key}: {n}");
+        }
+        Ok(made)
+    }
+
+    /// The field on the create screen that takes a test's steps, and the one for the type of the
+    /// test with its value for a test with steps. None: the steps are written afterwards.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn steps_field(
+        &self,
+        new: &NewIssue,
+        screen: Option<&[CreateField]>,
+    ) -> Option<(String, Option<(String, Value)>)> {
+        let xray = matches!(self.s.test_steps_mode.as_str(), "auto" | "xray");
+        let here = self.s.jira_deployment == JiraDeployment::Server && self.xray.is_none();
+        if new.steps.is_empty() || !xray || !here {
+            return None;
+        }
+        let screen = screen?;
+        let find = |name: &str, custom: &str| {
+            let named = screen.iter().find(|f| f.name.eq_ignore_ascii_case(name));
+            named.or(screen.iter().find(|f| f.custom.ends_with(custom)))
+        };
+        let steps = find("Manual Test Steps", "xray:manual-test-steps-custom-field")?;
+        let kind = find("Test Type", "xray:test-type-custom-field").and_then(|f| {
+            let manual = f.values.iter().find(|v| v.eq_ignore_ascii_case("manual"))?;
+            Some((f.id.clone(), json!({ "value": manual })))
+        });
+        Some((steps.id.clone(), kind))
+    }
+
+    /// After a test was created with its steps in form `sent` (None: Jira refused them): whether
+    /// Xray has them. The description is left as it must be: with the steps unless Xray has them.
+    async fn steps_taken(
+        &self,
+        new: &NewIssue,
+        key: &str,
+        sent: Option<usize>,
+        short: bool,
+    ) -> Option<&'static str> {
+        let describe = async |text: &str| {
+            if let Err(e) = self.set_description(key, text).await {
+                tracing::warn!("{key}: changing the description failed: {e:#}");
+            }
+        };
+        let Some(form) = sent else {
+            if short {
+                describe(&new.description).await;
+            }
+            *self.steps_form.locked() = StepsForm::Never;
+            return None;
+        };
+        if short {
+            return Some("xray");
+        }
+        let path = format!("/rest/raven/1.0/api/test/{key}/step");
+        match self.xray_steps(&path).await {
+            Ok(there) if same_steps(&there, &new.steps) => {
+                tracing::info!("Xray takes the steps with the request that creates a test");
+                *self.steps_form.locked() = StepsForm::Works(form);
+                describe(&new.without_steps).await;
+                Some("xray")
+            }
+            Ok(there) => {
+                tracing::warn!(
+                    "{key}: Xray has {} of {} steps sent with the new test; they are written one by one",
+                    there.len(),
+                    new.steps.len()
+                );
+                *self.steps_form.locked() = StepsForm::Never;
+                if !there.is_empty() {
+                    if let Err(e) = self.remove_steps(&path).await {
+                        tracing::warn!("{key}: removing its steps failed: {e:#}");
+                    }
+                }
+                None
+            }
+            // Jira took them; the description keeps them as well
+            Err(e) => {
+                tracing::warn!("{key}: reading its steps failed: {e:#}");
+                Some("xray")
+            }
+        }
     }
 
     /// Jira names the fields it refuses, and creates nothing then: try the next form of such a

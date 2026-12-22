@@ -69,6 +69,18 @@ The first time the app opens without Jira and an AI connected, a setup assistant
 
 Nothing is saved before the last step, and nothing is written to Jira during setup.
 
+### Check Jira
+
+**⚙ Settings → Jira → Check Jira…** shows for one project what the app needs and what of it is there:
+the Jira version and your account, the permissions, the issue types and fields that were found, where
+the steps and preconditions of new tests go, how the priorities are matched (*Highest → Blocker*) and
+the link type from tests to stories. It uses the settings in the form, also unsaved ones, and only reads.
+
+**Required fields**: Jira can require fields that the app cannot know (*Team*, *Customer*). The dialog
+that approves the creation of tests, stories, epics, bugs, NCRs, test sets and test executions asks for
+them. What you enter is kept per project and issue type, filled in next time, and can be changed there or
+with *Enter values…* in *Check Jira*. Tests that are created automatically use the values entered last.
+
 ### Updates inside the app
 
 The app checks for a new version at startup and every 4 hours, and you can check yourself under
@@ -218,6 +230,8 @@ click a suggestion such as **More steps** or **Add test data**.
 
 Each test is then created as a test issue, linked to its story, and:
 
+- sends everything Jira takes at once with the new test: steps, components, assignee, labels, priority
+  and version, so a test needs about two requests;
 - writes the steps as **real test steps** (they show in the test's Steps section and in test runs):
   through **Xray** or **Zephyr Squad** on Jira Data Center / Server, found automatically, or
   through **Xray Cloud** on Jira Cloud when its API key is set (see *Xray on Jira Cloud*). The

@@ -2,12 +2,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
+use futures::future::{BoxFuture, FutureExt};
+use futures::StreamExt;
 use serde::Serialize;
 
 use crate::config::Settings;
-use crate::jira::JiraApi;
-use crate::models::{SuggestedTest, Version};
-use crate::store::Store;
+use crate::jira::{FieldChange, JiraApi, Made, NewIssue};
+use crate::models::{JiraUser, SuggestedTest, Version};
+use crate::store::{Draft, Store};
 
 #[derive(Debug, Serialize, Default)]
 pub struct PublishResult {
@@ -307,7 +309,18 @@ pub async fn publish_with(
 }
 
 /// [`publish_with`] for a caller that already holds the project's write guard.
-pub(crate) async fn publish_now(
+pub(crate) fn publish_now<'a>(
+    project: &'a str,
+    s: &'a Settings,
+    jira: &'a dyn JiraApi,
+    store: &'a Store,
+    ids: Option<&'a [i64]>,
+    fix_version: Option<&'a str>,
+) -> BoxFuture<'a, Result<PublishResult>> {
+    run_all(project, s, jira, store, ids, fix_version).boxed()
+}
+
+async fn run_all(
     project: &str,
     s: &Settings,
     jira: &dyn JiraApi,
@@ -360,224 +373,100 @@ pub(crate) async fn publish_now(
         false => crate::linkrules::types_of(jira, &s.link_rules, &linked.collect()).await,
     };
     let defaults = crate::publish_fields::defaults(store, project)?;
-    let mut pre =
-        crate::preconditions::Preconditions::new(&s.test_preconditions, project, jira, store);
     let mut res = PublishResult {
         dry_run: s.dry_run,
         ..Default::default()
     };
-    // draft id -> its note, written once the tests have joined their sets
-    let mut notes: Vec<(i64, Vec<String>)> = vec![];
-    // test set -> the new tests (index in res.created) that join it
-    let mut joins: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let link = async |test: &str, to: &str| {
-        let ty = kinds.get(to).map(String::as_str).unwrap_or_default();
-        crate::linkrules::connect(
-            jira,
-            &s.link_rules,
-            &["covers", "verifies", "other"],
-            (test, &s.test_issue_type),
-            (to, ty),
-            &s.test_link_type,
-        )
-        .await
-    };
-    for d in candidates {
-        let t = &d.test;
-        let assignee = crate::publish_fields::assignee_of(&t.assignee, &defaults.assignee);
-        let set = crate::publish_fields::test_set_of(&t.test_set, &defaults.test_set);
-        if s.dry_run {
+    let versions_of =
+        |d: &Draft| versions_for(&choice, &d.test.covers, &of_story, &project_versions);
+    if s.dry_run {
+        for d in &candidates {
+            let t = &d.test;
             tracing::info!(
                 "[dry-run] would create {project} test '{}' linked to {}",
                 t.title,
                 t.covers
             );
+            let assignee = crate::publish_fields::assignee_of(&t.assignee, &defaults.assignee);
+            let set = crate::publish_fields::test_set_of(&t.test_set, &defaults.test_set);
             res.created.push(Created {
                 draft: d.id,
                 jira_key: None,
-                fix_versions: versions_for(&choice, &t.covers, &of_story, &project_versions),
+                fix_versions: versions_of(d),
                 steps: String::new(),
                 assignee: assignee.map(|u| u.name.clone()).unwrap_or_default(),
                 test_set: set.map(|x| x.key.clone()).unwrap_or_default(),
                 preconditions: String::new(),
                 warnings: vec![],
             });
-            continue;
         }
-        let mut versions = versions_for(&choice, &t.covers, &of_story, &project_versions);
-        let gherkin = s.test_format == "gherkin";
-        let text = if gherkin {
-            gherkin_description(t)
-        } else {
-            render_description(t)
+        return Ok(res);
+    }
+    // draft id -> its note, written once the tests have joined their sets
+    let mut notes: Vec<(i64, Vec<String>)> = vec![];
+    // test set -> the new tests (index in res.created) that join it
+    let mut joins: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let run = Run {
+        project,
+        s,
+        jira,
+        store,
+        kinds,
+        pre: tokio::sync::Mutex::new(crate::preconditions::Preconditions::new(
+            &s.test_preconditions,
+            project,
+            jira,
+            store,
+        )),
+    };
+    let todo = candidates.into_iter().map(|d| {
+        let assignee = crate::publish_fields::assignee_of(&d.test.assignee, &defaults.assignee);
+        let set = crate::publish_fields::test_set_of(&d.test.test_set, &defaults.test_set);
+        let missing =
+            by_story && !d.test.covers.is_empty() && !of_story.contains_key(&d.test.covers);
+        Todo {
+            assignee: assignee.cloned(),
+            set: set.map(|x| x.key.clone()),
+            versions: versions_of(&d),
+            no_version: missing.then(|| match unread.as_str() {
+                "" => format!("{} was not found in Jira", d.test.covers),
+                e => e.to_string(),
+            }),
+            d,
+        }
+    });
+    let todo: Vec<Todo> = todo.collect();
+    // the tests are created one after the other, so that their keys follow the drafts' order;
+    // what comes after (links, preconditions, files) of the last few runs beside the next ones
+    let mut running = futures::stream::FuturesOrdered::new();
+    let mut done: Vec<Result<Finished>> = vec![];
+    for t in todo {
+        let mut create = run.create(t);
+        let tried = loop {
+            tokio::select! {
+                tried = &mut create => break tried,
+                Some(one) = running.next() => done.push(one),
+            }
         };
-        match jira
-            .create_test(
-                project,
-                &s.test_issue_type,
-                &t.title,
-                &text,
-                &labels_for(&s.test_labels, &t.labels),
-                Some(&t.priority),
-                &versions,
-            )
-            .await
-        {
-            Ok((key, dropped)) => {
-                store.mark_published(d.id, &key)?;
-                if dropped.iter().any(|f| f.starts_with("fix version")) {
-                    versions.clear();
+        running.push_back(run.finish(tried));
+        while running.len() >= FINISHED_TOGETHER {
+            done.extend(running.next().await);
+        }
+    }
+    while let Some(one) = running.next().await {
+        done.push(one);
+    }
+    drop(running);
+    for one in done {
+        match one? {
+            Finished::Created(set, note, c) => {
+                if let Some(set) = set {
+                    joins.entry(set).or_default().push(res.created.len());
                 }
-                let mut warnings = dropped;
-                if by_story && !t.covers.is_empty() && !of_story.contains_key(&t.covers) {
-                    let why = match unread.as_str() {
-                        "" => format!("{} was not found in Jira", t.covers),
-                        e => e.to_string(),
-                    };
-                    warnings.push(format!("no fix version set: {why}"));
-                }
-                // The issue exists even if a later step fails: keep the key, record the problem.
-                let mut placed: Option<crate::preconditions::Placed> = None;
-                let steps = if gherkin {
-                    let body = crate::gherkin::body(t);
-                    match jira.set_cucumber(&key, &body).await {
-                        Ok(true) => {
-                            // a Cucumber test now: the scenario is in its own field
-                            if let Err(e) = jira.set_description(&key, &description(t, false)).await
-                            {
-                                tracing::warn!("{key}: removing the scenario from the description failed: {e:#}");
-                            }
-                            "cucumber".to_string()
-                        }
-                        Ok(false) => "description".to_string(),
-                        Err(e) => {
-                            tracing::warn!("{key}: making it a Cucumber test failed: {e:#}");
-                            let why = crate::trouble::text(&e);
-                            warnings.push(format!("scenario kept in the description: {why}"));
-                            "description".to_string()
-                        }
-                    }
-                } else {
-                    let steps = match jira.add_test_steps(&key, &t.steps).await {
-                        Ok(Some(api)) => api.to_string(),
-                        Ok(None) => "description".to_string(),
-                        Err(e) => {
-                            tracing::warn!("{key}: adding test steps failed: {e:#}");
-                            let why = crate::trouble::text(&e);
-                            warnings.push(format!("steps kept in the description: {why}"));
-                            "description".to_string()
-                        }
-                    };
-                    // the preconditions in their own field or Xray Pre-Condition
-                    match pre.place(&key, &t.preconditions).await {
-                        Ok(p) => placed = p,
-                        Err(e) => {
-                            tracing::warn!("{key}: writing the preconditions failed: {e:#}");
-                            let why = crate::trouble::text(&e);
-                            warnings.push(format!("preconditions kept in the description: {why}"));
-                        }
-                    }
-                    // what is kept elsewhere now comes out of the description
-                    let table = steps == "description";
-                    if !table || placed.is_some() {
-                        let d = description_with(t, table, placed.is_none());
-                        if let Err(e) = jira.set_description(&key, &d).await {
-                            tracing::warn!("{key}: shortening the description failed: {e:#}");
-                        }
-                    }
-                    steps
-                };
-                if !t.components.is_empty() {
-                    let change = crate::jira::FieldChange::Components(t.components.clone());
-                    if let Err(e) = jira.set_field(&key, &change).await {
-                        tracing::warn!("{key}: setting components failed: {e:#}");
-                        let why = crate::trouble::text(&e);
-                        warnings.push(format!("components not set: {why}"));
-                    }
-                }
-                if !t.covers.is_empty() {
-                    if let Err(e) = link(&key, &t.covers).await {
-                        tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
-                        let why = crate::trouble::text(&e);
-                        warnings.push(format!("link failed: {why}"));
-                    }
-                }
-                if t.cases.is_some() || t.source.is_some() {
-                    let (files, wrong) = files_of(store, t);
-                    warnings.extend(wrong);
-                    for f in &files {
-                        if let Err(e) = jira.attach(&key, f).await {
-                            tracing::warn!("{key}: attaching {} failed: {e:#}", f.name);
-                            let why = crate::trouble::text(&e);
-                            warnings.push(format!("{} not attached: {why}", f.name));
-                        }
-                    }
-                }
-                for k in &t.also_covers {
-                    if let Err(e) = link(&key, k).await {
-                        tracing::warn!("created {key} but linking to {k} failed: {e:#}");
-                        let why = crate::trouble::text(&e);
-                        warnings.push(format!("link to {k} failed: {why}"));
-                    }
-                }
-                let mut assigned = String::new();
-                if let Some(u) = assignee {
-                    let who = if u.name.is_empty() { &u.id } else { &u.name };
-                    match jira.assign(&key, &u.id, &u.name).await {
-                        Ok(()) => assigned = who.clone(),
-                        Err(e) => {
-                            tracing::warn!("{key}: assigning to {who} failed: {e:#}");
-                            let why = crate::trouble::text(&e);
-                            warnings.push(format!("not assigned to {who}: {why}"));
-                        }
-                    }
-                }
-                let mut note: Vec<String> = vec![];
-                if !assigned.is_empty() {
-                    note.push(format!("assigned to {assigned}"));
-                }
-                if !versions.is_empty() {
-                    note.push(format!("fix version {}", versions.join(", ")));
-                }
-                match steps.as_str() {
-                    "description" => {}
-                    "cucumber" => note.push("Xray Cucumber scenario".into()),
-                    api => note.push(format!(
-                        "{} steps",
-                        if api == "xray" { "Xray" } else { "Zephyr" }
-                    )),
-                }
-                if let Some(p) = &placed {
-                    note.push(p.note());
-                }
-                note.extend(warnings.iter().cloned());
-                if let Some(x) = set {
-                    joins
-                        .entry(x.key.clone())
-                        .or_default()
-                        .push(res.created.len());
-                }
-                notes.push((d.id, note));
-                res.created.push(Created {
-                    draft: d.id,
-                    jira_key: Some(key),
-                    fix_versions: versions,
-                    steps,
-                    assignee: assigned,
-                    test_set: String::new(),
-                    preconditions: placed.map(|p| p.short()).unwrap_or_default(),
-                    warnings,
-                });
+                notes.push((c.draft, note));
+                res.created.push(c);
             }
-            Err(e) => {
-                tracing::error!("publishing draft {} failed: {e:#}", d.id);
-                let msg: String = format!("{e:#}").chars().take(500).collect();
-                store.set_status(d.id, "failed", None, Some(&msg))?;
-                res.failed.push(Failed {
-                    draft: d.id,
-                    error: msg,
-                });
-            }
+            Finished::Failed(f) => res.failed.push(f),
         }
     }
     // the new tests join their sets, one change per set
@@ -620,6 +509,279 @@ pub(crate) async fn publish_now(
         }
     }
     Ok(res)
+}
+
+/// New tests whose links, preconditions and files are written at the same time.
+const FINISHED_TOGETHER: usize = 3;
+
+/// A test to create.
+struct Todo {
+    d: Draft,
+    assignee: Option<JiraUser>,
+    set: Option<String>,
+    versions: Vec<String>,
+    /// Why the versions of its story are not known.
+    no_version: Option<String>,
+}
+
+/// A created test (with the description it has, preconditions in it or not), or why Jira refused.
+type Tried = (Todo, Result<(Made, bool)>);
+
+enum Finished {
+    /// The test set it joins, the draft's note, and the result.
+    Created(Option<String>, Vec<String>, Created),
+    Failed(Failed),
+}
+
+/// One run that creates tests.
+struct Run<'a> {
+    project: &'a str,
+    s: &'a Settings,
+    jira: &'a dyn JiraApi,
+    store: &'a Store,
+    /// The issue types of what the tests are linked to.
+    kinds: HashMap<String, String>,
+    pre: tokio::sync::Mutex<crate::preconditions::Preconditions<'a>>,
+}
+
+impl Run<'_> {
+    fn gherkin(&self) -> bool {
+        self.s.test_format == "gherkin"
+    }
+
+    /// Create the test, with everything that Jira takes with that request.
+    fn create(&self, todo: Todo) -> BoxFuture<'_, Tried> {
+        async move { self.create_now(todo).await }.boxed()
+    }
+    async fn create_now(&self, todo: Todo) -> Tried {
+        let t = &todo.d.test;
+        let gherkin = self.gherkin();
+        // where they have a place of their own, the description is without the preconditions
+        let elsewhere = !gherkin
+            && !t.preconditions.trim().is_empty()
+            && self.pre.lock().await.has_place().await;
+        let mut new = NewIssue {
+            project: self.project.into(),
+            issue_type: self.s.test_issue_type.clone(),
+            summary: t.title.clone(),
+            labels: labels_for(&self.s.test_labels, &t.labels),
+            priority: Some(t.priority.clone()),
+            fix_versions: todo.versions.clone(),
+            assignee: todo.assignee.clone(),
+            ..Default::default()
+        };
+        if !t.components.is_empty() {
+            let components = FieldChange::Components(t.components.clone());
+            new.fields.push(components);
+        }
+        if gherkin {
+            new.description = gherkin_description(t);
+        } else {
+            new.description = description_with(t, true, !elsewhere);
+            new.without_steps = description_with(t, false, !elsewhere);
+            new.steps = t.steps.clone();
+        }
+        let made = self.jira.create(&new).await.and_then(|made| {
+            // the issue exists from here on: later steps only add warnings
+            self.store.mark_published(todo.d.id, &made.key)?;
+            Ok((made, elsewhere))
+        });
+        (todo, made)
+    }
+
+    async fn link(&self, test: &str, to: &str) -> Result<()> {
+        let ty = self.kinds.get(to).map(String::as_str).unwrap_or_default();
+        crate::linkrules::connect(
+            self.jira,
+            &self.s.link_rules,
+            &["covers", "verifies", "other"],
+            (test, &self.s.test_issue_type),
+            (to, ty),
+            &self.s.test_link_type,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// The scenario of a Cucumber test in its own field: where it is now.
+    async fn scenario(&self, key: &str, t: &SuggestedTest, warnings: &mut Vec<String>) -> String {
+        match self.jira.set_cucumber(key, &crate::gherkin::body(t)).await {
+            Ok(true) => {
+                // a Cucumber test now: the scenario is in its own field
+                if let Err(e) = self.jira.set_description(key, &description(t, false)).await {
+                    tracing::warn!(
+                        "{key}: removing the scenario from the description failed: {e:#}"
+                    );
+                }
+                "cucumber".into()
+            }
+            Ok(false) => "description".into(),
+            Err(e) => {
+                tracing::warn!("{key}: making it a Cucumber test failed: {e:#}");
+                let why = crate::trouble::text(&e);
+                warnings.push(format!("scenario kept in the description: {why}"));
+                "description".into()
+            }
+        }
+    }
+
+    /// The steps of a new test, where they did not come with it: the tool that has them now.
+    async fn steps(&self, made: &Made, t: &SuggestedTest, warnings: &mut Vec<String>) -> String {
+        let key = &made.key;
+        if let Some(api) = made.steps {
+            return api.into();
+        }
+        // Jira's answer was lost: the test may have its steps
+        if made.found && !t.steps.is_empty() {
+            let there = self.jira.test_steps(key).await.unwrap_or_default();
+            if there.len() == t.steps.len() {
+                return "xray".into();
+            }
+        }
+        match self.jira.add_test_steps(key, &t.steps).await {
+            Ok(Some(api)) => api.into(),
+            Ok(None) => "description".into(),
+            Err(e) => {
+                tracing::warn!("{key}: adding test steps failed: {e:#}");
+                let why = crate::trouble::text(&e);
+                warnings.push(format!("steps kept in the description: {why}"));
+                "description".into()
+            }
+        }
+    }
+
+    /// What a new test still needs after it was created: links, preconditions, files.
+    fn finish(&self, tried: Tried) -> BoxFuture<'_, Result<Finished>> {
+        async move { self.finish_now(tried).await }.boxed()
+    }
+    async fn finish_now(&self, (todo, made): Tried) -> Result<Finished> {
+        let Todo {
+            d,
+            assignee,
+            set,
+            mut versions,
+            no_version,
+        } = todo;
+        let (jira, t) = (self.jira, &d.test);
+        let (made, elsewhere) = match made {
+            Ok(m) => m,
+            Err(e) => {
+                tracing::error!("publishing draft {} failed: {e:#}", d.id);
+                let msg: String = format!("{e:#}").chars().take(500).collect();
+                self.store.set_status(d.id, "failed", None, Some(&msg))?;
+                return Ok(Finished::Failed(Failed {
+                    draft: d.id,
+                    error: msg,
+                }));
+            }
+        };
+        let key = made.key.clone();
+        if made.lacks("fixVersions") {
+            versions.clear();
+        }
+        let mut warnings = made.warnings();
+        if let Some(why) = no_version {
+            warnings.push(format!("no fix version set: {why}"));
+        }
+        let mut placed: Option<crate::preconditions::Placed> = None;
+        let steps = if self.gherkin() {
+            self.scenario(&key, t, &mut warnings).await
+        } else {
+            let steps = self.steps(&made, t, &mut warnings).await;
+            // the preconditions in their own field or Xray Pre-Condition
+            if !t.preconditions.trim().is_empty() {
+                match self.pre.lock().await.place(&key, &t.preconditions).await {
+                    Ok(p) => placed = p,
+                    Err(e) => {
+                        tracing::warn!("{key}: writing the preconditions failed: {e:#}");
+                        let why = crate::trouble::text(&e);
+                        warnings.push(format!("preconditions kept in the description: {why}"));
+                    }
+                }
+            }
+            // the description has what is kept nowhere else, and only that
+            let table = steps == "description";
+            let has = (made.steps.is_none(), !elsewhere);
+            let wanted = (table, placed.is_none());
+            let none = t.preconditions.trim().is_empty();
+            if made.found || has.0 != wanted.0 || (has.1 != wanted.1 && !none) {
+                let text = description_with(t, wanted.0, wanted.1);
+                if let Err(e) = jira.set_description(&key, &text).await {
+                    tracing::warn!("{key}: changing the description failed: {e:#}");
+                }
+            }
+            steps
+        };
+        if !t.covers.is_empty() {
+            if let Err(e) = self.link(&key, &t.covers).await {
+                tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
+                let why = crate::trouble::text(&e);
+                warnings.push(format!("link failed: {why}"));
+            }
+        }
+        if t.cases.is_some() || t.source.is_some() {
+            let (files, wrong) = files_of(self.store, t);
+            warnings.extend(wrong);
+            for f in &files {
+                if let Err(e) = jira.attach(&key, f).await {
+                    tracing::warn!("{key}: attaching {} failed: {e:#}", f.name);
+                    let why = crate::trouble::text(&e);
+                    warnings.push(format!("{} not attached: {why}", f.name));
+                }
+            }
+        }
+        for k in &t.also_covers {
+            if let Err(e) = self.link(&key, k).await {
+                tracing::warn!("created {key} but linking to {k} failed: {e:#}");
+                let why = crate::trouble::text(&e);
+                warnings.push(format!("link to {k} failed: {why}"));
+            }
+        }
+        let mut assigned = String::new();
+        if let Some(u) = &assignee {
+            let who = if u.name.is_empty() { &u.id } else { &u.name };
+            let done = match made.assigned {
+                true => Ok(()),
+                false => jira.assign(&key, &u.id, &u.name).await,
+            };
+            match done {
+                Ok(()) => assigned = who.clone(),
+                Err(e) => {
+                    tracing::warn!("{key}: assigning to {who} failed: {e:#}");
+                    let why = crate::trouble::text(&e);
+                    warnings.push(format!("not assigned to {who}: {why}"));
+                }
+            }
+        }
+        let mut note: Vec<String> = vec![];
+        if !assigned.is_empty() {
+            note.push(format!("assigned to {assigned}"));
+        }
+        if !versions.is_empty() {
+            note.push(format!("fix version {}", versions.join(", ")));
+        }
+        match steps.as_str() {
+            "description" => {}
+            "cucumber" => note.push("Xray Cucumber scenario".into()),
+            "xray" => note.push("Xray steps".into()),
+            _ => note.push("Zephyr steps".into()),
+        }
+        if let Some(p) = &placed {
+            note.push(p.note());
+        }
+        note.extend(warnings.iter().cloned());
+        let created = Created {
+            draft: d.id,
+            jira_key: Some(key),
+            fix_versions: versions,
+            steps,
+            assignee: assigned,
+            test_set: String::new(),
+            preconditions: placed.map(|p| p.short()).unwrap_or_default(),
+            warnings,
+        };
+        Ok(Finished::Created(set, note, created))
+    }
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use async_trait::async_trait;
 
-use crate::jira::{FieldChange, JiraApi, SeverityField};
+use crate::jira::{CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, SeverityField};
 use crate::linkrules::LinkRule;
 use crate::models::{
     Issue, IssueNews, JiraUser, LinkKind, NewFile, Project, RunDetail, RunStatuses, RunUpdate,
@@ -191,55 +191,29 @@ impl JiraApi for Cached {
         self.changed();
         r
     }
-    async fn create_with(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fields: &[FieldChange],
-    ) -> Result<(String, Vec<String>)> {
-        let r = self
-            .inner
-            .create_with(
-                project,
-                issue_type,
-                summary,
-                description,
-                labels,
-                priority,
-                fields,
-            )
-            .await;
+    async fn create(&self, new: &NewIssue) -> Result<Made> {
+        let r = self.inner.create(new).await;
         self.changed();
         r
     }
-    async fn create_test(
+    async fn create_screen(&self, project: &str, issue_type: &str) -> Result<Vec<CreateField>> {
+        self.inner.create_screen(project, issue_type).await
+    }
+    async fn server_info(&self) -> Result<crate::jira_check::ServerInfo> {
+        self.inner.server_info().await
+    }
+    async fn permissions(&self, project: &str) -> Result<Vec<(String, bool)>> {
+        self.inner.permissions(project).await
+    }
+    async fn steps_go_to(
         &self,
         project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fix_versions: &[String],
-    ) -> Result<(String, Vec<String>)> {
-        let r = self
-            .inner
-            .create_test(
-                project,
-                issue_type,
-                summary,
-                description,
-                labels,
-                priority,
-                fix_versions,
-            )
-            .await;
-        self.changed();
-        r
+        test_type: &str,
+    ) -> Result<Option<(&'static str, bool)>> {
+        self.inner.steps_go_to(project, test_type).await
+    }
+    fn use_values(&self, project: &str, issue_type: &str, values: Vec<FieldValue>) {
+        self.inner.use_values(project, issue_type, values)
     }
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
         let r = self.inner.add_test_steps(key, steps).await;

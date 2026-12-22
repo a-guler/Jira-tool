@@ -23,6 +23,7 @@ use crate::analyzer::{
 };
 use crate::answer::jira_key;
 use crate::embed::{cosine, embed_cached, issue_text};
+use crate::jira::NewIssue;
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
 use crate::types::match_types;
@@ -1987,19 +1988,31 @@ impl Analyzer {
         } else {
             &without_ac
         };
-        let key = self
-            .jira
-            .create_issue(project, ty, &d.summary, text, &[label.to_string()], None)
-            .await?;
-        let mut warnings: Vec<String> = Vec::new();
+        let mut new = NewIssue {
+            project: project.into(),
+            issue_type: ty.into(),
+            summary: d.summary.clone(),
+            description: text.clone(),
+            labels: vec![label.to_string()],
+            ..Default::default()
+        };
         if !ac_field.is_empty() {
-            if let Err(e) = self.jira.set_text(&key, &ac_field, &ac_text).await {
-                warnings.push(format!(
-                    "Acceptance criteria field not written ({e:#}); they are in the description."
-                ));
-                if let Err(e) = self.jira.set_description(&key, &full).await {
-                    warnings.push(format!("Description not updated: {e:#}"));
-                }
+            new.texts.push((ac_field.clone(), ac_text));
+        }
+        let made = self.jira.create(&new).await?;
+        let key = made.key;
+        let mut warnings: Vec<String> = Vec::new();
+        for n in made.not_set {
+            if n.name != ac_field {
+                warnings.push(n.to_string());
+                continue;
+            }
+            warnings.push(format!(
+                "Acceptance criteria field not written ({}); they are in the description.",
+                n.why
+            ));
+            if let Err(e) = self.jira.set_description(&key, &full).await {
+                warnings.push(format!("Description not updated: {e:#}"));
             }
         }
         if !epic.is_empty() {

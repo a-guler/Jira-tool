@@ -166,6 +166,16 @@ impl<'a> Preconditions<'a> {
         }
     }
 
+    /// The preconditions will most likely have a place of their own.
+    pub async fn has_place(&mut self) -> bool {
+        match self.mode.as_str() {
+            "field" => self.field().await.is_some(),
+            "xray" => self.pc_type().await.is_some(),
+            "auto" => self.field().await.is_some() || self.pc_type().await.is_some(),
+            _ => false,
+        }
+    }
+
     /// Put `text` where the test tool keeps preconditions. None: nowhere (it stays in the
     /// description).
     pub async fn place(&mut self, test: &str, text: &str) -> Result<Option<Placed>> {

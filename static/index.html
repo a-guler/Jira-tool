@@ -220,6 +220,12 @@
   .ask-label { display:block; margin-top:6px; } .ask-label > span { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
   .ask-note { display:block; margin-top:2px; } .ask-field { width:100%; box-sizing:border-box; } textarea.ask-field { font:inherit; font-size:13px; resize:vertical; }
   .ask-field.invalid { border-color:var(--bad); box-shadow:0 0 0 3px var(--bad-soft); }
+  dialog.askdlg.jcdlg { width:min(760px, 94vw); } .jc-h { display:flex; align-items:baseline; justify-content:space-between; gap:12px; } .jc { max-height:min(66vh, 640px); overflow:auto; }
+  .jc h4 { margin:12px 0 4px; font-size:13px; } .jc section:first-child h4 { margin-top:4px; } .jc table { width:100%; font-size:13px; } .jc td { padding:4px 8px; vertical-align:top; } .jc-s { width:16px; font-weight:700; text-align:center; } .jc-n { width:34%; }
+  .need fieldset { border:1px solid var(--line); border-radius:8px; padding:4px 12px 12px; margin:10px 0 0; min-width:0; } .need legend { font-size:12px; font-weight:600; padding:0 4px; }
+  .need.many { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; align-items:start; } .need.many > :not(fieldset) { grid-column:1 / -1; }
+  .jc-sum { font-size:13px; font-weight:600; margin-bottom:4px; }
+  .need-w { font-size:13px; } .need-w > input, .need-w > textarea { width:100%; box-sizing:border-box; } .need-w.invalid :is(input, select, textarea, button) { border-color:var(--bad); } .need-note { font-size:12px; margin-top:6px; }
   .ask-hint { font-size:11px; margin-top:4px; text-align:right; }
   .ask-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
   button.primary.destructive, button.primary.destructive:hover { background:var(--bad); border-color:var(--bad); color:#fff; }
@@ -1112,17 +1118,22 @@ function dialogBox(o) {
     }
     let answer = inp ? null : false;
     const dlg = el("dialog", { class: "askdlg" + (o.list?.length ? " wide" : ""), role: o.danger ? "alertdialog" : "dialog", "aria-label": o.title || parts[0] || "" });
-    const accept = () => {
+    // fields that Jira requires for what is created here
+    const need = o.needs ? neededFields(o.needs) : null;
+    const accept = async () => {
       if (field && inp.required && !field.value.trim()) { field.classList.add("invalid"); return field.focus(); }
+      if (need && !(okBtn.disabled || await need.save())) return;
+      if (okBtn.disabled) return;
       answer = field ? field.value : true;
       dlg.close();
     };
     // the Enter that opened the dialog (in a field of the page) must not also press its button
     const opened = performance.now(), fresh = e => e.detail === 0 && performance.now() - opened < 400;
     const okBtn = el("button", { class: "primary" + (o.danger ? " destructive" : ""), onclick: e => fresh(e) || accept() }, o.ok || "OK");
+    if (need) { okBtn.disabled = true; need.ready.then(n => { okBtn.disabled = false; if (n) dlg.classList.add("wide"); if (!field && dlg.open) (need.first() || okBtn).focus(); }); }
     const noBtn = o.cancel === null ? null : el("button", { onclick: e => fresh(e) || dlg.close() }, o.cancel || "Cancel");
     // another way to go on: the answer is "other"
-    const other = o.other ? el("button", { onclick: () => { answer = "other"; dlg.close(); } }, o.other) : null;
+    const other = o.other ? el("button", { onclick: async () => { if (need && (okBtn.disabled || !await need.save())) return; answer = "other"; dlg.close(); } }, o.other) : null;
     dlg.addEventListener("close", () => { dlg.remove(); resolve(answer); });
     dlg.addEventListener("keydown", e => {
       if (e.key !== "Enter" || e.isComposing || e.target.tagName === "BUTTON") return;
@@ -1135,6 +1146,7 @@ function dialogBox(o) {
       // what exactly changes, one line each (e.g. the issue fields of a bulk apply)
       o.list?.length ? el("ul", { class: "ask-list" }, o.list.map(x => el("li", {}, x))) : null,
       field ? el("label", { class: "ask-label" }, inp.label ? el("span", {}, inp.label) : null, field) : null,
+      need?.box,
       inp?.multiline && !inp.readonly ? el("div", { class: "ask-hint muted" }, "Ctrl+Enter to confirm") : null,
       el("div", { class: "ask-acts" }, noBtn, other, okBtn)].filter(Boolean));
     document.body.append(dlg);
@@ -1146,6 +1158,75 @@ function dialogBox(o) {
   });
 }
 const ask = (message, o = {}) => dialogBox({ ...o, message });
+// The fields Jira requires for new issues and the app cannot fill in, with the values entered last.
+// `needs`: { kinds: ["story", …], type: issue types of a bug or NCR }. `ready` resolves to the
+// number of fields; `save` keeps the values and is false while one is missing.
+function neededFields(needs) {
+  const key = needs.project || project(), box = el("div", { class: "need" }), all = [];
+  const bad = el("div", { class: "s-bad need-bad", role: "alert" });
+  const ready = (async () => {
+    const wait = setTimeout(() => fill(box, el("div", { class: "muted" }, "Reading the required fields from Jira…")), 400);
+    let types = [];
+    try { types = await api(`/api/projects/${key}/new-issue?kinds=${needs.kinds.join(",")}&type=${encodeURIComponent(needs.type || "")}`); }
+    catch { /* Jira names a missing field itself when the issue is created */ } finally { clearTimeout(wait); }
+    types = types.filter(t => t.fields.length);
+    box.classList.toggle("many", types.length > 2);
+    fill(box, ...types.map(t => el("fieldset", {}, el("legend", {}, `Required by Jira for ${t.type}`),
+      t.fields.map(f => { const w = needWidget(f); all.push({ type: t.type, f, w });
+        // the same field of another type: filled in with it while empty
+        w.box.addEventListener("change", e => { const i = e.target; if (i.matches("select, input, textarea") && !w.box.matches(":has(.jp-add), :has(.pp-find)")) all.filter(x => x.f.id === f.id && x.w !== w).forEach(x => { const o = x.w.box.firstElementChild; if (o?.matches(i.tagName) && !o.value) o.value = i.value; }); });
+        return el("label", { class: "ask-label" }, el("span", { translate: "no" }, f.name), w.box); }))),
+      types.length ? el("div", { class: "muted need-note" }, "The values are kept for the next issues of this project.") : null, bad);
+    return all.length;
+  })();
+  const save = async () => {
+    const miss = all.filter(x => { const v = x.w.get(), no = Array.isArray(v) ? !v.length : !v; x.w.box.classList.toggle("invalid", no); return no; });
+    if (miss.length && !needs.optional) { miss[0].w.box.querySelector("input, select, textarea, button")?.focus(); return false; }
+    try {
+      for (const type of new Set(all.map(x => x.type))) {
+        await api(`/api/projects/${key}/new-issue`, { method: "PUT", body: JSON.stringify({ type, values: Object.fromEntries(all.filter(x => x.type === type).map(x => [x.f.id, x.w.get()])) }) });
+      }
+      return true;
+    } catch (e) { bad.textContent = e.message; return false; }
+  };
+  return { box, ready, save, first: () => all.find(x => !x.f.input)?.w.box.querySelector("input, select, textarea, button") };
+}
+// How a required field is entered: { box, get }.
+function needWidget(f) {
+  const v = f.input, id = o => o.id || o.name, box = el("div", { class: "need-w" });
+  const opts = (list, sel) => list.map(o => el("option", { value: id(o), translate: "no", ...(id(o) === sel ? { selected: "" } : {}) }, o.name));
+  const pick = (list, sel, on) => el("select", { onchange: on }, el("option", { value: "" }, "— choose —"), opts(list, sel));
+  const line = (type, more = {}) => { const i = el("input", { type, value: Array.isArray(v) ? v.join(", ") : v ?? "", ...more }); fill(box, i); return { box, get: () => i.value.trim() }; };
+  switch (f.widget) {
+    case "select": { const s = pick(f.options, v); fill(box, s); return { box, get: () => s.value }; }
+    case "cascade": {
+      const [a, b] = Array.isArray(v) ? v : [];
+      const second = el("span"), one = pick(f.options, a, () => draw());
+      const draw = sel => { const c = f.options.find(o => id(o) === one.value)?.children || []; fill(second, c.length ? pick(c, sel) : null); };
+      draw(b); fill(box, one, " ", second);
+      return { box, get: () => { const s = second.querySelector("select"); return !one.value || s && !s.value ? [] : [one.value, ...(s ? [s.value] : [])]; } };
+    }
+    case "multi": {
+      let on = (Array.isArray(v) ? v : []).filter(x => f.options.some(o => id(o) === x));
+      const draw = () => fill(box, on.map(x => el("span", { class: "chip" }, el("span", { translate: "no" }, f.options.find(o => id(o) === x).name),
+          el("button", { type: "button", title: "Remove", onclick: () => { on = on.filter(y => y !== x); draw(); } }, "×"))),
+        el("select", { class: "jp-add", onchange: e => { on = [...on, e.target.value]; draw(); } }, el("option", { value: "" }, "＋ Add…"), opts(f.options.filter(o => !on.includes(id(o))))));
+      draw(); return { box, get: () => on };
+    }
+    case "user": {
+      let u = v || null;
+      const draw = () => fill(box, u ? el("span", { translate: "no" }, u.name) : null, u ? " " : null, el("button", { type: "button", class: "small", onclick: () => fill(box, userFinder(x => { u = { id: x.id, name: x.name }; draw(); }, draw)) }, u ? "Change" : "Choose a person"));
+      draw(); return { box, get: () => u };
+    }
+    case "area": { const t = el("textarea", { rows: 3 }); t.value = v ?? ""; fill(box, t); return { box, get: () => t.value.trim() }; }
+    case "users": return line("text", { placeholder: "User names, comma separated" });
+    case "list": return line("text", { placeholder: "Comma separated" });
+    case "number": return line("text", { inputmode: "decimal" });
+    case "date": return line("date");
+    case "datetime": return line("datetime-local");
+    default: return line("text");
+  }
+}
 const askText = (message, value = "", o = {}) => dialogBox({ ...o, message, input: { ...(o.input || {}), value } });
 // A form in a dialog: `fields` are elements with their own labels, `read` returns the answer or
 // null while something is missing. Resolves to the answer, or null when cancelled.
@@ -2936,7 +3017,7 @@ function execCard(key, s) {
   btn.onclick = async () => {
     const tests = chosen();
     if (!(await ask(`Create a test execution "${name.value.trim() || "Regression " + s.version}" in Jira for ${s.version} with ${plural(tests.length, "test")}?`,
-      { title: "Create test execution", ok: "Create" }))) return;
+      { title: "Create test execution", ok: "Create", needs: { kinds: ["execution"], project: key } }))) return;
     btn.setAttribute("disabled", "");
     try {
       const r = await api(`/api/projects/${key}/regression/execution`, { method: "POST", body: JSON.stringify({ version: s.version, tests, summary: name.value }) });
@@ -3623,7 +3704,7 @@ function execView(x, execs) {
   const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => copyBox(t)); };
   const retest = async () => {
     const summary = await askText(`Create a new test execution with the ${plural(failed.length, "failed or blocked test")} of ${x.key}${(x.fix_versions || []).length ? ` (fix version ${x.fix_versions.join(", ")})` : ""}.`, `Re-test: ${x.summary}`.slice(0, 250),
-      { title: "Re-test", ok: "Create test execution", input: { label: "Name", required: true } });
+      { title: "Re-test", ok: "Create test execution", needs: { kinds: ["execution"] }, input: { label: "Name", required: true } });
     if (summary === null) return;
     try {
       const res = await api(`/api/projects/${project()}/executions/${x.key}/retest`, { method: "POST", body: JSON.stringify({ tests: failed, summary }) });
@@ -4644,7 +4725,7 @@ async function bugDialog(x, t, pre = {}) {
         b.labels.length ? `Labels: ${b.labels.join(", ")}.` : "No labels.",
         b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s.",
         st.files.length ? `Files attached: ${st.files.map(f => f.name).join(", ")}.` : ""],
-        { title: `Create ${b.issue_type} in Jira?`, ok: "Create in Jira" });
+        { title: `Create ${b.issue_type} in Jira?`, ok: "Create in Jira", needs: { kinds: ["report"], type: b.issue_type, project: key } });
       if (!ok) return;
       create.disabled = true; create.textContent = "Creating in Jira…";
       try {
@@ -5108,7 +5189,7 @@ function draftEditor(g) {
         const r = await saveDraft(box, g, true); if (!r) return;
         const ev = keys.filter(k => !g.evidence.find(e => e.key === k && (e.kind === "epic" || e.kind === "spec")));
         if (!(await ask(`Create the story "${r.draft.summary}" in Jira${g.epic ? ` under ${g.epic}` : ""}${ev.length ? `, linked to ${ev.join(", ")}` : ""}?`,
-          { title: "Create in Jira", ok: "Create story" }))) return renderStories();
+          { title: "Create in Jira", ok: "Create story", needs: { kinds: ["story"] } }))) return renderStories();
         gapAction(r, "publish");
       } }, "Create in Jira"),
       el("button", { onclick: () => saveDraft(box, g) }, "Save draft"),
@@ -5200,7 +5281,7 @@ async function epicAction(g, action) {
     const ok = await ask([g.new ? `A new epic "${(epState.names[g.id] ?? g.name).trim()}" is created.` : "",
       keys.length ? `Moved under it: ${keys.join(", ")}.` : "",
       gaps ? `${plural(gaps, "missing story", "missing stories")} created under it.` : ""],
-      { title: g.new ? "Create the epic in Jira?" : `Move the stories under ${g.epic} in Jira?`, ok: g.new ? "Create and move" : "Move" });
+      { title: g.new ? "Create the epic in Jira?" : `Move the stories under ${g.epic} in Jira?`, ok: g.new ? "Create and move" : "Move", needs: g.new || gaps ? { kinds: [g.new && "epic", gaps && "story"].filter(Boolean) } : null });
     if (!ok) return;
   }
   epState.busy = g.id; renderEpics();
@@ -5966,7 +6047,8 @@ async function planCreate(doc, v) {
   const yes = await ask([n ? `Create ${n} in Jira?` : `Add tests to ${plural(more.length, "test set")} in Jira?`,
     n ? "Stories go under their epics, tests are linked to their stories, and the test sets are filled with the tests." : null,
     some.later ? `This exceeds the limit of ${CFG.max_publish_per_run || 25} tests per run in Settings. Create everything now, or only a first part (${words(some)}) to review in Jira.` : null],
-    { title: "Create in Jira", ok: some.later ? "Create all" : n ? "Create" : "Add tests", other: some.later ? "First part only" : null, list });
+    { title: "Create in Jira", ok: some.later ? "Create all" : n ? "Create" : "Add tests", other: some.later ? "First part only" : null, list,
+      needs: n ? { kinds: [r.epics.length && "epic", r.stories.length && "story", r.tests.length && "test", r.tests.some(id => v.tests.find(t => t.id === id).test.preconditions) && "precondition", r.sets.some(id => !set(id).key) && "set"].filter(Boolean) } : null });
   if (!yes) return;
   spState.closed = null; spState.edit = null;
   try { await api(`${planPath(doc)}/create`, { method: "POST", body: JSON.stringify({ fix_version: spState.version ?? CFG.test_fix_version ?? "story", all: yes === true }) }); renderSpecs(); } catch (e) { msg("Error: " + e.message); }
@@ -6629,7 +6711,7 @@ function newSetForm() {
         const ts = keys.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
         const bad = ts.filter(k => !v.tests.some(t => t.key === k));
         if (bad.length) return msg(`Not tests of this project: ${bad.join(", ")}`);
-        if (!(await ask(ts.length ? `Tests: ${ts.join(", ")}.` : "The set starts empty.", { title: `Create the test set "${name.value.trim()}" in Jira?`, ok: "Create in Jira" }))) return;
+        if (!(await ask(ts.length ? `Tests: ${ts.join(", ")}.` : "The set starts empty.", { title: `Create the test set "${name.value.trim()}" in Jira?`, ok: "Create in Jira", needs: { kinds: ["set"] } }))) return;
         setState.adding = null; newSet(name.value.trim(), desc.value.trim(), ts);
       } }, "Create in Jira"),
       el("button", { onclick: () => { setState.adding = null; renderSets(); } }, "Cancel")));
@@ -6646,7 +6728,7 @@ function suggCard(s) {
     if (!ts.length) return msg("Select at least one test.");
     const name = sel.name.trim() || s.name;
     const q = { new_set: [`Create the test set "${name}" in Jira?`, "Create in Jira"], add: [`Add the tests to ${s.set} in Jira?`, "Add"], remove: [`Remove the tests from ${s.set} in Jira?`, "Remove"] }[s.kind];
-    if (!(await ask(`Tests: ${ts.join(", ")}.`, { title: q[0], ok: q[1], danger: s.kind === "remove" }))) return;
+    if (!(await ask(`Tests: ${ts.join(", ")}.`, { title: q[0], ok: q[1], danger: s.kind === "remove", needs: s.kind === "new_set" ? { kinds: ["set"] } : null }))) return;
     if (s.kind === "new_set") newSet(sel.name.trim() || s.name, s.purpose || "", ts, s.id);
     else if (s.kind === "add") changeSet(s.set, ts, [], s.id);
     else changeSet(s.set, [], ts, s.id);
@@ -7735,6 +7817,42 @@ function jiraPick(f, saved, onChange) {
   draw();
   return { box, get: () => many ? [...val] : val, fill: d => { lists = d; draw(); } };
 }
+// "Check Jira": what the app needs from this Jira for one project, and what of it is there.
+async function checkJira(headers, collect) {
+  let key = project();
+  const out = el("div", { class: "jc" }), again = el("button", { type: "button", onclick: () => run() }, "Repeat the check");
+  const projects = (await api("/api/projects").catch(() => [])).filter(p => p.key);
+  const pick = projects.length > 1 ? el("select", { "aria-label": "Project", onchange: e => { key = e.target.value; run(); } }, projects.map(p => el("option", { value: p.key, translate: "no", ...(p.key === key ? { selected: "" } : {}) }, `${p.key} – ${p.name}`))) : null;
+  const mark = { ok: ["✓", "s-ok", "Fine"], warn: ["!", "s-mid", "With limits"], bad: ["✗", "s-bad", "Missing"], info: ["–", "muted", "Not used"] };
+  const row = r => { const [sign, cls, title] = mark[r.state]; return el("tr", {}, el("td", { class: "jc-s " + cls, title }, sign),
+    el("td", { class: "jc-n" }, r.type ? [el("span", { translate: "no" }, r.type), r.field ? [": ", el("b", { translate: "no" }, r.field)] : null] : r.name),
+    el("td", {}, r.items ? r.items.map((x, i) => [i ? " · " : "", el("span", {}, x)]) : null, r.value ? el("span", { translate: "no" }, r.value) : null, r.text ? el("span", { class: r.state === "bad" ? "" : "muted" }, r.text) : null)); };
+  const edit = async kinds => {
+    const need = neededFields({ ...kinds, project: key, optional: true }); await need.ready;
+    let done = false;
+    const save = async () => { if (await need.save()) { done = true; dlg.close(); } };
+    const dlg = el("dialog", { class: "askdlg wide", "aria-label": "Required fields" }, el("h2", {}, "Required fields"), need.box,
+      el("div", { class: "ask-acts" }, el("button", { onclick: () => dlg.close() }, "Cancel"), el("button", { class: "primary", onclick: save }, "Save")));
+    dlg.addEventListener("close", () => { dlg.remove(); if (done) run(); });
+    document.body.append(dlg); dlg.showModal();
+  };
+  async function run() {
+    again.disabled = true; fill(out, el("div", { class: "empty" }, "Checking Jira…"));
+    try {
+      const r = await api(`/api/settings/jira-check?project=${key || ""}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
+      if (!r.ok) fill(out, el("div", { class: "test-result bad" }, "✗ ", withDetail(r.message)));
+      const open = r.ok ? r.groups.flatMap(g => g.rows).filter(x => x.state === "bad" || x.state === "warn").length : 0;
+      if (r.ok) fill(out, el("div", { class: "jc-sum " + (open ? "s-mid" : "s-ok") }, open ? `${plural(open, "point needs", "points need")} attention.` : "✓ Everything the app needs is there."), r.groups.filter(g => g.rows.length).map(g => el("section", {}, el("h4", {}, g.title,
+          g.edit && g.rows.some(x => x.field) ? [" ", el("button", { type: "button", class: "small", onclick: () => edit(r.required) }, "Enter values…")] : null),
+        el("table", {}, el("tbody", {}, g.rows.map(row))))));
+    } catch (e) { fill(out, el("div", { class: "test-result bad" }, e.message)); }
+    again.disabled = false;
+  }
+  const dlg = el("dialog", { class: "askdlg jcdlg", "aria-label": "Check Jira" }, el("div", { class: "jc-h" }, el("h2", {}, "Check Jira"), pick), out,
+    el("div", { class: "ask-acts" }, again, el("button", { class: "primary", onclick: () => dlg.close() }, "Close")));
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg); dlg.showModal(); run();
+}
 async function loadSettings() {
   const cur = await api("/api/settings");
   clearSecrets = new Set();
@@ -7892,6 +8010,7 @@ async function loadSettings() {
       el("div", { class: "form" }, sec.fields.flatMap(field)),
       sec.test ? el("div", { style: "margin-top:12px" },
         el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model", confluence: "Test Confluence connection" }[sec.test]),
+        sec.test === "jira" ? [" ", el("button", { type: "button", title: "Checks permissions, issue types, fields and required fields. Reads only", onclick: () => checkJira(headers, collect) }, "Check Jira…")] : null,
         result[sec.test]) : null,
       sec.extra?.(headers, collect))),
     el("div", { class: "card", id: "data-card" }),
@@ -8787,7 +8906,7 @@ function renderPubPanel() {
         const v = pubVersion.choice;
         const how = v === "story" ? " and gets the story's Fix Version" : v === "story-next" ? " and gets the story's Fix Version, or the next version where that is released" : v ? ` and gets the Fix Version ${v}` : "";
         if (await ask([`Each test is linked to its story${how}, with the assignee, labels and test set chosen above.`],
-          { title: `Create ${plural(rows.length, "test")} in Jira?`, ok: "Create in Jira" })) publishApproved(true);
+          { title: `Create ${plural(rows.length, "test")} in Jira?`, ok: "Create in Jira", needs: { kinds: ["test", ...(rows.some(d => d.test.preconditions) ? ["precondition"] : [])] } })) publishApproved(true);
       } }, `Create ${plural(rows.length, "test")} in Jira…`))));
 }
 // Tests that would get a version Jira already released, with the switch to the next version.

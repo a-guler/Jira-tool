@@ -11,7 +11,9 @@ use futures::future::{BoxFuture, FutureExt};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{json, Value};
 
-use crate::jira::{AnswerLost, FieldChange, JiraApi, SeverityField};
+use crate::jira::{
+    AnswerLost, CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, SeverityField,
+};
 use crate::models::{
     Issue, IssueNews, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun,
     TestStep, Version,
@@ -161,6 +163,8 @@ impl Audited {
         make: impl Fn() -> BoxFuture<'a, Result<T>>,
     ) -> Result<T> {
         let want = Wanted::new(project, issue_type, summary);
+        let values = crate::new_issue::values(&self.store, project, issue_type);
+        self.inner.use_values(project, issue_type, values);
         let there = |key: String| {
             tracing::info!("{key} was created although Jira's answer was lost");
             self.log(
@@ -436,6 +440,14 @@ fn show(v: &Value) -> String {
     }
 }
 
+/// "4 steps (Xray)"
+fn steps_written(n: usize, api: &str) -> String {
+    format!(
+        "{n} steps ({})",
+        if api == "xray" { "Xray" } else { "Zephyr" }
+    )
+}
+
 fn short(s: &str, n: usize) -> String {
     let t: String = s.chars().take(n).collect();
     if t.len() < s.len() {
@@ -508,58 +520,65 @@ impl JiraApi for Audited {
         )
         .await
     }
-    async fn create_with(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fields: &[FieldChange],
-    ) -> Result<(String, Vec<String>)> {
+    async fn create(&self, new: &NewIssue) -> Result<Made> {
+        let found = |key: String| Made {
+            found: true,
+            ..Made::new(&key)
+        };
         self.create_once(
-            project,
-            issue_type,
-            summary,
-            |key| (key, vec![]),
+            &new.project,
+            &new.issue_type,
+            &new.summary,
+            found,
             move || {
                 async move {
-                    let (key, not_set) = self
-                        .inner
-                        .create_with(
-                            project,
-                            issue_type,
-                            summary,
-                            description,
-                            labels,
-                            priority,
-                            fields,
-                        )
-                        .await?;
-                    self.log(
-                        "created",
-                        &key,
-                        format!("{issue_type}: {}", short(summary, 160)),
-                    );
+                    let made = self.inner.create(new).await?;
+                    let mut d = format!("{}: {}", new.issue_type, short(&new.summary, 160));
+                    if !new.fix_versions.is_empty() && !made.lacks("fixVersions") {
+                        d.push_str(&format!(" · fix version {}", new.fix_versions.join(", ")));
+                    }
+                    self.log("created", &made.key, d);
                     // each field set with it can be undone like any other change
                     let empty = Issue::default();
-                    for f in fields {
-                        if !not_set.iter().any(|n| n.starts_with(f.name())) {
-                            self.log_undo(
-                                "field changed",
-                                &key,
-                                describe(f),
-                                field_undo(&empty, f),
-                            );
+                    for f in &new.fields {
+                        if !made.not_set.iter().any(|n| n.name == f.name()) {
+                            let undo = field_undo(&empty, f);
+                            self.log_undo("field changed", &made.key, describe(f), undo);
                         }
                     }
-                    Ok((key, not_set))
+                    if made.steps.is_some() {
+                        self.log("test steps", &made.key, steps_written(new.steps.len(), "xray"));
+                    }
+                    if let Some(u) = new.assignee.as_ref().filter(|_| made.assigned) {
+                        let name = if u.name.is_empty() { &u.id } else { &u.name };
+                        let undo = json!({"kind": "assign", "issue": made.key, "old": "", "old_name": "", "new": u.id});
+                        self.log_undo("assigned", &made.key, format!("to {name}"), Some(undo));
+                    }
+                    Ok(made)
                 }
                 .boxed()
             },
         )
         .await
+    }
+    async fn create_screen(&self, project: &str, issue_type: &str) -> Result<Vec<CreateField>> {
+        self.inner.create_screen(project, issue_type).await
+    }
+    async fn server_info(&self) -> Result<crate::jira_check::ServerInfo> {
+        self.inner.server_info().await
+    }
+    async fn permissions(&self, project: &str) -> Result<Vec<(String, bool)>> {
+        self.inner.permissions(project).await
+    }
+    async fn steps_go_to(
+        &self,
+        project: &str,
+        test_type: &str,
+    ) -> Result<Option<(&'static str, bool)>> {
+        self.inner.steps_go_to(project, test_type).await
+    }
+    fn use_values(&self, project: &str, issue_type: &str, values: Vec<FieldValue>) {
+        self.inner.use_values(project, issue_type, values)
     }
     async fn severity_field(
         &self,
@@ -568,59 +587,10 @@ impl JiraApi for Audited {
     ) -> Result<Option<SeverityField>> {
         self.inner.severity_field(project, issue_type).await
     }
-    async fn create_test(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fix_versions: &[String],
-    ) -> Result<(String, Vec<String>)> {
-        self.create_once(
-            project,
-            issue_type,
-            summary,
-            |key| (key, vec![]),
-            move || {
-                async move {
-                    let (key, dropped) = self
-                        .inner
-                        .create_test(
-                            project,
-                            issue_type,
-                            summary,
-                            description,
-                            labels,
-                            priority,
-                            fix_versions,
-                        )
-                        .await?;
-                    let mut d = format!("{issue_type}: {}", short(summary, 160));
-                    if !fix_versions.is_empty() && dropped.is_empty() {
-                        d.push_str(&format!(" · fix version {}", fix_versions.join(", ")));
-                    }
-                    self.log("created", &key, d);
-                    Ok((key, dropped))
-                }
-                .boxed()
-            },
-        )
-        .await
-    }
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
         let r = self.inner.add_test_steps(key, steps).await?;
         if let Some(api) = r {
-            self.log(
-                "test steps",
-                key,
-                format!(
-                    "{} steps ({})",
-                    steps.len(),
-                    if api == "xray" { "Xray" } else { "Zephyr" }
-                ),
-            );
+            self.log("test steps", key, steps_written(steps.len(), api));
         }
         Ok(r)
     }

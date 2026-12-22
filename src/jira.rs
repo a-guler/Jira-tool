@@ -6,10 +6,11 @@ use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
 use reqwest::{Client, RequestBuilder, StatusCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
+use crate::jira_check::ServerInfo;
 use crate::kept::Kept;
 use crate::models::{
     FieldEdit, Issue, IssueComment, IssueNews, JiraUser, Link, LinkKind, NewFile, Project,
@@ -21,8 +22,8 @@ use crate::trouble::{self, json_of, Reached, Refused};
 
 #[path = "jira_create.rs"]
 mod create;
-pub use create::own_priority;
-use create::{Extra, New};
+use create::Extra;
+pub use create::{own_priority, Made, NewIssue, NotSet};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 // create_test takes the issue's fields one by one, like create_issue
@@ -53,55 +54,71 @@ pub trait JiraApi: Send + Sync {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String>;
-    /// Create a test case with fix versions. Returns its key and what could not be set, with the
-    /// reason ("fix version 2.4 not set: …", "labels not set: …").
-    async fn create_test(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fix_versions: &[String],
-    ) -> Result<(String, Vec<String>)> {
+    /// Create an issue with all of its fields. Where the connection can, they go with the request
+    /// that creates it: Jira may require one of them, and it is one request instead of many.
+    async fn create(&self, new: &NewIssue) -> Result<Made> {
+        let (labels, priority) = (&new.labels, new.priority.as_deref());
         let key = self
-            .create_issue(project, issue_type, summary, description, labels, priority)
+            .create_issue(
+                &new.project,
+                &new.issue_type,
+                &new.summary,
+                &new.description,
+                labels,
+                priority,
+            )
             .await?;
-        let dropped = if fix_versions.is_empty() {
-            vec![]
-        } else {
-            vec![format!(
-                "fix version {} not set: Jira does not have it",
-                fix_versions.join(", ")
-            )]
-        };
-        Ok((key, dropped))
-    }
-    /// Create an issue with more of its fields. Returns its key and what could not be set, with
-    /// the reason ("severity not set: …"). Where the connection can, the fields go with the
-    /// request that creates the issue: Jira may require one of them.
-    async fn create_with(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fields: &[FieldChange],
-    ) -> Result<(String, Vec<String>)> {
-        let key = self
-            .create_issue(project, issue_type, summary, description, labels, priority)
-            .await?;
-        let mut not_set = vec![];
-        for f in fields {
+        let mut made = Made::new(&key);
+        if !new.fix_versions.is_empty() {
+            made.not_set.push(NotSet {
+                field: "fixVersions".into(),
+                name: format!("fix version {}", new.fix_versions.join(", ")),
+                why: "Jira does not have it".into(),
+            });
+        }
+        for f in &new.fields {
             if let Err(e) = self.set_field(&key, f).await {
-                not_set.push(format!("{} not set: {e:#}", f.name()));
+                made.not_set.push(NotSet {
+                    field: f.name().into(),
+                    name: f.name().into(),
+                    why: format!("{e:#}"),
+                });
             }
         }
-        Ok((key, not_set))
+        for (field, text) in &new.texts {
+            if let Err(e) = self.set_text(&key, field, text).await {
+                made.not_set.push(NotSet {
+                    field: field.clone(),
+                    name: field.clone(),
+                    why: format!("{e:#}"),
+                });
+            }
+        }
+        Ok(made)
     }
+    /// The fields on the screen on which `issue_type` is created. An error: Jira could not say.
+    async fn create_screen(&self, _project: &str, _issue_type: &str) -> Result<Vec<CreateField>> {
+        Ok(vec![])
+    }
+    /// The version of this Jira.
+    async fn server_info(&self) -> Result<ServerInfo> {
+        Ok(ServerInfo::default())
+    }
+    /// The permissions of the account in a project, by Jira's name for them.
+    async fn permissions(&self, _project: &str) -> Result<Vec<(String, bool)>> {
+        Ok(vec![])
+    }
+    /// The test tool that gets the steps of new tests, and whether it takes them with the request
+    /// that creates the test. None: they stay in the description.
+    async fn steps_go_to(
+        &self,
+        _project: &str,
+        _test_type: &str,
+    ) -> Result<Option<(&'static str, bool)>> {
+        Ok(None)
+    }
+    /// The values new issues of this type get in required fields that nothing else fills in.
+    fn use_values(&self, _project: &str, _issue_type: &str, _values: Vec<FieldValue>) {}
     /// The severity field as Jira offers it when an issue of this type is created. None: the type
     /// is created without it. An error: Jira could not say.
     async fn severity_field(
@@ -421,28 +438,73 @@ pub struct SeverityField {
 }
 
 /// A field on the screen on which an issue type is created.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateField {
     pub id: String,
+    pub name: String,
     pub required: bool,
+    /// The values to choose from, as text.
     pub values: Vec<String>,
+    pub options: Vec<FieldOption>,
+    /// "string", "option", "array", "user", "number", "date", …
+    pub kind: String,
+    /// What an array holds.
+    pub items: String,
+    /// The kind of a custom field, e.g. "com.atlassian.…customfieldtypes:textarea".
+    pub custom: String,
+}
+
+/// A value to choose from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FieldOption {
+    pub id: String,
+    pub name: String,
+    /// The second choice of a cascading list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<FieldOption>,
+}
+
+/// What new issues get in one field.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FieldValue {
+    pub id: String,
+    pub name: String,
+    /// As it was entered.
+    pub input: Value,
+    /// As Jira takes it.
+    pub value: Value,
 }
 
 /// The fields of a create screen: a page of them (Data Center: "values", Cloud: "fields"), or
 /// the older answer, where "fields" is an object by field id.
 pub fn parse_create_fields(v: &Value) -> Vec<CreateField> {
-    let one = |id: &str, f: &Value| CreateField {
-        id: id.to_string(),
-        // Jira fills in a default by itself
-        required: f["required"] == true && f["hasDefaultValue"] != true,
-        values: f["allowedValues"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|a| a["disabled"] != true)
-            .map(field_text)
-            .filter(|t| !t.is_empty())
-            .collect(),
+    fn options(v: &Value) -> Vec<FieldOption> {
+        let all = v.as_array().into_iter().flatten();
+        all.filter(|a| a["disabled"] != true && a["archived"] != true)
+            .map(|a| FieldOption {
+                id: match &a["id"] {
+                    Value::Number(n) => n.to_string(),
+                    id => id.as_str().unwrap_or_default().to_string(),
+                },
+                name: field_text(a),
+                children: options(&a["children"]),
+            })
+            .filter(|o| !o.name.is_empty())
+            .collect()
+    }
+    let one = |id: &str, f: &Value| {
+        let options = options(&f["allowedValues"]);
+        CreateField {
+            id: id.to_string(),
+            name: str_at(f, &["name"]).to_string(),
+            // Jira fills in a default by itself
+            required: f["required"] == true && f["hasDefaultValue"] != true,
+            values: options.iter().map(|o| o.name.clone()).collect(),
+            options,
+            kind: str_at(f, &["schema", "type"]).to_string(),
+            items: str_at(f, &["schema", "items"]).to_string(),
+            custom: str_at(f, &["schema", "custom"]).to_string(),
+        }
     };
     let list = |a: &Vec<Value>| {
         a.iter()
@@ -929,6 +991,10 @@ pub struct JiraClient {
     xray_here: Kept<bool>,
     /// Create screens by (project, issue type); None where Jira does not show one.
     screens: Mutex<HashMap<(String, String), Screen>>,
+    /// What new issues get in required fields, by (project, issue type).
+    values: Mutex<HashMap<(String, String), Vec<FieldValue>>>,
+    /// How Xray takes the steps of a new test.
+    steps_form: Mutex<create::StepsForm>,
     /// The names of Jira's priorities, the most important first.
     priority_list: Kept<Vec<String>>,
     /// Issues asked for by key that a list did not have: the key they have now (moved to another
@@ -965,6 +1031,8 @@ impl JiraClient {
             all_fields: Default::default(),
             xray_here: Default::default(),
             screens: Default::default(),
+            values: Default::default(),
+            steps_form: Default::default(),
             priority_list: Default::default(),
             moved: Default::default(),
             steps_api: Default::default(),
@@ -1627,6 +1695,27 @@ impl JiraClient {
         Ok(run)
     }
 
+    /// A test's steps in Xray, at their address.
+    async fn xray_steps(&self, path: &str) -> Result<Vec<TestStep>> {
+        let v = self.send(self.req(reqwest::Method::GET, path)).await?;
+        Ok(parse_steps(&v))
+    }
+
+    /// Take all steps of a new test out again.
+    async fn remove_steps(&self, path: &str) -> Result<()> {
+        let v = self.send(self.req(reqwest::Method::GET, path)).await?;
+        let list = v["stepBeanCollection"].as_array().or(v.as_array());
+        for s in list.into_iter().flatten() {
+            let id = match &s["id"] {
+                Value::String(t) => t.clone(),
+                n => n.to_string(),
+            };
+            let one = format!("{path}/{id}");
+            self.send(self.req(reqwest::Method::DELETE, &one)).await?;
+        }
+        Ok(())
+    }
+
     /// Writing a new test's steps failed after `done` of `all`: take those out again (`path`: the
     /// test's steps), so that the test does not look complete with half of them. The error to
     /// report, which says so when they could not be taken out.
@@ -1637,21 +1726,8 @@ impl JiraClient {
         all: usize,
         e: anyhow::Error,
     ) -> anyhow::Error {
-        let removed = async {
-            let v = self.send(self.req(reqwest::Method::GET, path)).await?;
-            let list = v["stepBeanCollection"].as_array().or(v.as_array());
-            for s in list.into_iter().flatten() {
-                let id = match &s["id"] {
-                    Value::String(t) => t.clone(),
-                    n => n.to_string(),
-                };
-                let one = format!("{path}/{id}");
-                self.send(self.req(reqwest::Method::DELETE, &one)).await?;
-            }
-            anyhow::Ok(())
-        };
         // the failed step may have been written as well
-        match removed.await {
+        match self.remove_steps(path).await {
             Ok(()) => e.context("the test steps could not be written"),
             Err(why) => {
                 tracing::warn!("{path}: removing the steps already written failed: {why:#}");
@@ -1838,6 +1914,7 @@ impl JiraApi for JiraClient {
         self.all_fields.forget();
         self.priority_list.forget();
         self.screens.locked().clear();
+        *self.steps_form.locked() = Default::default();
         self.moved.locked().clear();
         self.xray_here.forget();
         self.steps_api.forget();
@@ -1912,62 +1989,90 @@ impl JiraApi for JiraClient {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String> {
-        let new = New {
-            project,
-            issue_type,
-            summary,
-            description,
-            labels,
-            priority,
+        let new = NewIssue {
+            project: project.into(),
+            issue_type: issue_type.into(),
+            summary: summary.into(),
+            description: description.into(),
+            labels: labels.to_vec(),
+            priority: priority.map(String::from),
             ..Default::default()
         };
-        Ok(self.make(new).await?.0)
+        Ok(self.make(&new, vec![]).await?.key)
     }
 
-    async fn create_test(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fix_versions: &[String],
-    ) -> Result<(String, Vec<String>)> {
-        self.make(New {
-            project,
-            issue_type,
-            summary,
-            description,
-            labels,
-            priority,
-            fix_versions,
-            ..Default::default()
-        })
-        .await
+    async fn create(&self, new: &NewIssue) -> Result<Made> {
+        self.make(new, vec![]).await
     }
 
-    async fn create_with(
+    async fn create_screen(&self, project: &str, issue_type: &str) -> Result<Vec<CreateField>> {
+        match self.screen(project, issue_type).await {
+            Some(s) => Ok(s.to_vec()),
+            // again, for the reason
+            None => self.create_fields(project, issue_type).await,
+        }
+    }
+
+    async fn server_info(&self) -> Result<ServerInfo> {
+        let path = "/rest/api/2/serverInfo";
+        let v = self.send(self.req(reqwest::Method::GET, path)).await?;
+        Ok(ServerInfo {
+            version: str_at(&v, &["version"]).to_string(),
+            cloud: v["deploymentType"]
+                .as_str()
+                .map(|t| t.eq_ignore_ascii_case("cloud")),
+        })
+    }
+
+    async fn permissions(&self, project: &str) -> Result<Vec<(String, bool)>> {
+        // Jira Cloud wants to know which ones; Data Center sends them all
+        let which = "BROWSE_PROJECTS,CREATE_ISSUES,EDIT_ISSUES,LINK_ISSUES,ADD_COMMENTS,\
+                     CREATE_ATTACHMENTS,ASSIGN_ISSUES,TRANSITION_ISSUES";
+        let ask = self
+            .req(reqwest::Method::GET, "/rest/api/2/mypermissions")
+            .query(&[("projectKey", project), ("permissions", which)]);
+        let v = self.send(ask).await?;
+        let all = v["permissions"].as_object().into_iter().flatten();
+        Ok(all
+            .map(|(k, p)| (k.clone(), p["havePermission"] == true))
+            .collect())
+    }
+
+    async fn steps_go_to(
         &self,
         project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fields: &[FieldChange],
-    ) -> Result<(String, Vec<String>)> {
-        self.make(New {
-            project,
-            issue_type,
-            summary,
-            description,
-            labels,
-            priority,
-            fields,
+        test_type: &str,
+    ) -> Result<Option<(&'static str, bool)>> {
+        let wanted = self.s.test_steps_mode.as_str();
+        if wanted == "description" {
+            return Ok(None);
+        }
+        if self.xray.is_some() && wanted != "zephyr" {
+            return Ok(Some(("Xray", false)));
+        }
+        if wanted == "zephyr" {
+            return Ok(Some(("Zephyr", false)));
+        }
+        if self.s.jira_deployment == JiraDeployment::Cloud || !self.xray_here().await? {
+            // Zephyr is found with the first test
+            return Ok(None);
+        }
+        let one = NewIssue {
+            steps: vec![TestStep {
+                action: String::new(),
+                data: String::new(),
+                expected: String::new(),
+            }],
             ..Default::default()
-        })
-        .await
+        };
+        let screen = self.screen(project, test_type).await;
+        let field = self.steps_field(&one, screen.as_ref().map(|s| s.as_slice()));
+        Ok(Some(("Xray", field.is_some())))
+    }
+
+    fn use_values(&self, project: &str, issue_type: &str, values: Vec<FieldValue>) {
+        let id = (project.to_string(), issue_type.to_lowercase());
+        self.values.locked().insert(id, values);
     }
 
     async fn severity_field(
@@ -2119,17 +2224,15 @@ impl JiraApi for JiraClient {
             let manual = vec![json!({"value": "Manual"})];
             more.push(Extra::new(&kind, "type", manual));
         }
-        let (key, _) = self
-            .make(New {
-                project,
-                issue_type,
-                summary,
-                description: if cond.is_empty() { conditions } else { "" },
-                more,
-                ..Default::default()
-            })
-            .await?;
-        Ok(Some(key))
+        let text = if cond.is_empty() { conditions } else { "" };
+        let new = NewIssue {
+            project: project.into(),
+            issue_type: issue_type.into(),
+            summary: summary.into(),
+            description: text.into(),
+            ..Default::default()
+        };
+        Ok(Some(self.make(&new, more).await?.key))
     }
 
     async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
@@ -2897,17 +3000,16 @@ impl JiraApi for JiraClient {
                 more.push(Extra::new(&id, "epic name", vec![json!(short)]));
             }
         }
-        let new = New {
-            project,
-            issue_type,
-            summary: name,
-            description,
-            more,
+        let new = NewIssue {
+            project: project.into(),
+            issue_type: issue_type.into(),
+            summary: name.into(),
+            description: description.into(),
             ..Default::default()
         };
-        let made = self.make(new).await;
-        let (key, _) = made.with_context(|| format!("creating the epic \"{name}\" failed"))?;
-        Ok(key)
+        let made = self.make(&new, more).await;
+        let made = made.with_context(|| format!("creating the epic \"{name}\" failed"))?;
+        Ok(made.key)
     }
 
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {

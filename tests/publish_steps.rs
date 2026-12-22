@@ -4,6 +4,7 @@ use std::sync::Arc;
 use jira_test_assistant::analyzer::Analyzer;
 use jira_test_assistant::config::Settings;
 use jira_test_assistant::demo::{DemoAi, DemoJira};
+use jira_test_assistant::jira::NewIssue;
 use jira_test_assistant::publisher::{description, publish, publish_with};
 use jira_test_assistant::store::Store;
 
@@ -35,6 +36,16 @@ async fn approve(a: &Analyzer, story: &str) -> i64 {
         .unwrap();
     a.store.set_status(d.id, "approved", None, None).unwrap();
     d.id
+}
+
+fn test(summary: &str) -> NewIssue {
+    NewIssue {
+        project: "P".into(),
+        issue_type: "Test".into(),
+        summary: summary.into(),
+        description: "d".into(),
+        ..Default::default()
+    }
 }
 
 #[tokio::test]
@@ -206,11 +217,12 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
         s.jira_deployment = JiraDeployment::Server;
         s.jira_api_token = "t".into();
         let j = JiraClient::new(&s).unwrap();
-        let (key, dropped) = j
-            .create_test("P", "Test", "Login", "d", &[], None, &["2.4".into()])
-            .await
-            .unwrap();
-        assert_eq!((key.as_str(), dropped.len()), ("P-7", 0));
+        let new = NewIssue {
+            fix_versions: vec!["2.4".into()],
+            ..test("Login")
+        };
+        let made = j.create(&new).await.unwrap();
+        assert_eq!((made.key.as_str(), made.not_set.len()), ("P-7", 0));
         let api = j.add_test_steps("P-7", &steps).await.unwrap();
         assert_eq!(api, Some(if xray { "xray" } else { "zephyr" }));
         let c = calls.lock().unwrap();
@@ -235,12 +247,14 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
     s.jira_api_token = "t".into();
     s.test_steps_mode = "description".into();
     let j = JiraClient::new(&s).unwrap();
-    let (key, dropped) = j
-        .create_test("P", "Test", "x", "d", &[], Some("High"), &["9.9".into()])
-        .await
-        .unwrap();
+    let new = NewIssue {
+        priority: Some("High".into()),
+        fix_versions: vec!["9.9".into()],
+        ..test("x")
+    };
+    let made = j.create(&new).await.unwrap();
     assert_eq!(
-        (key.as_str(), dropped),
+        (made.key.as_str(), made.warnings()),
         (
             "P-7",
             vec!["fix version 9.9 not set: Version name '9.9' is not valid".to_string()]
