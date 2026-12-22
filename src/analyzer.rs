@@ -388,8 +388,7 @@ impl Analyzer {
         {
             return Ok(b);
         }
-        let b: ProjectBrief =
-            complete_json(&Light(self.ai.as_ref()), &system, &user, self.s.redact_pii).await?;
+        let b: ProjectBrief = complete_json(&Light(self.ai.as_ref()), &system, &user).await?;
         self.store
             .put_cached_result(project, "__brief__", &fp, &serde_json::to_value(&b)?)?;
         Ok(b)
@@ -682,7 +681,6 @@ impl Analyzer {
                         .iter()
                         .map(|t| (t.key.clone(), t.prompt.clone()))
                         .collect(),
-                    redact_pii: self.s.redact_pii,
                     learned,
                     stop: &stop,
                 };

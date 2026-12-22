@@ -191,7 +191,15 @@ pub struct Settings {
     pub ai_tokens_per_minute: u64,
     /// How long to keep retrying when the gateway is busy (429 / overloaded); 0 = don't.
     pub ai_busy_wait_minutes: u32,
+    /// Hide what `mask_kinds` and `mask_words` name before anything is sent to the AI
     pub redact_pii: bool,
+    /// Of [`crate::privacy::MASK_KINDS`]
+    pub mask_kinds: Vec<String>,
+    pub mask_words: Vec<crate::privacy::MaskWord>,
+    /// Whether the model reads pictures: "auto" (tried out), "yes" or "no"
+    pub ai_pictures: String,
+    /// Another model for requests with pictures; empty = the main model
+    pub ai_picture_model: String,
 
     /// Embedding model (OpenAI-compatible /embeddings). Empty model = feature off.
     pub emb_model: String,
@@ -322,6 +330,13 @@ impl Settings {
             ai_tokens_per_minute: n("AI_TOKENS_PER_MINUTE", 0u64),
             ai_busy_wait_minutes: n("AI_BUSY_WAIT_MINUTES", 30u32),
             redact_pii: b("REDACT_PII", true),
+            mask_kinds: list("MASK_KINDS", &crate::privacy::MASK_KINDS.join(",")),
+            mask_words: crate::privacy::words_of(&s("MASK_WORDS", "")),
+            ai_pictures: match s("AI_PICTURES", "auto").to_lowercase().as_str() {
+                m @ ("yes" | "no") => m.to_string(),
+                _ => "auto".to_string(),
+            },
+            ai_picture_model: s("AI_PICTURE_MODEL", ""),
             emb_model: s("EMBEDDING_MODEL", ""),
             emb_base_url: s("EMBEDDING_BASE_URL", "")
                 .trim_end_matches('/')

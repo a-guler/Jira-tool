@@ -5,7 +5,7 @@ default-members = ["."]
 
 [workspace.package]
 # The single place to set the version (used by the server, the desktop app and the updater).
-version = "0.69.0"
+version = "0.70.0"
 
 [package]
 name = "jira-test-assistant"
@@ -27,6 +27,7 @@ html-escape = "0.2"
 # time zones inside the program: a slim container has none
 jiff = { version = "1", features = ["tzdb-bundle-always"] }
 pdf-extract = "0.12"
+png = "0.18"
 quick-xml = "0.42"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "query", "rustls-no-provider"] }

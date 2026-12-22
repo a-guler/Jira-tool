@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::ai::{Ai, Busy, Tier};
+use crate::ai::{Ai, Busy, Picture, Tier};
 use crate::sync::Locked;
 
 /// Tokens of one request as reported by the server.
@@ -29,6 +29,9 @@ pub struct TokenUsage {
 pub fn estimate_tokens(text: &str) -> u64 {
     (text.chars().count() as u64).div_ceil(4)
 }
+
+/// About what a picture of a page costs.
+pub const PICTURE_TOKENS: u64 = 1500;
 
 /// Running totals of AI usage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -427,13 +430,35 @@ impl Ai for Metered {
         user: &str,
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
-        let input_estimate = estimate_tokens(system) + estimate_tokens(user);
+        self.complete_with(tier, system, user, &[], schema).await
+    }
+
+    async fn complete_with(
+        &self,
+        tier: Tier,
+        system: &str,
+        user: &str,
+        pictures: &[Picture],
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        let input_estimate = estimate_tokens(system)
+            + estimate_tokens(user)
+            + PICTURE_TOKENS * pictures.len() as u64;
         let started = Instant::now();
         let mut attempt = 0u32;
         let ((text, usage), waited) = loop {
             self.limiter.acquire(input_estimate).await;
             let asked = Instant::now();
-            let err = match self.inner.complete_tier(tier, system, user, schema).await {
+            let answer = match pictures.is_empty() {
+                true => self.inner.complete_tier(tier, system, user, schema).await,
+                false => {
+                    let ask = self
+                        .inner
+                        .complete_with(tier, system, user, pictures, schema);
+                    ask.await
+                }
+            };
+            let err = match answer {
                 Ok(r) => break (r, asked.elapsed()),
                 Err(e) => e,
             };
@@ -495,6 +520,9 @@ impl Ai for Metered {
 
     fn model_name(&self, tier: Tier) -> String {
         self.inner.model_name(tier)
+    }
+    fn picture_model(&self) -> String {
+        self.inner.picture_model()
     }
 
     fn adapted(&self, tier: Tier) -> Vec<String> {

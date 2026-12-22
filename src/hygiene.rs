@@ -740,15 +740,7 @@ impl Analyzer {
             return Ok(v);
         }
         let ai = self.ai.as_ref();
-        let mut s: Script = complete_read(
-            ai,
-            &system,
-            &user,
-            self.s.redact_pii,
-            false,
-            Script::from_answer,
-        )
-        .await?;
+        let mut s: Script = complete_read(ai, &system, &user, false, Script::from_answer).await?;
         s.code = strip_fence(&s.code);
         if s.code.trim().is_empty() {
             bail!("the AI wrote no code; try again");

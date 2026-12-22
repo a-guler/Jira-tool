@@ -790,10 +790,10 @@ impl Analyzer {
              the reviewer's message.",
             language_rule(&self.s.output_language)
         );
-        let (ai, pii) = (self.ai.as_ref(), self.s.redact_pii);
+        let ai = self.ai.as_ref();
         let (draft, reply, remember) = match s.kind {
             Kind::Test => {
-                let mut r: RevisedTest = complete_json_with(ai, &system, &user, pii, true).await?;
+                let mut r: RevisedTest = complete_json_with(ai, &system, &user, true).await?;
                 let (reply, more) = (
                     std::mem::take(&mut r.reply),
                     std::mem::take(&mut r.remember),
@@ -801,7 +801,7 @@ impl Analyzer {
                 (revised_test(&s.draft, r), reply, more)
             }
             Kind::Story => {
-                let mut r: RevisedStory = complete_json_with(ai, &system, &user, pii, true).await?;
+                let mut r: RevisedStory = complete_json_with(ai, &system, &user, true).await?;
                 let (reply, more) = (
                     std::mem::take(&mut r.reply),
                     std::mem::take(&mut r.remember),
@@ -815,8 +815,7 @@ impl Analyzer {
                 (revised_story(&s.draft, r, &keys), reply, more)
             }
             Kind::Report => {
-                let mut r: RevisedReport =
-                    complete_json_with(ai, &system, &user, pii, true).await?;
+                let mut r: RevisedReport = complete_json_with(ai, &system, &user, true).await?;
                 let (reply, more) = (
                     std::mem::take(&mut r.reply),
                     std::mem::take(&mut r.remember),

@@ -2166,7 +2166,7 @@ dependencies = [
 
 [[package]]
 name = "jira-test-assistant"
-version = "0.69.0"
+version = "0.70.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2179,6 +2179,7 @@ dependencies = [
  "html-escape",
  "jiff",
  "pdf-extract",
+ "png",
  "quick-xml",
  "regex",
  "reqwest",
@@ -2197,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "jira-test-assistant-desktop"
-version = "0.69.0"
+version = "0.70.0"
 dependencies = [
  "anyhow",
  "async-trait",

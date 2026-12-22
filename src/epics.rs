@@ -249,7 +249,6 @@ impl Analyzer {
                 system: &system,
                 head: &user,
                 entries: chunk.iter().map(entry).collect(),
-                redact_pii: self.s.redact_pii,
                 learned: &learned,
                 stop: &|| false,
             };

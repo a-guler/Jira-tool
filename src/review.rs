@@ -503,7 +503,6 @@ impl Analyzer {
                     system,
                     head,
                     entries: batch.iter().map(|b| (b.0.clone(), b.1.clone())).collect(),
-                    redact_pii: self.s.redact_pii,
                     learned,
                     stop: &stop,
                 };

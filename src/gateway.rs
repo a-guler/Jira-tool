@@ -13,9 +13,11 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use serde_json::{json, Value};
 
-use crate::ai::{cache_key, retry_wait, temporarily_blocked, Ai, Busy, Declined, Tier, TooBig};
+use crate::ai::{
+    cache_key, retry_wait, temporarily_blocked, Ai, Busy, Declined, Picture, Tier, TooBig,
+};
 use crate::config::{ApiStyle, JsonMode, Settings};
-use crate::limits::{estimate_tokens, TokenUsage};
+use crate::limits::{estimate_tokens, TokenUsage, PICTURE_TOKENS};
 use crate::sync::Locked;
 
 /// How a model on this server wants its requests.
@@ -163,20 +165,40 @@ impl Gateway {
         Some(n)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn chat_request(
         &self,
         w: &Way,
         model: &str,
         system: &str,
         user: &str,
+        pictures: &[Picture],
         schema: Option<&Value>,
         input: u64,
     ) -> Value {
+        let content = |text: String| {
+            if pictures.is_empty() {
+                return json!(text);
+            }
+            let (word, picture) = match w.responses {
+                true => ("input_text", "input_image"),
+                false => ("text", "image_url"),
+            };
+            let shown = pictures.iter().map(|p| match w.responses {
+                true => json!({"type": picture, "image_url": p.url()}),
+                false => json!({"type": picture, "image_url": {"url": p.url()}}),
+            });
+            let mut all: Vec<Value> = shown.collect();
+            all.push(json!({"type": word, "text": text}));
+            json!(all)
+        };
         let messages = match w.role {
-            Role::User => json!([{"role": "user", "content": format!("{system}\n\n{user}")}]),
+            Role::User => {
+                json!([{"role": "user", "content": content(format!("{system}\n\n{user}"))}])
+            }
             r => json!([
                 {"role": if r == Role::System { "system" } else { "developer" }, "content": system},
-                {"role": "user", "content": user}
+                {"role": "user", "content": content(user.to_string())}
             ]),
         };
         let mut b = json!({"model": model});
@@ -232,13 +254,25 @@ impl Gateway {
         model: &str,
         system: &str,
         user: &str,
+        pictures: &[Picture],
         input: u64,
     ) -> (Value, Vec<(&'static str, &'static str)>) {
+        let content = if pictures.is_empty() {
+            json!(user)
+        } else {
+            let shown = pictures.iter().map(|p| {
+                json!({"type": "image",
+                    "source": {"type": "base64", "media_type": p.mime, "data": p.base64()}})
+            });
+            let mut all: Vec<Value> = shown.collect();
+            all.push(json!({"type": "text", "text": user}));
+            json!(all)
+        };
         let mut b = json!({
             "model": model,
             "max_tokens": self.room(w, input),
             "system": system,
-            "messages": [{"role": "user", "content": user}],
+            "messages": [{"role": "user", "content": content}],
             "output_config": {"effort": "high"},
         });
         if self.s.ai_prompt_cache && !w.without.contains("cache_control") {
@@ -309,9 +343,12 @@ impl Gateway {
         model: &str,
         system: &str,
         user: &str,
+        pictures: &[Picture],
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
-        let input = estimate_tokens(system) + estimate_tokens(user);
+        let input = estimate_tokens(system)
+            + estimate_tokens(user)
+            + PICTURE_TOKENS * pictures.len() as u64;
         let session = self.s.ai_session_header.trim().to_string();
         let key = cache_key(model, system);
         let base = &self.s.ai_base_url;
@@ -323,14 +360,14 @@ impl Gateway {
         for _ in 0..MOST_TRIES {
             let (url, body, mut extra) = if self.anthropic() {
                 // Base URL may or may not already end in /v1
-                let (b, extra) = self.anthropic_request(&way, model, system, user, input);
+                let (b, extra) = self.anthropic_request(&way, model, system, user, pictures, input);
                 (
                     format!("{}/v1/messages", base.trim_end_matches("/v1")),
                     b,
                     extra,
                 )
             } else {
-                let b = self.chat_request(&way, model, system, user, schema, input);
+                let b = self.chat_request(&way, model, system, user, pictures, schema, input);
                 let v1 = if way.v1 { "/v1" } else { "" };
                 let end = if way.responses {
                     "responses"
@@ -1156,7 +1193,30 @@ impl Ai for Gateway {
         user: &str,
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
-        self.ask(self.model_for(tier), system, user, schema).await
+        self.ask(self.model_for(tier), system, user, &[], schema)
+            .await
+    }
+
+    async fn complete_with(
+        &self,
+        tier: Tier,
+        system: &str,
+        user: &str,
+        pictures: &[Picture],
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        if pictures.is_empty() {
+            return self.complete_tier(tier, system, user, schema).await;
+        }
+        let model = self.picture_model();
+        self.ask(&model, system, user, pictures, schema).await
+    }
+
+    fn picture_model(&self) -> String {
+        match self.s.ai_picture_model.is_empty() {
+            true => self.s.ai_model.clone(),
+            false => self.s.ai_picture_model.clone(),
+        }
     }
 
     fn model_name(&self, tier: Tier) -> String {

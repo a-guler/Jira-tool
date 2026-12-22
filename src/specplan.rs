@@ -878,7 +878,6 @@ impl Analyzer {
                     system: q.system,
                     head: q.head,
                     entries,
-                    redact_pii: self.s.redact_pii,
                     learned: q.learned,
                     stop: &stop,
                 };
@@ -1144,7 +1143,6 @@ impl Analyzer {
                     system: &system,
                     head: &head,
                     entries: left.iter().map(|r| requirement_entry(r)).collect(),
-                    redact_pii: self.s.redact_pii,
                     learned: &learned,
                     stop: &stop,
                 };
@@ -1513,7 +1511,6 @@ impl Analyzer {
                     .iter()
                     .map(|(n, _, title, text)| (n.clone(), format!("=== {n}: {title}\n{text}")))
                     .collect(),
-                redact_pii: self.s.redact_pii,
                 learned: &learned,
                 stop: &stop,
             };

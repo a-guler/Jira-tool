@@ -17,6 +17,7 @@ use crate::demo::{DemoAi, DemoJira};
 use crate::jira::{JiraApi, JiraClient};
 use crate::limits::{Meter, Metered};
 use crate::models::{Issue, Project};
+use crate::privacy::{Private, SentLog};
 
 /// A partial update of the editable settings. `None` = leave unchanged.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -108,6 +109,13 @@ pub struct SettingsPatch {
     /// Minutes to keep retrying when the gateway is busy; 0 = don't wait.
     pub ai_busy_wait_minutes: Option<u32>,
     pub redact_pii: Option<bool>,
+    /// Of "secrets", "emails", "ips", "numbers"
+    pub mask_kinds: Option<Vec<String>>,
+    pub mask_words: Option<Vec<crate::privacy::MaskWord>>,
+    /// "auto" | "yes" | "no"
+    pub ai_pictures: Option<String>,
+    /// Model for requests with pictures; empty = the main model.
+    pub ai_picture_model: Option<String>,
 
     /// Embedding model name; empty = embeddings off.
     pub emb_model: Option<String>,
@@ -442,6 +450,42 @@ impl SettingsPatch {
             }
             s.max_publish_per_run = n;
         }
+        if let Some(k) = &p.mask_kinds {
+            let known = |k: &&String| crate::privacy::MASK_KINDS.contains(&k.as_str());
+            if let Some(k) = k.iter().find(|k| !known(k)) {
+                bail!("Unknown kind of data to mask: {k}");
+            }
+            s.mask_kinds = k.clone();
+        }
+        if let Some(w) = &p.mask_words {
+            let mut words: Vec<crate::privacy::MaskWord> = vec![];
+            for w in w.iter().filter(|w| !w.text.trim().is_empty()) {
+                let w = crate::privacy::MaskWord {
+                    text: w.text.trim().to_string(),
+                    kind: w.kind.trim().to_lowercase(),
+                };
+                if let Some(why) = w.wrong() {
+                    bail!("\"{}\" in the list of words to mask {why}", w.text);
+                }
+                if !words.contains(&w) {
+                    words.push(w);
+                }
+            }
+            if words.len() > crate::privacy::MAX_WORDS {
+                bail!("At most {} words can be masked", crate::privacy::MAX_WORDS);
+            }
+            s.mask_words = words;
+        }
+        if let Some(m) = &p.ai_pictures {
+            let m = m.trim().to_lowercase();
+            if !["auto", "yes", "no"].contains(&m.as_str()) {
+                bail!("Whether the model reads images must be 'auto', 'yes' or 'no'");
+            }
+            s.ai_pictures = m;
+        }
+        if let Some(m) = &p.ai_picture_model {
+            s.ai_picture_model = m.trim().to_string();
+        }
         if let Some(m) = &p.emb_model {
             s.emb_model = m.trim().to_string();
         }
@@ -582,6 +626,10 @@ pub fn public_view(s: &Settings) -> Value {
     });
     // (the json! macro has a size limit)
     v["ai_light_model"] = json!(s.ai_light_model);
+    v["ai_pictures"] = json!(s.ai_pictures);
+    v["ai_picture_model"] = json!(s.ai_picture_model);
+    v["mask_kinds"] = json!(s.mask_kinds);
+    v["mask_words"] = json!(s.mask_words);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
     v["notify_jobs"] = json!(s.notify_jobs);
@@ -666,13 +714,15 @@ impl Ai for NotConfigured {
 }
 
 /// Build the Jira and AI clients for `s` (demo fakes, real clients, or "not configured").
+/// Everything for the AI passes through [`crate::privacy`]; `sent` writes it down.
 pub fn build_backends(
     s: &Settings,
     demo_jira: &Arc<DemoJira>,
+    sent: &Arc<SentLog>,
 ) -> Result<(Arc<dyn JiraApi>, Arc<dyn Ai>)> {
     // Every backend is counted and rate-limited the same way.
     let metered = |ai: Arc<dyn Ai>| -> Arc<dyn Ai> {
-        Arc::new(
+        let metered = Arc::new(
             Metered::new(
                 ai,
                 Arc::new(Meter::default()),
@@ -682,7 +732,8 @@ pub fn build_backends(
             .with_busy_wait(std::time::Duration::from_secs(
                 u64::from(s.ai_busy_wait_minutes) * 60,
             )),
-        )
+        );
+        Arc::new(Private::new(metered, s, sent.clone()))
     };
     if s.demo_mode {
         // kept like real Jira's answers, so the demo behaves the same

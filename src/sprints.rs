@@ -482,8 +482,7 @@ impl Analyzer {
             kn.system_text(),
             language_rule(&self.s.output_language)
         );
-        let mut r: Readiness =
-            complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+        let mut r: Readiness = complete_json(self.ai.as_ref(), &system, &user).await?;
         if !["ready", "needs_work", "not_ready"].contains(&r.verdict.as_str()) {
             r.verdict = if r.problems.is_empty() {
                 "ready".into()

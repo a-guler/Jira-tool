@@ -695,7 +695,6 @@ impl Analyzer {
                     system: &system,
                     head: &head,
                     entries,
-                    redact_pii: self.s.redact_pii,
                     learned,
                     stop: &stop,
                 };
@@ -1160,8 +1159,7 @@ impl Analyzer {
             "{SPLIT_SYSTEM}{told}{}",
             language_rule(&self.s.output_language)
         );
-        let s: Split =
-            complete_json_with(self.ai.as_ref(), &system, &user, self.s.redact_pii, true).await?;
+        let s: Split = complete_json_with(self.ai.as_ref(), &system, &user, true).await?;
         // every item in at least one part (it may show several features): unknown keys dropped,
         // items left out go to the part whose text shares the most words with them, and a part
         // without items gets the item closest to it
@@ -1848,16 +1846,7 @@ impl Analyzer {
         // every field required: a JSON grammar cannot let the model leave the criteria out
         let ask = |user: String| {
             let system = system.clone();
-            async move {
-                complete_json_with::<StoryDraft>(
-                    self.ai.as_ref(),
-                    &system,
-                    &user,
-                    self.s.redact_pii,
-                    true,
-                )
-                .await
-            }
+            async move { complete_json_with::<StoryDraft>(self.ai.as_ref(), &system, &user, true).await }
         };
         let mut d = ask(user.clone()).await?;
         d.acceptance_criteria.retain(|c| !c.text.trim().is_empty());

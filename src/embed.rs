@@ -241,12 +241,19 @@ impl Embedder for DemoEmbedder {
     }
 }
 
-pub fn build(s: &Settings) -> Result<Option<Arc<dyn Embedder>>> {
+pub fn build(
+    s: &Settings,
+    sent: &Arc<crate::privacy::SentLog>,
+) -> Result<Option<Arc<dyn Embedder>>> {
+    let private = |e: Arc<dyn Embedder>| -> Option<Arc<dyn Embedder>> {
+        let e = crate::privacy::PrivateEmbedder::new(e, s, sent.clone());
+        Some(Arc::new(e))
+    };
     if s.demo_mode {
-        return Ok(Some(Arc::new(DemoEmbedder)));
+        return Ok(private(Arc::new(DemoEmbedder)));
     }
     if s.emb_model.is_empty() || (s.emb_base_url.is_empty() && s.ai_base_url.is_empty()) {
         return Ok(None);
     }
-    Ok(Some(Arc::new(OpenAiEmbedder::new(s)?)))
+    Ok(private(Arc::new(OpenAiEmbedder::new(s)?)))
 }

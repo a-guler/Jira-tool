@@ -5,12 +5,13 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use jira_test_assistant::ai::{complete_json, extract_json, json_schema_for, redact, Ai, Gateway};
+use jira_test_assistant::ai::{complete_json, extract_json, json_schema_for, Ai, Gateway};
 use jira_test_assistant::analyzer::{report_to_markdown, Analyzer};
 use jira_test_assistant::config::{ApiStyle, JsonMode, Settings};
 use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::jira::{adf_to_text, parse_issue, JiraApi};
 use jira_test_assistant::models::{Category, ProjectBrief, SuggestedTest, TestStep};
+use jira_test_assistant::privacy::redact;
 use jira_test_assistant::publisher::{publish, render_description};
 use jira_test_assistant::store::Store;
 
@@ -200,9 +201,7 @@ async fn openai_style_gateway_with_repair() {
     s.ai_auth_prefix = "".into();
     s.ai_extra_headers = [("x-team".to_string(), "qa".to_string())].into();
     let gw: Box<dyn Ai> = Box::new(Gateway::new(&s).unwrap());
-    let b: ProjectBrief = complete_json(gw.as_ref(), "sys", "user", true)
-        .await
-        .unwrap();
+    let b: ProjectBrief = complete_json(gw.as_ref(), "sys", "user").await.unwrap();
     assert_eq!(b.summary, "ok");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2, "one repair retry");
@@ -231,7 +230,7 @@ async fn anthropic_style_gateway() {
     s.ai_auth_prefix = "".into();
     s.ai_model = "claude-opus-5-5".into();
     let gw = Gateway::new(&s).unwrap();
-    let b: ProjectBrief = complete_json(&gw, "sys", "user", true).await.unwrap();
+    let b: ProjectBrief = complete_json(&gw, "sys", "user").await.unwrap();
     assert_eq!(b.summary, "hi");
     let seen = seen.lock().unwrap();
     let (h, body) = &seen[0];
@@ -267,7 +266,7 @@ async fn local_openai_compatible_server() {
     s.ai_max_tokens = Some(4096);
     s.ai_extra_body = json!({"temperature": 0.1}).as_object().unwrap().clone();
     let gw = Gateway::new(&s).unwrap();
-    let b: ProjectBrief = complete_json(&gw, "sys", "user", false).await.unwrap();
+    let b: ProjectBrief = complete_json(&gw, "sys", "user").await.unwrap();
     assert_eq!(b.summary, "local ok");
 
     let seen = seen.lock().unwrap();

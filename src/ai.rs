@@ -47,6 +47,27 @@ pub trait Ai: Send + Sync {
         Ok((self.complete(system, user, schema).await?, None))
     }
 
+    /// Like `complete_tier`, with pictures the text is about. Backends that cannot send pictures
+    /// say so.
+    async fn complete_with(
+        &self,
+        tier: Tier,
+        system: &str,
+        user: &str,
+        pictures: &[Picture],
+        schema: Option<&Value>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        if !pictures.is_empty() {
+            anyhow::bail!("this AI cannot read pictures");
+        }
+        self.complete_tier(tier, system, user, schema).await
+    }
+
+    /// The model that gets requests with pictures.
+    fn picture_model(&self) -> String {
+        self.model_name(Tier::Main)
+    }
+
     /// Name of the model used for `tier` (for caching and the report).
     fn model_name(&self, _tier: Tier) -> String {
         String::new()
@@ -60,6 +81,29 @@ pub trait Ai: Send + Sync {
     /// What was changed in the requests because the server or model refused it.
     fn adapted(&self, _tier: Tier) -> Vec<String> {
         vec![]
+    }
+}
+
+/// A picture for a model that can read them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    /// "image/png" or "image/jpeg"
+    pub mime: &'static str,
+    pub data: Vec<u8>,
+}
+
+impl Picture {
+    pub fn png(data: Vec<u8>) -> Self {
+        let mime = "image/png";
+        Self { mime, data }
+    }
+    pub fn base64(&self) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(&self.data)
+    }
+    /// As an address that holds the picture itself
+    pub fn url(&self) -> String {
+        format!("data:{};base64,{}", self.mime, self.base64())
     }
 }
 
@@ -113,27 +157,6 @@ pub fn cache_key(model: &str, system: &str) -> String {
         "jta-{}",
         &crate::analyzer::fingerprint(&[model, system])[..24]
     )
-}
-
-fn redactions() -> &'static [(Regex, &'static str)] {
-    static R: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
-    R.get_or_init(|| {
-        vec![
-            // on the same line only: "password\n=== Group 2" is a word at a line end, not a secret
-            (Regex::new(r"(?i)\b(password|passwd|secret|token|api[_-]?key)[ \t]*[:=][ \t]*[^\s=]\S*").unwrap(), "$1=<redacted>"),
-            (Regex::new(r"\b(?:eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b").unwrap(), "<secret>"),
-            (Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap(), "<email>"),
-            (Regex::new(r"\b\d{1,3}(?:\.\d{1,3}){3}\b").unwrap(), "<ip>"),
-            (Regex::new(r"\b(?:\d[ -]?){13,19}\b").unwrap(), "<number>"),
-        ]
-    })
-}
-
-/// Remove obvious secrets and personal data before text leaves the company network.
-pub fn redact(text: &str) -> String {
-    redactions().iter().fold(text.to_string(), |t, (re, rep)| {
-        re.replace_all(&t, *rep).into_owned()
-    })
 }
 
 /// The JSON object of a model answer, whatever is around it: thoughts, prose, ```json fences.
@@ -511,9 +534,8 @@ pub async fn complete_json<T: DeserializeOwned + JsonSchema>(
     ai: &dyn Ai,
     system: &str,
     user: &str,
-    redact_pii: bool,
 ) -> Result<T> {
-    complete_json_with(ai, system, user, redact_pii, false).await
+    complete_json_with(ai, system, user, false).await
 }
 
 /// [`complete_json`]; with `all_required` every field of the schema is required, so a JSON
@@ -522,10 +544,9 @@ pub async fn complete_json_with<T: DeserializeOwned + JsonSchema>(
     ai: &dyn Ai,
     system: &str,
     user: &str,
-    redact_pii: bool,
     all_required: bool,
 ) -> Result<T> {
-    complete_read(ai, system, user, redact_pii, all_required, answer::read).await
+    complete_read(ai, system, user, all_required, answer::read).await
 }
 
 /// [`complete_json_with`], with a reader for answers of its own.
@@ -533,11 +554,21 @@ pub async fn complete_read<T: JsonSchema>(
     ai: &dyn Ai,
     system: &str,
     user: &str,
-    redact_pii: bool,
     all_required: bool,
     read: Reader<T>,
 ) -> Result<T> {
-    let r = ask(ai, system, user, redact_pii, all_required, read, Of::One).await?;
+    let r = ask(ai, system, user, &[], all_required, read, Of::One).await?;
+    Ok(r.value)
+}
+
+/// [`complete_json`] about pictures.
+pub async fn complete_pictures<T: DeserializeOwned + JsonSchema>(
+    ai: &dyn Ai,
+    system: &str,
+    user: &str,
+    pictures: &[Picture],
+) -> Result<T> {
+    let r = ask(ai, system, user, pictures, true, answer::read, Of::One).await?;
     Ok(r.value)
 }
 
@@ -569,16 +600,12 @@ async fn ask<T: JsonSchema>(
     ai: &dyn Ai,
     system: &str,
     user: &str,
-    redact_pii: bool,
+    pictures: &[Picture],
     all_required: bool,
     read: Reader<T>,
     of: Of,
 ) -> Result<Read<T>> {
-    let mut user = if redact_pii {
-        redact(user)
-    } else {
-        user.to_string()
-    };
+    let mut user = user.to_string();
     let schema = json_schema_for::<T>();
     let mut strict = schema.clone();
     if all_required {
@@ -603,7 +630,14 @@ async fn ask<T: JsonSchema>(
         let form = (round < ROUNDS).then_some(&strict);
         let mut shorter = 0;
         let text = loop {
-            let e = match ai.complete(&system, &question, form).await {
+            let answer = match pictures.is_empty() {
+                true => ai.complete(&system, &question, form).await,
+                false => {
+                    let ask = ai.complete_with(Tier::Main, &system, &question, pictures, form);
+                    ask.await.map(|r| r.0)
+                }
+            };
+            let e = match answer {
                 Ok(t) => break t,
                 Err(e) => e,
             };
@@ -711,7 +745,6 @@ pub struct Entries<'a> {
     pub head: &'a str,
     /// What the model calls each entry (a Jira key, a number), and its text
     pub entries: Vec<(String, String)>,
-    pub redact_pii: bool,
     pub learned: &'a Learned,
     /// Ask no more (cancelled, over the budget)
     pub stop: &'a (dyn Fn() -> bool + Sync),
@@ -812,7 +845,7 @@ impl Entries<'_> {
                 self.ai,
                 self.system,
                 &user,
-                self.redact_pii,
+                &[],
                 false,
                 answer::read,
                 if several { Of::Each } else { Of::One },
@@ -896,8 +929,7 @@ impl Entries<'_> {
                 continue;
             }
             let of = if several { Of::Together } else { Of::One };
-            let (ai, pii) = (self.ai, self.redact_pii);
-            match ask::<T>(ai, self.system, &user, pii, false, answer::read, of).await {
+            match ask::<T>(self.ai, self.system, &user, &[], false, answer::read, of).await {
                 Ok(r) => out.answers.push(r.value),
                 Err(e) => {
                     let next = self.after(&e, &user, several, halved);

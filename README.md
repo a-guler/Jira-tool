@@ -1032,6 +1032,8 @@ jumps to a section, and **Search settings** shows only the fields whose name or 
   reads the lists again. When Jira cannot be read, the boxes become text fields.
 - **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
   **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you select the chat and embedding model from a list.
+  *Model can read images* is found out with a small test picture, or set by hand; a separate image model is possible.
+- **Privacy**: what is masked before text is sent to the AI, see below
 - **Confluence** (optional): address and token, to read specifications from pages
 - **Notifications**: see below
 - **Coverage groups** limits and **publishing** options (auto-publish, dry run)
@@ -1045,6 +1047,20 @@ credential manager: **Windows Credential Manager**, **macOS Keychain**, or the S
 They are saved under `io.github.a-guler.jira-test-assistant`; tokens saved earlier in the database are moved there on start.
 If no credential manager is available (e.g. a Linux machine without a keyring), the app falls back to the database;
 the Settings page shows where tokens are kept. The web server version always uses the database.
+
+### Privacy: what is sent to the AI
+
+**Settings → Privacy** applies to everything that goes to the AI server and to the embedding model: stories, tests, NCRs,
+documents and the project knowledge. Jira and the app itself keep the original texts.
+
+- **What is masked**: passwords, tokens and keys; email addresses; IP addresses; card, bank account, ID and phone numbers.
+  Each can be turned off. Numbers of clauses and versions (`5.3.1.1`) are not mistaken for IP addresses.
+- **Names to mask**: your own list of customers, projects, systems, people and document numbers. The AI gets a placeholder
+  such as `[CUSTOMER_1]`, and the name is put back into its answer, so drafts read as usual. `#` stands for a digit and `*`
+  for any letters or digits (`DOC-####`). Capital letters, line breaks inside a name and the Turkish ı/i do not matter.
+- **Try it with a text** shows exactly what would be sent, with the settings in the form. Nothing is sent.
+- **Requests sent to the AI** lists purpose, project, document, server, model and size of each request. The texts of the last
+  50 are kept in memory until the app closes. *Clear the list* deletes the list.
 
 ### Notifications
 
@@ -1282,7 +1298,8 @@ does not wait; it reports a busy gateway at once. If this happens often, set *Re
   Either way, the app writes to Jira only after you confirm.
 - `DRY_RUN=true`: publishing only logs what it would create.
 - `MAX_PUBLISH_PER_RUN=25`: upper limit per publish.
-- `REDACT_PII=true`: emails, tokens, IPs and card-like numbers are masked before text goes to the gateway.
+- `REDACT_PII=true`: emails, tokens, IPs and card-like numbers are masked before text goes to the AI or the embedding model.
+  `MASK_KINDS=secrets,emails,ips,numbers` selects the kinds, `MASK_WORDS=Acme = customer; Atlas = project` adds your own names.
 - Every created issue gets the `ai-generated` label, so you can find or bulk-edit them later.
 
 Use a Jira service account that can only browse the projects, create issues and link issues.
@@ -1293,6 +1310,10 @@ Use a Jira service account that can only browse the projects, create issues and 
 |---|---|---|
 | GET / PUT | `/api/settings` | read settings (no secrets) / save changes |
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
+| GET | `/api/ai/pictures` | whether the model reads images, as far as it is known |
+| POST | `/api/privacy/preview` | `{"text":"…","settings":{…}}`: the text as it would be sent; nothing is sent |
+| GET / DELETE | `/api/privacy/sent?before=ID&source=…` | the requests sent to the AI, newest first / clear the list |
+| GET | `/api/privacy/sent/{id}` | the text of one of the last 50 requests |
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
 | GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"mode":"lead"}` (`engineer`, `lead`), `{"order":["ABC","XYZ"]}`) |
@@ -1398,7 +1419,9 @@ src/
   config.rs     settings from env
   jira.rs       Jira REST client (JiraApi trait)
   jira_cache.rs what was read from Jira, kept for a short time
-  ai.rs         Ai trait, questions with a checked answer, questions about many entries, redaction
+  ai.rs         Ai trait, questions with a checked answer, questions about many entries
+  privacy.rs    masks what is sent to the AI and the embedding model, puts names back, list of requests
+  pictures.rs   whether the model reads images
   gateway.rs    AI gateway client: request formats, what each model accepts, where its answer is
   answer.rs     reads an answer in any form as the fields asked for
   loose_json.rs JSON with the mistakes models make

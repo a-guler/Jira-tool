@@ -510,7 +510,7 @@
   .c-no_tests { --c:var(--c-no_tests); } .c-unlinked { --c:var(--c-unlinked); } .c-weak { --c:var(--c-weak); } .c-improvable { --c:var(--c-improvable); } .c-good { --c:var(--c-good); } .c-not_analysed { --c:var(--c-not_analysed); }
   .banner { background:var(--warn-soft); border:1px solid var(--warn-line); color:var(--warn-ink); border-radius:8px; padding:7px 12px; margin-bottom:10px; }
   .form { display:grid; grid-template-columns:minmax(180px, 260px) 1fr; gap:10px 16px; align-items:start; }
-  .form label.k { padding-top:6px; font-weight:500; }
+  .form label.k, .form div.k { padding-top:6px; font-weight:500; }
   .form .help { font-size:12px; color:var(--muted); margin-top:2px; }
   .form input[type=text], .form input[type=search], .form input[type=password], .form input[type=number], .form select, .form textarea {
     width:100%; max-width:560px; }
@@ -630,6 +630,10 @@
   .chip { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:2px 4px 2px 8px; border-radius:10px; background:var(--neutral-soft); }
   .chip button { border:none; background:none; padding:0 4px; color:var(--muted); cursor:pointer; line-height:1; }
   .chip button:hover { color:var(--bad); }
+  .checks { display:flex; flex-direction:column; gap:4px; } .checks label { display:flex; gap:6px; align-items:baseline; }
+  .mw-rows { display:flex; flex-direction:column; gap:6px; max-width:560px; } .mw-rows:not(:empty) { margin-bottom:8px; } .mw-row { display:flex; gap:6px; } .mw-row input { flex:1; min-width:0; } .mw-row select { width:auto; }
+  .privacy { margin-top:14px; } .privacy details { margin-top:10px; } .privacy textarea { width:100%; margin-top:8px; } .privacy .fbar { margin:8px 0; }
+  .sent-list .one { white-space:nowrap; } .privacy pre.sent { white-space:pre-wrap; max-height:320px; overflow:auto; } .mk + .mk::before { content:", "; }
   .jp { display:flex; gap:6px; flex-wrap:wrap; align-items:center; } .jp > select { max-width:100%; } .jp .jp-add { width:auto; max-width:190px; } .jp > input { flex:1; } .chip.unknown { background:var(--warn-soft); } .jp-note { margin:-4px 0 10px; font-size:13px; }
   .pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:2px 14px; margin-top:8px; font-size:13px; }
   .pick label { display:flex; gap:6px; align-items:baseline; } .pick label.off { color:var(--muted); text-decoration:line-through; }
@@ -1377,6 +1381,87 @@ function aiAnswersBox(headers) {
   load();
   return box;
 }
+// Whether the model in use reads images, as far as it is known.
+function picturesNote() {
+  const box = el("div", { class: "model-note muted" });
+  api("/api/ai/pictures").then(v => {
+    if (v.setting !== "auto") return;
+    fill(box, v.readable == null ? "Not tested yet. “Test AI connection” tests it." : v.readable ? "Detected: this model reads images." : "Detected: this model does not read images.");
+  }).catch(() => {});
+  return box;
+}
+// Settings → Privacy: what is masked, the user's own names, a trial and the requests sent.
+function kindChecks(f, on) {
+  const all = f.opts.map(([v, label]) => ({ v, i: el("input", { type: "checkbox", ...(on.includes(v) ? { checked: "" } : {}) }), label }));
+  return { box: el("div", { class: "checks" }, all.map(x => el("label", {}, x.i, " ", el("span", {}, x.label)))), get: () => all.filter(x => x.i.checked).map(x => x.v) };
+}
+const WORD_KIND = [["customer", "Customer"], ["project", "Project"], ["system", "System"], ["person", "Person"], ["document", "Document"], ["other", "Other"]];
+const wordKind = (kind, label) => el("select", { "aria-label": label }, WORD_KIND.map(([v, l]) => el("option", { value: v, ...(v === kind ? { selected: "" } : {}) }, l)));
+function wordRows(list) {
+  const rows = el("div", { class: "mw-rows" }), box = el("div", { class: "mw" });
+  const add = (w, focus) => {
+    const text = el("input", { type: "text", value: w.text || "", maxlength: 200, "aria-label": "Name to mask", autocomplete: "off", spellcheck: "false" });
+    const row = el("div", { class: "mw-row" }, text, wordKind(w.kind || "customer", "Kind of name"), el("button", { type: "button", class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => row.remove() }, "×"));
+    rows.append(row); if (focus) text.focus();
+  };
+  const several = async () => {
+    const text = el("textarea", { rows: 8, spellcheck: "false" }), kind = wordKind("customer", "Kind of name");
+    const got = await askForm({ title: "Add several names", ok: "Add" }, [askField("Names, one per line", text), askField("Kind", kind)],
+      () => text.value.split("\n").map(x => x.trim()).filter(Boolean).map(x => ({ text: x, kind: kind.value })));
+    const has = new Set(get().map(w => w.text.toLowerCase()));
+    (got || []).filter(w => !has.has(w.text.toLowerCase()) && has.add(w.text.toLowerCase())).forEach(w => add(w));
+  };
+  const get = () => [...rows.children].map(r => ({ text: r.querySelector("input").value.trim(), kind: r.querySelector("select").value })).filter(w => w.text);
+  list.forEach(w => add(w));
+  fill(box, rows, el("div", { class: "fbar" }, el("button", { type: "button", onclick: () => add({}, true) }, "＋ Add name"), el("button", { type: "button", onclick: several }, "Add several…")));
+  return { box, get };
+}
+const MASKED = { secrets: ["password or token", "passwords or tokens"], emails: ["email address", "email addresses"], ips: ["IP address", "IP addresses"], numbers: ["number", "numbers"], words: ["name", "names"], texts: ["text", "texts"] };
+const maskedText = m => Object.entries(m || {}).filter(([k, n]) => n && MASKED[k]).map(([k, n]) => el("span", { class: "mk" }, `${n} ${MASKED[k][n === 1 ? 0 : 1]}`));
+function privacyBox(headers, collect) {
+  const box = el("div", { class: "privacy" }), out = el("div"), log = el("div");
+  const text = el("textarea", { rows: 4, spellcheck: "false", placeholder: "Paste a text to see exactly what would be sent." });
+  const attempt = async () => {
+    try {
+      const r = await api("/api/privacy/preview", { method: "POST", headers: headers(), body: JSON.stringify({ text: text.value, settings: collect() }) });
+      const m = maskedText(r.counts);
+      fill(out, el("div", { class: "muted" }, m.length ? ["Masked: ", m] : "Nothing is masked in this text."), el("pre", { class: "sent", translate: "no" }, r.masked));
+    } catch (e) { fill(out, el("div", { class: "test-result bad" }, e.message)); }
+  };
+  const st = { items: [], more: false, source: "" };
+  const load = async more => {
+    try {
+      const q = new URLSearchParams({ before: more && st.items.length ? st.items.at(-1).id : 0, source: st.source });
+      const r = await api("/api/privacy/sent?" + q, { headers: headers() });
+      st.items = more ? [...st.items, ...r.items] : r.items; st.more = r.more; draw();
+    } catch (e) { fill(log, el("div", { class: "muted" }, e.message)); }
+  };
+  const show = async x => {
+    let r; try { r = await api(`/api/privacy/sent/${x.id}`, { headers: headers() }); } catch (e) { return msg(e.message); }
+    dialogBox({ title: "Text sent", input: { multiline: true, readonly: true, value: r.text, rows: 18 }, ok: "Close", cancel: null });
+  };
+  const clear = async () => {
+    if (!await ask("The list of requests is deleted. This does not affect drafts or reports.", { title: "Clear the list?", ok: "Clear", danger: true })) return;
+    try { await api("/api/privacy/sent", { method: "DELETE", headers: headers() }); } catch (e) { return msg("Error: " + e.message); }
+    st.source = ""; load();
+  };
+  const draw = () => {
+    if (!st.items.length && !st.source) return fill(log, el("p", { class: "muted" }, "No requests yet."));
+    fill(log, st.source ? el("div", { class: "fbar" }, el("span", {}, "Only: ", el("b", { translate: "no" }, st.source)), el("button", { type: "button", onclick: () => { st.source = ""; load(); } }, "Show all")) : null,
+      el("div", { class: "tw" }, el("table", { class: "sent-list" }, el("thead", {}, el("tr", {}, ["Time", "Purpose", "Project", "Document", "Server and model", "Size", "Masked", ""].map(h => el("th", {}, h)))),
+        el("tbody", {}, st.items.map(x => el("tr", {}, el("td", { class: "one", title: new Date(x.at).toLocaleString(LOC()), translate: "no" }, new Date(x.at).toLocaleString(LOC(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })),
+          el("td", {}, x.purpose), el("td", { translate: "no" }, x.project),
+          el("td", {}, x.source ? el("button", { type: "button", class: "linkish", translate: "no", onclick: () => { st.source = x.source; load(); } }, x.source) : null),
+          el("td", { translate: "no" }, x.server, el("div", { class: "muted" }, x.model)),
+          el("td", { class: "one" }, `${x.characters.toLocaleString(LOC())} characters`, x.pictures ? el("div", {}, plural(x.pictures, "image")) : null),
+          el("td", {}, maskedText(x.masked)), el("td", {}, x.text ? el("button", { type: "button", class: "linkish", onclick: () => show(x) }, "Text") : null)))))),
+      el("div", { class: "fbar" }, st.more ? el("button", { type: "button", onclick: () => load(true) }, "Show more") : null, el("button", { type: "button", onclick: clear }, "Clear the list")));
+  };
+  fill(box, el("details", {}, el("summary", {}, "Try it with a text"), text, el("div", { class: "fbar" }, el("button", { type: "button", onclick: attempt }, "Show what would be sent"), el("span", { class: "muted" }, "Uses the settings above, also before saving. Nothing is sent.")), out),
+    el("details", { ontoggle: e => e.target.open && load() }, el("summary", {}, "Requests sent to the AI"),
+      el("p", { class: "muted" }, "What was sent, when and to which server. The texts of the last 50 requests can be opened until the app closes."), log));
+  return box;
+}
 function notifyRow() {
   const box = el("div", { style: "margin-top:12px" });
   const draw = said => {
@@ -1395,7 +1480,7 @@ function notifyRow() {
 }
 
 let CFG = {};
-async function init() {
+async function init(page) {
   drawNav(); drawHead();
   CFG = await api("/api/config");
   $("#sign-out").hidden = !CFG.signed_in;
@@ -1428,8 +1513,9 @@ async function init() {
     const start = known(PREFS.last) ? PREFS.last : PREFS.pinned.map(p => p.key).find(known) || PROJECTS[0]?.key || "";
     setProject(start, { save: false });
     MODE = PREFS.mode === "lead" ? "lead" : "engineer";
-    showTab(MODE === "lead" ? "lead-portfolio" : "overview");
+    if (page !== PAGE) showTab(page || (MODE === "lead" ? "lead-portfolio" : "overview"));
   } catch (e) {
+    if (page) return;
     showTab("report");
     fill($("#report"), el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
       el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
@@ -6672,7 +6758,7 @@ function suFinish() {
           [[0, "Only when I click Analyze"], [24, "Every day, at night (22:00–06:00)"], [168, "Every week, at night (22:00–06:00)"]].map(([v, l]) => el("option", { value: v, ...(+p.auto_analyze_hours === v ? { selected: "" } : {}) }, l))),
         el("div", { class: "help" }, "Only new or changed stories are sent to the AI, which keeps later runs short. The app must be open."))),
     el("div", { class: "su-choices" },
-      check("redact_pii", "Mask personal data", "Email addresses, tokens and IP addresses are masked before text is sent to the AI. Can be turned off for a model on this computer."),
+      check("redact_pii", "Mask personal data", "Email addresses, tokens, IP addresses and card or account numbers are masked before text is sent to the AI. Your own names (customers, projects, systems) can be added in Settings → Privacy. Can be turned off for a model on this computer."),
       check("dry_run", "Dry run", "Shows what would be created without writing to Jira. When it is off, nothing is written without your approval either.")),
     el("h3", {}, "Summary"),
     el("dl", { class: "su-sum" }, sum.map(([k, v]) => [el("dt", {}, k), el("dd", { translate: typeof v === "string" ? "no" : null }, v)])),
@@ -6738,6 +6824,8 @@ const SETTINGS_FORM = [
     { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Select one of the models the server lists, or enter the name as the server knows it (e.g. from `ollama list`)." },
     { k: "ai_light_model", label: "Light model (optional)", ph: "e.g. qwen3:4b", models: "chat", help: "A smaller, faster model on the same server for simple tasks: summarising the project, and short stories if configured below. Leave empty to use the main model for all tasks." },
     { k: "ai_light_story_tokens", type: "number", label: "Light model for stories under (tokens)", help: "Stories whose prompt (story + its tests) is shorter than this go to the light model; longer ones stay on the main model. About 4 characters per token: 800 ≈ a short story with a couple of tests. 0 = only the project brief uses the light model." },
+    { k: "ai_pictures", type: "select", label: "Model can read images", note: picturesNote, opts: [["auto", "Detect automatically"], ["yes", "Yes"], ["no", "No"]], help: "Used for drawings in documents. Detection sends a small test image once per model. Without images all other features work the same; drawings are then shown next to the test step." },
+    { k: "ai_picture_model", label: "Image model (optional)", ph: "e.g. qwen3-vl:8b", models: "chat", help: "Another model on the same server for requests with images. Leave empty to use the main model." },
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
     { k: "ai_auth_header", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
     { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
@@ -6745,7 +6833,6 @@ const SETTINGS_FORM = [
     { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." },
     { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "How many requests run at the same time. A gateway or vLLM handles 4–8; a single local GPU (Ollama, LM Studio) 1–2." },
     { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
-    { k: "redact_pii", type: "bool", label: "Mask personal data", help: "Mask emails, tokens, IPs before sending text to the AI. Can be off for a local model." },
     { k: "ai_prompt_cache", type: "bool", label: "Prompt cache", help: "Lets the server re-use the shared start of requests (instructions and project brief) instead of reading it again: cheaper and faster. Sends prompt_cache_key (OpenAI format; dropped by itself if the server refuses it) or cache_control (Anthropic format)." },
     { k: "ai_session_header", label: "Session header (optional)", ph: "x-session-id", help: "A header with the same value for requests that share their start, so a gateway with several servers sends them to the same one and its cache is used. Only if your gateway asks for one." },
     { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
@@ -6757,6 +6844,10 @@ const SETTINGS_FORM = [
     { k: "emb_api_key", type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." },
     { k: "emb_match_threshold", type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which an unlinked test is shown as \"possibly covers\" a story. Use the test button to see typical values for your model." },
     { k: "emb_dup_threshold", type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." } ] },
+  { title: "Privacy", extra: privacyBox, note: "Applies to all text sent to the AI server and the embedding model. Texts in Jira and in the app are not changed.", fields: [
+    { k: "redact_pii", type: "bool", label: "Mask before sending", help: "Replaces the data selected below in every request. Can be turned off for a model on your own computer." },
+    { k: "mask_kinds", type: "kinds", label: "What is masked", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
+    { k: "mask_words", type: "words", label: "Names to mask", help: "Names of customers, projects, systems or people, and document numbers. The AI gets a placeholder such as [CUSTOMER_1]; the name is put back into its answer. # stands for a digit and * for any letters or digits, e.g. DOC-####." } ] },
   { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token).", fields: [
     { k: "ai_context_tokens", type: "number", label: "Context window (tokens)", ph: "0", help: "The model's context size, e.g. 8192, 32768 or 131072 (Ollama: num_ctx). Batches are made smaller so each request fits, and very long stories are cut. 0 = unknown, no check." },
     { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. If it is too low, answers for large batches are truncated." },
@@ -6893,6 +6984,12 @@ async function loadSettings() {
       const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
       return [el("label", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
     }
+    if (f.type === "kinds" || f.type === "words") {
+      const p = f.type === "kinds" ? kindChecks(f, v || []) : wordRows(v || []);
+      inputs[f.k] = { f, get: p.get };
+      const text = [f.label, f.k, f.help, ...(f.opts || []).map(o => o[1])].filter(Boolean).join(" ").toLowerCase();
+      return [el("div", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
+    }
     if (f.type === "uilang") input = el("select", { translate: "no", onchange: e => setLang(e.target.value) }, Object.entries(UI_LANGS).map(([val, lab]) => el("option", { value: val, ...(LANG === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "startpage") input = el("select", { onchange: e => setMode(e.target.value) }, [["engineer", "Home"], ["lead", "Portfolio"]].map(([val, lab]) => el("option", { value: val, ...(MODE === val ? { selected: "" } : {}) }, lab)));
     else if (f.type === "bool") input = el("input", { type: "checkbox", ...(v ? { checked: "" } : {}) });
@@ -6942,7 +7039,7 @@ async function loadSettings() {
         if (inputs.ai_model.input.value.startsWith("claude-")) { inputs.ai_model.input.value = ""; inputs.ai_model.input.focus(); }
       } }, n))));
     const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
-    return [el("label", { class: "k sf", "data-text": text }, f.label || f.k), el("div", { class: "sf", "data-text": text }, control, f.help ? el("div", { class: "help" }, f.help) : null)];
+    return [el("label", { class: "k sf", "data-text": text }, f.label || f.k), el("div", { class: "sf", "data-text": text }, control, f.note?.() || null, f.help ? el("div", { class: "help" }, f.help) : null)];
   };
   const tokenInput = el("input", { type: "password", placeholder: "admin token" });
   const result = { jira: el("div"), ai: el("div"), embedding: el("div"), confluence: el("div") };
@@ -6977,8 +7074,10 @@ async function loadSettings() {
       await api("/api/settings", { method: "PUT", headers: headers(), body: JSON.stringify(collect()) });
       msg("Settings saved and applied.");
       lastReport = null; catFilter = null;
-      await init();
+      const at = scrollY;
+      await init("settings");
       await loadSettings();
+      scrollTo(0, at);
       $("#settings-status").textContent = CFG.jira_configured && CFG.ai_configured
         ? "✓ Saved. Go to Coverage report to analyze a project."
         : "✓ Saved. Still missing: " + [!CFG.jira_configured && "Jira address/token", !CFG.ai_configured && "AI server address"].filter(Boolean).join(", ");
@@ -7010,7 +7109,7 @@ async function loadSettings() {
       sec.test ? el("div", { style: "margin-top:12px" },
         el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model", confluence: "Test Confluence connection" }[sec.test]),
         result[sec.test]) : null,
-      sec.extra?.(headers))),
+      sec.extra?.(headers, collect))),
     el("div", { class: "card", id: "data-card" }),
     el("div", { class: "card", id: "backup-card" }),
     el("div", { class: "savebar" },

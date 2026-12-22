@@ -169,6 +169,16 @@ CREATE TABLE IF NOT EXISTS run_days (
     fail INTEGER NOT NULL,
     PRIMARY KEY (project, execution, day)
 );
+-- Every request to the AI: what for, to which server and model, how long, what was masked. Its text
+-- is not kept.
+CREATE TABLE IF NOT EXISTS ai_sent (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    project TEXT NOT NULL,
+    source TEXT NOT NULL,
+    body TEXT NOT NULL                       -- JSON, see privacy.rs
+);
+CREATE INDEX IF NOT EXISTS ai_sent_source ON ai_sent(source, id);
 -- Release sign-offs: the decision, who signed, and the report as it was then.
 CREATE TABLE IF NOT EXISTS signoffs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -222,6 +232,9 @@ pub struct RunFile {
     pub added_at: String,
     pub sent_at: Option<String>,
 }
+
+/// Requests to the AI that are listed.
+const KEEP_SENT: i64 = 20_000;
 
 /// Days a file is kept after it was sent.
 const KEEP_SENT_FILES: i64 = 30;
@@ -1167,6 +1180,44 @@ impl Store {
             }))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Write a request to the AI down; the oldest ones are dropped.
+    pub fn note_sent(&self, s: &crate::privacy::Sent) -> Result<i64> {
+        let db = self.db.locked();
+        db.execute(
+            "INSERT INTO ai_sent(at, project, source, body) VALUES (?1, ?2, ?3, ?4)",
+            params![s.at, s.project, s.source, serde_json::to_string(s)?],
+        )?;
+        let id = db.last_insert_rowid();
+        if id % 100 == 0 {
+            db.execute("DELETE FROM ai_sent WHERE id <= ?1", [id - KEEP_SENT])?;
+        }
+        Ok(id)
+    }
+
+    /// The requests to the AI, newest first; `before` 0 = from the newest, `source` "" = all.
+    pub fn sent(&self, source: &str, before: i64, limit: usize) -> Result<Vec<Value>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT id, body FROM ai_sent WHERE (?1 = '' OR source = ?1) AND (?2 = 0 OR id < ?2) \
+             ORDER BY id DESC LIMIT ?3",
+        )?;
+        let rows = st.query_map(params![source, before, limit as i64], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = vec![];
+        for row in rows {
+            let (id, body) = row?;
+            let mut v: Value = serde_json::from_str(&body)?;
+            v["id"] = json!(id);
+            out.push(v);
+        }
+        Ok(out)
+    }
+
+    pub fn clear_sent(&self) -> Result<usize> {
+        Ok(self.db.locked().execute("DELETE FROM ai_sent", [])?)
     }
 
     /// Mark an NCR as verified (`note`: e.g. which test passed), or clear the mark (None).

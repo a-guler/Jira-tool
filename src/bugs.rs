@@ -736,7 +736,6 @@ impl Analyzer {
                 self.ai.as_ref(),
                 &system,
                 &user,
-                self.s.redact_pii,
                 true,
                 BugAnswer::from_answer,
             )

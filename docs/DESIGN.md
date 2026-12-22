@@ -38,7 +38,8 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
 | Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC; on Server/DC the pages after the first are read in parallel, `later_pages`, in Jira's own page size, `SERVER_PAGE` asked), parse issues and links, create issues, create links |
-| AI gateway client | `src/ai.rs`, `src/gateway.rs`, `src/answer.rs`, `src/loose_json.rs` | `Ai` trait; `Gateway` with OpenAI-compatible, Responses and Anthropic Messages adapters that learns what each model accepts; a reader that takes an answer in any form; `Entries` for questions about many issues (§ Any model); retries, timeouts, redaction |
+| AI gateway client | `src/ai.rs`, `src/gateway.rs`, `src/answer.rs`, `src/loose_json.rs` | `Ai` trait; `Gateway` with OpenAI-compatible, Responses and Anthropic Messages adapters that learns what each model accepts; a reader that takes an answer in any form; `Entries` for questions about many issues (§ Any model); retries, timeouts |
+| Privacy | `src/privacy.rs`, `src/pictures.rs` | `Private` and `PrivateEmbedder` wrap the AI and the embedding model: everything sent is masked in one place, names come back in the answer, each request is listed; whether the model reads images |
 | Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
@@ -348,7 +349,7 @@ header names a requirement or ID column is read like a spreadsheet), leaving out
 The document's id comes from the page id, so a renamed page stays the same document; `source.versions` holds the version of every
 page, which `page_changes` compares.
 
-Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
+Prompt redaction (`privacy.rs`) keeps `password: …` style masking on one line, so it can no longer
 swallow the next line of a prompt.
 
 ### Feedback on drafts (`feedback.rs`)
@@ -939,7 +940,7 @@ The gateway client only needs a base URL, an auth header and a model name, all f
   Gateway use: `POST {base}/chat/completions` with JSON-mode. Works with LiteLLM, Azure APIM, Portkey, Kong AI Gateway and most in-house gateways.
 - **`anthropic` style** – `POST {base}/v1/messages` (Anthropic Messages API, `anthropic-version: 2026-10-21`), Claude Opus 5.5 by default, with server-side refusal fallbacks (`AI_ANTHROPIC_FALLBACKS=false` turns them off if the gateway strips beta headers). There is no official Anthropic Rust SDK, so this adapter uses plain HTTP.
 - Every response is requested as JSON and checked against the Rust types (JSON schema generated with `schemars` and included in the prompt); see *Any model* for what happens with other answers.
-- **Data protection**: before sending, text is passed through a redactor (emails, tokens, IPs, card-like numbers). Only issue text is sent, never credentials. Prompt sizes are capped and batched.
+- **Data protection**: everything sent to the AI and to the embedding model is masked first (§ Privacy). Never credentials. Prompt sizes are capped and batched.
 
 ### Any model (`gateway.rs`, `answer.rs`, `loose_json.rs`)
 
@@ -965,6 +966,29 @@ The gateway client only needs a base URL, an auth header and a model name, all f
   memory only (they hold project texts). The connection test asks for a sample of 3 entries.
 - **Measured** by `tests/ai_models.rs`: 14 features with 38 kinds of models (other names, by key, prose, cut off, refused
   parameters, …) must give what a model without faults gives.
+
+### Privacy (`privacy.rs`)
+
+Features do not mask texts themselves. `build_backends` wraps the metered gateway in `Private` and the embedder in
+`PrivateEmbedder`, so the system prompt (with the project knowledge), the user prompt and the texts for similarity search
+all pass the same `Masks`. A `Session` per request numbers what it hides (`[EMAIL_1]`, `[CUSTOMER_1]`), and puts it back into
+the answer, also when the model drops the brackets or changes the case; values are escaped when the answer is JSON.
+`[CUSTOMER_1]` always stands for the spelling in the user's list, another spelling in the text gets `[CUSTOMER_1b]`.
+A text that already has such a name keeps it, and the number is not used. Secrets become `[HIDDEN]` and never come back.
+
+- **Addresses and clause numbers**: four numbers with dots are an IP address when the text says so (server, host, ping, a port,
+  a scheme, a mask), when they are in a private range, or when a part is larger than clause numbers get; not after
+  "section", "table", "version" or at the start of a heading.
+- **Long numbers**: only what can be checked: cards (start and Luhn), IBAN (mod 97), Turkish ID (check digits), phone numbers.
+- **List of requests** (`ai_sent`): purpose (from the title of the answer's schema), project and document (`privacy::about`,
+  a task-local set by the request guard, the job runner and features that read documents), server, model, size, how much
+  was masked. The texts of the last 50 are in memory only.
+
+### Images (`pictures.rs`)
+
+`Ai::complete_with` takes pictures; the gateway sends them as `image_url`, `input_image` or an Anthropic `image` block, to
+`AI_PICTURE_MODEL` or the main model. With `AI_PICTURES=auto`, `readable` asks once per server and model for the colours of three
+stripes in random order: a model that ignores the picture cannot name them. The result is kept; an unreachable server leaves it open.
 
 ### Setup assistant (`setup.rs`, `#setup` in the page)
 
@@ -1039,6 +1063,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
 | `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
+| `POST /api/privacy/preview`, `GET/DELETE /api/privacy/sent`, `GET /api/privacy/sent/{id}`, `GET /api/ai/pictures` | What would be sent, what was sent, whether the model reads images |
 
 ## 7. Roadmap
 

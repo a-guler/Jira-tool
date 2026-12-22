@@ -1013,7 +1013,6 @@ impl Analyzer {
                     system,
                     head,
                     entries,
-                    redact_pii: self.s.redact_pii,
                     learned,
                     stop: &|| false,
                 };
@@ -1340,8 +1339,7 @@ impl Analyzer {
         let got: Lessons = match self.store.cached_result(project, &item, &fp) {
             Ok(Some(c)) => serde_json::from_value(c).unwrap_or_default(),
             _ => {
-                let l: Lessons =
-                    complete_json(self.ai.as_ref(), &system, &user, self.s.redact_pii).await?;
+                let l: Lessons = complete_json(self.ai.as_ref(), &system, &user).await?;
                 let _ = self.store.put_cached_result(project, &item, &fp, &json!(l));
                 l
             }

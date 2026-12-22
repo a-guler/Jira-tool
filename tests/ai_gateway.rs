@@ -79,7 +79,7 @@ fn chat(text: &str) -> Response {
 const BRIEF: &str = r#"{"summary": "A shop", "modules": ["Cart"]}"#;
 
 async fn brief(ai: &dyn Ai) -> anyhow::Result<ProjectBrief> {
-    complete_json(ai, "Describe it.", "The shop has a cart.", true).await
+    complete_json(ai, "Describe it.", "The shop has a cart.").await
 }
 
 #[tokio::test]
@@ -229,9 +229,7 @@ async fn the_answer_fits_beside_a_long_request() {
     let s = settings(&format!("{url}/v1"), |s| s.ai_max_tokens = Some(20_000));
     let ai = gateway(&s);
     let long = "word ".repeat(2000);
-    let b: ProjectBrief = complete_json(&ai, "Describe it.", &long, true)
-        .await
-        .unwrap();
+    let b: ProjectBrief = complete_json(&ai, "Describe it.", &long).await.unwrap();
     assert_eq!(b.summary, "A shop");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2);
@@ -253,9 +251,7 @@ async fn a_text_that_is_too_long_is_sent_shorter() {
     let ai = gateway(&settings(&format!("{url}/v1"), |_| {}));
     let ai = Metered::new(Arc::new(ai), meter.clone(), 0, 0);
     let long = format!("START {} END", "word ".repeat(4000));
-    let b: ProjectBrief = complete_json(&ai, "Describe it.", &long, true)
-        .await
-        .unwrap();
+    let b: ProjectBrief = complete_json(&ai, "Describe it.", &long).await.unwrap();
     assert_eq!(b.summary, "A shop");
     let seen = seen.lock().unwrap();
     let last = seen.last().unwrap().2["messages"][1]["content"].to_string();
@@ -365,7 +361,6 @@ async fn ask_about(ai: &dyn Ai, n: usize, may_omit: bool, learned: &Learned) -> 
         entries: (1..=n)
             .map(|i| (format!("K-{i}"), format!("== K-{i}\ntext of the entry")))
             .collect(),
-        redact_pii: true,
         learned,
         stop: &|| false,
     };

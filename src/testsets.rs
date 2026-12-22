@@ -470,7 +470,6 @@ impl Analyzer {
                     system,
                     head: &head,
                     entries,
-                    redact_pii: self.s.redact_pii,
                     learned,
                     stop: &stop,
                 };

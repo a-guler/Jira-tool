@@ -40,6 +40,8 @@ pub struct App {
     analyzer: RwLock<Arc<Analyzer>>,
     store: Arc<Store>,
     demo_jira: Arc<DemoJira>,
+    /// What was sent to the AI
+    sent: Arc<crate::privacy::SentLog>,
     /// If set, saving settings requires this value in the `X-Admin-Token` header.
     admin_token: Option<String>,
     /// Settings from the environment, before UI overrides.
@@ -72,6 +74,7 @@ impl App {
     ) -> anyhow::Result<Self> {
         store.remove_temp_files();
         let demo_jira = Arc::new(DemoJira::default());
+        let sent = Arc::new(crate::privacy::SentLog::new(store.clone()));
         let mut s = env_settings.clone();
         let mut left_out = vec![];
         if let Some(saved) = store.get_setting(SETTINGS_KEY)? {
@@ -87,9 +90,9 @@ impl App {
                 s = env_settings.clone();
             }
         }
-        let (jira, ai) = build_backends(&s, &demo_jira)?;
+        let (jira, ai) = build_backends(&s, &demo_jira, &sent)?;
         let jira = crate::audit::Audited::wrap(jira, store.clone());
-        let embedder = crate::embed::build(&s)?;
+        let embedder = crate::embed::build(&s, &sent)?;
         let analyzer = Analyzer {
             s,
             jira,
@@ -101,6 +104,7 @@ impl App {
             analyzer: RwLock::new(Arc::new(analyzer)),
             store,
             demo_jira,
+            sent,
             admin_token,
             env_settings,
             updater: None,
@@ -155,9 +159,9 @@ impl App {
             tracing::warn!("ignoring saved settings that are no longer valid: {e:#}");
             s = self.env_settings.clone();
         }
-        let (jira, ai) = build_backends(&s, &self.demo_jira)?;
+        let (jira, ai) = build_backends(&s, &self.demo_jira, &self.sent)?;
         let jira = crate::audit::Audited::wrap(jira, self.store.clone());
-        let embedder = crate::embed::build(&s)?;
+        let embedder = crate::embed::build(&s, &self.sent)?;
         *self.analyzer.write().unwrap() = Arc::new(Analyzer {
             s,
             jira,
@@ -385,6 +389,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/test-ai", post(test_ai))
         .route("/api/settings/ai-answers", get(ai_answers))
         .route("/api/settings/test-embedding", post(test_embedding))
+        .route("/api/privacy/preview", post(privacy_preview))
+        .route("/api/privacy/sent", get(sent_list).delete(sent_clear))
+        .route("/api/privacy/sent/{id}", get(sent_text))
+        .route("/api/ai/pictures", get(pictures_view))
         .route("/api/settings/models", post(list_models))
         .route("/api/settings/discover", post(discover_jira))
         .route("/api/settings/jira-lists", post(jira_lists))
@@ -783,7 +791,13 @@ async fn guard(
     if req.headers().contains_key("x-jira-fresh") {
         app.get().jira.forget();
     }
-    next.run(req).await
+    {
+        let what = crate::privacy::About {
+            project: crate::privacy::project_in(req.uri().path()),
+            ..Default::default()
+        };
+        crate::privacy::about(what, next.run(req)).await
+    }
 }
 
 async fn config(State(app): State<AppState>) -> Json<Value> {
@@ -866,9 +880,10 @@ fn run_background<F>(t: Arc<Tracker>, what: String, work: F)
 where
     F: std::future::Future<Output = anyhow::Result<String>> + Send + 'static,
 {
+    let about = crate::privacy::now_about();
     tokio::spawn(async move {
         let end = EndJob(&t);
-        match work.await {
+        match crate::privacy::about(about, work).await {
             Ok(note) => {
                 t.set_note(&note);
                 t.finish(JobState::Done, None);
@@ -997,7 +1012,11 @@ impl App {
         let t = self.new_job(key)?;
         let (a, job, key) = (self.get(), t.clone(), key.to_string());
         tokio::spawn(async move {
-            if let Err(e) = run_job(a, &key, &job, fresh).await {
+            let what = crate::privacy::About {
+                project: key.clone(),
+                ..Default::default()
+            };
+            if let Err(e) = crate::privacy::about(what, run_job(a, &key, &job, fresh)).await {
                 tracing::warn!("analysis of {key} ended: {e:#}");
             }
         });
@@ -2415,9 +2434,9 @@ async fn save_settings(
     // held while the settings are read, merged and saved: two saves are both kept
     let mut left_out = app.left_out.locked();
     let (mut merged, s) = app.preview(patch).map_err(bad_request)?;
-    let (jira, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let (jira, ai) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
     let jira = crate::audit::Audited::wrap(jira, app.store.clone());
-    let embedder = crate::embed::build(&s).map_err(bad_request)?;
+    let embedder = crate::embed::build(&s, &app.sent).map_err(bad_request)?;
     app.save_patch(&mut merged)?;
     let mut view = public_view(&s);
     view["secret_storage"] = json!(app.secret_storage());
@@ -2442,7 +2461,7 @@ async fn test_jira(
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     let (_, s) = app.preview(patch).map_err(bad_request)?;
-    let (jira, _) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let (jira, _) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
     let t = Instant::now();
     Ok(Json(match jira.list_projects().await {
         Ok(p) => json!({
@@ -2517,7 +2536,6 @@ async fn try_out(ai: &dyn crate::ai::Ai) -> Vec<String> {
             .iter()
             .map(|(k, t)| (k.to_string(), format!("- {k}: {t}")))
             .collect(),
-        redact_pii: false,
         learned: &learned,
         stop: &|| false,
     };
@@ -2569,7 +2587,7 @@ async fn test_ai(
     let (_, mut s) = app.preview(patch).map_err(bad_request)?;
     // a quick check: report a busy gateway at once instead of waiting it out
     s.ai_busy_wait_minutes = 0;
-    let (_, ai) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let (_, ai) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
     // The main model, then the light model if one is set.
     let mut tiers = vec![(Tier::Main, s.ai_model.clone())];
     if !s.ai_light_model.is_empty() {
@@ -2593,7 +2611,6 @@ async fn test_ai(
                 target,
                 "You are a connectivity check.",
                 "Set `reply` to the word pong.",
-                false,
             )
             .await
         };
@@ -2622,9 +2639,87 @@ async fn test_ai(
             }
         }
     }
+    if !s.demo_mode {
+        lines.extend(crate::pictures::test_line(&app.store, ai.as_ref(), &s).await);
+    }
     Ok(Json(
         json!({"ok": true, "message": lines.join("\n"), "lines": lines}),
     ))
+}
+
+#[derive(Deserialize)]
+struct PreviewRequest {
+    text: String,
+    #[serde(default)]
+    settings: SettingsPatch,
+}
+
+/// What the AI would get instead of a text, with the settings in the form. Nothing is sent.
+async fn privacy_preview(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(r): Json<PreviewRequest>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(r.settings).map_err(bad_request)?;
+    let text: String = r.text.chars().take(100_000).collect();
+    Ok(Json(crate::privacy::preview(&s, &text)))
+}
+
+#[derive(Deserialize)]
+struct SentQuery {
+    #[serde(default)]
+    before: i64,
+    #[serde(default)]
+    source: String,
+}
+
+/// The requests to the AI, newest first, 50 at a time.
+async fn sent_list(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<SentQuery>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    const PAGE: usize = 50;
+    let mut items = app.store.sent(&q.source, q.before, PAGE + 1)?;
+    let more = items.len() > PAGE;
+    items.truncate(PAGE);
+    let with_text = app.sent.with_text();
+    for v in &mut items {
+        v["text"] = json!(v["id"].as_i64().is_some_and(|id| with_text.contains(&id)));
+    }
+    Ok(Json(json!({ "items": items, "more": more })))
+}
+
+async fn sent_text(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    match app.sent.text(id) {
+        Some(t) => Ok(Json(json!({ "text": t }))),
+        None => Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "The text of this request is no longer kept. Only the last 50 texts are, until the app closes.".into(),
+        )),
+    }
+}
+
+async fn sent_clear(State(app): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    Ok(Json(json!({ "removed": app.store.clear_sent()? })))
+}
+
+/// Whether the model in use reads pictures, as far as it is known.
+async fn pictures_view(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    Ok(Json(crate::pictures::view(
+        &app.store,
+        a.ai.as_ref(),
+        &a.s,
+    )?))
 }
 
 /// Send one short text to the embedding model with the settings in the form.
@@ -2635,7 +2730,7 @@ async fn test_embedding(
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     let (_, s) = app.preview(patch).map_err(bad_request)?;
-    let Some(e) = crate::embed::build(&s).map_err(bad_request)? else {
+    let Some(e) = crate::embed::build(&s, &app.sent).map_err(bad_request)? else {
         return Ok(Json(
             json!({"ok": false, "message": "No embedding model set: enter a model name (and an address, or set up the AI server)."}),
         ));
@@ -2685,7 +2780,7 @@ async fn discover_jira(
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     let (_, s) = app.preview(patch).map_err(bad_request)?;
-    let (jira, _) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let (jira, _) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
     let key = q.project.trim().to_uppercase();
     if key.is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "choose a project".into()));
@@ -2718,7 +2813,7 @@ async fn jira_lists(
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     let (_, s) = app.preview(patch).map_err(bad_request)?;
-    let (jira, _) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let (jira, _) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
     let mut keys: Vec<String> = Vec::new();
     for k in q.projects.split(',').map(|k| k.trim().to_uppercase()) {
         if !k.is_empty() && !keys.contains(&k) && keys.len() < 12 {
