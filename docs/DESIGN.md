@@ -49,10 +49,13 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
 | Light model | `src/ai.rs` (`Tier`, `Light`) | Requests carry a tier: `Main` or `Light`. The gateway sends `Light` to `AI_LIGHT_MODEL` (main model if unset). The brief is always `Light`; stories under `AI_LIGHT_STORY_TOKENS` too, batched separately |
-| Kinds of AI work | `src/ai_work.rs` | `Work::of` (by the type of the answer): analysis, drafts, checks. Set for the time of a question (`ask`); the gateway takes the thinking level of that kind |
+| Kinds of AI work | `src/ai_work.rs` | `Work::of` (by the type of the answer): analysis, drafts, checks. Set for the time of a question (`ask`); the gateway takes the model (`Settings::model_for`) and the thinking level of that kind |
+| What a server supports | `src/learnt.rs` | `Learnt`: the form of request that works per model, found out by one request at a time and shared by all clients of a server; `Memory` keeps it in the database for 14 days (`ai_learnt`), only after an answer proved it |
+| Usage | `src/usage.rs` | `UsageLog`: requests, tokens, time and failures per day, project, feature and model (table `ai_usage`, 400 days) |
+| Comparison of two models | `src/ai_compare.rs` | Both models get the question of the analysis for the same stories, one model after the other; the last result per project is kept (`ai_compare:<project>`) |
 | Instructions in texts | `src/addressed.rs` | `RULE`, part of every question: texts of others are material. Finds texts that speak to an AI and whose they are; `plain` keeps a text from starting a new entry (`===`) |
 | AI server trouble | `src/ai_trouble.rs` | Tells a used-up quota from a busy server and a content filter from a missing permission; words for refusals and lost connections |
-| Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated) and the time spent waiting for answers (`Totals::ai_ms`); token estimates for batch sizing |
+| Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated) and the time spent waiting for answers (`Totals::ai_ms`); token estimates for batch sizing. Also lets the backup model answer (`ask_backup`) while a model is unavailable, out of quota or busy for more than a minute |
 | Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag; each step's time, AI answers and AI wait (`StepTime`), saved with the report as `totals.timings` |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
 | Desktop app | `src-tauri/` | Tauri v2 shell: starts the server on a random `127.0.0.1` port, opens it in a native window, implements `Updater` with the Tauri updater |
@@ -1170,7 +1173,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
 | `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
-| `POST /api/privacy/preview`, `GET/DELETE /api/privacy/sent`, `GET /api/privacy/sent/{id}`, `GET /api/ai/pictures`, `GET /api/ai/wait` | What would be sent, what was sent, whether the model reads images |
+| `POST /api/privacy/preview`, `GET/DELETE /api/privacy/sent`, `GET /api/privacy/sent/{id}`, `GET /api/ai/pictures`, `GET /api/ai/wait`, `GET /api/ai/usage?days=`, `GET/POST /api/projects/{key}/ai-compare` | What would be sent, what was sent, whether the model reads images |
 
 ## 7. Roadmap
 

@@ -17,7 +17,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json_with, Entries, Learned, NoAnswers, Tier, Together};
+use crate::ai::{complete_json_with, Entries, Learned, NoAnswers, Together};
+use crate::ai_work::Work;
 use crate::analyzer::{
     clip, coverage_map, fingerprint, language_rule, shorten, wait_cancelled, Analyzer,
 };
@@ -707,7 +708,12 @@ impl Analyzer {
                     stop: &stop,
                 };
                 let user = question.whole() + "\n";
-                let fp = self.fingerprint(Tier::Main, &format!("{STORIES_VERSION}{system}"), &user);
+                let work = if kind == 0 {
+                    Work::Checks
+                } else {
+                    Work::Analysis
+                };
+                let fp = self.fingerprint(work, &format!("{STORIES_VERSION}{system}"), &user);
                 let item = format!("stories:{}", &fp[..16]);
                 if let Ok(Some(v)) = self.store.cached_result(project, &item, &fp) {
                     tracker.batch_done(1, 0);

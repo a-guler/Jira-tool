@@ -26,14 +26,27 @@ impl std::error::Error for UsedUp {}
 /// The server cannot be reached, is out of order, or does not let the app in: this says nothing
 /// about the request.
 #[derive(Clone, Debug)]
-pub struct Away(pub String);
+pub struct Away {
+    why: String,
+    /// It may be about this model only: another one on the same server may answer
+    this_model: bool,
+}
 
 impl std::fmt::Display for Away {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.why)
     }
 }
 impl std::error::Error for Away {}
+
+/// Why a model gives no answer, when another one on the same server may give one.
+pub fn unavailable(e: &anyhow::Error) -> Option<&'static str> {
+    if e.is::<UsedUp>() {
+        return Some("has used up its quota");
+    }
+    let away = e.downcast_ref::<Away>()?;
+    away.this_model.then_some("is not available")
+}
 
 fn has(t: &str, words: &[&str]) -> bool {
     words.iter().any(|w| t.contains(w))
@@ -133,10 +146,12 @@ pub fn refused(status: u16, text: &str, model: &str, url: &str) -> anyhow::Error
         "" => why,
         t => format!("{why} Its answer: {t}"),
     };
-    match status {
-        401 | 403 | 500.. => Away(why).into(),
-        _ => anyhow::anyhow!(why),
+    let model = status == 404 && about_model;
+    if model || matches!(status, 401 | 403 | 500..) {
+        let this_model = status != 401;
+        return Away { why, this_model }.into();
     }
+    anyhow::anyhow!(why)
 }
 
 /// Why no answer arrived. `times`: how often it was tried.
@@ -147,12 +162,16 @@ pub fn lost(e: &reqwest::Error, url: &str, times: u32) -> Away {
         format!("{}{port}", u.host_str().unwrap_or_default())
     });
     let check = "Check your network or VPN connection, and the address in Settings → AI server.";
-    Away(match Refused::lost("AI server", e).kind {
+    let why = match Refused::lost("AI server", e).kind {
         Kind::NoHost => format!("the address {host} of the AI gateway was not found. {check}"),
         Kind::Certificate => format!("this computer does not trust the certificate of the AI gateway ({host}). Ask your IT department to install the company's certificate on this computer."),
         Kind::Broken => format!("the connection to the AI gateway ({host}) was closed before its answer arrived, {times} times. Try again; if it happens again, a proxy in between may close connections too early."),
         _ => format!("the AI gateway could not be reached at {host}. {check}"),
-    })
+    };
+    Away {
+        why,
+        this_model: false,
+    }
 }
 
 #[cfg(test)]

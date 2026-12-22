@@ -1,5 +1,5 @@
 //! What kind of work a question to the AI belongs to. The settings can give each kind its own
-//! thinking level.
+//! model and thinking level; the usage is counted for the features behind them.
 use std::future::Future;
 
 /// Kinds of work, as people see them in the settings.
@@ -15,7 +15,18 @@ pub enum Work {
 }
 
 tokio::task_local! {
-    static NOW: Work;
+    /// The name of the type the answer has
+    static NOW: String;
+}
+
+/// `work`, which asks a question whose answer has the type `answer`.
+pub async fn asking<F: Future>(answer: &str, work: F) -> F::Output {
+    NOW.scope(answer.to_string(), work).await
+}
+
+/// The type of the answer to the question that is being asked; empty: none is, or it is free text.
+pub fn answer() -> String {
+    NOW.try_with(Clone::clone).unwrap_or_default()
 }
 
 impl Work {
@@ -41,14 +52,9 @@ impl Work {
         }
     }
 
-    /// `work`, whose questions are of this kind.
-    pub async fn during<F: Future>(self, work: F) -> F::Output {
-        NOW.scope(self, work).await
-    }
-
     /// The kind of the question that is being asked.
     pub fn now() -> Work {
-        NOW.try_with(|w| *w).unwrap_or_default()
+        NOW.try_with(|t| Work::of(t)).unwrap_or_default()
     }
 }
 

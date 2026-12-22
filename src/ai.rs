@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 pub use crate::ai_trouble::UsedUp;
-use crate::ai_work::Work;
+use crate::ai_work;
 use crate::answer::{self, End, Read, Unread};
 pub use crate::gateway::Gateway;
 use crate::limits::{estimate_tokens, Meter, Problem, TokenUsage};
@@ -81,8 +81,8 @@ pub trait Ai: Send + Sync {
         None
     }
 
-    /// What was changed in the requests because the server or model refused it.
-    fn adapted(&self, _tier: Tier) -> Vec<String> {
+    /// What was changed in the requests because the server or this model refused it.
+    fn adapted(&self, _model: &str) -> Vec<String> {
         vec![]
     }
 }
@@ -117,6 +117,8 @@ pub enum Tier {
     Main,
     /// The light model (if set) for simple jobs: the project brief, short stories.
     Light,
+    /// The model that answers while another one is not available. Its name is empty if none is set.
+    Backup,
 }
 
 /// An [`Ai`] that sends everything to the light model of `0` (or its main model if none is set).
@@ -148,8 +150,8 @@ impl Ai for Light<'_> {
     fn model_name(&self, _tier: Tier) -> String {
         self.0.model_name(Tier::Light)
     }
-    fn adapted(&self, _tier: Tier) -> Vec<String> {
-        self.0.adapted(Tier::Light)
+    fn adapted(&self, model: &str) -> Vec<String> {
+        self.0.adapted(model)
     }
 }
 
@@ -635,15 +637,20 @@ async fn ask<T: JsonSchema>(
     for of in crate::addressed::whose(&user) {
         crate::fit::addressed(&of);
     }
-    let work = Work::of(&T::schema_name());
+    let kind = T::schema_name();
     let mut question = user.clone();
     let mut part: Option<Read<T>> = None;
     let mut bad: Vec<Problem> = vec![];
     let mut why = String::new();
-    let model = ai.model_name(Tier::Main);
+    let model = ai_work::asking(&kind, async { ai.model_name(Tier::Main) }).await;
     let meter = ai.meter();
     let note = |bad: Vec<Problem>, solved: bool| {
         if let Some(m) = &meter {
+            m.unread(
+                &kind,
+                &model,
+                bad.iter().filter(|p| !p.answer.is_empty()).count(),
+            );
             m.answers.note(bad, solved);
         }
     };
@@ -662,7 +669,7 @@ async fn ask<T: JsonSchema>(
                     }
                 }
             };
-            let answer = work.during(or_cancelled(asked)).await;
+            let answer = ai_work::asking(&kind, or_cancelled(asked)).await;
             let e = match answer {
                 Ok(t) => break t,
                 Err(e) => e,

@@ -9,7 +9,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::ai::{Entries, Learned, NoAnswers, Tier};
+use crate::ai::{Entries, Learned, NoAnswers};
+use crate::ai_work::Work;
 use crate::analyzer::{language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::fit;
 use crate::jira::FieldChange;
@@ -471,7 +472,7 @@ impl Analyzer {
         for i in &issues {
             let b = block(i);
             let fp = self.fingerprint(
-                Tier::Main,
+                Work::Checks,
                 &format!("{REVIEW_VERSION}{system}"),
                 &format!("{context}\n{b}"),
             );

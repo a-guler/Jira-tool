@@ -179,6 +179,24 @@ CREATE TABLE IF NOT EXISTS ai_sent (
     body TEXT NOT NULL                       -- JSON, see privacy.rs
 );
 CREATE INDEX IF NOT EXISTS ai_sent_source ON ai_sent(source, id);
+-- How much the AI is used: numbers only, see usage.rs.
+CREATE TABLE IF NOT EXISTS ai_usage (
+  day       TEXT NOT NULL,
+  project   TEXT NOT NULL,
+  feature   TEXT NOT NULL,
+  model     TEXT NOT NULL,
+  requests  INTEGER NOT NULL DEFAULT 0,
+  failed    INTEGER NOT NULL DEFAULT 0,
+  busy      INTEGER NOT NULL DEFAULT 0,
+  unread    INTEGER NOT NULL DEFAULT 0,
+  backup    INTEGER NOT NULL DEFAULT 0,
+  input     INTEGER NOT NULL DEFAULT 0,
+  output    INTEGER NOT NULL DEFAULT 0,
+  cached    INTEGER NOT NULL DEFAULT 0,
+  estimated INTEGER NOT NULL DEFAULT 0,
+  ms        INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, project, feature, model)
+);
 -- Release sign-offs: the decision, who signed, and the report as it was then.
 CREATE TABLE IF NOT EXISTS signoffs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1263,6 +1281,77 @@ impl Store {
         Ok(out)
     }
 
+    /// Add to the usage of a day.
+    pub fn add_usage(&self, day: &str, project: &str, u: &crate::usage::Used) -> Result<()> {
+        let n = |v: u64| v as i64;
+        self.db.locked().execute(
+            "INSERT INTO ai_usage(day, project, feature, model, requests, failed, busy, unread, \
+             backup, input, output, cached, estimated, ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+             ON CONFLICT(day, project, feature, model) DO UPDATE SET \
+             requests = requests + excluded.requests, failed = failed + excluded.failed, \
+             busy = busy + excluded.busy, unread = unread + excluded.unread, \
+             backup = backup + excluded.backup, input = input + excluded.input, \
+             output = output + excluded.output, cached = cached + excluded.cached, \
+             estimated = estimated + excluded.estimated, ms = ms + excluded.ms",
+            params![
+                day,
+                project,
+                u.feature,
+                u.model,
+                n(u.requests),
+                n(u.failed),
+                n(u.busy),
+                n(u.unread),
+                n(u.backup),
+                n(u.input),
+                n(u.output),
+                n(u.cached),
+                n(u.estimated),
+                n(u.ms)
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The usage from a day on, by day.
+    pub fn usage_since(&self, day: &str) -> Result<Vec<Value>> {
+        const NUMBERS: [&str; 10] = [
+            "requests",
+            "failed",
+            "busy",
+            "unread",
+            "backup",
+            "input",
+            "output",
+            "cached",
+            "estimated",
+            "ms",
+        ];
+        let db = self.db.locked();
+        let mut st = db.prepare(&format!(
+            "SELECT day, project, feature, model, {} FROM ai_usage WHERE day >= ?1 \
+             ORDER BY day, project, feature, model",
+            NUMBERS.join(", ")
+        ))?;
+        let rows = st.query_map([day], |r| {
+            let mut v = json!({
+                "day": r.get::<_, String>(0)?, "project": r.get::<_, String>(1)?,
+                "feature": r.get::<_, String>(2)?, "model": r.get::<_, String>(3)?,
+            });
+            for (i, k) in NUMBERS.iter().enumerate() {
+                v[*k] = json!(r.get::<_, i64>(4 + i)?);
+            }
+            Ok(v)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn drop_usage_before(&self, day: &str) -> Result<usize> {
+        let db = self.db.locked();
+        Ok(db.execute("DELETE FROM ai_usage WHERE day < ?1", [day])?)
+    }
+
     pub fn clear_sent(&self) -> Result<usize> {
         Ok(self.db.locked().execute("DELETE FROM ai_sent", [])?)
     }
@@ -1318,7 +1407,7 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let results: i64 = db.query_row(
-            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1) \
+            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1, 'ai_compare:' || ?1) \
              OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':'",
             [project],
             |r| r.get(0),
@@ -1347,7 +1436,7 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let n = tx.execute(
-            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1) \
+            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1, 'ai_compare:' || ?1) \
              OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':'",
             [project],
         )?;

@@ -12,7 +12,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{Entries, Learned, NoAnswers, Tier};
+use crate::ai::{Entries, Learned, NoAnswers};
+use crate::ai_work::Work;
 use crate::analyzer::{clip, coverage_map, language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::answer::jira_key;
 use crate::models::{Issue, Link};
@@ -444,7 +445,7 @@ impl Analyzer {
                     if tests.len() > CHUNK { format!(", part {}", i + 1) } else { String::new() },
                 );
                 let user = format!("{head}\n{}", lines.join("\n"));
-                let fp = self.fingerprint(Tier::Main, &format!("{GROUP_VERSION}{system}"), &user);
+                let fp = self.fingerprint(Work::Checks, &format!("{GROUP_VERSION}{system}"), &user);
                 let item = format!("group:{}", &fp[..16]);
                 match self
                     .store

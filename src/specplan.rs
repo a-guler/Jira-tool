@@ -11,7 +11,8 @@ use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{is_named, Entries, Learned, NoAnswers, Tier};
+use crate::ai::{is_named, Entries, Learned, NoAnswers};
+use crate::ai_work::Work;
 use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, BudgetReached, Cancelled};
 use crate::models::{Issue, SuggestedTest, TestStep};
 use crate::progress::{Stage, Tracker};
@@ -882,8 +883,11 @@ impl Analyzer {
                     stop: &stop,
                 };
                 let input = ask.whole();
-                let fp =
-                    self.fingerprint(Tier::Main, &format!("{PLAN_VERSION}{}", q.system), &input);
+                let fp = self.fingerprint(
+                    Work::of(&T::schema_name()),
+                    &format!("{PLAN_VERSION}{}", q.system),
+                    &input,
+                );
                 let item = format!("specplan:{}", &fp[..16]);
                 let saved = (!q.fresh)
                     .then(|| {
@@ -1147,7 +1151,7 @@ impl Analyzer {
                     stop: &stop,
                 };
                 let input = ask.whole();
-                let fp = self.fingerprint(Tier::Main, &format!("{PLAN_VERSION}{system}"), &input);
+                let fp = self.fingerprint(Work::Drafts, &format!("{PLAN_VERSION}{system}"), &input);
                 let item = format!("specplan:{}", &fp[..16]);
                 let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
                 let ideas: Vec<StoryIdea> = match saved.and_then(|v| serde_json::from_value(v).ok())
@@ -1515,7 +1519,7 @@ impl Analyzer {
                 stop: &stop,
             };
             let input = ask.whole();
-            let fp = self.fingerprint(Tier::Main, &format!("{PLAN_VERSION}{system}"), &input);
+            let fp = self.fingerprint(Work::Drafts, &format!("{PLAN_VERSION}{system}"), &input);
             let item = format!("specplan:{}", &fp[..16]);
             let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
             if let Some(v) = saved.and_then(|v| serde_json::from_value::<Vec<Journey>>(v).ok()) {

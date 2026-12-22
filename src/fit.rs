@@ -32,6 +32,8 @@ pub struct Notes {
     cut: BTreeSet<String>,
     /// Whose texts give instructions to an AI ([`crate::addressed`])
     addressed: BTreeSet<String>,
+    /// Which model answered in place of which, and why
+    backup: BTreeSet<String>,
 }
 
 impl Notes {
@@ -42,10 +44,21 @@ impl Notes {
     pub fn addressed(&self) -> String {
         crate::addressed::told(&self.addressed)
     }
+    /// About answers of the backup model.
+    pub fn backup(&self) -> String {
+        let all: Vec<&str> = self.backup.iter().map(String::as_str).collect();
+        all.join("\n")
+    }
 }
 
 tokio::task_local! {
     static NOTES: Arc<Mutex<Notes>>;
+}
+
+/// `backup` answers in place of `model`, which "is busy".
+pub fn backup(backup: &str, model: &str, why: &str) {
+    let told = format!("Answered by the backup model {backup}: {model} {why}.");
+    let _ = NOTES.try_with(|n| n.locked().backup.insert(told));
 }
 
 /// The text of the issue `of` gives instructions to an AI.

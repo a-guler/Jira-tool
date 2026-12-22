@@ -12,7 +12,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{Entries, Learned, NoAnswers, Tier};
+use crate::ai::{Entries, Learned, NoAnswers};
+use crate::ai_work::Work;
 use crate::analyzer::{language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::fit;
 use crate::models::{Issue, Link, SuggestedTest};
@@ -262,7 +263,7 @@ impl Analyzer {
                     .unwrap_or_default();
                 b.push_str(&format!("{k} \"{s}\"; "));
             }
-            let fp = self.fingerprint(Tier::Main, &format!("{VERIFY_VERSION}{system}"), &b);
+            let fp = self.fingerprint(Work::Analysis, &format!("{VERIFY_VERSION}{system}"), &b);
             match self
                 .store
                 .cached_result(project, &format!("verify:{}", n.key), &fp)?

@@ -14,9 +14,11 @@ use serde_json::{json, Value};
 use crate::ai::{Ai, Picture, Tier};
 use crate::config::Settings;
 use crate::embed::Embedder;
-use crate::limits::{Meter, TokenUsage};
+use crate::learnt::Memory;
+use crate::limits::{estimate_tokens, Meter, TokenUsage};
 use crate::store::Store;
 use crate::sync::Locked;
+use crate::usage::{UsageLog, Used};
 
 /// What can be masked, each with a switch of its own.
 pub const MASK_KINDS: [&str; 4] = ["secrets", "emails", "ips", "numbers"];
@@ -745,6 +747,10 @@ pub struct Sent {
 #[derive(Default)]
 pub struct SentLog {
     store: Option<Arc<Store>>,
+    /// How much the AI is used
+    pub usage: Arc<UsageLog>,
+    /// What is known about the servers
+    pub servers: Memory,
     texts: Mutex<VecDeque<(i64, String)>>,
 }
 
@@ -754,6 +760,8 @@ const LONGEST_TEXT: usize = 200_000;
 impl SentLog {
     pub fn new(store: Arc<Store>) -> Self {
         Self {
+            usage: Arc::new(UsageLog::new(store.clone())),
+            servers: Memory::new(store.clone()),
             store: Some(store),
             texts: Default::default(),
         }
@@ -800,7 +808,12 @@ fn purpose(system: &str) -> String {
     let schema = system.rsplit_once("JSON schema:\n").map(|x| x.1);
     let schema = schema.and_then(|s| serde_json::from_str::<Value>(s.trim()).ok());
     let title = schema.as_ref().and_then(|s| s["title"].as_str());
-    let name = match title.unwrap_or_default() {
+    feature(title.unwrap_or_default())
+}
+
+/// The feature that wants an answer of this type.
+pub fn feature(answer: &str) -> String {
+    let name = match answer {
         "ProjectBrief" => "Project brief",
         "GapAnalysis" => "Story analysis",
         "FieldReview" => "Field review",
@@ -945,8 +958,8 @@ impl Ai for Private {
     fn meter(&self) -> Option<Arc<Meter>> {
         self.inner.meter()
     }
-    fn adapted(&self, tier: Tier) -> Vec<String> {
-        self.inner.adapted(tier)
+    fn adapted(&self, model: &str) -> Vec<String> {
+        self.inner.adapted(model)
     }
 }
 
@@ -996,8 +1009,20 @@ impl Embedder for PrivateEmbedder {
                 .collect(),
             ..Default::default()
         };
+        let used = Used {
+            feature: sent.purpose.clone(),
+            model: sent.model.clone(),
+            ..Default::default()
+        };
         self.log.note(sent, || hidden.join("\n───\n"));
-        self.inner.embed(&hidden).await
+        let started = std::time::Instant::now();
+        let r = self.inner.embed(&hidden).await;
+        let input = hidden.iter().map(|t| estimate_tokens(t)).sum();
+        self.log.usage.note(match r.is_ok() {
+            true => used.answered(input, 0, 0, started.elapsed(), true),
+            false => used.failed(started.elapsed()),
+        });
+        r
     }
 }
 

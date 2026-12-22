@@ -2,6 +2,9 @@
 use std::collections::HashMap;
 use std::env;
 
+use crate::ai::Tier;
+use crate::ai_work::Work;
+
 fn s(name: &str, default: &str) -> String {
     env::var(name).unwrap_or_else(|_| default.to_string())
 }
@@ -44,7 +47,7 @@ pub enum ApiStyle {
 }
 
 /// How the OpenAI-style adapter asks for JSON (`response_format`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum JsonMode {
     /// `{"type":"json_schema", ...}`: the server constrains output to our schema
     /// (Ollama, LM Studio, vLLM, llama.cpp, OpenAI). Best for small local models.
@@ -161,6 +164,10 @@ pub struct Settings {
     pub ai_max_tokens: Option<u32>,
     /// Extra fields merged into every OpenAI-style request body, e.g. {"temperature":0.2}.
     pub ai_extra_body: serde_json::Map<String, serde_json::Value>,
+    /// The model for a kind of work ([`crate::ai_work`]) that has one of its own
+    pub ai_models: std::collections::BTreeMap<String, String>,
+    /// Answers while another model is not available; empty: none does
+    pub ai_backup_model: String,
     /// "low", "medium" or "high" for a kind of work ([`crate::ai_work`]); without: the usual one
     pub ai_thinking: std::collections::BTreeMap<String, String>,
     pub ai_anthropic_fallbacks: bool,
@@ -238,6 +245,48 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The model for a question: the light one where it is asked for and set, otherwise the one of
+    /// the kind of work.
+    pub fn model_for(&self, tier: Tier, work: Work) -> &str {
+        match tier {
+            Tier::Backup => &self.ai_backup_model,
+            Tier::Light if !self.ai_light_model.is_empty() => &self.ai_light_model,
+            _ => self.ai_models.get(work.name()).unwrap_or(&self.ai_model),
+        }
+    }
+
+    /// Every model that answers questions, with what it is there for: the main one first, each
+    /// once.
+    pub fn models_in_use(&self) -> Vec<(&'static str, String)> {
+        let of = |w: Work| self.ai_models.get(w.name()).cloned().unwrap_or_default();
+        let all = [
+            ("Model", self.ai_model.clone()),
+            ("Model for analysis", of(Work::Analysis)),
+            ("Model for drafts", of(Work::Drafts)),
+            ("Model for short checks", of(Work::Checks)),
+            ("Light model", self.ai_light_model.clone()),
+            ("Backup model", self.ai_backup_model.clone()),
+        ];
+        let mut out: Vec<(&'static str, String)> = vec![];
+        for (what, model) in all {
+            if (out.is_empty() || !model.is_empty()) && !out.iter().any(|o| o.1 == model) {
+                out.push((what, model));
+            }
+        }
+        out
+    }
+
+    /// The same server with one model for everything.
+    pub fn only_model(&self, model: &str) -> Settings {
+        Settings {
+            ai_model: model.into(),
+            ai_models: Default::default(),
+            ai_light_model: String::new(),
+            ai_backup_model: String::new(),
+            ..self.clone()
+        }
+    }
+
     pub fn from_env() -> anyhow::Result<Self> {
         match dotenvy::dotenv() {
             Err(e) if !e.not_found() => {
@@ -318,6 +367,15 @@ impl Settings {
             ai_max_tokens: env::var("AI_MAX_TOKENS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok()),
+            ai_models: crate::ai_work::Work::ALL
+                .iter()
+                .map(|w| w.name())
+                .filter_map(|n| {
+                    let m = s(&format!("AI_MODEL_{}", n.to_uppercase()), "");
+                    (!m.trim().is_empty()).then(|| (n.to_string(), m.trim().to_string()))
+                })
+                .collect(),
+            ai_backup_model: s("AI_BACKUP_MODEL", "").trim().to_string(),
             ai_thinking: crate::ai_work::Work::ALL
                 .iter()
                 .map(|w| {

@@ -6,6 +6,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 use crate::ai::{complete_json, Ai, BadAnswer, Declined, Entries, Learned, Light, Tier, TooBig};
+use crate::ai_work::Work;
 use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::fit;
@@ -223,7 +224,7 @@ pub struct StoryContext<'a> {
 
 impl StoryContext<'_> {
     /// The keys of the tests the AI sees with a story: linked, and possibly about it.
-    fn shown_tests(&self, key: &str) -> Vec<&str> {
+    pub(crate) fn shown_tests(&self, key: &str) -> Vec<&str> {
         let linked = self.cov.get(key).into_iter().flatten().map(|t| &t.key);
         let maybe = self.possible.get(key).into_iter().flatten();
         linked
@@ -393,7 +394,7 @@ impl Analyzer {
             ));
         }
         let system = format!("{BRIEF_SYSTEM}{}", language_rule(&self.s.output_language));
-        let fp = self.fingerprint(Tier::Light, &system, &user);
+        let fp = self.fingerprint_of(self.model(Tier::Light), &system, &user);
         if let Some(b) = self
             .store
             .cached_result(project, "__brief__", &fp)?
@@ -494,7 +495,7 @@ impl Analyzer {
 
     /// The text the AI gets for one story: the story, its tests and possibly related tests.
     /// Also whether something of them was left out.
-    fn story_prompt(&self, r: &Issue, ctx: &StoryContext) -> (String, bool) {
+    pub(crate) fn story_prompt(&self, r: &Issue, ctx: &StoryContext) -> (String, bool) {
         let mut cut = false;
         let mut clip = |t: &str, most: usize| {
             cut |= t.trim().chars().count() > most;
@@ -580,22 +581,17 @@ impl Analyzer {
 
     /// Identifies the AI input for a cached result: the same story text, tests, model and
     /// instructions give the same fingerprint.
-    pub(crate) fn fingerprint(&self, tier: Tier, system: &str, input: &str) -> String {
-        fingerprint(&[
-            CACHE_VERSION,
-            self.model(tier),
-            &self.s.ai_base_url,
-            system,
-            input,
-        ])
+    pub(crate) fn fingerprint(&self, work: Work, system: &str, input: &str) -> String {
+        self.fingerprint_of(self.s.model_for(Tier::Main, work), system, input)
     }
 
-    /// The model a tier uses (the light model falls back to the main one).
+    fn fingerprint_of(&self, model: &str, system: &str, input: &str) -> String {
+        fingerprint(&[CACHE_VERSION, model, &self.s.ai_base_url, system, input])
+    }
+
+    /// The model that analyses stories (the light model falls back to the main one).
     pub fn model(&self, tier: Tier) -> &str {
-        match tier {
-            Tier::Light if !self.s.ai_light_model.is_empty() => &self.s.ai_light_model,
-            _ => &self.s.ai_model,
-        }
+        self.s.model_for(tier, Work::Analysis)
     }
 
     /// Short stories go to the light model when one is set and a size limit is given.
@@ -608,6 +604,34 @@ impl Analyzer {
         } else {
             Tier::Main
         }
+    }
+
+    /// The instructions of the story analysis, and what comes before the stories.
+    pub(crate) async fn story_question(
+        &self,
+        brief: &ProjectBrief,
+        ctx: &StoryContext<'_>,
+    ) -> (String, String) {
+        let mut context = format!(
+            "PROJECT BRIEF\n{}\nModules: {}\nRoles: {}\nKey risks: {}\n",
+            brief.summary,
+            brief.modules.join(", "),
+            brief.user_roles.join(", "),
+            brief.key_risks.join(", ")
+        );
+        if !brief.known_problems.is_empty() {
+            context.push_str(&format!(
+                "Known problems (from non-conformance reports): {}\n",
+                brief.known_problems.join("; ")
+            ));
+        }
+        let system = format!(
+            "{GAP_SYSTEM}{}{}{}",
+            self.house_style().await,
+            ctx.knowledge.system_text(),
+            language_rule(&self.s.output_language)
+        );
+        (system, format!("{context}\n\nREQUIREMENTS TO REVIEW"))
     }
 
     /// Ask the AI about each story, `ai_batch_size` stories per request and `ai_concurrency`
@@ -624,31 +648,13 @@ impl Analyzer {
     ) -> Result<Vec<StoryGap>> {
         use futures::stream::{self, StreamExt};
 
-        let mut context = format!(
-            "PROJECT BRIEF\n{}\nModules: {}\nRoles: {}\nKey risks: {}\n",
-            brief.summary,
-            brief.modules.join(", "),
-            brief.user_roles.join(", "),
-            brief.key_risks.join(", ")
-        );
-        if !brief.known_problems.is_empty() {
-            context.push_str(&format!(
-                "Known problems (from non-conformance reports): {}\n",
-                brief.known_problems.join("; ")
-            ));
-        }
+        let (gap_system, head) = self.story_question(brief, ctx).await;
+        let (gap_system, head) = (gap_system.as_str(), head.as_str());
         let mut out = Vec::new();
         // Room per request when the context window is known: the instructions and project brief,
         // the stories, and space for the answer must all fit (10% kept free for estimate errors).
         let window = self.s.ai_context_tokens * 9 / 10;
-        let gap_system = format!(
-            "{GAP_SYSTEM}{}{}{}",
-            self.house_style().await,
-            ctx.knowledge.system_text(),
-            language_rule(&self.s.output_language)
-        );
-        let gap_system = gap_system.as_str();
-        let fixed = estimate_tokens(gap_system) + estimate_tokens(&context) + 100;
+        let fixed = estimate_tokens(gap_system) + estimate_tokens(head) + 100;
         let answer_room = |n: u64| {
             self.s
                 .ai_max_tokens
@@ -667,7 +673,7 @@ impl Analyzer {
                 prompt = fits;
             }
             let tier = self.tier_for(&prompt);
-            let fp = self.fingerprint(tier, gap_system, &prompt);
+            let fp = self.fingerprint_of(self.model(tier), gap_system, &prompt);
             match self
                 .store
                 .cached_result(project, &r.key, &fp)?
@@ -728,8 +734,7 @@ impl Analyzer {
                 .sum(),
         );
         let n_batches = batches.len();
-        let head = format!("{context}\n\nREQUIREMENTS TO REVIEW");
-        let (head, learned) = (head.as_str(), &Learned::default());
+        let learned = &Learned::default();
         let results: Vec<Vec<StoryGap>> = stream::iter(batches.into_iter().enumerate())
             .map(|(n, batch)| async move {
                 let stop = || tracker.cancelled() || tracker.over_budget();
@@ -1075,6 +1080,14 @@ impl Analyzer {
         let of_tests = tests.iter().filter(|t| speaks(&t.test_text()));
         addressed.extend(of_tests.map(|t| t.key.clone()));
         warnings.extend(Some(crate::addressed::told(&addressed)).filter(|w| !w.is_empty()));
+        let of_backup = tracker.tokens().backup_requests;
+        if of_backup > 0 {
+            warnings.push(format!(
+                "The backup model {} answered {of_backup} request{} of this analysis, because the usual model was not available.",
+                self.s.ai_backup_model,
+                if of_backup == 1 { "" } else { "s" },
+            ));
+        }
         let reused = tracker.snapshot().reused;
 
         // Save drafts, skipping exact and (with embeddings) near-duplicates of existing tests,
@@ -1269,7 +1282,7 @@ impl Analyzer {
             },
             "embedding_model": self.embedder.as_ref().map(|e| e.model().to_string()),
             "models": {
-                "main": self.s.ai_model,
+                "main": self.model(Tier::Main),
                 "light": (!self.s.ai_light_model.is_empty()).then(|| self.s.ai_light_model.clone()),
                 "light_story_tokens": self.s.ai_light_story_tokens,
             },

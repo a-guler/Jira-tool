@@ -3,6 +3,7 @@
 pub mod access;
 pub mod addressed;
 pub mod ai;
+pub mod ai_compare;
 pub mod ai_trouble;
 pub mod ai_work;
 pub mod analyzer;
@@ -34,6 +35,7 @@ pub mod junit;
 pub mod kept;
 pub mod knowledge;
 pub mod lead;
+pub mod learnt;
 pub mod limits;
 pub mod linkrules;
 pub mod loose_json;
@@ -78,6 +80,7 @@ pub mod tracking;
 pub mod trouble;
 pub mod types;
 pub mod updates;
+pub mod usage;
 pub mod verify;
 pub mod xray_cloud;
 

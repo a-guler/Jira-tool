@@ -1,6 +1,6 @@
 //! Token accounting and limits for AI requests: usage counters, requests/tokens per minute,
 //! and a rough token estimate for text when the server does not report usage.
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,8 +12,9 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::ai::{Ai, Busy, Picture, Tier};
+use crate::ai::{Ai, Busy, Declined, Picture, Tier, TooBig};
 use crate::sync::Locked;
+use crate::usage::{UsageLog, Used};
 
 /// Tokens of one request as reported by the server.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -76,6 +77,9 @@ pub struct Totals {
     /// overlap, so this can be more than the time that passed).
     #[serde(default)]
     pub ai_ms: u64,
+    /// Requests the backup model answered
+    #[serde(default)]
+    pub backup_requests: u64,
 }
 
 impl Totals {
@@ -95,6 +99,7 @@ impl Totals {
                 .cached_input_tokens
                 .saturating_sub(base.cached_input_tokens),
             ai_ms: self.ai_ms.saturating_sub(base.ai_ms),
+            backup_requests: self.backup_requests.saturating_sub(base.backup_requests),
         }
     }
 }
@@ -115,6 +120,9 @@ pub struct Meter {
     slowed_rpm: AtomicU64,
     /// How the model's answers could be read.
     pub answers: Answers,
+    backup: AtomicU64,
+    /// Where the usage is kept by day and feature
+    log: Option<Arc<UsageLog>>,
 }
 
 /// How well the model's answers could be read, and the last ones that could not at first: they
@@ -183,6 +191,30 @@ impl Answers {
 }
 
 impl Meter {
+    pub fn with_log(log: Arc<UsageLog>) -> Self {
+        Self {
+            log: Some(log),
+            ..Default::default()
+        }
+    }
+
+    fn used(&self, u: Used) {
+        if let Some(l) = &self.log {
+            l.note(u);
+        }
+    }
+
+    /// `n` answers to a question of the kind `answer` could not be used as they were.
+    pub fn unread(&self, answer: &str, model: &str, n: usize) {
+        if n > 0 {
+            let unread = n as u64;
+            self.used(Used {
+                unread,
+                ..Used::of(answer, model)
+            });
+        }
+    }
+
     pub fn add(&self, u: TokenUsage, estimated: bool, ms: u64) {
         self.waited_ms.fetch_add(ms, Ordering::Relaxed);
         self.input.fetch_add(u.input, Ordering::Relaxed);
@@ -202,6 +234,7 @@ impl Meter {
             busy_retries: self.busy.load(Ordering::Relaxed),
             cached_input_tokens: self.cached.load(Ordering::Relaxed),
             ai_ms: self.waited_ms.load(Ordering::Relaxed),
+            backup_requests: self.backup.load(Ordering::Relaxed),
         }
     }
 
@@ -409,17 +442,36 @@ impl RateLimiter {
 
 /// Wraps an AI backend: waits for the rate limits, counts the tokens of every request, and
 /// rides out a busy gateway (429 / overloaded): every request pauses for as long as the gateway
-/// asks, then continues, for up to `busy_wait` per request.
+/// asks, then continues, for up to `busy_wait` per request. With a backup model, that one answers
+/// when the wait gets long or the model is not available.
 pub struct Metered {
     inner: Arc<dyn Ai>,
     meter: Arc<Meter>,
     limiter: RateLimiter,
     busy_wait: Duration,
+    /// Models that are left alone until then, while the backup model answers
+    resting: std::sync::Mutex<HashMap<String, (Instant, &'static str)>>,
 }
 
 /// Wait before retrying a busy gateway that did not say how long: 5 s, 10 s, 20 s ... 2 min.
 fn backoff(attempt: u32) -> Duration {
     Duration::from_secs((5u64 << attempt.min(5)).min(120))
+}
+
+/// With a backup model: how long a request waits for a busy one.
+const PATIENCE: Duration = Duration::from_secs(60);
+/// After this the model is asked again, not the backup model.
+const REST: Duration = Duration::from_secs(120);
+const REST_USED_UP: Duration = Duration::from_secs(600);
+
+/// A question as it goes to a model.
+struct Asked<'a> {
+    system: &'a str,
+    user: &'a str,
+    pictures: &'a [Picture],
+    schema: Option<&'a Value>,
+    /// Tokens of all this, estimated
+    input: u64,
 }
 
 impl Metered {
@@ -429,6 +481,7 @@ impl Metered {
             meter,
             limiter: RateLimiter::new(rpm, tpm),
             busy_wait: Duration::from_secs(30 * 60),
+            resting: Default::default(),
         }
     }
 
@@ -436,6 +489,100 @@ impl Metered {
     pub fn with_busy_wait(mut self, d: Duration) -> Self {
         self.busy_wait = d;
         self
+    }
+
+    /// Send a question once and count what it uses.
+    async fn once(
+        &self,
+        tier: Tier,
+        model: &str,
+        q: &Asked<'_>,
+    ) -> Result<(String, Option<TokenUsage>)> {
+        self.limiter.acquire(q.input).await;
+        let asked = Instant::now();
+        let answer = match q.pictures.is_empty() {
+            true => {
+                let ask = self.inner.complete_tier(tier, q.system, q.user, q.schema);
+                ask.await
+            }
+            false => {
+                let ask = self
+                    .inner
+                    .complete_with(tier, q.system, q.user, q.pictures, q.schema);
+                ask.await
+            }
+        };
+        let took = asked.elapsed();
+        let (text, usage) = match answer {
+            Ok(r) => r,
+            Err(e) => {
+                // a busy server is asked again: that is counted where it happens
+                if !e.is::<Busy>() {
+                    self.meter.used(Used::now(model).failed(took));
+                }
+                return Err(e);
+            }
+        };
+        let (u, estimated) = match usage {
+            Some(u) => (u, false),
+            None => (
+                TokenUsage {
+                    input: q.input,
+                    output: estimate_tokens(&text),
+                    cached: 0,
+                },
+                true,
+            ),
+        };
+        self.meter.add(u, estimated, took.as_millis() as u64);
+        let mut used = Used::now(model).answered(u.input, u.output, u.cached, took, estimated);
+        if tier == Tier::Backup {
+            used.backup = 1;
+            self.meter.backup.fetch_add(1, Ordering::Relaxed);
+        }
+        self.meter.used(used);
+        self.meter.slowed_rpm.store(
+            u64::from(self.limiter.slowed().unwrap_or(0)),
+            Ordering::Relaxed,
+        );
+        self.limiter.record(u.output).await;
+        Ok((text, Some(u)))
+    }
+
+    /// The backup model's answer in place of `model`; None: it has none either.
+    async fn ask_backup(
+        &self,
+        backup: &str,
+        model: &str,
+        why: &'static str,
+        q: &Asked<'_>,
+    ) -> Option<Result<(String, Option<TokenUsage>)>> {
+        match self.once(Tier::Backup, backup, q).await {
+            Ok(r) => {
+                crate::fit::backup(backup, model, why);
+                Some(Ok(r))
+            }
+            // about this text: a shorter one may do
+            Err(e) if e.is::<TooBig>() || e.is::<Declined>() => Some(Err(e)),
+            Err(e) => {
+                tracing::warn!("the backup model {backup} did not answer either: {e:#}");
+                None
+            }
+        }
+    }
+
+    fn rest(&self, model: &str, time: Duration, why: &'static str) {
+        tracing::warn!("{model} {why}: the backup model answers for {time:.0?}");
+        let until = Instant::now() + time;
+        self.resting.locked().insert(model.into(), (until, why));
+    }
+
+    /// Why a model is left alone at the moment.
+    fn resting(&self, model: &str) -> Option<&'static str> {
+        let all = self.resting.locked();
+        all.get(model)
+            .filter(|(until, _)| *until > Instant::now())
+            .map(|(_, why)| *why)
     }
 }
 
@@ -466,30 +613,49 @@ impl Ai for Metered {
         pictures: &[Picture],
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
-        let input_estimate = estimate_tokens(system)
-            + estimate_tokens(user)
-            + PICTURE_TOKENS * pictures.len() as u64;
+        let q = Asked {
+            system,
+            user,
+            pictures,
+            schema,
+            input: estimate_tokens(system)
+                + estimate_tokens(user)
+                + PICTURE_TOKENS * pictures.len() as u64,
+        };
+        let model = match pictures.is_empty() {
+            true => self.inner.model_name(tier),
+            false => self.inner.picture_model(),
+        };
+        // a backup model need not read pictures
+        let mut backup = Some(self.inner.model_name(Tier::Backup))
+            .filter(|b| !b.is_empty() && *b != model && pictures.is_empty());
+        if let (Some(b), Some(why)) = (&backup, self.resting(&model)) {
+            if let Some(r) = self.ask_backup(b, &model, why, &q).await {
+                return r;
+            }
+            backup = None;
+        }
         let started = Instant::now();
         let mut attempt = 0u32;
-        let ((text, usage), waited) = loop {
-            self.limiter.acquire(input_estimate).await;
-            let asked = Instant::now();
-            let answer = match pictures.is_empty() {
-                true => self.inner.complete_tier(tier, system, user, schema).await,
-                false => {
-                    let ask = self
-                        .inner
-                        .complete_with(tier, system, user, pictures, schema);
-                    ask.await
-                }
-            };
-            let err = match answer {
-                Ok(r) => break (r, asked.elapsed()),
+        loop {
+            let err = match self.once(tier, &model, &q).await {
+                Ok(r) => return Ok(r),
                 Err(e) => e,
             };
             let Some(busy) = err.downcast_ref::<Busy>() else {
+                if let (Some(b), Some(why)) = (&backup, crate::ai_trouble::unavailable(&err)) {
+                    if let Some(r) = self.ask_backup(b, &model, why, &q).await {
+                        let used_up = err.is::<crate::ai::UsedUp>();
+                        self.rest(&model, if used_up { REST_USED_UP } else { REST }, why);
+                        return r;
+                    }
+                }
                 return Err(err);
             };
+            self.meter.used(Used {
+                busy: 1,
+                ..Used::now(&model)
+            });
             // a little more than asked, plus a spread so parallel requests don't all restart at once
             let spread = Duration::from_millis(
                 250 + (u64::from(attempt) * 397 + started.elapsed().subsec_millis() as u64) % 1500,
@@ -500,6 +666,15 @@ impl Ai for Metered {
                 Some(w) => w,
                 None => backoff(attempt),
             };
+            if started.elapsed() + wait > PATIENCE.min(self.busy_wait) {
+                if let Some(b) = backup.take() {
+                    let why = "is busy";
+                    if let Some(r) = self.ask_backup(&b, &model, why, &q).await {
+                        self.rest(&model, wait.max(REST), why);
+                        return r;
+                    }
+                }
+            }
             // longer than the app may wait: tried twice more, in case it means something else
             let long = busy.wait.filter(|w| *w > self.busy_wait);
             if long.is_some() && attempt < 2 {
@@ -532,25 +707,7 @@ impl Ai for Metered {
                 Ordering::Relaxed,
             );
             attempt += 1;
-        };
-        let (u, estimated) = match usage {
-            Some(u) => (u, false),
-            None => (
-                TokenUsage {
-                    input: input_estimate,
-                    output: estimate_tokens(&text),
-                    cached: 0,
-                },
-                true,
-            ),
-        };
-        self.meter.add(u, estimated, waited.as_millis() as u64);
-        self.meter.slowed_rpm.store(
-            u64::from(self.limiter.slowed().unwrap_or(0)),
-            Ordering::Relaxed,
-        );
-        self.limiter.record(u.output).await;
-        Ok((text, Some(u)))
+        }
     }
 
     fn meter(&self) -> Option<Arc<Meter>> {
@@ -564,8 +721,8 @@ impl Ai for Metered {
         self.inner.picture_model()
     }
 
-    fn adapted(&self, tier: Tier) -> Vec<String> {
-        self.inner.adapted(tier)
+    fn adapted(&self, model: &str) -> Vec<String> {
+        self.inner.adapted(model)
     }
 }
 
@@ -640,19 +797,13 @@ mod tests {
             input_tokens: 10,
             output_tokens: 5,
             requests: 2,
-            estimated_requests: 0,
-            busy_retries: 0,
-            cached_input_tokens: 0,
-            ai_ms: 0,
+            ..Default::default()
         };
         let b = Totals {
             input_tokens: 4,
             output_tokens: 1,
             requests: 1,
-            estimated_requests: 0,
-            busy_retries: 0,
-            cached_input_tokens: 0,
-            ai_ms: 0,
+            ..Default::default()
         };
         assert_eq!(a.since(&b).total(), 10);
     }

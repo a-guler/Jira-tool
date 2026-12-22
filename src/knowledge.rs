@@ -20,7 +20,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Entries, Learned, NoAnswers, Tier};
+use crate::ai::{complete_json, Entries, Learned, NoAnswers};
+use crate::ai_work::Work;
 use crate::analyzer::{clip, fingerprint, is_turkish, language_rule, Analyzer};
 use crate::answer::jira_key;
 use crate::models::{Issue, ProjectBrief};
@@ -1040,7 +1041,7 @@ impl Analyzer {
                 };
                 let user = question.whole();
                 let fp =
-                    self.fingerprint(Tier::Main, &format!("{QUESTIONS_VERSION}{system}"), &user);
+                    self.fingerprint(Work::Checks, &format!("{QUESTIONS_VERSION}{system}"), &user);
                 let item = format!("questions:{}", &fp[..16]);
                 let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
                 if let Some(q) = saved.and_then(|v| serde_json::from_value::<Questions>(v).ok()) {
@@ -1356,7 +1357,7 @@ impl Analyzer {
             }
         }
         let system = format!("{LESSON_SYSTEM}{}", language_rule(&self.s.output_language));
-        let fp = self.fingerprint(Tier::Main, &format!("{LESSONS_VERSION}{system}"), &user);
+        let fp = self.fingerprint(Work::Checks, &format!("{LESSONS_VERSION}{system}"), &user);
         let item = format!("lessons:{}", &fp[..16]);
         let got: Lessons = match self.store.cached_result(project, &item, &fp) {
             Ok(Some(c)) => serde_json::from_value(c).unwrap_or_default(),

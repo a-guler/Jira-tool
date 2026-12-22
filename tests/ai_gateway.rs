@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use jira_test_assistant::ai::{complete_json, Ai, Entries, Gateway, Learned, Tier, TooBig};
-use jira_test_assistant::ai_work::Work;
+use jira_test_assistant::ai_work::asking;
 use jira_test_assistant::config::{ApiStyle, Settings};
 use jira_test_assistant::limits::{Meter, Metered};
 use jira_test_assistant::models::ProjectBrief;
@@ -115,12 +115,7 @@ async fn an_address_without_v1_and_a_model_of_the_responses_address() {
     let (path, _, body) = seen.last().unwrap();
     assert_eq!(path, "/v1/responses");
     assert_eq!(body["text"]["format"]["type"], "json_schema");
-    assert_eq!(
-        ai.adapted(Tier::Main).len(),
-        2,
-        "{:?}",
-        ai.adapted(Tier::Main)
-    );
+    assert_eq!(ai.adapted("m").len(), 2, "{:?}", ai.adapted("m"));
 }
 
 #[tokio::test]
@@ -181,7 +176,7 @@ async fn a_refusal_for_other_reasons_does_not_change_a_way_that_works() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 3);
     assert_eq!(seen[2].2["response_format"]["type"], "json_schema");
-    assert!(ai.adapted(Tier::Main).is_empty());
+    assert!(ai.adapted("m").is_empty());
 }
 
 #[tokio::test]
@@ -718,10 +713,8 @@ async fn each_kind_of_work_has_its_thinking_level() {
     let ai = gateway(&settings(&url, set));
     let _: StoryDraft = complete_json(&ai, "Write it.", "A cart.").await.unwrap();
     brief(&ai).await.unwrap();
-    Work::Checks
-        .during(ai.complete("s", "u", None))
-        .await
-        .unwrap();
+    let check = ai.complete("s", "u", None);
+    asking("FieldReview", check).await.unwrap();
     let levels = |field: fn(&Value) -> &Value| -> Vec<Value> {
         let seen = std::mem::take(&mut *seen.lock().unwrap());
         seen.iter().map(|(_, _, b)| field(b).clone()).collect()
@@ -767,8 +760,5 @@ async fn a_model_without_thinking_levels_is_asked_without() {
     brief(&ai).await.unwrap();
     brief(&ai).await.unwrap();
     assert_eq!(seen.lock().unwrap().len(), 3);
-    assert!(ai
-        .adapted(Tier::Main)
-        .join(" ")
-        .contains("reasoning_effort"));
+    assert!(ai.adapted("m").join(" ").contains("reasoning_effort"));
 }

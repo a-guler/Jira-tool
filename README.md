@@ -1276,7 +1276,7 @@ The app works with models that differ a lot in how they answer. You do not have 
 
 - **Requests adapt.** When a server refuses a part of a request (the JSON format, `max_tokens`, `temperature`, the
   system role, an unknown field) or asks for another address (`/v1`, the *responses* address), the app changes that
-  part, asks again, and keeps the way that worked for the rest of the session.
+  part, asks again, and keeps the way that worked for 14 days, also after a restart. *Test AI connection* finds it out again.
 - **Answers are read in any form**: with text or thoughts around the JSON, in other field names, as a list or by issue
   key, with numbers as words, in Python style, one entry per line, or cut off in the middle.
 - **Only what is missing is asked again**: if an answer leaves out some stories, the app asks for those; if a request
@@ -1356,13 +1356,45 @@ e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
 - Token counts and per-minute limits cover both models. *Test AI connection* checks both.
 - A story's saved result belongs to the model that made it: moving the limit makes those stories run again on the other model.
 
-### Thinking level
+### A model and a thinking level per task
 
-Settings → AI server → **Thinking level** (`AI_THINKING_ANALYSIS`, `AI_THINKING_DRAFTS`, `AI_THINKING_CHECKS`: `low`,
-`medium` or `high`): how long a reasoning model thinks before it answers, for each kind of work. *Drafts* on *Low* gives bug, NCR
-and test drafts faster; *Analysis* on *High* is more thorough. *Standard* leaves it to the model (Anthropic format: `high`).
-OpenAI format: `reasoning_effort`; Anthropic format: `output_config.effort`. A server that refuses the field gets requests
-without it, and *Test AI connection* says so.
+Settings → AI server → **Per task** sets both for each kind of work: *Analysis* (coverage, missing stories, NCR and
+specification checks), *Drafts* (tests, stories, bugs, NCRs, changes after feedback) and *Short checks* (field suggestions,
+sprint readiness, grouping, questions).
+
+- **Model** (`AI_MODEL_ANALYSIS`, `AI_MODEL_DRAFTS`, `AI_MODEL_CHECKS`): a model of its own on the same server, for example a
+  large one for the analysis and a fast one for drafts. Empty = the main model. *Test AI connection* checks every model in use.
+- **Thinking level** (`AI_THINKING_ANALYSIS`, `AI_THINKING_DRAFTS`, `AI_THINKING_CHECKS`: `low`, `medium` or `high`): how long a
+  reasoning model thinks before it answers. *Drafts* on *Low* gives bug, NCR and test drafts faster; *Analysis* on *High* is
+  more thorough. *Standard* leaves it to the model (Anthropic format: `high`). OpenAI format: `reasoning_effort`; Anthropic
+  format: `output_config.effort`. A server that refuses the field gets requests without it, and *Test AI connection* says so.
+- Another model for the analysis reads all stories again once, because a saved result belongs to the model that made it.
+
+### Backup model
+
+Settings → AI server → **Backup model** (`AI_BACKUP_MODEL`): another model on the same server. It answers when the usual model
+
+- is not available (unknown to the server, no permission, server errors),
+- has used up its quota or budget, or
+- is so busy that a request would wait longer than a minute.
+
+The usual model is then left alone for two minutes (ten after a used-up quota) and tried again. The app says next to a draft and in the
+report when the backup model answered. A wrong API key, a server that cannot be reached and requests with pictures do not
+go to the backup model.
+
+### Compare two models
+
+Settings → AI server → **Compare two models…**: both analyze the same stories of the selected project (up to 10; without
+keys the app takes three with acceptance criteria and tests). The result shows both side by side: criteria judged,
+missing scenarios, suggested tests and their steps, answers that could not be used, time and tokens, and for each story the
+verdict on every criterion, with the differences marked. **Use for analysis** puts the model into the settings.
+Nothing else changes: no report, no drafts, nothing in Jira. The last comparison is kept per project.
+
+### AI usage
+
+Settings → **AI usage**: requests, tokens, time per request, requests without an answer and answers that could not be used,
+per day and by feature, model or project, for up to 12 months, with a CSV export. Only these numbers are stored, no texts,
+in the database of the app, for 400 days. Token counts come from the server; if it reports none, they are estimated and marked.
 
 ### Instructions in Jira texts
 
@@ -1444,6 +1476,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
 | GET | `/api/ai/wait` | seconds until requests go to a busy AI server again (`busy_wait_s`, or null) |
 | GET | `/api/ai/pictures` | whether the model reads images, as far as it is known |
+| GET | `/api/ai/usage?days=30` | requests, tokens, time and failures per day, project, feature and model |
+| GET / POST | `/api/projects/{key}/ai-compare` | the last comparison of two models / start one: `{"models":["a","b"],"stories":["KEY-1"]}` (202; `…/progress`, `…/cancel`) |
 | POST | `/api/privacy/preview` | `{"text":"…","settings":{…}}`: the text as it would be sent; nothing is sent |
 | GET / DELETE | `/api/privacy/sent?before=ID&source=…` | the requests sent to the AI, newest first / clear the list |
 | GET | `/api/privacy/sent/{id}` | the text of one of the last 50 requests |
@@ -1545,7 +1579,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET / POST | `/api/projects/{key}/standards/{id}/design` | what the next run would design / design tests: `{"only":[12],"ai":true}`; progress in `/standards/progress` |
 | GET | `/api/projects/{key}/standards/{id}/matrix` | clauses with tests and results; `/matrix.xlsx`, and `/cases.json` with all case tables |
 | POST | `/api/projects/{key}/standards/{id}/takeover` | use scope and tests of another edition: `{"from":"{id}"}` |
-| GET | `/api/settings/ai-answers` | how many answers of the AI could be read, the last that could not, what was adapted for the model |
+| GET | `/api/settings/ai-answers` | how many answers of the AI could be read, the last that could not, what was adapted for each model |
 | POST | `/api/settings/test-confluence` | try the Confluence address and token |
 | GET | `/api/backup` | everything the app keeps as one file, without tokens |
 | POST | `/api/backup/check` · `/restore` | what is in a backup (the body is the file) / replace everything with it (`{"id": "…"}` from the check) |

@@ -2,6 +2,22 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.80.0
+- Model per task: under Settings → AI server you can choose a model of its own for analysis, drafts and short checks, for example a large one for the analysis and a fast one for drafts.
+- Backup model: a second model answers while the usual one is not available, has used up its quota or is busy for more than a minute. The app says when this happened.
+- AI usage (Settings): requests, tokens, time and failures per day, by feature, model or project, with a CSV export. Counting starts with this version.
+- Compare two models (Settings → AI server): both analyze a few of your own stories, and you see the answers, the time and the tokens side by side. Nothing changes in the app or in Jira.
+- Faster start: the app remembers for 14 days which kind of requests your AI server accepts, instead of finding it out again after every start.
+- "Test AI connection" checks every model you have selected.
+
+### Türkçe
+- İşe göre model: Ayarlar → Yapay zekâ sunucusu altında analiz, taslaklar ve kısa denetimler için ayrı birer model seçebilirsiniz; örneğin analiz için büyük, taslaklar için hızlı bir model.
+- Yedek model: asıl model kullanılamadığında, kotası dolduğunda veya bir dakikadan uzun süre meşgul olduğunda ikinci bir model yanıt verir. Uygulama bunu belirtir.
+- Yapay zekâ kullanımı (Ayarlar): gün başına istek, token, süre ve başarısız istekler; özelliğe, modele veya projeye göre, CSV olarak dışa aktarılabilir. Sayım bu sürümle başlar.
+- İki modeli karşılaştır (Ayarlar → Yapay zekâ sunucusu): iki model kendi hikâyelerinizden birkaçını analiz eder; yanıtları, süreyi ve token sayısını yan yana görürsünüz. Uygulamada ve Jira'da hiçbir şey değişmez.
+- Daha hızlı başlangıç: uygulama, yapay zekâ sunucunuzun hangi tür istekleri kabul ettiğini her açılışta yeniden denemek yerine 14 gün boyunca hatırlar.
+- "Yapay zekâ bağlantısını test et", seçtiğiniz her modeli dener.
+
 ## 0.79.0
 - Acceptance criteria: the coverage report now shows for each criterion of a story whether it is covered, partly covered or not covered, and by which test. This also works when the criteria are part of the description.
 - Coverage score: it is now calculated from these criteria, so you can see where a score comes from. A story without criteria is judged by the behaviours its text states.

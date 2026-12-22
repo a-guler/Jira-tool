@@ -83,6 +83,9 @@ pub struct SettingsPatch {
     /// 0 = server default
     pub ai_max_tokens: Option<u32>,
     pub ai_extra_body: Option<Map<String, Value>>,
+    /// "analysis", "drafts", "checks" -> a model of its own; "" = the main model
+    pub ai_models: Option<BTreeMap<String, String>>,
+    pub ai_backup_model: Option<String>,
     /// "analysis", "drafts", "checks" -> "low", "medium", "high"; "" = the usual one
     pub ai_thinking: Option<BTreeMap<String, String>>,
     pub ai_anthropic_fallbacks: Option<bool>,
@@ -436,11 +439,25 @@ impl SettingsPatch {
             }
             s.ai_concurrency = c;
         }
+        let known = |work: &str| {
+            if !crate::ai_work::Work::ALL.iter().any(|w| w.name() == work) {
+                bail!("Unknown kind of work: {work}");
+            }
+            Ok(())
+        };
+        for (work, model) in p.ai_models.iter().flatten() {
+            known(work)?;
+            match model.trim() {
+                "" => s.ai_models.remove(work),
+                m => s.ai_models.insert(work.clone(), m.into()),
+            };
+        }
+        if let Some(m) = &p.ai_backup_model {
+            s.ai_backup_model = m.trim().to_string();
+        }
         if let Some(all) = &p.ai_thinking {
             for (work, level) in all {
-                if !crate::ai_work::Work::ALL.iter().any(|w| w.name() == work) {
-                    bail!("Unknown kind of work: {work}");
-                }
+                known(work)?;
                 match crate::ai_work::level(level) {
                     Some(l) => drop(s.ai_thinking.insert(work.clone(), l.into())),
                     None if level.trim().is_empty() => drop(s.ai_thinking.remove(work)),
@@ -700,6 +717,8 @@ pub fn public_view(s: &Settings) -> Value {
     });
     // (the json! macro has a size limit)
     v["ai_light_model"] = json!(s.ai_light_model);
+    v["ai_models"] = json!(s.ai_models);
+    v["ai_backup_model"] = json!(s.ai_backup_model);
     v["ai_thinking"] = json!(s.ai_thinking);
     v["ai_pictures"] = json!(s.ai_pictures);
     v["ai_picture_model"] = json!(s.ai_picture_model);
@@ -804,7 +823,7 @@ pub fn build_backends(
         let metered = Arc::new(
             Metered::new(
                 ai,
-                Arc::new(Meter::default()),
+                Arc::new(Meter::with_log(sent.usage.clone())),
                 s.ai_requests_per_minute,
                 s.ai_tokens_per_minute,
             )
@@ -829,7 +848,7 @@ pub fn build_backends(
         ))
     };
     let ai: Arc<dyn Ai> = if ai_configured(s) {
-        metered(Arc::new(Gateway::new(s)?))
+        metered(Arc::new(Gateway::new(s)?.with_memory(&sent.servers)))
     } else {
         Arc::new(NotConfigured(
             "The AI server is not configured yet: open Settings and enter its address",

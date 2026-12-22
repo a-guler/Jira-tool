@@ -9,10 +9,11 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Light, Tier};
+use crate::ai::{complete_json, Tier};
 use crate::analyzer::{report_to_markdown, Analyzer};
 use crate::config::ApiStyle;
 use crate::config::Settings;
@@ -454,6 +455,19 @@ pub fn router(state: AppState) -> Router {
             get(last_verify).post(start_verify),
         )
         .route("/api/projects/{key}/verify/progress", get(verify_progress))
+        .route(
+            "/api/projects/{key}/ai-compare",
+            get(last_compare).post(start_compare),
+        )
+        .route(
+            "/api/projects/{key}/ai-compare/progress",
+            get(compare_progress),
+        )
+        .route(
+            "/api/projects/{key}/ai-compare/cancel",
+            post(cancel_compare),
+        )
+        .route("/api/ai/usage", get(ai_usage))
         .route("/api/projects/{key}/verify/cancel", post(cancel_verify))
         .route(
             "/api/projects/{key}/verify/{ncr}/mark",
@@ -835,6 +849,7 @@ async fn guard(
         for (name, told) in [
             ("x-ai-cut", notes.cut()),
             ("x-ai-addressed", notes.addressed()),
+            ("x-ai-backup", notes.backup().replace('\n', " ")),
         ] {
             if let (false, Ok(v)) = (told.is_empty(), HeaderValue::from_str(&told)) {
                 r.headers_mut().insert(name, v);
@@ -932,7 +947,7 @@ where
         let (done, notes) = crate::fit::watch(work).await;
         match done {
             Ok(note) => {
-                let mut all = vec![note, notes.cut(), notes.addressed()];
+                let mut all = vec![note, notes.cut(), notes.addressed(), notes.backup()];
                 all.retain(|t| !t.is_empty());
                 t.set_note(&all.join("\n"));
                 t.finish(JobState::Done, None);
@@ -1680,7 +1695,6 @@ async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
     let a = app.get();
     let today = crate::dates::today();
     let days = a.s.lead_release_days as i64;
-    use futures::StreamExt;
     let results: Vec<(String, anyhow::Result<Vec<Value>>)> = futures::stream::iter(keys)
         .map(|k| {
             let a = a.clone();
@@ -2613,7 +2627,7 @@ async fn try_out(ai: &dyn crate::ai::Ai) -> Vec<String> {
         )
     }];
     lines.extend(
-        ai.adapted(Tier::Main)
+        ai.adapted(&ai.model_name(Tier::Main))
             .into_iter()
             .map(|a| format!("Adapted: {a}.")),
     );
@@ -2626,8 +2640,9 @@ async fn ai_answers(State(app): State<AppState>, headers: HeaderMap) -> ApiResul
     check_admin(&app, &headers)?;
     let a = app.get();
     let mut v = a.ai.meter().map_or(json!({}), |m| m.answers.view());
-    v["model"] = json!(a.ai.model_name(Tier::Main));
-    v["adapted"] = json!(a.ai.adapted(Tier::Main));
+    let models = a.s.models_in_use().into_iter();
+    let adapted = models.map(|(_, m)| json!({"what": a.ai.adapted(&m), "model": m}));
+    v["models"] = adapted.collect();
     Ok(Json(v))
 }
 
@@ -2637,7 +2652,38 @@ async fn ai_wait(State(app): State<AppState>) -> Json<Value> {
     Json(json!({ "busy_wait_s": busy }))
 }
 
-/// Send a tiny request to the AI server with the settings in the form.
+/// Ask the model of `s` something small, then something of the kind the app asks: what came of it,
+/// and whether it answers.
+async fn test_model(ai: &dyn crate::ai::Ai, s: &Settings, which: &str) -> (Vec<String>, bool) {
+    let (t, model) = (Instant::now(), &s.ai_model);
+    let r: anyhow::Result<Pong> = if s.demo_mode {
+        Ok(Pong {
+            reply: "pong (demo AI)".into(),
+        })
+    } else {
+        let user = "Set `reply` to the word pong.";
+        complete_json(ai, "You are a connectivity check.", user).await
+    };
+    match r {
+        Ok(p) => {
+            let reply: String = p.reply.chars().take(80).collect();
+            let took = t.elapsed().as_secs_f64();
+            let mut lines = vec![format!(
+                "{which} '{model}' answered in {took:.1}s: \"{reply}\""
+            )];
+            if !s.demo_mode {
+                lines.extend(try_out(ai).await);
+            }
+            (lines, true)
+        }
+        Err(e) => {
+            let msg = explain(&e, "the AI server", &s.ai_base_url);
+            (vec![format!("{which} '{model}' failed: {msg}")], false)
+        }
+    }
+}
+
+/// Ask every model of the settings in the form something small.
 async fn test_ai(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -2647,58 +2693,28 @@ async fn test_ai(
     let (_, mut s) = app.preview(patch).map_err(bad_request)?;
     // a quick check: report a busy gateway at once instead of waiting it out
     s.ai_busy_wait_minutes = 0;
+    // what the server supports is found out again
+    app.sent.servers.forget(&s);
+    let mut tests = vec![];
+    for (which, model) in s.models_in_use() {
+        let s = s.only_model(&model);
+        let (_, ai) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
+        tests.push(async move { test_model(ai.as_ref(), &s, which).await });
+    }
+    let many = s.ai_concurrency.clamp(1, 3);
+    let tests = futures::stream::iter(tests);
+    let tests: Vec<_> = tests.buffered(many).collect().await;
+    let (mut lines, mut ok) = (vec![], true);
+    for (of_model, answers) in tests {
+        lines.extend(of_model);
+        ok &= answers;
+    }
+    if !ok {
+        return Ok(Json(
+            json!({"ok": false, "message": lines.join("\n"), "lines": lines}),
+        ));
+    }
     let (_, ai) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
-    // The main model, then the light model if one is set.
-    let mut tiers = vec![(Tier::Main, s.ai_model.clone())];
-    if !s.ai_light_model.is_empty() {
-        tiers.push((Tier::Light, s.ai_light_model.clone()));
-    }
-    let mut lines = Vec::new();
-    for (tier, model) in tiers {
-        let t = Instant::now();
-        let light = Light(ai.as_ref());
-        let target: &dyn crate::ai::Ai = if tier == Tier::Light {
-            &light
-        } else {
-            ai.as_ref()
-        };
-        let r: anyhow::Result<Pong> = if s.demo_mode {
-            Ok(Pong {
-                reply: "pong (demo AI)".into(),
-            })
-        } else {
-            complete_json(
-                target,
-                "You are a connectivity check.",
-                "Set `reply` to the word pong.",
-            )
-            .await
-        };
-        let which = if tier == Tier::Light {
-            "Light model"
-        } else {
-            "Model"
-        };
-        match r {
-            Ok(p) => {
-                lines.push(format!(
-                    "{which} '{model}' answered in {:.1}s: \"{}\"",
-                    t.elapsed().as_secs_f64(),
-                    p.reply.chars().take(80).collect::<String>()
-                ));
-                if !s.demo_mode {
-                    lines.extend(try_out(target).await);
-                }
-            }
-            Err(e) => {
-                let msg = explain(&e, "the AI server", &s.ai_base_url);
-                lines.push(format!("{which} '{model}' failed: {msg}"));
-                return Ok(Json(
-                    json!({"ok": false, "message": lines.join("\n"), "lines": lines}),
-                ));
-            }
-        }
-    }
     if !s.demo_mode {
         lines.extend(crate::pictures::test_line(&app.store, ai.as_ref(), &s).await);
     }
@@ -3510,6 +3526,99 @@ async fn last_verify(
 struct NoteBody {
     #[serde(default)]
     note: String,
+}
+
+// ---------------------------------------------------------------- two models side by side
+
+fn compare_job(key: &str) -> String {
+    format!("ai-compare:{key}")
+}
+
+#[derive(Deserialize)]
+struct CompareBody {
+    models: [String; 2],
+    /// Keys; none: the app picks some
+    #[serde(default)]
+    stories: Vec<String>,
+}
+
+/// Have two models analyse the same stories, in the background (202), or 409 if that is going on.
+async fn start_compare(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<CompareBody>,
+) -> ApiResult<Response> {
+    let models = b.models.map(|m| m.trim().to_string());
+    if models.iter().any(String::is_empty) || models[0] == models[1] {
+        return Err(bad_request(anyhow::anyhow!("Choose two different models.")));
+    }
+    let mut stories: Vec<String> = b.stories.iter().map(|k| k.trim().to_uppercase()).collect();
+    stories.retain(|k| !k.is_empty());
+    let most = crate::ai_compare::MOST;
+    if stories.len() > most {
+        return Err(bad_request(anyhow::anyhow!(
+            "Choose at most {most} stories."
+        )));
+    }
+    let a = app.get();
+    let mut clients = vec![];
+    for m in &models {
+        let s = a.s.only_model(m);
+        let (_, ai) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
+        clients.push((m.clone(), ai));
+    }
+    let t = match app.new_job(&compare_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let job = t.clone();
+    let what = format!("comparison of two models in {key}");
+    run_background(t.clone(), what, async move {
+        a.compare_models(&key, &clients, &stories, &job).await?;
+        Ok(format!("Compared {} and {}.", models[0], models[1]))
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+async fn compare_progress(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    let jobs = app.jobs.locked();
+    Json(match jobs.get(&compare_job(&key)) {
+        Some(t) => json!(t.snapshot()),
+        None => json!({"project": key, "state": "idle"}),
+    })
+}
+
+async fn cancel_compare(State(app): State<AppState>, Path(key): Path<String>) -> Json<Value> {
+    if let Some(t) = app.jobs.locked().get(&compare_job(&key)) {
+        t.cancel();
+    }
+    Json(json!({"ok": true}))
+}
+
+/// The last comparison in the project, or null.
+async fn last_compare(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        app.get().last_comparison(&key)?.unwrap_or(Value::Null),
+    ))
+}
+
+#[derive(Deserialize)]
+struct UsageQuery {
+    #[serde(default)]
+    days: Option<i64>,
+}
+
+/// How much the AI was used in the last days (30).
+async fn ai_usage(
+    State(app): State<AppState>,
+    Query(q): Query<UsageQuery>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(crate::usage::view(&app.store, q.days.unwrap_or(30))?))
 }
 
 /// Mark an NCR verified (e.g. "SHOP-103 passed on 2026-12-01 in build 2.4.1").
@@ -4886,7 +4995,6 @@ async fn check_backup(
     headers: HeaderMap,
     body: axum::body::Body,
 ) -> ApiResult<Json<Value>> {
-    use futures::StreamExt;
     use std::io::Write;
     check_admin(&app, &headers)?;
     let temp = app.store.temp_file();

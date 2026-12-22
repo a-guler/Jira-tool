@@ -87,6 +87,7 @@ pub fn of_job(s: &Snapshot) -> Option<Notice> {
         "standards" => ("Test design from a standard", "standards"),
         "library" => ("Import of the standard", "standards"),
         "testsets" => ("Test set grouping", "sets"),
+        "ai-compare" => ("Comparison of two models", "settings"),
         _ => return None,
     };
     let end = match s.state {

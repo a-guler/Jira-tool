@@ -1,10 +1,9 @@
 //! Requests to the AI server. Servers and models differ in what they accept and where they put the
 //! answer: a parameter with another name, no system role, no enforced JSON, answers as a stream,
 //! thoughts in a field of their own. What a server refuses is learnt from its message and
-//! remembered per model ([`Way`]), so only the first request pays for it.
-use std::collections::{BTreeSet, HashMap};
+//! remembered per model ([`crate::learnt`]), so only the first request pays for it.
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
@@ -20,41 +19,9 @@ use crate::ai::{
 use crate::ai_trouble::{self, declined, UsedUp};
 use crate::ai_work::{self, Work};
 use crate::config::{ApiStyle, JsonMode, Settings};
+use crate::learnt::{Learnt, Role, Way};
 use crate::limits::{estimate_tokens, TokenUsage, PICTURE_TOKENS};
 use crate::sync::Locked;
-
-/// How a model on this server wants its requests.
-#[derive(Clone, Debug, PartialEq)]
-struct Way {
-    /// Only the newer "responses" address knows the model
-    responses: bool,
-    /// The address needs "/v1" added
-    v1: bool,
-    format: JsonMode,
-    role: Role,
-    /// The name of the limit for the answer's length
-    limit: &'static str,
-    /// Room for the answer when what is set (or the server's own limit) was too little
-    room: Option<u32>,
-    /// The longest answer the model can give
-    most: Option<u32>,
-    /// Tokens the model can read and write in one request
-    context: Option<u32>,
-    stream: bool,
-    /// Its answers in pieces never say that they are finished
-    endless: bool,
-    /// Parts of the request the server refused
-    without: BTreeSet<String>,
-}
-
-/// Who gives the instructions.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Role {
-    System,
-    Developer,
-    /// No such role: they are at the start of the user's text
-    User,
-}
 
 /// An answer this long needs no more room.
 const ROOM: u32 = 16_000;
@@ -66,13 +33,7 @@ const QUIET: Duration = Duration::from_secs(20);
 pub struct Gateway {
     http: Client,
     s: Settings,
-    ways: Mutex<HashMap<String, Way>>,
-    /// Models that have answered, with the format they were asked in
-    proven: Mutex<BTreeSet<(String, String)>>,
-    /// Models for which leaving parts out did not help
-    hopeless: Mutex<BTreeSet<String>>,
-    /// Tokens a model's server counted for each one estimated
-    counts: Mutex<HashMap<String, f64>>,
+    known: Arc<Learnt>,
     /// Refusals in a row that seem to be about the text, not about the key
     turned_down: AtomicU32,
     /// The first wait before asking again after a server error; it doubles
@@ -80,7 +41,7 @@ pub struct Gateway {
 }
 
 /// What a server's refusal says.
-enum Learnt {
+enum Says {
     /// The server named what it does not accept
     Known(Way, &'static str),
     /// It did not say: a simpler request may work
@@ -110,10 +71,7 @@ impl Gateway {
         Ok(Self {
             http,
             s: s.clone(),
-            ways: Default::default(),
-            proven: Default::default(),
-            hopeless: Default::default(),
-            counts: Default::default(),
+            known: Default::default(),
             turned_down: Default::default(),
             pause: Duration::from_secs(2),
         })
@@ -125,43 +83,34 @@ impl Gateway {
         self
     }
 
+    /// Start with what is known about this server, and write down what turns out.
+    pub fn with_memory(mut self, m: &crate::learnt::Memory) -> Self {
+        self.known = m.of(&self.s);
+        self
+    }
+
     fn anthropic(&self) -> bool {
         self.s.ai_api_style == ApiStyle::Anthropic
     }
 
     /// The usual way, before the server refused anything.
     fn usual(&self) -> Way {
-        Way {
-            responses: false,
-            v1: false,
-            format: self.s.ai_json_mode,
-            role: Role::System,
-            limit: "max_tokens",
-            room: None,
-            most: None,
-            context: None,
-            stream: false,
-            endless: false,
-            without: BTreeSet::new(),
-        }
+        Way::usual(self.s.ai_json_mode)
     }
 
     fn way(&self, model: &str) -> Way {
-        let w = self.ways.locked().get(model).cloned();
+        let w = self.known.ways.locked().get(model).cloned();
         w.unwrap_or_else(|| self.usual())
     }
 
     fn learn(&self, model: &str, w: &Way, what: &str) {
         tracing::warn!("requests to {model} adapted: {what}");
-        self.ways.locked().insert(model.into(), w.clone());
+        self.known.ways.locked().insert(model.into(), w.clone());
     }
 
-    /// The model for `tier`: the light model when one is set, otherwise the main model.
+    /// The model for `tier` and the kind of question that is being asked.
     fn model_for(&self, tier: Tier) -> &str {
-        match tier {
-            Tier::Light if !self.s.ai_light_model.is_empty() => &self.s.ai_light_model,
-            _ => &self.s.ai_model,
-        }
+        self.s.model_for(tier, Work::now())
     }
 
     /// The thinking level set for the kind of question that is being asked.
@@ -172,7 +121,7 @@ impl Gateway {
 
     /// The tokens a request has at most, going by what the server counted earlier.
     fn at_most(&self, model: &str, estimate: u64) -> u64 {
-        let each = self.counts.locked().get(model).copied();
+        let each = self.known.counts.locked().get(model).copied();
         (estimate as f64 * each.map_or(1.25, |c| c * 1.05)).ceil() as u64
     }
 
@@ -187,7 +136,7 @@ impl Gateway {
         if !(0.4..8.0).contains(&now) {
             return false;
         }
-        let mut all = self.counts.locked();
+        let mut all = self.known.counts.locked();
         let old = all.get(model).copied();
         // texts differ: up at once, down slowly
         let new = old.map_or(now, |o| if now > o { now } else { o * 0.8 + now * 0.2 });
@@ -254,7 +203,7 @@ impl Gateway {
         let limit = if w.responses {
             "max_output_tokens"
         } else {
-            w.limit
+            w.limit.as_str()
         };
         if let Some(n) = self.room(w, input) {
             b[limit] = json!(n);
@@ -406,6 +355,7 @@ impl Gateway {
         let session = self.s.ai_session_header.trim().to_string();
         let key = cache_key(model, system);
         let base = &self.s.ai_base_url;
+        let _turn = self.known.turn(model, self.pause * 2).await;
         let mut way = self.way(model);
         // a change the server did not ask for by name: kept only if it helps
         let mut trying = false;
@@ -439,7 +389,12 @@ impl Gateway {
                 extra.push((&session, &key));
             }
             let format = format_of(&body);
-            let known = |s: &Self| s.proven.locked().contains(&(model.into(), format.clone()));
+            let known = |s: &Self| {
+                s.known
+                    .proven
+                    .locked()
+                    .contains(&(model.into(), format.clone()))
+            };
 
             let asked = Instant::now();
             let (status, v, wait) = match self.post(&url, &body, &extra).await {
@@ -525,10 +480,11 @@ impl Gateway {
                 }
                 if !a.text.trim().is_empty() {
                     self.turned_down.store(0, Relaxed);
-                    self.proven.locked().insert((model.into(), format));
+                    self.known.proven.locked().insert((model.into(), format));
                     if trying {
                         self.learn(model, &way, "a simpler request");
                     }
+                    self.known.keep(model);
                     return Ok((a.text, usage));
                 }
                 if a.cut {
@@ -563,7 +519,7 @@ impl Gateway {
             let text = said(&v);
             // another request learnt it in the meantime
             let now = self.way(model);
-            let started = self.ways.locked().contains_key(model);
+            let started = self.known.ways.locked().contains_key(model);
             if !trying && started && now != way && matches!(status, 400 | 404 | 422) {
                 way = now;
                 continue;
@@ -609,7 +565,7 @@ impl Gateway {
                 400 | 403 | 404 | 405 | 415 | 422 | 446 | 451 | 501 => {}
                 _ => return Err(ai_trouble::refused(status, &text, model, &url)),
             }
-            let proven = self.proven.locked().iter().any(|(m, _)| m == model);
+            let proven = self.known.answered(model);
             // the key worked a moment ago, so it is this text that a filter does not let through
             let text_alone = || proven && self.turned_down.fetch_add(1, Relaxed) < 8;
             let filter = match status {
@@ -630,21 +586,21 @@ impl Gateway {
             let more = tokens_counted(&text.to_lowercase(), sent)
                 .is_some_and(|real| self.counted(model, estimate, real));
             let input = self.at_most(model, estimate);
-            let hopeless = proven || self.hopeless.locked().contains(model);
+            let hopeless = proven || self.known.hopeless.locked().contains(model);
             match self.after_refusal(&way, &body, status, &text, (input, more), hopeless)? {
-                Learnt::Known(w, what) => {
+                Says::Known(w, what) => {
                     if !trying {
                         self.learn(model, &w, what);
                     }
                     way = w;
                 }
-                Learnt::Try(w) => {
+                Says::Try(w) => {
                     trying = true;
                     way = w;
                 }
-                Learnt::No => {
+                Says::No => {
                     if trying {
-                        self.hopeless.locked().insert(model.into());
+                        self.known.hopeless.locked().insert(model.into());
                     }
                     return Err(first_refusal.unwrap_or_else(|| anyhow!(text)));
                 }
@@ -663,7 +619,7 @@ impl Gateway {
         // the tokens of the request, and whether they are more than was known when it was made
         (input, more): (u64, bool),
         hopeless: bool,
-    ) -> Result<Learnt> {
+    ) -> Result<Says> {
         let t = text.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
         let mut w = way.clone();
@@ -700,7 +656,7 @@ impl Gateway {
             if room && (way.context != Some(c) || more) && input + 300 < u64::from(c) {
                 w.context = Some(c);
                 w.room = w.room.or(limit.is_none().then_some(ROOM));
-                return Ok(Learnt::Known(w, "the model's context size"));
+                return Ok(Says::Known(w, "the model's context size"));
             }
         }
         if too_long(&t) && !(about_room && has(&["at most", "maximum allowed number of output"])) {
@@ -720,16 +676,16 @@ impl Gateway {
                 .max();
             if let Some(n) = most.filter(|_| limit.is_some()) {
                 w.most = Some(n as u32);
-                return Ok(Learnt::Known(w, "shorter answers"));
+                return Ok(Says::Known(w, "shorter answers"));
             }
             if limit.is_none() && has(&["required", "missing", "must be"]) {
                 w.room = Some(ROOM);
-                w.without.remove(w.limit);
-                return Ok(Learnt::Known(w, "a limit for the answer"));
+                w.without.remove(&w.limit);
+                return Ok(Says::Known(w, "a limit for the answer"));
             }
             if let (Some(k), true, false) = (limit, no, self.anthropic()) {
                 if k == "max_tokens" && !way.without.contains("max_completion_tokens") {
-                    w.limit = "max_completion_tokens";
+                    w.limit = "max_completion_tokens".into();
                     // set by hand in the extra parameters
                     if self.s.ai_extra_body.contains_key(k) {
                         w.without.insert(k.into());
@@ -738,12 +694,12 @@ impl Gateway {
                 } else {
                     w.without.insert(k.into());
                 }
-                return Ok(Learnt::Known(w, "the answer limit under its other name"));
+                return Ok(Says::Known(w, "the answer limit under its other name"));
             }
         }
         if !self.anthropic() && !way.responses && has(&["v1/responses", "responses api"]) {
             w.responses = true;
-            return Ok(Learnt::Known(w, "the \"responses\" address"));
+            return Ok(Says::Known(w, "the \"responses\" address"));
         }
         // the instructions' role
         let role = has(&["system", "developer", "role"])
@@ -760,7 +716,7 @@ impl Gateway {
             } else {
                 Role::User
             };
-            return Ok(Learnt::Known(w, "the instructions in another role"));
+            return Ok(Says::Known(w, "the instructions in another role"));
         }
         let format = body.get("response_format").is_some() || body.get("text").is_some();
         if format
@@ -780,7 +736,7 @@ impl Gateway {
             ])
         {
             w.format = way.format.weaker().unwrap_or(JsonMode::Off);
-            return Ok(Learnt::Known(w, "a weaker or no enforced answer format"));
+            return Ok(Says::Known(w, "a weaker or no enforced answer format"));
         }
         if self.anthropic() {
             for (words, part) in [
@@ -790,7 +746,7 @@ impl Gateway {
                 (&["output_config", "effort"], "output_config"),
             ] {
                 if has(words) && w.without.insert(part.into()) {
-                    return Ok(Learnt::Known(w, "without a newer parameter"));
+                    return Ok(Says::Known(w, "without a newer parameter"));
                 }
             }
         }
@@ -807,7 +763,7 @@ impl Gateway {
             if k == "stream" {
                 w.stream = false;
             }
-            return Ok(Learnt::Known(w, "without a parameter it does not know"));
+            return Ok(Says::Known(w, "without a parameter it does not know"));
         }
         if matches!(status, 404 | 405) {
             // the address without its "/v1"
@@ -815,18 +771,18 @@ impl Gateway {
             let model = has(&["model", "deployment"]);
             if !self.anthropic() && !model && !way.v1 && !base.ends_with("/v1") && !hopeless {
                 w.v1 = true;
-                return Ok(Learnt::Try(w));
+                return Ok(Says::Try(w));
             }
-            return Ok(Learnt::No);
+            return Ok(Says::No);
         }
         let model = has(&["model"]) && has(&["not found", "not exist", "unknown model", "no such"]);
         if hopeless || model {
-            return Ok(Learnt::No);
+            return Ok(Says::No);
         }
         // "Bad Request" and no more: leave out what not every server knows, one kind at a time
         if format {
             w.format = way.format.weaker().unwrap_or(JsonMode::Off);
-            return Ok(Learnt::Try(w));
+            return Ok(Says::Try(w));
         }
         let keep = ["model", "messages", "input", "system", "max_tokens"];
         let more: Vec<String> = body
@@ -840,19 +796,19 @@ impl Gateway {
             w.without.extend(more);
             w.without.insert("cache_control".into());
             w.stream = false;
-            return Ok(Learnt::Try(w));
+            return Ok(Says::Try(w));
         }
         if !self.anthropic() {
             if limit.is_some() {
                 w.without.insert("max_tokens".into());
-                return Ok(Learnt::Try(w));
+                return Ok(Says::Try(w));
             }
             if way.role != Role::User {
                 w.role = Role::User;
-                return Ok(Learnt::Try(w));
+                return Ok(Says::Try(w));
             }
         }
-        Ok(Learnt::No)
+        Ok(Says::No)
     }
 }
 
@@ -1396,9 +1352,8 @@ impl Ai for Gateway {
         self.model_for(tier).to_string()
     }
 
-    fn adapted(&self, tier: Tier) -> Vec<String> {
-        let model = self.model_for(tier);
-        let Some(w) = self.ways.locked().get(model).cloned() else {
+    fn adapted(&self, model: &str) -> Vec<String> {
+        let Some(w) = self.known.ways.locked().get(model).cloned() else {
             return vec![];
         };
         let usual = self.usual();

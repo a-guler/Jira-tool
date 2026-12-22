@@ -20,7 +20,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{Entries, Learned, Tier};
+use crate::ai::{Entries, Learned};
+use crate::ai_work::Work;
 use crate::analyzer::{clip, coverage_map, fingerprint, wait_cancelled, Analyzer};
 use crate::answer::jira_key;
 use crate::embed::issue_text;
@@ -729,7 +730,8 @@ impl Analyzer {
                     stop: &stop,
                 };
                 let user = question.whole() + "\n";
-                let fp = self.fingerprint(Tier::Main, &format!("{SPECS_VERSION}{system}"), &user);
+                let fp =
+                    self.fingerprint(Work::Analysis, &format!("{SPECS_VERSION}{system}"), &user);
                 let item = format!("specs:{}", &fp[..16]);
                 let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
                 if let Some(v) = saved.and_then(|v| serde_json::from_value(v).ok()) {

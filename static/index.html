@@ -682,7 +682,12 @@
   a.jk.ncr-tag { border-bottom:none; }
   .ncr-tag { font-size:12px; font-weight:600; padding:1px 6px; border-radius:6px; background:var(--accent-soft); color:var(--accent); }
   .ncr-tag.open { background:var(--warn-soft); color:var(--warn-ink); }
-  .wk-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; } .wk-row .help { margin:0; } .wk-row select { width:auto; flex:none; }
+  .wk-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(120px,180px) 104px; align-items:center; gap:4px 12px; margin-bottom:6px; } .wk-row .help { margin:0; } .wk-row input, .wk-row select { width:100%; min-width:0; }
+  .wk-h { color:var(--muted); font-size:12px; margin-bottom:2px; } @media (max-width:640px) { .wk-row { grid-template-columns:1fr 1fr; } .wk-row > :first-child { grid-column:1/-1; } .wk-h { display:none; } .mc-f { grid-template-columns:1fr; } }
+  .use-t .num { text-align:right; font-variant-numeric:tabular-nums; } .use-b { display:flex; align-items:center; justify-content:flex-end; gap:8px; } .use-b i { width:90px; height:6px; border-radius:3px; background:var(--track); overflow:hidden; } .use-b b { display:block; height:100%; border-radius:3px; background:var(--series-1); }
+  dialog.askdlg.mcdlg { width:min(980px,calc(100vw - 32px)); max-width:none; } .mc-f { display:grid; grid-template-columns:1fr 1fr 1.6fr; gap:0 12px; align-items:start; margin-bottom:10px; } .mc-f input { width:100%; }
+  .mc table { width:100%; table-layout:fixed; margin:4px 0 10px; } .mc th[scope=row] { font-weight:400; text-align:left; } .mc td, .mc th { vertical-align:top; overflow-wrap:anywhere; } .mc ul { margin:0; padding-left:16px; }
+  .mc-s { border-top:1px solid var(--line); padding:8px 0; } .mc-s summary { cursor:pointer; } .mc-s .chip { margin-left:8px; } .mc-d td { background:var(--warn-soft); }
   .crit { margin-bottom:6px; font-size:13px; } .crit summary { cursor:pointer; color:var(--muted); }
   .crit ul { list-style:none; margin:4px 0 0; padding:0; } .crit li { display:flex; gap:6px; margin:3px 0; white-space:pre-line; } .crit li > div { min-width:0; }
   .maybe { margin-top:6px; font-size:13px; } .maybe-row { display:flex; gap:6px; align-items:center; margin-top:3px; }
@@ -889,6 +894,7 @@ async function api(path, opts = {}) {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     if (r.headers.get("x-ai-cut")) notAll("Long text shortened", r.headers.get("x-ai-cut"));
     if (r.headers.get("x-ai-addressed")) notAll("Instructions to an AI found", r.headers.get("x-ai-addressed"));
+    if (r.headers.get("x-ai-backup")) notAll("Backup model used", r.headers.get("x-ai-backup"));
     return await r.json();
   } catch (e) {
     throw ctl.signal.aborted ? Object.assign(new Error("Stopped."), { stopped: true }) : e;
@@ -1611,13 +1617,14 @@ function aiAnswersBox(headers) {
   const load = async () => {
     let v; try { v = await api("/api/settings/ai-answers", { headers: headers() }); } catch { return; }
     const list = v.problems || [], n = (v.read || 0) + (v.again || 0) + (v.unreadable || 0);
-    if (!n && !(v.adapted || []).length) return fill(box);
+    const adapted = (v.models || []).filter(m => m.what.length);
+    if (!n && !adapted.length) return fill(box);
     const text = list.map(p => `${p.at} · ${p.model}\n${p.about}\n${p.why}${p.solved ? "" : " (not solved)"}\n${p.answer}`).join("\n\n---\n\n");
     const copy = () => { navigator.clipboard?.writeText(text).then(() => msg("Answers copied. They contain texts of your project."), () => copyBox(text)); };
     fill(box, el("h4", {}, "Answers of the model"),
       n ? el("p", { class: "muted" }, "Since the app started: ", el("b", {}, `${v.read || 0} read at once`), ", ", el("span", {}, `${v.again || 0} asked again`), ", ",
         el("span", { class: v.unreadable ? "s-bad" : "" }, `${v.unreadable || 0} could not be read`), ".") : null,
-      (v.adapted || []).length ? el("p", { class: "muted" }, "Adapted for this model: ", v.adapted.map((a, i) => [i ? "; " : "", el("span", {}, a)]), ".") : null,
+      adapted.map(m => el("p", { class: "muted" }, v.models.length > 1 ? ["Adapted for ", el("b", { translate: "no" }, m.model), ": "] : "Adapted for this model: ", m.what.map((a, i) => [i ? "; " : "", el("span", {}, a)]), ".")),
       list.length ? el("details", {}, el("summary", {}, `Last answers that could not be used as they were (${list.length})`),
         el("div", { class: "fbar", style: "margin:8px 0" }, el("button", { type: "button", onclick: copy }, "Copy all"), el("button", { type: "button", onclick: load }, "Reload"),
           el("span", { class: "muted" }, "For your IT team or the developer. Kept only until the app is closed.")),
@@ -1643,12 +1650,17 @@ function kindChecks(f, on) {
   const all = f.opts.map(([v, label]) => ({ v, i: el("input", { type: "checkbox", ...(on.includes(v) ? { checked: "" } : {}) }), label }));
   return { box: el("div", { class: "checks" }, all.map(x => el("label", {}, x.i, " ", el("span", {}, x.label)))), get: () => all.filter(x => x.i.checked).map(x => x.v) };
 }
-// A choice for each kind of work the AI does
+// A model and a thinking level for each kind of work the AI does
 const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field suggestions, sprint readiness, grouping, questions"]];
-function workRows(f, set) {
-  const rows = f.work.map(([k, name, what]) => ({ k, name, what, s: el("select", { "aria-label": name }, f.opts.map(([v, l]) => el("option", { value: v, ...(v === (set[k] || "") ? { selected: "" } : {}) }, l))) }));
-  return { box: el("div", { class: "wk" }, rows.map(r => el("div", { class: "wk-row" }, el("div", {}, el("div", {}, r.name), el("div", { class: "help" }, r.what)), r.s))),
-    get: () => Object.fromEntries(rows.map(r => [r.k, r.s.value])) };
+const THINKING = [["", "Standard"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
+function workRows(models, levels) {
+  const rows = AI_WORK.map(([k, name, what]) => ({ k, name, what,
+    m: el("input", { type: "text", list: "chat-models", value: models[k] || "", placeholder: "Main model", autocomplete: "off", spellcheck: "false", "aria-label": `${tr1(name)}: ${tr1("Model")}` }),
+    s: el("select", { "aria-label": `${tr1(name)}: ${tr1("Thinking level")}` }, THINKING.map(([v, l]) => el("option", { value: v, ...(v === (levels[k] || "") ? { selected: "" } : {}) }, l))) }));
+  const all = of => () => Object.fromEntries(rows.map(r => [r.k, r[of].value.trim()]));
+  return { box: el("div", { class: "wk" }, el("datalist", { id: "chat-models" }), el("div", { class: "wk-row wk-h" }, el("span"), el("span", {}, "Model"), el("span", {}, "Thinking level")),
+    rows.map(r => el("div", { class: "wk-row" }, el("div", {}, el("div", {}, r.name), el("div", { class: "help" }, r.what)), r.m, r.s))),
+    models: all("m"), levels: all("s"), use: (k, model) => { rows.find(r => r.k === k).m.value = model; } };
 }
 const WORD_KIND = [["customer", "Customer"], ["project", "Project"], ["system", "System"], ["person", "Person"], ["document", "Document"], ["other", "Other"]];
 const wordKind = (kind, label) => el("select", { "aria-label": label }, WORD_KIND.map(([v, l]) => el("option", { value: v, ...(v === kind ? { selected: "" } : {}) }, l)));
@@ -7073,6 +7085,152 @@ const STORED_LABELS = {
   run_results: ["test result recorded in the app", "test results recorded in the app"], run_files: ["file of a test run", "files of test runs"], draft_feedback: ["message to the AI about a draft", "messages to the AI about drafts"],
 };
 const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
+// Settings → AI usage: requests, tokens, time and failures by day, and by feature, model or project
+const usageState = { days: 30, project: "", model: "", by: "feature", data: null };
+const USE_SUM = ["requests", "failed", "busy", "unread", "backup", "input", "output", "cached", "estimated", "ms"];
+const useSum = rows => { const t = Object.fromEntries(USE_SUM.map(k => [k, 0])); rows.forEach(r => USE_SUM.forEach(k => { t[k] += r[k]; })); t.tokens = t.input + t.output; t.answers = t.requests - t.failed; return t; };
+const useTime = t => t.requests ? (n => tr1(`${n < 10 ? n.toFixed(1) : Math.round(n)} s`))(t.ms / t.requests / 1000) : "–";
+async function renderUsageCard() {
+  const box = $("#usage-card"); if (!box) return;
+  const head = el("h3", {}, "AI usage"), body = el("div", {}, el("div", { class: "muted" }, "Loading…"));
+  fill(box, head, el("p", { class: "muted", style: "margin-top:-4px" }, "Requests to the AI server and the embedding model. Only the numbers are kept, on this computer."), body);
+  const load = async () => { try { usageState.data = await api(`/api/ai/usage?days=${usageState.days}`); draw(); } catch (e) { fill(body, el("div", { class: "muted" }, e.message)); } };
+  const pick = (key, label, opts, onchange) => el("select", { "aria-label": label, onchange: e => { usageState[key] = key === "days" ? +e.target.value : e.target.value; onchange(); } }, opts.map(([v, l, own]) => el("option", { value: v, ...(own ? { translate: "no" } : {}), ...(String(v) === String(usageState[key]) ? { selected: "" } : {}) }, l)));
+  const draw = () => {
+    const d = usageState.data, names = k => [...new Set(d.rows.map(r => r[k]).filter(Boolean))].sort();
+    for (const k of ["project", "model"]) if (usageState[k] && !names(k).includes(usageState[k])) usageState[k] = "";
+    const rows = d.rows.filter(r => (!usageState.project || r.project === usageState.project) && (!usageState.model || r.model === usageState.model)), t = useSum(rows);
+    const filters = el("div", { class: "fbar" }, pick("days", "Period", [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]], load),
+      names("project").length > 1 || usageState.project ? pick("project", "Project", [["", "All projects"], ...names("project").map(n => [n, n, true])], draw) : null,
+      names("model").length > 1 || usageState.model ? pick("model", "Model", [["", "All models"], ...names("model").map(n => [n, n, true])], draw) : null,
+      el("span", { class: "grow" }), rows.length ? el("button", { type: "button", onclick: () => saveUsage(rows) }, "Export CSV") : null);
+    if (!rows.length) return fill(body, filters, el("p", { class: "muted" }, "No requests in this period."));
+    const kpi = (v, l, title) => el("div", { class: "kpi", ...(title ? { title } : {}) }, el("div", { class: "v" }, v), el("div", { class: "l" }, l)), num = n => n.toLocaleString(LOC());
+    const share = n => t.requests ? ` (${Math.round(100 * n / t.requests)}%)` : "";
+    fill(body, filters, el("div", { class: "kpis" }, kpi(num(t.requests), "Requests"), kpi(fmtTok(t.input), "Tokens sent", t.cached ? `${fmtTok(t.cached)} of them from the server's cache` : ""), kpi(fmtTok(t.output), "Tokens received"),
+        kpi(useTime(t), "Time per request"), kpi(num(t.failed) + (t.failed ? share(t.failed) : ""), "Without an answer"), kpi(num(t.unread) + (t.unread ? share(t.unread) : ""), "Answers not usable", "Answers that did not have the expected form. The app asks again.")),
+      t.busy || t.backup ? el("p", { class: "muted", style: "margin:-2px 0 8px" }, t.busy ? el("span", {}, `The server was busy ${plural(t.busy, "time")}.`) : null, " ", t.backup ? el("span", {}, `The backup model answered ${plural(t.backup, "request")}.`) : null) : null,
+      usageChart(d, rows),
+      el("div", { class: "fbar", style: "margin:14px 0 6px" }, el("span", { class: "modes" }, [["feature", "By feature"], ["model", "By model"], ["project", "By project"]].map(([k, l]) => el("button", { type: "button", class: usageState.by === k ? "on" : "", "aria-pressed": String(usageState.by === k), onclick: () => { usageState.by = k; draw(); } }, l)))),
+      usageTable(rows), t.estimated ? el("p", { class: "muted" }, t.estimated === t.requests ? "The server reports no token counts; they are estimated." : `The tokens of ${plural(t.estimated, "request")} are estimated, because the server reported none.`) : null);
+  };
+  load();
+}
+function usageTable(rows) {
+  const by = usageState.by, of = new Map();
+  rows.forEach(r => { const k = r[by]; of.set(k, [...(of.get(k) || []), r]); });
+  const all = [...of].map(([name, rs]) => ({ name, ...useSum(rs) })).sort((a, b) => b.tokens - a.tokens || b.requests - a.requests), top = Math.max(1, ...all.map(x => x.tokens));
+  return el("div", { class: "tw" }, el("table", { class: "use-t" }, el("thead", {}, el("tr", {}, [{ feature: "Feature", model: "Model", project: "Project" }[by], "Requests", "Tokens", "Time per request", "Without an answer", "Answers not usable"].map((h, i) => el("th", { class: i ? "num" : "" }, h)))),
+    el("tbody", {}, all.map(x => el("tr", {}, el("td", by === "feature" || !x.name ? {} : { translate: "no" }, x.name || "No project"), el("td", { class: "num" }, x.requests.toLocaleString(LOC())),
+      el("td", { class: "num", title: `${x.input.toLocaleString(LOC())} + ${x.output.toLocaleString(LOC())}` }, el("div", { class: "use-b" }, el("span", {}, fmtTok(x.tokens)), el("i", {}, el("b", { style: `width:${Math.max(1, 100 * x.tokens / top)}%` })))),
+      el("td", { class: "num" }, useTime(x)), el("td", { class: "num" + (x.failed ? " s-bad" : "") }, x.failed || "–"), el("td", { class: "num" }, x.unread || "–"))))));
+}
+function saveUsage(rows) {
+  const cols = ["day", "project", "feature", "model", ...USE_SUM], q = v => /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
+  saveBlob(new Blob(["\ufeff" + [cols, ...rows.map(r => cols.map(c => q(r[c])))].map(l => l.join(",")).join("\r\n")], { type: "text/csv" }), `ai-usage-${usageState.data.from}-${usageState.data.to}.csv`);
+}
+// Tokens per day (per week or month when there are many days): bars, hover for the numbers, a table for reading.
+function usageChart(d, rows) {
+  const iso = t => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  const long = usageState.days > 90, slots = [], at = new Map();
+  for (let t = new Date(d.from + "T12:00:00"); iso(t) <= d.to; t.setDate(t.getDate() + 1)) {
+    const k = long ? iso(t).slice(0, 7) : iso(t);
+    if (!at.has(k)) { at.set(k, slots.length); slots.push({ k, rows: [] }); }
+  }
+  rows.forEach(r => slots[at.get(long ? r.day.slice(0, 7) : r.day)]?.rows.push(r));
+  slots.forEach(x => Object.assign(x, useSum(x.rows)));
+  const name = (k, full) => new Date((long ? k + "-01" : k) + "T12:00:00").toLocaleDateString(LOC(), long ? { month: "short", year: full ? "numeric" : undefined } : { day: "numeric", month: "short", weekday: full ? "short" : undefined });
+  const W = 860, H = 170, L = 44, R = 6, T = 10, B = 24, max = Math.max(1, ...slots.map(x => x.tokens));
+  const mag = 10 ** Math.floor(Math.log10(max / 3 || 1)), step = Math.max(1, [1, 2, 5, 10].map(n => n * mag).find(n => n * 4 >= max) || max), top = step * Math.ceil(max / step);
+  const y = v => T + (H - T - B) * (1 - v / top), gw = (W - L - R) / slots.length, bw = Math.min(24, Math.max(2, gw - 2));
+  const S = (tag, attrs, ...kids) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); kids.forEach(c => e.append(c)); return e; };
+  const svg = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": tr1(long ? "Tokens per month" : "Tokens per day") });
+  for (let g = 0; g <= top; g += step) svg.append(S("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), class: "grid", "stroke-width": 1 }), S("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end", "font-size": 11, class: "axis" }, fmtTok(g)));
+  const wrap = el("div", { style: "position:relative" }), tip = el("div", { class: "tip", hidden: "" }), every = Math.ceil(slots.length / 10);
+  const facts = x => [`${fmtTok(x.input)} sent, ${fmtTok(x.output)} received`, plural(x.requests, "request"), x.failed ? `${x.failed} without an answer` : null].filter(Boolean);
+  slots.forEach((x, i) => {
+    const gx = L + i * gw, x0 = gx + (gw - bw) / 2, y0 = y(0), y1 = y(x.tokens), r = Math.min(4, bw / 2, y0 - y1);
+    if (x.tokens) svg.append(S("path", { class: "s-1", d: `M${x0},${y0}V${y1 + r}Q${x0},${y1} ${x0 + r},${y1}H${x0 + bw - r}Q${x0 + bw},${y1} ${x0 + bw},${y1 + r}V${y0}Z` }));
+    if ((slots.length - 1 - i) % every === 0) svg.append(S("text", { x: Math.min(gx + gw / 2, W - 18), y: H - 8, "text-anchor": "middle", "font-size": 11, class: "axis" }, name(x.k)));
+    const hit = S("rect", { x: gx, y: T, width: gw, height: H - T - B, fill: "transparent" });
+    hit.addEventListener("mouseenter", () => {
+      fill(tip, el("b", { translate: "no" }, name(x.k, true)), facts(x).map(f => el("div", {}, f))); tip.hidden = false;
+      const b = svg.getBoundingClientRect(), left = (gx + gw) * b.width / W + 6;
+      tip.style.left = (left > b.width - 170 ? Math.max(0, gx * b.width / W - 170) : left) + "px"; tip.style.top = "6px";
+    });
+    hit.addEventListener("mouseleave", () => { tip.hidden = true; });
+    svg.append(hit);
+  });
+  wrap.append(svg, tip);
+  return el("div", { class: "trend tbars" }, el("h4", { style: "margin:12px 0 4px" }, long ? "Tokens per month" : "Tokens per day"), wrap,
+    el("details", {}, el("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, "Show as table"),
+      el("table", {}, el("tr", {}, [long ? "Month" : "Day", "Requests", "Tokens sent", "Tokens received", "Without an answer"].map(h => el("th", {}, h))),
+        slots.filter(x => x.requests).map(x => el("tr", {}, el("td", { translate: "no" }, name(x.k, true)), [x.requests, x.input, x.output, x.failed].map(n => el("td", {}, n.toLocaleString(LOC()))))))));
+}
+
+// Two models on the same stories: what they say, side by side. Nothing is changed by it.
+async function compareModels(cur, use) {
+  const key = project();
+  if (!key) return msg("Select a project first.");
+  const at = `/api/projects/${key}/ai-compare`, main = cur.ai_models?.analysis || cur.ai_model || "";
+  const field = (value, label) => el("input", { type: "text", list: "chat-models", value, autocomplete: "off", spellcheck: "false", "aria-label": label });
+  const a = field(main, "First model"), b = field([cur.ai_backup_model, cur.ai_light_model, cur.ai_model].find(m => m && m !== main) || "", "Second model");
+  const stories = el("input", { type: "text", placeholder: "Selected automatically", autocomplete: "off", spellcheck: "false" });
+  const job = el("div"), out = el("div"), go = el("button", { class: "primary", onclick: () => start() }, "Compare");
+  const dlg = el("dialog", { class: "askdlg mcdlg", "aria-label": "Compare two models" }, el("h2", {}, "Compare two models"),
+    el("p", { class: "muted" }, "Both models analyze the same stories of ", el("b", { translate: "no" }, key), ". The answers are only shown here: nothing changes in the app or in Jira."),
+    el("div", { class: "mc-f" }, askField("First model", a), askField("Second model", b), askField("Stories (optional)", stories, "Up to 10 keys, separated by commas. Empty: three stories with acceptance criteria and tests.")),
+    job, out, el("div", { class: "ask-acts" }, el("button", { onclick: () => dlg.close() }, "Close"), go));
+  let timer = 0, closed = false;
+  dlg.addEventListener("close", () => { closed = true; clearTimeout(timer); dlg.remove(); renderUsageCard(); });
+  const show = async () => { const r = await api(at).catch(() => null); if (!closed) fill(out, r ? comparison(r, m => { use("analysis", m); dlg.close(); msg("Selected for the analysis. Save the settings to apply it."); }) : null); };
+  const watch = async mine => {
+    const p = await api(at + "/progress").catch(() => null);
+    if (closed || !p || p.state === "idle") return;
+    const running = p.state === "running"; go.disabled = running;
+    // the result speaks for itself; what else there is to know stays
+    if (mine && p.state === "done") { fill(job, noteLines((p.note || "").split("\n").slice(1).join("\n"))); return show(); }
+    if (running || mine) fill(job, jobRow(p, { cancelled: "Comparison cancelled", failed: "✗ Comparison failed" }, [p.total ? `${p.done} of ${p.total} answers` : ""], at + "/cancel", () => fill(job)));
+    if (running) timer = setTimeout(() => watch(true), 1200);
+  };
+  async function start() {
+    try { await api(at, { method: "POST", body: JSON.stringify({ models: [a.value, b.value], stories: stories.value.split(/[\s,;]+/).filter(Boolean) }) }); fill(out); }
+    catch (e) { return fill(job, el("div", { class: "test-result bad" }, e.message)); }
+    watch(true);
+  }
+  document.body.append(dlg); dlg.showModal(); (b.value ? stories : b).focus();
+  show(); watch(false);
+}
+function comparison(r, use) {
+  const [x, y] = r.models, n = r.stories.length, sec = v => tr1(`${v < 10 ? v.toFixed(1) : Math.round(v)} s`);
+  const row = (label, f, title) => el("tr", {}, el("th", { scope: "row", ...(title ? { title } : {}) }, label), r.models.map(m => el("td", {}, f(m))));
+  const mark = c => { const [m, cls, label] = CRIT[c?.verdict] || ["–", "muted", "Not judged"]; return el("td", {}, el("span", { class: cls }, m, " ", el("span", {}, label)), (c?.tests || []).length ? el("div", { class: "muted", translate: "no" }, c.tests.join(", ")) : null); };
+  const story = (s, i) => {
+    const got = s.answers.map(a => a.answer), all = [...new Map(got.flatMap(g => g?.criteria || []).map(c => [c.id, c])).values()];
+    const verdict = (g, c) => g?.criteria.find(z => z.id === c.id), differs = c => got.every(Boolean) && verdict(got[0], c)?.verdict !== verdict(got[1], c)?.verdict, diff = all.filter(differs).length;
+    const list = (items, none) => items.length ? el("ul", {}, items.map(t => el("li", {}, t))) : el("span", { class: "muted" }, none);
+    return el("details", { class: "mc-s", ...(i ? {} : { open: "" }) }, el("summary", {}, el("b", { translate: "no" }, s.key), " ", el("span", { translate: "no" }, s.summary), diff ? el("span", { class: "chip" }, `${diff} judged differently`) : null),
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Acceptance criterion"), r.models.map(m => el("th", { translate: "no" }, m.model)))),
+        el("tbody", {}, s.answers.some(a => a.error) ? el("tr", {}, el("td", {}, "Answer"), s.answers.map(a => el("td", { class: a.error ? "s-bad" : "" }, a.error || "Complete"))) : null,
+          all.map(c => el("tr", { class: differs(c) ? "mc-d" : "" }, el("td", { translate: "no" }, c.text || c.id), got.map(g => mark(verdict(g, c))))),
+          el("tr", {}, el("td", {}, "Missing scenarios"), got.map(g => el("td", { translate: "no" }, g ? list(g.missing_scenarios, "–") : "–"))),
+          el("tr", {}, el("td", {}, "Suggested tests"), got.map(g => el("td", {}, g ? list(g.suggested_tests.map(t => [el("span", { translate: "no" }, t.title), " ", el("span", { class: "muted" }, plural(t.steps.length, "step"))]), "–") : "–"))),
+          el("tr", {}, el("td", {}, "Time"), s.answers.map(a => el("td", {}, sec(a.seconds)))))));
+  };
+  return el("div", { class: "mc" }, el("p", { class: "muted" }, `Compared on ${new Date(r.at).toLocaleString(LOC(), { dateStyle: "medium", timeStyle: "short" })}`),
+    el("table", { class: "mc-t" }, el("thead", {}, el("tr", {}, el("th"), r.models.map(m => el("th", { translate: "no" }, m.model)))), el("tbody", {},
+      row("Stories answered", m => el("span", { class: m.answered < n ? "s-bad" : "" }, `${m.answered} of ${n}`)),
+      row("Criteria judged", m => r.criteria ? `${m.criteria} of ${Math.max(r.criteria, m.criteria)}` : String(m.criteria)),
+      row("Missing scenarios found", m => String(m.scenarios)),
+      row("Tests suggested", m => m.tests ? [String(m.tests), " ", el("span", { class: "muted" }, `${(m.steps / m.tests).toLocaleString(LOC(), { maximumFractionDigits: 1 })} steps each`)] : "0"),
+      row("Answers not usable", m => String(m.asked_again), "Answers that did not have the expected form. The app asks again."),
+      row("Time per story", m => sec(m.seconds)),
+      row("Tokens", m => [fmtTok(m.input_tokens + m.output_tokens), " ", el("span", { class: "muted" }, `${fmtTok(m.output_tokens)} of them received`)]),
+      el("tr", {}, el("th"), r.models.map(m => el("td", {}, el("button", { type: "button", class: "small", onclick: () => use(m.model) }, "Use for analysis")))))),
+    r.judged_by_both ? el("p", {}, `Both models gave the same verdict on ${r.same} of ${r.judged_by_both} criteria.`) : null,
+    r.stories.map(story));
+}
+
 async function renderDataCard(headers) {
   const box = $("#data-card"); if (!box) return;
   const emb = el("div", { class: "muted" }, "Loading…");
@@ -7831,9 +7989,10 @@ const SETTINGS_FORM = [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
     { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Select one of the models the server lists, or enter the name as the server knows it (e.g. from `ollama list`)." },
-    { k: "ai_thinking", type: "work", label: "Thinking level", work: AI_WORK, opts: [["", "Standard"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]], help: "How long a reasoning model thinks before it answers. Low is faster and more economical, High more thorough. Standard = the default of the model; with the Anthropic format: High. A server that does not know this setting ignores it." },
+    { k: "ai_thinking", type: "work", label: "Per task", help: "A model of its own for a kind of work; empty = the main model above. The thinking level sets how long a reasoning model thinks before it answers: Low is faster and more economical, High more thorough. Standard = the default of the model; with the Anthropic format: High. A server that does not know this setting ignores it." },
     { k: "ai_light_model", label: "Light model (optional)", ph: "e.g. qwen3:4b", models: "chat", help: "A smaller, faster model on the same server for simple tasks: summarising the project, and short stories if configured below. Leave empty to use the main model for all tasks." },
     { k: "ai_light_story_tokens", type: "number", label: "Light model for stories under (tokens)", help: "Stories whose prompt (story + its tests) is shorter than this go to the light model; longer ones stay on the main model. About 4 characters per token: 800 ≈ a short story with a couple of tests. 0 = only the project brief uses the light model." },
+    { k: "ai_backup_model", label: "Backup model (optional)", ph: "e.g. qwen3:8b", models: "chat", help: "Another model on the same server. It answers while the usual one is not available, has used up its quota, or is busy for more than a minute." },
     { k: "ai_pictures", type: "select", label: "Model can read images", note: picturesNote, opts: [["auto", "Detect automatically"], ["yes", "Yes"], ["no", "No"]], help: "Used for drawings in documents. Detection sends a small test image once per model. Without images all other features work the same; drawings are then shown next to the test step." },
     { k: "ai_picture_model", label: "Image model (optional)", ph: "e.g. qwen3-vl:8b", models: "chat", help: "Another model on the same server for requests with images. Leave empty to use the main model." },
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
@@ -8013,6 +8172,7 @@ async function loadSettings() {
   clearSecrets = new Set();
   const inputs = {};
   const modelLoaders = [], picks = [], pickNotes = [];
+  let useModel = () => {};
   // the projects whose issue types come first: the open one and "My projects"
   const pickOf = () => [...new Set([project(), ...PREFS.pinned.map(p => p.key)].filter(Boolean))].slice(0, 12);
   const loadPicks = async (quiet, fresh) => {
@@ -8042,9 +8202,10 @@ async function loadSettings() {
       return [el("div", { class: "sf lr-wide", "data-text": text }, p.box)];
     }
     if (f.type === "kinds" || f.type === "words" || f.type === "work") {
-      const p = f.type === "kinds" ? kindChecks(f, v || []) : f.type === "work" ? workRows(f, v || {}) : wordRows(v || []);
-      inputs[f.k] = { f, get: p.get };
-      const text = [f.label, f.k, f.help, ...(f.opts || []).map(o => o[1])].filter(Boolean).join(" ").toLowerCase();
+      const p = f.type === "kinds" ? kindChecks(f, v || []) : f.type === "work" ? workRows(cur.ai_models || {}, v || {}) : wordRows(v || []);
+      inputs[f.k] = { f, get: p.get || p.levels };
+      if (f.type === "work") { inputs.ai_models = { f, get: p.models }; useModel = p.use; }
+      const text = [f.label, f.k, f.help, ...(f.type === "work" ? ["model", "thinking level", ...AI_WORK.flat()] : []), ...(f.opts || []).map(o => o[1])].filter(Boolean).join(" ").toLowerCase();
       return [el("div", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
     }
     if (f.type === "uilang") input = el("select", { translate: "no", onchange: e => setLang(e.target.value) }, Object.entries(UI_LANGS).map(([val, lab]) => el("option", { value: val, ...(LANG === val ? { selected: "" } : {}) }, lab)));
@@ -8079,6 +8240,7 @@ async function loadSettings() {
           if (first.length) groups.push(el("optgroup", { label: preferEmb ? "Embedding models" : "Chat models" }, opts(first)));
           if (rest.length) groups.push(el("optgroup", { label: preferEmb ? "Other models" : "Embedding models" }, opts(rest)));
           fill(pick, el("option", { value: "" }, `— choose (${r.models.length}) —`), ...groups);
+          if (!preferEmb && $("#chat-models")) fill($("#chat-models"), first.map(m => el("option", { value: m.id })));
           if (r.models.some(m => m.id === input.value)) pick.value = input.value;
           pick.style.display = "";
           const known = !input.value || r.models.some(m => m.id === input.value);
@@ -8146,6 +8308,7 @@ async function loadSettings() {
     el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "Setup assistant"),
     el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)),
+    el("a", { href: "#usage-card", onclick: e => jump(e, "usage-card") }, "AI usage"),
     el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
     el("a", { href: "#backup-card", onclick: e => jump(e, "backup-card") }, "Backup"));
   const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
@@ -8166,8 +8329,10 @@ async function loadSettings() {
       sec.test ? el("div", { style: "margin-top:12px" },
         el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model", confluence: "Test Confluence connection" }[sec.test]),
         sec.test === "jira" ? [" ", el("button", { type: "button", title: "Checks permissions, issue types, fields and required fields. Reads only", onclick: () => checkJira(headers, collect) }, "Check Jira…")] : null,
+        sec.test === "ai" ? [" ", el("button", { type: "button", title: "Both analyze the same stories; you see the answers side by side", onclick: () => compareModels(cur, useModel) }, "Compare two models…")] : null,
         result[sec.test]) : null,
       sec.extra?.(headers, collect))),
+    el("div", { class: "card", id: "usage-card" }),
     el("div", { class: "card", id: "data-card" }),
     el("div", { class: "card", id: "backup-card" }),
     el("div", { class: "savebar" },
@@ -8177,6 +8342,7 @@ async function loadSettings() {
   filterSettings();
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
+  renderUsageCard();
   renderDataCard(headers);
   renderBackupCard(headers);
   // Fill the model lists quietly when a server is already set up.
