@@ -670,6 +670,7 @@ impl Analyzer {
             .await;
         let mut issues: Vec<Issue> = vec![];
         let mut unread = vec![];
+        let mut why = None;
         let mut keys = BTreeSet::new();
         for (t, r) in types.iter().zip(read) {
             match r {
@@ -677,11 +678,12 @@ impl Analyzer {
                 Err(e) => {
                     tracing::warn!("{t} of {project} not read for link rules: {e:#}");
                     unread.push(t.clone());
+                    why = why.or(Some(e));
                 }
             }
         }
-        if issues.is_empty() && !unread.is_empty() {
-            bail!("the issues of {project} could not be read from Jira");
+        if let Some(e) = why.filter(|_| issues.is_empty()) {
+            return Err(e);
         }
         let roles = self.link_roles(project).await;
         let found = suggest(&issues, &kinds, &roles);

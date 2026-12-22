@@ -190,8 +190,9 @@ pub async fn lists(
         jira.fields(),
         of_projects
     );
-    if let (Err(e), Err(_), Err(_)) = (&all, &links, &fields) {
-        anyhow::bail!("{e:#}");
+    if all.is_err() && links.is_err() && fields.is_err() {
+        all?;
+        anyhow::bail!("Jira gave no lists");
     }
     let mut problems = Vec::new();
     let mut read = |what: &str, r: anyhow::Result<Vec<String>>| {

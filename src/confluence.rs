@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::config::{JiraDeployment, Settings};
 use crate::polite::{Gate, SendVia};
 use crate::specread::{table_blocks, text_blocks, Block};
+use crate::trouble::{json_of, Reached};
 
 /// Child pages read with a page.
 pub const MOST_PAGES: usize = 100;
@@ -156,20 +157,8 @@ impl Confluence {
                 r.bearer_auth(&self.token)
             };
         }
-        let r = r.send_via(&self.gate).await.context("asking Confluence")?;
-        let status = r.status();
-        let text = r.text().await?;
-        if !status.is_success() {
-            let why = serde_json::from_str::<Value>(&text).unwrap_or_default();
-            let why = why["message"].as_str().unwrap_or_default();
-            bail!(
-                "Confluence returned {status}. {}",
-                crate::analyzer::clip(why, 200)
-            );
-        }
-        // a sign-in page instead of the answer
-        serde_json::from_str(&text)
-            .map_err(|_| anyhow!("Confluence returned 401: a page to sign in instead of an answer"))
+        let r = r.send_via(&self.gate).await.reached("Confluence")?;
+        json_of("Confluence", r).await
     }
 
     /// Who the token belongs to; None: reading without signing in.
@@ -236,7 +225,7 @@ impl Confluence {
         let v = self.get("/rest/api/content", &q).await?;
         match v["results"][0]["id"].as_str() {
             Some(id) => Ok(id.into()),
-            None => bail!("Confluence returned 404: no page \"{title}\" in the space {space}"),
+            None => bail!("Confluence has no page \"{title}\" in the space {space}"),
         }
     }
 

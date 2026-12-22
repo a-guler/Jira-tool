@@ -13,6 +13,7 @@ use crate::models::{
     RunDetail, RunStatuses, RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::polite::{Gate, SendVia};
+use crate::trouble::{self, json_of, Reached, Refused};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 // create_test takes the issue's fields one by one, like create_issue
@@ -981,6 +982,7 @@ impl JiraClient {
                     .req(reqwest::Method::GET, "/rest/api/2/field")
                     .send_via(&self.gate)
                     .await
+                    .reached("Jira")
                     .context("reading Jira's fields")?;
                 if matches!(
                     resp.status(),
@@ -989,7 +991,9 @@ impl JiraClient {
                     tracing::warn!("Jira does not list its fields ({})", resp.status());
                     return Ok(Default::default());
                 }
-                let fields = json_of(resp).await.context("reading Jira's fields")?;
+                let fields = json_of("Jira", resp)
+                    .await
+                    .context("reading Jira's fields")?;
                 Ok(std::sync::Arc::new(
                     fields
                         .as_array()
@@ -1021,13 +1025,17 @@ impl JiraClient {
                     )
                     .send_via(&self.gate)
                     .await
+                    .reached("Jira")
                     .context("asking for Xray")?;
                 let here = match r.status() {
                     c if c.is_success() => true,
                     // it is there, this account may not read its settings
                     StatusCode::FORBIDDEN => true,
                     StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => false,
-                    c => bail!("Xray could not be asked ({c})"),
+                    c => {
+                        json_of("Jira", r).await.context("asking for Xray")?;
+                        bail!("Xray could not be asked ({c})")
+                    }
                 };
                 tracing::info!("Xray: {}", if here { "installed" } else { "not found" });
                 Ok(here)
@@ -1046,6 +1054,7 @@ impl JiraClient {
                 .query(&[("page", page.to_string()), ("limit", XRAY_PAGE.to_string())])
                 .send_via(&self.gate)
                 .await
+                .reached("Jira")
                 .context("reading from Xray")?;
             if resp.status() == StatusCode::NOT_FOUND {
                 if page == 1 {
@@ -1053,7 +1062,7 @@ impl JiraClient {
                 }
                 break;
             }
-            let v = json_of(resp).await.context("reading from Xray")?;
+            let v = json_of("Jira", resp).await.context("reading from Xray")?;
             let got = v.as_array().cloned().unwrap_or_default();
             let n = got.len();
             let before = out.len();
@@ -1118,7 +1127,7 @@ impl JiraClient {
                 }
             }
             if dropped.is_empty() {
-                anyhow::bail!("Creating issue failed (400 Bad Request): {v}");
+                bail!("Jira did not create the issue: {}", refusal(&v, None));
             }
             tracing::warn!("creating issue: left out {} ({v})", dropped.join(", "));
             (status, v) = self.post_issue(&fields).await?;
@@ -1275,7 +1284,7 @@ impl JiraClient {
             let page = self
                 .req(reqwest::Method::GET, &path)
                 .query(&[("startAt", start.as_str()), ("maxResults", "100")]);
-            let r = page.send_via(&self.gate).await?;
+            let r = page.send_via(&self.gate).await.reached("Jira")?;
             // before Jira 8.4: the older address
             if all.is_empty() && r.status() == StatusCode::NOT_FOUND {
                 let old = self
@@ -1289,7 +1298,7 @@ impl JiraClient {
                 all = parse_create_fields(&v["projects"][0]["issuetypes"][0]);
                 break;
             }
-            let v = json_of(r).await?;
+            let v = json_of("Jira", r).await?;
             let found = parse_create_fields(&v);
             let last = found.is_empty() || v["isLast"] == true;
             all.extend(found);
@@ -1318,15 +1327,21 @@ impl JiraClient {
         let resp = match sent {
             Ok(r) => r,
             // Jira was not reached, so nothing was created
-            Err(e) if e.is_connect() || e.is_builder() => return Err(e.into()),
+            Err(e) if e.is_connect() || e.is_builder() => {
+                return Err(Refused::lost("Jira", &e).into())
+            }
             Err(e) if e.is_timeout() => bail!(lost("it did not answer in time".into())),
             Err(e) => bail!(lost(format!("the connection was lost: {e}"))),
         };
         let status = resp.status();
         if status.is_server_error() {
-            let text: String = resp.text().await.unwrap_or_default();
-            let text: String = text.chars().take(300).collect();
+            let text = trouble::said(&resp.text().await.unwrap_or_default());
             bail!(lost(format!("it answered {status} {text}").trim().into()));
+        }
+        // 400 names what is wrong with the issue: the caller may leave it out
+        if !status.is_success() && status != StatusCode::BAD_REQUEST {
+            json_of("Jira", resp).await?;
+            bail!("Jira did not create the issue ({status})");
         }
         let v: Value = match resp.text().await {
             Ok(t) => serde_json::from_str(&t).unwrap_or(Value::Null),
@@ -1350,10 +1365,12 @@ impl JiraClient {
                 .req(reqwest::Method::GET, &path)
                 .send_via(&self.gate)
                 .await
+                .reached("Jira")
                 .context("looking for the test step API")?;
             match r.status() {
                 c if c.is_success() => Ok(true),
                 c if c == StatusCode::UNAUTHORIZED || c.is_server_error() => {
+                    json_of("Jira", r).await?;
                     bail!("the test step API could not be asked ({c})")
                 }
                 _ => Ok(false),
@@ -1505,7 +1522,7 @@ impl JiraClient {
     }
 
     async fn send(&self, rb: RequestBuilder) -> Result<Value> {
-        json_of(rb.send_via(&self.gate).await?).await
+        json_of("Jira", rb.send_via(&self.gate).await.reached("Jira")?).await
     }
 }
 
@@ -1543,19 +1560,17 @@ fn refusal(v: &Value, field: Option<&str>) -> String {
     if let Some(t) = field.and_then(of) {
         return t;
     }
-    let general = v["errorMessages"].as_array().into_iter().flatten();
-    let named = v["errors"].as_object().into_iter().flat_map(|o| o.values());
-    let all: Vec<&str> = general.chain(named).filter_map(Value::as_str).collect();
+    let all = trouble::reasons(v);
     if all.is_empty() {
         return "it did not say why".into();
     }
-    all.join("; ")
+    trouble::together(&all)
 }
 
 /// The key of the issue Jira created, or why it refused.
 fn new_key(status: StatusCode, v: &Value) -> Result<String> {
     if !status.is_success() {
-        bail!("Creating issue failed ({status}): {v}");
+        bail!("Jira did not create the issue: {}", refusal(v, None));
     }
     Ok(str_at(v, &["key"]).to_string())
 }
@@ -1566,20 +1581,6 @@ const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_secs(300);
 /// Items asked per page of an Xray list, and the most pages read.
 const XRAY_PAGE: usize = 200;
 const XRAY_PAGES: usize = 50;
-
-/// Jira answered with an error status.
-#[derive(Debug)]
-struct Refused {
-    status: StatusCode,
-    text: String,
-}
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text: String = self.text.chars().take(500).collect();
-        write!(f, "Jira returned {}: {text}", self.status)
-    }
-}
-impl std::error::Error for Refused {}
 
 /// The issues of a `key in (A-1, A-2)` search, and what follows the list (ORDER BY …).
 fn keys_of(jql: &str) -> Option<(Vec<String>, String)> {
@@ -1595,10 +1596,7 @@ fn keys_of(jql: &str) -> Option<(Vec<String>, String)> {
 /// Which of `keys` Jira says it does not know: its messages (in the user's language) name one
 /// issue each. A message with several of them says something else.
 fn missing_keys(e: &anyhow::Error, keys: &[String]) -> Vec<String> {
-    let Some(r) = e
-        .downcast_ref::<Refused>()
-        .filter(|r| r.status == StatusCode::BAD_REQUEST)
-    else {
+    let Some(r) = trouble::of(e).filter(|r| r.status == Some(StatusCode::BAD_REQUEST)) else {
         return vec![];
     };
     let v: Value = serde_json::from_str(&r.text).unwrap_or_default();
@@ -1616,20 +1614,6 @@ fn missing_keys(e: &anyhow::Error, keys: &[String]) -> Vec<String> {
         }
     }
     gone
-}
-
-/// The JSON of an answer (Null when empty), or an error with its status and text.
-async fn json_of(resp: reqwest::Response) -> Result<Value> {
-    let status = resp.status();
-    let text = resp.text().await?;
-    if !status.is_success() {
-        bail!(Refused { status, text });
-    }
-    Ok(if text.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&text)?
-    })
 }
 
 /// The day of a run's time, from ISO 8601 or Xray Server's "21/Sep/20 10:40 AM".
@@ -2299,17 +2283,15 @@ impl JiraApi for JiraClient {
                 )
                 .json(&json!({ "add": tests }))
                 .send_via(&self.gate)
-                .await?;
+                .await
+                .reached("Jira")?;
             if r.status().is_success() {
                 return Ok("xray");
             }
             if r.status() != reqwest::StatusCode::NOT_FOUND {
-                let status = r.status();
-                let body = r.text().await.unwrap_or_default();
-                bail!(
-                    "Xray refused the tests ({status}): {}",
-                    body.chars().take(300).collect::<String>()
-                );
+                json_of("Jira", r)
+                    .await
+                    .context("the tests were not added to the execution")?;
             }
             // links stand in for a missing Xray only
             if self.xray_here().await? {
@@ -2368,7 +2350,7 @@ impl JiraApi for JiraClient {
                     &format!("/rest/raven/1.0/testruns?testExecKey={execution_key}&page={page}&limit=200"),
                 )
                 .send_via(&self.gate)
-                .await?;
+                .await.reached("Jira")?;
             if !resp.status().is_success() {
                 return Ok(None);
             }
@@ -2527,10 +2509,11 @@ impl JiraApi for JiraClient {
             let resp = self
                 .req(reqwest::Method::GET, &path)
                 .send_via(&self.gate)
-                .await?;
+                .await
+                .reached("Jira")?;
             // older Xray versions do not have this list
             if resp.status() != StatusCode::NOT_FOUND {
-                let v = json_of(resp).await?;
+                let v = json_of("Jira", resp).await?;
                 out.extend(v.as_array().into_iter().flatten().map(|p| {
                     let (key, text) = (str_at(p, &["key"]), str_at(p, &["condition"]).trim());
                     if text.is_empty() {
@@ -2575,7 +2558,7 @@ impl JiraApi for JiraClient {
                     r.status()
                 )
             }
-            Ok(r) => json_of(r).await.map(|_| ()),
+            Ok(r) => json_of("Jira", r).await.map(|_| ()),
             // the answer got lost: it may be there all the same
             Err(e) => {
                 let there = self
@@ -2963,7 +2946,11 @@ mod key_search_tests {
         assert!(keys_of("project = P").is_none());
         let says = |status: StatusCode, m: &[&str]| {
             let text = json!({"errorMessages": m, "errors": {}}).to_string();
-            missing_keys(&anyhow::Error::from(Refused { status, text }), &keys)
+            let url = "https://jira.example.com/rest/api/2/search"
+                .parse()
+                .unwrap();
+            let r = Refused::answer("Jira", &url, status, false, text);
+            missing_keys(&anyhow::Error::from(r), &keys)
         };
         let bad = StatusCode::BAD_REQUEST;
         assert_eq!(

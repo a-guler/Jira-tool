@@ -521,6 +521,7 @@ impl Gateway {
                     continue;
                 }
                 400 | 404 | 405 | 415 | 422 | 501 => {}
+                401 => bail!("the AI gateway did not accept the API key (401). Check it in Settings → AI server. Its answer: {text}"),
                 _ => bail!("AI gateway returned {status}: {text}"),
             }
             if declined(&text) {

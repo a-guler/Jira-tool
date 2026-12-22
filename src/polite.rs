@@ -17,8 +17,20 @@ use tokio::time::Instant;
 pub const MAX_PARALLEL: usize = 6;
 /// Tries of one request while the server says it is busy.
 pub const MAX_TRIES: u32 = 7;
+/// Tries and longest wait while somebody waits for a connection test.
+const QUICK_TRIES: u32 = 2;
+const QUICK_WAIT: Duration = Duration::from_secs(3);
 /// Longest single wait.
 const MAX_WAIT: Duration = Duration::from_secs(60);
+
+tokio::task_local! {
+    static QUICK: ();
+}
+
+/// `work` with few retries: a connection test says soon that the server is busy.
+pub async fn quick<F: std::future::Future>(work: F) -> F::Output {
+    QUICK.scope((), work).await
+}
 
 pub struct Gate {
     slots: Semaphore,
@@ -89,6 +101,10 @@ impl Gate {
     /// returned as it is (the caller reports a status that is still an error).
     pub async fn send(&self, rb: RequestBuilder) -> reqwest::Result<Response> {
         let mut attempt = 0;
+        let (tries, longest) = match QUICK.try_with(|()| ()) {
+            Ok(()) => (QUICK_TRIES, QUICK_WAIT),
+            Err(_) => (MAX_TRIES, MAX_WAIT),
+        };
         loop {
             self.wait_if_paused().await;
             // a request whose body cannot be copied is sent once
@@ -104,14 +120,14 @@ impl Gate {
                 resp.status(),
                 StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
             );
-            if !busy || attempt + 1 >= MAX_TRIES {
+            if !busy || attempt + 1 >= tries {
                 return Ok(resp);
             }
             let backoff = self.first_wait * 2u32.pow(attempt.min(5));
             let wait = retry_after(&resp)
                 .map(|w| w.max(Duration::from_millis(100)))
                 .unwrap_or(backoff)
-                .min(MAX_WAIT);
+                .min(longest);
             tracing::warn!(
                 "{} answered {}: waiting {:.1} s before trying again",
                 resp.url().host_str().unwrap_or("the server"),

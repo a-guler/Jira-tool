@@ -126,7 +126,10 @@ async fn settings_choose_from_the_lists_of_jira() {
     let v = read("?projects=SHOP", form).await;
     assert_eq!(v["ok"], false, "{v}");
     assert!(
-        v["message"].as_str().unwrap().contains("Could not reach"),
+        v["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Jira could not be reached at 127.0.0.1:9."),
         "{v}"
     );
 }

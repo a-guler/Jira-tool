@@ -1496,6 +1496,7 @@ src/
   jira.rs       Jira REST client (JiraApi trait)
   jira_cache.rs what was read from Jira, kept for a short time
   linkrules.rs  which issue types are linked how: suggest, use, check
+  trouble.rs    why Jira or Confluence could not be read, in words
   ai.rs         Ai trait, questions with a checked answer, questions about many entries
   standards/    standards: reads a PDF by place on the page, tables, clauses, test design, conformance, editions
   privacy.rs    masks what is sent to the AI and the embedding model, puts names back, list of requests

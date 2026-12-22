@@ -453,7 +453,7 @@
   .pgroup > summary { cursor:pointer; font-weight:600; display:flex; align-items:center; gap:8px; list-style:none; }
   .pgroup > summary::before { content:"▸"; color:var(--muted); transition:transform .12s; } .pgroup[open] > summary::before { transform:rotate(90deg); }
   .pgroup[open] > summary { margin-bottom:8px; } .pgroup.late > summary { color:var(--bad); }
-  .lead-warn { display:flex; flex-direction:column; gap:4px; } .lead-warn button { align-self:flex-start; margin-top:4px; }
+  .lead-warn { display:flex; flex-direction:column; gap:4px; } .lead-warn .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
   .team-panel input.search { margin-top:8px; } .user-results { margin-top:6px; } .user-row { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); font-size:13px; }
   .team-table input { width:100%; max-width:260px; } .pp-role { font-size:12px; margin-top:-4px; } .person.outside { opacity:.85; border-style:dashed; }
   .assign-sel { font-size:13px; padding:3px 6px; width:100%; max-width:170px; min-width:0; box-sizing:border-box; } .icon-btn { border:none; background:none; color:var(--muted); cursor:pointer; padding:0 4px; } .icon-btn:hover { color:var(--accent); }
@@ -569,6 +569,7 @@
   .unset { font-size:12px; padding:1px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
   .ai-answers h4 { margin:16px 0 4px; } .ai-answers p { margin:4px 0; font-size:13px; } .ai-bad { margin:6px 0 6px 12px; font-size:13px; } .ai-bad pre { max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:12px; }
   .test-result { margin-top:10px; font-size:13px; padding:8px 12px; border-radius:6px; }
+  .tr-d { margin-top:4px; font-size:12px; opacity:.8; }
   .test-result.ok { background:var(--ok-soft); color:var(--ok-ink); } .test-result.bad { background:var(--bad-soft); color:var(--bad-ink); white-space:pre-wrap; word-break:break-word; }
   .model-row { display:flex; gap:6px; align-items:center; max-width:560px; } .form .model-row input { flex:1 1 0; min-width:0; } .form .model-row select { flex:1 1 0; min-width:0; }
   .model-row button { white-space:nowrap; }
@@ -877,6 +878,18 @@ const msg = t => {
   if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(t) ? 20000 : t.length <= 40 ? 3500 : 8000);
 };
 document.addEventListener("click", e => { if (e.target.id === "msg") msg(""); });
+// A button to the part of Settings that a problem names.
+function settingsOf(text) {
+  const at = /Settings → (Jira|Confluence|AI server)(?![\w →])/.exec(text)?.[1];
+  return at ? el("button", { type: "button", class: "small", onclick: () => openSettings(at) }, `Open Settings → ${at}`) : null;
+}
+// What went wrong, on the page; with a button when it can be put right in Settings.
+// A connection test's answer: what went wrong, and below it the detail for an administrator.
+function withDetail(text) {
+  const [said, detail] = String(text ?? "").split("\n\nDetails: ");
+  return [el("span", {}, said), detail ? el("div", { class: "tr-d" }, el("span", {}, "Details:"), " ", el("span", { translate: "no" }, detail)) : null];
+}
+const errorBox = (text, ...more) => { const at = settingsOf(text); return el("div", { class: "banner" }, more, el("span", {}, text), at ? [" ", at] : null); };
 // ---- downloads: every file link says that it is working, what went wrong, and where the
 // file went (the desktop app saves to the Downloads folder and tells the page the path)
 const DL_TYPES = /[?&]format=(xlsx|csv|md|feature)\b/;
@@ -1546,20 +1559,24 @@ async function init(page) {
     openSettings();
     return;
   }
+  // without the list of projects (the token has expired, Jira is down) the app opens as usual: the
+  // stored data can be used, and the pages say what is wrong
+  let failed = null;
   try {
-    [PROJECTS, PREFS] = await Promise.all([api("/api/projects"), api("/api/prefs")]);
+    [PROJECTS, PREFS] = await Promise.all([api("/api/projects").catch(e => { failed = e; return []; }), api("/api/prefs")]);
     applyTheme(PREFS.theme);
     if (PREFS.lang && PREFS.lang !== LANG) setLang(PREFS.lang, { save: false });
-    const known = k => k && PROJECTS.some(p => p.key === k);
+    const known = k => k && (failed || PROJECTS.some(p => p.key === k));
     const start = known(PREFS.last) ? PREFS.last : PREFS.pinned.map(p => p.key).find(known) || PROJECTS[0]?.key || "";
     setProject(start, { save: false });
     MODE = PREFS.mode === "lead" ? "lead" : "engineer";
+    if (failed && !start) throw failed;
     if (page !== PAGE) showTab(page || (MODE === "lead" ? "lead-portfolio" : "overview"));
   } catch (e) {
     if (page) return;
-    showTab("report");
-    fill($("#report"), el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
-      el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings(); } }, "Check Settings")));
+    showTab("report", false);
+    fill($("#report"), settingsOf(e.message) ? errorBox(e.message) : el("div", { class: "banner" }, "Could not load Jira projects: " + e.message + " ",
+      el("a", { href: "#", onclick: ev => { ev.preventDefault(); openSettings("Jira"); } }, "Check Settings")));
   }
 }
 // ------------------------------------------------------------ theme
@@ -1598,10 +1615,13 @@ function ago(ts) {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} day${s < 172800 ? "" : "s"} ago`;
   return new Date(ts).toLocaleDateString(LOC());
 }
+function setProjectLabel(key) {
+  const p = PROJECTS.find(x => x.key === key) || PREFS.pinned.find(x => x.key === key);
+  fill($("#project-label"), key ? el("span", { translate: "no", title: p?.name || "" }, el("b", {}, key), p?.name ? ` ${p.name}` : "") : "Choose a project");
+}
 function setProject(key, { save = true } = {}) {
   $("#project").value = key || "";
-  const p = PROJECTS.find(x => x.key === key);
-  fill($("#project-label"), key ? el("span", { translate: "no", title: p?.name || "" }, el("b", {}, key), p?.name ? ` ${p.name}` : "") : "Choose a project");
+  setProjectLabel(key);
   if (save && key) api("/api/prefs", { method: "PUT", body: JSON.stringify({ last: key }) }).then(x => PREFS = x).catch(() => {});
   $("#project").onchange();
 }
@@ -1621,7 +1641,7 @@ $("#pin-btn").onclick = () => togglePin(project());
 
 function openPicker() {
   const panel = $("#picker-panel");
-  const search = el("input", { type: "search", placeholder: `Search ${PROJECTS.length} projects by key or name…`, autocomplete: "off" });
+  const search = el("input", { type: "search", placeholder: PROJECTS.length ? `Search ${PROJECTS.length} projects by key or name…` : "Search by key or name…", autocomplete: "off" });
   const list = el("div", { class: "list", role: "listbox" });
   fill(panel, search, list);
   panel.hidden = false;
@@ -1638,7 +1658,12 @@ function openPicker() {
     } else if (e.key === "Enter") { e.preventDefault(); opts[pickerActive]?.click(); }
     else if (e.key === "Escape") closePicker();
   };
-  draw();
+  if (PROJECTS.length) draw();
+  else {   // not read at the start: once more
+    fill(list, el("div", { class: "empty" }, "Reading the projects from Jira…"));
+    api("/api/projects").then(l => { PROJECTS = l; search.placeholder = tr1(`Search ${l.length} projects by key or name…`); draw(); setProjectLabel(project()); },
+      e => { draw(); list.prepend(errorBox(e.message)); });
+  }
   search.focus();
 }
 const closePicker = () => { $("#picker-panel").hidden = true; };
@@ -1792,9 +1817,10 @@ function drawHome() {
       (n?.projects || []).length > 1 ? trkSel(st.project, [["", "All my projects"], ...n.projects.map(p => [p, p])], v => { st.project = v; drawHome(); }, "Project") : null,
       kinds.length > 1 ? trkSel(st.kind, [["", "Every issue type"], ...kinds.map(k => [k, NKIND[k]])], v => { st.kind = v; drawHome(); }, "Kind") : null,
       el("label", { class: "check", title: "Your own changes in Jira are left out otherwise" }, el("input", { type: "checkbox", ...(st.own ? { checked: "" } : {}), onchange: e => { st.own = e.target.checked; localStorage.setItem("home-own", st.own ? "1" : ""); again(); } }), "My changes too")),
-    st.error ? el("div", { class: "banner" }, "Could not read Jira: " + st.error) : null,
-    (n?.problems || []).map(p => el("div", { class: "banner" }, el("b", { translate: "no" }, p.project), ": ", el("span", {}, p.error))),
+    st.error ? errorBox(st.error) : null,
+    [...new Set((n?.problems || []).map(p => p.error))].map(t => { const of = n.problems.filter(p => p.error === t && p.project).map(p => p.project); return errorBox(t, of.length ? [el("b", { translate: "no" }, of.join(", ")), ": "] : null); }),
     !n ? el("div", { class: "empty" }, st.error ? "" : "Reading what changed in Jira…")
+      : !items.length && n.problems?.length && n.problems.length >= (n.projects || []).length ? null
       : !shown.length ? el("div", { class: "card empty" }, items.length ? (done.length ? "✓ No open items." : "No items match this filter.") : "Nothing changed in this period.")
       : NLEVEL.map(([id, title, is]) => { const l = shown.filter(is); return l.length ? el("div", { class: "card nw-g nw-" + id },
           el("div", { class: "nw-gh" }, el("b", {}, title), el("span", { class: "count" }, l.length), el("span", { class: "grow" }), l.length > 1 ? el("button", { type: "button", class: "linkish", onclick: () => newsDone(l, true) }, "Mark all as done") : null),
@@ -1818,7 +1844,7 @@ function drawHome() {
 }
 function homeProjects(o) {
   if (!o) return el("div", { class: "card muted" }, "Loading…");
-  if (o.error) return el("div", { class: "banner" }, o.error);
+  if (o.error) return errorBox(o.error);
   if (!o.projects.length) return el("div", { class: "card" }, el("h3", {}, "My projects"),
     el("p", { class: "muted" }, "No pinned projects yet. Pin a project (☆ next to its name) to see its changes here."),
     project() ? el("button", { class: "primary", onclick: async () => { await togglePin(project()); loadOverview(); } }, "☆ Pin ", el("span", { translate: "no" }, project())) : null);
@@ -2009,10 +2035,11 @@ function leadProblems(retry, ...datas) {
   const group = list => { const m = new Map(); list.forEach(x => { const k = x.error; m.set(k, [...new Set([...(m.get(k) || []), x.project])]); }); return [...m]; };
   if (!errs.length && !stale.length) return null;
   const oldest = stale.map(s => s.read_at).filter(Boolean).sort()[0];
+  const at = settingsOf([...errs, ...stale].map(x => x.error).join(" "));
   return el("div", { class: "banner lead-warn" },
     group(stale).map(([e, ps]) => el("div", {}, el("b", { translate: "no" }, ps.join(", ")), ": ", el("span", {}, e), " ", el("span", {}, `Showing what was read ${ago(oldest)}.`))),
     group(errs).map(([e, ps]) => el("div", {}, el("b", { translate: "no" }, ps.join(", ")), ": ", el("span", {}, e), " ", el("span", {}, "Not shown below."))),
-    retry ? el("button", { class: "small", onclick: retry }, "Try again") : null);
+    retry || at ? el("div", { class: "row" }, retry ? el("button", { class: "small", onclick: retry }, "Try again") : null, at) : null);
 }
 // Open one test execution of a project.
 function openExec(projectKey, key) {
@@ -2025,7 +2052,7 @@ const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["p
 // ---------------------------------------------------------------- dashboard
 async function loadPortfolio(fresh) {
   const box = $("#lead-portfolio");
-  try { LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  try { LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, errorBox(e.message)); }
   if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
   const p = LEAD.portfolio;
   if (!p.projects.length) {
@@ -2196,7 +2223,7 @@ async function loadReleases(fresh) {
   if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects selected. Select them on the Dashboard."));
   if (!LEAD.releases || fresh) {
     fill(box, el("div", { class: "empty" }, "Reading releases from Jira…"));
-    try { LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    try { LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, errorBox(e.message)); }
   }
   renderReleases();
 }
@@ -2274,7 +2301,7 @@ async function loadPlans(fresh) {
   if (!LEAD.team) LEAD.team = await api("/api/team").catch(() => []);
   if (!LEAD.plans || fresh) {
     fill(box, el("div", { class: "empty" }, "Reading test plans and executions from Jira…"));
-    try { LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    try { LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, errorBox(e.message)); }
   }
   renderPlans();
 }
@@ -2462,7 +2489,7 @@ async function loadLeadReport(fresh) {
     await signedOut(r);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     md = LEAD.report = trMd(await r.text());
-  } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  } catch (e) { return fill(box, errorBox(e.message)); }
   const day = new Date().toISOString().slice(0, 10);
   setRead("lead-report", new Date().toISOString(), () => loadLeadReport(true));
   fill(box,
@@ -2818,22 +2845,24 @@ async function loadVerify() {
 }
 
 // ------------------------------------------------------------ release regression set
-const relState = { version: "", set: null, versions: null, project: null };
+const relState = { version: "", set: null, versions: null, project: null, error: "" };
 
 async function loadRelease() {
   const key = project();
   if (!key) return;
-  if (relState.project !== key) Object.assign(relState, { project: key, versions: null, set: null, version: "" });
+  if (relState.project !== key) Object.assign(relState, { project: key, versions: null, set: null, version: "", error: "" });
   if (!relState.versions) {
-    relState.versions = await api(`/api/projects/${key}/versions`).catch(e => { msg(e.message); return []; });
+    let list;
+    try { list = await api(`/api/projects/${key}/versions`); } catch (e) { if (key === project()) { relState.error = e.message; renderRelease(); } return; }
     if (key !== project()) return;
+    relState.versions = list; relState.error = "";
     const next = relState.versions.find(v => !v.released) || relState.versions[relState.versions.length - 1];
     relState.version = relState.version || next?.name || "";
   }
   const build = async () => {
-    relState.set = null; renderRelease("Building…");
+    relState.set = null; relState.error = ""; renderRelease("Building…");
     try { relState.set = await api(`/api/projects/${key}/regression?version=${encodeURIComponent(relState.version)}`); }
-    catch (e) { msg(e.message); }
+    catch (e) { relState.error = e.message; }
     if (relState.set) relState.set.read_at = new Date().toISOString();
     renderRelease();
   };
@@ -2856,6 +2885,7 @@ function renderRelease(busy) {
       s ? menuBtn("Export ▾", [{ label: "Download CSV (Excel)", href: `/api/projects/${key}/regression?version=${encodeURIComponent(s.version)}&format=csv` },
         jql("must", s.jql_must), jql("must and should", s.jql_must_should), jql("all", s.jql_all)]) : null),
     busy ? el("div", { class: "empty" }, busy) :
+    relState.error ? errorBox(relState.error) :
     !s ? el("div", { class: "empty" }, vers.length ? "The regression set could not be built. Read Jira again." : "This project has no versions (releases) in Jira.")
     : el("div", {},
       s.results_note ? el("div", { class: "banner" }, s.results_note) : null,
@@ -2953,7 +2983,7 @@ async function loadJiraLog() {
   let dupes = [];
   try {
     [rows, dupes] = await Promise.all([api(`/api/jira-log?limit=2000${q}`), api(`/api/jira-log/duplicates${q.replace("&", "?")}`).then(d => d.groups).catch(() => [])]);
-  } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  } catch (e) { return fill(box, errorBox(e.message)); }
   const shown = rows.filter(r => !jlogState.action || r.action === jlogState.action);
   const csv = () => {
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
@@ -3013,10 +3043,10 @@ async function loadTracking(force) {
   if (trkState.exec && trkState.view === "exec") return openExecution(trkState.exec, force);
   if (trkState.data && !force) return renderTracking();
   fill(box, el("div", { class: "empty" }, "Reading test executions and NCRs from Jira…"));
-  if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => []);
+  if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => null);
   const q = `days=${trkState.days}` + (trkState.version ? `&version=${encodeURIComponent(trkState.version)}` : "");
   try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`, { fresh: force }); }
-  catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+  catch (e) { return fill(box, errorBox(e.message)); }
   if (key !== project()) return;
   trkState.data.read_at = new Date().toISOString();
   renderTracking();
@@ -3051,7 +3081,7 @@ async function openExecution(execKey, force) {
 const trkPeriod = () => trkSel(trkState.days, [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [180, "Last 6 months"], [365, "Last 12 months"]], val => { trkState.days = +val; loadTracking(true); }, "Period");
 // The tracking data without drawing (for the execution picker when an execution is opened first).
 async function loadTrackingData(key) {
-  if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => []);
+  if (!trkState.versions) trkState.versions = await api(`/api/projects/${key}/versions`).catch(() => null);
   const q = `days=${trkState.days}` + (trkState.version ? `&version=${encodeURIComponent(trkState.version)}` : "");
   try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`); trkState.data.read_at = new Date().toISOString(); } catch {}
 }
@@ -3210,8 +3240,10 @@ async function loadSignoff(fresh) {
   if (sgnState.project !== key) Object.assign(sgnState, { project: key, versions: null, version: "", data: null, error: "", picked: null, numbers: {} });
   if (!sgnState.versions) {
     renderSignoff("Reading the project's releases from Jira…");
-    sgnState.versions = await api(`/api/projects/${key}/versions`).catch(e => { sgnState.error = e.message; return []; });
+    let list;
+    try { list = await api(`/api/projects/${key}/versions`); } catch (e) { if (key === project()) { sgnState.error = e.message; fill($("#signoff"), errorBox(e.message)); } return; }
     if (key !== project()) return;
+    sgnState.versions = list; sgnState.error = "";
     const next = sgnState.versions.find(v => !v.released) || sgnState.versions[sgnState.versions.length - 1];
     sgnState.version = sgnState.version || next?.name || "";
   }
@@ -3244,7 +3276,7 @@ function renderSignoff(busy) {
     el("span", { class: "grow" }),
     d ? el("a", { class: "button", href: `${base}?version=${encodeURIComponent(d.version)}&format=md`, title: "The report as it is now, not signed off, as a Markdown file" }, "Download report") : null);
   if (busy) return fill(box, bar, el("div", { class: "empty" }, busy));
-  if (sgnState.error) return fill(box, bar, el("div", { class: "banner" }, sgnState.error));
+  if (sgnState.error) return fill(box, bar, errorBox(sgnState.error));
   if (!vers.length) return fill(box, bar, el("div", { class: "empty" }, "This project has no versions (releases) in Jira. A sign-off is for one release."));
   if (!d) return fill(box, bar);
   const t = d.tests, st = d.stories, without = st.without_tests || [];
@@ -3355,7 +3387,7 @@ function renderCompare() {
     el("div", { class: "cmp-pick", role: "group", "aria-label": "Releases to compare" }, newest.filter((v, i) => i < 12 || s.picked.includes(v.name)).map(chip),
       more.length ? el("select", { "aria-label": "Add a release", ...(full ? { disabled: "" } : {}), onchange: e => { if (e.target.value) { s.picked = [...s.picked, e.target.value]; loadCompare(); } } },
         el("option", { value: "" }, "Older releases…"), more.map(v => el("option", { value: v.name, translate: "no" }, v.name))) : null),
-    bad.map(v => el("div", { class: "banner" }, el("b", { translate: "no" }, v), ": ", el("span", {}, s.numbers[v].error))),
+    bad.map(v => errorBox(s.numbers[v].error, el("b", { translate: "no" }, v), ": ")),
     unread.length ? el("div", { class: "banner" }, `The results of some test executions could not be read (${unread.join(", ")}): the figures may be incomplete. Read Jira again.`) : null,
     cols.length < 2 ? el("div", { class: "empty" }, "Choose two or more releases to compare.") :
     el("div", { class: "card cmp-card" }, el("table", { class: "cmp" },
@@ -3864,7 +3896,7 @@ const resultBtns = (list, cur, pick, label) => el("div", { class: "res-btns", ro
 function runView(x) {
   const r = runState;
   if (!r.over) return [el("div", { class: "toolbar exec-nav" }, el("button", { onclick: leaveRun }, `← ${x.key}`)),
-    r.error ? el("div", { class: "banner" }, r.error) : el("div", { class: "empty" }, "Reading the tests…")];
+    r.error ? errorBox(r.error) : el("div", { class: "empty" }, "Reading the tests…")];
   const main = el("div", { id: "run-main", class: "card" });
   dropFiles(main, l => addRunFiles(l));
   setTimeout(() => { drawRunList(); drawRunMain(); });
@@ -3920,7 +3952,7 @@ function drawRunMain() {
   const x = trkState.execData, r = runState, box = $("#run-main");
   if (!box) return;
   const d = r.data, rec = r.rec;
-  if (!d) return fill(box, r.error ? el("div", { class: "banner" }, r.error) : el("div", { class: "empty" }, "Reading the test and its steps…"));
+  if (!d) return fill(box, r.error ? errorBox(r.error) : el("div", { class: "empty" }, "Reading the test and its steps…"));
   const st = r.over.statuses, kind = statusKind(st.run, rec.status), unsent = d.recorded && !d.sent_at;
   const at = x.tests.findIndex(t => t.test === r.test);
   const after = [...x.tests.slice(at + 1), ...x.tests.slice(0, at)];
@@ -4176,7 +4208,7 @@ async function loadSuite(force) {
   if (!suiState.data || force) {
     fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
     try { suiState.data = await api(`/api/projects/${key}/suite`, { fresh: force }); suiState.done = new Set(); }
-    catch (e) { return fill($("#suite"), el("div", { class: "banner" }, e.message)); }
+    catch (e) { return fill($("#suite"), errorBox(e.message)); }
     if (key !== project()) return;
   }
   renderSuite();
@@ -4279,7 +4311,7 @@ async function scriptDialog(c, fw) {
     fill(body, el("div", { class: "empty" }, "The AI is writing the script from the test's steps…"));
     let r;
     try { r = await api(`/api/projects/${key}/automation/${c.key}`, { method: "POST", body: JSON.stringify({ framework: f }) }); }
-    catch (e) { return fill(body, el("div", { class: "banner" }, e.message)); }
+    catch (e) { return fill(body, errorBox(e.message)); }
     if (pick.value !== f) return;
     const copy = () => navigator.clipboard?.writeText(r.code).then(() => msg("Script copied."), () => msg("Could not copy: select the code instead."));
     fill(body,
@@ -4309,7 +4341,7 @@ async function loadSprint(force) {
   if (sprState.project !== key) Object.assign(sprState, { project: key, list: null, id: "", data: null, filter: "all", open: new Set() });
   if (!sprState.list || force) {
     fill(box, el("div", { class: "empty" }, "Reading the project's sprints from Jira…"));
-    try { sprState.list = await api(`/api/projects/${key}/sprints`, { fresh: force }); } catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    try { sprState.list = await api(`/api/projects/${key}/sprints`, { fresh: force }); } catch (e) { return fill(box, errorBox(e.message)); }
     if (key !== project()) return;
     const s = sprState.list.sprints;
     if (!sprState.id || !s.some(x => String(x.id) === sprState.id)) sprState.id = String((s.find(x => x.state === "active") || s.find(x => x.state === "future") || {}).id || "open");
@@ -4317,7 +4349,7 @@ async function loadSprint(force) {
   if (!sprState.data || force || sprState.data.for !== sprState.id) {
     fill(box, el("div", { class: "empty" }, "Reading the sprint's stories, their tests and results…"));
     try { sprState.data = { ...(await api(`/api/projects/${key}/sprints/${sprState.id}`)), for: sprState.id, read_at: new Date().toISOString() }; }
-    catch (e) { return fill(box, el("div", { class: "banner" }, e.message)); }
+    catch (e) { return fill(box, errorBox(e.message)); }
     if (key !== project()) return;
   }
   renderSprint();
@@ -6484,7 +6516,7 @@ function stdDiff(a, b, tag) {
 }
 
 // ------------------------------------------------------------ test sets
-const setState = { view: null, sugg: null, project: null, timer: null, shown: {}, closed: null, adding: null, sel: {} };
+const setState = { view: null, sugg: null, project: null, timer: null, shown: {}, closed: null, adding: null, sel: {}, error: "" };
 
 async function loadSets() {
   const key = project();
@@ -6497,8 +6529,9 @@ async function loadSets() {
       setState.fresh = false;
       if (key !== project()) return;
       setState.view = v; setState.sugg = sg;
-    } catch (e) { msg(e.message); renderSets(); return; }
+    } catch (e) { if (key === project()) { setState.error = e.message; renderSets(); } return; }
   }
+  setState.error = "";
   renderSets();
   watchSets();
 }
@@ -6640,7 +6673,7 @@ function suggCard(s) {
 function renderSets(busy) {
   const v = setState.view, g = setState.sugg;
   setRead("sets", v?.read_at || (v && (v.read_at = new Date().toISOString())), reloadSets, !v && !!busy);
-  if (!v) return fill($("#sets"), el("div", { class: "empty" }, busy || "Could not read the test sets."));
+  if (!v) return fill($("#sets"), busy || !setState.error ? el("div", { class: "empty" }, busy || "Could not read the test sets.") : errorBox(setState.error));
   const open = (g?.suggestions || []).filter(s => s.status === "open"), done = (g?.suggestions || []).filter(s => s.status !== "open");
   fill($("#sets"), el("div", {},
     el("datalist", { id: "set-tests" }, v.tests.map(t => el("option", { value: t.key }, t.summary))),
@@ -6942,7 +6975,17 @@ async function saveUpdatePrefs(patch) {
   checkUpdate();
 }
 
-const openSettings = () => showTab("settings");
+// `section`: the title of the part to show
+async function openSettings(section) {
+  closePicker();
+  showTab("settings");
+  if (!section) return;
+  for (let i = 0; i < 60; i++) {
+    const at = document.querySelector(`#settings .set-sec[data-title="${section.toLowerCase()}"]`);
+    if (at) return at.scrollIntoView({ block: "start" });
+    await new Promise(r => setTimeout(r, 100));
+  }
+}
 
 // ------------------------------------------------------------ setup assistant
 // First start (or Settings → Setup assistant): language and view, Jira, projects (their issue
@@ -6981,7 +7024,7 @@ function closeSetup() { $("#setup").hidden = true; document.body.classList.remov
 const suHeaders = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": SU.token } : {}) });
 const suPost = (path, body) => api(path, { method: "POST", headers: suHeaders(), body: JSON.stringify(body ?? SU.p) });
 const suResult = (ok, text, lines) => el("div", { class: "test-result " + (ok ? "ok" : "bad") }, el("span", { "aria-hidden": "true" }, ok ? "✓ " : "✗ "),
-  ok && lines ? lines.map((l, i) => i ? el("div", {}, l) : el("span", {}, l)) : el("span", {}, text));
+  ok && lines ? lines.map((l, i) => i ? el("div", {}, l) : el("span", {}, l)) : withDetail(text));
 
 function renderSetup() {
   const steps = el("ol", { class: "su-steps" }, SETUP_STEPS.map((s, i) =>
@@ -7038,6 +7081,15 @@ function withScheme(u) {
   const host = u.split(/[/:]/)[0].toLowerCase();
   return (host === "localhost" || host.startsWith("127.") || host === "0.0.0.0" || u.startsWith("[") ? "http://" : "https://") + u;
 }
+// The start address of Jira from the address of one of its pages (as the server does, settings.rs).
+function jiraStart(u) {
+  u = withScheme(u);
+  const m = /^([a-z]+:\/\/[^/?#]+)(.*)$/i.exec(u);
+  if (!m) return u;
+  if (/\.atlassian\.net$/i.test(m[1])) return m[1];
+  const at = m[2].search(/\/(?:(?:browse|secure|rest|plugins\/servlet|servicedesk)(?:[/?#]|$)|projects\/[A-Z][A-Z0-9_]+(?:[/?#]|$)|issues\/?\?|login\.jsp)/), q = m[2].search(/[?#]/);
+  return (m[1] + m[2].slice(0, at >= 0 ? at : q >= 0 ? q : undefined)).replace(/\/+$/, "");
+}
 function suJira() {
   const p = SU.p, cloud = p.jira_deployment === "cloud";
   const res = el("div", {}, SU.note.jira || null);
@@ -7045,12 +7097,12 @@ function suJira() {
     oninput: e => { p.jira_base_url = e.target.value.trim().replace(/\/+$/, ""); SU.ok.jira = false; const d = suIsCloud(p.jira_base_url) ? "cloud" : "server"; if (d !== p.jira_deployment && p.jira_base_url.includes(".")) { p.jira_deployment = d; renderSetup(); $("#su-url").focus(); $("#su-url").setSelectionRange(99999, 99999); } } });
   url.id = "su-url";
   // "jira.yourcompany.com" is taken as https://jira.yourcompany.com
-  url.addEventListener("blur", () => { const v = withScheme(url.value); if (v !== url.value.trim()) { url.value = v; url.dispatchEvent(new Event("input")); } });
+  url.addEventListener("blur", () => { const v = jiraStart(url.value); if (v !== url.value.trim()) { url.value = v; url.dispatchEvent(new Event("input")); } });
   const tokenLink = cloud ? "https://id.atlassian.com/manage-profile/security/api-tokens"
     : p.jira_base_url ? `${p.jira_base_url}/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens` : null;
   const connect = async ev => {
     if (!p.jira_base_url) return fill(res, suResult(false, "Enter the Jira address first."));
-    if (withScheme(p.jira_base_url) !== p.jira_base_url) { url.value = withScheme(p.jira_base_url); url.dispatchEvent(new Event("input")); }
+    if (jiraStart(p.jira_base_url) !== p.jira_base_url) { url.value = jiraStart(p.jira_base_url); url.dispatchEvent(new Event("input")); }
     ev.target.disabled = true; fill(res, suResult(true, "Connecting…"));
     try {
       const r = await suPost("/api/settings/test-jira");
@@ -7430,7 +7482,7 @@ async function loadLinks(force) {
   if (!st.data || force) {
     fill($("#links"), el("div", { class: "empty" }, "Reading the links of the project's issues from Jira…"));
     try { st.data = await api(`/api/projects/${key}/link-rules/check`, { fresh: force }); st.data.at = new Date().toISOString(); st.sel = new Set(); }
-    catch (e) { return fill($("#links"), el("div", { class: "banner" }, e.message)); }
+    catch (e) { return fill($("#links"), errorBox(e.message)); }
     if (key !== project()) return;
   }
   renderLinks();
@@ -7441,7 +7493,7 @@ function renderLinks() {
   setRead("links", d.at, () => loadLinks(true));
   const base = d.rows.filter(r => !st.open || !r.done), rows = base.filter(r => (st.rule == null || r.rule === st.rule) && (!st.state || r.state === st.state));
   setCount("links", d.rows.filter(r => !r.done).length);
-  if (!d.rules.length) return fill($("#links"), el("div", { class: "empty" }, "No link rules are defined yet. ", el("button", { class: "linkish", onclick: () => showTab("settings") }, "Define them in Settings → Issue links")));
+  if (!d.rules.length) return fill($("#links"), el("div", { class: "empty" }, "No link rules are defined yet. ", el("button", { class: "linkish", onclick: () => openSettings("Issue links") }, "Define them in Settings → Issue links")));
   const id = r => `${r.rule}:${r.key}`, rule = r => d.rules[r.rule], n = (i, s) => base.filter(r => r.rule === i && r.state === s).length;
   // what would be changed for a row: its different links, or the issue its text names
   const changes = r => { const u = rule(r); return r.state === "different" ? r.have.map(l => ({ from: r.key, to: l.key, link: u.link, direction: u.direction, remove: l.link_type, was: words(l), now: u.phrase })) : r.named.length === 1 ? [{ from: r.key, to: r.named[0], link: u.link, direction: u.direction, remove: "", now: u.phrase }] : []; };
@@ -7691,7 +7743,7 @@ async function loadSettings() {
     pickNotes.forEach(n => fill(n, "Reading issue types, link types and fields…"));
     try {
       const d = await api(`/api/settings/jira-lists?projects=${pickOf().join(",")}`, { method: "POST", fresh, headers: headers(), body: JSON.stringify(collect()) });
-      if (!d.ok) return quiet ? pickNotes.forEach(n => fill(n)) : say(() => [el("span", { class: "s-bad" }, `✗ ${d.message}`), " ", el("span", {}, "Enter the names manually, or connect to Jira first.")]);
+      if (!d.ok) return quiet ? pickNotes.forEach(n => fill(n)) : say(() => [el("span", { class: "s-bad" }, "✗ ", withDetail(d.message)[0]), " ", el("span", {}, "Enter the names manually, or connect to Jira first.")]);
       picks.forEach(p => p.fill(d));
       say(() => [el("span", {}, "The options below are read from your Jira."), d.problems.length ? [" ", el("span", { class: "s-mid" }, `Not readable: ${d.problems.map(tr1).join(", ")}.`)] : null]);
     } catch (e) { quiet ? pickNotes.forEach(n => fill(n)) : say(() => el("span", { class: "s-bad" }, `✗ ${e.message}`)); }
@@ -7742,7 +7794,7 @@ async function loadSettings() {
         note.textContent = "Loading models…";
         try {
           const r = await api(`/api/settings/models?target=${f.models}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
-          if (!r.ok) { note.textContent = quiet ? "" : "✗ " + r.message; pick.style.display = "none"; return; }
+          if (!r.ok) { fill(note, quiet ? null : ["✗ ", withDetail(r.message)]); pick.style.display = "none"; return; }
           const preferEmb = f.models === "embedding";
           const first = r.models.filter(m => m.embedding === preferEmb), rest = r.models.filter(m => m.embedding !== preferEmb);
           const opts = ms => ms.map(m => el("option", { value: m.id, ...(m.id === input.value ? { selected: "" } : {}) }, m.id));
@@ -7788,7 +7840,7 @@ async function loadSettings() {
   };
   const headers = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": tokenInput.value } : {}) });
   const show = (box, ok, text, lines) => fill(box, el("div", { class: "test-result " + (ok ? "ok" : "bad") },
-    ok && lines ? lines.map((l, i) => el("div", {}, (i ? "" : "✓ ") + l)) : (ok ? "✓ " : "✗ ") + text));
+    ok && lines ? lines.map((l, i) => el("div", {}, (i ? "" : "✓ ") + l)) : [ok ? "✓ " : "✗ ", withDetail(text)]));
   const test = async which => {
     show(result[which], true, "Testing…");
     try {
@@ -8190,7 +8242,7 @@ function jobRow(p, names, counts, cancel, close) {
   const running = p.state === "running", pct = p.total ? Math.round(100 * p.done / p.total) : 0;
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
   const nums = el("div", { class: "muted" }, [...counts, dur(p.elapsed_s), used ? `${fmtTok(used)} tokens` : ""].filter(Boolean).join(" · "));
-  const error = p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null;
+  const error = p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, el("span", {}, p.error), " ", settingsOf(p.error)) : null;
   if (!running) return el("div", { class: "job" },
     el("div", { class: "row" }, el("b", {}, names[p.state] || "Token budget reached"), el("div", { class: "grow" }, noteLines(p.note)), jobMore(), el("button", { class: "small", onclick: close }, "Close")),
     el("div", { class: "job-more" }, nums, stepTimes(p.steps)), error);
@@ -8259,7 +8311,7 @@ function renderJob(p) {
     tk.cached_input_tokens ? `${fmtTok(tk.cached_input_tokens)} read from the prompt cache` : null,
     p.token_budget ? `budget ${fmtTok(p.token_budget)} (${Math.min(100, Math.round(100 * used / p.token_budget))}%)` : null,
     running && p.tokens_estimate ? `~${fmtTok(p.tokens_estimate)} estimated for this run` : null].filter(Boolean).join(" · ");
-  const error = p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, p.error) : null;
+  const error = p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, el("span", {}, p.error), " ", settingsOf(p.error)) : null;
   if (!running) return fill(box, el("div", { class: "job" },
     el("div", { class: "row" }, el("b", {}, p.note && p.state === "cancelled" ? "Automatic analysis paused" : head), el("span", { class: "muted" }, p.project + (p.automatic ? " · automatic" : "")),
       el("div", { class: "grow" }, p.note ? noteLines(p.note) : el("span", { class: "muted" }, counts)), jobMore(),

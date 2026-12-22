@@ -362,6 +362,10 @@ impl Analyzer {
     ) -> Result<std::result::Result<Value, ExecProblem>> {
         let found = match self.jira.search(&format!("key in ({key})"), 1).await {
             Ok(f) => f,
+            // the connection itself fails: that says nothing about the execution
+            Err(e) if crate::trouble::of(&e).is_some_and(crate::trouble::Refused::general) => {
+                return Err(e)
+            }
             Err(e) => {
                 return Ok(Err(ExecProblem::NotFound(format!(
                     "{key} could not be read from Jira: {e:#}"

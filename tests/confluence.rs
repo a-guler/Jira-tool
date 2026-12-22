@@ -325,7 +325,7 @@ async fn problems_are_told_in_words_and_the_token_stays_home() {
     assert_eq!(code, 502);
     let e = e["detail"].as_str().unwrap();
     assert!(
-        e.starts_with("Confluence refused the request: check the token"),
+        e.starts_with("Confluence did not accept the access token (401)."),
         "{e}"
     );
     let test = json!({"confluence_api_token": "old"});

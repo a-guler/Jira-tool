@@ -165,6 +165,36 @@ pub fn with_scheme(u: &str) -> String {
     format!("{}://{u}", if local { "http" } else { "https" })
 }
 
+/// The start address of a Jira from the address of one of its pages, as copied from the browser:
+/// `https://jira.example.com/browse/ABC-1` or `…/secure/Dashboard.jspa`. A path of Jira's own
+/// (`https://example.com/jira`) stays.
+pub fn jira_start(u: &str) -> String {
+    static PAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?x) /(?: (?:browse|secure|rest|plugins/servlet|servicedesk) (?:[/?\#]|$)
+                      | projects/[A-Z][A-Z0-9_]+ (?:[/?\#]|$)
+                      | issues/?\?
+                      | login\.jsp )",
+        )
+        .unwrap()
+    });
+    let u = with_scheme(u);
+    let Some(host) = u.find("://").map(|i| i + 3) else {
+        return u;
+    };
+    let path = u[host..].find(['/', '?', '#']).map(|i| i + host);
+    let Some(path) = path else { return u };
+    // Jira Cloud has no path of its own
+    let end = if u[host..path].ends_with(".atlassian.net") {
+        path
+    } else {
+        let page = PAGE.find(&u[path..]).map(|m| path + m.start());
+        let query = u[path..].find(['?', '#']).map(|i| path + i);
+        page.or(query).unwrap_or(u.len())
+    };
+    u[..end].trim_end_matches('/').to_string()
+}
+
 impl SettingsPatch {
     /// Drop empty secrets (= "keep current") and apply `clear`.
     fn normalise(mut self) -> Self {
@@ -301,7 +331,7 @@ impl SettingsPatch {
             s.update_channel = c;
         }
         if let Some(u) = &p.jira_base_url {
-            let u = with_scheme(u);
+            let u = jira_start(u);
             if !url_ok(&u) {
                 bail!("Jira address must start with http:// or https://");
             }

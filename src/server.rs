@@ -343,7 +343,12 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
             return b;
         }
         tracing::error!("{e:#}");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))
+        // Jira's fault is not one of this app
+        let status = match crate::trouble::of(&e) {
+            Some(_) => StatusCode::BAD_GATEWAY,
+            None => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        ApiError(status, crate::trouble::text(&e))
     }
 }
 type ApiResult<T> = Result<T, ApiError>;
@@ -878,7 +883,7 @@ fn end_with(t: &Tracker, e: &anyhow::Error) {
     } else if e.is::<crate::analyzer::BudgetReached>() {
         t.finish(JobState::LimitReached, Some(format!("{e:#}")))
     } else {
-        t.finish(JobState::Failed, Some(format!("{e:#}")))
+        t.finish(JobState::Failed, Some(crate::trouble::text(e)))
     }
 }
 
@@ -1278,12 +1283,12 @@ async fn news(State(app): State<AppState>, Query(q): Query<NewsQuery>) -> ApiRes
     for (k, r) in keys.iter().zip(found) {
         match r {
             Ok(v) => items.extend(v),
-            Err(e) => problems.push(json!({"project": k, "error": format!("{e:#}")})),
+            Err(e) => problems.push(json!({"project": k, "error": crate::trouble::text(&e)})),
         }
     }
     crate::news::sort(&mut items);
     let mine = mine.unwrap_or_else(|e| {
-        problems.push(json!({"project": "", "error": format!("{e:#}")}));
+        problems.push(json!({"project": "", "error": crate::trouble::text(&e)}));
         vec![]
     });
     Ok(Json(json!({
@@ -1609,22 +1614,10 @@ struct LeadQuery {
     format: Option<String>,
 }
 
-/// A Jira error in a few words: a rate limit or an unreachable Jira is said plainly.
+/// An error of Jira or the AI server, at a length a page can show.
 fn jira_error_text(e: &anyhow::Error) -> String {
-    let full = format!("{e:#}");
-    // the same status from the AI server is not Jira's
-    if crate::ai::from_ai(e) {
-        full.chars().take(900).collect()
-    } else if full.contains("429") {
-        "Jira is limiting requests right now (429 Too Many Requests); several retries were made"
-            .into()
-    } else if full.contains("503") {
-        "Jira is overloaded right now (503)".into()
-    } else if full.contains("401") || full.contains("403") {
-        "Jira refused the request: check the token in Settings → Jira".into()
-    } else {
-        full.chars().take(300).collect()
-    }
+    let long = if crate::ai::from_ai(e) { 900 } else { 500 };
+    crate::trouble::text(e).chars().take(long).collect()
 }
 
 /// How long releases and test plans read from Jira are re-used.
@@ -2474,33 +2467,45 @@ async fn test_jira(
     let (_, s) = app.preview(patch).map_err(bad_request)?;
     let (jira, _) = build_backends(&s, &app.demo_jira, &app.sent).map_err(bad_request)?;
     let t = Instant::now();
-    Ok(Json(match jira.list_projects().await {
-        Ok(p) => json!({
-            "ok": true,
-            "message": format!("Connected. {} project(s) visible{}.", p.len(),
-                if p.is_empty() { String::new() } else {
-                    format!(": {}", p.iter().take(8).map(|p| p.key.as_str()).collect::<Vec<_>>().join(", "))
-                }),
-            "ms": t.elapsed().as_millis(),
-            "projects": p.iter().map(|p| json!({"key": p.key, "name": p.name})).collect::<Vec<_>>(),
-        }),
-        Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
-    }))
+    Ok(Json(
+        match crate::polite::quick(jira.list_projects()).await {
+            Ok(p) => json!({
+                "ok": true,
+                "message": format!("Connected. {} project(s) visible{}.", p.len(),
+                    if p.is_empty() { String::new() } else {
+                        format!(": {}", p.iter().take(8).map(|p| p.key.as_str()).collect::<Vec<_>>().join(", "))
+                    }),
+                "ms": t.elapsed().as_millis(),
+                "projects": p.iter().map(|p| json!({"key": p.key, "name": p.name})).collect::<Vec<_>>(),
+            }),
+            Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
+        },
+    ))
 }
 
 /// Turn common connection errors into advice; keep the technical detail after it.
 fn explain(e: &anyhow::Error, what: &str, url: &str) -> String {
+    if let Some(r) = crate::trouble::of(e) {
+        return r.for_test();
+    }
     let raw = format!("{e:#}");
-    let ai = what.contains("AI");
-    let hint = if ai && (raw.contains("401") || raw.contains("Incorrect API key")) {
+    // the status, not any number in the text ("SHOP-401")
+    let status = |n: u16| {
+        [
+            format!("returned {n}"),
+            format!("({n})"),
+            format!("answered {n}"),
+        ]
+        .iter()
+        .any(|t| raw.contains(t))
+    };
+    let hint = if status(401) || raw.contains("Incorrect API key") {
         format!("{what} rejected the API key (401). Check the key, and the auth header and prefix.")
-    } else if raw.contains("error sending request") || raw.contains("Connect") {
+    } else if raw.contains("error sending request") || raw.contains("(Connect)") {
         format!("Could not reach {what} at {url}. Check the address, and that this machine can reach it (VPN, proxy, firewall).")
-    } else if raw.contains("401") {
-        format!("{what} rejected the credentials (401). Check the email and token.")
-    } else if raw.contains("403") {
+    } else if status(403) {
         format!("{what} refused access (403). The account may lack permission, or the auth header/prefix is wrong.")
-    } else if raw.contains("404") {
+    } else if status(404) {
         format!("{what} answered 404. The address may be wrong (for AI servers it usually ends in /v1), or the model name is unknown.")
     } else {
         return raw;
@@ -2797,7 +2802,7 @@ async fn discover_jira(
         return Err(ApiError(StatusCode::BAD_REQUEST, "choose a project".into()));
     }
     Ok(Json(
-        match crate::setup::discover(jira.as_ref(), &key).await {
+        match crate::polite::quick(crate::setup::discover(jira.as_ref(), &key)).await {
             Ok(mut v) => {
                 v["ok"] = json!(true);
                 v["project"] = json!(key);
@@ -2834,7 +2839,7 @@ async fn jira_lists(
     let mut kinds = s.ncr_types.clone();
     kinds.extend(["Bug".to_string(), "Hata".to_string()]);
     Ok(Json(
-        match crate::setup::lists(jira.as_ref(), &keys, &kinds).await {
+        match crate::polite::quick(crate::setup::lists(jira.as_ref(), &keys, &kinds)).await {
             Ok(mut v) => {
                 v["ok"] = json!(true);
                 v
@@ -3920,23 +3925,21 @@ fn spec_error(e: anyhow::Error) -> ApiError {
 }
 
 /// What went wrong with Confluence, in words the user can act on.
-fn page_error(e: anyhow::Error, s: &Settings) -> ApiError {
+fn page_error(e: anyhow::Error) -> ApiError {
+    use crate::trouble::{of, text, Kind};
     let m = format!("{e:#}");
-    let (code, text) = if m.contains("address") || m.contains("Confluence in Settings") {
+    let (code, text) = if let Some(r) = of(&e) {
+        if r.kind == Kind::Missing {
+            let t = "Confluence has no such page, or the token's owner may not read it";
+            (StatusCode::NOT_FOUND, t.to_string())
+        } else {
+            tracing::warn!("Confluence: {m}");
+            (StatusCode::BAD_GATEWAY, text(&e))
+        }
+    } else if m.starts_with("Confluence has no page") {
+        (StatusCode::NOT_FOUND, m)
+    } else if m.contains("address") || m.contains("Confluence in Settings") {
         (StatusCode::BAD_REQUEST, m)
-    } else if m.contains("asking Confluence") {
-        let base = crate::confluence::base_of(s);
-        tracing::warn!("Confluence: {m}");
-        let t = format!("Could not reach Confluence at {base}. Check the address, and that this machine can reach it (VPN, proxy, firewall).");
-        (StatusCode::BAD_GATEWAY, t)
-    } else if m.contains("Confluence returned 401") || m.contains("Confluence returned 403") {
-        let t = "Confluence refused the request: check the token in Settings → Confluence, and that its owner may read this page";
-        (StatusCode::BAD_GATEWAY, t.to_string())
-    } else if m.contains("Confluence returned 404") {
-        let t = "Confluence has no such page, or the token's owner may not read it";
-        (StatusCode::NOT_FOUND, t.to_string())
-    } else if m.contains("Confluence returned") {
-        (StatusCode::BAD_GATEWAY, m)
     } else {
         return spec_error(e);
     };
@@ -3968,7 +3971,7 @@ async fn read_page(
         }
     }
     let doc = a.add_page(&key, &b.page, b.children).await;
-    Ok(Json(doc.map_err(|e| page_error(e, &a.s))?))
+    Ok(Json(doc.map_err(page_error)?))
 }
 
 /// Whether a specification's pages changed in Confluence since they were read.
@@ -3978,7 +3981,7 @@ async fn page_changes(
 ) -> ApiResult<Json<Value>> {
     let a = app.get();
     let c = a.page_changes(&key, &doc).await;
-    Ok(Json(json!(c.map_err(|e| page_error(e, &a.s))?)))
+    Ok(Json(json!(c.map_err(page_error)?)))
 }
 
 async fn test_confluence(
@@ -3994,7 +3997,7 @@ async fn test_confluence(
         ));
     };
     let t = Instant::now();
-    Ok(Json(match c.who().await {
+    Ok(Json(match crate::polite::quick(c.who()).await {
         Ok(who) => json!({
             "ok": true, "ms": t.elapsed().as_millis(),
             "message": match who {

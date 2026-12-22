@@ -555,6 +555,26 @@ rows, the drafts 25 stories) with *Show more* / *Show all*; `dataSearch` filters
 rows on the page, and a redraw keeps how many were shown.
 The lead status report's Markdown is translated line by line (`trMd`) before it is shown or copied.
 
+### Errors of Jira and Confluence (`trouble.rs`)
+
+Every answer that is not what was asked for becomes a `Refused` with a `Kind` (token, CAPTCHA, web page
+instead of data, access, missing, limited, down, refused, no host, no answer, slow, certificate, broken).
+`Reached::reached` does it for a request without an answer, `json_of` for the answer. A 2xx answer that is
+not JSON is a sign-in page, not data. The raw answer goes to the log only; `said` keeps Jira's own reasons
+(`errorMessages`, `errors`, `message`) and drops HTML.
+
+- Two wordings: `Display` for pages ("enter a new one in Settings → Jira") and `for_test` for connection
+  tests, with the path and status as a last line for an administrator. No code looks for "401" in a text.
+- `general()` = the connection itself fails. Then the context ("Jira search failed") says nothing and
+  is left out, and functions that explain a missing thing otherwise (no boards, no such execution) return the
+  error instead.
+- The API answers 502 with the text, so 500 stays a fault of this app.
+- Connection tests run in `polite::quick`: two tries and short waits.
+- `settings::jira_start` (and `jiraStart` on the page) shortens the address of a page to the start address. A context
+  path of the server's own stays.
+- On the page: `errorBox` adds a button when the text names a part of Settings. A read that failed is never
+  kept as "nothing there". The app also starts without the list of projects.
+
 ### Jira rate limits (`polite.rs`)
 `JiraClient` and `XrayCloud` send every request through a `Gate`: a semaphore of 6 requests in
 flight, and on 429 / 503 a shared pause (`Retry-After`, else a doubling back-off from 2 s, at most

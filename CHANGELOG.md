@@ -2,6 +2,22 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.73.0
+- Error messages: when Jira or Confluence cannot be read, the app says what is wrong and what to do, for example that the access token has expired. Web pages and technical texts are no longer shown.
+- Error messages: a button next to the message opens the right part of Settings.
+- Setup: the address of any Jira page can be pasted. The app shortens it to the start address.
+- Setup: the connection test tells a wrong token, a wrong address, a sign-in page, a CAPTCHA, a certificate that is not trusted and a missing network connection apart. It answers within seconds when Jira is down.
+- Fixed: with an expired token the app started with "No report yet". It now opens as usual, with the reason and the stored data.
+- Fixed: Regression set and Sign-off said that the project has no versions when Jira could not be read, also after a new token was entered.
+
+### Türkçe
+- Hata mesajları: Jira veya Confluence okunamadığında uygulama, sorunun ne olduğunu ve ne yapılacağını söyler; örneğin erişim token'ının süresinin dolduğunu. Web sayfaları ve teknik metinler artık gösterilmez.
+- Hata mesajları: Mesajın yanındaki düğme, Ayarlar'ın ilgili bölümünü açar.
+- Kurulum: Herhangi bir Jira sayfasının adresi yapıştırılabilir. Uygulama bunu başlangıç adresine kısaltır.
+- Kurulum: Bağlantı testi; yanlış token, yanlış adres, oturum açma sayfası, CAPTCHA, güvenilmeyen sertifika ve ağ bağlantısı sorununu birbirinden ayırır. Jira kapalıyken saniyeler içinde yanıt verir.
+- Düzeltildi: Token'ın süresi dolduğunda uygulama "Henüz rapor yok" ile açılıyordu. Artık her zamanki gibi, nedeni ve kayıtlı verileri göstererek açılır.
+- Düzeltildi: Jira okunamadığında Regresyon seti ve Onay, projenin sürümü olmadığını söylüyordu; yeni bir token girildikten sonra da.
+
 ## 0.72.0
 - Issue links: a new section in Settings describes which issue types are linked how, for example "NCR is created by Test Execution". The rules are shown as a diagram, and the app can suggest them from the links in a project.
 - Issue links: new tests, bugs and NCRs are linked as the rules say. An NCR from a failed test can be linked to its test execution as well.

@@ -222,6 +222,10 @@ impl Analyzer {
         let (sprints, note) = match self.jira.sprints(project).await {
             Ok(s) if s.is_empty() => (s, Some("No scrum board with sprints was found for this project, so its open stories are shown.")),
             Ok(s) => (s, None),
+            // the connection itself fails: the stories could not be read either
+            Err(e) if crate::trouble::of(&e).is_some_and(crate::trouble::Refused::general) => {
+                return Err(e)
+            }
             Err(e) => {
                 tracing::warn!("sprints of {project} not read: {e:#}");
                 (vec![], Some("The sprints could not be read (they need Jira Software boards), so the project's open stories are shown."))
