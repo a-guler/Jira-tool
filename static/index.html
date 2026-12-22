@@ -121,6 +121,15 @@
   input.search { min-width:200px; }
   a.drafts-link { display:inline-block; margin-top:6px; font-size:13px; }
   .set-layout { display:grid; grid-template-columns:200px 1fr; gap:18px; align-items:start; }
+  .lr-wide { grid-column:1 / -1; } .lr-dia { overflow-x:auto; border:1px solid var(--line); border-radius:8px; padding:14px 14px 8px; margin-bottom:10px; background:var(--subtle); }
+  .lr-svg { display:block; width:100%; height:auto; margin:0 auto; } .lr-svg text { font-size:12px; fill:var(--ink); } .lr-n rect { fill:var(--card); stroke:var(--field-line); } .lr-n text { font-weight:600; }
+  .lr-e { cursor:pointer; outline:none; } .lr-line { fill:none; stroke:var(--muted); stroke-width:1.4; stroke-dasharray:5 4; } .lr-e.must .lr-line { stroke-dasharray:none; stroke-width:1.7; } .lr-hit { fill:none; stroke:transparent; stroke-width:14; }
+  .lr-tip { fill:var(--muted); } .lr-bg { fill:var(--subtle); } .lr-e:hover .lr-line, .lr-e.on .lr-line, .lr-e:focus-visible .lr-line { stroke:var(--accent); stroke-width:2.2; } .lr-e:hover text, .lr-e.on text, .lr-e:focus-visible text { fill:var(--accent); }
+  .lr-key { display:flex; gap:16px; font-size:12px; margin-top:8px; } .lr-key > span { display:inline-flex; gap:6px; align-items:center; } .lr-key i { width:24px; border-top:1.5px dashed var(--muted); } .lr-key i.must { border-top:2px solid var(--muted); }
+  .lr-list { border:1px solid var(--line); border-radius:8px; margin-bottom:10px; } .lr-row { display:flex; gap:8px; align-items:center; padding:7px 10px; } .lr-row + .lr-row { border-top:1px solid var(--line); } .lr-row > div { flex:1; min-width:0; } .lr-row:hover { background:var(--subtle); }
+  .lr-phrase { color:var(--accent); } .lr-sub { display:flex; gap:4px 10px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted); margin-top:2px; }
+  .lr-check { display:flex; gap:8px; align-items:flex-start; margin:8px 0; } .lr-check input { margin-top:3px; } .lr-check small { display:block; } .lr-only { display:flex; gap:8px; margin:0 0 8px 24px; } .lr-only[hidden] { display:none; } .lr-only input { flex:1; } .lr-sugs { max-height:50vh; overflow:auto; }
+  .lnk-rules tbody tr { cursor:pointer; } .lnk-rules tbody tr:hover, .lnk-rules tbody tr.on { background:var(--accent-soft); } .lnk-open { display:inline-flex; gap:4px; align-items:center; } .lnk-sub { font-size:12px; } .lnk-defs { margin:6px 0 0; padding-left:18px; }
   .set-nav { position:sticky; top:56px; display:flex; flex-direction:column; gap:2px; }
   .set-nav input { min-width:0; width:100%; margin-bottom:8px; }
   .set-nav a { color:var(--muted); text-decoration:none; padding:3px 10px; border-radius:6px; }
@@ -755,6 +764,7 @@
   <section id="standards" hidden></section>
   <section id="knowledge" hidden></section>
   <section id="fields" hidden></section>
+  <section id="links" hidden></section>
   <section id="suite" hidden></section>
   <section id="ncr" hidden></section>
   <section id="sprint" hidden></section>
@@ -1197,7 +1207,7 @@ const icon = id => { const s = document.createElementNS("http://www.w3.org/2000/
 // [id, name, place in the menu, pages: [page, name in the head]]
 const NAV = [
   ["home", "Home", "top", [["overview"]]],
-  ["coverage", "Coverage", "project", [["report", "Report"], ["fields", "Field suggestions"]]],
+  ["coverage", "Coverage", "project", [["report", "Report"], ["fields", "Field suggestions"], ["links", "Links"]]],
   ["stories", "Stories", "project", [["specs", "Specifications"], ["standards", "Standards"], ["stories", "Missing stories"], ["epics", "Epic grouping"]]],
   ["tests", "Tests", "project", [["drafts", "Drafts"], ["suite", "Health checks"], ["automation", "Automation"], ["sets", "Test sets"]]],
   ["release", "Sprint & release", "project", [["sprint", "Sprint"], ["tracking", "Test executions"], ["release", "Regression set"], ["signoff", "Sign-off"], ["compare", "Compare releases"]]],
@@ -1214,7 +1224,7 @@ const VIEW = { stories: () => stState.mode = "gaps", epics: () => stState.mode =
   signoff: () => sgnState.compare = false, compare: () => sgnState.compare = true, tracking: () => trkState.view = "exec", ncrs: () => trkState.view = "ncr" };
 // What each page loads when it is opened.
 const TAB_LOAD = {
-  overview: () => loadOverview(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), ncr: () => loadVerify(),
+  overview: () => loadOverview(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), links: () => loadLinks(), ncr: () => loadVerify(),
   sprint: () => loadSprint(), suite: () => loadSuite(), automation: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
   sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
@@ -1225,6 +1235,7 @@ const HELP = {
     "An issue remains listed until you mark it as done and reappears when it is changed again. This affects only the list, not Jira."],
   report: ["Test coverage of each story according to the last analysis, sorted by urgency. Select a group above the table to filter the list."],
   fields: ["Identifies incorrect or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story.", "Every change requires your review before it is written to Jira."],
+  links: ["Issues whose links are missing or differ from the link rules in Settings → Issue links.", "Issue keys mentioned in the text of an issue are offered as the linked issue. Every change requires your approval and can be undone under Jira changes."],
   specs: ["Takes a specification through the complete test process: coverage of its requirements by stories, draft stories for uncovered requirements, draft tests for every acceptance criterion, end-to-end tests, and grouping into epics and test sets. You review each step; nothing is created in Jira without your approval.",
     "Requirements are recognised as sentences with shall, must or should (-malıdır, -melidir), as items with a number or ID such as REQ-012, or as rows of a requirements table. Only the requirements are stored, not the file."],
   standards: ["Imports a standard that the product must comply with (for example MIL-STD or STANAG), with its rules, code tables, field formats, limits, procedures and figures. You select the chapters that apply; tests are designed for them with the clause and page they verify, and the conformance matrix shows the result of every clause.",
@@ -1278,7 +1289,7 @@ function drawNav() {
 function drawHead() {
   const [, name, , pages] = navOf(PAGE), read = READS[PAGE], help = HELP[PAGE];
   fill($("#page-head"), el("div", { class: "ph" }, el("h1", {}, name),
-      pages.length > 1 ? el("div", { class: "ptabs", role: "tablist" }, pages.map(([p, l]) => el("button", { type: "button", role: "tab", class: "ptab" + (p === PAGE ? " active" : ""), "aria-selected": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) },
+      pages.length > 1 ? el("div", { class: "ptabs", role: "tablist" }, pages.filter(([p]) => p !== "links" || CFG.link_rules || p === PAGE).map(([p, l]) => el("button", { type: "button", role: "tab", class: "ptab" + (p === PAGE ? " active" : ""), "aria-selected": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) },
         el("span", {}, l), COUNTS[p] ? el("span", { class: "count" }, COUNTS[p]) : null))) : null,
       el("div", { class: "ph-r" },
         read ? [read.busy ? el("span", {}, "Reading Jira…") : read.at ? el("span", {}, `Read ${ago(read.at)}`) : null,
@@ -3616,6 +3627,7 @@ function execView(x, execs) {
         trkKpi(notRun, "Not run yet"),
         trkKpi(x.pass_rate == null ? "–" : x.pass_rate + "%", "Pass rate (of those run)", rateCls(x.pass_rate))),
       execBurn(x)] : null,
+    x.defects?.length ? el("div", { class: "card" }, el("b", {}, "NCRs and bugs linked to this execution"), el("ul", { class: "lnk-defs" }, x.defects.map(b => el("li", {}, jk(b.key), " ", el("span", { translate: "no" }, b.summary), " ", el("span", { class: "muted" }, b.done ? "resolved" : b.status || b.type))))) : null,
     x.tests.length ? el("div", { class: "card" },
       el("div", { class: "toolbar", style: "margin-bottom:8px" },
         x.results ? el("div", { class: "modes", role: "group", "aria-label": "Show" }, filters.map(([k, l]) =>
@@ -4515,7 +4527,7 @@ async function bugDialog(x, t, pre = {}) {
     const f = {
       summary: el("input", { maxlength: 250, value: dr.summary, translate: "no" }),
       // bug types, and the project's NCR types for a nonconformity found by the test
-      type: el("select", { onchange: () => { idle(); drawSeverity(); } }, ncrTypes.length
+      type: el("select", { onchange: () => { idle(); drawSeverity(); drawLinks(); } }, ncrTypes.length
         ? [el("optgroup", { label: "Bugs" }, opts(d.issue_types, d.issue_type)), el("optgroup", { label: "NCRs" }, opts(ncrTypes, d.issue_type))]
         : opts(d.issue_types, d.issue_type)),
       steps: el("textarea", { rows: Math.min(8, Math.max(3, dr.steps.length + 1)), translate: "no" }, dr.steps.join("\n")),
@@ -4525,6 +4537,10 @@ async function bugDialog(x, t, pre = {}) {
       severity: null,
       priority: d.priorities.length ? el("select", {}, opts(d.priorities, dr.priority, "(Jira's default)")) : null,
     };
+    // by the link rules, for the type chosen
+    const linksAt = el("span"), links = () => d.links_by_type?.[f.type.value] || [];
+    function drawLinks() { fill(linksAt, links().map((l, i) => [i ? ", " : "", el("span", { translate: "no" }, l.text), " ", jk(l.key), " ", el("span", {}, "("), el("span", { translate: "no" }, l.type), ")"])); }
+    drawLinks();
     const create = el("button", { class: "primary" });
     create.onclick = send;
     function idle() { create.disabled = false; create.textContent = `Create ${f.type.value} in Jira…`; }
@@ -4590,7 +4606,8 @@ async function bugDialog(x, t, pre = {}) {
       if (!b.summary) { f.summary.focus(); return msg("The bug needs a summary."); }
       if (sevNeeded && !b.severity) { f.severity.focus(); return msg("Choose a severity: your Jira requires one for this issue type."); }
       const ok = await ask([`"${b.summary}"`,
-        `Linked to the test ${t.test}${b.story ? ` and the story ${b.story}` : ""}, and added to the run of ${t.test} in ${x.key} where Xray allows it.`,
+        ...links().map(l => `Link: ${l.text} ${l.key}`),
+        `Added to the run of ${t.test} in ${x.key} where Xray allows it.`,
         ...(f.severity ? [b.severity ? `Severity: ${b.severity}.` : "No severity."] : []),
         b.labels.length ? `Labels: ${b.labels.join(", ")}.` : "No labels.",
         b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s.",
@@ -4653,8 +4670,7 @@ async function bugDialog(x, t, pre = {}) {
       el("div", { class: "bug-f" }, el("span", {}, "Feedback for the AI"), feedbackChat({ on, kind: "report", talk })),
       meta,
       filesAt,
-      el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", jk(t.test), " ", el("span", {}, "(test)"),
-        d.story ? [", ", jk(d.story.key), " ", el("span", {}, "(story)")] : [" ", el("span", {}, "(no story found)")],
+      el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", linksAt, d.story ? null : [" ", el("span", {}, "(no story found)")],
         " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
       el("div", { class: "bug-actions" }, create, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"),
         el("span", { class: "muted" }, "Drafted by the AI from your description and the test: review it before creating it.")),
@@ -7250,6 +7266,230 @@ function suFinish() {
   ];
 }
 
+// ------------------------------------------------------------ link rules
+// Which issue types are linked how, and in which case: a diagram and a list in Settings, and the
+// issues of a project that do not follow them on the page Links.
+const LINK_CASES = { covers: ["Test coverage", "A test checks this issue. Used when tests are created."], found: ["Found by a test", "The issue was reported from a failed test. Used when bugs and NCRs are created."],
+  verifies: ["Test of a fix", "A test checks that the fix works."], fixes: ["Fix", "The issue that corrects an NCR or bug. Used in NCR verification."], other: ["Other", "Any other relation, described in your own words."] };
+const typeNames = v => v.map((t, i) => [i ? " / " : "", el("span", { translate: "no" }, t)]);
+const ruleWords = r => [el("b", {}, typeNames(r.from)), " ", el("span", { class: "lr-phrase", translate: "no" }, r.phrase || r.link), " ", el("b", {}, typeNames(r.to))];
+const typeKey = t => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+// The column of an issue type: what is built, how it is tested, where it is run, what was found.
+function linkColumn(t) {
+  const k = typeKey(t), same = v => (v || []).some(x => typeKey(x) === k);
+  if (same(CFG.ncr_types) || /^ncr|nonconform|uygunsuz|bug|defect|hata/.test(k)) return 3;
+  if (/execution|testrun|testcycle|testplan|koşum/.test(k)) return 2;
+  if (same([CFG.test_issue_type]) || /^test|precondition|önkoşul/.test(k)) return 1;
+  return 0;
+}
+// Issue types as boxes, rules as arrows with the words of the link; `onPick(i)` when one is clicked.
+function linkDiagram(rules, onPick) {
+  const S = (tag, attrs, ...kids) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); kids.forEach(c => e.append(c)); return e; };
+  const wide = (s, px = 6.9) => Math.ceil([...s].length * px);
+  const nodes = new Map(), edges = [];
+  const node = t => { const k = typeKey(t); if (!nodes.has(k)) nodes.set(k, { name: t, col: linkColumn(t), ports: [] }); return nodes.get(k); };
+  rules.forEach((r, i) => r.from.forEach(f => r.to.forEach(t => edges.push({ i, r, a: node(f), b: node(t), text: r.phrase || r.link }))));
+  if (!edges.length) return null;
+  // a type that is only linked with what was found (a change request) stands behind it
+  for (const n of nodes.values()) if (!n.col && edges.some(e => e.a === n || e.b === n) && edges.filter(e => e.a === n || e.b === n).every(e => (e.a === n ? e.b : e.a).col === 3)) n.last = true;
+  for (const n of nodes.values()) if (n.last) n.col = 4;
+  const used = [...new Set([...nodes.values()].map(n => n.col))].sort(), cols = used.map(c => [...nodes.values()].filter(n => n.col === c));
+  cols.forEach((v, c) => v.forEach(n => { n.c = c; }));
+  // where each arrow runs: between neighbours through the gap, within a column beside it, else over the top
+  const gaps = cols.map(() => []), lanes = [];
+  for (const e of edges) {
+    const d = e.b.c - e.a.c;
+    if (Math.abs(d) > 1) { lanes.push(e); e.sa = Math.sign(d); e.sb = -e.sa; }
+    else { gaps[d < 0 ? e.b.c : e.a.c].push(e); e.sa = d < 0 ? -1 : 1; e.sb = d ? -e.sa : 1; }
+    e.a.ports.push({ e, end: "a", side: e.sa }); e.b.ports.push({ e, end: "b", side: e.sb });
+  }
+  lanes.sort((x, y) => Math.abs(x.b.c - x.a.c) - Math.abs(y.b.c - y.a.c));
+  const top = lanes.length ? lanes.length * 24 + 12 : 4;
+  let x = 2;
+  cols.forEach((v, c) => {
+    const w = Math.max(84, ...v.map(n => wide(n.name, 7.3) + 24)); let y = top;
+    for (const n of v) { const most = Math.max(...[-1, 1].map(s => n.ports.filter(p => p.side === s).length)); Object.assign(n, { x, w, y, h: Math.max(34, most * 13 + 10) }); y += n.h + 24; }
+    v.bottom = y - 24;
+    const text = Math.max(0, ...gaps[c].map(e => wide(e.text)));
+    x += w; v.gap = x; v.gw = c === cols.length - 1 ? (text ? text + 40 : 2) : Math.max(text ? text + 76 : 0, 50 + lanes.length * 14); x += v.gw;
+  });
+  // columns are centred on the tallest
+  const need = Math.max(...cols.map(v => v.bottom), ...gaps.map(g => top + g.length * 21));
+  cols.forEach(v => { const move = (need - v.bottom) / 2; v.forEach(n => { n.y += move; }); });
+  const mid = n => n.y + n.h / 2;
+  // where the arrows meet a box: in the order of their other ends
+  for (const n of nodes.values()) for (const s of [-1, 1]) {
+    const v = n.ports.filter(p => p.side === s), at = p => lanes.includes(p.e) ? -1000 : mid(p.end === "a" ? p.e.b : p.e.a);
+    v.sort((p, q) => at(p) - at(q)).forEach((p, i) => { p.e["y" + p.end] = n.y + n.h * (i + 1) / (v.length + 1); p.e["x" + p.end] = s > 0 ? n.x + n.w : n.x; });
+  }
+  const line = pts => { let d = `M${pts[0]}`; for (let i = 1; i < pts.length - 1; i++) { const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]], cut = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, k = Math.min(9, l / 2) / l; return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; }; d += `L${cut(b, a)}Q${b} ${cut(b, c)}`; } return d + `L${pts[pts.length - 1]}`; };
+  const id = `lr-tip-${++linkDiagram.n}`, svg = S("svg", { class: "lr-svg", role: "group", "aria-label": tr1("Issue types and their links") }, S("defs", {}, S("marker", { id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, S("path", { d: "M0 0L8 4L0 8z", class: "lr-tip" }))));
+  const draw = (e, paths, lx, ly, anchor) => {
+    const w = wide(e.text) + 8, g = S("g", { class: "lr-e" + (e.r.expected ? " must" : ""), "data-rule": e.i, tabindex: 0, role: "button", "aria-label": `${e.a.name} ${e.text} ${e.b.name}` });
+    paths.forEach((d, i) => { g.append(S("path", { d, class: "lr-hit" }), S("path", { d, class: "lr-line", "marker-end": i === paths.length - 1 ? `url(#${id})` : null })); });
+    g.append(S("rect", { x: anchor === "start" ? lx - 4 : lx - w / 2, y: ly - 9, width: w, height: 18, rx: 4, class: "lr-bg" }), S("text", { x: lx, y: ly + 4, "text-anchor": anchor, translate: "no" }, e.text));
+    const tip = S("title", { translate: "no" }, `${e.a.name} ${e.text} ${e.b.name}`); g.append(tip);
+    const go = () => onPick?.(e.i); g.addEventListener("click", go); g.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } });
+    svg.append(g);
+  };
+  let right = x;
+  gaps.forEach((g, c) => {
+    g.sort((p, q) => p.ya + p.yb - q.ya - q.yb);
+    // labels keep their distance from each other
+    g.forEach((e, i) => { e.ly = Math.max((e.ya + e.yb) / 2, i ? g[i - 1].ly + 21 : 0); });
+    const over = g.length ? g[g.length - 1].ly - need + 8 : 0;
+    if (over > 0) for (let i = g.length - 1, max = need - 8; i >= 0; i--) { g[i].ly = Math.min(g[i].ly, max); max = g[i].ly - 21; }
+    const x0 = cols[c].gap, xm = x0 + cols[c].gw / 2;
+    for (const e of g) {
+      if (e.a.c === e.b.c) { const out = x0 + 16; draw(e, [line([[e.xa, e.ya], [out, e.ya], [out, e.yb], [e.xb, e.yb]])], out + 8, e.ly, "start"); continue; }
+      const s = e.sa, w = wide(e.text) / 2 + 6, k = 26;
+      draw(e, [`M${e.xa} ${e.ya}C${e.xa + s * k} ${e.ya} ${xm - s * (w + k)} ${e.ly} ${xm - s * w} ${e.ly}`, `M${xm + s * w} ${e.ly}C${xm + s * (w + k)} ${e.ly} ${e.xb - s * k} ${e.yb} ${e.xb} ${e.yb}`], xm, e.ly, "middle");
+    }
+  });
+  lanes.forEach((e, i) => { const y = top - 24 - i * 24, xa = e.xa + e.sa * (12 + i * 7), xb = e.xb + e.sb * (12 + i * 7); draw(e, [line([[e.xa, e.ya], [xa, e.ya], [xa, y], [xb, y], [xb, e.yb], [e.xb, e.yb]])], (xa + xb) / 2, y, "middle"); });
+  for (const n of nodes.values()) svg.append(S("g", { class: "lr-n" }, S("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: 7 }), S("text", { x: n.x + n.w / 2, y: mid(n) + 4, "text-anchor": "middle", translate: "no" }, n.name)));
+  svg.setAttribute("viewBox", `0 0 ${right} ${need + 4}`); svg.style.maxWidth = `${right}px`; svg.style.minWidth = `${Math.round(right * .85)}px`;
+  return el("div", { class: "lr-dia" }, svg, el("div", { class: "lr-key muted" }, el("span", {}, el("i", { class: "must" }), el("span", {}, "Required link")), el("span", {}, el("i"), el("span", {}, "Possible link"))));
+}
+linkDiagram.n = 0;
+// The rules in Settings; `get` returns them as they are now, `fill` gives the lists read from Jira.
+function linkRules(list, onChange) {
+  let rules = structuredClone(list), lists = null;
+  const box = el("div", { class: "lr" });
+  const set = v => { rules = v; draw(); onChange?.(); };
+  const edit = async i => { const r = await askLinkRule(i == null ? null : rules[i], lists); if (r) set(i == null ? [...rules, r] : rules.map((x, j) => j === i ? r : x)); };
+  const same = (a, b) => a.link === b.link && a.direction === b.direction && String(a.from.map(typeKey).sort()) === String(b.from.map(typeKey).sort()) && String(a.to.map(typeKey).sort()) === String(b.to.map(typeKey).sort());
+  const suggest = async () => {
+    const key = project();
+    if (!key) return msg("Select a project first.");
+    const btn = box.querySelector(".lr-find"); btn.disabled = true; btn.textContent = `Reading the links of ${key}…`;
+    try {
+      const d = await api(`/api/projects/${key}/link-rules/suggest`), fresh = d.rules.filter(s => !rules.some(r => same(r, s.rule)));
+      const got = d.rules.length ? await askLinkSuggestions(key, d, fresh) : (msg(`No links were found in the newest issues of ${key}.`), null);
+      if (got?.length) set([...rules, ...got]);
+    } catch (e) { msg(e.message); }
+    btn.disabled = false; btn.textContent = "Suggest from a project…";
+  };
+  function draw() {
+    const mark = (i, on) => box.querySelectorAll(`.lr-e[data-rule="${i}"]`).forEach(e => e.classList.toggle("on", on));
+    fill(box, linkDiagram(rules, edit),
+      rules.length ? el("div", { class: "lr-list" }, rules.map((r, i) => el("div", { class: "lr-row", onmouseenter: () => mark(i, true), onmouseleave: () => mark(i, false) },
+        el("div", {}, el("div", {}, ruleWords(r)), el("div", { class: "lr-sub" }, el("span", { class: "kind-tag" }, LINK_CASES[r.case]?.[0] || r.case), r.expected ? el("span", {}, !r.only_by ? "Required" : r.only_by === "status" ? "Required for status" : "Required for label", r.only_by ? [" ", el("span", { translate: "no" }, r.only.join(", "))] : null) : null,
+          r.strict ? el("span", {}, "Other links do not count") : null, r.note ? el("span", { translate: "no" }, r.note) : null)),
+        el("button", { type: "button", class: "small", onclick: () => edit(i) }, "Edit"), el("button", { type: "button", class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => set(rules.filter((_, j) => j !== i)) }, "×"))))
+        : el("p", { class: "muted" }, "No rules yet: every link between two issues counts, and new links use the link type set above."),
+      el("div", { class: "fbar" }, el("button", { type: "button", onclick: () => edit() }, "＋ Add rule"), el("button", { type: "button", class: "lr-find", onclick: suggest }, "Suggest from a project…")));
+  }
+  draw();
+  return { box, get: () => rules, fill: d => { lists = d; } };
+}
+// The words of every link type, each side a choice of its own: [value, words, link type].
+const linkWays = kinds => (kinds || []).flatMap(k => k.inward === k.outward ? [[`${k.name}|both`, k.outward || k.name, k.name]] : [[`${k.name}|outward`, k.outward || k.name, k.name], [`${k.name}|inward`, k.inward || k.name, k.name]]);
+async function askLinkRule(rule, lists) {
+  const r = rule || { from: [], to: [], link: "", direction: "outward", phrase: "", case: "found", note: "", expected: false, only_by: "", only: [], strict: false };
+  const from = jiraPick({ type: "list", pick: "types", label: "Issue type" }, r.from), to = jiraPick({ type: "list", pick: "types", label: "Linked issue type" }, r.to);
+  if (lists) { from.fill(lists); to.fill(lists); }
+  const ways = linkWays(lists?.link_kinds), cur = `${r.link}|${r.direction}`;
+  if (r.link && !ways.some(w => w[0] === cur)) ways.unshift([cur, r.phrase || r.link, r.link]);
+  const link = ways.length ? el("select", {}, el("option", { value: "" }, "— choose —"), ways.map(([v, words, name]) => el("option", { value: v, translate: "no", ...(v === cur ? { selected: "" } : {}) }, words.toLowerCase() === name.toLowerCase() ? words : `${words} (${name})`)))
+    : el("input", { type: "text", placeholder: "Relates" });
+  const hint = el("small", { class: "muted ask-note" }), when = el("select", { onchange: () => { hint.textContent = LINK_CASES[when.value][1]; } }, Object.entries(LINK_CASES).map(([v, [l]]) => el("option", { value: v, ...(v === r.case ? { selected: "" } : {}) }, l)));
+  hint.textContent = LINK_CASES[when.value][1];
+  const note = el("input", { type: "text", maxlength: 300, value: r.note, translate: "no" });
+  const only = el("input", { type: "text", value: r.only.join(", "), "aria-label": "Values" }), by = el("select", { "aria-label": "Required for", onchange: () => sync() }, [["", "All issues"], ["status", "Issues with the status"], ["label", "Issues with the label"]].map(([v, l]) => el("option", { value: v, ...(v === r.only_by ? { selected: "" } : {}) }, l)));
+  const must = el("input", { type: "checkbox", ...(r.expected ? { checked: "" } : {}), onchange: () => sync() }), strict = el("input", { type: "checkbox", ...(r.strict ? { checked: "" } : {}) });
+  const forWhom = el("div", { class: "lr-only" }, by, only), wrong = el("p", { class: "s-bad", hidden: "" });
+  const sync = () => { forWhom.hidden = !must.checked; only.hidden = !by.value; only.placeholder = by.value === "status" ? "Closed, Verified" : "found-by-test"; };
+  sync();
+  const list = s => s.split(",").map(x => x.trim()).filter(Boolean);
+  return askForm({ title: rule ? "Edit link rule" : "Add link rule", ok: rule ? "Apply" : "Add", focus: "select" }, [
+    el("div", { class: "ask-label" }, el("span", {}, "Issue type"), from.box), askField("Link type", link), el("div", { class: "ask-label" }, el("span", {}, "Linked issue type"), to.box),
+    el("label", { class: "ask-label" }, el("span", {}, "In which case"), when, hint), askField("Description (optional)", note),
+    el("label", { class: "lr-check" }, must, el("span", {}, "This link is required", el("small", { class: "muted" }, "Issues without it are listed under Coverage → Links."))), forWhom,
+    el("label", { class: "lr-check" }, strict, el("span", {}, "Only the links in the rules count between these issue types", el("small", { class: "muted" }, "Other links between them are ignored in coverage, traceability and NCR verification."))), wrong],
+    () => {
+      const [name, dir] = ways.length ? link.value.split("|") : [link.value.trim(), "outward"], miss = !from.get().length || !to.get().length ? "Select at least one issue type on both sides." : !name ? "Select the link." : must.checked && by.value && !list(only.value).length ? "Enter at least one value for the condition." : "";
+      if (miss) { wrong.textContent = miss; wrong.hidden = false; return null; }
+      return { from: from.get(), to: to.get(), link: name, direction: dir || "outward", phrase: ways.find(w => w[0] === link.value)?.[1] || name, case: when.value, note: note.value.trim(), expected: must.checked, only_by: must.checked ? by.value : "", only: must.checked && by.value ? list(only.value) : [], strict: strict.checked };
+    });
+}
+// Rules found in the links of a project, to choose from.
+function askLinkSuggestions(key, d, fresh) {
+  const checks = fresh.map(s => el("input", { type: "checkbox", ...(s.of && s.have / s.of >= 0.2 ? { checked: "" } : {}) }));
+  return askForm({ title: `Links used in ${key}`, message: `Found in the ${d.read} newest issues. Select the links that describe how your team works; each one can be edited afterwards.`, ok: "Add selected" }, [
+    fresh.length ? el("div", { class: "lr-sugs" }, fresh.map((s, i) => el("label", { class: "lr-check" }, checks[i], el("span", {}, el("span", {}, ruleWords(s.rule)), el("small", { class: "muted" }, el("span", {}, LINK_CASES[s.rule.case][0]), " · ", el("span", {}, `${s.have} of ${s.of} issues`), s.rule.expected ? [" · ", el("span", {}, "set as required")] : null))))) : el("p", {}, "All links found are already in your rules."),
+    d.unread.length ? el("p", { class: "muted" }, "Not readable: ", el("span", { translate: "no" }, d.unread.join(", "))) : null].filter(Boolean), () => fresh.filter((_, i) => checks[i].checked).map(s => s.rule));
+}
+
+// ---- the page Links: issues whose links are missing or different
+const lnkState = { project: null, data: null, rule: null, state: "", open: true, sel: new Set() };
+async function loadLinks(force) {
+  const key = project(), st = lnkState;
+  if (!key) return;
+  if (st.project !== key) Object.assign(st, { project: key, data: null, rule: null, state: "", sel: new Set() });
+  if (!st.data || force) {
+    fill($("#links"), el("div", { class: "empty" }, "Reading the links of the project's issues from Jira…"));
+    try { st.data = await api(`/api/projects/${key}/link-rules/check`, { fresh: force }); st.data.at = new Date().toISOString(); st.sel = new Set(); }
+    catch (e) { return fill($("#links"), el("div", { class: "banner" }, e.message)); }
+    if (key !== project()) return;
+  }
+  renderLinks();
+}
+function renderLinks() {
+  const st = lnkState, d = st.data, kinds = d.link_kinds;
+  const words = l => { const k = kinds.find(k => k.name.toLowerCase() === l.link_type.toLowerCase()); return (k && (l.direction === "inward" ? k.inward : k.outward)) || l.link_type; };
+  setRead("links", d.at, () => loadLinks(true));
+  const base = d.rows.filter(r => !st.open || !r.done), rows = base.filter(r => (st.rule == null || r.rule === st.rule) && (!st.state || r.state === st.state));
+  setCount("links", d.rows.filter(r => !r.done).length);
+  if (!d.rules.length) return fill($("#links"), el("div", { class: "empty" }, "No link rules are defined yet. ", el("button", { class: "linkish", onclick: () => showTab("settings") }, "Define them in Settings → Issue links")));
+  const id = r => `${r.rule}:${r.key}`, rule = r => d.rules[r.rule], n = (i, s) => base.filter(r => r.rule === i && r.state === s).length;
+  // what would be changed for a row: its different links, or the issue its text names
+  const changes = r => { const u = rule(r); return r.state === "different" ? r.have.map(l => ({ from: r.key, to: l.key, link: u.link, direction: u.direction, remove: l.link_type, was: words(l), now: u.phrase })) : r.named.length === 1 ? [{ from: r.key, to: r.named[0], link: u.link, direction: u.direction, remove: "", now: u.phrase }] : []; };
+  const line = c => [el("b", { translate: "no" }, c.from), " ", c.was ? [el("s", { class: "muted", translate: "no" }, c.was), " "] : null, el("span", { translate: "no" }, c.now), " ", el("b", { translate: "no" }, c.to)];
+  const apply = async list => {
+    try {
+      const r = await api(`/api/projects/${project()}/link-rules/check`, { method: "POST", body: JSON.stringify(list.map(({ was, now, ...c }) => c)) });
+      const failed = r.failed.length ? `Not changed: ${r.failed.map(f => `${f.from}: ${tr1(f.error)}`).join("; ")}` : "";
+      msg(r.dry_run && r.done.length ? `Dry run: ${plural(r.done.length, "link")} would be changed. Nothing was changed in Jira.` : [r.done.length ? `${plural(r.done.length, "link")} changed in Jira.` : "", failed].filter(Boolean).join(" "));
+    } catch (e) { return msg(e.message); }
+    loadLinks(true);
+  };
+  const approve = async list => { if (await ask(list.some(c => c.remove) ? "The new link is added and the existing one is removed. The change can be undone under Jira changes." : "The change can be undone under Jira changes.", { title: `Change ${plural(list.length, "link")} in Jira?`, ok: "Change in Jira", list: list.map(line) })) apply(list); };
+  const add = async r => {
+    const u = rule(r), input = el("input", { type: "text", value: r.named[0] || "", placeholder: `${project()}-123`, list: "lnk-named", translate: "no", autocomplete: "off" }), wrong = el("p", { class: "s-bad", hidden: "" }, "Enter an issue key such as ABC-123.");
+    const to = await askForm({ title: "Add a link in Jira?", ok: "Add in Jira", focus: "input" }, [el("p", {}, el("b", { translate: "no" }, r.key), " ", el("span", { translate: "no" }, u.phrase), " …"),
+      askField("Linked issue", input), el("small", { class: "muted ask-note" }, el("span", {}, "Issue type:"), " ", typeNames(u.to)), el("datalist", { id: "lnk-named" }, r.named.map(k => el("option", { value: k }, d.names[k]?.[1] || ""))), wrong],
+      () => { const k = input.value.trim().toUpperCase(); if (/^[A-Z][A-Z0-9_]+-[1-9]\d*$/.test(k)) return k; wrong.hidden = false; return null; });
+    if (to) apply([{ from: r.key, to, types: u.to, link: u.link, direction: u.direction, remove: "" }]);
+  };
+  const ready = rows.filter(r => changes(r).length), picked = ready.filter(r => st.sel.has(id(r)));
+  const all = el("input", { type: "checkbox", "aria-label": "Select all", ...(ready.length && picked.length === ready.length ? { checked: "" } : {}), ...(ready.length ? {} : { disabled: "" }), onchange: e => { ready.forEach(r => e.target.checked ? st.sel.add(id(r)) : st.sel.delete(id(r))); renderLinks(); } });
+  const named = rows.some(r => r.named.length);
+  const seg = [["", "All", base.length], ["missing", "Missing", base.filter(r => r.state === "missing").length], ["different", "Different", base.filter(r => r.state === "different").length]];
+  fill($("#links"),
+    d.limited ? el("div", { class: "banner" }, `Only the ${d.read} newest issues were checked.`) : null,
+    el("div", { class: "card" }, el("table", { class: "pf lnk-rules" }, el("thead", {}, el("tr", {}, ["Rule", "Case", "With the link", "Missing", "Different"].map(h => el("th", {}, h)))),
+      el("tbody", {}, d.rules.map((r, i) => el("tr", { class: st.rule === i ? "on" : "", tabindex: 0, role: "button", "aria-pressed": String(st.rule === i), onclick: () => { st.rule = st.rule === i ? null : i; renderLinks(); }, onkeydown: e => { if (e.key === "Enter") e.target.click(); } },
+        el("td", {}, ruleWords(r)), el("td", {}, el("span", { class: "kind-tag" }, LINK_CASES[r.case][0])),
+        el("td", { class: "num" }, !r.here ? el("span", { class: "muted" }, "not in this project") : r.expected && r.asked ? el("div", { class: "meter" }, el("div", { class: "track" }, el("div", { style: `width:${Math.round(100 * r.have / r.asked)}%` })), el("span", {}, `${r.have} of ${r.asked}`)) : r.have),
+        el("td", { class: "num" }, r.expected ? n(i, "missing") || "–" : el("span", { class: "muted" }, "not required")), el("td", { class: "num" }, n(i, "different") || "–")))))),
+    el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg.map(([k, l, c]) => el("button", { type: "button", class: st.state === k ? "on" : "", "aria-pressed": String(st.state === k), onclick: () => { st.state = k; renderLinks(); } }, l, el("span", { class: "seg-n" }, c)))),
+      el("label", { class: "lnk-open" }, el("input", { type: "checkbox", ...(st.open ? { checked: "" } : {}), onchange: e => { st.open = e.target.checked; renderLinks(); } }), " ", el("span", {}, "Open issues only")),
+      searchBox("lnk-q", "Search issues…", "#lnk-rows tbody tr", "#lnk-hits"), el("span", { id: "lnk-hits", class: "muted" }), el("span", { class: "grow" }),
+      picked.length ? el("button", { class: "primary", onclick: () => approve(picked.flatMap(changes)) }, `Change ${plural(picked.length, "issue")} in Jira…`) : null),
+    d.found > d.rows.length ? el("p", { class: "muted" }, `The first ${d.rows.length} of ${d.found} are shown.`) : null,
+    rows.length ? el("div", { class: "card" }, el("table", { class: "pf", id: "lnk-rows" }, el("thead", {}, el("tr", {}, el("th", {}, all), ["Issue", "Status", "Expected link", named ? "Mentioned" : null, ""].filter(h => h != null).map(h => el("th", {}, h)))),
+      el("tbody", {}, rows.slice(0, 400).map(r => { const u = rule(r), c = changes(r); return el("tr", { "data-text": `${r.key} ${r.summary} ${r.status} ${r.type}`.toLowerCase() },
+        el("td", {}, c.length ? el("input", { type: "checkbox", "aria-label": `Select ${r.key}`, ...(st.sel.has(id(r)) ? { checked: "" } : {}), onchange: e => { e.target.checked ? st.sel.add(id(r)) : st.sel.delete(id(r)); renderLinks(); } }) : null),
+        el("td", {}, jk(r.key), " ", el("span", { translate: "no" }, r.summary), el("div", { class: "muted lnk-sub", translate: "no" }, r.type)), el("td", { translate: "no" }, r.status),
+        el("td", {}, r.state === "missing" ? [el("span", { class: "s-bad" }, "Missing:"), " ", el("span", { translate: "no" }, u.phrase), " ", typeNames(u.to)]
+          : r.have.map(l => el("div", {}, el("s", { class: "muted", translate: "no" }, words(l)), " → ", el("span", { translate: "no" }, u.phrase), " ", jk(l.key), " ", el("span", { class: "muted", translate: "no" }, l.issue_type)))),
+        !named ? null : el("td", {}, r.named.map((k, i) => [i ? ", " : "", el("span", { title: d.names[k]?.[1] || "" }, jk(k))])),
+        el("td", { class: "sui-act" }, r.state === "missing" ? el("button", { class: "small", onclick: () => add(r) }, "Add link…") : el("button", { class: "small", onclick: () => approve(c) }, "Replace…"))); }))),
+      rows.length > 400 ? el("p", { class: "muted" }, `The first 400 of ${rows.length} are shown. Select a rule to narrow the list.`) : null)
+      : el("div", { class: "empty" }, base.length ? "No issue matches the filter." : "All links follow the rules."));
+}
+
 // ------------------------------------------------------------ settings
 const SETTINGS_FORM = [
   { title: "Mode", fields: [
@@ -7270,7 +7510,7 @@ const SETTINGS_FORM = [
     { k: "jira_api_token", type: "secret", label: "API token", help: "Cloud: create at id.atlassian.com → Security → API tokens. Data Center/Server: a Personal Access Token from your Jira profile." },
     { k: "requirement_types", type: "list", pick: "types", label: "Story issue types", ph: "Story, Bug", help: "Issue types checked for test coverage. Include Bug to receive regression tests for bugs." },
     { k: "test_issue_type", pick: "types", label: "Test case issue type", help: "Issue type used for test cases (Xray and Zephyr use \"Test\")." },
-    { k: "test_link_type", pick: "links", label: "Link type", help: "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\"." },
+    { k: "test_link_type", pick: "links", label: "Link type", help: "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\". A rule for tests under Issue links takes precedence." },
     { k: "acceptance_criteria_field", pick: "ids", none: "— none: they are in the description —", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
     { k: "extra_jql", label: "Extra JQL filter", help: "Which stories are analyzed, e.g. statusCategory != Done. The others are still read, to know which tests already have a story and what is already described." },
     { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
@@ -7290,6 +7530,8 @@ const SETTINGS_FORM = [
     { k: "ncr_fields", type: "list", pick: "names", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Additional NCR fields used in the analysis. Fields that do not exist are skipped." },
     { k: "severity_field", pick: "names", none: "— none: severity is not checked —", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds the severity of bugs and NCRs." },
     { k: "severity_values", type: "list", pick: "severities", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values your Jira offers for bugs and NCRs, or those already used in the project; numbers with 1 as the most severe." } ] },
+  { title: "Issue links", note: "How issue types are linked in your Jira, and in which case. The rules are used when the app creates, reads and checks links.", fields: [
+    { k: "link_rules", type: "linkrules", label: "Link rules" } ] },
   { title: "Confluence", test: "confluence", note: "Optional: read specifications from pages in Confluence. Access is read-only.", fields: [
     { k: "confluence_base_url", label: "Confluence address", ph: "https://confluence.example.com", help: "The address of its start page. Empty on Jira Cloud = the Confluence of the same site." },
     { k: "confluence_api_token", type: "secret", label: "Confluence token", help: "Data Center/Server: a Personal Access Token from your Confluence profile (not the one of Jira). Cloud: empty = the Jira token and email." } ] },
@@ -7463,6 +7705,12 @@ async function loadSettings() {
       inputs[f.k] = { f, get: p.get };
       const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
       return [el("label", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
+    }
+    if (f.type === "linkrules") {
+      const p = linkRules(v || []);
+      picks.push(p); inputs[f.k] = { f, get: p.get };
+      const text = [f.label, f.k, "issue link diagram", ...(v || []).flatMap(r => [...r.from, r.phrase, ...r.to])].join(" ").toLowerCase();
+      return [el("div", { class: "sf lr-wide", "data-text": text }, p.box)];
     }
     if (f.type === "kinds" || f.type === "words") {
       const p = f.type === "kinds" ? kindChecks(f, v || []) : wordRows(v || []);

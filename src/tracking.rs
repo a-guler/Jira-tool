@@ -435,7 +435,7 @@ impl Analyzer {
             }
             // defects and NCRs linked to the tests
             let mut defect_keys: Vec<String> = vec![];
-            for t in tests.values() {
+            for t in std::iter::once(&exec).chain(tests.values()) {
                 for l in t.links.iter().filter(|l| is_defect(&l.issue_type)) {
                     if !defect_keys.contains(&l.key) {
                         defect_keys.push(l.key.clone());
@@ -467,30 +467,44 @@ impl Analyzer {
         let previous = crate::release::last_runs(&recent.runs);
         // the previous results may be older than they should be
         let note = note.or(recent.note);
+        let defects_of = |i: &Issue| -> Vec<Value> {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut rows: Vec<Value> = i
+                .links
+                .iter()
+                .filter(|l| is_defect(&l.issue_type) && defect_keys.contains(&l.key))
+                .filter(|l| seen.insert(&l.key))
+                .map(|l| {
+                    let d = defects.get(&l.key);
+                    json!({
+                        "key": l.key, "type": l.issue_type,
+                        "summary": d.map(|d| d.summary.as_str()).unwrap_or_default(),
+                        "status": d.map(|d| d.status.as_str()).unwrap_or_default(),
+                        "done": d.is_some_and(|d| d.done),
+                    })
+                })
+                .collect();
+            // open ones first
+            rows.sort_by_key(|d| d["done"] == true);
+            rows
+        };
         let rows: Vec<Value> = runs
             .iter()
             .map(|r| {
                 let t = tests.get(&r.test);
                 let mut row = exec_row(r, t, previous.get(&r.test));
-                row["defects"] = json!(t
-                    .map(|t| t
-                        .links
-                        .iter()
-                        .filter(|l| is_defect(&l.issue_type) && defect_keys.contains(&l.key))
-                        .map(|l| {
-                            let d = defects.get(&l.key);
-                            json!({
-                                "key": l.key, "type": l.issue_type,
-                                "summary": d.map(|d| d.summary.as_str()).unwrap_or_default(),
-                                "status": d.map(|d| d.status.as_str()).unwrap_or_default(),
-                                "done": d.is_some_and(|d| d.done),
-                            })
-                        })
-                        .collect::<Vec<_>>())
-                    .unwrap_or_default());
+                row["defects"] = json!(t.map(defects_of).unwrap_or_default());
                 row
             })
             .collect();
+        // linked to the execution, and to none of its tests
+        let on_tests: std::collections::BTreeSet<&str> = rows
+            .iter()
+            .flat_map(|r| r["defects"].as_array().into_iter().flatten())
+            .filter_map(|d| d["key"].as_str())
+            .collect();
+        let mut own_defects = defects_of(&exec);
+        own_defects.retain(|d| d["key"].as_str().is_some_and(|k| !on_tests.contains(k)));
         // its date, as in the lists: Jira's due date, a planned end date, the lead's own, the release's
         let versions = self.jira.versions(project).await.unwrap_or_default();
         let release = crate::lead::release_of(&exec, &versions, false);
@@ -554,6 +568,7 @@ impl Analyzer {
             "executed_pct": pct(total - not_run, total),
             "new_failures": rows.iter().filter(|r| r["change"] == "new_failure").count(),
             "fixed": rows.iter().filter(|r| r["change"] == "fixed").count(),
+            "defects": own_defects,
             "tests": rows,
         })))
     }

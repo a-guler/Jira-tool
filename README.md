@@ -127,7 +127,7 @@ The menu on the left has one entry per kind of work; its pages are tabs at the t
 | Menu | Pages |
 |---|---|
 | **Home** | what changed in your projects and what waits for you |
-| **Coverage** | Report · Field suggestions |
+| **Coverage** | Report · Field suggestions · Links (when link rules are defined) |
 | **Stories** | Specifications · Standards · Missing stories · Epic grouping |
 | **Tests** | Drafts · Health checks · Automation · Test sets |
 | **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
@@ -437,7 +437,7 @@ execution lists' version filter count executions the same way.
 
 - **Exit criteria**, each met (✓) or not (✗): every story has tests; every test has run; the pass
   rate reaches 95%; no open critical bug (severity in the top two of your scale, or priority
-  Highest / Blocker / Critical); no open NCR on the release's stories. Two more are advisory (!):
+  Highest / Blocker / Critical); no open NCR in the release (its stories, failed tests and test executions). Two more are advisory (!):
   all stories done, and no test waiting for a check after its story changed.
 - **Suggested decision**: *No go* while a critical bug is open, nothing ran or under 80% of the run
   tests pass; *Go* when every criterion that is not advisory is met; otherwise *Go with known risks*.
@@ -898,6 +898,30 @@ big knowledge).
 Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check
 per step.*) and/or name up to 3 good existing tests. The AI copies their wording, level of detail
 and step format in every draft. Changing the style re-writes the drafts on the next analysis.
+
+## Issue links: how issue types are linked in your Jira
+
+*Settings → Issue links* describes which issue types are linked how, and in which case: *Test **tests** Story*, *NCR **is created by**
+Test Execution*, *NCR **is fixed by** Change Request*. The rules are drawn as a diagram; click an arrow to edit its rule.
+
+- **Suggest from a project…** reads the newest issues of the selected project and lists the links your team already uses, with how
+  many issues have each. Select the ones that are right; nothing is changed in Jira.
+- **＋ Add rule**: the issue types on both sides, the link in the words of your Jira, and the case:
+  *Test coverage* (used when tests are created), *Found by a test* (bugs and NCRs reported from a failed test), *Test of a fix*,
+  *Fix* (used in NCR verification) or *Other*.
+- **This link is required**: for all issues, or only for a status or label. Required links are solid lines in the diagram, the others dashed.
+- **Only the links in the rules count between these issue types**: other links between them are ignored in coverage, traceability and
+  NCR verification.
+
+What the rules change:
+
+- **Creating**: a new test, bug or NCR is linked as the rules say. An NCR from a failed test is also linked to the test execution when a
+  rule for *Found by a test* says so. The dialog and the approval list every link before anything is created. Without a fitting rule the
+  link type of *Settings → Jira* is used, as before.
+- **Reading**: links that do not count are left out.
+- **Checking**: **Coverage → Links** lists the issues whose required link is missing, or that are linked with another link type than the
+  rule says. **Add link…** and **Replace…** change it in Jira after your approval, one by one or for the selected issues; issue keys mentioned in the text
+  are offered as the linked issue. The changes are listed under *Jira changes* and can be undone.
 
 ## Interface language: English or Türkçe
 
@@ -1436,6 +1460,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/specs/{doc}/plan/estimate?steps=stories,tests` | how many AI requests these steps take, and the expected minutes |
 | POST | `/api/projects/{key}/specs/{doc}/plan/stories` | draft one story from these requirements: `{"ids":["R-001","R-002"]}` |
 | POST | `/api/settings/jira-lists?projects=A,B` | issue types, link types, fields and severity values of the Jira in the given (unsaved) values |
+| GET / POST | `/api/projects/{key}/link-rules/check` | issues that do not follow the link rules / change links: `[{"from":"ABC-7","to":"ABC-40","link":"Created","direction":"inward","remove":""}]` |
+| GET | `/api/projects/{key}/link-rules/suggest` | rules found in the links of the newest issues |
 | POST | `/api/projects/{key}/specs/confluence` | read a specification from Confluence: `{"page":"https://…","children":true}` |
 | GET | `/api/projects/{key}/specs/{doc}/changes` | how many of its Confluence pages changed since it was read |
 | GET / POST | `/api/standards?project=` / `?name=&project=&ways=shows,reads&sending=` | the library of standards / import one, the body is the file (`&over={id}`: read this standard from another file) |
@@ -1469,6 +1495,7 @@ src/
   config.rs     settings from env
   jira.rs       Jira REST client (JiraApi trait)
   jira_cache.rs what was read from Jira, kept for a short time
+  linkrules.rs  which issue types are linked how: suggest, use, check
   ai.rs         Ai trait, questions with a checked answer, questions about many entries
   standards/    standards: reads a PDF by place on the page, tables, clauses, test design, conformance, editions
   privacy.rs    masks what is sent to the AI and the embedding model, puts names back, list of requests

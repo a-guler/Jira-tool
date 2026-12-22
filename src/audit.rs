@@ -739,8 +739,8 @@ impl JiraApi for Audited {
     async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
         self.inner.issue_types(project).await
     }
-    async fn link_types(&self) -> Result<Vec<String>> {
-        self.inner.link_types().await
+    async fn link_kinds(&self) -> Result<Vec<crate::models::LinkKind>> {
+        self.inner.link_kinds().await
     }
     async fn fields(&self) -> Result<Vec<(String, String)>> {
         self.inner.fields().await

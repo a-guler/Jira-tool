@@ -34,6 +34,7 @@ pub struct SettingsPatch {
     pub requirement_types: Option<Vec<String>>,
     pub test_issue_type: Option<String>,
     pub test_link_type: Option<String>,
+    pub link_rules: Option<Vec<crate::linkrules::LinkRule>>,
     pub acceptance_criteria_field: Option<String>,
     pub extra_jql: Option<String>,
     pub test_labels: Option<Vec<String>>,
@@ -459,6 +460,9 @@ impl SettingsPatch {
             }
             s.mask_kinds = k.clone();
         }
+        if let Some(r) = &p.link_rules {
+            s.link_rules = crate::linkrules::clean(r)?;
+        }
         if let Some(w) = &p.mask_words {
             let mut words: Vec<crate::privacy::MaskWord> = vec![];
             for w in w.iter().filter(|w| !w.text.trim().is_empty()) {
@@ -637,6 +641,7 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_pictures"] = json!(s.ai_pictures);
     v["ai_picture_model"] = json!(s.ai_picture_model);
     v["mask_kinds"] = json!(s.mask_kinds);
+    v["link_rules"] = json!(s.link_rules);
     v["mask_words"] = json!(s.mask_words);
     v["standards_sending"] = json!(s.standards_sending);
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
@@ -747,12 +752,12 @@ pub fn build_backends(
     if s.demo_mode {
         // kept like real Jira's answers, so the demo behaves the same
         return Ok((
-            crate::jira_cache::Cached::wrap(demo_jira.clone()),
+            crate::jira_cache::Cached::with_rules(demo_jira.clone(), &s.link_rules),
             metered(Arc::new(DemoAi)),
         ));
     }
     let jira: Arc<dyn JiraApi> = if jira_configured(s) {
-        crate::jira_cache::Cached::wrap(Arc::new(JiraClient::new(s)?))
+        crate::jira_cache::Cached::with_rules(Arc::new(JiraClient::new(s)?), &s.link_rules)
     } else {
         Arc::new(NotConfigured(
             "Jira is not configured yet: open Settings and enter the Jira address and API token",

@@ -273,6 +273,17 @@ impl Default for DemoJira {
             i.assignee_id = who.0.into();
             i.assignee = who.1.into();
         }
+        // NCRs found by a test execution; the others have no such link
+        for (ncr, run) in [("SHOP-9", "SHOP-402"), ("SHOP-11", "SHOP-401")] {
+            if let Some(i) = issues.iter_mut().find(|i| i.key == ncr) {
+                i.links.push(Link {
+                    link_type: "Created".into(),
+                    direction: "inward".into(),
+                    key: run.into(),
+                    issue_type: "Test Execution".into(),
+                });
+            }
+        }
         let exec_links = |keys: &[&str]| -> Vec<Link> {
             keys.iter()
                 .map(|k| Link {
@@ -419,6 +430,7 @@ impl Default for DemoJira {
                 i.resolved = resolved.map(|d| demo_stamp(-d)).unwrap_or_default();
             }
         }
+        both_sides(&mut issues);
         Self {
             issues: Mutex::new(issues),
             comments: Mutex::new(vec![]),
@@ -430,6 +442,37 @@ impl Default for DemoJira {
             files: Mutex::new(vec![]),
             refused: Mutex::default(),
             next: Mutex::new(200),
+        }
+    }
+}
+
+/// Like Jira: a link is listed on both of its issues.
+fn both_sides(issues: &mut [Issue]) {
+    let mut back = vec![];
+    for i in issues.iter() {
+        for l in &i.links {
+            let direction = match l.direction.as_str() {
+                "inward" => "outward",
+                _ => "inward",
+            };
+            let link = Link {
+                link_type: l.link_type.clone(),
+                direction: direction.into(),
+                key: i.key.clone(),
+                issue_type: i.issue_type.clone(),
+            };
+            back.push((l.key.clone(), link));
+        }
+    }
+    for (key, link) in back {
+        let Some(i) = issues.iter_mut().find(|i| i.key == key) else {
+            continue;
+        };
+        let same = |l: &Link| {
+            l.key == link.key && l.link_type == link.link_type && l.direction == link.direction
+        };
+        if !i.links.iter().any(same) {
+            i.links.push(link);
         }
     }
 }
@@ -634,7 +677,11 @@ impl JiraApi for DemoJira {
             .find(|i| i.key == execution_key)
             .map(|i| {
                 (
-                    i.links.iter().map(|l| l.key.clone()).collect::<Vec<_>>(),
+                    i.links
+                        .iter()
+                        .filter(|l| l.issue_type == "Test")
+                        .map(|l| l.key.clone())
+                        .collect::<Vec<_>>(),
                     i.issue_type == "Test Execution",
                 )
             })
@@ -753,19 +800,29 @@ impl JiraApi for DemoJira {
         Ok(true)
     }
     async fn link(&self, test_key: &str, requirement_key: &str, link_type: &str) -> Result<()> {
+        let pair = format!("{test_key} > {requirement_key}");
+        if self.refused.locked().contains(&pair) {
+            anyhow::bail!("Jira returned 400: the link {pair} was refused");
+        }
         let mut issues = self.issues.locked();
-        let ty = issues
-            .iter()
-            .find(|i| i.key == test_key)
-            .map(|i| i.issue_type.clone())
-            .unwrap_or_else(|| "Test".into());
-        if let Some(r) = issues.iter_mut().find(|i| i.key == requirement_key) {
-            r.links.push(Link {
-                link_type: link_type.into(),
-                direction: "inward".into(),
-                key: test_key.into(),
-                issue_type: ty,
-            });
+        let of = |key: &str| {
+            let i = issues.iter().find(|i| i.key == key);
+            i.map_or("Test", |i| i.issue_type.as_str()).to_string()
+        };
+        // like Jira: both issues list the link
+        let (from, to) = (of(test_key), of(requirement_key));
+        for (me, direction, other, issue_type) in [
+            (requirement_key, "inward", test_key, from),
+            (test_key, "outward", requirement_key, to),
+        ] {
+            if let Some(i) = issues.iter_mut().find(|i| i.key == me) {
+                i.links.push(Link {
+                    link_type: link_type.into(),
+                    direction: direction.into(),
+                    key: other.into(),
+                    issue_type,
+                });
+            }
         }
         Ok(())
     }
@@ -1054,10 +1111,20 @@ impl JiraApi for DemoJira {
             .map(String::from)
             .to_vec())
     }
-    async fn link_types(&self) -> Result<Vec<String>> {
-        Ok(["Blocks", "Cloners", "Relates", "Tests"]
-            .map(String::from)
-            .to_vec())
+    async fn link_kinds(&self) -> Result<Vec<crate::models::LinkKind>> {
+        Ok([
+            ("Blocks", "is blocked by", "blocks"),
+            ("Cloners", "is cloned by", "clones"),
+            ("Created", "is created by", "created"),
+            ("Relates", "relates to", "relates to"),
+            ("Tests", "is tested by", "tests"),
+        ]
+        .map(|(name, inward, outward)| crate::models::LinkKind {
+            name: name.into(),
+            inward: inward.into(),
+            outward: outward.into(),
+        })
+        .to_vec())
     }
     async fn fields(&self) -> Result<Vec<(String, String)>> {
         Ok([

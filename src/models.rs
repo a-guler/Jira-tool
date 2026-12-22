@@ -10,6 +10,14 @@ pub struct Link {
     pub issue_type: String,
 }
 
+/// A link type of Jira and how it reads from both sides ("tests" / "is tested by").
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct LinkKind {
+    pub name: String,
+    pub inward: String,
+    pub outward: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Issue {
     pub key: String,
@@ -32,6 +40,9 @@ pub struct Issue {
     pub details: Vec<(String, String)>,
     pub parent: String,
     pub links: Vec<Link>,
+    /// Links that do not count by the rules of the team ([`crate::linkrules`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_links: Vec<Link>,
     /// Created / last updated / resolved, as Jira gives them (ISO 8601); empty if unknown.
     #[serde(default)]
     pub created: String,

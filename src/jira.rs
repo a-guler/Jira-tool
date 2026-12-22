@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use crate::config::{JiraDeployment, Settings};
 use crate::kept::Kept;
 use crate::models::{
-    FieldEdit, Issue, IssueComment, IssueNews, JiraUser, Link, NewFile, Project, RunDetail,
-    RunStatuses, RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
+    FieldEdit, Issue, IssueComment, IssueNews, JiraUser, Link, LinkKind, NewFile, Project,
+    RunDetail, RunStatuses, RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::polite::{Gate, SendVia};
 
@@ -242,9 +242,19 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The issue link types with their words for both sides (empty if unknown).
+    async fn link_kinds(&self) -> Result<Vec<LinkKind>> {
+        Ok(vec![])
+    }
+
     /// The names of the issue link types (empty if unknown).
     async fn link_types(&self) -> Result<Vec<String>> {
-        Ok(vec![])
+        Ok(self
+            .link_kinds()
+            .await?
+            .into_iter()
+            .map(|k| k.name)
+            .collect())
     }
 
     /// Every field as (id, name) (empty if unknown).
@@ -810,6 +820,7 @@ pub fn parse_issue_full(
             .collect(),
         parent: str_at(f, &["parent", "key"]).to_string(),
         links,
+        other_links: vec![],
         created: str_at(f, &["created"]).to_string(),
         updated: str_at(f, &["updated"]).to_string(),
         resolved: str_at(f, &["resolutiondate"]).to_string(),
@@ -2204,16 +2215,21 @@ impl JiraApi for JiraClient {
             .collect())
     }
 
-    async fn link_types(&self) -> Result<Vec<String>> {
+    async fn link_kinds(&self) -> Result<Vec<LinkKind>> {
         let v = self
             .send(self.req(reqwest::Method::GET, "/rest/api/2/issueLinkType"))
             .await?;
+        let text = |t: &Value, k: &str| str_at(t, &[k]).trim().to_string();
         Ok(v["issueLinkTypes"]
             .as_array()
             .into_iter()
             .flatten()
-            .map(|t| str_at(t, &["name"]).to_string())
-            .filter(|n| !n.is_empty())
+            .map(|t| LinkKind {
+                name: text(t, "name"),
+                inward: text(t, "inward"),
+                outward: text(t, "outward"),
+            })
+            .filter(|k| !k.name.is_empty())
             .collect())
     }
 

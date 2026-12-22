@@ -350,6 +350,15 @@ pub(crate) async fn publish_now(
         }
     }
 
+    // what the tests are linked to, for the link rules
+    let linked = candidates.iter().flat_map(|d| {
+        let more = d.test.also_covers.iter();
+        std::iter::once(&d.test.covers).chain(more).cloned()
+    });
+    let kinds = match s.dry_run {
+        true => HashMap::new(),
+        false => crate::linkrules::types_of(jira, &s.link_rules, &linked.collect()).await,
+    };
     let defaults = crate::publish_fields::defaults(store, project)?;
     let mut pre =
         crate::preconditions::Preconditions::new(&s.test_preconditions, project, jira, store);
@@ -361,6 +370,18 @@ pub(crate) async fn publish_now(
     let mut notes: Vec<(i64, Vec<String>)> = vec![];
     // test set -> the new tests (index in res.created) that join it
     let mut joins: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let link = async |test: &str, to: &str| {
+        let ty = kinds.get(to).map(String::as_str).unwrap_or_default();
+        crate::linkrules::connect(
+            jira,
+            &s.link_rules,
+            &["covers", "verifies", "other"],
+            (test, &s.test_issue_type),
+            (to, ty),
+            &s.test_link_type,
+        )
+        .await
+    };
     for d in candidates {
         let t = &d.test;
         let assignee = crate::publish_fields::assignee_of(&t.assignee, &defaults.assignee);
@@ -475,7 +496,7 @@ pub(crate) async fn publish_now(
                     }
                 }
                 if !t.covers.is_empty() {
-                    if let Err(e) = jira.link(&key, &t.covers, &s.test_link_type).await {
+                    if let Err(e) = link(&key, &t.covers).await {
                         tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
                         warnings.push(format!("link failed: {e}"));
                     }
@@ -491,7 +512,7 @@ pub(crate) async fn publish_now(
                     }
                 }
                 for k in &t.also_covers {
-                    if let Err(e) = jira.link(&key, k, &s.test_link_type).await {
+                    if let Err(e) = link(&key, k).await {
                         tracing::warn!("created {key} but linking to {k} failed: {e:#}");
                         warnings.push(format!("link to {k} failed: {e}"));
                     }

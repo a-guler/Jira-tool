@@ -312,16 +312,13 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
             k.ncrs == 0,
             false,
             if k.ncrs == 0 {
-                lang.pick(
-                    "No open NCRs on the release's stories",
-                    "Sürümün hikâyelerinde açık NCR yok",
-                )
-                .into()
+                lang.pick("No open NCRs in the release", "Sürümde açık NCR yok")
+                    .into()
             } else if tr {
-                format!("Sürümün hikâyelerinde {} açık NCR", k.ncrs)
+                format!("Sürümde {} açık NCR", k.ncrs)
             } else {
                 format!(
-                    "{} open {} on the release's stories",
+                    "{} open {} in the release",
                     k.ncrs,
                     if k.ncrs == 1 { "NCR" } else { "NCRs" }
                 )
@@ -1067,9 +1064,15 @@ impl Analyzer {
         // what was found in the release, open or not (for comparing releases)
         let found = bugs.clone();
         // open bugs and NCRs: in the release, linked to its stories, or to its failing tests
+        // or its test executions
         let mut linked: BTreeSet<String> = BTreeSet::new();
         for s in &stories {
             for l in s.links.iter().filter(|l| is_bug(&l.issue_type)) {
+                linked.insert(l.key.clone());
+            }
+        }
+        for l in execs.iter().flat_map(|e| &e.links) {
+            if is_bug(&l.issue_type) {
                 linked.insert(l.key.clone());
             }
         }
@@ -1502,7 +1505,7 @@ mod tests {
                 "1 testten 1 tanesi henüz koşulmadı",
                 "Henüz test sonucu yok",
                 "1 açık kritik hata",
-                "Sürümün hikâyelerinde 1 açık NCR",
+                "Sürümde 1 açık NCR",
                 "Tüm hikâyeler bitti",
                 "Kontrol edilecek 1 test: hikâyesi değişti",
             ]

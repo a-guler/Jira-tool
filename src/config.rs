@@ -86,6 +86,8 @@ pub struct Settings {
     pub requirement_types: Vec<String>,
     pub test_issue_type: String,
     pub test_link_type: String,
+    /// Which issue types are linked how; empty = every link counts
+    pub link_rules: Vec<crate::linkrules::LinkRule>,
     pub acceptance_criteria_field: String,
     pub extra_jql: String,
     pub test_labels: Vec<String>,
@@ -253,6 +255,7 @@ impl Settings {
             requirement_types: list("JIRA_REQUIREMENT_TYPES", "Story,Bug"),
             test_issue_type: s("JIRA_TEST_ISSUE_TYPE", "Test"),
             test_link_type: s("JIRA_TEST_LINK_TYPE", "Relates"),
+            link_rules: vec![],
             acceptance_criteria_field: s("JIRA_AC_FIELD", ""),
             extra_jql: s("JIRA_EXTRA_JQL", "statusCategory != Done"),
             test_labels: list("JIRA_TEST_LABELS", "ai-generated"),

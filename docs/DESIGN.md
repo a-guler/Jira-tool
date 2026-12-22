@@ -991,6 +991,26 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - **Measured** by `tests/ai_models.rs`: 14 features with 38 kinds of models (other names, by key, prose, cut off, refused
   parameters, …) must give what a model without faults gives.
 
+### Link rules (`linkrules.rs`, `server/links.rs`)
+
+`link_rules` in the settings: `LinkRule {from[], to[], link, direction, phrase, case, note, expected, only_by, only[], strict}`; `direction` is seen
+from `from` (`outward`, `inward`, `both` when the link type has the same words on both sides), `phrase` keeps Jira's words for the page.
+`JiraApi::link_kinds` reads the types with both phrases; `link_types` is derived from it.
+
+- **Reading**: `jira_cache::Cached::with_rules` passes every issue read through `linkrules::sort`. For a pair of types with a `strict` rule, links
+  that no rule describes move from `Issue.links` to `Issue.other_links`: coverage, traceability and verification need no rules of their own.
+- **Creating**: `connect` finds the first rule for the two types whose case is wanted (`publisher.rs`, `stories.rs`, link suggestions: *covers*, *verifies*;
+  `bugs.rs`: *found*) and makes the link in its direction; otherwise the caller's link type is used. A bug or NCR is linked to the execution only by
+  a rule. `draft_bug` returns `links_by_type`, so the dialog and the approval show the links of the selected type.
+- **Checking**: `check` returns how many issues each rule asks for and has, and the findings: `missing` (required, no link to these types) or `different`
+  (linked with these types, but by no rule). `named` are the keys in the issue's text whose type fits. `change_links` adds the new link first
+  and then removes the old one. Only a link of the same type in the other direction must go first (Jira removes links by type); it is put back
+  when the new one is refused. Every step is in the Jira log. `types` is checked before writing.
+- **Suggesting**: `suggest` counts the links between types in the newest issues. Which side leads is fixed by role (tests lead stories; bugs and NCRs
+  lead tests, executions and stories), so a rule reads the same whichever side the link was made from.
+- **Diagram**: `linkDiagram` places types in columns by role and draws neighbours through the gap, types of one column beside it, and longer
+  ways over the top; labels keep their distance.
+
 ### Privacy (`privacy.rs`)
 
 Features do not mask texts themselves. `build_backends` wraps the metered gateway in `Private` and the embedder in
@@ -1082,6 +1102,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/specs` (raw file body, `?name=&replaces=&as=new\|ask`), `POST …/specs/{doc}/check?only=open`, `GET …/specs/stories`, `PUT/POST …/specs/{doc}/requirements` (status or ignore / edit, split, merge, add), `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
 | `GET …/specs/{doc}/plan`, `GET …/plan/estimate?steps=`, `POST …/plan/stories` `{ids}`, `POST …/plan/run` `{steps, only?}`, `POST …/plan/review` `{ids, status}`, `PUT/DELETE …/plan/items/{id}`, `POST …/plan/clear`, `POST …/plan/create` `{fix_version?, all?}` | From a specification to Jira: the drafts, run steps, approve or reject, edit, start over, create in Jira |
 | `GET/POST /api/standards`, `GET/DELETE /api/standards/{id}`, `…/chapter`, `…/items/{n}`, `…/page/{n}`, `…/search`, `…/sending`, `…/compare/{other}`; per project `…/standards/{id}/scope`, `/design`, `/answer`, `/matrix`, `/matrix.xlsx`, `/cases.json`, `/link`, `/takeover` | Standards: library, scope, test design, conformance |
+| `GET/POST …/link-rules/check`, `GET …/link-rules/suggest` | Link rules: issues that do not follow them, change links, suggestions |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |

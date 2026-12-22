@@ -27,6 +27,7 @@ use crate::store::{Draft, Store};
 use crate::sync::Locked;
 use crate::updates::{Phase, Updater};
 
+mod links;
 mod standards;
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
@@ -451,6 +452,7 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/testsets",
             get(test_sets).post(create_test_set),
         )
+        .merge(links::routes())
         .merge(standards::routes())
         .route(
             "/api/projects/{key}/specs",
@@ -812,6 +814,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "demo_mode": s.demo_mode, "auto_publish": s.auto_publish, "dry_run": s.dry_run,
         "model": s.ai_model,
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
+        "link_rules": s.link_rules.len(),
         "test_issue_type": s.test_issue_type, "link_type": s.test_link_type, "ncr_types": s.ncr_types,
         // most severe first (Settings → Field review); empty = worked out from the values
         "severity_values": s.severity_values,
@@ -2900,16 +2903,24 @@ async fn link_test(
         tracing::info!("[dry-run] would link {} to {}", req.test, req.requirement);
         return Ok(Json(json!({"ok": true, "dry_run": true})));
     }
-    a.jira
-        .link(&req.test, &req.requirement, &a.s.test_link_type)
-        .await?;
-    tracing::info!(
-        "linked {} to {} ({})",
-        req.test,
-        req.requirement,
-        a.s.test_link_type
-    );
+    make_test_link(&a, &req.test, &req.requirement).await?;
+    tracing::info!("linked {} to {}", req.test, req.requirement);
     Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+/// Link a test with what it covers, as the link rules or the setting say.
+async fn make_test_link(a: &Analyzer, test: &str, to: &str) -> anyhow::Result<()> {
+    let keys = [to.to_string()].into();
+    let kinds = crate::linkrules::types_of(a.jira.as_ref(), &a.s.link_rules, &keys).await;
+    crate::linkrules::connect(
+        a.jira.as_ref(),
+        &a.s.link_rules,
+        &["covers", "verifies", "other"],
+        (test, &a.s.test_issue_type),
+        (to, kinds.get(to).map(String::as_str).unwrap_or_default()),
+        &a.s.test_link_type,
+    )
+    .await
 }
 
 // ---------------------------------------------------------------- field review
@@ -3004,9 +3015,7 @@ async fn apply(
     let work = async {
         if s.field == "link" {
             // the test should also cover this story
-            a.jira
-                .link(&s.issue_key, &s.suggested, &a.s.test_link_type)
-                .await?;
+            make_test_link(a, &s.issue_key, &s.suggested).await?;
             return Ok(Accepted::Done(Some(
                 "linked; remove a wrong old link in Jira if there is one".into(),
             )));

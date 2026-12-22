@@ -2106,16 +2106,21 @@ impl Analyzer {
             .create_story(project, &ty, &d, &foot, "documented-behaviour", &epic)
             .await?;
         let mut linked: Vec<String> = Vec::new();
+        let rules = &self.s.link_rules;
+        let keys = evidence.iter().map(|(k, _)| k.clone()).collect();
+        let kinds = crate::linkrules::types_of(self.jira.as_ref(), rules, &keys).await;
         for (k, kind) in &evidence {
             if kind == "epic" {
                 continue;
             }
-            let ty = if kind == "test" {
-                self.s.test_link_type.as_str()
+            let (cases, otherwise) = if kind == "test" {
+                (&["covers", "other"][..], self.s.test_link_type.as_str())
             } else {
-                "Relates"
+                (&["other"][..], "Relates")
             };
-            match self.jira.link(k, &key, ty).await {
+            let of = kinds.get(k).map(String::as_str).unwrap_or_default();
+            let (jira, new) = (self.jira.as_ref(), (key.as_str(), ty.as_str()));
+            match crate::linkrules::connect(jira, rules, cases, (k, of), new, otherwise).await {
                 Ok(()) => linked.push(k.clone()),
                 Err(e) => warnings.push(format!("{k} not linked: {e:#}")),
             }

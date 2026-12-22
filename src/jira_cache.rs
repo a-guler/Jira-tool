@@ -22,9 +22,10 @@ use anyhow::Result;
 use async_trait::async_trait;
 
 use crate::jira::{FieldChange, JiraApi, SeverityField};
+use crate::linkrules::LinkRule;
 use crate::models::{
-    Issue, IssueNews, JiraUser, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint,
-    TestRun, TestStep, Version,
+    Issue, IssueNews, JiraUser, LinkKind, NewFile, Project, RunDetail, RunStatuses, RunUpdate,
+    Sprint, TestRun, TestStep, Version,
 };
 use crate::sync::Locked;
 
@@ -39,6 +40,7 @@ type Entry = (Instant, Duration, Arc<dyn Any + Send + Sync>);
 
 pub struct Cached {
     inner: Arc<dyn JiraApi>,
+    rules: Vec<LinkRule>,
     entries: Mutex<HashMap<String, Entry>>,
 }
 
@@ -47,9 +49,28 @@ impl Cached {
         Arc::new(Self::new(inner))
     }
 
+    /// Like [`Self::wrap`]; links that do not count by `rules` are put aside in every issue read.
+    pub fn with_rules(inner: Arc<dyn JiraApi>, rules: &[LinkRule]) -> Arc<dyn JiraApi> {
+        Arc::new(Self {
+            rules: rules.to_vec(),
+            ..Self::new(inner)
+        })
+    }
+
+    async fn read(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
+        let mut found = self.inner.search(jql, limit).await?;
+        if !self.rules.is_empty() {
+            for i in &mut found {
+                crate::linkrules::sort(&self.rules, i);
+            }
+        }
+        Ok(found)
+    }
+
     pub fn new(inner: Arc<dyn JiraApi>) -> Self {
         Self {
             inner,
+            rules: vec![],
             entries: Mutex::new(HashMap::new()),
         }
     }
@@ -137,12 +158,12 @@ impl JiraApi for Cached {
     }
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         if by_key(jql) {
-            return self.inner.search(jql, limit).await;
+            return self.read(jql, limit).await;
         }
         self.get(
             format!("search:{limit}:{jql}"),
             READ_TTL,
-            self.inner.search(jql, limit),
+            self.read(jql, limit),
         )
         .await
     }
@@ -389,9 +410,9 @@ impl JiraApi for Cached {
         })
         .await
     }
-    async fn link_types(&self) -> Result<Vec<String>> {
+    async fn link_kinds(&self) -> Result<Vec<LinkKind>> {
         let inner = self.inner.clone();
-        self.meta("link_types".into(), async move { inner.link_types().await })
+        self.meta("link_kinds".into(), async move { inner.link_kinds().await })
             .await
     }
     async fn fields(&self) -> Result<Vec<(String, String)>> {

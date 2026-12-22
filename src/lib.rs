@@ -29,6 +29,7 @@ pub mod kept;
 pub mod knowledge;
 pub mod lead;
 pub mod limits;
+pub mod linkrules;
 pub mod loose_json;
 pub mod models;
 pub mod ncr;

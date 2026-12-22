@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.72.0
+- Issue links: a new section in Settings describes which issue types are linked how, for example "NCR is created by Test Execution". The rules are shown as a diagram, and the app can suggest them from the links in a project.
+- Issue links: new tests, bugs and NCRs are linked as the rules say. An NCR from a failed test can be linked to its test execution as well.
+- Coverage: the new page Links lists issues whose required link is missing or differs from the rules. Links can be added or replaced there after your approval.
+- Test executions: NCRs and bugs linked to the execution itself are shown. For each test, open ones are listed first.
+- Release sign-off: open bugs and NCRs linked to a test execution of the release are now counted.
+
+### Türkçe
+- Kayıt bağlantıları: Ayarlar'daki yeni bölüm, hangi kayıt türlerinin nasıl bağlandığını tanımlar; örneğin "NCR is created by Test Execution". Kurallar bir şemada gösterilir ve uygulama bunları bir projedeki bağlantılardan önerebilir.
+- Kayıt bağlantıları: Yeni testler, hatalar ve NCR'ler kurallara göre bağlanır. Başarısız bir testten açılan NCR, test koşumuna da bağlanabilir.
+- Kapsam: Yeni Bağlantılar sayfası, zorunlu bağlantısı eksik olan veya kurallardan farklı bağlanan kayıtları listeler. Bağlantılar burada onayınızla eklenebilir veya değiştirilebilir.
+- Test koşumları: Doğrudan koşuma bağlı NCR'ler ve hatalar gösterilir. Her testte açık olanlar önce listelenir.
+- Sürüm onayı: Sürümün test koşumlarına bağlı açık hatalar ve NCR'ler artık sayılır.
+
 ## 0.71.0
 - Standards: a new page under Stories for documents the product must comply with, such as MIL-STD or STANAG. PDF, Word and Excel files are read with chapters, clauses, code tables, figures and page numbers.
 - Standards: select the chapters that apply and design tests for them. Tables, limits, conditions and procedures become tests by fixed rules without AI, written rules with AI. Every test names its clause and page.

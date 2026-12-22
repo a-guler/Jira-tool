@@ -11,6 +11,7 @@ use crate::ai::complete_read;
 use crate::analyzer::{language_rule, Analyzer};
 use crate::bug_answer::{fill_in, known_value, BugAnswer};
 use crate::jira::{FieldChange, SeverityField};
+use crate::linkrules::{rule_for, types_of, wording};
 use crate::models::{Issue, TestStep};
 use crate::types::match_types;
 
@@ -91,6 +92,20 @@ pub struct NewBug {
     /// Affects Version/s, by name.
     #[serde(default)]
     pub affects_versions: Vec<String>,
+}
+
+/// A link a new bug or NCR gets.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NewLink {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub issue_type: String,
+    pub link: String,
+    /// From the new issue to `key`, not the other way round
+    #[serde(skip)]
+    pub onward: bool,
+    /// How it reads on the new issue: "is created by"
+    pub text: String,
 }
 
 /// The label every bug from a failed test gets unless the tester removes it.
@@ -794,8 +809,21 @@ impl Analyzer {
         let (label_suggestions, labels_known) =
             bug_label_suggestions(&similar_issues, &cands, &d.components, story.as_ref());
 
+        // what it will be linked with, for each type it can get
+        let mut links = BTreeMap::new();
+        for t in kinds.bugs.iter().chain(&kinds.ncrs) {
+            let pair = |i: Option<&Issue>| {
+                i.map(|i| (i.key.clone(), i.issue_type.clone()))
+                    .unwrap_or_default()
+            };
+            let (of, story, exec) = (pair(Some(&test)), pair(story.as_ref()), pair(exec.as_ref()));
+            let made = self.links_of_new(t, &of, &story, &exec).await;
+            links.insert(t.clone(), made);
+        }
+
         Ok(json!({
             "draft": d,
+            "links_by_type": links,
             // what the AI left out and was filled in from the test
             "filled": filled,
             "issue_type": kinds.bugs[0],
@@ -832,6 +860,43 @@ impl Analyzer {
         }))
     }
 
+    /// What a new issue of type `issue_type` from a failed test is linked with, by the link rules:
+    /// the test and its story, and the test execution when a rule says so. Each is (key, type).
+    pub(crate) async fn links_of_new(
+        &self,
+        issue_type: &str,
+        test: &(String, String),
+        story: &(String, String),
+        execution: &(String, String),
+    ) -> Vec<NewLink> {
+        let rules = &self.s.link_rules;
+        let kinds = self.jira.link_kinds().await.unwrap_or_default();
+        let relates = kinds
+            .iter()
+            .map(|k| &k.name)
+            .find(|t| t.eq_ignore_ascii_case("relates"))
+            .unwrap_or(&self.s.test_link_type);
+        let by_run = rule_for(rules, &["found"], issue_type, &execution.1).is_some();
+        [
+            (execution, &["found"][..], by_run),
+            (test, &["found", "verifies", "other"][..], true),
+            (story, &["found", "other"][..], true),
+        ]
+        .into_iter()
+        .filter(|((key, _), _, wanted)| *wanted && !key.is_empty())
+        .map(|((key, ty), cases, _)| {
+            let (link, onward, text) = wording(rules, cases, issue_type, ty, relates, &kinds);
+            NewLink {
+                key: key.clone(),
+                issue_type: ty.clone(),
+                link,
+                onward,
+                text,
+            }
+        })
+        .collect()
+    }
+
     /// Create the reviewed bug in Jira: link it to the test and its story, set severity and
     /// components, and add it to the test's run in the execution (Xray).
     pub async fn create_bug(&self, project: &str, b: &NewBug) -> Result<Value> {
@@ -850,16 +915,20 @@ impl Analyzer {
             b.issue_type.trim().to_string()
         };
         let description = bug_description(d, &b.test, &b.execution);
-        let link_types = self.jira.link_types().await.unwrap_or_default();
-        let relates = link_types
-            .iter()
-            .find(|t| t.eq_ignore_ascii_case("relates"))
-            .cloned()
-            .unwrap_or_else(|| self.s.test_link_type.clone());
-        let mut links = vec![b.test.clone()];
-        if !b.story.trim().is_empty() {
-            links.push(b.story.trim().to_string());
-        }
+        // the test, the story and (by a link rule) the execution
+        let (story, execution) = (b.story.trim(), b.execution.trim());
+        let keys = [&b.test, story, execution].map(String::from).into();
+        let kinds = types_of(self.jira.as_ref(), &self.s.link_rules, &keys).await;
+        let of = |k: &str| kinds.get(k).cloned().unwrap_or_default();
+        let links = self
+            .links_of_new(
+                &issue_type,
+                &(b.test.clone(), of(&b.test)),
+                &(story.to_string(), of(story)),
+                &(execution.to_string(), of(execution)),
+            )
+            .await;
+        let keys: Vec<&String> = links.iter().map(|l| &l.key).collect();
         let labels = match &b.labels {
             None => vec![FOUND_BY_TEST.to_string()],
             Some(v) => clean_labels(v),
@@ -872,7 +941,7 @@ impl Analyzer {
             .collect();
         if self.s.dry_run {
             return Ok(json!({
-                "dry_run": true, "summary": summary, "type": issue_type, "links": links,
+                "dry_run": true, "summary": summary, "type": issue_type, "links": keys,
                 "severity": d.severity, "description": description, "labels": labels,
                 "affects_versions": affects,
             }));
@@ -908,8 +977,12 @@ impl Analyzer {
             .await?;
         self.store.just_made(&what, &key);
         for l in &links {
-            if let Err(e) = self.jira.link(&key, l, &relates).await {
-                warnings.push(format!("not linked to {l}: {e:#}"));
+            let made = match l.onward {
+                true => self.jira.link(&key, &l.key, &l.link).await,
+                false => self.jira.link(&l.key, &key, &l.link).await,
+            };
+            if let Err(e) = made {
+                warnings.push(format!("not linked to {}: {e:#}", l.key));
             }
         }
         let mut in_run = false;
@@ -924,7 +997,7 @@ impl Analyzer {
             }
         }
         Ok(
-            json!({ "key": key, "type": issue_type, "linked": links, "in_run": in_run,
+            json!({ "key": key, "type": issue_type, "linked": keys, "in_run": in_run,
                    "labels": labels, "affects_versions": affects, "warnings": warnings }),
         )
     }

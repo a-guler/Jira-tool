@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::ai::{Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, Cancelled};
-use crate::models::{Issue, SuggestedTest};
+use crate::models::{Issue, Link, SuggestedTest};
 use crate::ncr::{score, words};
 use crate::progress::{Stage, Tracker};
 
@@ -123,6 +123,7 @@ fn facts(
     tests: &[Issue],
     later: &[&Issue],
     verification_fields: &[String],
+    is_fix: &dyn Fn(&Link) -> bool,
 ) -> (Vec<String>, Vec<Value>, Vec<Value>, Vec<Value>) {
     let test_keys: BTreeSet<&str> = tests.iter().map(|t| t.key.as_str()).collect();
     // linked verification tests (the link may be stored on either side)
@@ -183,7 +184,7 @@ fn facts(
     let fix_links = n
         .links
         .iter()
-        .filter(|l| !test_keys.contains(l.key.as_str()))
+        .filter(|l| !test_keys.contains(l.key.as_str()) && is_fix(l))
         .count();
     if fix_links == 0 {
         flags.push(json!({"kind": "no_fix_link", "text": "Closed with no linked fix (bug, story or change)"}));
@@ -223,9 +224,16 @@ impl Analyzer {
         let mut blocks: Vec<(String, String, String)> = Vec::new(); // key, block, fingerprint
         let system = format!("{VERIFY_SYSTEM}{}", language_rule(&self.s.output_language));
         let mut verdicts: HashMap<String, Verdict> = HashMap::new();
+        // a test plan or execution is where the problem was found, not its fix
+        let (plans, executions) = self.plan_types_for(project).await;
+        let runs = [plans, executions].concat();
         for n in &resolved {
-            let (linked, possible, recurrences, flags) =
-                facts(n, &tests, &later, &self.s.ncr_verification_fields);
+            let is_fix = |l: &Link| {
+                !runs.iter().any(|t| t.eq_ignore_ascii_case(&l.issue_type))
+                    && crate::linkrules::is_fix(&self.s.link_rules, &n.issue_type, l)
+            };
+            let fields = &self.s.ncr_verification_fields;
+            let (linked, possible, recurrences, flags) = facts(n, &tests, &later, fields, &is_fix);
             let mut b = format!(
                 "\n=== {} [{}] {}\nStatus: {} (resolved {}) | Severity: {} | Components: {}\nDescription: {}",
                 n.key,

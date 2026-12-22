@@ -89,7 +89,9 @@ async fn a_release_is_signed_off_from_its_report() {
         criterion(&r, "pass_rate")["text"],
         "Pass rate 67% (goal 95%)"
     );
-    assert_eq!(criterion(&r, "critical_bugs")["ok"], true);
+    // SHOP-9 was found by the release's execution SHOP-402: it has no story and no failed test
+    assert_eq!(criterion(&r, "critical_bugs")["ok"], false);
+    assert_eq!(keys(&r["bugs"], "key"), ["SHOP-9"]);
     assert_eq!(criterion(&r, "done")["advisory"], true);
     assert_eq!(r["suggested"], "no_go");
     // the documents work the criteria out again in their language, from the report's numbers
@@ -334,7 +336,7 @@ async fn the_sign_off_document_follows_the_output_language() {
         "| ❌ | 3 hikâyeden 2 tanesinin testi yok |",
         "| ❌ | 4 testten 1 tanesi henüz koşulmadı |",
         "| ❌ | Başarı oranı %67 (hedef %95) |",
-        "| ✅ | Açık kritik hata yok |",
+        "| ❌ | 1 açık kritik hata |",
         "| ❌ | 3 hikâye henüz bitmedi (tavsiye niteliğinde) |",
         "- Testler: 2 test koşumunda 4 test: 2 başarılı, 1 başarısız, 1 koşulmadı (başarı oranı %67)",
         "## Başarısız testler (1)",

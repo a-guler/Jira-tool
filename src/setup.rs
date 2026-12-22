@@ -186,7 +186,7 @@ pub async fn lists(
     let of_projects = futures::future::join_all(projects.iter().map(|p| jira.issue_types(p)));
     let (all, links, fields, mine) = futures::join!(
         jira.all_issue_types(),
-        jira.link_types(),
+        jira.link_kinds(),
         jira.fields(),
         of_projects
     );
@@ -202,7 +202,15 @@ pub async fn lists(
         })
     };
     let mut other = read("issue types", all);
-    let mut links = read("link types", links);
+    let mut kinds = vec![];
+    let mut links = read(
+        "link types",
+        links.map(|k| {
+            kinds = k;
+            kinds.iter().map(|k| k.name.clone()).collect()
+        }),
+    );
+    kinds.sort_by_key(|k| lower(&k.name));
     let fields = fields.unwrap_or_else(|e| {
         tracing::warn!("settings: fields could not be read: {e:#}");
         problems.push("fields".into());
@@ -245,7 +253,7 @@ pub async fn lists(
         }
     }
     Ok(json!({
-        "projects": from, "types": types, "other_types": other, "link_types": links,
+        "projects": from, "types": types, "other_types": other, "link_types": links, "link_kinds": kinds,
         "fields": fields.iter().map(|(own, id, name)| json!({"id": id, "name": name, "own": own})).collect::<Vec<_>>(),
         "severities": severities, "problems": problems,
     }))
