@@ -2166,7 +2166,7 @@ dependencies = [
 
 [[package]]
 name = "jira-test-assistant"
-version = "0.70.0"
+version = "0.70.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2198,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "jira-test-assistant-desktop"
-version = "0.70.0"
+version = "0.70.1"
 dependencies = [
  "anyhow",
  "async-trait",

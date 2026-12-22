@@ -69,6 +69,9 @@ The same code ships two ways:
  (tauri-action: build, sign)    Desktop app ── download ── verify minisign signature ── install ── restart
 ```
 
+- `CHANGELOG.md` (English and Turkish per version) is compiled into the app and its last 15 versions are the notes of
+  every release. `changes.rs` reads both: `GET /api/update/changes` gives the changes of the installed version and of
+  the one that waits; `changes_seen` remembers the version whose changes were offered after an update.
 - The Release workflow (`.github/workflows/release.yml`) runs on a `v*` tag: it builds the installers for all platforms,
   signs the update files with `TAURI_SIGNING_PRIVATE_KEY` and uploads them with `latest.json` to a GitHub release.
 - The app has the matching public key compiled in, so it rejects any file that is not signed with the project key,

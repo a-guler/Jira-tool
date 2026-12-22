@@ -665,7 +665,9 @@
   .step-times { display:flex; gap:4px 12px; flex-wrap:wrap; align-items:baseline; margin:6px 0 2px; font-size:12px; }
   .step-times .st b { font-weight:600; }
   .step-times .st.now b { color:var(--accent); }
-  .notes { white-space:pre-wrap; font-size:13px; background:var(--subtle); border-radius:6px; padding:8px 10px; margin-top:8px; max-height:180px; overflow:auto; }
+  .wnew-all { max-height:min(60vh,560px); overflow:auto; }
+  .wnew-all h3 { margin:12px 0 4px; } .wnew-all section:first-child h3 { margin-top:0; }
+  ul.wnew { margin:0; padding-left:18px; } ul.wnew li { margin:4px 0; line-height:1.45; }
   .sugg { margin-top:6px; font-size:13px; } .sugg li { color:var(--ink); }
   /* setup assistant */
   #setup { position:fixed; inset:0; z-index:60; background:var(--bg); overflow:auto; padding:24px 16px 40px; }
@@ -6224,16 +6226,47 @@ function renderUpdateBanner() {
   const quiet = UPD.auto_update && !updManual && st.phase === "downloading";
   if (st.phase === "ready") fill(box, el("div", { class: "upd" },
     el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is ready`), ` — it installs when you close the app (installed: ${UPD.current_version}).`),
-    el("button", { onclick: () => { openSettings(); } }, "What's new"),
+    el("button", { onclick: () => showChanges(true) }, "What's new"),
     el("button", { class: "primary", onclick: installUpdate }, "Restart now")));
   else if (quiet) fill(box);
   else if (st.phase === "available") fill(box, el("div", { class: "upd" },
     el("div", { class: "grow" }, el("b", {}, `Version ${st.available.version} is available`), ` (installed: ${UPD.current_version}).`),
-    el("button", { onclick: () => { openSettings(); } }, "What's new"),
+    el("button", { onclick: () => showChanges(true) }, "What's new"),
     el("button", { class: "primary", onclick: installUpdate }, "Update now")));
   else if (["downloading", "installing", "restarting"].includes(st.phase)) fill(box, el("div", { class: "upd" },
     el("div", { class: "grow" }, updateProgressText(st), progressBar(st))));
+  // once after an update
+  else if (UPD.updated) fill(box, el("div", { class: "upd" },
+    el("div", { class: "grow" }, el("b", {}, `Updated to version ${UPD.current_version}`)),
+    el("button", { class: "primary", onclick: () => showChanges() }, "What's new"),
+    el("button", { onclick: changesSeen }, "Dismiss")));
   else fill(box);
+}
+async function changesSeen() {
+  UPD.updated = false; renderUpdateBanner();
+  await api("/api/update/seen", { method: "POST", body: "{}" }).catch(() => {});
+}
+// The changes of the version that waits (`next`), or of the installed one and those before it.
+async function showChanges(next = false) {
+  let c; try { c = await api("/api/update/changes"); } catch (e) { return msg("Error: " + e.message); }
+  const points = v => el("ul", { class: "wnew", translate: "no" }, ((LANG === "tr" && v.tr.length ? v.tr : v.en)).map(p => {
+    const m = p.match(/^([^:.]{2,32}): (.*)$/s);
+    return el("li", {}, m ? [el("b", {}, m[1]), " — ", m[2]] : p);
+  }));
+  const one = v => el("section", {}, el("h3", {}, `Version ${v.version}`), points(v));
+  const coming = next && c.available ? c.coming || [] : null;
+  // since the last update: all versions that were skipped, else the installed one
+  const at = c.since ? c.changes.findIndex(v => v.version === c.since) : -1;
+  const first = coming || c.changes.slice(0, at > 0 ? at : 1), before = coming ? [] : c.changes.slice(first.length);
+  const dlg = el("dialog", { class: "askdlg wide", "aria-label": "What's new" });
+  dlg.append(el("h2", {}, "What's new"),
+    el("div", { class: "wnew-all" },
+      first.length ? first.map(one) : el("p", { class: "muted" }, `No list of changes was published for version ${c.available}.`),
+      before.length ? el("details", {}, el("summary", {}, "Earlier versions"), before.map(one)) : null),
+    el("div", { class: "ask-acts" }, el("button", { class: "primary", onclick: () => dlg.close() }, "Close")));
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg); dlg.showModal();
+  if (!coming && UPD?.updated) changesSeen();
 }
 const progressBar = st => el("div", { class: "bar" }, el("div", { style: `width:${st.total ? Math.min(100, 100 * st.downloaded / st.total) : (st.phase === "downloading" ? 5 : 100)}%` }));
 function updateProgressText(st) {
@@ -6265,7 +6298,7 @@ function renderUpdateCard() {
   const box = $("#update-card"); if (!box || !UPD) return;
   const st = UPD.status || {};
   if (!UPD.supported) return fill(box, el("h3", {}, "About"),
-    el("div", {}, `Version ${UPD.current_version}.`), el("div", { class: "muted" }, "Running as a server: update by installing a newer release (in-app updates are available in the desktop app)."));
+    el("div", {}, `Version ${UPD.current_version}.`, " ", el("button", { class: "linkish", onclick: () => showChanges() }, "What's new")), el("div", { class: "muted" }, "Running as a server: update by installing a newer release (in-app updates are available in the desktop app)."));
   const busy = ["downloading", "installing", "restarting"].includes(st.phase);
   const chan = UPD.channel || "stable";
   const line = {
@@ -6278,15 +6311,15 @@ function renderUpdateCard() {
   }[st.phase] || updateProgressText(st);
   fill(box, 
     el("h3", {}, "About & updates"),
-    el("div", {}, `Installed version: `, el("b", {}, UPD.current_version)),
+    el("div", {}, `Installed version: `, el("b", {}, UPD.current_version), " ", el("button", { class: "linkish", onclick: () => showChanges() }, "What's new")),
     el("div", { class: st.phase === "failed" ? "s-bad" : "muted", style: "margin-top:4px" }, line,
       st.last_checked ? el("span", { class: "muted" }, ` Last checked ${new Date(st.last_checked).toLocaleString(LOC())}.`) : ""),
     busy ? progressBar(st) : null,
-    st.phase === "available" && st.available?.notes ? el("div", { class: "notes" }, st.available.notes) : null,
     el("div", { style: "margin-top:10px; display:flex; gap:8px" },
       el("button", { onclick: checkUpdate, ...(busy || st.phase === "checking" ? { disabled: "" } : {}) }, "Check for updates"),
       st.phase === "available" ? el("button", { class: "primary", onclick: installUpdate }, `Download and install ${st.available.version}`) : null,
-      st.phase === "ready" ? el("button", { class: "primary", onclick: installUpdate }, `Restart now to install ${st.available.version}`) : null),
+      st.phase === "ready" ? el("button", { class: "primary", onclick: installUpdate }, `Restart now to install ${st.available.version}`) : null,
+      ["available", "ready"].includes(st.phase) ? el("button", { onclick: () => showChanges(true) }, `Changes in version ${st.available.version}`) : null),
     el("div", { class: "upd-opts" },
       el("label", {}, el("span", {}, "Update channel"),
         el("select", { id: "upd-channel", onchange: e => saveUpdatePrefs({ update_channel: e.target.value }) },

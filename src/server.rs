@@ -724,6 +724,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/backup", get(download_backup))
         .route("/api/backup/check", post(check_backup))
         .route("/api/backup/restore", post(restore_backup))
+        .route("/api/update/changes", get(update_changes))
+        .route("/api/update/seen", post(update_seen))
         .route("/api/update/check", post(update_check))
         .route("/api/update/install", post(update_install))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
@@ -3079,14 +3081,52 @@ async fn reopen_one(State(app): State<AppState>, Path(id): Path<i64>) -> ApiResu
 // ---------------------------------------------------------------- updates
 
 async fn update_status(State(app): State<AppState>) -> Json<Value> {
+    let news = matches!(changed_since(&app), Ok(Some(_)));
     Json(match &app.updater {
         None => json!({"supported": false, "current_version": env!("CARGO_PKG_VERSION")}),
         Some(u) => {
             let s = &app.get().s;
             json!({"supported": true, "current_version": u.current_version(), "status": u.status().get(),
-                   "channel": s.update_channel, "auto_update": s.auto_update})
+                   "channel": s.update_channel, "auto_update": s.auto_update, "updated": news})
         }
     })
+}
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The version whose changes were shown last, if this one is newer: "" when it is not known.
+fn changed_since(app: &App) -> anyhow::Result<Option<String>> {
+    let seen = app.store.get_setting("changes_seen")?;
+    match seen.as_ref().and_then(Value::as_str) {
+        Some(v) => Ok(crate::changes::newer(VERSION, v).then(|| v.to_string())),
+        None if app.store.is_used()? => Ok(Some(String::new())),
+        // a new installation: nothing changed for its user
+        None => {
+            app.store.put_setting("changes_seen", &json!(VERSION))?;
+            Ok(None)
+        }
+    }
+}
+
+/// What this version changed, and what the one that waits will change.
+async fn update_changes(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let available = app
+        .updater
+        .as_ref()
+        .and_then(|u| u.status().get().available);
+    let coming = available.as_ref().map(|a| {
+        let notes = a.notes.as_deref().unwrap_or_default();
+        crate::changes::coming(notes, &a.version, VERSION)
+    });
+    Ok(Json(json!({
+        "version": VERSION, "changes": crate::changes::installed(), "since": changed_since(&app)?,
+        "available": available.map(|a| a.version), "coming": coming,
+    })))
+}
+
+async fn update_seen(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    app.store.put_setting("changes_seen", &json!(VERSION))?;
+    Ok(Json(json!({"ok": true})))
 }
 
 fn updater(app: &App) -> ApiResult<Arc<dyn Updater>> {

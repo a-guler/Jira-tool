@@ -271,3 +271,88 @@ async fn automatic_update_downloads_then_installs_without_downloading_again() {
     assert_eq!(v["status"]["phase"], "restarting");
     assert_eq!(fake.downloads.load(Ordering::SeqCst), 1);
 }
+
+/// "What's new": the changes of the version that waits come with its notes, those of the installed
+/// one are part of the app, and after an update they are offered once.
+#[tokio::test]
+async fn what_is_new_is_shown_before_and_after_an_update() {
+    #[derive(Default)]
+    struct WithList(StatusCell);
+    #[async_trait]
+    impl Updater for WithList {
+        fn current_version(&self) -> String {
+            env!("CARGO_PKG_VERSION").into()
+        }
+        fn status(&self) -> &StatusCell {
+            &self.0
+        }
+        async fn check(&self, _channel: &str) -> Result<Option<UpdateInfo>> {
+            let notes = format!(
+                "## 99.1.0\n- Tests: new\n\n### Türkçe\n- Testler: yeni\n\n## 99.0.0\n- Before\n\n## {}\n- Known\n",
+                env!("CARGO_PKG_VERSION")
+            );
+            Ok(Some(UpdateInfo {
+                version: "99.1.0".into(),
+                current_version: self.current_version(),
+                notes: Some(notes),
+                date: None,
+            }))
+        }
+        async fn download(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn install(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    // an app that was used with an earlier version
+    store.put_setting("changes_seen", &json!("0.62.0")).unwrap();
+    let app = App::new(Settings::demo(), store.clone(), None)
+        .unwrap()
+        .with_updater(Arc::new(WithList::default()));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(Arc::new(app))).await.unwrap() });
+    let http = reqwest::Client::new();
+    let get = |path: &str| {
+        let r = http.get(format!("{base}{path}"));
+        async move { r.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let post = |path: &str| {
+        let r = http.post(format!("{base}{path}")).json(&json!({}));
+        async move { assert!(r.send().await.unwrap().status().is_success()) }
+    };
+
+    let c = get("/api/update/changes").await;
+    assert_eq!(c["since"], "0.62.0");
+    assert_eq!(c["changes"][0]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(c["coming"].is_null());
+    assert_eq!(get("/api/update").await["updated"], true);
+    post("/api/update/seen").await;
+    assert_eq!(get("/api/update").await["updated"], false);
+
+    post("/api/update/check").await;
+    let c = get("/api/update/changes").await;
+    assert_eq!(c["available"], "99.1.0");
+    let coming = c["coming"].as_array().unwrap();
+    assert_eq!(coming.len(), 2, "both versions that are newer: {coming:?}");
+    assert_eq!(coming[0]["tr"][0], "Testler: yeni");
+
+    // a new installation has nothing to show
+    let fresh = Arc::new(Store::open(":memory:").unwrap());
+    let app = App::new(Settings::demo(), fresh, None).unwrap();
+    let app = app.with_updater(Arc::new(WithList::default()));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(Arc::new(app))).await.unwrap() });
+    let u: Value = http
+        .get(format!("{base}/api/update"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(u["updated"], false);
+}

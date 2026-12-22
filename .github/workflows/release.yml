@@ -47,6 +47,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       release: ${{ steps.v.outputs.release }}
       channel: ${{ steps.v.outputs.channel }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -74,6 +75,15 @@ jobs:
             echo "::error::The secret RELEASES_TOKEN is missing: add a fine-grained token with Contents read and write on $RELEASES_REPO (Settings → Secrets and variables → Actions)."
             exit 1
           fi
+      # the changes of the last versions: who skipped some of them sees those as well
+      - id: notes
+        shell: bash
+        run: |
+          {
+            echo "notes<<END_OF_NOTES"
+            awk '/^## /{n++} n>0 && n<=15' CHANGELOG.md
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
   # Nothing is published unless every test passes on both systems.
   check:
@@ -118,7 +128,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
+      # Both systems add themselves to the same latest.json. When they do it at the same moment one
+      # of them fails, and its system would be missing from the updates: it is tried once more.
       - uses: tauri-apps/tauri-action@v0
+        id: publish
+        continue-on-error: true
         env:
           # the token for the public releases repository, not this one
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -132,7 +146,30 @@ jobs:
           releaseCommitish: main
           tagName: v__VERSION__
           releaseName: Jira Test Assistant v__VERSION__
-          releaseBody: ${{ needs.version.outputs.channel == 'dev' && 'Dev build (pre-release) for the dev update channel.' || 'See the commits since the previous release for what changed.' }}
+          # the app shows these notes under "What's new" before the update is installed
+          releaseBody: ${{ needs.version.outputs.notes }}
+          releaseDraft: false
+          # dev builds are pre-releases, so releases/latest (the stable channel) skips them
+          prerelease: ${{ needs.version.outputs.channel == 'dev' }}
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
+      - uses: tauri-apps/tauri-action@v0
+        if: steps.publish.outcome == 'failure'
+        env:
+          # the token for the public releases repository, not this one
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: .
+          owner: a-guler
+          repo: JIRA-Test-Assistant-Releases
+          # the tag is made in the releases repository, which has none of this repository's commits
+          releaseCommitish: main
+          tagName: v__VERSION__
+          releaseName: Jira Test Assistant v__VERSION__
+          # the app shows these notes under "What's new" before the update is installed
+          releaseBody: ${{ needs.version.outputs.notes }}
           releaseDraft: false
           # dev builds are pre-releases, so releases/latest (the stable channel) skips them
           prerelease: ${{ needs.version.outputs.channel == 'dev' }}

@@ -593,6 +593,13 @@ impl Store {
         Ok(())
     }
 
+    /// Whether anything was ever saved in Settings: the app was used before.
+    pub fn is_used(&self) -> Result<bool> {
+        let db = self.db.locked();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM settings", [], |r| r.get(0))?;
+        Ok(n > 0)
+    }
+
     pub fn delete_setting(&self, key: &str) -> Result<()> {
         let db = self.db.locked();
         db.execute("DELETE FROM settings WHERE key = ?1", [key])?;

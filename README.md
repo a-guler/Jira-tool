@@ -79,7 +79,9 @@ The app checks for a new version at startup and every 4 hours, and you can check
   version until a newer stable one is released (the app never downgrades).
 - **Update automatically** (on by default): updates are downloaded in the background and installed when
   you close the app; a banner offers **Restart now** to install at once. Off: a banner shows the new
-  version and its notes, and **Update now** downloads, installs and restarts.
+  version, and **Update now** downloads, installs and restarts.
+- **What's new** lists the changes of the new version (and of versions that were skipped) before it is installed.
+  After an update the app offers the list once; it stays available under *About & updates*.
 
 Only files signed with the project's update key are accepted.
 
@@ -87,6 +89,9 @@ Only files signed with the project's update key are accepted.
 it replaces both channels. `UPDATE_CHANNEL=dev` and `AUTO_UPDATE=false` set the defaults of the two settings.
 
 ### Publishing a new version
+
+Add the version to `CHANGELOG.md` first, in English and Turkish: it is part of the app and becomes the notes of
+the release (a test checks that the version of the app is described there).
 
 1. One time: add the update signing key as the repository secret `TAURI_SIGNING_PRIVATE_KEY`
    (Settings → Secrets and variables → Actions). If the key has a password, also add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
@@ -1383,6 +1388,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET/PUT | `/api/projects/{key}/new-tests/defaults` | who new tests are assigned to and the test set they join: `{"assignee":{"mode":"set","id":"ayse","name":"Ayşe"},"test_set":{"mode":"none"}}` |
 | GET | `/api/projects/{key}/new-tests/suggestions` | suggested labels, test set, assignee and components per story of the approved drafts (`?ids=1,2` for others), with the project's test sets, the people its tests are assigned to and you; reads Jira |
 | GET | `/api/update` | app version and update status (desktop app only) |
+| GET / POST | `/api/update/changes` · `/api/update/seen` | what is new in the installed version and in the one that waits / do not offer it again |
 | POST | `/api/update/check` · `/install` | check for / install an update (desktop app only) |
 
 | GET | `/api/notices?after=` | finished jobs and new critical NCRs since that id; without `after` only the last id |

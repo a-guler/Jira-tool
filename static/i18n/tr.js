@@ -324,6 +324,7 @@ window.I18N_TR = {
     "Every story has a test and no bugs are open.": "Her hikâyenin testi var ve açık hata yok.",
 
     // ---- updates
+    "Earlier versions": "Önceki sürümler",
     "About": "Hakkında", "About & updates": "Hakkında ve güncellemeler", "Check for updates": "Güncellemeleri denetle",
     "Checking for updates…": "Güncellemeler denetleniyor…", "Update now": "Şimdi güncelle", "Restart now": "Şimdi yeniden başlat",
     "Installing update…": "Güncelleme kuruluyor…", "Update installed. Restarting…": "Güncelleme kuruldu. Yeniden başlatılıyor…",
@@ -2135,6 +2136,8 @@ window.I18N_TR = {
     [/^Issue type "(.+)" · members via (Xray|issue links)$/, (m, t, v) => `Kayıt türü "${t}" · üyeler: ${v === "Xray" ? "Xray" : "kayıt bağlantıları"}`],
     [/^(.+) copied\. Paste it into Jira's issue search, or into a Test Plan \/ Test Execution\.$/, "$1 kopyalandı. Jira'nın kayıt aramasına veya bir Test Plan / Test Execution'a yapıştırın."],
     // updates
+    [/^Updated to version (.+)$/, "$1 sürümüne güncellendi"], [/^Version ([\d.]+)$/, "Sürüm $1"], [/^Changes in version (.+)$/, "$1 sürümündeki değişiklikler"],
+    [/^No list of changes was published for version (.+)\.$/, "$1 sürümü için değişiklik listesi yayımlanmadı."],
     [/^Version (.+) is available$/, "$1 sürümü hazır"], [/^Version (.+) is ready$/, "$1 sürümü kurulmaya hazır"], [/^Version (.+)\.$/, "Sürüm $1."],
     [/^Version (.+) is available(?: \(released (.+)\))?\.$/, (m, v, d) => `$1 sürümü mevcut${d ? ` (yayın: ${d})` : ""}.`.replace("$1", v)],
     [/^Version (.+) is downloaded: it installs when you close the app, or restart now\.$/, "$1 sürümü indirildi: uygulamayı kapattığınızda kurulur, ya da şimdi yeniden başlatın."],
