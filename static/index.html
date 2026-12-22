@@ -7186,7 +7186,7 @@ function suDetected(discover) {
   const types = d.issue_types || [];
   const fieldSel = (k, byId) => el("select", { onchange: e => { p[k] = e.target.value; } },
     el("option", { value: "" }, "— none —"),
-    (d.fields || []).map(f => { const v = byId ? f.id : f.name; return el("option", { value: v, translate: "no", ...(p[k] === v ? { selected: "" } : {}) }, `${f.name} (${f.id})`); }));
+    (d.fields || []).map((f, i, l) => { const v = byId || l.findIndex(x => x.name === f.name) !== i ? f.id : f.name; return el("option", { value: v, translate: "no", ...(p[k] === v ? { selected: "" } : {}) }, `${f.name} (${f.id})`); }));
   const xray = [p.test_set_type, ...(p.test_plan_types || []), ...(p.test_execution_types || [])].filter(Boolean);
   return el("div", { class: "su-det" }, head,
     el("p", { class: "muted" }, "These values were read from Jira. Please verify them: they determine which issues count as stories, tests and NCRs."),
@@ -7699,7 +7699,11 @@ const JIRA_PICK = {
 };
 function jiraFields(d, value) {
   const n = {}; for (const x of d.fields) n[x.name.toLowerCase()] = (n[x.name.toLowerCase()] || 0) + 1;
-  const of = own => d.fields.filter(x => x.own === own).map(x => ({ v: value(x, n[x.name.toLowerCase()] > 1), label: x.own ? x.name : `${x.name} (${x.id})`, also: [x.id, x.name] }));
+  const twice = x => n[x.name.toLowerCase()] > 1, byName = v => value({ id: "", name: v }, false) === v;
+  const of = own => d.fields.filter(x => x.own === own).flatMap((x, i, l) => [
+    // a name that several fields share means all of them
+    twice(x) && byName(x.name) && l.findIndex(y => y.name.toLowerCase() === x.name.toLowerCase()) === i ? { v: x.name, label: `${x.name} (every field with this name)`, own: true } : null,
+    { v: value(x, twice(x)), label: x.own ? x.name : `${x.name} (${x.id})`, also: twice(x) ? [x.id] : [x.id, x.name] }].filter(Boolean));
   return [["Custom fields", of(false)], ["Fields of Jira", of(true)]];
 }
 function jiraPick(f, saved, onChange) {
@@ -7717,7 +7721,7 @@ function jiraPick(f, saved, onChange) {
     const choices = keep => groups.map(([name, l]) => { const o = l.filter(keep).map(o => opt(o, !many && val !== "" && same(o, val))); return !o.length ? null : name ? el("optgroup", { label: name }, o) : o; });
     const other = el("option", { value: "@other" }, f.other || "Other… (enter a name)");
     if (many) {
-      return fill(box, val.map((v, i) => { const o = find(v); return el("span", { class: "chip" + (o ? "" : " unknown"), title: o ? o.label || o.v : "Not found in Jira" }, o ? null : "⚠ ", el("span", { translate: "no" }, !o ? v : o.also ? o.also[1] : o.v),
+      return fill(box, val.map((v, i) => { const o = find(v); return el("span", { class: "chip" + (o ? "" : " unknown"), title: o ? o.label || o.v : "Not found in Jira" }, o ? null : "⚠ ", el("span", { translate: "no" }, !o ? v : o.also?.[1] || o.v),
           el("button", { type: "button", title: "Remove", "aria-label": "Remove " + v, onclick: () => set(val.filter((_, j) => j !== i)) }, "×")); }),
         el("select", { "aria-label": f.label, class: "jp-add", onchange: e => { const v = e.target.value; v === "@other" ? typed() : v && set([...val, v]); } }, el("option", { value: "" }, "＋ Add…"), choices(o => !val.some(v => same(o, v))), other));
     }

@@ -55,6 +55,7 @@ impl Fake {
                 "description",
                 json!({"fieldId": "description", "required": false}),
             ),
+            ("labels", json!({"fieldId": "labels", "required": false})),
             (
                 "priority",
                 json!({"fieldId": "priority", "required": true, "hasDefaultValue": true,
@@ -119,6 +120,9 @@ async fn create(State(f): F, Json(b): Json<Value>) -> Answer {
 async fn edit(State(f): F, Path(_): Path<String>, Json(b): Json<Value>) -> Answer {
     if let Some(why) = b["fields"].get(SEV).and_then(|v| f.refuses(v, false)) {
         return bad(json!({ SEV: why }));
+    }
+    if b["fields"]["priority"]["name"] == "Unknown" {
+        return bad(json!({"priority": "The priority selected is invalid."}));
     }
     f.edited.lock().unwrap().push(b["fields"].clone());
     (StatusCode::OK, Json(Value::Null))

@@ -2,6 +2,28 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.74.0
+- Fixed: when Jira answered that it is busy just after creating an issue, the issue was created twice. The app now checks whether it exists before trying again.
+- Fixed: new issues get a priority also where the priorities have other names, for example Blocker, Critical, Major and Minor. A priority that cannot be set is reported.
+- Fixed: when Xray failed while writing the steps of a new test, the test kept only the first steps. They are now removed again, and the complete list stays in the description.
+- Fixed: new issues are also created when labels or other fields are not on Jira's create screen. The app sets these fields afterwards, or says which ones could not be set.
+- Fixed: where several fields are named "Severity", the severity is now read from the one that is filled in, and written to the one used in the project.
+- Fixed: epics are also recognised when the field "Epic Link" was renamed or translated.
+- Fixed: a single lost answer or broken connection no longer ends a long analysis. The app reads that part again.
+- Fixed: issues that were moved to another project are found by their old key.
+- Fixed: the burndown shows the actual dates of long test executions, sprints are read from all boards, and removing a test from a test set without Xray keeps the other links between the two issues.
+
+### Türkçe
+- Düzeltildi: Jira bir kaydı oluşturduktan hemen sonra meşgul olduğunu bildirirse kayıt iki kez oluşturuluyordu. Uygulama artık yeniden denemeden önce kaydın var olup olmadığını kontrol eder.
+- Düzeltildi: Önceliklerin adı farklı olsa da (örneğin Blocker, Critical, Major ve Minor) yeni kayıtlara öncelik atanır. Atanamayan öncelik bildirilir.
+- Düzeltildi: Xray yeni bir testin adımlarını yazarken hata verirse testte yalnızca ilk adımlar kalıyordu. Artık bunlar geri alınır ve listenin tamamı açıklamada kalır.
+- Düzeltildi: Etiketler veya başka alanlar Jira'nın oluşturma ekranında olmasa da yeni kayıtlar oluşturulur. Uygulama bu alanları sonradan doldurur ya da hangilerinin doldurulamadığını söyler.
+- Düzeltildi: "Severity" adlı birden fazla alan varsa önem derecesi artık dolu olan alandan okunur ve projede kullanılan alana yazılır.
+- Düzeltildi: "Epic Link" alanının adı değiştirilmiş veya çevrilmiş olsa da epic'ler tanınır.
+- Düzeltildi: Tek bir kayıp yanıt veya kopan bağlantı artık uzun bir analizi sonlandırmaz. Uygulama o bölümü yeniden okur.
+- Düzeltildi: Başka bir projeye taşınan kayıtlar eski anahtarlarıyla bulunur.
+- Düzeltildi: Burndown, uzun test koşumlarının gerçek tarihlerini gösterir; sprintler tüm panolardan okunur; Xray olmadan bir testi test setinden çıkarmak iki kayıt arasındaki diğer bağlantıları korur.
+
 ## 0.73.0
 - Error messages: when Jira or Confluence cannot be read, the app says what is wrong and what to do, for example that the access token has expired. Web pages and technical texts are no longer shown.
 - Error messages: a button next to the message opens the right part of Settings.

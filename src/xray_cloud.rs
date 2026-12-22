@@ -10,7 +10,6 @@ use reqwest::Client;
 use serde_json::{json, Value};
 
 use crate::models::{RunDetail, RunStatuses, RunStep, RunUpdate, TestRun, TestStep};
-use crate::polite::SendVia;
 
 pub struct XrayCloud {
     http: Client,
@@ -44,11 +43,13 @@ impl XrayCloud {
                 return Ok(tok.clone());
             }
         }
-        let r = self
+        let ask = self
             .http
             .post(format!("{}/api/v2/authenticate", self.base))
-            .json(&json!({"client_id": self.id, "client_secret": self.secret}))
-            .send_via(&self.gate)
+            .json(&json!({"client_id": self.id, "client_secret": self.secret}));
+        let r = self
+            .gate
+            .read(ask)
             .await
             .context("could not reach Xray Cloud")?;
         if !r.status().is_success() {
@@ -70,14 +71,17 @@ impl XrayCloud {
     /// Run a GraphQL query or mutation; errors in the answer become an error.
     pub async fn gql(&self, query: &str, variables: Value) -> Result<Value> {
         let tok = self.token().await?;
-        let r = self
+        let ask = self
             .http
             .post(format!("{}/api/v2/graphql", self.base))
             .bearer_auth(tok)
-            .json(&json!({"query": query, "variables": variables}))
-            .send_via(&self.gate)
-            .await
-            .context("could not reach Xray Cloud")?;
+            .json(&json!({"query": query, "variables": variables}));
+        // a mutation is not sent again when it may have been done
+        let sent = match query.trim_start().starts_with("mutation") {
+            true => self.gate.send(ask).await,
+            false => self.gate.read(ask).await,
+        };
+        let r = sent.context("could not reach Xray Cloud")?;
         let status = r.status();
         let v: Value = r.json().await.unwrap_or_default();
         if !status.is_success() {

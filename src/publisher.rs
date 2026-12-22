@@ -425,14 +425,10 @@ pub(crate) async fn publish_now(
         {
             Ok((key, dropped)) => {
                 store.mark_published(d.id, &key)?;
-                let mut warnings = vec![];
-                if dropped.iter().any(|f| f == "fixVersions") {
-                    warnings.push(format!(
-                        "fix version {} not set (Jira refused it)",
-                        versions.join(", ")
-                    ));
+                if dropped.iter().any(|f| f.starts_with("fix version")) {
                     versions.clear();
                 }
+                let mut warnings = dropped;
                 if by_story && !t.covers.is_empty() && !of_story.contains_key(&t.covers) {
                     let why = match unread.as_str() {
                         "" => format!("{} was not found in Jira", t.covers),
@@ -456,7 +452,8 @@ pub(crate) async fn publish_now(
                         Ok(false) => "description".to_string(),
                         Err(e) => {
                             tracing::warn!("{key}: making it a Cucumber test failed: {e:#}");
-                            warnings.push(format!("scenario kept in the description: {e}"));
+                            let why = crate::trouble::text(&e);
+                            warnings.push(format!("scenario kept in the description: {why}"));
                             "description".to_string()
                         }
                     }
@@ -466,7 +463,8 @@ pub(crate) async fn publish_now(
                         Ok(None) => "description".to_string(),
                         Err(e) => {
                             tracing::warn!("{key}: adding test steps failed: {e:#}");
-                            warnings.push(format!("steps kept in the description: {e}"));
+                            let why = crate::trouble::text(&e);
+                            warnings.push(format!("steps kept in the description: {why}"));
                             "description".to_string()
                         }
                     };
@@ -475,7 +473,8 @@ pub(crate) async fn publish_now(
                         Ok(p) => placed = p,
                         Err(e) => {
                             tracing::warn!("{key}: writing the preconditions failed: {e:#}");
-                            warnings.push(format!("preconditions kept in the description: {e}"));
+                            let why = crate::trouble::text(&e);
+                            warnings.push(format!("preconditions kept in the description: {why}"));
                         }
                     }
                     // what is kept elsewhere now comes out of the description
@@ -492,13 +491,15 @@ pub(crate) async fn publish_now(
                     let change = crate::jira::FieldChange::Components(t.components.clone());
                     if let Err(e) = jira.set_field(&key, &change).await {
                         tracing::warn!("{key}: setting components failed: {e:#}");
-                        warnings.push(format!("components not set: {e}"));
+                        let why = crate::trouble::text(&e);
+                        warnings.push(format!("components not set: {why}"));
                     }
                 }
                 if !t.covers.is_empty() {
                     if let Err(e) = link(&key, &t.covers).await {
                         tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
-                        warnings.push(format!("link failed: {e}"));
+                        let why = crate::trouble::text(&e);
+                        warnings.push(format!("link failed: {why}"));
                     }
                 }
                 if t.cases.is_some() || t.source.is_some() {
@@ -507,14 +508,16 @@ pub(crate) async fn publish_now(
                     for f in &files {
                         if let Err(e) = jira.attach(&key, f).await {
                             tracing::warn!("{key}: attaching {} failed: {e:#}", f.name);
-                            warnings.push(format!("{} not attached: {e}", f.name));
+                            let why = crate::trouble::text(&e);
+                            warnings.push(format!("{} not attached: {why}", f.name));
                         }
                     }
                 }
                 for k in &t.also_covers {
                     if let Err(e) = link(&key, k).await {
                         tracing::warn!("created {key} but linking to {k} failed: {e:#}");
-                        warnings.push(format!("link to {k} failed: {e}"));
+                        let why = crate::trouble::text(&e);
+                        warnings.push(format!("link to {k} failed: {why}"));
                     }
                 }
                 let mut assigned = String::new();
@@ -524,7 +527,8 @@ pub(crate) async fn publish_now(
                         Ok(()) => assigned = who.clone(),
                         Err(e) => {
                             tracing::warn!("{key}: assigning to {who} failed: {e:#}");
-                            warnings.push(format!("not assigned to {who}: {e}"));
+                            let why = crate::trouble::text(&e);
+                            warnings.push(format!("not assigned to {who}: {why}"));
                         }
                     }
                 }
@@ -600,7 +604,8 @@ pub(crate) async fn publish_now(
                     }
                 }
                 Err(e) => {
-                    let w = format!("not added to test set {set}: {e}");
+                    let why = crate::trouble::text(e);
+                    let w = format!("not added to test set {set}: {why}");
                     if let Some(n) = note {
                         n.push(w.clone());
                     }

@@ -4,12 +4,17 @@
 //! is overloaded. A [`Gate`] keeps a few requests in flight at a time and, when one is told to
 //! slow down, pauses every request for as long as the server asks (`Retry-After`, else a growing
 //! back-off) and tries again, so a page that reads many projects still gets its answers.
+//!
+//! What is sent again depends on the request. One that only reads is also repeated when a proxy
+//! failed (502, 504) or the connection broke, so one lost page does not end a long analysis. One
+//! that creates something is repeated only after 429, which says that it was not handled: behind
+//! a 503 the server may have done it, and doing it again would make a second one.
 use crate::sync::Locked;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use reqwest::{RequestBuilder, Response, StatusCode};
+use reqwest::{Method, RequestBuilder, Response, ResponseBuilderExt, StatusCode};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
@@ -20,6 +25,9 @@ pub const MAX_TRIES: u32 = 7;
 /// Tries and longest wait while somebody waits for a connection test.
 const QUICK_TRIES: u32 = 2;
 const QUICK_WAIT: Duration = Duration::from_secs(3);
+/// Tries of a request that only reads, when a proxy failed or the connection broke.
+const READ_TRIES: u32 = 3;
+const READ_WAIT: Duration = Duration::from_millis(400);
 /// Longest single wait.
 const MAX_WAIT: Duration = Duration::from_secs(60);
 
@@ -97,13 +105,24 @@ impl Gate {
         }
     }
 
-    /// Send `rb`, waiting and retrying while the server answers 429 or 503. The last answer is
+    /// Send `rb`, waiting and retrying while the server is busy (see [`Does`]). The last answer is
     /// returned as it is (the caller reports a status that is still an error).
     pub async fn send(&self, rb: RequestBuilder) -> reqwest::Result<Response> {
+        self.run(rb, None).await
+    }
+
+    /// Like [`Self::send`] for a request that only reads although it is a POST.
+    pub async fn read(&self, rb: RequestBuilder) -> reqwest::Result<Response> {
+        self.run(rb, Some(Does::Read)).await
+    }
+
+    async fn run(&self, rb: RequestBuilder, does: Option<Does>) -> reqwest::Result<Response> {
         let mut attempt = 0;
-        let (tries, longest) = match QUICK.try_with(|()| ()) {
-            Ok(()) => (QUICK_TRIES, QUICK_WAIT),
-            Err(_) => (MAX_TRIES, MAX_WAIT),
+        let mut broken = 0;
+        let quick = QUICK.try_with(|()| ()).is_ok();
+        let (tries, longest, read_tries) = match quick {
+            true => (QUICK_TRIES, QUICK_WAIT, QUICK_TRIES),
+            false => (MAX_TRIES, MAX_WAIT, READ_TRIES),
         };
         loop {
             self.wait_if_paused().await;
@@ -112,14 +131,41 @@ impl Gate {
                 let _slot = self.slots.acquire().await.expect("gate closed");
                 return rb.send().await;
             };
-            let resp = {
+            let (http, req) = req.build_split();
+            let req = req?;
+            let does = does.unwrap_or_else(|| Does::of(req.method(), req.url().path()));
+            let got = {
                 let _slot = self.slots.acquire().await.expect("gate closed");
-                req.send().await?
+                match http.execute(req).await {
+                    // with its body: a connection may break in the middle of it
+                    Ok(r) if does == Does::Read && r.status().is_success() => whole(r).await,
+                    r => r,
+                }
             };
-            let busy = matches!(
-                resp.status(),
-                StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-            );
+            if does == Does::Read && broken + 1 < read_tries {
+                let why = match &got {
+                    Ok(r) if BROKEN.contains(&r.status()) => Some(r.status().to_string()),
+                    // a server that is not there is not there a moment later either
+                    Err(e) if !e.is_connect() && !e.is_builder() => Some(e.to_string()),
+                    _ => None,
+                };
+                if let Some(why) = why {
+                    tracing::warn!("reading again: {why}");
+                    tokio::time::sleep(READ_WAIT * 3u32.pow(broken)).await;
+                    broken += 1;
+                    // after a long silence one more try is enough
+                    if got.is_err_and(|e| e.is_timeout()) {
+                        broken = read_tries;
+                    }
+                    continue;
+                }
+            }
+            let resp = got?;
+            let busy = match resp.status() {
+                StatusCode::TOO_MANY_REQUESTS => true,
+                StatusCode::SERVICE_UNAVAILABLE => does != Does::Add,
+                _ => false,
+            };
             if !busy || attempt + 1 >= tries {
                 return Ok(resp);
             }
@@ -139,6 +185,46 @@ impl Gate {
             attempt += 1;
         }
     }
+}
+
+/// Answers of a proxy whose server did not answer: worth another try when reading.
+const BROKEN: [StatusCode; 2] = [StatusCode::BAD_GATEWAY, StatusCode::GATEWAY_TIMEOUT];
+
+/// What sending a request twice does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Does {
+    /// Nothing: it only reads.
+    Read,
+    /// The same as once: a field gets the same value again.
+    Set,
+    /// One more issue, step, comment or link.
+    Add,
+}
+
+impl Does {
+    fn of(method: &Method, path: &str) -> Self {
+        match *method {
+            Method::GET | Method::HEAD => Does::Read,
+            // Xray adds a test step with PUT
+            Method::PUT if path.ends_with("/step") => Does::Add,
+            Method::PUT | Method::DELETE => Does::Set,
+            _ => Does::Add,
+        }
+    }
+}
+
+/// The answer with its body read.
+async fn whole(r: Response) -> reqwest::Result<Response> {
+    let mut b = axum::http::Response::builder()
+        .status(r.status())
+        .url(r.url().clone());
+    if let Some(h) = b.headers_mut() {
+        *h = r.headers().clone();
+    }
+    let body = r.bytes().await?;
+    Ok(b.body(body)
+        .expect("a status and headers from a response")
+        .into())
 }
 
 /// `rb.send_via(&gate)` in place of `rb.send()`.
@@ -161,6 +247,17 @@ impl SendVia for RequestBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_sent_again() {
+        let of = |m: Method, p: &str| Does::of(&m, p);
+        assert_eq!(of(Method::GET, "/rest/api/2/search"), Does::Read);
+        assert_eq!(of(Method::PUT, "/rest/api/2/issue/P-1"), Does::Set);
+        assert_eq!(of(Method::DELETE, "/rest/api/2/issueLink/1"), Does::Set);
+        assert_eq!(of(Method::POST, "/rest/api/2/issue"), Does::Add);
+        let step = "/rest/raven/1.0/api/test/P-1/step";
+        assert_eq!(of(Method::PUT, step), Does::Add);
+    }
 
     #[test]
     fn how_long_to_wait() {

@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use crate::ai::{Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, coverage_map, language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::answer::jira_key;
-use crate::models::Issue;
+use crate::models::{Issue, Link};
 use crate::progress::{Stage, Tracker};
 use crate::types::{jql_list, match_types};
 
@@ -243,9 +243,15 @@ impl Analyzer {
                 .and_then(|(_, r)| r.as_ref().ok().cloned().flatten());
             xray |= from_api.is_some();
             let keys = from_api.unwrap_or_else(|| {
-                s.links
+                let tests = s
+                    .links
                     .iter()
-                    .filter(|l| test_keys.contains(l.key.as_str()))
+                    .filter(|l| test_keys.contains(l.key.as_str()));
+                // the links a test joins a set with; others when the set has none of them
+                let own = |l: &&Link| l.link_type.eq_ignore_ascii_case(&self.s.test_link_type);
+                let any = tests.clone().any(|l| own(&l));
+                tests
+                    .filter(|l| !any || own(l))
                     .map(|l| l.key.clone())
                     .collect()
             });

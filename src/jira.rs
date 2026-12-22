@@ -1,4 +1,7 @@
 //! Jira REST client (Cloud and Server/Data Center, REST API v2).
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
@@ -13,7 +16,13 @@ use crate::models::{
     RunDetail, RunStatuses, RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::polite::{Gate, SendVia};
+use crate::sync::Locked;
 use crate::trouble::{self, json_of, Reached, Refused};
+
+#[path = "jira_create.rs"]
+mod create;
+pub use create::own_priority;
+use create::{Extra, New};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 // create_test takes the issue's fields one by one, like create_issue
@@ -44,8 +53,8 @@ pub trait JiraApi: Send + Sync {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String>;
-    /// Create a test case with fix versions. Returns its key and the fields Jira refused and that
-    /// were left out (e.g. "fixVersions" when the version does not exist).
+    /// Create a test case with fix versions. Returns its key and what could not be set, with the
+    /// reason ("fix version 2.4 not set: …", "labels not set: …").
     async fn create_test(
         &self,
         project: &str,
@@ -62,7 +71,10 @@ pub trait JiraApi: Send + Sync {
         let dropped = if fix_versions.is_empty() {
             vec![]
         } else {
-            vec!["fixVersions".into()]
+            vec![format!(
+                "fix version {} not set: Jira does not have it",
+                fix_versions.join(", ")
+            )]
         };
         Ok((key, dropped))
     }
@@ -894,6 +906,19 @@ pub fn parse_news(raw: &Value, issue: Issue, named: &[(String, &str)]) -> IssueN
     }
 }
 
+type Screen = Option<Arc<Vec<CreateField>>>;
+
+/// Fields known by their type: an administrator may have renamed or translated them. Jira
+/// Software's two are looked for by type first, Xray's by name first.
+const BY_TYPE: &[(&str, &str)] = &[
+    ("Epic Link", "com.pyxis.greenhopper.jira:gh-epic-link"),
+    ("Epic Name", "com.pyxis.greenhopper.jira:gh-epic-label"),
+    (
+        "Test Type",
+        "com.xpandit.plugins.xray:test-type-custom-field",
+    ),
+];
+
 pub struct JiraClient {
     http: Client,
     s: Settings,
@@ -902,6 +927,13 @@ pub struct JiraClient {
     all_fields: Kept<std::sync::Arc<Vec<[String; 4]>>>,
     /// Xray Server / Data Center is installed in this Jira.
     xray_here: Kept<bool>,
+    /// Create screens by (project, issue type); None where Jira does not show one.
+    screens: Mutex<HashMap<(String, String), Screen>>,
+    /// The names of Jira's priorities, the most important first.
+    priority_list: Kept<Vec<String>>,
+    /// Issues asked for by key that a list did not have: the key they have now (moved to another
+    /// project), or None (deleted, or not to be seen).
+    moved: Mutex<HashMap<String, Option<String>>>,
     /// The test step API found in auto mode (None: none)
     steps_api: Kept<Option<&'static str>>,
     /// Xray Cloud's API, on Jira Cloud with an Xray API key.
@@ -932,38 +964,155 @@ impl JiraClient {
             s: s.clone(),
             all_fields: Default::default(),
             xray_here: Default::default(),
+            screens: Default::default(),
+            priority_list: Default::default(),
+            moved: Default::default(),
             steps_api: Default::default(),
             gate: Gate::default(),
         })
     }
 
-    /// The severity field id: the setting itself (customfield_…), or the id of the field with
-    /// that name. Empty when no severity field is set or found.
-    async fn severity_id(&self) -> Result<String> {
-        self.field_id(&self.s.severity_field).await
+    /// The severity field ids: the setting itself (customfield_…), or those of the fields with that
+    /// name, lists of values first: a Jira may have several "Severity" fields, one per project.
+    async fn severity_ids(&self) -> Result<Vec<String>> {
+        let mut ids = self.field_ids(&self.s.severity_field).await?;
+        if ids.len() > 1 {
+            let all = self.field_list().await?;
+            let list = |id: &String| all.iter().any(|[i, _, t, _]| i == id && t == "option");
+            ids.sort_by_key(|id| !list(id));
+        }
+        Ok(ids)
     }
 
-    /// A field's id: `want` itself when it already is one (customfield_…, priority, …), else
-    /// the id of the field with that name. Empty when nothing is set or found.
+    /// A field's id: the first of [`Self::field_ids`], empty when nothing is set or found.
     async fn field_id(&self, want: &str) -> Result<String> {
+        let ids = self.field_ids(want).await?;
+        Ok(ids.into_iter().next().unwrap_or_default())
+    }
+
+    /// `want` itself when it already is an id (customfield_…, priority, …), else the ids of the
+    /// fields with that name: several fields may share one.
+    async fn field_ids(&self, want: &str) -> Result<Vec<String>> {
         let want = want.trim();
-        if want.is_empty()
-            || want.starts_with("customfield_")
-            || BASE_FIELDS.contains(&want)
-            || want == "environment"
+        if want.is_empty() {
+            return Ok(vec![]);
+        }
+        if want.starts_with("customfield_") || BASE_FIELDS.contains(&want) || want == "environment"
         {
-            return Ok(want.to_string());
+            return Ok(vec![want.to_string()]);
         }
         let all = self.field_list().await?;
-        Ok(
-            match all.iter().find(|[_, n, ..]| n.eq_ignore_ascii_case(want)) {
-                Some([id, ..]) => id.clone(),
-                None => {
-                    tracing::debug!("field \"{want}\" not found in Jira");
-                    String::new()
-                }
-            },
-        )
+        let ids = |fits: &dyn Fn(&[String; 4]) -> bool| -> Vec<String> {
+            let found = all.iter().filter(|f| fits(f));
+            found.map(|[id, ..]| id.clone()).collect()
+        };
+        let named = ids(&|[_, n, ..]| n.eq_ignore_ascii_case(want));
+        let known = BY_TYPE.iter().find(|(n, _)| n.eq_ignore_ascii_case(want));
+        let typed = match known {
+            Some((_, custom)) => ids(&|[.., c]| c == custom),
+            None => vec![],
+        };
+        let jira_own = known.is_some_and(|(_, c)| c.starts_with("com.pyxis"));
+        let found = match typed.is_empty() || (!jira_own && !named.is_empty()) {
+            true => named,
+            false => typed,
+        };
+        if found.is_empty() {
+            tracing::debug!("field \"{want}\" not found in Jira");
+        }
+        Ok(found)
+    }
+
+    /// Which of several fields with one name an issue has: the one on its edit screen.
+    async fn id_on(&self, key: &str, ids: Vec<String>) -> Result<String> {
+        if ids.len() > 1 {
+            let path = format!("/rest/api/2/issue/{key}/editmeta");
+            let v = self.send(self.req(reqwest::Method::GET, &path)).await?;
+            if let Some(id) = ids.iter().find(|id| v["fields"].get(id.as_str()).is_some()) {
+                return Ok(id.clone());
+            }
+        }
+        Ok(ids.into_iter().next().unwrap_or_default())
+    }
+
+    /// The names of Jira's priorities, the most important first.
+    async fn priority_names(&self) -> Result<Vec<String>> {
+        self.priority_list
+            .get(async {
+                let v = self
+                    .send(self.req(reqwest::Method::GET, "/rest/api/2/priority"))
+                    .await?;
+                let names = v.as_array().into_iter().flatten();
+                Ok(names
+                    .map(|p| str_at(p, &["name"]).to_string())
+                    .filter(|n| !n.is_empty())
+                    .collect())
+            })
+            .await
+    }
+
+    /// The key an issue has now, when it was moved to another project: Jira finds it by its old
+    /// key, but names it by the new one.
+    async fn key_now(&self, key: &str) -> Option<String> {
+        if let Some(known) = self.moved.locked().get(key) {
+            return known.clone();
+        }
+        let ask = self
+            .req(reqwest::Method::GET, &format!("/rest/api/2/issue/{key}"))
+            .query(&[("fields", "summary")]);
+        let now = match self.send(ask).await {
+            Ok(v) => Some(str_at(&v, &["key"]).to_string())
+                .filter(|k| !k.is_empty() && !k.eq_ignore_ascii_case(key)),
+            Err(e) if trouble::of(&e).is_none_or(|r| r.general()) => return None,
+            Err(_) => None,
+        };
+        if let Some(k) = &now {
+            tracing::info!("{key} is {k} now");
+        }
+        self.moved.locked().insert(key.to_string(), now.clone());
+        now
+    }
+
+    /// Add the issues of `asked` that were moved to another project, under the key they were
+    /// asked for: whoever knows them by it finds them, and Jira takes it as well.
+    async fn with_moved(&self, asked: &[String], mut found: Vec<Issue>) -> Result<Vec<Issue>> {
+        let missing: Vec<String> = asked
+            .iter()
+            .filter(|k| !found.iter().any(|i| i.key.eq_ignore_ascii_case(k)))
+            .take(MOVED_AT_MOST)
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return Ok(found);
+        }
+        let now: Vec<Option<(String, String)>> = stream::iter(missing)
+            .map(|k| async move { self.key_now(&k).await.map(|n| (k, n)) })
+            .buffered(crate::polite::MAX_PARALLEL)
+            .collect()
+            .await;
+        let now: Vec<(String, String)> = now.into_iter().flatten().collect();
+        let unread: Vec<&str> = now
+            .iter()
+            .map(|(_, n)| n.as_str())
+            .filter(|n| !found.iter().any(|i| i.key == *n))
+            .collect();
+        if !unread.is_empty() {
+            let jql = format!("key in ({})", unread.join(", "));
+            found.extend(self.search_once(&jql, unread.len()).await?);
+        }
+        for (old, new) in now {
+            let Some(at) = found.iter().position(|i| i.key == new) else {
+                continue;
+            };
+            if asked.contains(&new) {
+                let mut i = found[at].clone();
+                i.key = old;
+                found.push(i);
+            } else {
+                found[at].key = old;
+            }
+        }
+        Ok(found)
     }
 
     /// The type of a field in Jira ("option", "string", "number", …); empty when not known.
@@ -1079,62 +1228,6 @@ impl JiraClient {
         Ok(Some(out))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn create(
-        &self,
-        project: &str,
-        issue_type: &str,
-        summary: &str,
-        description: &str,
-        labels: &[String],
-        priority: Option<&str>,
-        fix_versions: &[String],
-    ) -> Result<(String, Vec<String>)> {
-        let summary: String = summary.chars().take(250).collect();
-        let mut fields = json!({
-            "project": {"key": project},
-            "issuetype": {"name": issue_type},
-            "summary": summary,
-            "description": description,
-            "labels": labels,
-        });
-        if let Some(p) = priority {
-            fields["priority"] = json!({"name": p});
-        }
-        if !fix_versions.is_empty() {
-            fields["fixVersions"] = json!(fix_versions
-                .iter()
-                .map(|v| json!({"name": v}))
-                .collect::<Vec<_>>());
-        }
-        let mut dropped = vec![];
-        let (mut status, mut v) = self.post_issue(&fields).await?;
-        if status == StatusCode::BAD_REQUEST {
-            // Leave out the optional fields Jira refused (a priority the scheme lacks, a version
-            // that does not exist or a field not on the create screen) and try once more.
-            let refused: Vec<String> = v["errors"]
-                .as_object()
-                .map(|e| e.keys().cloned().collect())
-                .unwrap_or_default();
-            let obj = fields.as_object_mut().unwrap();
-            for f in ["priority", "fixVersions"] {
-                let named = refused.iter().any(|r| r == f);
-                // older behaviour: an unnamed refusal is blamed on the priority
-                let guess = refused.is_empty() && f == "priority";
-                if obj.contains_key(f) && (named || guess) {
-                    obj.remove(f);
-                    dropped.push(f.to_string());
-                }
-            }
-            if dropped.is_empty() {
-                bail!("Jira did not create the issue: {}", refusal(&v, None));
-            }
-            tracing::warn!("creating issue: left out {} ({v})", dropped.join(", "));
-            (status, v) = self.post_issue(&fields).await?;
-        }
-        Ok((new_key(status, &v)?, dropped))
-    }
-
     /// One search, as it is.
     async fn search_once(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         let found = self.search_raw(jql, limit, false).await?;
@@ -1143,15 +1236,14 @@ impl JiraClient {
 
     /// One search: the issues, and as Jira sent them. `news`: with their history and comments.
     async fn search_raw(&self, jql: &str, limit: usize, news: bool) -> Result<Vec<(Issue, Value)>> {
-        let severity = self.severity_id().await?;
+        let severities = self.severity_ids().await?;
+        let severity = severities.first().cloned().unwrap_or_default();
         let details = self.detail_fields().await?;
         let mut fields: Vec<&str> = BASE_FIELDS.to_vec();
         if !self.s.acceptance_criteria_field.is_empty() {
             fields.push(&self.s.acceptance_criteria_field);
         }
-        if !severity.is_empty() {
-            fields.push(&severity);
-        }
+        fields.extend(severities.iter().map(String::as_str));
         fields.extend(details.iter().map(|(_, id)| id.as_str()));
         let ends = self.end_date_fields().await?;
         fields.extend(ends.iter().map(String::as_str));
@@ -1250,6 +1342,14 @@ impl JiraClient {
             .map(|r| {
                 let mut i =
                     parse_issue_full(&r, &self.s.acceptance_criteria_field, &severity, &details);
+                if i.severity.is_empty() {
+                    let others = severities.iter().skip(1);
+                    let filled = others.map(|id| field_text(&r["fields"][id.as_str()]));
+                    i.severity = filled
+                        .into_iter()
+                        .find(|v| !v.is_empty())
+                        .unwrap_or_default();
+                }
                 i.end_date = end_date_of(&r["fields"], &ends);
                 if i.parent.is_empty() && !epic_link.is_empty() {
                     i.parent = str_at(&r["fields"], &[epic_link.as_str()]).to_string();
@@ -1318,6 +1418,7 @@ impl JiraClient {
         let lost = |why: String| AnswerLost {
             summary: str_at(fields, &["summary"]).to_string(),
             why,
+            busy: false,
         };
         let sent = self
             .req(reqwest::Method::POST, "/rest/api/2/issue")
@@ -1336,7 +1437,10 @@ impl JiraClient {
         let status = resp.status();
         if status.is_server_error() {
             let text = trouble::said(&resp.text().await.unwrap_or_default());
-            bail!(lost(format!("it answered {status} {text}").trim().into()));
+            bail!(AnswerLost {
+                busy: status == StatusCode::SERVICE_UNAVAILABLE,
+                ..lost(format!("it answered {status} {text}").trim().into())
+            });
         }
         // 400 names what is wrong with the issue: the caller may leave it out
         if !status.is_success() && status != StatusCode::BAD_REQUEST {
@@ -1472,9 +1576,10 @@ impl JiraClient {
             .iter()
             .chain(&self.s.ncr_verification_fields)
         {
-            let id = self.field_id(name).await?;
-            if !id.is_empty() && !out.iter().any(|(_, i)| i == &id) {
-                out.push((name.trim().to_string(), id));
+            for id in self.field_ids(name).await? {
+                if !out.iter().any(|(_, i)| i == &id) {
+                    out.push((name.trim().to_string(), id));
+                }
             }
         }
         Ok(out)
@@ -1484,9 +1589,10 @@ impl JiraClient {
     async fn end_date_fields(&self) -> Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();
         for name in END_DATE_FIELDS {
-            let id = self.field_id(name).await?;
-            if !id.is_empty() && !out.contains(&id) {
-                out.push(id);
+            for id in self.field_ids(name).await? {
+                if !out.contains(&id) {
+                    out.push(id);
+                }
             }
         }
         Ok(out)
@@ -1521,6 +1627,84 @@ impl JiraClient {
         Ok(run)
     }
 
+    /// Writing a new test's steps failed after `done` of `all`: take those out again (`path`: the
+    /// test's steps), so that the test does not look complete with half of them. The error to
+    /// report, which says so when they could not be taken out.
+    async fn without_half_steps(
+        &self,
+        path: &str,
+        done: usize,
+        all: usize,
+        e: anyhow::Error,
+    ) -> anyhow::Error {
+        let removed = async {
+            let v = self.send(self.req(reqwest::Method::GET, path)).await?;
+            let list = v["stepBeanCollection"].as_array().or(v.as_array());
+            for s in list.into_iter().flatten() {
+                let id = match &s["id"] {
+                    Value::String(t) => t.clone(),
+                    n => n.to_string(),
+                };
+                let one = format!("{path}/{id}");
+                self.send(self.req(reqwest::Method::DELETE, &one)).await?;
+            }
+            anyhow::Ok(())
+        };
+        // the failed step may have been written as well
+        match removed.await {
+            Ok(()) => e.context("the test steps could not be written"),
+            Err(why) => {
+                tracing::warn!("{path}: removing the steps already written failed: {why:#}");
+                e.context(format!(
+                    "only {done} of {all} test steps were written: complete them in Jira"
+                ))
+            }
+        }
+    }
+
+    /// A board's open and coming sprints and its last three closed ones.
+    async fn board_sprints(&self, id: &str, name: &str) -> Result<Vec<Sprint>> {
+        let mut out: Vec<Sprint> = vec![];
+        for state in ["active,future", "closed"] {
+            let mut found: Vec<Sprint> = vec![];
+            let mut start = 0;
+            // closed sprints come oldest first: page to the end (at most 20 pages)
+            for _ in 0..20 {
+                let page = self
+                    .send(
+                        self.req(
+                            reqwest::Method::GET,
+                            &format!("/rest/agile/1.0/board/{id}/sprint"),
+                        )
+                        .query(&[
+                            ("state", state),
+                            ("maxResults", "50"),
+                            ("startAt", &start.to_string()),
+                        ]),
+                    )
+                    .await;
+                let page = match page {
+                    Ok(p) => p,
+                    // a board without sprints, or one this account may not see
+                    Err(e) if trouble::of(&e).is_some_and(|r| !r.general()) => break,
+                    Err(e) => return Err(e),
+                };
+                let vals = page["values"].as_array().cloned().unwrap_or_default();
+                found.extend(vals.iter().map(|v| parse_sprint(v, name)));
+                start += vals.len();
+                if vals.is_empty() || page["isLast"].as_bool().unwrap_or(true) {
+                    break;
+                }
+            }
+            let skip = match state {
+                "closed" => found.len().saturating_sub(3),
+                _ => 0,
+            };
+            out.extend(found.into_iter().skip(skip));
+        }
+        Ok(out)
+    }
+
     async fn send(&self, rb: RequestBuilder) -> Result<Value> {
         json_of("Jira", rb.send_via(&self.gate).await.reached("Jira")?).await
     }
@@ -1532,6 +1716,8 @@ impl JiraClient {
 pub struct AnswerLost {
     pub summary: String,
     pub why: String,
+    /// The server said that it is busy: another try soon may work.
+    pub busy: bool,
 }
 impl std::fmt::Display for AnswerLost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1543,16 +1729,6 @@ impl std::fmt::Display for AnswerLost {
     }
 }
 impl std::error::Error for AnswerLost {}
-
-/// A field that goes with the request that creates an issue.
-struct Extra<'a> {
-    id: String,
-    change: &'a FieldChange,
-    /// The forms not tried yet.
-    forms: std::collections::VecDeque<Value>,
-    /// Why Jira refused it first.
-    refused: Option<String>,
-}
 
 /// Why Jira refused a request, in its own words: for one field, or all of it.
 fn refusal(v: &Value, field: Option<&str>) -> String {
@@ -1581,6 +1757,33 @@ const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_secs(300);
 /// Items asked per page of an Xray list, and the most pages read.
 const XRAY_PAGE: usize = 200;
 const XRAY_PAGES: usize = 50;
+
+/// Pages of 50 boards read for a project's sprints.
+const BOARD_PAGES: usize = 10;
+
+/// Issues asked for by key that are looked for under a new key, per search.
+const MOVED_AT_MOST: usize = 50;
+
+/// The ids of a test set's links that make `tests` members of it: those of `link_type`. Other links
+/// between the two stay, unless there is no other.
+fn links_out(links: &Value, tests: &[String], link_type: &str) -> Vec<String> {
+    let links: Vec<&Value> = links.as_array().into_iter().flatten().collect();
+    let mut out = vec![];
+    for t in tests {
+        let to: Vec<&&Value> = links
+            .iter()
+            .filter(|l| {
+                let sides = ["inwardIssue", "outwardIssue"];
+                sides.iter().any(|s| str_at(l, &[s, "key"]) == t)
+            })
+            .collect();
+        let typed = |l: &Value| str_at(l, &["type", "name"]).eq_ignore_ascii_case(link_type);
+        let any = to.iter().any(|l| typed(l));
+        let gone = to.iter().filter(|l| !any || typed(l));
+        out.extend(gone.map(|l| str_at(l, &["id"]).to_string()));
+    }
+    out
+}
 
 /// The issues of a `key in (A-1, A-2)` search, and what follows the list (ORDER BY …).
 fn keys_of(jql: &str) -> Option<(Vec<String>, String)> {
@@ -1633,6 +1836,9 @@ pub fn run_day(when: &str) -> Option<String> {
 impl JiraApi for JiraClient {
     fn forget(&self) {
         self.all_fields.forget();
+        self.priority_list.forget();
+        self.screens.locked().clear();
+        self.moved.locked().clear();
         self.xray_here.forget();
         self.steps_api.forget();
     }
@@ -1659,12 +1865,13 @@ impl JiraApi for JiraClient {
             (&self.s.severity_field, "severity"),
             (&self.s.acceptance_criteria_field, "acceptance criteria"),
         ] {
-            let id = self.field_id(set).await?;
             let all = self.field_list().await.unwrap_or_default();
-            if let Some([_, n, ..]) = all.iter().find(|[i, ..]| !id.is_empty() && *i == id) {
-                named.push((n.clone(), name));
+            for id in self.field_ids(set).await? {
+                if let Some([_, n, ..]) = all.iter().find(|[i, ..]| *i == id) {
+                    named.push((n.clone(), name));
+                }
+                named.push((id, name));
             }
-            named.push((id, name));
         }
         Ok(found
             .into_iter()
@@ -1678,6 +1885,7 @@ impl JiraApi for JiraClient {
         let Some((mut keys, order)) = keys_of(jql) else {
             return found;
         };
+        let asked = keys.clone();
         while let Err(e) = &found {
             let gone = missing_keys(e, &keys);
             if gone.is_empty() || keys.len() == 1 {
@@ -1686,12 +1894,13 @@ impl JiraApi for JiraClient {
             tracing::info!("not in Jira: {}", gone.join(", "));
             keys.retain(|k| !gone.contains(k));
             if keys.is_empty() {
-                return Ok(vec![]);
+                found = Ok(vec![]);
+                break;
             }
             let jql = format!("key in ({}){order}", keys.join(", "));
             found = self.search_once(&jql, limit).await;
         }
-        found
+        self.with_moved(&asked, found?).await
     }
 
     async fn create_issue(
@@ -1703,18 +1912,16 @@ impl JiraApi for JiraClient {
         labels: &[String],
         priority: Option<&str>,
     ) -> Result<String> {
-        Ok(self
-            .create(
-                project,
-                issue_type,
-                summary,
-                description,
-                labels,
-                priority,
-                &[],
-            )
-            .await?
-            .0)
+        let new = New {
+            project,
+            issue_type,
+            summary,
+            description,
+            labels,
+            priority,
+            ..Default::default()
+        };
+        Ok(self.make(new).await?.0)
     }
 
     async fn create_test(
@@ -1727,7 +1934,7 @@ impl JiraApi for JiraClient {
         priority: Option<&str>,
         fix_versions: &[String],
     ) -> Result<(String, Vec<String>)> {
-        self.create(
+        self.make(New {
             project,
             issue_type,
             summary,
@@ -1735,7 +1942,8 @@ impl JiraApi for JiraClient {
             labels,
             priority,
             fix_versions,
-        )
+            ..Default::default()
+        })
         .await
     }
 
@@ -1749,102 +1957,17 @@ impl JiraApi for JiraClient {
         priority: Option<&str>,
         fields: &[FieldChange],
     ) -> Result<(String, Vec<String>)> {
-        let mut not_set = vec![];
-        let mut more: Vec<Extra> = vec![];
-        for change in fields {
-            let names = |v: &[String]| {
-                let v: Vec<Value> = v.iter().map(|n| json!({ "name": n })).collect();
-                json!(v)
-            };
-            let (id, forms) = match change {
-                FieldChange::Components(c) => ("components".to_string(), vec![names(c)]),
-                FieldChange::AffectsVersions(v) => ("versions".to_string(), vec![names(v)]),
-                FieldChange::Priority(p) => ("priority".to_string(), vec![json!({ "name": p })]),
-                FieldChange::Labels(l) => ("labels".to_string(), vec![json!(l)]),
-                FieldChange::Severity(s) => {
-                    let id = self.severity_id().await?;
-                    let forms = severity_forms(s, &self.field_type(&id).await);
-                    (id, forms)
-                }
-            };
-            if id.is_empty() {
-                not_set.push(format!(
-                    "{} not set: no such field is set in Settings → Jira",
-                    change.name()
-                ));
-                continue;
-            }
-            more.push(Extra {
-                id,
-                change,
-                forms: forms.into_iter().collect(),
-                refused: None,
-            });
-        }
-        let mut body = json!({
-            "project": {"key": project},
-            "issuetype": {"name": issue_type},
-            "summary": summary.chars().take(250).collect::<String>(),
-            "description": description,
-            "labels": labels,
-        });
-        if let Some(p) = priority {
-            body["priority"] = json!({ "name": p });
-        }
-        for x in &mut more {
-            if let Some(form) = x.forms.pop_front() {
-                body[&x.id] = form;
-            }
-        }
-        // Jira names the fields it refuses, and creates nothing then: try the next form of such a
-        // field, and at last leave it out
-        let key = loop {
-            let (status, v) = self.post_issue(&body).await?;
-            if status != StatusCode::BAD_REQUEST {
-                break new_key(status, &v)?;
-            }
-            let refused = v["errors"].as_object().cloned().unwrap_or_default();
-            let unnamed = refused.is_empty();
-            let mut again = false;
-            let obj = body.as_object_mut().unwrap();
-            for x in &mut more {
-                if !obj.contains_key(&x.id) || !(unnamed || refused.contains_key(&x.id)) {
-                    continue;
-                }
-                again = true;
-                x.refused.get_or_insert_with(|| refusal(&v, Some(&x.id)));
-                match x.forms.pop_front().filter(|_| !unnamed) {
-                    Some(form) => obj.insert(x.id.clone(), form),
-                    None => obj.remove(&x.id),
-                };
-            }
-            // a priority the project does not have (also when Jira does not say what is wrong)
-            if obj.contains_key("priority")
-                && (refused.contains_key("priority") || (unnamed && !again))
-            {
-                obj.remove("priority");
-                let why = refusal(&v, Some("priority"));
-                not_set.push(format!("priority not set: {why}"));
-                again = true;
-            }
-            if !again {
-                // what was refused before is why a required field is missing now
-                let mut why = vec![refusal(&v, None)];
-                let earlier = more.iter().filter(|x| refused.contains_key(&x.id));
-                why.extend(earlier.filter_map(|x| x.refused.clone()));
-                why.dedup();
-                bail!("Jira did not create the {issue_type}: {}", why.join("; "));
-            }
-            tracing::warn!("creating the {issue_type}: {}", refusal(&v, None));
-        };
-        // what the create screen did not take, the edit screen may
-        for x in more.iter().filter(|x| body.get(&x.id).is_none()) {
-            if self.set_field(&key, x.change).await.is_err() {
-                let why = x.refused.as_deref().unwrap_or("Jira refused it");
-                not_set.push(format!("{} not set: {why}", x.change.name()));
-            }
-        }
-        Ok((key, not_set))
+        self.make(New {
+            project,
+            issue_type,
+            summary,
+            description,
+            labels,
+            priority,
+            fields,
+            ..Default::default()
+        })
+        .await
     }
 
     async fn severity_field(
@@ -1852,19 +1975,19 @@ impl JiraApi for JiraClient {
         project: &str,
         issue_type: &str,
     ) -> Result<Option<SeverityField>> {
-        let id = self.severity_id().await?;
-        if id.is_empty() {
+        let ids = self.severity_ids().await?;
+        if ids.is_empty() {
             return Ok(None);
         }
         let screen = self.create_fields(project, issue_type).await?;
-        Ok(screen
-            .into_iter()
-            .find(|f| f.id == id)
-            .map(|f| SeverityField {
-                free: f.values.is_empty(),
-                values: f.values,
-                required: f.required,
-            }))
+        let mut here = ids
+            .iter()
+            .filter_map(|id| screen.iter().find(|f| f.id == *id));
+        Ok(here.next().map(|f| SeverityField {
+            free: f.values.is_empty(),
+            values: f.values.clone(),
+            required: f.required,
+        }))
     }
 
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
@@ -1888,30 +2011,26 @@ impl JiraApi for JiraClient {
         };
         match api {
             Some("xray") => {
-                for st in steps {
-                    self.send(
-                        self.req(
-                            reqwest::Method::PUT,
-                            &format!("/rest/raven/1.0/api/test/{key}/step"),
-                        )
-                        .json(&json!({"step": st.action, "data": st.data, "result": st.expected})),
-                    )
-                    .await
-                    .context("adding Xray test steps")?;
+                let path = format!("/rest/raven/1.0/api/test/{key}/step");
+                for (n, st) in steps.iter().enumerate() {
+                    let put = self
+                        .req(reqwest::Method::PUT, &path)
+                        .json(&json!({"step": st.action, "data": st.data, "result": st.expected}));
+                    if let Err(e) = self.send(put).await {
+                        return Err(self.without_half_steps(&path, n, steps.len(), e).await);
+                    }
                 }
             }
             Some("zephyr") => {
                 let id = self.issue_id(key).await?;
-                for st in steps {
-                    self.send(
-                        self.req(
-                            reqwest::Method::POST,
-                            &format!("/rest/zapi/latest/teststep/{id}"),
-                        )
-                        .json(&json!({"step": st.action, "data": st.data, "result": st.expected})),
-                    )
-                    .await
-                    .context("adding Zephyr test steps")?;
+                let path = format!("/rest/zapi/latest/teststep/{id}");
+                for (n, st) in steps.iter().enumerate() {
+                    let post = self
+                        .req(reqwest::Method::POST, &path)
+                        .json(&json!({"step": st.action, "data": st.data, "result": st.expected}));
+                    if let Err(e) = self.send(post).await {
+                        return Err(self.without_half_steps(&path, n, steps.len(), e).await);
+                    }
                 }
             }
             _ => return Ok(None),
@@ -1992,28 +2111,25 @@ impl JiraApi for JiraClient {
             self.field_id("Conditions").await?,
             self.field_id("Pre-Condition Type").await?,
         );
-        let summary: String = summary.chars().take(250).collect();
-        let mut fields = json!({
-            "project": {"key": project},
-            "issuetype": {"name": issue_type},
-            "summary": summary,
-        });
-        if cond.is_empty() {
-            fields["description"] = json!(conditions);
-        } else {
-            fields[&cond] = json!(conditions);
+        let mut more = vec![];
+        if !cond.is_empty() {
+            more.push(Extra::new(&cond, "conditions", vec![json!(conditions)]));
         }
-        let mut manual = fields.clone();
         if !kind.is_empty() {
-            manual[&kind] = json!({"value": "Manual"});
+            let manual = vec![json!({"value": "Manual"})];
+            more.push(Extra::new(&kind, "type", manual));
         }
-        let (mut status, mut v) = self.post_issue(&manual).await?;
-        if !status.is_success() && !kind.is_empty() {
-            // without the type, if Jira refused it
-            tracing::warn!("creating a Pre-Condition with its type failed ({status}): {v}");
-            (status, v) = self.post_issue(&fields).await?;
-        }
-        Ok(Some(new_key(status, &v)?))
+        let (key, _) = self
+            .make(New {
+                project,
+                issue_type,
+                summary,
+                description: if cond.is_empty() { conditions } else { "" },
+                more,
+                ..Default::default()
+            })
+            .await?;
+        Ok(Some(key))
     }
 
     async fn add_precondition(&self, precondition: &str, test: &str) -> Result<()> {
@@ -2077,15 +2193,7 @@ impl JiraApi for JiraClient {
     }
 
     async fn priorities(&self) -> Result<Vec<String>> {
-        let v = self
-            .send(self.req(reqwest::Method::GET, "/rest/api/2/priority"))
-            .await?;
-        Ok(v.as_array()
-            .into_iter()
-            .flatten()
-            .map(|c| str_at(c, &["name"]).to_string())
-            .filter(|n| !n.is_empty())
-            .collect())
+        self.priority_names().await
     }
 
     async fn test_set_tests(&self, set_key: &str) -> Result<Option<Vec<String>>> {
@@ -2152,19 +2260,12 @@ impl JiraApi for JiraClient {
                     .query(&[("fields", "issuelinks")]),
                 )
                 .await?;
-            for l in v["fields"]["issuelinks"].as_array().into_iter().flatten() {
-                let other = l["inwardIssue"]["key"]
-                    .as_str()
-                    .or(l["outwardIssue"]["key"].as_str())
-                    .unwrap_or_default();
-                if remove.iter().any(|r| r == other) {
-                    let id = str_at(l, &["id"]);
-                    self.send(self.req(
-                        reqwest::Method::DELETE,
-                        &format!("/rest/api/2/issueLink/{id}"),
-                    ))
-                    .await?;
-                }
+            for id in links_out(&v["fields"]["issuelinks"], remove, &self.s.test_link_type) {
+                self.send(self.req(
+                    reqwest::Method::DELETE,
+                    &format!("/rest/api/2/issueLink/{id}"),
+                ))
+                .await?;
             }
         }
         Ok(())
@@ -2342,38 +2443,19 @@ impl JiraApi for JiraClient {
             return Ok(None);
         }
         // Xray Server / Data Center: the test runs with their start and finish times
-        let mut out = vec![];
-        for page in 1..=25 {
-            let resp = self
-                .req(
-                    reqwest::Method::GET,
-                    &format!("/rest/raven/1.0/testruns?testExecKey={execution_key}&page={page}&limit=200"),
-                )
-                .send_via(&self.gate)
-                .await.reached("Jira")?;
-            if !resp.status().is_success() {
-                return Ok(None);
-            }
-            let v: Value = resp.json().await.unwrap_or_default();
-            let Some(runs) = v.as_array() else {
-                return Ok(None);
-            };
-            for r in runs {
-                let test = str_at(r, &["testKey"]);
-                let when = ["finishedOnIso", "finishedOn", "executedOn"]
-                    .iter()
-                    .map(|f| str_at(r, &[f]))
-                    .find(|s| !s.is_empty())
-                    .unwrap_or_default();
-                if let (false, Some(day)) = (test.is_empty(), run_day(when)) {
-                    out.push((test.to_string(), day));
-                }
-            }
-            if runs.len() < 200 {
-                break;
-            }
-        }
-        Ok(Some(out))
+        let path = format!("/rest/raven/1.0/testruns?testExecKey={execution_key}");
+        let Some(runs) = self.xray_pages(&path, "testKey").await? else {
+            return Ok(None);
+        };
+        let dated = |r: &Value| {
+            let test = str_at(r, &["testKey"]);
+            let when = ["finishedOnIso", "finishedOn", "executedOn"]
+                .iter()
+                .map(|f| str_at(r, &[f]))
+                .find(|s| !s.is_empty())?;
+            Some((test.to_string(), run_day(when)?)).filter(|(t, _)| !t.is_empty())
+        };
+        Ok(Some(runs.iter().filter_map(dated).collect()))
     }
 
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
@@ -2649,61 +2731,58 @@ impl JiraApi for JiraClient {
     }
 
     async fn sprints(&self, project: &str) -> Result<Vec<Sprint>> {
-        let boards = self
-            .send(
-                self.req(reqwest::Method::GET, "/rest/agile/1.0/board")
-                    .query(&[("projectKeyOrId", project), ("maxResults", "50")]),
-            )
-            .await
-            .context("reading the project's boards (Jira Software)")?;
-        let mut out: Vec<Sprint> = vec![];
-        for b in boards["values"].as_array().into_iter().flatten() {
+        let mut boards: Vec<(String, String)> = vec![];
+        let mut start = 0;
+        for _ in 0..BOARD_PAGES {
+            let page = self
+                .send(
+                    self.req(reqwest::Method::GET, "/rest/agile/1.0/board")
+                        .query(&[
+                            ("projectKeyOrId", project),
+                            ("maxResults", "50"),
+                            ("startAt", &start.to_string()),
+                        ]),
+                )
+                .await
+                .context("reading the project's boards (Jira Software)")?;
+            let got = page["values"].as_array().cloned().unwrap_or_default();
+            start += got.len();
             // kanban boards have no sprints
-            if b["type"].as_str() == Some("kanban") {
-                continue;
+            let scrum = got.iter().filter(|b| b["type"].as_str() != Some("kanban"));
+            boards.extend(scrum.map(|b| (b["id"].to_string(), str_at(b, &["name"]).to_string())));
+            if got.is_empty() || page["isLast"].as_bool().unwrap_or(true) {
+                break;
             }
-            let (id, name) = (b["id"].to_string(), str_at(b, &["name"]).to_string());
-            let mut closed: Vec<Sprint> = vec![];
-            for state in ["active,future", "closed"] {
-                let mut start = 0;
-                // closed sprints come oldest first: page to the end (at most 20 pages)
-                for _ in 0..20 {
-                    let page = self
-                        .send(
-                            self.req(
-                                reqwest::Method::GET,
-                                &format!("/rest/agile/1.0/board/{id}/sprint"),
-                            )
-                            .query(&[
-                                ("state", state),
-                                ("maxResults", "50"),
-                                ("startAt", &start.to_string()),
-                            ]),
-                        )
-                        .await;
-                    let Ok(page) = page else { break };
-                    let vals = page["values"].as_array().cloned().unwrap_or_default();
-                    for v in &vals {
-                        let sp = parse_sprint(v, &name);
-                        if out.iter().chain(&closed).any(|x| x.id == sp.id) {
-                            continue;
-                        }
-                        if sp.state == "closed" {
-                            closed.push(sp);
-                        } else {
+        }
+        let many = boards.len();
+        let read: Vec<Result<Vec<Sprint>>> = stream::iter(boards)
+            .map(|(id, name)| async move { self.board_sprints(&id, &name).await })
+            .buffered(crate::polite::MAX_PARALLEL)
+            .collect()
+            .await;
+        let mut out: Vec<Sprint> = vec![];
+        let mut failed = None;
+        for r in read {
+            match r {
+                Ok(found) => {
+                    for sp in found {
+                        // a sprint may be on several boards
+                        if !out.iter().any(|x| x.id == sp.id) {
                             out.push(sp);
                         }
                     }
-                    start += vals.len();
-                    if vals.is_empty() || page["isLast"].as_bool().unwrap_or(true) {
-                        break;
-                    }
+                }
+                Err(e) => {
+                    tracing::warn!("sprints of one of {many} boards not read: {e:#}");
+                    failed = Some(e);
                 }
             }
-            let skip = closed.len().saturating_sub(3);
-            out.extend(closed.into_iter().skip(skip));
         }
-        Ok(out)
+        match failed {
+            // without any sprint it would look as if there were none
+            Some(e) if out.is_empty() => Err(e.context("reading the boards' sprints")),
+            _ => Ok(out),
+        }
     }
 
     async fn me(&self) -> Result<String> {
@@ -2750,24 +2829,21 @@ impl JiraApi for JiraClient {
         let names = |v: &[String]| v.iter().map(|n| json!({"name": n})).collect::<Vec<_>>();
         match change {
             FieldChange::Components(c) => self.send(put(json!({"components": names(c)}))).await?,
-            FieldChange::Priority(p) => self.send(put(json!({"priority": {"name": p}}))).await?,
+            FieldChange::Priority(p) => {
+                let p = self.priority_name(None, p).await;
+                self.send(put(json!({"priority": {"name": p}}))).await?
+            }
             FieldChange::Labels(l) => self.send(put(json!({"labels": l}))).await?,
             FieldChange::AffectsVersions(v) => {
                 self.send(put(json!({"versions": names(v)}))).await?
             }
             FieldChange::Severity(s) => {
-                let id = self.severity_id().await?;
+                let id = self.id_on(key, self.severity_ids().await?).await?;
                 if id.is_empty() {
                     anyhow::bail!("no severity field is set in Settings → Jira");
                 }
-                let mut first = None;
-                for form in severity_forms(s, &self.field_type(&id).await) {
-                    match self.send(put(json!({ id.as_str(): form }))).await {
-                        Ok(_) => return Ok(()),
-                        Err(e) => first = first.or(Some(e)),
-                    }
-                }
-                return Err(first.unwrap_or_else(|| anyhow!("no severity given")));
+                let forms = severity_forms(s, &self.field_type(&id).await);
+                return self.edit_any(key, &id, &forms).await;
             }
         };
         Ok(())
@@ -2812,21 +2888,26 @@ impl JiraApi for JiraClient {
         name: &str,
         description: &str,
     ) -> Result<String> {
-        let mut fields = json!({
-            "project": {"key": project},
-            "issuetype": {"name": issue_type},
-            "summary": name.chars().take(250).collect::<String>(),
-            "description": description,
-        });
+        let mut more = vec![];
         // Data Center / Server: an epic must have an "Epic Name"
         if self.s.jira_deployment == JiraDeployment::Server {
             let id = self.field_id("Epic Name").await?;
             if !id.is_empty() {
-                fields[id] = json!(name.chars().take(250).collect::<String>());
+                let short: String = name.chars().take(250).collect();
+                more.push(Extra::new(&id, "epic name", vec![json!(short)]));
             }
         }
-        let (status, v) = self.post_issue(&fields).await?;
-        new_key(status, &v).with_context(|| format!("creating the epic \"{name}\" failed"))
+        let new = New {
+            project,
+            issue_type,
+            summary: name,
+            description,
+            more,
+            ..Default::default()
+        };
+        let made = self.make(new).await;
+        let (key, _) = made.with_context(|| format!("creating the epic \"{name}\" failed"))?;
+        Ok(key)
     }
 
     async fn set_epic(&self, key: &str, epic: &str) -> Result<()> {
@@ -2856,7 +2937,7 @@ impl JiraApi for JiraClient {
     }
 
     async fn set_text(&self, key: &str, field: &str, text: &str) -> Result<()> {
-        let id = self.field_id(field).await?;
+        let id = self.id_on(key, self.field_ids(field).await?).await?;
         if id.is_empty() {
             anyhow::bail!("no field named \"{field}\"");
         }

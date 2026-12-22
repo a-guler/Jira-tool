@@ -152,6 +152,9 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
                 get(|| async { Json(json!({"id": "10001", "key": "P-7"})) }).put(move |Json(b): Json<Value>| {
                     let c = c2.clone();
                     async move {
+                        if b["fields"]["fixVersions"][0]["name"] == "9.9" {
+                            return StatusCode::BAD_REQUEST;
+                        }
                         c.lock().unwrap().push(("edit".into(), b));
                         StatusCode::NO_CONTENT
                     }
@@ -238,7 +241,10 @@ async fn jira_client_writes_xray_and_zephyr_steps() {
         .unwrap();
     assert_eq!(
         (key.as_str(), dropped),
-        ("P-7", vec!["fixVersions".to_string()])
+        (
+            "P-7",
+            vec!["fix version 9.9 not set: Version name '9.9' is not valid".to_string()]
+        )
     );
     {
         let c = calls.lock().unwrap();

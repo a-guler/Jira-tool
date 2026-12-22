@@ -764,7 +764,10 @@ impl JiraApi for DemoJira {
             if ok {
                 vec![]
             } else {
-                vec!["fixVersions".into()]
+                vec![format!(
+                    "fix version {} not set: Jira does not have it",
+                    fix_versions.join(", ")
+                )]
             },
         ))
     }
