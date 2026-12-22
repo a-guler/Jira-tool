@@ -405,7 +405,7 @@ impl Analyzer {
         Vectors::Words(texts.iter().map(|t| words(t)).collect())
     }
 
-    async fn epics_of(&self, project: &str) -> Vec<Issue> {
+    pub(crate) async fn epics_of(&self, project: &str) -> Vec<Issue> {
         let types = self.jira.issue_types(project).await.unwrap_or_default();
         let epic = match_types(&["Epic".to_string()], &types);
         let Some(t) = epic.first() else {
@@ -1089,7 +1089,7 @@ impl Analyzer {
         Ok(out)
     }
 
-    fn gap(&self, project: &str, id: &str) -> Result<Value> {
+    pub(crate) fn gap(&self, project: &str, id: &str) -> Result<Value> {
         self.missing_stories(project)?
             .and_then(|v| {
                 v["gaps"]
@@ -1459,7 +1459,7 @@ impl Analyzer {
     }
 
     /// Rule checks of a draft, plus the most similar existing story when it is very close.
-    async fn check_draft(
+    pub(crate) async fn check_draft(
         &self,
         d: &StoryDraft,
         evidence: &[String],
@@ -1583,7 +1583,7 @@ impl Analyzer {
         out
     }
 
-    fn project_stories(reqs: Vec<Issue>) -> Vec<Issue> {
+    pub(crate) fn project_stories(reqs: Vec<Issue>) -> Vec<Issue> {
         reqs.into_iter().filter(|r| !is_bug(r)).collect()
     }
 
@@ -1912,7 +1912,7 @@ impl Analyzer {
     }
 
     /// The issue type new stories get: the first requirement type that is not a bug.
-    async fn story_type(&self, project: &str) -> String {
+    pub(crate) async fn story_type(&self, project: &str) -> String {
         let known = self.jira.issue_types(project).await.unwrap_or_default();
         let wanted: Vec<String> = self
             .s
@@ -1926,6 +1926,70 @@ impl Analyzer {
             .next()
             .or_else(|| wanted.first().cloned())
             .unwrap_or_else(|| "Story".into())
+    }
+
+    /// Create a story from its draft: the acceptance criteria in their field when there is one,
+    /// under its epic (empty: none). `foot`: where the story comes from. Returns its key and
+    /// what did not work after it was created. The caller holds the project's write guard.
+    pub(crate) async fn create_story(
+        &self,
+        project: &str,
+        ty: &str,
+        d: &StoryDraft,
+        foot: &str,
+        label: &str,
+        epic: &str,
+    ) -> Result<(String, Vec<String>)> {
+        let ac_field = self.s.acceptance_criteria_field.trim().to_string();
+        let ac_text = d
+            .acceptance_criteria
+            .iter()
+            .map(|c| format!("# {}", c.text.trim()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let desc: Vec<String> = [&d.user_story, &d.description]
+            .into_iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let mut tail: Vec<String> = Vec::new();
+        if !d.open_questions.is_empty() {
+            let q = d.open_questions.iter().map(|q| format!("* {}", q.trim()));
+            tail.push(format!(
+                "h3. Open questions\n{}",
+                q.collect::<Vec<_>>().join("\n")
+            ));
+        }
+        tail.push(foot.to_string());
+        let ac = vec![format!("h3. Acceptance criteria\n{ac_text}")];
+        let full = [desc.clone(), ac, tail.clone()].concat().join("\n\n");
+        let without_ac = [desc, tail].concat().join("\n\n");
+        let text = if ac_field.is_empty() {
+            &full
+        } else {
+            &without_ac
+        };
+        let key = self
+            .jira
+            .create_issue(project, ty, &d.summary, text, &[label.to_string()], None)
+            .await?;
+        let mut warnings: Vec<String> = Vec::new();
+        if !ac_field.is_empty() {
+            if let Err(e) = self.jira.set_text(&key, &ac_field, &ac_text).await {
+                warnings.push(format!(
+                    "Acceptance criteria field not written ({e:#}); they are in the description."
+                ));
+                if let Err(e) = self.jira.set_description(&key, &full).await {
+                    warnings.push(format!("Description not updated: {e:#}"));
+                }
+            }
+        }
+        if !epic.is_empty() {
+            if let Err(e) = self.jira.set_epic(&key, epic).await {
+                warnings.push(format!("Not put under epic {epic}: {e:#}"));
+            }
+        }
+        Ok((key, warnings))
     }
 
     /// Create the reviewed story in Jira, under its epic, linked to its evidence.
@@ -1983,39 +2047,6 @@ impl Analyzer {
             })
             .collect();
         let epic = gap["epic"].as_str().unwrap_or("").to_string();
-        let ac_field = self.s.acceptance_criteria_field.trim().to_string();
-        let criteria: Vec<String> = d
-            .acceptance_criteria
-            .iter()
-            .map(|c| c.text.trim().to_string())
-            .collect();
-        let ac_text = criteria
-            .iter()
-            .map(|c| format!("# {c}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let mut desc: Vec<String> = Vec::new();
-        if !d.user_story.trim().is_empty() {
-            desc.push(d.user_story.trim().to_string());
-        }
-        if !d.description.trim().is_empty() {
-            desc.push(d.description.trim().to_string());
-        }
-        let with_ac = |mut v: Vec<String>| {
-            v.push(format!("h3. Acceptance criteria\n{ac_text}"));
-            v
-        };
-        let mut tail: Vec<String> = Vec::new();
-        if !d.open_questions.is_empty() {
-            tail.push(format!(
-                "h3. Open questions\n{}",
-                d.open_questions
-                    .iter()
-                    .map(|q| format!("* {}", q.trim()))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ));
-        }
         let mut ev_text: Vec<String> = Vec::new();
         if !spec_lines.is_empty() {
             ev_text.push(format!(
@@ -2041,12 +2072,10 @@ impl Analyzer {
                 gap["category"].as_str().unwrap_or("")
             ));
         }
-        tail.push(format!(
+        let foot = format!(
             "h3. Evidence\n{}\n_Drafted with Jira Test Assistant from this evidence and reviewed before it was created._",
             ev_text.join("\n")
-        ));
-        let full = [with_ac(desc.clone()), tail.clone()].concat().join("\n\n");
-        let without_ac = [desc, tail].concat().join("\n\n");
+        );
         let ty = self.story_type(project).await;
         if self.s.dry_run {
             tracing::info!("[dry-run] would create {ty} \"{}\" in {project}", d.summary);
@@ -2055,38 +2084,9 @@ impl Analyzer {
                              "links": evidence.iter().filter(|(_, k)| k != "epic").map(|(k, _)| k).collect::<Vec<_>>()}),
             );
         }
-        let labels = vec!["documented-behaviour".to_string()];
-        let key = self
-            .jira
-            .create_issue(
-                project,
-                &ty,
-                &d.summary,
-                if ac_field.is_empty() {
-                    &full
-                } else {
-                    &without_ac
-                },
-                &labels,
-                None,
-            )
+        let (key, mut warnings) = self
+            .create_story(project, &ty, &d, &foot, "documented-behaviour", &epic)
             .await?;
-        let mut warnings: Vec<String> = Vec::new();
-        if !ac_field.is_empty() {
-            if let Err(e) = self.jira.set_text(&key, &ac_field, &ac_text).await {
-                warnings.push(format!(
-                    "Acceptance criteria field not written ({e:#}); they are in the description."
-                ));
-                if let Err(e) = self.jira.set_description(&key, &full).await {
-                    warnings.push(format!("Description not updated: {e:#}"));
-                }
-            }
-        }
-        if !epic.is_empty() {
-            if let Err(e) = self.jira.set_epic(&key, &epic).await {
-                warnings.push(format!("Not put under epic {epic}: {e:#}"));
-            }
-        }
         let mut linked: Vec<String> = Vec::new();
         for (k, kind) in &evidence {
             if kind == "epic" {

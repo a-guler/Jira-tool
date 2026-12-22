@@ -558,6 +558,22 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_comma_before_a_name_without_quotes() {
+        let keys: BTreeSet<String> = ["action", "data", "expected"].map(String::from).into();
+        for text in [
+            "{\"action\": \"Do this: pay\"\n  data: \"\",\n  \"expected\": \"paid\"}",
+            "{action: \"Do this: pay\"\n  data: \"\"\n  expected: \"paid\"}",
+        ] {
+            let ch: Vec<char> = text.chars().collect();
+            assert_eq!(
+                parse(&ch, &keys).unwrap().value,
+                json!({"action": "Do this: pay", "data": "", "expected": "paid"}),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn a_text_that_ends_says_where() {
         let cut = |s: &str| {
             let ch: Vec<char> = s.chars().collect();

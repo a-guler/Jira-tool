@@ -46,6 +46,7 @@ pub mod settings;
 pub mod setup;
 pub mod sharing;
 pub mod signoff;
+pub mod specplan;
 pub mod specs;
 pub mod sprints;
 pub mod stale;

@@ -319,7 +319,7 @@ into "missing", and falls back to the similarity thresholds where the AI did not
 one Missing-stories gap (`source: spec`, evidence `kind: spec`, partly covering stories in `near`);
 publishing it skips linking those IDs, lists them in the Evidence section and marks the
 requirements covered by the new story (`how: created`). `specs_xlsx` writes Summary and
-Requirements sheets. `story_gap_summary` feeds the portfolio.
+Requirements sheets, and the stories and tests of the plans (`Plan::rows`). `story_gap_summary` feeds the portfolio.
 
 **From Confluence** (`confluence.rs`, `Analyzer::add_page`): `page_ref` reads a page address (`pageId=`,
 `/spaces/…/pages/{id}`, `/display/{space}/{title}`, short links `/x/…`) and accepts only addresses under the Confluence in the
@@ -333,6 +333,29 @@ page, which `page_changes` compares.
 
 Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
 swallow the next line of a prompt.
+
+### From a specification to Jira (`specplan.rs`)
+
+Setting `specplan:{project}:{doc}` holds the `Plan` of a document: epics, stories with criteria, tests, test sets, and the notes of
+each step. Items have short ids (`s1`, `c2`, `t3`, `e4`, `g-…`) and a status: planned → draft → approved / rejected → created.
+Every change goes through `change_plan` (read, change, save in one go), so a run and an edit do not overwrite each other.
+
+`run_spec_plan(steps, only)` runs any of `check`, `stories`, `tests`, `e2e`, `groups` under the job `specs:{project}`:
+
+- **stories**: `group_requirements` asks for story titles with requirement ids (`REQS_PER_CALL` each). Requirements left out are
+  asked for again while that helps; what is still left becomes a story of its own. Then the stories are written, `WRITE_PER_CALL` at a time.
+  Requirements with a draft under Missing stories are skipped.
+- **tests**: `TESTS_PER_CALL` stories per request, numbered criteria in the prompt; criteria without a test are asked for once more.
+  Stories in Jira that cover a requirement but have no test are included. `mark_similar` compares with Jira's tests.
+- **e2e**: up to `JOURNEY_STORIES` stories per request; a journey needs two stories. Untouched drafts are replaced.
+- **groups** (`regroup`, no AI): test sets by epic or section, smoke, end-to-end, regression (High and Highest, and end-to-end).
+
+Answers are cached by fingerprint, and each one is saved when it arrives, so a cancelled run keeps its work. Names in answers are matched
+loosely (`requirements_named`, `stories_named`). A step without any answer fails with the reason; one with some notes what is missing.
+
+`create_spec_plan` holds one write guard for the whole run: epics → stories (`stories::create_story`, label `from-specification`) →
+tests (rows in the table of drafts, then `publish_now`, linked to every story through `SuggestedTest::also_covers`) → test sets.
+Each key is saved at once. A test waits when one of its stories could not be created, and three refusals in a row end the run.
 
 ### Project knowledge (`knowledge.rs`)
 
@@ -951,6 +974,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
 | `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}`, `POST …/knowledge/lessons/learn`, `POST …/knowledge/lessons/{id}/{accept\|dismiss}` | Project knowledge and the AI's questions |
 | `GET/POST …/specs` (raw file body, `?name=`), `POST …/specs/{doc}/check`, `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
+| `GET …/specs/{doc}/plan`, `POST …/plan/run` `{steps, only?}`, `POST …/plan/review` `{ids, status}`, `PUT/DELETE …/plan/items/{id}`, `POST …/plan/clear`, `POST …/plan/create` `{fix_version?}` | From a specification to Jira: the drafts, run steps, approve or reject, edit, start over, create in Jira |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |

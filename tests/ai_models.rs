@@ -441,6 +441,7 @@ const KINDS: &[&str] = &[
 /// Lists that are shorter without anyone noticing: the entries are not asked for by name.
 const CANNOT_KNOW: &[(&str, &str)] = &[
     ("cut-off", "analysis"),
+    ("skips-entries", "end-to-end tests"),
     ("skips-entries", "epics"),
     ("skips-entries", "missing stories"),
     ("skips-entries", "questions"),
@@ -538,7 +539,10 @@ impl Up {
     }
     /// Start a job, wait for its end.
     async fn job(&self, start: &str, progress: &str) -> Result<Value, String> {
-        self.send("POST", start, json!({})).await?;
+        self.job_with(start, json!({}), progress).await
+    }
+    async fn job_with(&self, start: &str, body: Value, progress: &str) -> Result<Value, String> {
+        self.send("POST", start, body).await?;
         for _ in 0..2400 {
             let p = self.get(progress).await;
             if p["state"] != "running" {
@@ -552,6 +556,84 @@ impl Up {
         }
         Err("did not end".into())
     }
+}
+
+/// A specification's plan with the titles in place of its ids, which depend on the order the
+/// answers came in.
+fn plan_by_name(v: &Value) -> Value {
+    // quotes a model puts around words would sort the titles in another order
+    let v: Value = serde_json::from_str(&v.to_string().replace("\\\"", "")).unwrap();
+    let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let mut name = |id: &Value, n: &Value| {
+        let (id, n) = (id.as_str().unwrap_or(""), n.as_str().unwrap_or(""));
+        names.insert(id.into(), n.into());
+    };
+    list("epics")
+        .iter()
+        .for_each(|e| name(&e["id"], &e["name"]));
+    for s in list("stories") {
+        name(&s["id"], &s["summary"]);
+        let c = s["criteria"].as_array().cloned().unwrap_or_default();
+        c.iter().for_each(|c| name(&c["id"], &c["text"]));
+    }
+    let tests = list("tests");
+    tests
+        .iter()
+        .for_each(|t| name(&t["id"], &t["test"]["title"]));
+    let mut out = json!({});
+    for k in ["epics", "stories", "tests", "sets"] {
+        let mut l = list(k);
+        for x in &mut l {
+            for f in ["epic", "stories", "criteria", "tests"] {
+                let to = |i: &Value| {
+                    let id = i.as_str().or(i["id"].as_str()).unwrap_or("");
+                    let name = json!(names.get(id).map_or(id, |n| n));
+                    match i.is_object() {
+                        true => json!([name, i["reqs"]]),
+                        false => name,
+                    }
+                };
+                x[f] = match &x[f] {
+                    Value::Array(a) => {
+                        let mut a: Vec<Value> = a.iter().map(to).collect();
+                        if k == "sets" {
+                            a.sort_by_key(|x| x.to_string());
+                        }
+                        json!(a)
+                    }
+                    Value::Null => Value::Null,
+                    one => to(one),
+                };
+            }
+        }
+        out[k] = pick(
+            &json!(l),
+            &[
+                "name",
+                "key",
+                "epic",
+                "reqs",
+                "summary",
+                "user_story",
+                "description",
+                "criteria",
+                "questions",
+                "kind",
+                "stories",
+                "technique",
+                "smoke",
+                "goal",
+                "test/title",
+                "test/type",
+                "test/priority",
+                "test/preconditions",
+                "test/steps",
+                "tests",
+            ],
+        );
+    }
+    out
 }
 
 /// Some fields of every entry, sorted: what a feature found.
@@ -753,6 +835,39 @@ async fn features(up: &Up) -> BTreeMap<&'static str, Result<Value, String>> {
         ))
     };
     out.insert("specification", spec.await);
+    let plan = async {
+        let v = up.get("/specs").await;
+        let plan = format!("/specs/{}/plan", v["docs"][0]["id"].as_str().unwrap_or(""));
+        let run = format!("{plan}/run");
+        let steps = json!({"steps": ["stories", "tests"]});
+        up.job_with(&run, steps, "/specs/progress").await?;
+        let v = plan_by_name(&up.get(&plan).await);
+        let steps = json!({"steps": ["e2e", "groups"]});
+        let more = up.job_with(&run, steps, "/specs/progress").await;
+        let more = more.map(|_| ());
+        Ok::<_, String>((v, more, up.get(&plan).await))
+    };
+    match plan.await {
+        Ok((v, more, all)) => {
+            out.insert("specification plan", Ok(v));
+            let all = plan_by_name(&all);
+            // each test of a set by itself: a set can be shorter without being wrong
+            let sets = all["sets"].as_array().unwrap().iter();
+            let sets: Vec<String> = sets
+                .flat_map(|s| {
+                    let (name, tests) = s.as_str().unwrap().split_once('[').unwrap();
+                    let tests = tests.trim_end_matches(']').split("\",\"");
+                    let one = |t: &str| format!("{name} {}", t.replace('"', ""));
+                    tests.map(one).collect::<Vec<_>>()
+                })
+                .collect();
+            let v = json!({"tests": all["tests"], "sets": sets});
+            out.insert("end-to-end tests", more.map(|_| v));
+        }
+        Err(e) => {
+            out.insert("specification plan", Err(e));
+        }
+    }
     out
 }
 

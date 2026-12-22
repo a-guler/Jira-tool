@@ -451,6 +451,15 @@
   .res-rest { margin:12px 0 0; } .res-rest > .res-un { display:flex; gap:10px; align-items:flex-start; padding:6px 0; border-top:1px solid var(--line); font-size:13px; } .res-un .grow { flex:1; min-width:0; overflow-wrap:anywhere; } .res-un select { max-width:260px; }
   .sp-table td { vertical-align:top; } .sp-table .sp-text { max-width:520px; min-width:260px; } .sp-sec { font-size:12px; color:var(--muted); }
   .sp-table .bchip, .sp-table a { white-space:nowrap; }
+  .pl-steps { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; margin:0 0 14px; }
+  .pl-step { display:grid; grid-template-columns:auto 1fr; gap:0 8px; text-align:left; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); align-items:center; }
+  .pl-step.on { border-color:var(--accent); background:var(--accent-soft); } .pl-step:hover { border-color:var(--accent); }
+  .pl-n { grid-row:1 / 3; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; background:var(--neutral-soft); font-size:12px; font-weight:600; } .pl-step.on .pl-n { background:var(--accent); color:var(--card); }
+  .pl-l { font-weight:600; font-size:13px; display:flex; gap:6px; align-items:center; } .pl-s { font-size:12px; color:var(--muted); } .pl-s.s-ok { color:var(--ok-ink); }
+  #specs .fbar > .grow, #specs .gap-head > .grow, .pl-group > .grow { flex:1; } .sd-crit textarea { field-sizing:content; }
+  .pl-group { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 14px; background:var(--subtle); border-bottom:1px solid var(--line); font-size:14px; }
+  .pl-acts { flex:none; white-space:nowrap; } .pl-reqs { margin:6px 0; padding-left:20px; font-size:13px; } .pl-reqs li { margin:2px 0; } #specs .gr-title { white-space:normal; }
+  @media (max-width: 1000px) { .pl-steps { grid-template-columns:repeat(3, minmax(0, 1fr)); } } @media (max-width: 560px) { .pl-steps { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
   .sp-docs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
   .pc-gaps { display:flex; flex-direction:column; align-items:flex-start; gap:0; margin-top:4px; } .pc-gaps .linkish { text-align:left; padding:2px 0; }
   .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
@@ -4912,7 +4921,8 @@ function filterGaps() {
 // ------------------------------------------------------------ specifications
 // A specification document (PDF, Word, Excel, text) → its requirements → the stories that describe
 // them → their tests. A requirement no story describes goes to Missing stories to be drafted.
-const spState = { changes: {}, data: null, project: null, timer: null, shown: {}, closed: null, doc: null, filter: null, q: "", sel: new Set(), busy: null };
+const spState = { changes: {}, data: null, project: null, timer: null, shown: {}, closed: null, doc: null, filter: null, q: "", sel: new Set(), busy: null,
+  plan: null, step: "reqs", edit: null };
 const SPEC_STATUS = { covered: ["Covered", "ok"], partial: ["Partly covered", "mid"], missing: ["Not covered", "bad"], not_requirement: ["Not a requirement", ""], unchecked: ["Not checked", ""], ignored: ["Ignored", ""] };
 const SPEC_KIND = { pdf: "PDF", word: "Word", excel: "Excel", text: "Text", confluence: "Confluence" };
 const reqStatus = r => r.ignored ? "ignored" : (r.status || "unchecked");
@@ -4921,7 +4931,7 @@ const specDoc = () => (spState.data?.docs || []).find(x => x.id === spState.doc)
 async function loadSpecs() {
   const key = project();
   if (!key) return fill($("#specs"), el("div", { class: "empty" }, "Select a project first."));
-  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, sel: new Set(), q: "", filter: null, changes: {} });
+  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, sel: new Set(), q: "", filter: null, changes: {}, plan: null, step: "reqs", edit: null, version: undefined });
   if (!spState.data) {
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch (e) { msg(e.message); }
     if (key !== project()) return;
@@ -4933,6 +4943,7 @@ function putDoc(d) {
   const docs = spState.data?.docs || (spState.data = { docs: [] }).docs, i = docs.findIndex(x => x.id === d.id);
   if (i >= 0) docs.splice(i, 1);
   docs.unshift(d);
+  if (spState.plan?.doc === d.id) spState.plan.old = true;
 }
 
 async function uploadSpecs(files) {
@@ -5012,7 +5023,7 @@ async function watchSpecs() {
   const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
   fill(box, el("div", { class: "job" }, el("div", { class: "row" },
     el("div", { class: "grow" },
-      el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Check finished", cancelled: "Check cancelled", failed: "✗ Check failed", limit_reached: "Token budget reached" }[p.state]),
+      el("b", {}, running ? `${p.stage_label}…` : { done: "✓ Finished", cancelled: "Cancelled", failed: "✗ Failed", limit_reached: "Token budget reached" }[p.state]),
       el("div", { class: "bar" }, el("div", { style: `width:${p.state === "done" ? 100 : pct || 2}%` })),
       noteLines(p.note),
       stepTimes(p.steps),
@@ -5020,11 +5031,19 @@ async function watchSpecs() {
     running ? el("button", { onclick: () => api(`/api/projects/${key}/specs/cancel`, { method: "POST" }) }, "Cancel")
             : el("button", { onclick: () => { spState.closed = key + p.started_at; fill(box); } }, "Close"))));
   document.querySelectorAll("#specs .find-btn").forEach(b => b.disabled = running);
-  if (running) spState.timer = setTimeout(watchSpecs, 1200);
-  else if (p.state === "done" && !spState.shown[key + p.started_at]) {
+  if (running) {
+    spState.timer = setTimeout(watchSpecs, 1200);
+    // what is written so far
+    const at = `${p.started_at} ${p.stage} ${p.done}`, d = specDoc();
+    if (d && spState.seen !== at) { spState.seen = at; loadPlan(d, true); }
+  } else if (!spState.shown[key + p.started_at]) {
+    // also a run that failed or was cancelled leaves what it had done
     spState.shown[key + p.started_at] = true;
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch {}
-    spState.filter = null; renderSpecs(); watchSpecs();
+    spState.filter = null;
+    const d = specDoc();
+    if (d) await loadPlan(d, true);
+    renderSpecs();
   }
 }
 
@@ -5056,7 +5075,7 @@ function openGap(id) {
 }
 
 function reqRow(doc, r) {
-  const st = reqStatus(r), [label, cls] = SPEC_STATUS[st], todo = (st === "missing" || st === "partial") && !r.gap;
+  const st = reqStatus(r), [label, cls] = SPEC_STATUS[st], planned = plStoryOfReq(planOf(doc), r.id), todo = (st === "missing" || st === "partial") && !r.gap && !planned;
   return el("tr", {},
     el("td", {}, todo ? el("input", { type: "checkbox", "aria-label": "Select", ...(spState.sel.has(r.id) ? { checked: "" } : {}),
       onchange: e => { e.target.checked ? spState.sel.add(r.id) : spState.sel.delete(r.id); renderSpecs(); } }) : null),
@@ -5070,10 +5089,282 @@ function reqRow(doc, r) {
     el("td", { style: "font-size:13px", translate: "no" }, r.missing || ""),
     el("td", { style: "white-space:nowrap" },
       r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "In Missing stories ›")
-        : todo ? el("button", { class: "small", ...(spState.busy ? { disabled: "" } : {}), onclick: () => specGap(doc, [r.id]) }, "Draft story") : null,
+        : planned?.jira_key ? jk(planned.jira_key)
+        : planned ? el("button", { class: "linkish", onclick: () => { Object.assign(spState, { step: "stories", edit: { id: planned.id } }); renderSpecs(); document.getElementById("pl-" + planned.id)?.scrollIntoView({ block: "center" }); } }, "In a draft story ›")
+        : todo ? el("button", { class: "small", ...(spState.busy ? { disabled: "" } : {}), title: "Draft a single story for this requirement in Missing stories", onclick: () => specGap(doc, [r.id]) }, "Draft story") : null,
       " ",
       el("button", { class: "linkish", title: r.ignored ? "Include it in the counts again" : "Not a requirement of this project: leave it out of the counts",
         onclick: () => ignoreReq(doc, r, !r.ignored) }, r.ignored ? "Restore" : "Ignore")));
+}
+
+// ---- The process of a specification: requirements → draft stories → draft tests → end-to-end
+// tests → groups → creation in Jira. The drafts are kept per document (its plan) until created.
+const PL_STATUS = { planned: ["To write", ""], draft: ["To review", "mid"], approved: ["Approved", "ok"], rejected: ["Rejected", ""], created: ["In Jira", "ok"] };
+const PL_ALL = ["check", "stories", "tests", "e2e", "groups"];
+const PL_TECH = { "equivalence partitioning": "Equivalence classes", "boundary value analysis": "Boundary values", "decision table": "Decision table", "state transition": "State transition", "use case": "Use case", "error guessing": "Error guessing" };
+const PL_KIND = { feature: "Feature", smoke: "Smoke", e2e: "End-to-end", regression: "Regression" };
+const planPath = doc => `/api/projects/${project()}/specs/${doc.id}/plan`;
+const planOf = doc => (spState.plan?.doc === doc.id && spState.plan.v) || null;
+const plLive = x => ["draft", "approved", "created"].includes(x.status);
+const plStory = (v, id) => (v?.stories || []).find(s => s.id === id);
+const plStoryOfReq = (v, id) => (v?.stories || []).find(s => s.status !== "rejected" && s.reqs.includes(id));
+const plStoryName = (v, id) => { const s = plStory(v, id); return s ? s.summary || s.title : v.known[id] || ""; };
+
+async function loadPlan(doc, again) {
+  if (!again && spState.plan?.doc === doc.id && !spState.plan.old) return;
+  spState.plan = { doc: doc.id, v: planOf(doc) };
+  try {
+    const v = await api(planPath(doc));
+    if (specDoc()?.id !== doc.id) return;
+    spState.plan = { doc: doc.id, v }; renderSpecs();
+  } catch (e) { spState.plan = null; msg("Error: " + e.message); }
+}
+// A change of the plan: the answer is the plan as it is now.
+async function planDo(doc, path, method, body) {
+  try {
+    const v = await api(planPath(doc) + path, { method, body: JSON.stringify(body || {}) });
+    spState.plan = { doc: doc.id, v }; renderSpecs();
+    return true;
+  } catch (e) { msg("Error: " + e.message); return false; }
+}
+const planEdit = (doc, id, body) => planDo(doc, `/items/${encodeURIComponent(id)}`, "PUT", body);
+const planReview = (doc, ids, status) => planDo(doc, "/review", "POST", { ids, status });
+async function planRun(doc, body, step) {
+  spState.closed = null; spState.edit = null;
+  try {
+    await api(`${planPath(doc)}/run`, { method: "POST", body: JSON.stringify(body) });
+    if (step) spState.step = step;
+    renderSpecs();
+  } catch (e) { msg("Error: " + e.message); }
+}
+const plRunBtn = (doc, label, body, o = {}) => el("button", { class: "find-btn" + (o.primary ? " primary" : "") + (o.small ? " small" : ""), title: o.title || null, onclick: () => planRun(doc, body, o.step) }, label);
+
+// The steps with what there is to do in each: a click opens one.
+function planSteps(doc, v) {
+  const c = doc.counts, n = v?.counts, sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0) - (o?.rejected || 0);
+  const left = o => (o?.draft || 0) + (o?.planned || 0);
+  const open = doc.checked_at ? (doc.requirements || []).filter(r => ["missing", "partial"].includes(reqStatus(r)) && !r.gap && !plStoryOfReq(v, r.id)).length : 0;
+  const of = (o, some) => !some ? "" : left(o) ? `${left(o)} to review` : (o.approved || 0) ? `${o.approved} approved` : "✓ In Jira";
+  const ready = v ? v.ready.stories.length + v.ready.tests.length : 0;
+  const steps = [
+    ["reqs", "Requirements", c.requirements, !doc.checked_at ? "Not checked" : open ? `${open} without a story` : "✓"],
+    ["stories", "Stories", sum(n?.stories), of(n?.stories, sum(n?.stories))],
+    ["tests", "Tests", sum(n?.tests), of(n?.tests, sum(n?.tests))],
+    ["e2e", "End-to-end", sum(n?.e2e), of(n?.e2e, sum(n?.e2e))],
+    ["groups", "Groups", v ? v.sets.length : 0, v?.sets.length ? plural(v.sets.filter(s => s.on).length, "test set") : ""],
+    ["create", "Create", ready, ready ? `${ready} approved` : ""]];
+  return el("div", { class: "pl-steps", role: "group", "aria-label": "Steps" }, steps.map(([id, label, count, state], i) =>
+    el("button", { type: "button", class: "pl-step" + ((spState.step || "reqs") === id ? " on" : ""), "aria-pressed": String((spState.step || "reqs") === id),
+      onclick: () => { Object.assign(spState, { step: id, edit: null }); renderSpecs(); } },
+      el("span", { class: "pl-n" }, i + 1), el("span", { class: "pl-l" }, el("span", {}, label), count ? el("span", { class: "seg-n" }, count) : null),
+      el("span", { class: "pl-s" + (state.startsWith("✓") ? " s-ok" : "") }, state || "–"))));
+}
+const plNext = (step, label) => el("button", { onclick: () => { Object.assign(spState, { step, edit: null }); renderSpecs(); window.scrollTo({ top: 0 }); } }, `Next: ${label} ›`);
+
+// One line of the plan, that opens. The editor of the open one is kept while the page is drawn
+// again, so nothing typed is lost.
+function planRow(doc, x, o) {
+  const open = spState.edit?.id === x.id, [sl, sc] = PL_STATUS[x.status] || [x.status, ""];
+  const toggle = () => { spState.edit = open ? null : { id: x.id }; renderSpecs(); };
+  const review = x.status === "draft" ? [el("button", { class: "small", onclick: () => planReview(doc, [x.id], "rejected") }, "Reject"), " ", el("button", { class: "small primary", onclick: () => planReview(doc, [x.id], "approved") }, "Approve")]
+    : ["approved", "rejected"].includes(x.status) ? el("button", { class: "small", title: "Back to review", onclick: () => planReview(doc, [x.id], "draft") }, "Undo")
+    : x.status === "created" ? el("span", { class: "gr-key" }, "✓ ", jk(x.jira_key)) : null;
+  const head = el("div", { class: "gr-head", onclick: e => { if (!e.target.closest("button, a, input, select, textarea, summary")) toggle(); } },
+    el("button", { type: "button", class: "gr-tw", "aria-expanded": String(open), "aria-label": open ? "Hide the details" : "Show the details", title: open ? "Hide the details" : "Show the details", onclick: toggle }, open ? "▾" : "▸"),
+    el("span", { class: "gr-state " + sc }, sl),
+    el("div", { class: "gr-main" }, el("div", { class: "gr-title", translate: "no" }, o.title), el("div", { class: "gr-sub" }, o.sub),
+      x.error ? el("div", { class: "s-bad", style: "font-size:12px" }, el("span", {}, "Not created: "), el("span", { translate: "no" }, x.error)) : null),
+    el("div", { class: "pl-acts" }, review));
+  if (open && !spState.edit.node) spState.edit.node = el("div", { class: "gr-body" }, o.body());
+  return el("div", { class: `gap-row${open ? " open" : ""}${x.status === "rejected" ? " gap-dismissed" : ""}`, id: "pl-" + x.id }, head, open ? spState.edit.node : null);
+}
+const plDots = parts => parts.filter(Boolean).flatMap((p, i) => [i ? " · " : "", p]);
+const plKeys = l => el("span", { translate: "no" }, l.slice(0, 6).join(", ") + (l.length > 6 ? ` +${l.length - 6}` : ""));
+const plWarn = l => l?.length ? el("ul", { class: "s-mid", style: "margin:6px 0; padding-left:18px; font-size:13px" }, l.map(w => el("li", { translate: "no" }, w))) : null;
+const plBulk = (doc, list, label, small) => { const ids = list.filter(x => x.status === "draft").map(x => x.id); return ids.length ? el("button", { class: small ? "small" : null, onclick: () => planReview(doc, ids, "approved") }, `${label} (${ids.length})`) : null; };
+const plReqLines = (doc, ids) => el("ul", { class: "pl-reqs" }, ids.map(id => { const r = (doc.requirements || []).find(r => r.id === id);
+  return el("li", { translate: "no" }, el("b", {}, id), " ", r ? r.text : "—"); }));
+
+// ---- step 2
+function planStoryEditor(doc, v, s) {
+  if (s.status === "planned") return [el("p", { class: "muted" }, "Not written yet."), plReqLines(doc, s.reqs), plRunBtn(doc, "Write this story", { steps: ["stories"], only: s.id }, { primary: true })];
+  const locked = s.status === "created", dis = locked ? { disabled: "" } : {};
+  const row = c => { const r = el("div", { class: "sd-crit", "data-id": c.id || "" },
+    el("textarea", { rows: 2, "aria-label": "Acceptance criterion", ...dis }, c.text || ""),
+    el("input", { value: (c.reqs || []).join(", "), placeholder: "Requirement IDs", "aria-label": "Requirement IDs", title: "The requirements this criterion comes from", ...dis }),
+    locked ? null : el("button", { class: "icon-btn", type: "button", title: "Remove criterion", "aria-label": "Remove criterion", onclick: () => r.remove() }, "×"));
+    return r; };
+  const crits = el("div", { class: "sd-crits" }, s.criteria.map(row));
+  const epic = el("input", { class: "sd-epic", list: "pl-epics", value: v.epics.find(e => e.id === s.epic)?.name || "", placeholder: "No epic", ...dis });
+  const box = el("div", { class: "sd-editor", style: "border-top:0; padding-top:4px" },
+    s.changed?.length ? el("div", { class: "banner" }, "The document changed since this story was written: ", plKeys(s.changed)) : null,
+    el("details", {}, el("summary", {}, plural(s.reqs.length, "requirement")), plReqLines(doc, s.reqs)),
+    el("label", {}, el("span", {}, "Summary"), el("input", { class: "sd-summary", value: s.summary, maxlength: 250, ...dis })),
+    el("label", {}, el("span", {}, "User story"), el("textarea", { class: "sd-story", rows: 2, ...dis }, s.user_story)),
+    el("label", {}, el("span", {}, "Description"), el("textarea", { class: "sd-desc", rows: 3, ...dis }, s.description)),
+    el("div", { class: "sd-h" }, el("span", {}, "Acceptance criteria"), el("span", { class: "muted" }, "Given / When / Then, with the requirements each comes from")),
+    crits,
+    locked ? null : el("button", { class: "small", type: "button", onclick: () => crits.append(row({ reqs: s.reqs.length === 1 ? s.reqs : [] })) }, "＋ Add criterion"),
+    el("label", {}, el("span", {}, "Open questions (one per line)"), el("textarea", { class: "sd-q", rows: 2, ...dis }, s.questions.join("\n"))),
+    el("label", {}, el("span", {}, "Epic"), epic, el("datalist", { id: "pl-epics" }, v.epics.map(e => el("option", { value: e.name })))),
+    s.checks?.length ? el("div", { class: "sd-checks" }, el("b", {}, "Check before creating:"), el("ul", {}, s.checks.map(c => el("li", {}, c)))) : null,
+    plWarn(s.warnings),
+    locked ? null : el("div", { class: "fbar" },
+      el("button", { class: "primary", onclick: async () => {
+        const val = q => box.querySelector(q).value, name = val(".sd-epic").trim();
+        const known = v.epics.find(e => e.name.toLowerCase() === name.toLowerCase());
+        const keep = spState.edit; spState.edit = null;
+        const ok = await planEdit(doc, s.id, { summary: val(".sd-summary"), user_story: val(".sd-story"), description: val(".sd-desc"), epic: known ? known.id : name,
+          criteria: [...crits.children].map(r => ({ id: r.dataset.id || null, text: r.querySelector("textarea").value, reqs: r.querySelector("input").value.split(/[,;]/).map(x => x.trim()).filter(Boolean) })),
+          questions: val(".sd-q").split("\n") });
+        if (ok) msg("Draft saved."); else { spState.edit = keep; renderSpecs(); }
+      } }, "Save draft"),
+      el("button", { onclick: async () => { if (await ask("Write the draft again with AI? Your changes to it are lost.", { title: "Draft again", ok: "Draft again", danger: true })) planRun(doc, { steps: ["stories"], only: s.id }); } }, "Draft again"),
+      el("button", { onclick: async () => { if (await ask("Write the tests of this story again with AI? Tests you changed or approved stay.", { title: "Tests again", ok: "Write tests" })) planRun(doc, { steps: ["tests"], only: s.id }, "tests"); } }, "Write its tests again"),
+      el("span", { class: "grow" }),
+      el("button", { class: "linkish", onclick: async () => {
+        if (!(await ask("Remove this story and its tests from the plan? Its requirements are open again.", { title: "Remove from the plan", ok: "Remove", danger: true }))) return;
+        spState.edit = null; planDo(doc, `/items/${s.id}`, "DELETE"); } }, "Remove from the plan")));
+  return box;
+}
+function planStories(doc, v) {
+  const open = (doc.requirements || []).filter(r => ["missing", "partial", "unchecked"].includes(reqStatus(r)) && !r.gap && !plStoryOfReq(v, r.id) && !v.stories.some(s => s.reqs.includes(r.id)));
+  const more = open.length || v.stories.some(s => s.status === "planned");
+  const groups = [...v.epics.map(e => [e, v.stories.filter(s => s.epic === e.id)]), [null, v.stories.filter(s => !v.epics.some(e => e.id === s.epic))]].filter(g => g[1].length);
+  return [
+    el("div", { class: "fbar" },
+      more ? plRunBtn(doc, v.stories.length ? "Draft the missing stories" : "Draft stories", { steps: ["stories"] }, { primary: !v.stories.length, title: "The AI groups the requirements without a story and writes a story for each group" }) : null,
+      plBulk(doc, v.stories, "Approve all stories"), el("span", { class: "grow" }), v.stories.length ? plNext("tests", "Tests") : null),
+    noteBanners(v.steps.stories?.notes || []),
+    v.stories.length ? null : el("div", { class: "empty" }, more ? "No stories yet. The AI groups the requirements that no story describes and drafts a story with acceptance criteria for each group." : "Every requirement is described by a story in Jira: no new stories are needed."),
+    groups.map(([e, list]) => el("div", { class: "card gap-sec", style: "padding:0; overflow:hidden" },
+      el("div", { class: "pl-group" }, e ? [el("span", { class: "muted" }, e.key ? "Epic" : "New epic"), " ", e.key ? [jk(e.key), " "] : null, el("b", { translate: "no" }, e.name)] : el("b", {}, "Without an epic"), el("span", { class: "grow" }), el("span", { class: "muted" }, plural(list.length, "story", "stories"))),
+      list.map(s => { const tests = v.tests.filter(t => t.kind === "story" && t.stories.includes(s.id) && t.wanted).length;
+        return planRow(doc, s, { title: s.summary || s.title, body: () => planStoryEditor(doc, v, s),
+          sub: plDots([plKeys(s.reqs), s.criteria.length ? el("span", {}, plural(s.criteria.length, "criterion", "criteria")) : null, tests ? el("span", {}, plural(tests, "test")) : null,
+            s.questions.length ? el("span", {}, plural(s.questions.length, "open question")) : null, s.checks?.length ? el("span", { class: "gr-conf mid" }, `${s.checks.length} to check`) : null,
+            s.changed?.length ? el("span", { class: "gr-conf mid" }, "document changed") : null, s.warnings?.length ? el("span", { class: "gr-conf mid" }, plural(s.warnings.length, "warning")) : null]) }); })))];
+}
+
+// ---- steps 3 and 4
+function planTestBody(doc, v, t) {
+  const box = el("div", {}), show = () => {
+    const st = plStory(v, t.stories[0]), crit = (st?.criteria || []).filter(c => t.criteria.includes(c.id));
+    fill(box, t.goal ? el("p", { style: "margin:0 0 6px" }, el("span", { class: "muted" }, "Goal: "), el("span", { translate: "no" }, t.goal)) : null,
+      t.kind === "e2e" ? el("ol", { class: "pl-reqs" }, t.stories.map(id => el("li", {}, plStory(v, id)?.jira_key || id.includes("-") ? [jk(plStory(v, id)?.jira_key || id), " "] : null, el("span", { translate: "no" }, plStoryName(v, id))))) : null,
+      crit.length ? el("ul", { class: "pl-reqs" }, crit.map(c => el("li", { translate: "no" }, c.text))) : t.criteria.length && !st ? plReqLines(doc, t.criteria) : null,
+      t.similar ? el("div", { class: "banner" }, "Very similar to ", jk(t.similar.key), " ", el("span", { translate: "no" }, t.similar.summary), ". Reject this one if that test is enough.") : null,
+      t.test.preconditions ? el("div", { class: "muted" }, el("span", {}, "Preconditions: "), el("span", { translate: "no" }, t.test.preconditions)) : null,
+      stepsTable(t.test.steps), plWarn(t.warnings),
+      t.status === "created" ? null : el("div", { class: "fbar", style: "margin-top:8px" },
+        el("button", { onclick: () => fill(box, testEditor(t.test, { cancel: show, save: async test => { const ok = await planEdit(doc, t.id, { test }); if (ok) { spState.edit = { id: t.id }; renderSpecs(); msg("Draft saved."); } } })) }, "Edit"),
+        t.kind === "story" ? el("label", { class: "ask-check" }, el("input", { type: "checkbox", ...(t.smoke ? { checked: "" } : {}), onchange: e => planEdit(doc, t.id, { smoke: e.target.checked }) }), " ", el("span", {}, "Smoke test")) : null,
+        el("span", { class: "grow" }),
+        el("button", { class: "linkish", onclick: () => { spState.edit = null; planDo(doc, `/items/${t.id}`, "DELETE"); } }, "Remove from the plan")));
+  };
+  show();
+  return box;
+}
+function planTestRow(doc, v, t) {
+  return planRow(doc, t, { title: t.test.title, body: () => planTestBody(doc, v, t),
+    sub: plDots([t.kind === "e2e" ? el("span", { translate: "no" }, t.stories.map(s => plStoryName(v, s)).join(" → ")) : el("span", {}, t.test.type),
+      el("span", { translate: "no" }, t.test.priority), t.kind === "story" && t.technique ? el("span", {}, PL_TECH[t.technique] || t.technique) : null, t.smoke ? el("span", {}, "Smoke") : null,
+      el("span", {}, plural(t.test.steps.length, "step")), plKeys(t.reqs), t.similar ? el("span", { class: "gr-conf mid" }, "similar test in Jira") : null, t.warnings?.length ? el("span", { class: "gr-conf mid" }, plural(t.warnings.length, "warning")) : null]) });
+}
+function planTests(doc, v) {
+  const list = v.tests.filter(t => t.kind === "story" && t.wanted);
+  const keys = [...v.stories.filter(s => plLive(s) && s.criteria.length).map(s => s.id), ...new Set(list.map(t => t.stories[0]).filter(s => !plStory(v, s)))];
+  const untested = v.stories.filter(s => plLive(s) && s.untested.length);
+  const oldOnes = (doc.requirements || []).some(r => reqStatus(r) === "covered" && !(r.tests || []).length);
+  const can = untested.length || oldOnes && !list.some(t => !plStory(v, t.stories[0]));
+  return [
+    el("div", { class: "fbar" },
+      can ? plRunBtn(doc, list.length ? "Write the missing tests" : "Draft tests", { steps: ["tests"] }, { primary: !list.length, title: "The AI designs positive, negative and boundary tests for every acceptance criterion that has none" }) : null,
+      plBulk(doc, list, "Approve all tests"), el("span", { class: "grow" }), list.length ? plNext("e2e", "End-to-end tests") : null),
+    noteBanners(v.steps.tests?.notes || []),
+    list.length ? null : el("div", { class: "empty" }, can ? "No tests yet. The AI designs tests for every acceptance criterion: the main flow, invalid input and the values at each limit." : "Draft the stories first: the tests check their acceptance criteria."),
+    list.length ? keys.map(id => { const s = plStory(v, id), its = list.filter(t => t.stories[0] === id);
+      return el("div", { class: "card gap-sec", style: "padding:0; overflow:hidden" },
+        el("div", { class: "pl-group" }, !s || s.jira_key ? [jk(s ? s.jira_key : id), " "] : null, el("b", { translate: "no" }, plStoryName(v, id)), el("span", { class: "grow" }),
+          s?.untested.length ? el("span", { class: "s-mid", style: "font-size:13px" }, `${plural(s.untested.length, "criterion", "criteria")} without a test`) : s ? el("span", { class: "s-ok", style: "font-size:13px" }, "✓ every criterion has a test") : null,
+          plBulk(doc, its, "Approve all", true)),
+        its.length ? its.map(t => planTestRow(doc, v, t)) : el("p", { class: "muted", style: "padding:0 14px" }, "No tests.")); }) : null];
+}
+function planJourneys(doc, v) {
+  const list = v.tests.filter(t => t.kind === "e2e" && t.wanted), stories = v.stories.filter(plLive).length;
+  return [
+    el("div", { class: "fbar" },
+      stories || list.length ? plRunBtn(doc, list.length ? "Draft them again" : "Draft end-to-end tests", { steps: ["e2e", "groups"] }, { primary: !list.length, title: list.length ? "Tests you changed or approved stay" : "The AI finds the journeys a user makes through several stories" }) : null,
+      plBulk(doc, list, "Approve all"), el("span", { class: "grow" }), list.length ? plNext("groups", "Groups") : null),
+    noteBanners(v.steps.e2e?.notes || []),
+    list.length ? el("div", { class: "card gap-sec", style: "padding:0; overflow:hidden" }, list.map(t => planTestRow(doc, v, t)))
+      : el("div", { class: "empty" }, stories ? "No end-to-end tests yet. Each one follows a user through several stories to reach a real goal, and is linked to all of them." : "Draft the stories first: an end-to-end test goes through several of them.")];
+}
+
+// ---- step 5
+function planGroups(doc, v) {
+  const name = (x, off) => el("input", { value: x.name, "aria-label": "Name", ...(off ? { disabled: "" } : {}), style: "width:100%", onchange: e => planEdit(doc, x.id, { name: e.target.value }).then(ok => ok || renderSpecs()) });
+  return [
+    el("div", { class: "fbar" }, v.tests.length ? plRunBtn(doc, "Group again", { steps: ["groups"] }, { title: "Tests written since are added to their sets. Names you changed stay" }) : null, el("span", { class: "grow" }), v.sets.length ? plNext("create", "Create in Jira") : null),
+    v.epics.length ? el("div", { class: "card", style: "overflow:auto" }, el("h3", {}, "Epics for the stories"), el("table", { class: "sp-table" },
+      el("thead", {}, el("tr", {}, ["", "Epic", "Stories"].map(h => el("th", {}, h)))),
+      el("tbody", {}, v.epics.map(e => el("tr", {}, el("td", {}, e.key ? jk(e.key) : el("span", { class: "bchip" }, "new")), el("td", { style: "min-width:260px" }, name(e, !!e.key)), el("td", { translate: "no" }, v.stories.filter(s => s.epic === e.id && s.status !== "rejected").map(s => s.summary || s.title).join(" · "))))))) : null,
+    v.sets.length ? el("div", { class: "card", style: "overflow:auto" }, el("h3", {}, "Test sets"),
+      el("p", { class: "muted", style: "font-size:13px" }, "By feature, a smoke test with one test per story, the end-to-end tests, and a regression set with the important tests. Clear the box of a set you do not want in Jira."),
+      el("table", { class: "sp-table" }, el("thead", {}, el("tr", {}, ["", "Kind", "Name", "Tests", "In Jira"].map(h => el("th", {}, h)))),
+        el("tbody", {}, v.sets.map(s => el("tr", {},
+          el("td", {}, el("input", { type: "checkbox", "aria-label": "Create this set", ...(s.on ? { checked: "" } : {}), onchange: e => planEdit(doc, s.id, { on: e.target.checked }) })),
+          el("td", {}, el("span", { class: "bchip" }, PL_KIND[s.kind] || s.kind)), el("td", { style: "min-width:320px" }, name(s, !!s.key), s.error ? el("div", { class: "s-bad", style: "font-size:12px", translate: "no" }, s.error) : null),
+          el("td", {}, el("details", {}, el("summary", {}, plural(s.tests.length, "test")), el("ul", { class: "pl-reqs" }, s.tests.map(id => el("li", { translate: "no" }, v.tests.find(t => t.id === id)?.test.title || id))))),
+          el("td", {}, s.key ? [jk(s.key), s.added.length < s.tests.length ? el("span", { class: "muted" }, ` ${s.added.length}/${s.tests.length}`) : null] : null))))))
+      : el("div", { class: "empty" }, "No groups yet: draft tests first.")];
+}
+
+// ---- step 6
+async function planCreate(doc, v) {
+  const r = v.ready, name = id => plStoryName(v, id), set = id => v.sets.find(s => s.id === id);
+  const sets = r.sets.filter(id => !set(id).key), more = r.sets.filter(id => set(id).key);
+  const n = [[r.epics, "epic"], [r.stories, "story", "stories"], [r.tests, "test"], [sets, "test set"]].filter(x => x[0].length).map(([l, ...w]) => plural(l.length, ...w));
+  const list = [...r.epics.map(id => `${tr1("Epic")}: ${v.epics.find(e => e.id === id).name}`), ...r.stories.map(id => `${tr1("Story")}: ${name(id)}`),
+    ...r.tests.map(id => `${tr1("Test")}: ${v.tests.find(t => t.id === id).test.title}`), ...sets.map(id => `${tr1("Test set")}: ${set(id).name}`), ...more.map(id => `${tr1("More tests for the test set")}: ${set(id).name}`)];
+  if (!(await ask([n.length ? `Create ${n.join(", ")} in Jira?` : `Add tests to ${plural(more.length, "test set")} in Jira?`,
+    n.length ? "Stories go under their epics, tests are linked to their stories, and the test sets are filled with the tests." : null,
+    r.later ? `${r.later} more approved tests are over the limit per run in Settings: create again to add them.` : null], { title: "Create in Jira", ok: n.length ? "Create" : "Add tests", list }))) return;
+  spState.closed = null; spState.edit = null;
+  try { await api(`${planPath(doc)}/create`, { method: "POST", body: JSON.stringify({ fix_version: spState.version ?? CFG.test_fix_version ?? "story" }) }); renderSpecs(); } catch (e) { msg("Error: " + e.message); }
+}
+function planReady(doc, v) {
+  const c = v.counts, r = v.ready, pct = x => c.requirements ? Math.round(100 * x / c.requirements) : 0;
+  const kpi = (x, l, cls) => el("div", { class: "kpi" }, el("div", { class: "v " + (cls || "") }, x), el("div", { class: "l" }, l));
+  const some = r.stories.length + r.tests.length + r.sets.length;
+  if (spState.versions?.key !== project()) { spState.versions = { key: project(), list: [] }; api(`/api/projects/${project()}/versions`).then(l => { spState.versions.list = l || []; if (spState.step === "create") renderSpecs(); }).catch(() => {}); }
+  const choice = spState.version ?? CFG.test_fix_version ?? "story", vers = spState.versions.list.filter(x => !x.released).reverse().map(x => [x.name, x.name]);
+  const opts = [["story", "Of the story"], ["", "None"], ...vers]; if (!opts.some(o => o[0] === choice)) opts.push([choice, choice === "story-next" ? "Of the story, or the next one" : choice]);
+  const asks = v.stories.filter(s => plLive(s) && s.status !== "created" && s.questions.length);
+  const gaps = v.matrix.filter(m => !m.stories.length || !(m.tests + m.e2e));
+  const waiting = ["stories", "tests", "e2e"].reduce((n, k) => n + (c[k].draft || 0), 0);
+  return [
+    el("div", { class: "kpis" }, kpi(pct(c.with_story) + "%", "of the requirements have a story", scoreClass(pct(c.with_story))), kpi(pct(c.with_test) + "%", "have a test", scoreClass(pct(c.with_test))),
+      kpi(pct(c.with_e2e) + "%", "are in an end-to-end test"), kpi(c.questions, "open questions", c.questions ? "s-mid" : "")),
+    el("div", { class: "card" }, el("h3", {}, "Create in Jira"),
+      some ? el("p", {}, el("span", {}, `Approved: ${plural(r.stories.length, "story", "stories")}, ${plural(r.tests.length, "test")}.`), " ", el("span", {}, `With them: ${plural(r.epics.length, "new epic")} and ${plural(r.sets.length, "test set")}.`))
+        : el("p", { class: "muted" }, waiting ? "Nothing is approved yet. Approve stories and tests in the steps before, or approve all of them here." : "Nothing to create."),
+      r.waiting ? el("p", { class: "s-mid", style: "font-size:13px" }, `${plural(r.waiting, "approved test")} wait for a story that is not approved.`) : null,
+      r.later ? el("p", { class: "muted", style: "font-size:13px" }, `At most ${CFG.max_publish_per_run || 25} tests are created per run (Settings): ${r.later} more follow in the next run.`) : null,
+      CFG.dry_run ? el("p", { class: "muted", style: "font-size:13px" }, "Dry run is on: nothing is changed in Jira.") : null,
+      el("div", { class: "fbar" },
+        some ? el("button", { class: "primary find-btn", onclick: () => planCreate(doc, v) }, "Create in Jira…") : null,
+        waiting ? el("button", { onclick: async () => {
+          const ids = [...v.stories, ...v.tests.filter(t => t.wanted)].filter(x => x.status === "draft").map(x => x.id);
+          if (await ask(`Approve all ${ids.length} drafts without looking at each one? Nothing is created in Jira yet.`, { title: "Approve all", ok: "Approve all" })) planReview(doc, ids, "approved"); } }, `Approve all drafts (${waiting})`) : null,
+        some ? el("label", { class: "ask-check" }, el("span", {}, "Fix version of the tests"), " ", el("select", { onchange: e => { spState.version = e.target.value; } }, opts.map(([x, l]) => el("option", { value: x, ...(x === choice ? { selected: "" } : {}) }, l)))) : null)),
+    asks.length ? el("details", { class: "card" }, el("summary", {}, el("b", {}, plural(c.questions, "open question")), " ", el("span", { class: "muted" }, "the specification does not answer")),
+      el("ul", { class: "pl-reqs" }, asks.flatMap(s => s.questions.map(q => el("li", { translate: "no" }, q, el("span", { class: "muted" }, ` (${s.summary})`)))))) : null,
+    el("details", { class: "card", ...(gaps.length ? { open: "" } : {}) }, el("summary", {}, el("b", {}, "Traceability"), " ", gaps.length ? el("span", { class: "s-mid" }, `${plural(gaps.length, "requirement")} without a story or a test`) : el("span", { class: "s-ok" }, "✓ every requirement has a story and a test")),
+      el("div", { style: "overflow:auto; margin-top:8px" }, el("table", { class: "sp-table" }, el("thead", {}, el("tr", {}, ["ID", "Requirement", "Stories", "Tests", "End-to-end"].map(h => el("th", {}, h)))),
+        el("tbody", {}, v.matrix.map(m => el("tr", {}, el("td", { translate: "no", style: "white-space:nowrap" }, m.id), el("td", { class: "sp-text", translate: "no" }, m.text),
+          el("td", {}, m.stories.length ? m.stories.map((s, i) => [i ? ", " : "", plStory(v, s) ? el("span", { translate: "no" }, plStoryName(v, s), " ", el("span", { class: "muted" }, "(draft)")) : jk(s)]) : el("span", { class: "s-bad" }, "none")),
+          el("td", {}, m.tests || el("span", { class: m.e2e ? "muted" : "s-bad" }, "none")), el("td", {}, m.e2e || "")))))))];
 }
 
 const pageNews = c => { const n = c ? c.changed + c.added + c.removed : 0;
@@ -5086,8 +5377,8 @@ function renderSpecs() {
       ondragleave: e => e.currentTarget.classList.remove("sp-drop"),
       ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("sp-drop"); uploadSpecs([...e.dataTransfer.files]); } },
     el("h3", {}, "Specifications"),
-    el("p", { class: "muted", style: "max-width:820px" },
-      "Upload a specification and see which of its requirements the stories describe, which tests check them, and which no story describes yet. ",
+    docs.length ? null : el("p", { class: "muted", style: "max-width:820px" },
+      "Upload a specification and go through the whole test process with it: which requirements the stories describe, draft stories for the others, draft tests for every acceptance criterion, end-to-end tests, and groups (epics and test sets). You review each step; nothing is created in Jira before you approve it. ",
       "Requirements are sentences with shall, must or should (-malıdır, -melidir), numbered or ID'd items such as REQ-012, or the rows of a requirements table. Only the requirements are kept, not the file."),
     el("div", { class: "fbar" }, input,
       el("button", { class: "primary", ...(spState.busy ? { disabled: "" } : {}), onclick: () => input.click() }, "Upload a specification"),
@@ -5106,34 +5397,19 @@ function renderSpecs() {
   const pick = views.find(([v]) => v === spState.filter) || views[0];
   const q = spState.q.trim().toLowerCase();
   const shown = reqs.filter(pick[2]).filter(r => !q || `${r.id} ${r.section} ${r.text} ${(r.stories || []).map(s => s.key).join(" ")}`.toLowerCase().includes(q));
-  const sel = [...spState.sel].filter(id => reqs.find(r => r.id === id && !r.gap));
+  const v = planOf(doc), sel = [...spState.sel].filter(id => reqs.find(r => r.id === id && !r.gap && !plStoryOfReq(v, r.id)));
   const judged = c.covered + c.partial + c.missing;
   const kpi = (v, l, cls, title) => el("div", { class: "kpi", title: title || null }, el("div", { class: "v " + (v ? cls || "" : "") }, v), el("div", { class: "l" }, l));
-  fill(box, upload,
-    docs.length > 1 ? el("div", { class: "sp-docs", role: "group", "aria-label": "Document" }, docs.map(x =>
-      el("button", { type: "button", class: "small" + (x.id === doc.id ? " primary" : ""), onclick: () => Object.assign(spState, { doc: x.id, filter: null, sel: new Set(), q: "" }) && renderSpecs() },
-        el("span", { translate: "no" }, x.name), x.checked_at ? ` · ${Math.round(100 * x.counts.covered / Math.max(1, x.counts.covered + x.counts.partial + x.counts.missing))}%` : ""))) : null,
-    el("div", { class: "card" },
-      el("div", { class: "gap-head" },
-        el("b", { translate: "no" }, doc.source?.url ? el("a", { href: doc.source.url, target: "_blank", rel: "noopener", title: "Open the page in Confluence" }, doc.name) : doc.name), el("span", { class: "bchip" }, SPEC_KIND[doc.kind] || doc.kind),
-        el("span", { class: "muted", style: "font-size:12px" }, el("span", {}, `${plural(c.requirements, "requirement")} in ${plural(doc.sections, "section")}`), " · ",
-          doc.source?.pages > 1 ? [el("span", {}, plural(doc.source.pages, "page")), " · "] : null, el("span", {}, `${doc.source ? "read" : "uploaded"} ${ago(doc.uploaded_at)}`), doc.checked_at ? [" · ", el("span", {}, `checked ${ago(doc.checked_at)} against ${plural(doc.stories || 0, "story", "stories")}`)] : null),
-        el("span", { class: "grow" }),
-        el("button", { class: "find-btn" + (doc.checked_at ? "" : " primary"), onclick: () => checkSpec(doc), title: "The AI compares each requirement with the most similar stories" }, doc.checked_at ? "Check again" : "Check against stories"),
-        doc.source ? el("button", { ...(spState.busy ? { disabled: "" } : {}), onclick: () => readPage(doc.source.page, doc.source.children), title: "Read the page again: requirements that changed are checked anew" }, "Read again") : null,
-        el("button", { class: "linkish", onclick: async () => {
-          if (!(await ask(`Remove "${doc.name}" and its requirements from the app?`, { title: "Remove specification", ok: "Remove", danger: true }))) return;
-          try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, filter: null }); } catch (e) { msg("Error: " + e.message); }
-          renderSpecs(); } }, "Remove")),
-      doc.checked_at ? el("div", { class: "kpis", style: "margin-top:10px" },
+  const some = !!v && v.stories.length + v.tests.length > 0, step = spState.step || "reqs";
+  const reqStep = () => [
+    el("div", { class: "fbar" },
+      el("button", { class: "find-btn", onclick: () => checkSpec(doc), title: "The AI compares each requirement with the most similar stories" }, doc.checked_at ? "Check again" : "Check against stories"),
+      el("span", { class: "grow" }), doc.checked_at ? plNext("stories", "Stories") : null),
+      doc.checked_at ? el("div", { class: "kpis" },
         kpi(judged ? Math.round(100 * c.covered / judged) + "%" : "–", "described by stories", judged ? scoreClass(100 * c.covered / judged) : ""),
         kpi(c.covered, "Covered", "s-ok"), kpi(c.partial, "Partly covered", "s-mid"), kpi(c.missing, "Not covered", "s-bad"),
         kpi(c.untested, "Covered, no test", "s-mid", "A story describes it, but no test of that story checks it"))
         : el("p", { class: "muted", style: "font-size:13px; margin:8px 0 0" }, "Review the list: ignore items that are not requirements of this project, then click Check against stories."),
-      pageNews(spState.changes[doc.id]),
-      noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
-      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
-    el("div", { id: "specs-job" }),
     el("div", { class: "fbar" },
       el("div", { class: "modes", role: "group", "aria-label": "Show" }, views.map(([v, l, f]) =>
         el("button", { type: "button", class: pick[0] === v ? "on" : "", "aria-pressed": pick[0] === v, onclick: () => { spState.filter = v; renderSpecs(); } }, l, " ", el("span", { class: "seg-n" }, reqs.filter(f).length)))),
@@ -5147,7 +5423,36 @@ function renderSpecs() {
       el("thead", {}, el("tr", {}, ["", "ID", "Requirement", "Status", "Stories", "Tests", "Not described by a story", ""].map(h => el("th", {}, h)))),
       el("tbody", {}, shown.slice(0, 500).map(r => reqRow(doc, r)))))
       : el("div", { class: "empty" }, pick[0] === "todo" ? "Every requirement is described by a story." : "No items."),
-    shown.length > 500 ? el("p", { class: "muted" }, `The first 500 of ${shown.length} are shown: search to find the others.`) : null);
+    shown.length > 500 ? el("p", { class: "muted" }, `The first 500 of ${shown.length} are shown: search to find the others.`) : null];
+  const PL_VIEW = { stories: planStories, tests: planTests, e2e: planJourneys, groups: planGroups, create: planReady };
+  // the fields of an open draft are kept, with the cursor in them
+  const at = document.activeElement, job = $("#specs-job") || el("div", { id: "specs-job" });
+  fill(box, upload,
+    docs.length > 1 ? el("div", { class: "sp-docs", role: "group", "aria-label": "Document" }, docs.map(x =>
+      el("button", { type: "button", class: "small" + (x.id === doc.id ? " primary" : ""), onclick: () => Object.assign(spState, { doc: x.id, filter: null, sel: new Set(), q: "", step: "reqs", edit: null }) && renderSpecs() },
+        el("span", { translate: "no" }, x.name), x.checked_at ? ` · ${Math.round(100 * x.counts.covered / Math.max(1, x.counts.covered + x.counts.partial + x.counts.missing))}%` : ""))) : null,
+    el("div", { class: "card" },
+      el("div", { class: "gap-head" },
+        el("b", { translate: "no" }, doc.source?.url ? el("a", { href: doc.source.url, target: "_blank", rel: "noopener", title: "Open the page in Confluence" }, doc.name) : doc.name), el("span", { class: "bchip" }, SPEC_KIND[doc.kind] || doc.kind),
+        el("span", { class: "muted", style: "font-size:12px" }, el("span", {}, `${plural(c.requirements, "requirement")} in ${plural(doc.sections, "section")}`), " · ",
+          doc.source?.pages > 1 ? [el("span", {}, plural(doc.source.pages, "page")), " · "] : null, el("span", {}, `${doc.source ? "read" : "uploaded"} ${ago(doc.uploaded_at)}`), doc.checked_at ? [" · ", el("span", {}, `checked ${ago(doc.checked_at)} against ${plural(doc.stories || 0, "story", "stories")}`)] : null),
+        el("span", { class: "grow" }),
+        el("button", { class: "find-btn" + (some ? "" : " primary"), onclick: () => planRun(doc, { steps: doc.checked_at ? PL_ALL.slice(1) : PL_ALL }), title: "All steps one after another: check against the stories, draft stories, tests and end-to-end tests, and group them. You review the drafts afterwards" }, some ? "Draft what is missing" : "Draft everything with AI"),
+        some ? el("button", { class: "linkish find-btn", onclick: async () => {
+          if (!(await ask(["Delete all drafts of this specification and start over?", "What is already in Jira stays there."], { title: "Start over", ok: "Delete drafts", danger: true }))) return;
+          spState.edit = null; planDo(doc, "/clear", "POST"); } }, "Start over") : null,
+        doc.source ? el("button", { ...(spState.busy ? { disabled: "" } : {}), onclick: () => readPage(doc.source.page, doc.source.children), title: "Read the page again: requirements that changed are checked anew" }, "Read again") : null,
+        el("button", { class: "linkish", onclick: async () => {
+          if (!(await ask(`Remove "${doc.name}" and its requirements from the app?`, { title: "Remove specification", ok: "Remove", danger: true }))) return;
+          try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, filter: null }); } catch (e) { msg("Error: " + e.message); }
+          renderSpecs(); } }, "Remove")),
+      pageNews(spState.changes[doc.id]),
+      noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
+      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
+    planSteps(doc, v), job,
+    step === "reqs" ? reqStep() : v ? PL_VIEW[step](doc, v) : el("p", { class: "muted" }, "Loading…"));
+  if (spState.edit?.node?.contains(at)) at.focus({ preventScroll: true });
+  loadPlan(doc);
   watchSpecs(); lookForChanges(doc);
 }
 
@@ -6524,7 +6829,8 @@ const fmtTok = n => n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 
 const dur = s => s == null ? "" : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 // How long each step of a run took, and how the AI did in it: shows where the time goes.
 const STEP_SHORT = { fetch: "Jira", brief: "Project brief", embed: "Embeddings", analyse: "Stories", drafts: "Drafts", questions: "Questions",
-  review: "Field check", verify: "NCR check", group: "Grouping", stories: "Search", specs: "Requirements check" };
+  review: "Field check", verify: "NCR check", group: "Grouping", stories: "Search", specs: "Requirements check",
+  plan_group: "Story plan", plan_stories: "Stories", plan_tests: "Tests", plan_journeys: "End-to-end tests", create: "Jira" };
 const tSec = s => s < 1 ? "<1s" : dur(Math.round(s));
 const aiEach = x => x.ai_requests ? `${x.ai_requests} AI ${x.ai_requests === 1 ? "answer" : "answers"}, ${(x.ai_ms / 1000 / x.ai_requests).toFixed(1)}s each` : "";
 function stepTimes(steps, lead = "Time per step:") {
@@ -7219,7 +7525,13 @@ function stepsTable(steps) {
 }
 
 function edit(d, card) {
-  const t = d.test;
+  fill(card, testEditor(d.test, { cancel: loadDrafts, save: async t => {
+    await api(`/api/drafts/${d.id}`, { method: "PUT", body: JSON.stringify(t) });
+    msg("Draft saved."); loadDrafts();
+  } }));
+}
+// The editor of a draft test. `save` gets the changed test; an error it throws is shown.
+function testEditor(t, { cancel, save }) {
   const title = el("input", { value: t.title });
   const scenario = el("input", { value: t.scenario || "" });
   const pre = el("textarea", { rows: 2 }, t.preconditions || "");
@@ -7246,26 +7558,26 @@ function edit(d, card) {
     if (focus) box.querySelector(`textarea[data-i="${focus[0]}"][data-f="${focus[1]}"]`)?.focus();
   };
   const err = el("span", { class: "s-bad" });
-  fill(card, el("div", { class: "editor" },
+  const editor = el("div", { class: "editor" },
     el("label", {}, "Title"), title,
     el("div", { class: "editor-row" }, el("div", { class: "grow" }, el("label", {}, "Scenario"), scenario), el("div", {}, el("label", {}, "Priority"), prio)),
     el("label", {}, "Preconditions"), pre,
     el("label", {}, "Steps"), box,
     el("div", { class: "actions", style: "margin-top:10px" },
-      el("button", { onclick: loadDrafts }, "Cancel"),
+      el("button", { onclick: () => cancel() }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
         const clean = steps.map(s => ({ action: s.action.trim(), data: (s.data || "").trim(), expected: s.expected.trim() })).filter(s => s.action || s.expected || s.data);
         if (!title.value.trim()) return err.textContent = "The test needs a title.";
         if (!clean.length) return err.textContent = "Add at least one step.";
         if (clean.some(s => !s.action)) return err.textContent = "Every step needs an action.";
         try {
-          await api(`/api/drafts/${d.id}`, { method: "PUT", body: JSON.stringify({ ...t, title: title.value.trim(), scenario: scenario.value.trim(),
-            priority: prio.value, preconditions: pre.value.trim(), steps: clean.map(s => ({ ...s, expected: s.expected || "-" })) }) });
-          msg("Draft saved."); loadDrafts();
+          await save({ ...t, title: title.value.trim(), scenario: scenario.value.trim(),
+            priority: prio.value, preconditions: pre.value.trim(), steps: clean.map(s => ({ ...s, expected: s.expected || "-" })) });
         } catch (e) { err.textContent = e.message; }
-      } }, "Save"), err)));
-  draw();
-  title.focus();
+      } }, "Save"), err));
+  // the height of a text field is known once it is on the page
+  setTimeout(() => { draw(); title.focus(); });
+  return editor;
 }
 
 // Rejecting asks why (one click): the AI is told which tests were rejected for a story and

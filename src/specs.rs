@@ -520,6 +520,16 @@ pub fn requirements(blocks: &[Block]) -> Vec<Req> {
     out
 }
 
+/// A story just created describes this requirement.
+pub(crate) fn covered_by(r: &mut Value, key: &str, summary: &str) {
+    let mut stories = r["stories"].as_array().cloned().unwrap_or_default();
+    stories.push(json!({"key": key, "summary": summary, "status": "", "done": false}));
+    r["stories"] = json!(stories);
+    r["status"] = json!("covered");
+    r["missing"] = json!("");
+    r["how"] = json!("created");
+}
+
 fn recount(doc: &mut Value) {
     let reqs = doc["requirements"].as_array().cloned().unwrap_or_default();
     let mut c: BTreeMap<&str, usize> = BTreeMap::new();
@@ -556,7 +566,7 @@ fn recount(doc: &mut Value) {
 }
 
 impl Analyzer {
-    fn spec_docs(&self, project: &str) -> Result<Vec<Value>> {
+    pub(crate) fn spec_docs(&self, project: &str) -> Result<Vec<Value>> {
         Ok(self
             .store
             .get_setting(&setting_key(project))?
@@ -570,7 +580,12 @@ impl Analyzer {
     }
 
     /// Change one saved document (read, change, write without waiting in between).
-    fn update_spec(&self, project: &str, doc: &str, f: impl FnOnce(&mut Value)) -> Result<Value> {
+    pub(crate) fn update_spec(
+        &self,
+        project: &str,
+        doc: &str,
+        f: impl FnOnce(&mut Value),
+    ) -> Result<Value> {
         let mut docs = self.spec_docs(project)?;
         let d = docs
             .iter_mut()
@@ -792,7 +807,9 @@ impl Analyzer {
         if docs.len() == n {
             bail!("no document {doc}");
         }
-        self.put_spec_docs(project, docs)
+        self.put_spec_docs(project, docs)?;
+        self.store
+            .delete_setting(&format!("specplan:{project}:{doc}"))
     }
 
     /// Leave a requirement out of the counts (or take it back in).
@@ -1131,13 +1148,7 @@ impl Analyzer {
         let r = self.update_spec(project, doc_id, |d| {
             for r in d["requirements"].as_array_mut().into_iter().flatten() {
                 if ids.iter().any(|i| r["id"] == *i) {
-                    let mut stories = r["stories"].as_array().cloned().unwrap_or_default();
-                    stories
-                        .push(json!({"key": key, "summary": summary, "status": "", "done": false}));
-                    r["stories"] = json!(stories);
-                    r["status"] = json!("covered");
-                    r["missing"] = json!("");
-                    r["how"] = json!("created");
+                    covered_by(r, key, summary);
                 }
             }
         });
@@ -1177,7 +1188,10 @@ impl Analyzer {
         };
         let mut summary: Vec<Vec<Cell>> = Vec::new();
         let mut rows: Vec<Vec<Cell>> = Vec::new();
+        let mut drafts = crate::specplan::PlanRows::default();
         for d in &docs {
+            let plan = self.spec_plan(project, d["id"].as_str().unwrap_or(""))?;
+            plan.rows(d["name"].as_str().unwrap_or(""), &mut drafts);
             let c = &d["counts"];
             let num = |f: &str| Cell::Num(c[f].as_u64().unwrap_or(0) as f64);
             summary.push(vec![
@@ -1222,6 +1236,7 @@ impl Analyzer {
                         "created" => "Story created",
                         _ => "",
                     }),
+                    text(plan.of_requirement(r["id"].as_str().unwrap_or(""))),
                 ]);
             }
         }
@@ -1257,10 +1272,54 @@ impl Analyzer {
                 ("Tests", 16.0),
                 ("Not described by a story", 40.0),
                 ("Judged by", 12.0),
+                ("Stories and tests drafted from it", 50.0),
             ],
             &rows,
             browse,
         )?;
+        if !drafts.stories.is_empty() {
+            sheet(
+                &mut wb,
+                "Stories from the documents",
+                &[
+                    ("Document", 24.0),
+                    ("Status", 12.0),
+                    ("Jira", 12.0),
+                    ("Epic", 24.0),
+                    ("Story", 40.0),
+                    ("User story", 50.0),
+                    ("Requirements", 16.0),
+                    ("Acceptance criteria", 70.0),
+                    ("Open questions", 40.0),
+                ],
+                &drafts.stories,
+                browse,
+            )?;
+        }
+        if !drafts.tests.is_empty() {
+            sheet(
+                &mut wb,
+                "Tests from the documents",
+                &[
+                    ("Document", 24.0),
+                    ("Status", 12.0),
+                    ("Jira", 12.0),
+                    ("Kind", 12.0),
+                    ("Test", 40.0),
+                    ("Stories", 34.0),
+                    ("Requirements", 16.0),
+                    ("Type", 12.0),
+                    ("Technique", 24.0),
+                    ("Priority", 10.0),
+                    ("Smoke test", 11.0),
+                    ("Preconditions", 34.0),
+                    ("Steps", 70.0),
+                    ("Test sets", 34.0),
+                ],
+                &drafts.tests,
+                browse,
+            )?;
+        }
         Ok(wb.save_to_buffer()?)
     }
 }

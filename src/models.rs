@@ -204,6 +204,10 @@ pub struct SuggestedTest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub test_set: Option<TestSetRef>,
+    /// Further stories the test is linked to: an end-to-end test covers several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub also_covers: Vec<String>,
 }
 
 /// A test set, by key and name.

@@ -461,6 +461,27 @@ pub fn router(state: AppState) -> Router {
             post(start_spec_check),
         )
         .route("/api/projects/{key}/specs/{doc}/gap", post(spec_gap))
+        .route("/api/projects/{key}/specs/{doc}/plan", get(spec_plan))
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/run",
+            post(run_spec_plan),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/review",
+            post(review_spec_plan),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/clear",
+            post(clear_spec_plan),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/create",
+            post(create_spec_plan),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/items/{id}",
+            put(edit_spec_plan).delete(drop_from_spec_plan),
+        )
         .route(
             "/api/projects/{key}/specs/{doc}/requirements/{req}",
             put(ignore_spec_req),
@@ -3565,7 +3586,10 @@ fn specs_job(key: &str) -> String {
 /// 404 for an unknown document or requirement, 400 for what the user can fix.
 fn spec_error(e: anyhow::Error) -> ApiError {
     let m = format!("{e:#}");
-    if m.starts_with("no document ") || m.starts_with("no requirement ") {
+    if ["no document ", "no requirement ", "no item "]
+        .iter()
+        .any(|p| m.starts_with(p))
+    {
         return ApiError(StatusCode::NOT_FOUND, m);
     }
     let user = [
@@ -3579,6 +3603,9 @@ fn spec_error(e: anyhow::Error) -> ApiError {
         "at most",
         "pick 1-20",
         "upload a specification",
+        "is already in Jira",
+        "needs a",
+        "a review is",
     ];
     if user.iter().any(|u| m.contains(u)) {
         ApiError(StatusCode::BAD_REQUEST, m)
@@ -3804,6 +3831,142 @@ async fn start_spec_check(
             "{} covered, {} partly, {} not covered.",
             c["covered"], c["partial"], c["missing"]
         ))
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+// The plan of a document: draft stories, tests, end-to-end tests and test sets (`specplan.rs`).
+
+async fn spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().spec_plan_view(&key, &doc);
+    Ok(Json(v.map_err(spec_error)?))
+}
+
+#[derive(Deserialize)]
+struct RunPlan {
+    steps: Vec<String>,
+    /// Only this story: written again, or its tests
+    #[serde(default)]
+    only: Option<String>,
+}
+
+/// Run steps of the process in the background (202), or 409 if a job of the project is running.
+async fn run_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<RunPlan>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    let known = |s: &String| crate::specplan::STEPS.contains(&s.as_str());
+    if b.steps.is_empty() || !b.steps.iter().all(known) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "unknown step".into()));
+    }
+    a.spec_plan_view(&key, &doc).map_err(spec_error)?;
+    let t = match app.new_job(&specs_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let job = t.clone();
+    let what = format!("specification plan for {key}");
+    run_background(t.clone(), what, async move {
+        a.run_spec_plan(&key, &doc, &b.steps, b.only.as_deref(), &job)
+            .await
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+#[derive(Deserialize)]
+struct PlanReview {
+    ids: Vec<String>,
+    /// "draft", "approved" or "rejected"
+    status: String,
+}
+
+async fn review_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<PlanReview>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    a.review_spec_plan(&key, &doc, &b.ids, &b.status)
+        .and_then(|()| a.spec_plan_view(&key, &doc))
+        .map(Json)
+        .map_err(spec_error)
+}
+
+async fn edit_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc, id)): Path<(String, String, String)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    a.edit_spec_plan(&key, &doc, &id, &b)
+        .and_then(|()| a.spec_plan_view(&key, &doc))
+        .map(Json)
+        .map_err(spec_error)
+}
+
+async fn drop_from_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc, id)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    a.drop_from_spec_plan(&key, &doc, &id)
+        .and_then(|()| a.spec_plan_view(&key, &doc))
+        .map(Json)
+        .map_err(spec_error)
+}
+
+async fn clear_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    a.clear_spec_plan(&key, &doc)
+        .and_then(|()| a.spec_plan_view(&key, &doc))
+        .map(Json)
+        .map_err(spec_error)
+}
+
+#[derive(Deserialize, Default)]
+struct CreatePlan {
+    /// "story" | "" (none) | a version name; default: the setting
+    fix_version: Option<String>,
+}
+
+/// Create what is approved in Jira, in the background.
+async fn create_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<CreatePlan>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    let v = a.spec_plan_view(&key, &doc).map_err(spec_error)?;
+    let any = ["stories", "tests", "sets"]
+        .iter()
+        .any(|k| v["ready"][k].as_array().is_some_and(|x| !x.is_empty()));
+    if !any {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Nothing is approved yet: approve stories or tests first.".into(),
+        ));
+    }
+    let t = match app.new_job(&specs_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    let job = t.clone();
+    let what = format!("creating the plan of a specification in {key}");
+    run_background(t.clone(), what, async move {
+        a.create_spec_plan(&key, &doc, b.fix_version.as_deref(), &job)
+            .await
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }

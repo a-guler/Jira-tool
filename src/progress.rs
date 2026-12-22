@@ -40,6 +40,11 @@ pub enum Stage {
     Specs,
     /// Questions for the team after an analysis.
     Questions,
+    PlanGroup,
+    PlanStories,
+    PlanTests,
+    PlanJourneys,
+    Create,
     Finished,
 }
 
@@ -57,6 +62,11 @@ impl Stage {
             Stage::Stories => "Looking for behaviour without a story",
             Stage::Specs => "Checking the requirements against the stories",
             Stage::Questions => "Writing down what to ask the team",
+            Stage::PlanGroup => "Grouping the requirements into stories",
+            Stage::PlanStories => "Writing the stories",
+            Stage::PlanTests => "Designing tests for the stories",
+            Stage::PlanJourneys => "Designing end-to-end tests",
+            Stage::Create => "Creating in Jira",
             Stage::Finished => "Finished",
         }
     }

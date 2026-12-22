@@ -77,6 +77,8 @@ pub struct DemoJira {
     pub results: Mutex<Vec<(String, String, RunUpdate)>>,
     /// Files attached: (issue key or "execution/test", file).
     pub files: Mutex<Vec<(String, NewFile)>>,
+    /// Issues with one of these texts in their summary are not created (none in the demo).
+    pub refused: Mutex<Vec<String>>,
     next: Mutex<u32>,
 }
 
@@ -424,6 +426,7 @@ impl Default for DemoJira {
             texts: Mutex::new(vec![]),
             results: Mutex::new(vec![]),
             files: Mutex::new(vec![]),
+            refused: Mutex::default(),
             next: Mutex::new(200),
         }
     }
@@ -602,6 +605,9 @@ impl JiraApi for DemoJira {
         labels: &[String],
         _priority: Option<&str>,
     ) -> Result<String> {
+        if self.refused.locked().iter().any(|r| summary.contains(r)) {
+            anyhow::bail!("Jira returned 400: {summary} was refused");
+        }
         let mut n = self.next.locked();
         *n += 1;
         let key = format!("{project}-{n}");
@@ -1536,6 +1542,174 @@ fn demo_spec(user: &str) -> String {
     json!({ "items": items }).to_string()
 }
 
+/// The entries of a question: the text after "=== " of each, by name.
+fn entries_of(user: &str) -> Vec<(String, String)> {
+    let of = |b: &str| {
+        let name = b.split([':', ' ', '\n']).next().unwrap_or("").to_string();
+        (name, b.to_string())
+    };
+    let blocks = user.split("\n=== ").skip(1);
+    blocks.map(of).collect()
+}
+
+/// Demo grouping of requirements into stories, by keywords.
+fn demo_plan(user: &str) -> String {
+    const AREAS: [(&str, &str, &str); 5] = [
+        (
+            "password",
+            "Reset a forgotten password",
+            "Customer accounts",
+        ),
+        (
+            "locked",
+            "Lock the account after failed logins",
+            "Customer accounts",
+        ),
+        (
+            "discount",
+            "Show and expire discount codes in the cart",
+            "Checkout and orders",
+        ),
+        (
+            "checkout",
+            "Choose a payment method at checkout",
+            "Checkout and orders",
+        ),
+        ("order", "Approve and confirm orders", "Checkout and orders"),
+    ];
+    let mut stories: Vec<(String, String, Vec<String>)> = vec![];
+    for (id, text) in entries_of(user) {
+        let low = text.to_lowercase();
+        let body = low.split_once('\n').map_or("", |b| b.1);
+        let area = AREAS.iter().find(|a| body.contains(a.0));
+        let (title, epic) = match area {
+            Some(a) => (a.1.to_string(), a.2.to_string()),
+            None => {
+                let line = text.lines().nth(1).unwrap_or("").trim_end_matches('.');
+                (line.chars().take(80).collect(), "General".to_string())
+            }
+        };
+        match stories.iter_mut().find(|s| s.0 == title) {
+            Some(s) => s.2.push(id),
+            None => stories.push((title, epic, vec![id])),
+        }
+    }
+    let out: Vec<_> = stories
+        .iter()
+        .map(|(t, e, r)| json!({"title": t, "requirements": r, "epic": e}))
+        .collect();
+    json!({ "stories": out }).to_string()
+}
+
+/// Demo stories written from their requirements.
+fn demo_write(user: &str) -> String {
+    let re = Regex::new(r"(?m)^- (\S+): (.*)$").unwrap();
+    let mut out = vec![];
+    for (name, text) in entries_of(user) {
+        let title = text.lines().next().unwrap_or("");
+        let title = title.split_once(": ").map_or(title, |t| t.1);
+        let mut criteria = vec![];
+        for r in re.captures_iter(&text) {
+            let what = r[2].trim().trim_end_matches('.').to_lowercase();
+            criteria.push(json!({"text": format!("Given a customer in the shop, when the situation of {} occurs, then {what}", &r[1]), "requirements": [&r[1]]}));
+            if what.contains("expire") || what.contains("over 500") || what.contains("locked") {
+                criteria.push(json!({"text": format!("Given the limit in {}, when it is not reached yet, then nothing changes for the customer", &r[1]), "requirements": [&r[1]]}));
+            }
+        }
+        out.push(json!({
+            "story": name, "summary": title,
+            "user_story": format!("As a customer, I want to {}, so that I can shop without help.", title.to_lowercase()),
+            "description": "Written from the requirements of the specification.",
+            "acceptance_criteria": criteria,
+            "open_questions": ["Which message does the customer see when it fails?"],
+        }));
+    }
+    json!({ "stories": out }).to_string()
+}
+
+/// Demo tests: one or two for each criterion asked about.
+fn demo_design(user: &str) -> String {
+    let re = Regex::new(r"(?m)^(\d+)\. (.*)$").unwrap();
+    let mut out = vec![];
+    for (name, text) in entries_of(user) {
+        let title = text.lines().next().unwrap_or("");
+        let title = title.split_once(": ").map_or(title, |t| t.1);
+        let only = text.split_once("Write only tests for criteria ");
+        let only: Option<Vec<&str>> =
+            only.map(|o| o.1.trim_end().trim_end_matches('.').split(", ").collect());
+        let mut tests = vec![];
+        for c in re.captures_iter(&text) {
+            let (n, what) = (&c[1], c[2].trim());
+            if only.as_ref().is_some_and(|o| !o.contains(&n)) {
+                continue;
+            }
+            let then = what.rsplit_once("then ").map_or(what, |t| t.1);
+            let limit = what.contains("limit") || what.contains("expire") || what.contains("500");
+            tests.push(json!({
+                "title": format!("{title}: criterion {n} holds"), "criteria": [n],
+                "technique": if limit { "boundary value analysis" } else { "use case" },
+                "type": if limit { "edge" } else { "functional" },
+                "priority": if n == "1" { "High" } else { "Medium" },
+                "preconditions": "A registered customer with an active account",
+                "steps": [
+                    {"action": "Sign in as the customer", "data": "anna@example.com", "expected": "The start page shows the customer's name"},
+                    {"action": format!("Do what the story describes: {}", title.to_lowercase()), "data": "", "expected": then},
+                ],
+                "smoke": n == "1",
+            }));
+            if n == "1" {
+                tests.push(json!({
+                    "title": format!("{title}: refused without signing in"), "criteria": [n],
+                    "technique": "equivalence partitioning", "type": "negative", "priority": "Medium",
+                    "preconditions": "Nobody is signed in",
+                    "steps": [{"action": format!("Try to do this without signing in: {}", title.to_lowercase()), "data": "", "expected": "The shop asks to sign in and nothing changes"}],
+                    "smoke": false,
+                }));
+            }
+        }
+        out.push(json!({"story": name, "tests": tests}));
+    }
+    json!({ "stories": out }).to_string()
+}
+
+/// Demo end-to-end tests: through the first stories, and through the last ones.
+fn demo_journeys(user: &str) -> String {
+    let all: Vec<(String, String)> = entries_of(user)
+        .into_iter()
+        .map(|(n, t)| {
+            let title = t.lines().next().unwrap_or("");
+            (n, title.split_once(": ").map_or(title, |t| t.1).to_string())
+        })
+        .collect();
+    let step = |s: &(String, String)| json!({"action": format!("As the same customer: {}", s.1.to_lowercase()), "data": "", "expected": "It works, and the data of the step before is still right"});
+    let journey = |title: &str, goal: &str, priority: &str, part: &[(String, String)]| {
+        json!({
+            "title": title, "goal": goal, "priority": priority,
+            "stories": part.iter().map(|s| s.0.clone()).collect::<Vec<_>>(),
+            "preconditions": "A new customer and a product in stock",
+            "steps": part.iter().map(step).collect::<Vec<_>>(),
+        })
+    };
+    let mut out = vec![];
+    if all.len() >= 2 {
+        out.push(journey(
+            "A customer buys a product from sign-in to confirmation",
+            "Get a product delivered",
+            "Highest",
+            &all[..all.len().min(5)],
+        ));
+    }
+    if all.len() >= 4 {
+        out.push(journey(
+            "A customer recovers the account and finishes the order",
+            "Finish an order after losing the password",
+            "High",
+            &all[all.len() - 3..],
+        ));
+    }
+    json!({ "journeys": out }).to_string()
+}
+
 /// Demo checklist: the account stories say nothing about lock-out on every channel or about logging.
 fn demo_categories(user: &str) -> String {
     let mut gaps = vec![];
@@ -1944,6 +2118,18 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::specs::SPEC_SYSTEM) {
             return Ok(demo_spec(user));
+        }
+        if system.starts_with(crate::specplan::PLAN_SYSTEM) {
+            return Ok(demo_plan(user));
+        }
+        if system.starts_with(crate::specplan::WRITE_SYSTEM) {
+            return Ok(demo_write(user));
+        }
+        if system.starts_with(crate::specplan::TESTS_SYSTEM) {
+            return Ok(demo_design(user));
+        }
+        if system.starts_with(crate::specplan::JOURNEY_SYSTEM) {
+            return Ok(demo_journeys(user));
         }
         if system.starts_with(crate::stories::CATEGORY_SYSTEM) {
             return Ok(demo_categories(user));

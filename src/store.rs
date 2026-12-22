@@ -569,6 +569,12 @@ impl Store {
         Ok(())
     }
 
+    pub fn delete_setting(&self, key: &str) -> Result<()> {
+        let db = self.db.locked();
+        db.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
     /// Change a setting from the value it has now, in one step: two changes at the same time are
     /// both kept. `change` must not use the store. Returns the new value.
     pub fn change_setting(
@@ -1203,7 +1209,8 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let results: i64 = db.query_row(
-            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1)",
+            "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1) \
+             OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':'",
             [project],
             |r| r.get(0),
         )?;
@@ -1231,7 +1238,8 @@ impl Store {
             out.insert(*name, n as u64);
         }
         let n = tx.execute(
-            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1)",
+            "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1) \
+             OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':'",
             [project],
         )?;
         out.insert("check_results", n as u64);

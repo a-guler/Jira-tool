@@ -178,6 +178,18 @@ pub async fn publish_with(
     fix_version: Option<&str>,
 ) -> Result<PublishResult> {
     let _writing = store.begin_write(project, "creating test cases")?;
+    publish_now(project, s, jira, store, ids, fix_version).await
+}
+
+/// [`publish_with`] for a caller that already holds the project's write guard.
+pub(crate) async fn publish_now(
+    project: &str,
+    s: &Settings,
+    jira: &dyn JiraApi,
+    store: &Store,
+    ids: Option<&[i64]>,
+    fix_version: Option<&str>,
+) -> Result<PublishResult> {
     let mut candidates = store.list_drafts(project, Some("approved"))?;
     if let Some(ids) = ids {
         candidates.retain(|d| ids.contains(&d.id));
@@ -338,6 +350,12 @@ pub async fn publish_with(
                 if let Err(e) = jira.link(&key, &t.covers, &s.test_link_type).await {
                     tracing::warn!("created {key} but linking to {} failed: {e:#}", t.covers);
                     warnings.push(format!("link failed: {e}"));
+                }
+                for k in &t.also_covers {
+                    if let Err(e) = jira.link(&key, k, &s.test_link_type).await {
+                        tracing::warn!("created {key} but linking to {k} failed: {e:#}");
+                        warnings.push(format!("link to {k} failed: {e}"));
+                    }
                 }
                 let mut assigned = String::new();
                 if let Some(u) = assignee {

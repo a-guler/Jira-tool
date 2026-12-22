@@ -90,7 +90,7 @@ struct Item {
 }
 
 impl Analyzer {
-    async fn epic_type(&self, project: &str) -> String {
+    pub(crate) async fn epic_type(&self, project: &str) -> String {
         let types = self.jira.issue_types(project).await.unwrap_or_default();
         match_types(&["Epic".to_string()], &types)
             .into_iter()

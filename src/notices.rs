@@ -83,7 +83,7 @@ pub fn of_job(s: &Snapshot) -> Option<Notice> {
         "review" => ("Field check", "fields"),
         "verify" => ("NCR verification", "ncr"),
         "stories" => ("Search for missing stories", "stories"),
-        "specs" => ("Check of the specification", "specs"),
+        "specs" => ("Work on the specification", "specs"),
         "testsets" => ("Test set grouping", "sets"),
         _ => return None,
     };

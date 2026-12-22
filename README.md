@@ -690,10 +690,38 @@ with the most similar stories and the AI judges them *covered*, *partly covered*
 left out), *not covered* or *not a requirement*. Covered requirements show the tests of their
 stories, so *Covered, no test* finds what is written down but never tested.
 
-**Draft story** (one requirement) or **Draft one story from them** (several ticked) sends them to
-*Missing stories*, where the AI drafts the story from the requirement text and the part the
+### From the document to Jira, step by step
+
+Each document has six steps, shown with what is left to do in each. **Draft everything with AI** runs
+them all; or open a step and run only that one. You review the drafts, and nothing is created in Jira
+before you approve it and confirm.
+
+1. **Requirements**: which ones the stories describe (above).
+2. **Stories**: the AI groups the requirements that no story describes and drafts a story for each group:
+   user story, description, acceptance criteria (each with the requirements it comes from), open
+   questions, and an epic, an existing one where it fits. Every requirement ends up in one story.
+3. **Tests**: positive, negative and boundary tests for every acceptance criterion, with test data,
+   priority and the design technique used (equivalence classes, boundary values, decision table, …). Stories that are
+   in Jira already and have no test get tests too. A test that looks like one in Jira is marked.
+4. **End-to-end tests**: journeys of a user through several stories, linked to all of them.
+5. **Groups**: the epics, and test sets: one per feature, a smoke test (one test per story), the
+   end-to-end tests, and a regression set. Rename them, or switch off the ones you do not want.
+6. **Create**: how many requirements have a story, a test and an end-to-end test, the
+   open questions, the traceability table, and **Create in Jira…**. A dialog lists everything first. Epics are
+   created before stories, stories before tests, tests before test sets, so every link has its target.
+   *Max issues per publish* in Settings limits the tests per run. If Jira refuses something, the app says what and why;
+   creating again adds only what is missing.
+
+Open a line to edit it. What you edit, approve or rename stays when a step runs again; *Draft again*
+writes one story anew, *Write its tests again* its tests. If the document changes (*Read again*, or a
+new upload under the same name), stories whose requirements changed are marked. **Start over** deletes the drafts of
+the document, not what is in Jira.
+
+**Draft story** (one requirement) or **Draft one story from them** (several ticked) sends requirements to
+*Missing stories* instead, where the AI drafts the story from the requirement text and the part the
 existing stories leave out. Once you create it in Jira the requirements show it as covered.
-**Coverage matrix (Excel)** exports every document: requirement → status → stories → tests.
+**Coverage matrix (Excel)** exports every document: requirement → status → stories → tests, and the drafted
+stories and tests with their steps.
 Up to 10 documents per project, 30 MB each.
 
 The portfolio dashboard shows, per project, the missing stories to do and how many requirements

@@ -173,6 +173,7 @@ mod tests {
             components: vec![],
             assignee: None,
             test_set: None,
+            also_covers: vec![],
         };
         let (a, b) = (
             t("Search finds shoes", "SHOP-6"),
