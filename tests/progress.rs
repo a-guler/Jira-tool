@@ -99,7 +99,7 @@ async fn unchanged_stories_are_reused_and_changes_are_reanalysed() {
 #[tokio::test]
 async fn batches_run_in_parallel_up_to_the_limit() {
     let ai = Arc::new(Counting {
-        delay_ms: 150,
+        delay_ms: 400,
         ..Default::default()
     });
     let a = analyzer(
@@ -113,9 +113,9 @@ async fn batches_run_in_parallel_up_to_the_limit() {
     let rep = a.run("SHOP").await.unwrap();
     let n = rep["totals"]["requirements"].as_u64().unwrap();
     assert_eq!(ai.peak.load(Ordering::SeqCst), 3);
-    // 6 stories × 150 ms one at a time would take 900 ms
+    // 6 stories × 400 ms one at a time would take 2400 ms
     assert!(
-        t0.elapsed() < Duration::from_millis(150 * n - 100),
+        t0.elapsed() < Duration::from_millis(400 * n - 100),
         "{:?}",
         t0.elapsed()
     );

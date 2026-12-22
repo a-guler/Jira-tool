@@ -370,6 +370,8 @@ impl Tracker {
 
     /// A batch came back: `ok` stories analysed, `failed` not.
     pub fn batch_done(&self, ok: usize, failed: usize) {
+        // what a cancelled job did not get to has not failed
+        let failed = if self.cancelled() { 0 } else { failed };
         let mut s = self.snap.locked();
         s.done += ok + failed;
         s.failed += failed;

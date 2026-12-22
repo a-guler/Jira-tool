@@ -897,6 +897,8 @@ impl Entries<'_> {
                     }
                     r
                 }
+                // the job was cancelled: no failure of these entries
+                Err(e) if e.is::<Cancelled>() => break,
                 Err(e) => {
                     let next = self.after(&e, &user, several, halved);
                     if matches!(next, Next::Halves) {
