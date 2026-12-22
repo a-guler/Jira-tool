@@ -16,6 +16,9 @@ pub struct ServerInfo {
     pub cloud: Option<bool>,
 }
 
+/// The user is told this many days before the access token ends.
+pub const TOKEN_SOON: i64 = 14;
+
 /// What the app does with a permission: the names Jira has for it (now, and before version 7),
 /// what it is needed for, and whether the app is of little use without it.
 const PERMISSIONS: &[(&[&str], &str, bool)] = &[
@@ -81,6 +84,7 @@ impl Analyzer {
             Ok(None) => {}
             Err(e) => connection.push(unread("Account", &e)),
         }
+        connection.push(self.check_token().await);
         if project.is_empty() {
             return Ok(
                 json!({"groups": [{"title": "Connection", "rows": connection}], "project": ""}),
@@ -105,6 +109,47 @@ impl Analyzer {
                 {"title": "Required fields", "rows": required, "edit": true},
             ]}),
         )
+    }
+
+    /// When the access token ends: `{ends, days, from}`. None: neither Jira nor the settings say.
+    pub async fn token_left(&self) -> Option<Value> {
+        let jira = match self.jira.token_ends().await {
+            Ok(end) => end,
+            Err(e) => {
+                tracing::debug!("the end of the access token is not known: {e:#}");
+                None
+            }
+        };
+        let (end, from) = match jira {
+            Some(e) => (e, "jira"),
+            None => (self.s.jira_token_expires.clone(), "settings"),
+        };
+        let here = |t: jiff::Timestamp| t.to_zoned_datetime(jiff::tz::TimeZone::system()).date();
+        let day = crate::dates::time(&end)
+            .map(here)
+            .or(crate::dates::day(&end))?;
+        let days = crate::dates::days_between(crate::dates::today(), day);
+        Some(json!({"ends": day.to_string(), "days": days, "from": from}))
+    }
+
+    /// The row on the access token.
+    async fn check_token(&self) -> Value {
+        match self.token_left().await {
+            Some(t) => {
+                let state = match t["days"].as_i64().unwrap_or_default() {
+                    ..=0 => "bad",
+                    1..=TOKEN_SOON => "warn",
+                    _ => "ok",
+                };
+                let end = t["ends"].as_str().unwrap_or_default();
+                row(state, "Access token", format!("Valid until {end}."))
+            }
+            None => row(
+                "info",
+                "Access token",
+                "Jira does not say when it expires. Enter the date under Settings → Jira to be reminded.",
+            ),
+        }
     }
 
     async fn check_rights(&self, project: &str) -> Vec<Value> {

@@ -274,6 +274,15 @@ impl XrayCloud {
         Ok(())
     }
 
+    pub async fn add_execution_to_plan(&self, plan_id: &str, execution_id: &str) -> Result<()> {
+        self.gql(
+            "mutation($id: String!, $executions: [String]!) { addTestExecutionsToTestPlan(issueId: $id, testExecIssueIds: $executions) { addedTestExecutions warning } }",
+            json!({"id": plan_id, "executions": [execution_id]}),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// The keys of the tests in a test set.
     pub async fn test_set_tests(&self, set_id: &str) -> Result<Vec<String>> {
         let q = "query($id: String, $start: Int) { getTestSet(issueId: $id) { \

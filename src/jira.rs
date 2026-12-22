@@ -24,6 +24,9 @@ use crate::trouble::{self, json_of, Reached, Refused};
 mod create;
 use create::Extra;
 pub use create::{own_priority, Made, NewIssue, NotSet};
+#[path = "jira_more.rs"]
+mod more;
+pub use more::{Transition, TEST_PLAN};
 
 /// What the rest of the app needs from Jira. Implemented by [`JiraClient`] and the demo fake.
 // create_test takes the issue's fields one by one, like create_issue
@@ -325,6 +328,47 @@ pub trait JiraApi: Send + Sync {
         Ok(None)
     }
 
+    /// The changes of status the issue can make now.
+    async fn transitions(&self, _key: &str) -> Result<Vec<Transition>> {
+        Ok(vec![])
+    }
+    /// Make one of them. `fields`: the values of the fields Jira requires for it, by id.
+    async fn change_status(
+        &self,
+        _key: &str,
+        _change: &Transition,
+        _fields: &serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        anyhow::bail!("changing the status is not supported by this Jira connection")
+    }
+    /// Turn a test's steps in Xray or Zephyr into these. None: they are not kept there, nothing
+    /// was changed.
+    async fn replace_steps(&self, _key: &str, _steps: &[TestStep]) -> Result<Option<&'static str>> {
+        Ok(None)
+    }
+    /// Change the description of an issue that was there before.
+    async fn change_description(&self, key: &str, description: &str) -> Result<()> {
+        self.set_description(key, description).await
+    }
+    /// The comments of issues, the oldest first. An issue that is not listed was not read.
+    async fn comments(&self, _keys: &[String]) -> Result<HashMap<String, Vec<IssueComment>>> {
+        Ok(HashMap::new())
+    }
+    /// Put a test execution into an Xray test plan.
+    async fn add_to_plan(&self, _execution: &str, _plan: &str) -> Result<()> {
+        anyhow::bail!("test plans are not supported by this Jira connection")
+    }
+    /// The tests of an Xray test plan. None: not known, they need not be added.
+    async fn plan_tests(&self, _plan: &str) -> Result<Option<Vec<String>>> {
+        Ok(None)
+    }
+    async fn add_tests_to_plan(&self, _plan: &str, _tests: &[String]) -> Result<()> {
+        anyhow::bail!("test plans are not supported by this Jira connection")
+    }
+    /// When the access token ends. None: Jira does not say.
+    async fn token_ends(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// Add a comment to an issue.
     async fn add_comment(&self, _key: &str, _body: &str) -> Result<()> {
         anyhow::bail!("comments are not supported by this Jira connection")
@@ -948,15 +992,7 @@ pub fn parse_news(raw: &Value, issue: Issue, named: &[(String, &str)]) -> IssueN
     }
     let comments = list(&raw["fields"]["comment"]["comments"])
         .iter()
-        .map(|c| {
-            let (by, by_id) = person(&c["author"]);
-            IssueComment {
-                at: str_at(c, &["created"]).to_string(),
-                by,
-                by_id,
-                text: adf_to_text(&c["body"]),
-            }
-        })
+        .map(more::comment)
         .collect();
     let (creator, creator_id) = person(&raw["fields"]["creator"]);
     IssueNews {
@@ -978,6 +1014,10 @@ const BY_TYPE: &[(&str, &str)] = &[
     (
         "Test Type",
         "com.xpandit.plugins.xray:test-type-custom-field",
+    ),
+    (
+        more::TEST_PLAN,
+        "com.xpandit.plugins.xray:test-plan-custom-field",
     ),
 ];
 
@@ -2911,6 +2951,35 @@ impl JiraApi for JiraClient {
         }))
     }
 
+    async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
+        self.read_transitions(key).await
+    }
+    async fn change_status(
+        &self,
+        key: &str,
+        change: &Transition,
+        fields: &serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        self.make_transition(key, &change.id, fields).await
+    }
+    async fn replace_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        self.rewrite_steps(key, steps).await
+    }
+    async fn comments(&self, keys: &[String]) -> Result<HashMap<String, Vec<IssueComment>>> {
+        self.read_comments(keys).await
+    }
+    async fn add_to_plan(&self, execution: &str, plan: &str) -> Result<()> {
+        self.join_plan(execution, plan).await
+    }
+    async fn plan_tests(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        self.read_plan(plan).await
+    }
+    async fn add_tests_to_plan(&self, plan: &str, tests: &[String]) -> Result<()> {
+        self.fill_plan(plan, tests).await
+    }
+    async fn token_ends(&self) -> Result<Option<String>> {
+        self.read_token_end().await
+    }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         // REST v2 takes plain text (wiki markup) on Cloud and Server alike
         self.send(

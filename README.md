@@ -81,6 +81,10 @@ that approves the creation of tests, stories, epics, bugs, NCRs, test sets and t
 them. What you enter is kept per project and issue type, filled in next time, and can be changed there or
 with *Enter values…* in *Check Jira*. Tests that are created automatically use the values entered last.
 
+**The access token**: from 14 days before it expires, the app shows a reminder at the top with the date.
+Jira Data Center (8.14 and later) tells the app the date. For another Jira, enter it under *Settings →
+Jira → Token valid until*; it is cleared when you enter a new token.
+
 ### Updates inside the app
 
 The app checks for a new version at startup and every 4 hours, and you can check yourself under
@@ -270,6 +274,9 @@ Each draft shows the version it will get (*Fix version 2.4*), and its own assign
 after publishing it shows the Jira key, the fix version, who it is assigned to, its test set and
 where the steps and the preconditions went.
 
+When Jira refused a link to a story, the created test says so. **Link again…** on it makes the links
+that are still missing, once the cause (usually a permission or a link type) is solved.
+
 The tests are created a few at a time with a progress bar (*Creating test cases in Jira: 10 of 25*);
 the button is disabled meanwhile. At most *Settings → Max issues per publish* (25) are created per
 round: the panel says so, and the message afterwards says how many are still waiting. Only
@@ -356,6 +363,10 @@ findings as a comment on the NCR in Jira. Unchanged NCRs are not sent to the AI 
 recurred, whose corrective action is weak or that has no test, the button is not highlighted and
 asks you to confirm first.
 
+The same dialog can change the **status of the NCR in Jira**: it offers the changes your workflow allows
+now, and asks for the fields Jira requires for them (such as *Resolution*). *Leave it unchanged* is
+preselected. For an NCR that is verified already, use **Change status…**.
+
 In **Field suggestions**, *Apply…* shows the issue, the field and the value before and after, and
 writes to Jira once you confirm. *Apply N selected in Jira* lists every change the same way (issue,
 field, old → new value) before anything is written. **Jira changes** can still undo them later.
@@ -437,7 +448,9 @@ A test that **failed or was blocked in its last run is a must**, whatever it cov
 fix version and adds the tests: as Xray test runs (Xray on Data Center / Server, or Xray Cloud with
 its API key), otherwise as issue links. The button then shows *✓ Created KEY* and stays off for the
 same tests and name, so a second click cannot create the execution twice; change the tiers or the
-name to create another. You can still copy the JQL (`key in (…)`) or download the
+name to create another. With **Test plan**, the execution is put into an open Xray test plan of the project,
+and tests that the plan lacks are added to it; when Jira refuses that, the execution stays and the reason
+is shown. You can still copy the JQL (`key in (…)`) or download the
 list as CSV. Stories in the release without any test are listed separately.
 
 ## Release sign-off: is the release ready?
@@ -509,8 +522,8 @@ executions with the tests added. Filter by project or kind of change, search, an
 CSV. The list is kept when a project is reset.
 
 **Undo** puts a change back as it was: a link is removed again, a field (priority, severity,
-components, labels) gets its old value back, an issue goes back to its old epic or assignee, and a
-test set change is reversed. Before it changes anything the app reads the issue: when someone changed
+components, labels) gets its old value back, an issue goes back to its old epic, assignee or status,
+a test gets its earlier steps back, and a test set change is reversed. Before it changes anything the app reads the issue: when someone changed
 it again since, it stops and says so. The undo is a change of its own in the list, so it can be
 undone too. Created issues are not deleted by the app (delete them in Jira), and the dry run setting is
 respected. Changes made before 0.39 cannot be undone here.
@@ -569,9 +582,10 @@ Two pages for the person running the tests: **Sprint & release → Test executio
   Then **Create … in Jira…** shows what will be created and asks first: the issue is linked to the
   test and its story, gets the labels, versions, severity and components, and is added to the test's
   run in the execution on Xray Data Center / Server. Nothing is written before you confirm; dry run
-  respected.
+  respected. **Write it yourself** fills the report in without the AI, from the test's steps and your
+  description, for example while the AI server is down.
   **Re-test N failed tests** creates a new test execution with only the failed and blocked tests, in
-  the same fix version (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
+  the same fix version, and in a test plan if you choose one (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
   **← All executions** goes back; the drop-down switches to another execution.
 
 **▶ Run tests** (on an execution) opens its tests to run them, one after the other:
@@ -627,6 +641,19 @@ under **Tests that may need updating**, with the lines that were removed and add
 about the change too, and names tests that no longer match in the missing scenarios. Click
 **Checked ✓** when a test still fits, so it is not flagged again for that change. The first analysis
 of a project only records the stories.
+
+**Update…** brings a test in line with its story. The AI proposes the new steps (new and changed ones are
+marked), you edit them, and *Write the steps to KEY in Jira* writes them: to Xray or Zephyr where the test
+has steps there, else to the steps in its description. Steps that stay the same are not touched, so their
+attachments remain. Nothing is written when somebody changed the test meanwhile. *Edit without a proposal*
+works without the AI. **Jira changes** can undo it. Steps in Xray Cloud, steps that run another test, and
+tables whose rows contain links or pictures are not written by the app: it says so when you open the dialog.
+
+## Comments on stories
+
+Decisions are often written in the comments of a story and not in its description. The analysis takes them
+into account; the newest count most. Comments the app wrote itself and very short ones are left out. Turn it
+off with *Settings → Jira → Use story comments*. The privacy settings apply to them as to all other text.
 
 ## Traceability matrix (Excel)
 
@@ -1425,11 +1452,16 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/i18n/tr.js` | Turkish interface text (the page translates itself with it when the interface language is Türkçe) |
 | GET | `/api/projects/{key}/tracking?days=30&version=2.4` | execution & NCR tracking: run totals, pass rate, failing tests, NCRs opened / closed / verified, open NCRs, NCRs to verify, weekly trend |
 | GET | `/api/projects/{key}/executions/{exec}` | one test execution: each test's result, its result last time, linked defects / NCRs |
-| POST | `/api/projects/{key}/executions/{exec}/retest` | `{"tests": [...], "summary": "..."}`: a new test execution with these tests, in the same fix version |
+| POST | `/api/projects/{key}/executions/{exec}/retest` | `{"tests": [...], "summary": "...", "plan": "ABC-400"}`: a new test execution with these tests, in the same fix version (`plan`: optional) |
+| GET | `/api/projects/{key}/test-plans` | the project's open test plans |
+| GET / POST | `/api/projects/{key}/issues/{issue}/status` | the status and the changes Jira offers, with their required fields / make one: `{"id":"31","fields":{"resolution":"1"}}` |
+| POST / PUT | `/api/projects/{key}/tests/{test}/update` | propose steps after a change of its story (`{"story":"ABC-1","ai":true}`) / write them: `{"was":[…],"steps":[…],"test","story","hash"}` |
+| POST | `/api/drafts/{id}/links` | make the missing links of a created test |
+| GET | `/api/jira-token` | when the Jira access token expires, where that is known |
 | GET / POST | `/api/projects/{key}/drafts` | list drafts / add one by hand (a `SuggestedTest`, e.g. a skipped duplicate) |
 | POST | `/api/projects/{key}/drafts/bulk` | change several drafts: `{"ids":[1,2],"priority":"Low","type":"regression","add_labels":["smoke"],"remove_labels":[],"components":["Checkout"]}` |
 | GET | `/api/projects/{key}/components` | the project's components |
-| POST | `/api/projects/{key}/regression/execution` | create a test execution for a release: `{"version":"2.4","tests":["ABC-1"],"summary":"Regression 2.4"}` |
+| POST | `/api/projects/{key}/regression/execution` | create a test execution for a release: `{"version":"2.4","tests":["ABC-1"],"summary":"Regression 2.4","plan":"ABC-400"}` (`plan`: optional) |
 | GET / POST | `/api/projects/{key}/signoff?version=2.4&format=md` | the release's sign-off report (JSON, or Markdown) / sign off: `{"version":"2.4","decision":"go_with_risks","notes":"…","signed_by":"Ayşe"}` (`go`, `go_with_risks`, `no_go`) |
 | GET | `/api/projects/{key}/signoff?version=2.4&format=numbers` | a release in numbers, for comparing releases |
 | GET | `/api/projects/{key}/signoff/{id}?format=md\|wiki` | a sign-off with its report (JSON, Markdown or Jira wiki text) |

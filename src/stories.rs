@@ -313,6 +313,10 @@ pub(crate) enum Vectors {
     Words(Vec<BTreeSet<String>>),
 }
 impl Vectors {
+    /// Without an embedding model.
+    pub(crate) fn of_words(texts: &[String]) -> Self {
+        Vectors::Words(texts.iter().map(|t| words(t)).collect())
+    }
     pub(crate) fn sim(&self, a: usize, b: usize) -> f32 {
         match self {
             Vectors::Embedded(v) => cosine(&v[a], &v[b]),
@@ -403,7 +407,7 @@ impl Analyzer {
                 Err(err) => tracing::warn!("embedding failed, comparing words instead: {err:#}"),
             }
         }
-        Vectors::Words(texts.iter().map(|t| words(t)).collect())
+        Vectors::of_words(texts)
     }
 
     pub(crate) async fn epics_of(&self, project: &str) -> Vec<Issue> {

@@ -183,6 +183,11 @@ pub fn jira_value(f: &CreateField, input: &Value, cloud: bool) -> Result<Option<
     }))
 }
 
+/// A field for the page's form, with what was entered last.
+pub(crate) fn field_form(f: &CreateField, entered: Option<Value>) -> Value {
+    json!({"id": f.id, "name": f.name, "widget": widget(f), "options": f.options, "input": entered})
+}
+
 impl Analyzer {
     /// The issue type the app creates for `kind` in a project. None: the project has none.
     pub(crate) async fn type_of_new(
@@ -265,8 +270,7 @@ impl Analyzer {
                     let old = kept.iter().find(|v| v.id == f.id).map(|v| v.input.clone());
                     // a value that Jira does not have any more has to be chosen again
                     let old = old.filter(|v| matches!(jira_value(f, v, cloud), Ok(Some(_))));
-                    json!({"id": f.id, "name": f.name, "widget": widget(f),
-                           "options": f.options, "input": old})
+                    field_form(f, old)
                 })
                 .collect();
             out.push(json!({"type": ty, "fields": fields}));

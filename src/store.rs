@@ -792,6 +792,24 @@ impl Store {
         }
     }
 
+    /// The last change of a story's text (None: not changed since the app knows it).
+    pub fn story_change(&self, project: &str, key: &str) -> Result<Option<StoryChange>> {
+        let change = self.db.locked().query_row(
+            "SELECT hash, changed_at, prev_body, body FROM story_text \
+             WHERE project = ?1 AND key = ?2 AND changed_at IS NOT NULL",
+            params![project, key],
+            |r| {
+                Ok(StoryChange {
+                    hash: r.get(0)?,
+                    changed_at: r.get(1)?,
+                    before: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    after: r.get(3)?,
+                })
+            },
+        );
+        Ok(change.optional()?)
+    }
+
     /// The tests already checked against a story version: (test, story, story hash).
     pub fn test_reviews(
         &self,

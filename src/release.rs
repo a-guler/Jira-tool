@@ -443,6 +443,7 @@ impl Analyzer {
         version: &str,
         summary: &str,
         tests: &[String],
+        plan: &str,
     ) -> Result<Value> {
         let description = format!(
             "Regression tests for {version} ({} tests), chosen by Jira Test Assistant: tests of the stories in the release, \
@@ -455,11 +456,48 @@ impl Analyzer {
             summary,
             &description,
             tests,
+            plan,
         )
         .await
     }
 
-    /// Create a test execution in the fix `versions` (may be none) with `tests` in Jira.
+    /// The project's open test plans, the newest first.
+    pub async fn open_plans(&self, project: &str) -> Result<Vec<Value>> {
+        let (plans, _) = self.plan_types_for(project).await;
+        if plans.is_empty() {
+            return Ok(vec![]);
+        }
+        let jql = format!(
+            "project = \"{project}\" AND issuetype in ({}) AND statusCategory != Done ORDER BY created DESC, key DESC",
+            crate::types::jql_list(&plans)
+        );
+        let found = self.jira.search(&jql, 200).await?;
+        Ok(found
+            .iter()
+            .filter(|i| !i.done)
+            .map(|i| json!({"key": i.key, "summary": i.summary, "fix_versions": i.release_versions()}))
+            .collect())
+    }
+
+    /// Put a new execution into a test plan, and those of its tests that the plan lacks.
+    async fn put_in_plan(&self, execution: &str, plan: &str, tests: &[String]) -> Result<usize> {
+        self.jira.add_to_plan(execution, plan).await?;
+        let Some(there) = self.jira.plan_tests(plan).await? else {
+            return Ok(0);
+        };
+        let new: Vec<String> = tests
+            .iter()
+            .filter(|t| !there.contains(t))
+            .cloned()
+            .collect();
+        if !new.is_empty() {
+            self.jira.add_tests_to_plan(plan, &new).await?;
+        }
+        Ok(new.len())
+    }
+
+    /// Create a test execution in the fix `versions` (may be none) with `tests` in Jira, and put
+    /// it into the test plan `plan` ("": into none).
     pub async fn create_execution_in(
         &self,
         project: &str,
@@ -467,6 +505,7 @@ impl Analyzer {
         summary: &str,
         description: &str,
         tests: &[String],
+        plan: &str,
     ) -> Result<Value> {
         let (_, execs) = self.plan_types_for(project).await;
         let Some(ty) = execs.first().cloned() else {
@@ -505,8 +544,19 @@ impl Analyzer {
                 );
             }
         };
+        let (mut planned, mut plan_error) = (Value::Null, Value::Null);
+        if !plan.is_empty() {
+            match self.put_in_plan(&key, plan, tests).await {
+                Ok(added) => planned = json!({"key": plan, "tests_added": added}),
+                Err(e) => {
+                    tracing::warn!("{key}: not put into test plan {plan}: {e:#}");
+                    plan_error = json!(crate::trouble::text(&e));
+                }
+            }
+        }
         Ok(json!({
             "key": key, "issue_type": ty, "how": how, "tests": tests.len(),
+            "plan": planned, "plan_error": plan_error,
             "fix_version": (!made.lacks("fixVersions") && !versions.is_empty()).then(|| versions.join(", ")),
         }))
     }

@@ -1,10 +1,11 @@
 //! Creates approved drafts as Jira test issues and links them to their requirement.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use futures::future::{BoxFuture, FutureExt};
 use futures::StreamExt;
 use serde::Serialize;
+use serde_json::{json, Value};
 
 use crate::config::Settings;
 use crate::jira::{FieldChange, JiraApi, Made, NewIssue};
@@ -507,6 +508,93 @@ async fn run_all(
         if !note.is_empty() {
             store.set_status(id, "published", None, Some(&note.join(" · ")))?;
         }
+    }
+    Ok(res)
+}
+
+/// Whether this part of a published draft's note says that a link was not made.
+fn is_link_failure(part: &str) -> bool {
+    part.starts_with("link failed: ")
+        || (part.starts_with("link to ") && part.contains(" failed: "))
+}
+
+/// Link a test that was created earlier with its stories, where Jira does not have the link yet.
+/// Returns what is linked now, and what Jira still refuses.
+pub async fn link_again(
+    jira: &dyn JiraApi,
+    s: &Settings,
+    store: &Store,
+    d: &Draft,
+) -> Result<Value> {
+    let key = d.jira_key.clone().unwrap_or_default();
+    if d.status != "published" || key.is_empty() {
+        bail!("this test is not in Jira yet");
+    }
+    let _writing = store.begin_write(&d.project, "linking a test")?;
+    let mut to: Vec<&String> = vec![];
+    for k in [&d.test.covers].into_iter().chain(&d.test.also_covers) {
+        if !k.trim().is_empty() && !to.contains(&k) {
+            to.push(k);
+        }
+    }
+    let all = to.iter().map(|k| k.as_str());
+    let jql = format!(
+        "key in ({})",
+        [key.as_str()]
+            .into_iter()
+            .chain(all)
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let found = jira.search(&jql, to.len() + 1).await?;
+    let issue = |k: &str| found.iter().find(|i| i.key == k);
+    if issue(&key).is_none() {
+        bail!("{key} was not found in Jira");
+    }
+    // the link may be listed on either side
+    let linked = |a: &str, b: &str| issue(a).is_some_and(|i| i.links.iter().any(|l| l.key == b));
+    let mut res = json!({"key": key, "linked": [], "there": [], "failed": []});
+    let mut notes: Vec<String> = vec![];
+    for k in to {
+        if linked(&key, k) || linked(k, &key) {
+            res["there"].as_array_mut().expect("a list").push(json!(k));
+            continue;
+        }
+        if s.dry_run {
+            tracing::info!("[dry-run] would link {key} to {k}");
+            res["dry_run"] = json!(true);
+            continue;
+        }
+        let ty = issue(k).map(|i| i.issue_type.clone()).unwrap_or_default();
+        let done = crate::linkrules::connect(
+            jira,
+            &s.link_rules,
+            &["covers", "verifies", "other"],
+            (&key, &s.test_issue_type),
+            (k, &ty),
+            &s.test_link_type,
+        )
+        .await;
+        match done {
+            Ok(()) => res["linked"].as_array_mut().expect("a list").push(json!(k)),
+            Err(e) => {
+                let why = crate::trouble::text(&e);
+                tracing::warn!("linking {key} to {k} failed again: {e:#}");
+                notes.push(format!("link to {k} failed: {why}"));
+                let one = json!({"key": k, "why": why});
+                res["failed"].as_array_mut().expect("a list").push(one);
+            }
+        }
+    }
+    if res["dry_run"] != true {
+        let old = d.note.clone().unwrap_or_default();
+        let mut parts: Vec<String> = old
+            .split(" · ")
+            .filter(|p| !p.is_empty() && !is_link_failure(p))
+            .map(String::from)
+            .collect();
+        parts.extend(notes);
+        store.set_status(d.id, "published", None, Some(&parts.join(" · ")))?;
     }
     Ok(res)
 }

@@ -37,6 +37,9 @@ pub struct SettingsPatch {
     pub link_rules: Option<Vec<crate::linkrules::LinkRule>>,
     pub acceptance_criteria_field: Option<String>,
     pub extra_jql: Option<String>,
+    pub story_comments: Option<bool>,
+    /// YYYY-MM-DD; empty = not known
+    pub jira_token_expires: Option<String>,
     pub test_labels: Option<Vec<String>>,
     pub ncr_types: Option<Vec<String>>,
     pub use_ncrs: Option<bool>,
@@ -240,7 +243,15 @@ impl SettingsPatch {
 
     /// Merge `newer` on top of `self` (field by field).
     pub fn merge(self, newer: SettingsPatch) -> SettingsPatch {
-        let newer = newer.normalise();
+        let mut newer = newer.normalise();
+        // the day of the token before it says nothing about a new one
+        let new_token = newer
+            .jira_api_token
+            .as_deref()
+            .is_some_and(|t| !t.is_empty());
+        if new_token && newer.jira_token_expires == self.jira_token_expires {
+            newer.jira_token_expires = Some(String::new());
+        }
         let mut a = serde_json::to_value(self).unwrap_or_default();
         if let (Some(a), Value::Object(b)) = (
             a.as_object_mut(),
@@ -270,6 +281,7 @@ impl SettingsPatch {
             test_link_type,
             acceptance_criteria_field,
             extra_jql,
+            story_comments,
             test_labels,
             ncr_types,
             use_ncrs,
@@ -439,6 +451,12 @@ impl SettingsPatch {
                 bail!("Looking for new critical NCRs: 5 to 1440 minutes, or 0 = off");
             }
             s.ncr_watch_minutes = m;
+        }
+        if let Some(v) = p.jira_token_expires.as_deref().map(str::trim) {
+            if !v.is_empty() && crate::dates::day(v).is_none() {
+                bail!("The day the access token expires must be a date, e.g. 2027-01-31");
+            }
+            s.jira_token_expires = v.chars().take(10).collect();
         }
         if let Some(v) = &p.auto_analyze_from {
             crate::schedule::parse_time(v)
@@ -677,6 +695,8 @@ pub fn public_view(s: &Settings) -> Value {
     v["ai_light_story_tokens"] = json!(s.ai_light_story_tokens);
     v["auto_analyze_hours"] = json!(s.auto_analyze_hours);
     v["notify_jobs"] = json!(s.notify_jobs);
+    v["story_comments"] = json!(s.story_comments);
+    v["jira_token_expires"] = json!(s.jira_token_expires);
     v["ncr_watch_minutes"] = json!(s.ncr_watch_minutes);
     v["critical_severities"] = json!(s.critical_severities);
     v["ncr_types"] = json!(s.ncr_types);

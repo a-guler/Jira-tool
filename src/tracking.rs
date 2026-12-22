@@ -584,6 +584,7 @@ impl Analyzer {
         from: &str,
         summary: &str,
         tests: &[String],
+        plan: &str,
     ) -> Result<Value> {
         let _writing = self
             .store
@@ -601,7 +602,7 @@ impl Analyzer {
             tests.len(),
             if tests.len() == 1 { "" } else { "s" }
         );
-        self.create_execution_in(project, &versions, summary, &description, tests)
+        self.create_execution_in(project, &versions, summary, &description, tests, plan)
             .await
     }
 }

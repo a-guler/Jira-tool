@@ -90,6 +90,10 @@ pub struct Settings {
     pub link_rules: Vec<crate::linkrules::LinkRule>,
     pub acceptance_criteria_field: String,
     pub extra_jql: String,
+    /// The comments on a story count in the analysis.
+    pub story_comments: bool,
+    /// The day the access token ends, for a Jira that does not say it (YYYY-MM-DD).
+    pub jira_token_expires: String,
     pub test_labels: Vec<String>,
     /// Issue types reviewed as NCRs (non-conformance reports) in the field review.
     pub ncr_types: Vec<String>,
@@ -258,6 +262,8 @@ impl Settings {
             link_rules: vec![],
             acceptance_criteria_field: s("JIRA_AC_FIELD", ""),
             extra_jql: s("JIRA_EXTRA_JQL", "statusCategory != Done"),
+            story_comments: b("JIRA_STORY_COMMENTS", true),
+            jira_token_expires: s("JIRA_TOKEN_EXPIRES", ""),
             test_labels: list("JIRA_TEST_LABELS", "ai-generated"),
             ncr_types: list("JIRA_NCR_TYPES", "NCR"),
             use_ncrs: b("USE_NCRS", true),

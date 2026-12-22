@@ -271,6 +271,7 @@ async fn draft(a: &Analyzer) -> Value {
         step: 0,
         actual: "The total is 12".into(),
         environment: String::new(),
+        manual: false,
     };
     a.draft_bug("P", &r).await.unwrap()
 }

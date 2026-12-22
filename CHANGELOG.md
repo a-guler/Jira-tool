@@ -2,6 +2,26 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.76.0
+- Status of NCRs: "Mark verified" can now also change the status of the NCR in Jira. The app offers the changes your workflow allows and asks for the fields they require. "Change status…" does the same for NCRs that are already verified.
+- Test plans: a new test execution can be put into an Xray test plan. Tests that the plan does not contain yet are added to it.
+- Outdated tests: "Update…" proposes new steps for a test whose story changed. You check and edit them, and the app writes them to the existing test in Jira.
+- Story comments: decisions in the comments of a story are now used in the analysis. Can be turned off under Settings → Jira.
+- Access token: the app reminds you from 14 days before your Jira token expires.
+- Links: "Link again…" on a created test makes the links that Jira refused earlier.
+- Reports without the AI: "Write it yourself" fills in a bug or NCR from the test and your description, for example while the AI server is down.
+- Undo: status changes and changed test steps can be undone under Jira changes.
+
+### Türkçe
+- NCR durumu: "Doğrulandı olarak işaretle" artık NCR'ın Jira'daki durumunu da değiştirebilir. Uygulama, iş akışınızın izin verdiği değişiklikleri sunar ve bunların gerektirdiği alanları sorar. "Durumu değiştir…" aynı işlemi önceden doğrulanmış NCR'lar için yapar.
+- Test planları: yeni bir test koşumu Xray test planına eklenebilir. Planda henüz bulunmayan testler de plana eklenir.
+- Güncelliğini yitiren testler: "Güncelle…", hikâyesi değişen bir test için yeni adımlar önerir. Adımları kontrol edip düzenlersiniz, uygulama da bunları Jira'daki mevcut teste yazar.
+- Hikâye yorumları: hikâyelerin yorumlarındaki kararlar artık analizde kullanılır. Ayarlar → Jira bölümünden kapatılabilir.
+- Erişim anahtarı: uygulama, Jira anahtarınızın süresi dolmadan 14 gün önce hatırlatmaya başlar.
+- Bağlantılar: oluşturulmuş bir testteki "Yeniden bağla…", Jira'nın daha önce reddettiği bağlantıları kurar.
+- Yapay zekâsız raporlar: "Kendim yazacağım", bir hatayı veya NCR'ı testten ve açıklamanızdan doldurur; örneğin yapay zekâ sunucusu çalışmadığında.
+- Geri alma: durum değişiklikleri ve değiştirilen test adımları Jira değişiklikleri sayfasından geri alınabilir.
+
 ## 0.75.0
 - Required fields: when your Jira requires a field that the app cannot fill in, for example "Team", the approval dialog now asks for it. The value is remembered for the next issues of the project and can be changed each time. This applies to tests, stories, epics, bugs, NCRs, test sets and test executions.
 - Faster creation of tests: steps, components, assignee and preconditions now go to Jira together with the new test. Five tests take about 18 requests instead of 36, and links are created in parallel.

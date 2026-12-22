@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::ai::complete_read;
 use crate::analyzer::{language_rule, Analyzer};
-use crate::bug_answer::{fill_in, known_value, BugAnswer};
+use crate::bug_answer::{fill_in, known_value, title_of, BugAnswer};
 use crate::jira::{FieldChange, NewIssue, SeverityField};
 use crate::linkrules::{rule_for, types_of, wording};
 use crate::models::{Issue, TestStep};
@@ -72,6 +72,9 @@ pub struct BugRequest {
     pub actual: String,
     #[serde(default)]
     pub environment: String,
+    /// Without the AI: the report is filled in from the test and what the tester wrote.
+    #[serde(default)]
+    pub manual: bool,
 }
 
 /// The reviewed bug to create.
@@ -740,7 +743,7 @@ impl Analyzer {
                 .search(&defects_jql(project, &kinds.all), DEFECTS)
                 .await
                 .unwrap_or_default();
-            if self.embedder.is_some() && !cands.is_empty() {
+            if self.embedder.is_some() && !r.manual && !cands.is_empty() {
                 // kept by the embedding cache: only the report's own text is embedded later
                 let texts: Vec<String> = cands.iter().map(cand_text).collect();
                 let _ = self.vectors(&texts).await;
@@ -750,6 +753,13 @@ impl Analyzer {
         let jira_s = started.elapsed();
         let asked = std::time::Instant::now();
         let ai = async {
+            if r.manual {
+                let d = BugDraft {
+                    summary: title_of(r.actual.trim()),
+                    ..Default::default()
+                };
+                return (Ok(BugAnswer(d)), asked.elapsed());
+            }
             // every field is required: a server that keeps to the schema makes the model write each
             let d = complete_read::<BugAnswer>(
                 self.ai.as_ref(),
@@ -764,7 +774,7 @@ impl Analyzer {
         let ((d, ai_s), cands) = tokio::join!(ai, candidates);
         let BugAnswer(mut d) = d?;
         let filled = fill_in(&mut d, &steps, r.step, &r.actual, &r.environment);
-        if !filled.is_empty() {
+        if !filled.is_empty() && !r.manual {
             tracing::warn!("the AI's report had no {}: filled in", filled.join(", "));
         }
         // only values Jira knows
@@ -791,7 +801,11 @@ impl Analyzer {
 
         let mut texts = vec![format!("{} {}", d.summary, d.actual)];
         texts.extend(cands.iter().map(cand_text));
-        let vecs = self.vectors(&texts).await;
+        // the embedding model may be down together with the AI
+        let vecs = match r.manual {
+            true => crate::stories::Vectors::of_words(&texts),
+            false => self.vectors(&texts).await,
+        };
         let floor = if vecs.embedded() {
             self.sim_thresholds().0
         } else {
@@ -825,7 +839,8 @@ impl Analyzer {
             "draft": d,
             "links_by_type": links,
             // what the AI left out and was filled in from the test
-            "filled": filled,
+            "filled": if r.manual { vec![] } else { filled },
+            "manual": r.manual,
             "issue_type": kinds.bugs[0],
             "issue_types": kinds.bugs,
             "ncr_types": kinds.ncrs,

@@ -216,6 +216,8 @@ pub struct StoryContext<'a> {
     pub related: BTreeMap<String, Vec<&'a Issue>>,
     /// The story's text changed since it was first analysed.
     pub changes: BTreeMap<String, crate::store::StoryChange>,
+    /// What was written about the story in its comments.
+    pub comments: BTreeMap<String, Vec<String>>,
     /// What the team told about the project (glossary, rules, answers).
     pub knowledge: crate::knowledge::Knowledge,
 }
@@ -498,6 +500,12 @@ impl Analyzer {
         for section in [
             crate::ncr::story_section(ncrs),
             crate::stale::story_section(ctx.changes.get(&r.key)),
+            crate::story_comments::story_section(
+                ctx.comments
+                    .get(&r.key)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default(),
+            ),
             ctx.knowledge.story_text(
                 &r.key,
                 &format!("{} {} {}", r.summary, r.description, r.acceptance_criteria),
@@ -895,11 +903,23 @@ impl Analyzer {
                 changes.insert(r.key.clone(), c);
             }
         }
+        let comments = match self.story_comments(project, &reqs).await {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!("{project}: comments not read: {e:#}");
+                warnings.push(format!(
+                    "The comments on the stories were not read: {}",
+                    crate::trouble::text(&e)
+                ));
+                BTreeMap::new()
+            }
+        };
         let ctx = StoryContext {
             cov,
             possible,
             related,
             changes,
+            comments,
             knowledge: self.knowledge(project),
         };
         let stale = crate::stale::stale_tests(

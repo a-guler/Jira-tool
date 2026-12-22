@@ -36,6 +36,7 @@ async fn draft_of(answer: &str) -> Result<Value> {
         step: 2,
         actual: "After logout the back button shows the account page".into(),
         environment: "staging, Chrome".into(),
+        manual: false,
     };
     a.draft_bug("SHOP", &r).await
 }

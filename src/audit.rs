@@ -2,7 +2,7 @@
 //!
 //! [`Audited`] wraps a Jira connection: reads pass through, and each write that succeeds is
 //! logged in the store with the issue, what was done and when.
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -13,10 +13,11 @@ use serde_json::{json, Value};
 
 use crate::jira::{
     AnswerLost, CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, SeverityField,
+    Transition,
 };
 use crate::models::{
-    Issue, IssueNews, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun,
-    TestStep, Version,
+    Issue, IssueComment, IssueNews, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint,
+    TestRun, TestStep, Version,
 };
 use crate::store::Store;
 
@@ -392,6 +393,56 @@ pub async fn undo(jira: &dyn JiraApi, u: &Value) -> Result<String> {
             } else {
                 format!("{key} is back under {old}")
             })
+        }
+        "status" => {
+            let (key, old, new) = (s("issue"), s("old"), s("new"));
+            let now = current(key.clone()).await?;
+            if !now.status.eq_ignore_ascii_case(&new) {
+                return Err(ChangedSince(format!(
+                    "{key} was changed again since: its status is now {}. Change it in Jira.",
+                    now.status
+                ))
+                .into());
+            }
+            let ways = jira.transitions(&key).await?;
+            let back = |t: &&Transition| t.to.eq_ignore_ascii_case(&old) && t.required.is_empty();
+            let Some(back) = ways.iter().find(back) else {
+                anyhow::bail!(ChangedSince(format!(
+                    "Jira does not offer a change from {new} back to {old} for {key}. Change it in Jira."
+                )));
+            };
+            jira.change_status(&key, back, &Default::default()).await?;
+            Ok(format!("{key}: status back to {old}"))
+        }
+        "steps" => {
+            let key = s("issue");
+            let steps =
+                |k: &str| -> Result<Vec<TestStep>> { Ok(serde_json::from_value(u[k].clone())?) };
+            if jira.test_steps(&key).await? != steps("new")? {
+                return Err(ChangedSince(format!(
+                    "The steps of {key} were changed again since. Change them in Jira."
+                ))
+                .into());
+            }
+            jira.replace_steps(&key, &steps("old")?).await?;
+            Ok(format!("{key} has its earlier steps again"))
+        }
+        "description" => {
+            let key = s("issue");
+            let now = current(key.clone()).await?;
+            // Jira may write the line ends in its own way
+            if now
+                .description
+                .split_whitespace()
+                .ne(s("new").split_whitespace())
+            {
+                return Err(ChangedSince(format!(
+                    "The description of {key} was changed again since. Change it in Jira."
+                ))
+                .into());
+            }
+            jira.change_description(&key, &s("old")).await?;
+            Ok(format!("{key} has its earlier description again"))
         }
         "test_set" => {
             let (set, add, remove) = (s("set"), list("add"), list("remove"));
@@ -807,6 +858,73 @@ impl JiraApi for Audited {
         self.inner.add_precondition(precondition, test).await?;
         self.log("precondition added", test, precondition);
         Ok(())
+    }
+    async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
+        self.inner.transitions(key).await
+    }
+    async fn change_status(
+        &self,
+        key: &str,
+        change: &Transition,
+        fields: &serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        let before = self.before(key).await;
+        self.inner.change_status(key, change, fields).await?;
+        let to = &change.to;
+        let detail = match &before {
+            Some(b) => format!("{} → {to}", b.status),
+            None => to.clone(),
+        };
+        let undo = before
+            .filter(|b| !b.status.is_empty() && !b.status.eq_ignore_ascii_case(to))
+            .map(|b| json!({"kind": "status", "issue": key, "old": b.status, "new": to}));
+        self.log_undo("status changed", key, detail, undo);
+        Ok(())
+    }
+    async fn replace_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        let old = self.inner.test_steps(key).await?;
+        let r = self.inner.replace_steps(key, steps).await;
+        // some steps may be written although the last one was refused: undo puts those back too
+        let now = match &r {
+            Ok(None) => return r,
+            Ok(Some(_)) => steps.to_vec(),
+            Err(_) => match self.inner.test_steps(key).await {
+                Ok(now) if now != old => now,
+                _ => return r,
+            },
+        };
+        let detail = format!("{} → {} steps", old.len(), now.len());
+        let undo = json!({"kind": "steps", "issue": key, "old": old, "new": now});
+        self.log_undo("test steps changed", key, detail, Some(undo));
+        r
+    }
+    async fn change_description(&self, key: &str, description: &str) -> Result<()> {
+        let before = self.before(key).await;
+        self.inner.change_description(key, description).await?;
+        let undo = before.map(
+            |b| json!({"kind": "description", "issue": key, "old": b.description, "new": description}),
+        );
+        self.log_undo("field changed", key, "description", undo);
+        Ok(())
+    }
+    async fn comments(&self, keys: &[String]) -> Result<HashMap<String, Vec<IssueComment>>> {
+        self.inner.comments(keys).await
+    }
+    async fn add_to_plan(&self, execution: &str, plan: &str) -> Result<()> {
+        self.inner.add_to_plan(execution, plan).await?;
+        self.log("test plan set", execution, plan);
+        Ok(())
+    }
+    async fn plan_tests(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        self.inner.plan_tests(plan).await
+    }
+    async fn add_tests_to_plan(&self, plan: &str, tests: &[String]) -> Result<()> {
+        self.inner.add_tests_to_plan(plan, tests).await?;
+        self.log("tests added to plan", plan, short(&tests.join(", "), 300));
+        Ok(())
+    }
+    async fn token_ends(&self) -> Result<Option<String>> {
+        self.inner.token_ends().await
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.inner.add_comment(key, body).await?;

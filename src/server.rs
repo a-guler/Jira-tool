@@ -714,6 +714,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/{key}/traceability.xlsx", get(traceability))
         .route("/api/projects/{key}/drafts/export", get(export_drafts))
         .route("/api/projects/{key}/stale/reviewed", post(stale_reviewed))
+        .route(
+            "/api/projects/{key}/tests/{test}/update",
+            post(propose_update).put(write_update),
+        )
+        .route(
+            "/api/projects/{key}/issues/{issue}/status",
+            get(status_changes).post(change_status),
+        )
+        .route("/api/projects/{key}/test-plans", get(open_plans))
+        .route("/api/drafts/{id}/links", post(link_draft_again))
+        .route("/api/jira-token", get(jira_token))
         .route("/api/projects/{key}/report", get(report))
         .route("/api/projects/{key}/drafts", get(drafts).post(add_draft))
         .route("/api/projects/{key}/drafts/bulk", post(bulk_edit_drafts))
@@ -5281,6 +5292,8 @@ struct RetestBody {
     tests: Vec<String>,
     #[serde(default)]
     summary: String,
+    #[serde(default)]
+    plan: String,
 }
 
 /// Create a test execution that runs tests of an execution again (usually the failed ones).
@@ -5298,9 +5311,10 @@ async fn execution_retest(
         "" => format!("Re-test of {exec}"),
         s => s.chars().take(250).collect(),
     };
+    let plan = any_key(&b.plan)?;
     Ok(Json(
         app.get()
-            .create_retest(&key, &exec, &summary, &tests)
+            .create_retest(&key, &exec, &summary, &tests, &plan)
             .await?,
     ))
 }
@@ -5311,6 +5325,9 @@ struct ExecutionBody {
     tests: Vec<String>,
     #[serde(default)]
     summary: String,
+    /// The test plan it goes into ("": none)
+    #[serde(default)]
+    plan: String,
 }
 
 /// Create a test execution in Jira for a release with the chosen regression tests.
@@ -5331,10 +5348,12 @@ async fn regression_execution(
         "" => format!("Regression {version}"),
         s => s.chars().take(250).collect(),
     };
+    let plan = any_key(&b.plan)?;
     let a = app.get();
     let _writing = a.store.begin_write(&key, "creating a test execution")?;
     Ok(Json(
-        a.create_execution(&key, version, &summary, &tests).await?,
+        a.create_execution(&key, version, &summary, &tests, &plan)
+            .await?,
     ))
 }
 
@@ -5774,7 +5793,8 @@ async fn draft_bug(
     Json(mut b): Json<crate::bugs::BugRequest>,
 ) -> ApiResult<Json<Value>> {
     let a = app.get();
-    if !(crate::settings::jira_configured(&a.s) && crate::settings::ai_configured(&a.s)) {
+    let ai = b.manual || crate::settings::ai_configured(&a.s);
+    if !(crate::settings::jira_configured(&a.s) && ai) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "connect Jira and the AI first".into(),
@@ -6082,10 +6102,16 @@ async fn stale_reviewed(
     Path(key): Path<String>,
     Json(b): Json<StaleReviewed>,
 ) -> ApiResult<Json<Value>> {
+    not_stale(&app, &key, &b)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// The test fits its story again.
+fn not_stale(app: &AppState, key: &str, b: &StaleReviewed) -> anyhow::Result<()> {
     app.store
-        .mark_test_reviewed(&key, &b.test, &b.story, &b.hash)?;
+        .mark_test_reviewed(key, &b.test, &b.story, &b.hash)?;
     // drop it from the latest report too, so the page stays in step
-    if let Some(mut rep) = app.store.latest_report(&key)? {
+    if let Some(mut rep) = app.store.latest_report(key)? {
         if let Some(list) = rep["stale_tests"].as_array_mut() {
             list.retain(|s| !(s["test"] == b.test.as_str() && s["story"] == b.story.as_str()));
             let n = list.len();
@@ -6097,8 +6123,130 @@ async fn stale_reviewed(
                     }
                 }
             }
-            app.store.replace_latest_report(&key, &rep)?;
+            app.store.replace_latest_report(key, &rep)?;
         }
     }
-    Ok(Json(json!({"ok": true})))
+    Ok(())
+}
+
+/// What the user can put right comes as 400, with the reason.
+fn told(e: anyhow::Error) -> ApiError {
+    if let Some(b) = busy(&e) {
+        return b;
+    }
+    match crate::trouble::of(&e) {
+        // trouble with Jira or the AI keeps its own explanation
+        Some(_) => e.into(),
+        None => ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")),
+    }
+}
+
+#[derive(Deserialize)]
+struct ProposeBody {
+    story: String,
+    /// false: the steps as they are, to change them by hand
+    #[serde(default = "yes")]
+    ai: bool,
+}
+fn yes() -> bool {
+    true
+}
+
+/// The steps of a test now, and how they could follow the change of its story.
+async fn propose_update(
+    State(app): State<AppState>,
+    Path((key, test)): Path<(String, String)>,
+    Json(b): Json<ProposeBody>,
+) -> ApiResult<Json<Value>> {
+    let (test, story) = (issue_key(&test)?, issue_key(&b.story)?);
+    let a = app.get();
+    let p = a.propose_test_update(&key, &test, &story, b.ai).await;
+    Ok(Json(p.map_err(told)?))
+}
+
+#[derive(Deserialize)]
+struct UpdateBody {
+    was: Vec<crate::models::TestStep>,
+    steps: Vec<crate::models::TestStep>,
+    #[serde(flatten)]
+    stale: StaleReviewed,
+}
+
+/// Write the approved steps of a test to Jira; it is no longer listed as outdated then.
+async fn write_update(
+    State(app): State<AppState>,
+    Path((key, test)): Path<(String, String)>,
+    Json(b): Json<UpdateBody>,
+) -> ApiResult<Json<Value>> {
+    let test = project_keys(&key, &[test])?.remove(0);
+    let a = app.get();
+    let r = a.update_test(&key, &test, &b.was, b.steps).await;
+    let r = r.map_err(told)?;
+    if r["dry_run"] == false {
+        not_stale(&app, &key, &b.stale)?;
+    }
+    Ok(Json(r))
+}
+
+/// The status of an issue and the changes Jira offers for it.
+async fn status_changes(
+    State(app): State<AppState>,
+    Path((key, issue)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let issue = project_keys(&key, &[issue])?.remove(0);
+    Ok(Json(app.get().status_changes(&issue).await?))
+}
+
+#[derive(Deserialize)]
+struct StatusBody {
+    id: String,
+    #[serde(default)]
+    fields: serde_json::Map<String, Value>,
+}
+
+/// Change the status of an issue in Jira.
+async fn change_status(
+    State(app): State<AppState>,
+    Path((key, issue)): Path<(String, String)>,
+    Json(b): Json<StatusBody>,
+) -> ApiResult<Json<Value>> {
+    let issue = project_keys(&key, &[issue])?.remove(0);
+    let a = app.get();
+    let _writing = a.store.begin_write(&key, "changing a status")?;
+    let r = a.change_status_of(&issue, &b.id, &b.fields).await;
+    Ok(Json(r.map_err(told)?))
+}
+
+/// The open test plans of a project.
+async fn open_plans(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(app.get().open_plans(&key).await?)))
+}
+
+/// Make the links of a created test that Jira refused before.
+async fn link_draft_again(
+    State(app): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let Some(d) = a.store.get_draft(id)? else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "no such draft".into()));
+    };
+    let r = crate::publisher::link_again(a.jira.as_ref(), &a.s, &a.store, &d).await;
+    Ok(Json(r.map_err(told)?))
+}
+
+/// When the Jira access token ends, if that is known and soon.
+async fn jira_token(State(app): State<AppState>) -> Json<Value> {
+    let a = app.get();
+    if a.s.demo_mode || !crate::settings::jira_configured(&a.s) {
+        return Json(Value::Null);
+    }
+    let left = a.token_left().await;
+    Json(left.map_or(Value::Null, |mut t| {
+        t["soon"] = json!(t["days"].as_i64().unwrap_or(0) <= crate::jira_check::TOKEN_SOON);
+        t
+    }))
 }

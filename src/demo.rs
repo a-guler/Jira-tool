@@ -1,4 +1,5 @@
 //! Demo mode: an in-memory Jira project and a rule-based fake AI, so the app runs without credentials.
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use anyhow::Result;
@@ -8,7 +9,9 @@ use serde_json::json;
 
 use crate::ai::Ai;
 use crate::analyzer::BRIEF_SYSTEM;
-use crate::jira::{CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, NotSet};
+use crate::jira::{
+    CreateField, FieldChange, FieldOption, FieldValue, JiraApi, Made, NewIssue, NotSet, Transition,
+};
 use crate::models::{
     FieldEdit, Issue, IssueComment, IssueNews, Link, NewFile, Project, RunDetail, RunStatuses,
     RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
@@ -1146,6 +1149,101 @@ impl JiraApi for DemoJira {
             name: "Demo Tester".into(),
             email: "demo.tester@example.com".into(),
         }))
+    }
+    async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
+        let issues = self.issues.locked();
+        let now = issues.iter().find(|i| i.key == key);
+        let now = now.map(|i| i.status.clone()).unwrap_or_default();
+        let resolution = CreateField {
+            id: "resolution".into(),
+            name: "Resolution".into(),
+            required: true,
+            kind: "resolution".into(),
+            options: ["Fixed", "Duplicate", "Not a defect"]
+                .iter()
+                .enumerate()
+                .map(|(n, name)| FieldOption {
+                    id: (n + 1).to_string(),
+                    name: name.to_string(),
+                    children: vec![],
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let all = [
+            ("11", "Reopen", "Open", false),
+            ("21", "Start progress", "In Progress", false),
+            ("31", "Close", "Closed", true),
+            ("41", "Verify", "Verified", true),
+        ];
+        Ok(all
+            .iter()
+            .filter(|t| t.2 != now)
+            .map(|(id, name, to, done)| Transition {
+                id: id.to_string(),
+                name: name.to_string(),
+                to: to.to_string(),
+                done: *done,
+                required: match *id {
+                    "31" => vec![resolution.clone()],
+                    _ => vec![],
+                },
+            })
+            .collect())
+    }
+    async fn change_status(
+        &self,
+        key: &str,
+        change: &Transition,
+        fields: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        if let Some(f) = change.required.iter().find(|f| !fields.contains_key(&f.id)) {
+            anyhow::bail!("Jira returned 400: {} is required.", f.name);
+        }
+        let mut issues = self.issues.locked();
+        let Some(i) = issues.iter_mut().find(|i| i.key == key) else {
+            anyhow::bail!("{key} was not found in Jira");
+        };
+        (i.status, i.done) = (change.to.clone(), change.done);
+        Ok(())
+    }
+    async fn replace_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        if self.test_steps(key).await?.is_empty() {
+            return Ok(None);
+        }
+        self.steps.locked().push((key.to_string(), steps.to_vec()));
+        Ok(Some("xray"))
+    }
+    async fn comments(&self, keys: &[String]) -> Result<HashMap<String, Vec<IssueComment>>> {
+        let written = self.comments.locked();
+        let of = |key: &String| {
+            let mine = written.iter().filter(|(k, _)| k == key);
+            let mine = mine.map(|(_, text)| IssueComment {
+                at: demo_stamp(0),
+                by: "Demo Tester".into(),
+                by_id: "demo.tester".into(),
+                text: text.clone(),
+            });
+            (key.clone(), mine.collect())
+        };
+        Ok(keys.iter().map(of).collect())
+    }
+    async fn add_to_plan(&self, execution: &str, plan: &str) -> Result<()> {
+        self.link(execution, plan, "Test Plan").await
+    }
+    async fn plan_tests(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        let issues = self.issues.locked();
+        let Some(p) = issues.iter().find(|i| i.key == plan) else {
+            anyhow::bail!("{plan} was not found in Jira");
+        };
+        let tests = p.links.iter().filter(|l| l.issue_type == "Test");
+        Ok(Some(tests.map(|l| l.key.clone()).collect()))
+    }
+    async fn add_tests_to_plan(&self, plan: &str, tests: &[String]) -> Result<()> {
+        for t in tests {
+            self.link(t, plan, "Test Plan").await?;
+        }
+        Ok(())
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
         self.comments
@@ -2471,6 +2569,34 @@ fn demo_lessons(user: &str) -> String {
     json!({ "lessons": lessons }).to_string()
 }
 
+/// The steps of a test after a change of its story: what the story says now is checked last.
+fn demo_update(user: &str) -> String {
+    let field = |l: &str, name: &str| l.trim().split_once(name).map(|(_, v)| v.trim().to_string());
+    let steps = user.split("\nSTEPS\n").nth(1).unwrap_or_default();
+    let mut out: Vec<serde_json::Value> = vec![];
+    for l in steps.lines() {
+        if let Some(a) = field(l, ". action:") {
+            out.push(json!({"action": a, "data": "", "expected": ""}));
+        } else if let (Some(s), Some(d)) = (out.last_mut(), l.trim().strip_prefix("data:")) {
+            s["data"] = json!(d.trim());
+        } else if let (Some(s), Some(e)) = (out.last_mut(), l.trim().strip_prefix("expected:")) {
+            s["expected"] = json!(e.trim());
+        }
+    }
+    let added = user.split("\nAdded:\n").nth(1).unwrap_or_default();
+    let added = added.lines().next().unwrap_or_default();
+    let new = added.trim().trim_start_matches("- ").to_string();
+    let needed = !new.is_empty() && !added.starts_with("TEST ");
+    if needed {
+        out.push(json!({"action": format!("Check: {new}"), "data": "", "expected": new}));
+    }
+    let reason = match needed {
+        true => "A step was added for what the story now asks for.",
+        false => "The test still fits the story.",
+    };
+    json!({"needed": needed, "reason": reason, "steps": out}).to_string()
+}
+
 /// Deterministic stand-in for the AI gateway: turns untested acceptance criteria into test drafts.
 pub struct DemoAi;
 
@@ -2484,6 +2610,9 @@ impl Ai for DemoAi {
     ) -> Result<String> {
         if system.starts_with(REVIEW_SYSTEM) {
             return Ok(demo_review(user));
+        }
+        if system.starts_with(crate::test_update::UPDATE_SYSTEM) {
+            return Ok(demo_update(user));
         }
         if system.starts_with(VERIFY_SYSTEM) {
             return Ok(demo_verify(user));

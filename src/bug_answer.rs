@@ -522,7 +522,7 @@ pub fn fill_in(
 }
 
 /// The first sentence of a text, as a title.
-fn title_of(t: &str) -> String {
+pub(crate) fn title_of(t: &str) -> String {
     let first = t.split_inclusive(['.', '!', '?', ';']).next().unwrap_or(t);
     let n = first.chars().count();
     if (15..=TITLE).contains(&n) {

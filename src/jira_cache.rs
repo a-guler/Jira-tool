@@ -21,11 +21,13 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use async_trait::async_trait;
 
-use crate::jira::{CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, SeverityField};
+use crate::jira::{
+    CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, SeverityField, Transition,
+};
 use crate::linkrules::LinkRule;
 use crate::models::{
-    Issue, IssueNews, JiraUser, LinkKind, NewFile, Project, RunDetail, RunStatuses, RunUpdate,
-    Sprint, TestRun, TestStep, Version,
+    Issue, IssueComment, IssueNews, JiraUser, LinkKind, NewFile, Project, RunDetail, RunStatuses,
+    RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::sync::Locked;
 
@@ -428,6 +430,50 @@ impl JiraApi for Cached {
     async fn myself(&self) -> Result<Option<JiraUser>> {
         let inner = self.inner.clone();
         self.meta("myself".into(), async move { inner.myself().await })
+            .await
+    }
+    async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
+        self.inner.transitions(key).await
+    }
+    async fn change_status(
+        &self,
+        key: &str,
+        change: &Transition,
+        fields: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        let r = self.inner.change_status(key, change, fields).await;
+        self.changed();
+        r
+    }
+    async fn replace_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
+        let r = self.inner.replace_steps(key, steps).await;
+        self.changed();
+        r
+    }
+    async fn change_description(&self, key: &str, description: &str) -> Result<()> {
+        let r = self.inner.change_description(key, description).await;
+        self.changed();
+        r
+    }
+    async fn comments(&self, keys: &[String]) -> Result<HashMap<String, Vec<IssueComment>>> {
+        self.inner.comments(keys).await
+    }
+    async fn add_to_plan(&self, execution: &str, plan: &str) -> Result<()> {
+        let r = self.inner.add_to_plan(execution, plan).await;
+        self.changed();
+        r
+    }
+    async fn plan_tests(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        self.inner.plan_tests(plan).await
+    }
+    async fn add_tests_to_plan(&self, plan: &str, tests: &[String]) -> Result<()> {
+        let r = self.inner.add_tests_to_plan(plan, tests).await;
+        self.changed();
+        r
+    }
+    async fn token_ends(&self) -> Result<Option<String>> {
+        let inner = self.inner.clone();
+        self.meta("token_ends".into(), async move { inner.token_ends().await })
             .await
     }
     async fn add_comment(&self, key: &str, body: &str) -> Result<()> {
