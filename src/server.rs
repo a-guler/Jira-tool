@@ -344,9 +344,9 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
         }
         tracing::error!("{e:#}");
         // Jira's fault is not one of this app
-        let status = match crate::trouble::of(&e) {
-            Some(_) => StatusCode::BAD_GATEWAY,
-            None => StatusCode::INTERNAL_SERVER_ERROR,
+        let status = match crate::trouble::of(&e).is_some() || crate::ai::from_ai(&e) {
+            true => StatusCode::BAD_GATEWAY,
+            false => StatusCode::INTERNAL_SERVER_ERROR,
         };
         ApiError(status, crate::trouble::text(&e))
     }
@@ -405,6 +405,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/privacy/sent", get(sent_list).delete(sent_clear))
         .route("/api/privacy/sent/{id}", get(sent_text))
         .route("/api/ai/pictures", get(pictures_view))
+        .route("/api/ai/wait", get(ai_wait))
         .route("/api/settings/models", post(list_models))
         .route("/api/settings/discover", post(discover_jira))
         .route("/api/settings/jira-lists", post(jira_lists))
@@ -907,7 +908,7 @@ impl Drop for EndJob<'_> {
 
 /// How a job that returned an error ended.
 fn end_with(t: &Tracker, e: &anyhow::Error) {
-    if e.is::<crate::analyzer::Cancelled>() {
+    if e.is::<crate::analyzer::Cancelled>() || t.cancelled() {
         t.finish(JobState::Cancelled, None)
     } else if e.is::<crate::analyzer::BudgetReached>() {
         t.finish(JobState::LimitReached, Some(format!("{e:#}")))
@@ -925,7 +926,8 @@ where
     let about = crate::privacy::now_about();
     tokio::spawn(async move {
         let end = EndJob(&t);
-        let (done, cut) = crate::fit::watch(crate::privacy::about(about, work)).await;
+        let work = crate::progress::job(&t, crate::privacy::about(about, work));
+        let (done, cut) = crate::fit::watch(work).await;
         match done {
             Ok(note) => {
                 let cut = crate::fit::told(&cut);
@@ -1004,7 +1006,7 @@ async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyho
     note_run_ended(&a.store, key, Some(Ended::Failed));
     // an analysis reads Jira as it is now
     a.jira.forget();
-    let result = a.run_tracked(key, t, fresh).await;
+    let result = crate::progress::job(t, a.run_tracked(key, t, fresh)).await;
     let ended = match &result {
         Ok(_) => None,
         Err(e) if e.is::<crate::analyzer::Cancelled>() => Some(Ended::Cancelled),
@@ -2537,6 +2539,8 @@ fn explain(e: &anyhow::Error, what: &str, url: &str) -> String {
         format!("Could not reach {what} at {url}. Check the address, and that this machine can reach it (VPN, proxy, firewall).")
     } else if status(403) {
         format!("{what} refused access (403). The account may lack permission, or the auth header/prefix is wrong.")
+    } else if raw.contains("the AI gateway") {
+        return raw; // said in words already (ai_trouble.rs)
     } else if status(404) {
         format!("{what} answered 404. The address may be wrong (for AI servers it usually ends in /v1), or the model name is unknown.")
     } else {
@@ -2623,6 +2627,12 @@ async fn ai_answers(State(app): State<AppState>, headers: HeaderMap) -> ApiResul
     v["model"] = json!(a.ai.model_name(Tier::Main));
     v["adapted"] = json!(a.ai.adapted(Tier::Main));
     Ok(Json(v))
+}
+
+/// How long the requests to the AI server still pause because it is busy; null: they do not.
+async fn ai_wait(State(app): State<AppState>) -> Json<Value> {
+    let busy = app.get().ai.meter().and_then(|m| m.paused_for());
+    Json(json!({ "busy_wait_s": busy }))
 }
 
 /// Send a tiny request to the AI server with the settings in the form.

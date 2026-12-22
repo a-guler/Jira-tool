@@ -1379,7 +1379,7 @@ Settings → **Limits** (or the `AI_*` variables in `.env.example`; 0 = no limit
 | Keep retrying when the gateway is busy (`AI_BUSY_WAIT_MINUTES`, default 30) | See below. |
 
 Token use comes from the `usage` numbers the server returns (OpenAI and Anthropic formats). For servers that return none
-it is estimated at about 4 characters per token and marked *estimated*. The progress panel shows tokens used, the budget,
+it is estimated at about 4 characters per token (fewer in Turkish) and marked *estimated*. The progress panel shows tokens used, the budget,
 and an estimate for the run before it starts; the report shows the total.
 
 **When the gateway is busy.** A gateway may answer 429 (rate limit) or say it is overloaded (503, 529).
@@ -1395,6 +1395,11 @@ too many requests, for example `account_temporarily_restricted` or "Hesabınız 
    normal pace comes back.
 
 The wait is read from English and Turkish messages ("20 seconds", "2 dakika", "30 saniye", "1 saat").
+
+If the quota or the budget itself is used up, waiting does not help: the app says so at once and stops asking.
+
+While a dialog or a page waits for the AI, a line shows how long it has been waiting and whether the gateway is busy.
+**Stop** ends the request, and so does closing the dialog. Cancelling an analysis also ends the requests that are running.
 
 It gives up on a request only after the configured time (30 minutes by default). **Test connection** in Settings
 does not wait; it reports a busy gateway at once. If this happens often, set *Requests per minute* or
@@ -1419,6 +1424,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 |---|---|---|
 | GET / PUT | `/api/settings` | read settings (no secrets) / save changes |
 | POST | `/api/settings/test-jira` · `/test-ai` · `/test-embedding` | test a connection with the given (unsaved) values |
+| GET | `/api/ai/wait` | seconds until requests go to a busy AI server again (`busy_wait_s`, or null) |
 | GET | `/api/ai/pictures` | whether the model reads images, as far as it is known |
 | POST | `/api/privacy/preview` | `{"text":"…","settings":{…}}`: the text as it would be sent; nothing is sent |
 | GET / DELETE | `/api/privacy/sent?before=ID&source=…` | the requests sent to the AI, newest first / clear the list |

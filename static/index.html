@@ -364,7 +364,7 @@
   #dl-toast.dl-ok { border-left-color:var(--ok); } #dl-toast.dl-bad { border-left-color:var(--bad); }
   #dl-toast .dl-icon { font-weight:700; } #dl-toast.dl-ok .dl-icon { color:var(--ok); } #dl-toast.dl-bad .dl-icon { color:var(--bad); }
   #dl-toast .dl-text { flex:1; min-width:0; overflow-wrap:anywhere; } #dl-toast .dl-path { font-family:ui-monospace, Consolas, monospace; font-size:12px; }
-  #dl-toast .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:dlspin .8s linear infinite; flex:none; }
+  #dl-toast .spin, .ai-wait .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:dlspin .8s linear infinite; flex:none; }
   @keyframes dlspin { to { transform:rotate(360deg); } }
   a.dl-busy { opacity:.6; cursor:progress; }
   .dsel { margin-right:8px; } .dmeta { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 4px; }
@@ -569,6 +569,9 @@
   #notices { position:fixed; right:16px; bottom:76px; z-index:60; display:flex; flex-direction:column; gap:8px; width:min(360px, calc(100vw - 32px)); }
   .notice { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--ok); border-radius:8px; padding:10px 12px; box-shadow:0 6px 20px var(--shadow); font-size:14px; overflow-wrap:anywhere; }
   .notice.urgent { border-left-color:var(--bad); } .notice .nt-h { display:flex; justify-content:space-between; gap:8px; align-items:start; } .notice .nt-t { color:var(--muted); font-size:13px; }
+  .ai-wait { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:8px; padding:8px 10px; box-shadow:0 6px 20px var(--shadow); font-size:14px; }
+  .ai-wait .aw-h { display:flex; align-items:center; gap:8px; } .ai-wait .grow { flex:1; } .ai-wait .aw-why:not(:empty) { margin-top:6px; font-size:13px; color:var(--warn-ink); }
+  dialog > .ai-wait { position:sticky; bottom:0; margin-top:12px; z-index:3; }
   .notice .nt-f { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:12px; }
   .late-rel { font-size:12px; white-space:normal; line-height:1.3; } #sign-out[hidden] { display:none; }
   .secret-row { display:flex; gap:8px; align-items:center; max-width:560px; }
@@ -872,13 +875,56 @@ function signedOut(r) {
 }
 // fresh: read Jira again instead of using what the server read from it shortly before
 async function api(path, opts = {}) {
-  const { fresh, ...o } = opts;
+  const { fresh, ai, signal, ...o } = opts;
   const headers = { "Content-Type": "application/json", ...(fresh ? { "X-Jira-Fresh": "1" } : {}), ...(o.headers || {}) };
-  const r = await fetch(path, { ...o, headers });
-  await signedOut(r);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-  if (r.headers.get("x-ai-cut")) notAll(r.headers.get("x-ai-cut"));
-  return r.json();
+  const ctl = new AbortController(), stop = () => ctl.abort();
+  if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop);
+  const end = ai && !ctl.signal.aborted ? aiWait(ai, stop) : null;
+  try {
+    const r = await fetch(path, { ...o, headers, signal: ctl.signal });
+    await signedOut(r);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    if (r.headers.get("x-ai-cut")) notAll(r.headers.get("x-ai-cut"));
+    return await r.json();
+  } catch (e) {
+    throw ctl.signal.aborted ? Object.assign(new Error("Stopped."), { stopped: true }) : e;
+  } finally { end?.(); signal?.removeEventListener("abort", stop); }
+}
+const failed = e => msg(e.stopped ? e.message : "Error: " + e.message);
+// ---- while the page waits for the AI: what it does, for how long, why it takes longer, and Stop.
+// Closing the dialog that asked stops it as well. Returns what ends the waiting.
+const aiWaits = new Map();
+let aiTick = null, aiPause = null;
+function aiWait(label, stop) {
+  let w = aiWaits.get(label);
+  if (!w) {
+    w = { since: Date.now(), stops: new Set(), time: el("span", { class: "muted", translate: "no", "aria-live": "off" }), why: el("div", { class: "aw-why" }) };
+    w.node = el("div", { class: "ai-wait", role: "status" }, el("div", { class: "aw-h" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", { class: "grow" }, el("span", {}, label), " ", w.time),
+      el("button", { type: "button", class: "small", onclick: () => [...w.stops].forEach(f => f()) }, "Stop")), w.why);
+    aiWaits.set(label, w);
+  }
+  w.stops.add(stop);
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  dlg?.addEventListener("close", stop);
+  if (!aiTick) { let n = 0; aiTick = setInterval(() => drawWaits(++n), 1000); }
+  return () => {
+    dlg?.removeEventListener("close", stop); w.stops.delete(stop);
+    if (!w.stops.size) { aiWaits.delete(label); w.node.remove(); }
+    if (!aiWaits.size) { clearInterval(aiTick); aiTick = aiPause = null; }
+  };
+}
+async function drawWaits(n) {
+  const at = [...document.querySelectorAll("dialog[open]")].pop() || noticeBox();
+  for (const w of aiWaits.values()) {
+    const s = Math.round((Date.now() - w.since) / 1000);
+    if (s < 2) continue; // gone before it could be read
+    w.time.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    const why = aiPause ? `The AI gateway is busy. Waiting ${dur(aiPause)}, then continuing automatically.` : "";
+    if (w.said !== why) fill(w.why, w.said = why);
+    if (w.node.parentNode !== at) at.append(w.node);
+  }
+  if (n % 3) return void (aiPause &&= aiPause - 1 || null);
+  try { aiPause = (await api("/api/ai/wait")).busy_wait_s; } catch {}
 }
 // Message at the bottom: shown for a while, then cleared. A short confirmation ("Draft saved.")
 // goes quickly, a longer message stays longer and an error longest; a click closes it.
@@ -4462,12 +4508,14 @@ async function scriptDialog(c, fw) {
     body);
   document.body.append(dlg);
   dlg.showModal();
+  let asked = null;
   draft(fw);
   async function draft(f) {
+    asked?.abort(); asked = new AbortController();
     fill(body, el("div", { class: "empty" }, "The AI is writing the script from the test's steps…"));
     let r;
-    try { r = await api(`/api/projects/${key}/automation/${c.key}`, { method: "POST", body: JSON.stringify({ framework: f }) }); }
-    catch (e) { return fill(body, errorBox(e.message)); }
+    try { r = await api(`/api/projects/${key}/automation/${c.key}`, { method: "POST", body: JSON.stringify({ framework: f }), ai: "The AI is writing the script…", signal: asked.signal }); }
+    catch (e) { return pick.value !== f ? null : fill(body, e.stopped ? el("p", { class: "muted" }, e.message) : errorBox(e.message), el("div", { class: "bug-actions" }, el("button", { onclick: () => draft(f) }, "Try again"))); }
     if (pick.value !== f) return;
     const copy = () => navigator.clipboard?.writeText(r.code).then(() => msg("Script copied."), () => msg("Could not copy: select the code instead."));
     fill(body,
@@ -4593,8 +4641,8 @@ function sprDetail(s, key, fromAi, problems) {
   const questions = problems.map(p => p.question).filter(Boolean).map(q => fromAi ? q : tr1(q));
   const check = async btn => {
     btn.disabled = true; btn.textContent = "Checking…";
-    try { const r = await api(`/api/projects/${key}/readiness/${s.key}?force=true`, { method: "POST", body: "{}" }); s.ai = r.ai; renderSprint(); }
-    catch (e) { msg("Error: " + e.message); btn.disabled = false; btn.textContent = "Check again with AI"; }
+    try { const r = await api(`/api/projects/${key}/readiness/${s.key}?force=true`, { method: "POST", body: "{}", ai: "The AI is checking the story…" }); s.ai = r.ai; renderSprint(); }
+    catch (e) { failed(e); btn.disabled = false; btn.textContent = "Check again with AI"; }
   };
   const compose = () => {
     const ta = el("textarea", { rows: Math.min(10, questions.length + 3) }, tr1(`Questions about ${s.key} before testing:`) + "\n" + questions.map(q => "# " + q).join("\n"));
@@ -4629,12 +4677,13 @@ async function checkReadiness(list, btn) {
   const key = project();
   btn.disabled = true;
   let done = 0;
-  for (const s of list) {
+  const ctl = new AbortController(), end = aiWait("The AI is checking the stories…", () => ctl.abort());
+  try { for (const s of list) {
     btn.textContent = `Checking ${done + 1} of ${list.length}…`;
-    try { const r = await api(`/api/projects/${key}/readiness/${s.key}`, { method: "POST", body: "{}" }); s.ai = r.ai; done++; }
-    catch (e) { msg("Error: " + e.message); break; }
+    try { const r = await api(`/api/projects/${key}/readiness/${s.key}`, { method: "POST", body: "{}", signal: ctl.signal }); s.ai = r.ai; done++; }
+    catch (e) { failed(e); if (!e.stopped) done = 0; break; }
     if (key !== project()) return;
-  }
+  } } finally { end(); }
   if (done) msg(`${plural(done, "story", "stories")} checked.`);
   renderSprint();
 }
@@ -4686,10 +4735,10 @@ async function bugDialog(x, t, pre = {}) {
       if (!st.actual) { what.focus(); return msg("Enter what happened first."); }
       go.disabled = own.disabled = true; bad.hidden = true; if (!manual) go.textContent = "Drafting…";
       try {
-        review(await api(`/api/projects/${key}/bugs/draft`, { method: "POST",
+        review(await api(`/api/projects/${key}/bugs/draft`, { method: "POST", ai: manual ? "" : "The AI is drafting the report…",
           body: JSON.stringify({ test: t.test, execution: x.key, step: st.step, actual: st.actual, environment: st.environment, manual }) }));
       } catch (e) {
-        fill(bad, el("span", {}, e.message), manual ? null : [" ", el("span", {}, "You can write the report yourself.")]); bad.hidden = false;
+        fill(bad, el("span", {}, e.message), manual ? null : [" ", el("span", {}, "You can write the report yourself.")]); bad.hidden = !!e.stopped;
         go.disabled = own.disabled = false; go.textContent = "Draft the report with AI";
       }
     }
@@ -4829,7 +4878,7 @@ async function bugDialog(x, t, pre = {}) {
     const talk = {
       send: async text => {
         const before = now();
-        const r = await api(`/api/projects/${key}/bugs/feedback`, { method: "POST", body: JSON.stringify({ text, draft: before, test: t.test, story: d.story?.key || "", issue_type: f.type.value,
+        const r = await api(`/api/projects/${key}/bugs/feedback`, { method: "POST", ai: "The AI is changing the draft…", body: JSON.stringify({ text, draft: before, test: t.test, story: d.story?.key || "", issue_type: f.type.value,
           happened: st.actual, said: chat.v.messages.map(m => ({ text: m.text, reply: m.reply, undone: !!m.undone })) }) });
         if (!same(before, now())) throw new Error("the draft was changed in the meantime: send your message again");
         const id = chat.v.messages.length + 1;
@@ -4904,8 +4953,8 @@ function feedbackChat(o) {
   if (old) { old.o = o; return old.box; }
   const key = project(), at = `/api/projects/${key}/feedback`, me = { o, box: el("div", { class: "fb", "data-on": o.on }), v: null, busy: "" };
   fbState.nodes[o.on] = me;
-  const post = (path, b) => api(at + path, { method: "POST", body: JSON.stringify(b) });
-  const talk = () => me.o.talk || { send: text => post("", { on: o.on, text }), undo: edited => post("/undo", { on: o.on, edited }) };
+  const post = (path, b, how) => api(at + path, { method: "POST", body: JSON.stringify(b), ...how });
+  const talk = () => me.o.talk || { send: text => post("", { on: o.on, text }, { ai: "The AI is changing the draft…" }), undo: edited => post("/undo", { on: o.on, edited }) };
   const log = el("div", { class: "fb-log", role: "log", "aria-label": "Feedback on this draft" });
   const input = el("textarea", { rows: 1, maxlength: 2000, "aria-label": "Your feedback", placeholder: "What should be different? e.g. “the Export button is in the toolbar”",
     onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } } });
@@ -4916,7 +4965,7 @@ function feedbackChat(o) {
     if (me.busy) return;
     setBusy(what);
     let v = null;
-    try { v = await f(); me.v = v; } catch (e) { msg("Error: " + e.message); }
+    try { v = await f(); me.v = v; } catch (e) { failed(e); }
     setBusy("");
     if (v) await me.o.changed?.(v);
     if (me.box.isConnected) input.focus({ preventScroll: true });
@@ -4940,14 +4989,14 @@ function feedbackChat(o) {
   async function same(text, list) {
     if (!(await ask([`"${text}"`, `The AI changes ${plural(list.length, "more draft")}. Each change can be undone in the chat of its draft.`], { title: "Apply this to the other drafts as well?", ok: "Send" }))) return;
     let done = 0, bad = [];
-    const left = [...list], show = () => setBusy(`${done} of ${list.length} drafts changed…`);
+    const left = [...list], ctl = new AbortController(), end = aiWait("The AI is changing the other drafts…", () => { left.length = 0; ctl.abort(); }), show = () => setBusy(`${done} of ${list.length} drafts changed…`);
     show();
     await Promise.all([0, 1].map(async () => { for (let x; (x = left.shift());) {
-      try { await post("", { on: x.on, text }); delete fbState.nodes[x.on]; } catch (e) { bad.push(`${x.title}: ${e.message}`); }
+      try { await post("", { on: x.on, text }, { signal: ctl.signal }); delete fbState.nodes[x.on]; } catch (e) { if (e.stopped) break; bad.push(`${x.title}: ${e.message}`); }
       done++; show(); } }));
-    setBusy("");
+    end(); setBusy("");
     me.o.changed?.(me.v);
-    if (bad.length) msg("Error: " + bad.join("; ")); else msg(`${plural(list.length, "more draft")} changed.`);
+    if (bad.length) msg("Error: " + bad.join("; ")); else msg(`${plural(done, "more draft")} changed.`);
   }
   async function keep(r, b) {
     b.disabled = true;
@@ -5080,8 +5129,8 @@ async function watchStories() {
 // ---- splitting a gap that covers several capabilities into stories that can each be accepted
 async function askSplit(g) {
   stState.busy[g.id] = "split"; renderStories();
-  try { stState.split[g.id] = await api(`/api/projects/${project()}/stories/${g.id}/split`, { method: "POST" }); }
-  catch (e) { msg("Error: " + e.message); }
+  try { stState.split[g.id] = await api(`/api/projects/${project()}/stories/${g.id}/split`, { method: "POST", ai: "The AI is splitting the story…" }); }
+  catch (e) { failed(e); }
   delete stState.busy[g.id]; renderStories();
   document.getElementById("gap-" + g.id)?.scrollIntoView({ block: "start" });
 }
@@ -5187,18 +5236,18 @@ function putGap(g) {
   if (stState.data) stState.data.counts.open = list.filter(x => x.status === "open").length;
 }
 
-async function gapAction(g, action) {
+async function gapAction(g, action, signal) {
   const key = project();
   stState.busy[g.id] = action; renderStories();
   try {
-    const r = await api(`/api/projects/${key}/stories/${g.id}/${action}`, { method: "POST" });
+    const r = await api(`/api/projects/${key}/stories/${g.id}/${action}`, { method: "POST", signal, ai: action === "draft" && !signal ? "The AI is drafting the story…" : "" });
     if (action === "publish" && r.dry_run) msg(`Dry run: would create the ${r.type} "${r.summary}"${r.epic ? ` under ${r.epic}` : ""}, linked to ${r.links.join(", ")}. Nothing was changed in Jira.`);
     else {
       putGap(r);
       if (action === "draft" && !stState.bulk) stState.rows.add(r.id);
       if (action === "publish") msg(`${r.jira_key} created${r.linked?.length ? `, linked to ${r.linked.join(", ")}` : ""}.`);
     }
-  } catch (e) { msg("Error: " + e.message); }
+  } catch (e) { failed(e); }
   delete stState.busy[g.id]; renderStories();
 }
 
@@ -5348,8 +5397,8 @@ async function loadEpics() {
 }
 async function suggestEpics() {
   epState.busy = "suggest"; renderEpics();
-  try { epState.data = await api(`/api/projects/${project()}/epics/suggest`, { method: "POST" }); epState.sel = {}; epState.names = {}; epState.view = "open"; }
-  catch (e) { msg("Error: " + e.message); }
+  try { epState.data = await api(`/api/projects/${project()}/epics/suggest`, { method: "POST", ai: "The AI is comparing the stories with the epics…" }); epState.sel = {}; epState.names = {}; epState.view = "open"; }
+  catch (e) { failed(e); }
   epState.busy = null; renderEpics();
 }
 async function epicAction(g, action) {
@@ -5496,9 +5545,11 @@ function splitBlock(g, kids) {
     kids.map(gapRow));
 }
 async function draftAll(list) {
+  const ctl = new AbortController(), end = aiWait("The AI is drafting the stories…", () => ctl.abort());
   stState.bulk = true;
-  try { for (const g of list) { if (g.status === "open") await gapAction(g, "draft"); } } finally { stState.bulk = false; }
-  msg(`${plural(list.length, "story", "stories")} drafted: review them before you create them in Jira.`);
+  try { for (const g of list) { if (g.status === "open" && !ctl.signal.aborted) await gapAction(g, "draft", ctl.signal); } } finally { stState.bulk = false; end(); }
+  const done = list.filter(g => stState.data?.gaps?.some(x => x.id === g.id && x.status === "drafted")).length;
+  if (done) msg(`${plural(done, "story", "stories")} drafted: review them before you create them in Jira.`);
 }
 // Search: hide the cards (and groups) that do not match every word typed.
 function filterGaps() {
@@ -7194,7 +7245,7 @@ async function openSetup() {
 }
 function closeSetup() { $("#setup").hidden = true; document.body.classList.remove("setup-open"); }
 const suHeaders = () => ({ "Content-Type": "application/json", ...(CFG.settings_need_token ? { "X-Admin-Token": SU.token } : {}) });
-const suPost = (path, body) => api(path, { method: "POST", headers: suHeaders(), body: JSON.stringify(body ?? SU.p) });
+const suPost = (path, body) => api(path, { method: "POST", headers: suHeaders(), body: JSON.stringify(body ?? SU.p), ai: path.endsWith("/test-ai") ? "Testing the AI server…" : "" });
 const suResult = (ok, text, lines) => el("div", { class: "test-result " + (ok ? "ok" : "bad") }, el("span", { "aria-hidden": "true" }, ok ? "✓ " : "✗ "),
   ok && lines ? lines.map((l, i) => i ? el("div", {}, l) : el("span", {}, l)) : withDetail(text));
 
@@ -7784,7 +7835,7 @@ const SETTINGS_FORM = [
     { k: "ai_session_header", label: "Session header (optional)", ph: "x-session-id", help: "A header with the same value for requests that share their start, so a gateway with several servers sends them to the same one and its cache is used. Only if your gateway asks for one." },
     { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
     { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
-    { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}' } ] },
+    { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}', help: "Added to every request except those for embeddings. A field that the app sends itself is replaced by the one given here." } ] },
   { title: "Embedding model (optional)", test: "embedding", fields: [
     { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", models: "embedding", help: "Select one of the server's models or enter a name. Leave empty to turn embeddings off. Used to find tests that are not linked to their story, skip duplicate suggestions, and pick related tests as context." },
     { k: "emb_base_url", label: "Server address", ph: "empty = same as the AI server", help: "OpenAI-compatible server with /embeddings. Leave empty to use the AI server above (and its key)." },
@@ -7796,7 +7847,7 @@ const SETTINGS_FORM = [
     { k: "mask_kinds", type: "kinds", label: "What is masked", help: "The AI gets a placeholder such as [SECRET_1] or [EMAIL_1]; the original text is put back into its answer.", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
     { k: "standards_sending", type: "select", opts: [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]], label: "Text of new standards sent to the AI", help: "Default for standards you import; it can be changed for each standard. Nothing is sent of a document with a classification marking until you permit it." },
     { k: "mask_words", type: "words", label: "Names to mask", help: "Names of customers, projects, systems or people, and document numbers. The AI gets a placeholder such as [CUSTOMER_1]; the name is put back into its answer. # stands for a digit and * for any letters or digits, e.g. DOC-####." } ] },
-  { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token).", fields: [
+  { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token, fewer in Turkish).", fields: [
     { k: "ai_context_tokens", type: "number", label: "Context window (tokens)", ph: "0", help: "The model's context size, e.g. 8192, 32768 or 131072 (Ollama: num_ctx). Batches are made smaller so each request fits, and very long stories are cut. 0 = unknown, no check." },
     { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. If it is too low, answers for large batches are truncated." },
     { k: "ai_token_budget", type: "number", label: "Token budget per analysis", help: "Stop an analysis after this many tokens (input + output). Finished stories are saved, so running again continues where it stopped." },
@@ -8058,7 +8109,7 @@ async function loadSettings() {
   const test = async which => {
     show(result[which], true, "Testing…");
     try {
-      const r = await api(`/api/settings/test-${which}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
+      const r = await api(`/api/settings/test-${which}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()), ai: which === "ai" ? "Testing the AI server…" : "" });
       show(result[which], r.ok, r.message, r.lines);
       if (which === "jira" && r.ok) loadPicks(false, true);
     } catch (e) { show(result[which], false, e.message); }
@@ -8251,7 +8302,7 @@ async function knCall(path, opts, done) {
   try {
     const d = await api(`/api/projects/${project()}/knowledge${path}`, { method: "POST", ...opts });
     knState.data = d.knowledge || d; if (done) msg(typeof done === "function" ? done(d) : done);
-  } catch (e) { msg("Error: " + e.message); }
+  } catch (e) { failed(e); }
   knState.busy = null; renderKnowledge();
 }
 
@@ -8366,7 +8417,7 @@ function knLessons() {
   return foldRow("kn:lessons", "Rules from rejected and corrected drafts", ls.length || null, el("span", {}, plural(r.total + (r.edits || 0), "draft") + " rejected or corrected"), [
     el("div", { style: "float:right" },
       el("button", { ...(knState.busy === "learn" || r.total + (r.edits || 0) < 2 ? { disabled: "" } : {}), title: r.total + (r.edits || 0) < 2 ? "Reject at least 2 test drafts with a reason, or correct them, first" : "Derives rules that would have avoided the rejections and corrections",
-        onclick: () => { knState.busy = "learn"; renderKnowledge(); knCall("/lessons/learn", {}, x => x.learned ? plural(x.learned, "rule") + " to look at." : "No new rules."); } },
+        onclick: () => { knState.busy = "learn"; renderKnowledge(); knCall("/lessons/learn", { ai: "The AI is preparing rules…" }, x => x.learned ? plural(x.learned, "rule") + " to look at." : "No new rules."); } },
         knState.busy === "learn" ? "Preparing rules…" : "Propose rules")),
     el("p", { class: "muted", style: "font-size:13px" }, "Give a reason when you reject a test draft; when you correct one, your version is stored alongside the original. The next analysis of a story takes its rejected tests into account. After an analysis with 3 new rejections or corrections, rules for writing tests are proposed here. An accepted rule applies to every story."),
     r.total ? el("div", { class: "fbar" }, el("span", { class: "muted" }, plural(r.total, "rejected draft") + ":"),
@@ -8655,15 +8706,17 @@ function updateTest(r, s, finish) {
     el("p", { class: "muted" }, el("span", { translate: "no" }, s.test_summary), " · ", el("span", {}, "Story:"), " ", jk(s.story)),
     el("div", { class: "diff" }, (s.removed || []).map(l => el("div", { class: "rm" }, "− " + l)), (s.added || []).map(l => el("div", { class: "add" }, "+ " + l))), out, err, acts);
   const cancel = () => el("button", { onclick: () => dlg.close() }, "Cancel");
-  const get = ai => api(`/api/projects/${r.project}/tests/${s.test}/update`, { method: "POST", body: JSON.stringify({ story: s.story, ai }) });
-  let turn = 0;
+  const get = (ai, how) => api(`/api/projects/${r.project}/tests/${s.test}/update`, { method: "POST", body: JSON.stringify({ story: s.story, ai }), ...how });
+  let turn = 0, asked = null;
   const hand = async why => {
+    asked?.abort(); asked = null;
     const now = ++turn; fill(acts, cancel()); fill(out, el("div", { class: "empty" }, "Reading the test's steps…"));
     try { const p = await get(false); if (now === turn) show(p, why); } catch (e) { if (now === turn) fill(out, el("div", { class: "test-result bad" }, e.message)); }
   };
   const propose = async () => {
     const now = ++turn; fill(acts, cancel(), el("button", { onclick: () => hand() }, "Edit without a proposal")); fill(out, el("div", { class: "empty" }, "The AI is comparing the test with the changed story…"));
-    try { const p = await get(true); if (now === turn) show(p); } catch (e) { if (now === turn) hand(e.message); }
+    asked = new AbortController();
+    try { const p = await get(true, { ai: "The AI is proposing the new steps…", signal: asked.signal }); if (now === turn) show(p); } catch (e) { if (now === turn) hand(e.stopped ? "" : e.message); }
   };
   function show(p, why) {
     const ed = stepEditor(p.proposed, p.steps);

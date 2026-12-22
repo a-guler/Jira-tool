@@ -3,10 +3,11 @@
 //! thoughts in a field of their own. What a server refuses is learnt from its message and
 //! remembered per model ([`Way`]), so only the first request pays for it.
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use regex::Regex;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -16,6 +17,7 @@ use serde_json::{json, Value};
 use crate::ai::{
     cache_key, retry_wait, temporarily_blocked, Ai, Busy, Declined, Picture, Tier, TooBig,
 };
+use crate::ai_trouble::{self, declined, UsedUp};
 use crate::config::{ApiStyle, JsonMode, Settings};
 use crate::limits::{estimate_tokens, TokenUsage, PICTURE_TOKENS};
 use crate::sync::Locked;
@@ -57,6 +59,8 @@ enum Role {
 const ROOM: u32 = 16_000;
 /// Changes to one request before giving up; a normal one needs none.
 const MOST_TRIES: usize = 24;
+/// A connection closed after this long was closed because nothing came.
+const QUIET: Duration = Duration::from_secs(20);
 
 pub struct Gateway {
     http: Client,
@@ -66,6 +70,10 @@ pub struct Gateway {
     proven: Mutex<BTreeSet<(String, String)>>,
     /// Models for which leaving parts out did not help
     hopeless: Mutex<BTreeSet<String>>,
+    /// Tokens a model's server counted for each one estimated
+    counts: Mutex<HashMap<String, f64>>,
+    /// Refusals in a row that seem to be about the text, not about the key
+    turned_down: AtomicU32,
     /// The first wait before asking again after a server error; it doubles
     pause: Duration,
 }
@@ -104,6 +112,8 @@ impl Gateway {
             ways: Default::default(),
             proven: Default::default(),
             hopeless: Default::default(),
+            counts: Default::default(),
+            turned_down: Default::default(),
             pause: Duration::from_secs(2),
         })
     }
@@ -153,6 +163,31 @@ impl Gateway {
         }
     }
 
+    /// The tokens a request has at most, going by what the server counted earlier.
+    fn at_most(&self, model: &str, estimate: u64) -> u64 {
+        let each = self.counts.locked().get(model).copied();
+        (estimate as f64 * each.map_or(1.25, |c| c * 1.05)).ceil() as u64
+    }
+
+    /// The server counted `real` tokens where `estimate` were expected. Whether that is a good
+    /// deal more than was known.
+    fn counted(&self, model: &str, estimate: u64, real: u64) -> bool {
+        if estimate < 200 || real == 0 {
+            return false;
+        }
+        let now = real as f64 / estimate as f64;
+        // not a count of this text
+        if !(0.4..8.0).contains(&now) {
+            return false;
+        }
+        let mut all = self.counts.locked();
+        let old = all.get(model).copied();
+        // texts differ: up at once, down slowly
+        let new = old.map_or(now, |o| if now > o { now } else { o * 0.8 + now * 0.2 });
+        all.insert(model.into(), new);
+        new > old.unwrap_or(1.0) * 1.03
+    }
+
     /// Room for the answer to a request of `input` tokens (None: the server decides).
     fn room(&self, w: &Way, input: u64) -> Option<u32> {
         let set = match (w.room, self.s.ai_max_tokens) {
@@ -161,8 +196,7 @@ impl Gateway {
         }?;
         let mut n = set.min(w.most.unwrap_or(u32::MAX));
         if let Some(c) = w.context {
-            // the estimate of the input can be too low
-            let left = i64::from(c) - (input as i64) * 5 / 4 - 64;
+            let left = i64::from(c) - input as i64 - 64;
             n = n.min(left.clamp(256, i64::from(u32::MAX)) as u32);
         }
         Some(n)
@@ -296,6 +330,9 @@ impl Gateway {
         if w.stream {
             b["stream"] = json!(true);
         }
+        for (k, v) in &self.s.ai_extra_body {
+            b[k] = v.clone();
+        }
         (b, extra)
     }
 
@@ -312,16 +349,10 @@ impl Gateway {
         for (k, v) in extra {
             rb = rb.header(*k, *v);
         }
-        let resp = rb
-            .send()
-            .await
-            .with_context(|| format!("AI gateway unreachable: {url}"))?;
+        let resp = rb.send().await?;
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
-        let text = resp
-            .text()
-            .await
-            .with_context(|| format!("the connection to the AI gateway broke off: {url}"))?;
+        let text = resp.text().await?;
         let v: Value = serde_json::from_str(&text)
             .ok()
             .or_else(|| error_in_pieces(&text))
@@ -333,7 +364,11 @@ impl Gateway {
             _ => status,
         };
         let wait = retry_wait(&headers, &v);
-        if matches!(status, 429 | 503 | 529) || temporarily_blocked(status, &v) {
+        if ai_trouble::used_up(status, &v, wait) {
+            return Err(UsedUp(format!("{} ({status})", said(&v))).into());
+        }
+        let blocked = || temporarily_blocked(status, &v) && !declined(&said(&v));
+        if matches!(status, 429 | 503 | 529) || blocked() {
             return Err(Busy {
                 status,
                 wait,
@@ -352,7 +387,7 @@ impl Gateway {
         pictures: &[Picture],
         schema: Option<&Value>,
     ) -> Result<(String, Option<TokenUsage>)> {
-        let input = estimate_tokens(system)
+        let estimate = estimate_tokens(system)
             + estimate_tokens(user)
             + PICTURE_TOKENS * pictures.len() as u64;
         let session = self.s.ai_session_header.trim().to_string();
@@ -362,8 +397,9 @@ impl Gateway {
         // a change the server did not ask for by name: kept only if it helps
         let mut trying = false;
         let (mut broken, mut errors, mut empty, mut grown, mut open) = (0u32, 0u32, 0, 0, 0u32);
-        let mut first_refusal: Option<String> = None;
+        let mut first_refusal: Option<anyhow::Error> = None;
         for _ in 0..MOST_TRIES {
+            let input = self.at_most(model, estimate);
             let (url, body, mut extra) = if self.anthropic() {
                 // Base URL may or may not already end in /v1
                 let (b, extra) = self.anthropic_request(&way, model, system, user, pictures, input);
@@ -392,22 +428,29 @@ impl Gateway {
             let format = format_of(&body);
             let known = |s: &Self| s.proven.locked().contains(&(model.into(), format.clone()));
 
+            let asked = Instant::now();
             let (status, v, wait) = match self.post(&url, &body, &extra).await {
                 Ok(r) => r,
                 Err(e) => {
-                    let net = e.downcast_ref::<reqwest::Error>();
-                    if net.is_none() {
+                    let Some(net) = e.downcast_ref::<reqwest::Error>() else {
                         return Err(e);
-                    }
-                    if net.is_some_and(|n| n.is_timeout() && !n.is_connect()) {
+                    };
+                    if net.is_timeout() && !net.is_connect() {
                         return Err(e.context(TooBig::answer(format!(
                             "the AI did not answer within {} seconds",
                             self.s.ai_timeout_s
                         ))));
                     }
                     broken += 1;
-                    if broken > 2 {
-                        return Err(e);
+                    let closed = !net.is_connect() && !net.is_builder();
+                    // something in between closes connections on which nothing comes for a
+                    // while: an answer in pieces keeps it open
+                    let quiet = broken > 1 || asked.elapsed() > QUIET;
+                    if closed && quiet && !way.stream && !way.without.contains("stream") {
+                        way.stream = true;
+                        trying = true;
+                    } else if broken > if closed { 3 } else { 2 } {
+                        return Err(ai_trouble::lost(net, &url, broken).into());
                     }
                     tokio::time::sleep(self.pause * broken / 2).await;
                     continue;
@@ -418,7 +461,9 @@ impl Gateway {
                 let a = Said::read(&v);
                 let usage = usage_of(&v).or(a.usage);
                 if let Some(why) = a.declined {
-                    return Err(anyhow!("model declined the request: {why}").context(Declined));
+                    return Err(
+                        anyhow!("model declined the request: {why}").context(Declined::ByFilter)
+                    );
                 }
                 // the connection ended in the middle of the answer, unless this server never
                 // says that an answer is finished
@@ -462,7 +507,11 @@ impl Gateway {
                         }
                     }
                 }
+                if let (Some(u), true) = (usage, pictures.is_empty()) {
+                    self.counted(model, estimate, u.input);
+                }
                 if !a.text.trim().is_empty() {
+                    self.turned_down.store(0, Relaxed);
                     self.proven.locked().insert((model.into(), format));
                     if trying {
                         self.learn(model, &way, "a simpler request");
@@ -534,7 +583,7 @@ impl Gateway {
                         trying = true;
                         errors = 0;
                     } else if errors > 3 {
-                        bail!("AI gateway returned {status}: {text}");
+                        return Err(ai_trouble::refused(status, &text, model, &url));
                     } else {
                         let wait = wait
                             .unwrap_or(self.pause * 2u32.pow(errors - 1))
@@ -544,17 +593,32 @@ impl Gateway {
                     }
                     continue;
                 }
-                400 | 404 | 405 | 415 | 422 | 501 => {}
-                401 => bail!("the AI gateway did not accept the API key (401). Check it in Settings → AI server. Its answer: {text}"),
-                _ => bail!("AI gateway returned {status}: {text}"),
+                400 | 403 | 404 | 405 | 415 | 422 | 446 | 451 | 501 => {}
+                _ => return Err(ai_trouble::refused(status, &text, model, &url)),
             }
-            if declined(&text) {
-                return Err(anyhow!("AI gateway returned {status}: {text}").context(Declined));
-            }
-            first_refusal.get_or_insert_with(|| format!("AI gateway returned {status}: {text}"));
             let proven = self.proven.locked().iter().any(|(m, _)| m == model);
+            // the key worked a moment ago, so it is this text that a filter does not let through
+            let text_alone = || proven && self.turned_down.fetch_add(1, Relaxed) < 8;
+            let filter = match status {
+                446 | 451 => Some(Declined::ByFilter),
+                _ if declined(&text) => Some(Declined::ByFilter),
+                403 if text_alone() => Some(Declined::Alone),
+                _ => None,
+            };
+            if let Some(why) = filter {
+                return Err(anyhow!("AI gateway returned {status}: {text}").context(why));
+            }
+            let refused = ai_trouble::refused(status, &text, model, &url);
+            if status == 403 {
+                return Err(refused);
+            }
+            first_refusal.get_or_insert(refused);
+            let sent = body_limit(&body).and_then(|k| body[k].as_u64());
+            let more = tokens_counted(&text.to_lowercase(), sent)
+                .is_some_and(|real| self.counted(model, estimate, real));
+            let input = self.at_most(model, estimate);
             let hopeless = proven || self.hopeless.locked().contains(model);
-            match self.after_refusal(&way, &body, status, &text, input, hopeless)? {
+            match self.after_refusal(&way, &body, status, &text, (input, more), hopeless)? {
                 Learnt::Known(w, what) => {
                     if !trying {
                         self.learn(model, &w, what);
@@ -569,11 +633,11 @@ impl Gateway {
                     if trying {
                         self.hopeless.locked().insert(model.into());
                     }
-                    bail!(first_refusal.unwrap_or(text));
+                    return Err(first_refusal.unwrap_or_else(|| anyhow!(text)));
                 }
             }
         }
-        bail!(first_refusal.unwrap_or_else(|| "the AI gateway did not answer".into()))
+        Err(first_refusal.unwrap_or_else(|| anyhow!("the AI gateway did not answer")))
     }
 
     /// What to change after a refusal, from the server's message.
@@ -583,15 +647,14 @@ impl Gateway {
         body: &Value,
         status: u16,
         text: &str,
-        input: u64,
+        // the tokens of the request, and whether they are more than was known when it was made
+        (input, more): (u64, bool),
         hopeless: bool,
     ) -> Result<Learnt> {
         let t = text.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
         let mut w = way.clone();
-        let limit = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
-            .into_iter()
-            .find(|k| body.get(*k).is_some());
+        let limit = body_limit(body);
         let sent = limit.and_then(|k| body[k].as_u64()).unwrap_or(0);
         let no = has(&[
             "not support",
@@ -621,15 +684,20 @@ impl Gateway {
         // the request and the room for the answer together are more than the model can hold
         if let Some(c) = context_size(&t) {
             let room = limit.is_some() || t.contains("in the completion");
-            if room && way.context != Some(c) && input + 300 < u64::from(c) {
+            if room && (way.context != Some(c) || more) && input + 300 < u64::from(c) {
                 w.context = Some(c);
                 w.room = w.room.or(limit.is_none().then_some(ROOM));
                 return Ok(Learnt::Known(w, "the model's context size"));
             }
         }
         if too_long(&t) && !(about_room && has(&["at most", "maximum allowed number of output"])) {
-            return Err(anyhow!("AI gateway returned {status}: {text}")
-                .context(TooBig::text("the request is too long for the model")));
+            let mut big = TooBig::text("the request is too long for the model");
+            big.fits = context_size(&t).map(|c| {
+                let c = f64::from(c);
+                let room = (sent as f64).clamp(512.0, (c / 4.0).max(512.0));
+                (c - room) / input.max(1) as f64
+            });
+            return Err(anyhow!("AI gateway returned {status}: {text}").context(big));
         }
         if about_room {
             // "this model supports at most 8192 completion tokens"
@@ -775,6 +843,33 @@ impl Gateway {
     }
 }
 
+/// The name of a request's limit for the answer.
+fn body_limit(body: &Value) -> Option<&'static str> {
+    ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+        .into_iter()
+        .find(|k| body.get(*k).is_some())
+}
+
+/// How many tokens the server counted in a request it found too long: "you requested 8721 tokens
+/// (4625 in the messages, 4096 in the completion)", "your request has 4625 input tokens".
+/// `room`: what was asked for the answer.
+fn tokens_counted(t: &str, room: Option<u64>) -> Option<u64> {
+    static P: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [input, whole] = P.get_or_init(|| {
+        [
+            r"(\d[\d,]*)\s*(?:tokens?\s*)?(?:in (?:the|your) (?:messages|prompt|input)|input tokens|prompt tokens|of text input)|(?:prompt|input|messages)(?: is too long:?| contains?| (?:has|have)| resulted in)[^\d]{0,20}(\d[\d,]*)",
+            r"(?:requested|resulted in)[^\d]{0,20}(\d[\d,]*)",
+        ]
+        .map(|p| Regex::new(p).unwrap())
+    });
+    let number = |m: regex::Match| m.as_str().replace(',', "").parse::<u64>().ok();
+    if let Some(c) = input.captures(t) {
+        return number(c.get(1).or(c.get(2))?).filter(|n| *n > 0);
+    }
+    let all = number(whole.captures(t)?.get(1)?)?;
+    Some(all.saturating_sub(room.unwrap_or(0))).filter(|n| *n > 0)
+}
+
 /// The enforced format of a request, "-" for none.
 fn format_of(body: &Value) -> String {
     let f = [&body["response_format"], &body["text"]["format"]];
@@ -792,7 +887,7 @@ fn names(text: &str, param: &str) -> bool {
 }
 
 /// The numbers of a message, "8,192" included.
-fn numbers(t: &str) -> Vec<u64> {
+pub(crate) fn numbers(t: &str) -> Vec<u64> {
     static N: OnceLock<Regex> = OnceLock::new();
     let n = N.get_or_init(|| Regex::new(r"\d{1,3}(?:,\d{3})+|\d+").unwrap());
     n.find_iter(t)
@@ -811,7 +906,7 @@ fn context_size(t: &str) -> Option<u32> {
     (n >= 512).then_some(n)
 }
 
-fn too_long(t: &str) -> bool {
+pub(crate) fn too_long(t: &str) -> bool {
     [
         "context length",
         "context window",
@@ -827,27 +922,9 @@ fn too_long(t: &str) -> bool {
         "reduce the length",
         "request too large",
         "payload too large",
+        "input is too large",
         "token limit",
         "çok uzun",
-    ]
-    .iter()
-    .any(|w| t.contains(w))
-}
-
-/// A filter of the company or the provider did not let the text through.
-fn declined(text: &str) -> bool {
-    let t = text.to_lowercase();
-    [
-        "content_filter",
-        "content filter",
-        "content management policy",
-        "content policy",
-        "responsibleai",
-        "safety system",
-        "guardrail",
-        "data loss prevention",
-        "içerik filtre",
-        "içerik politika",
     ]
     .iter()
     .any(|w| t.contains(w))
@@ -957,6 +1034,14 @@ fn error_in_pieces(s: &str) -> Option<Value> {
     parts(s).into_iter().find_map(error)
 }
 
+/// Why an answer ends before it is complete.
+const CUT: &[&str] = &[
+    "length",
+    "max_tokens",
+    "max_output_tokens",
+    "model_length",
+    "model_context_window_exceeded",
+];
 /// Why an answer ends when a filter stopped it.
 const FILTERED: &[&str] = &["refusal", "content_filter", "safety", "prohibited_content"];
 const STOPPED: &str = "its content filter stopped the answer";
@@ -1104,7 +1189,7 @@ impl Said {
         if text.trim().is_empty() {
             text = v["response"].as_str().unwrap_or_default().to_string();
         }
-        let cut = is(&["length", "max_tokens", "max_output_tokens", "model_length"]);
+        let cut = is(CUT);
         // some servers take the whole answer for a thought
         if text.trim().is_empty() && !cut {
             text = ["reasoning_content", "reasoning", "thinking"]
@@ -1204,7 +1289,7 @@ impl Said {
             ];
             let why = why.into_iter().find_map(Value::as_str);
             let why = why.unwrap_or_default().to_lowercase();
-            out.cut |= matches!(why.as_str(), "length" | "max_tokens");
+            out.cut |= CUT.contains(&why.as_str());
             filtered |= FILTERED.contains(&why.as_str());
             ended |= !why.is_empty() || p["done"] == true || p["type"] == "message_stop";
             if let Some(u) = usage_of(p).or_else(|| usage_of(&p["message"])) {

@@ -7,7 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::ai::{complete_pictures, Ai, Busy, Picture};
+use crate::ai::{complete_pictures, Ai, Busy, Picture, UsedUp};
+use crate::ai_trouble::Away;
 use crate::config::Settings;
 use crate::store::Store;
 
@@ -65,6 +66,13 @@ fn stripes(pick: u64) -> Result<(Picture, [usize; 3])> {
     ))
 }
 
+/// Some servers report an internal error for a picture that the model cannot take.
+fn about_pictures(e: &anyhow::Error) -> bool {
+    let t = format!("{e:#}").to_lowercase();
+    let words = ["image", "vision", "multimodal", "multi-modal", "mmproj"];
+    words.iter().any(|w| t.contains(w))
+}
+
 /// Ask what is on a picture. Ok(why): it cannot read it; an error: the server did not answer.
 pub async fn try_out(ai: &dyn Ai) -> Result<Result<(), String>> {
     let (picture, right) = stripes(RandomState::new().hash_one(0))?;
@@ -72,7 +80,8 @@ pub async fn try_out(ai: &dyn Ai) -> Result<Result<(), String>> {
     let said = match r {
         Ok(s) => s,
         // it says nothing about pictures: the server is busy or cannot be reached
-        Err(e) if e.is::<Busy>() || e.chain().any(|c| c.is::<reqwest::Error>()) => return Err(e),
+        Err(e) if e.is::<Busy>() || e.is::<UsedUp>() => return Err(e),
+        Err(e) if e.is::<Away>() && !about_pictures(&e) => return Err(e),
         Err(e) => return Ok(Err(format!("{e:#}"))),
     };
     let answers = [&said.left, &said.middle, &said.right];

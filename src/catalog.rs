@@ -121,26 +121,35 @@ pub async fn list_models(s: &Settings, t: Target) -> Result<(String, Vec<ModelEn
         v.set_sensitive(true);
         h.insert(HeaderName::from_bytes(header.as_bytes())?, v);
     }
-    if anthropic {
-        h.insert("anthropic-version", HeaderValue::from_static("2026-10-21"));
-    }
-    let resp = crate::http::builder()
+    let http = crate::http::builder()
         .default_headers(h)
         .timeout(Duration::from_secs(20))
-        .build()?
-        .get(&url)
-        .send()
-        .await
-        .with_context(|| format!("error sending request to {url}"))?;
-    let status = resp.status();
-    if !status.is_success() {
+        .build()?;
+    // an older gateway knows only the version before
+    let mut versions = vec!["2026-10-21", "2023-06-01"];
+    let resp = loop {
+        let mut ask = http.get(&url);
+        if anthropic {
+            ask = ask.header("anthropic-version", versions.remove(0));
+        }
+        let resp = ask
+            .send()
+            .await
+            .with_context(|| format!("error sending request to {url}"))?;
+        let status = resp.status();
+        if status.is_success() {
+            break resp;
+        }
         let body = resp.text().await.unwrap_or_default();
+        if anthropic && status == 400 && !versions.is_empty() && body.contains("version") {
+            continue;
+        }
         bail!(
             "{url} answered {}: {}",
             status.as_u16(),
             body.chars().take(300).collect::<String>()
         );
-    }
+    };
     let v: Value = resp
         .json()
         .await

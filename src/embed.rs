@@ -4,6 +4,7 @@
 //! tests that duplicate existing ones, and to give the AI the most relevant tests as context.
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,9 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 use serde_json::{json, Value};
 
+use crate::ai_trouble::{used_up, UsedUp};
 use crate::config::Settings;
+use crate::gateway::{numbers, said, too_long};
 use crate::models::Issue;
 use crate::store::Store;
 
@@ -72,7 +75,7 @@ pub async fn embed_cached(
     }
     for chunk in missing.chunks(32) {
         let inputs: Vec<String> = chunk.iter().map(|(_, t)| t.clone()).collect();
-        let vecs = e.embed(&inputs).await?;
+        let vecs = crate::progress::or_cancelled(e.embed(&inputs)).await?;
         if vecs.len() != inputs.len() {
             bail!(
                 "embedding server returned {} vectors for {} texts",
@@ -103,6 +106,15 @@ pub struct OpenAiEmbedder {
     http: Client,
     url: String,
     model: String,
+    /// Texts the server takes in one request, and characters in one text, as far as it is known
+    most: AtomicUsize,
+    longest: AtomicUsize,
+}
+
+/// A request the server did not accept.
+struct Refusal {
+    status: u16,
+    text: String,
 }
 
 impl OpenAiEmbedder {
@@ -143,17 +155,13 @@ impl OpenAiEmbedder {
                 .build()?,
             url: format!("{}/embeddings", base.trim_end_matches('/')),
             model: s.emb_model.clone(),
+            most: usize::MAX.into(),
+            longest: usize::MAX.into(),
         })
     }
-}
 
-#[async_trait]
-impl Embedder for OpenAiEmbedder {
-    fn model(&self) -> &str {
-        &self.model
-    }
-
-    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+    /// One request, asked again while the server is busy.
+    async fn ask(&self, texts: &[String]) -> Result<Result<Vec<Vec<f32>>, Refusal>> {
         let body = json!({ "model": self.model, "input": texts });
         let mut attempt = 0u32;
         let v: Value = loop {
@@ -166,11 +174,24 @@ impl Embedder for OpenAiEmbedder {
                 .with_context(|| format!("embedding server unreachable: {}", self.url))?;
             let status = resp.status().as_u16();
             let headers = resp.headers().clone();
-            let v: Value = resp.json().await.unwrap_or(Value::Null);
+            let v = resp.text().await.unwrap_or_default();
+            let v: Value = serde_json::from_str(&v).unwrap_or(Value::String(v));
+            if (200..300).contains(&status) {
+                break v;
+            }
+            let (text, asked) = (said(&v), crate::ai::retry_wait(&headers, &v));
+            if used_up(status, &v, asked) {
+                return Err(UsedUp(format!("{text} ({status})")).into());
+            }
             // busy (rate limit / overloaded): wait as asked, for up to about 15 minutes in all
             let busy = matches!(status, 429 | 503 | 529);
-            if (busy && attempt < 30) || (matches!(status, 500 | 502 | 504) && attempt < 3) {
-                let wait = crate::ai::retry_wait(&headers, &v)
+            let down = matches!(status, 500 | 502 | 504) && !too_long(&text.to_lowercase());
+            if let Some(w) = asked.filter(|w| busy && *w > Duration::from_secs(15 * 60)) {
+                let w = crate::ai_trouble::words(w);
+                bail!("the embedding server accepts requests again in about {w}: {text}");
+            }
+            if (busy && attempt < 30) || (down && attempt < 3) {
+                let wait = asked
                     .unwrap_or(Duration::from_secs((5u64 << attempt.min(4)).min(60)))
                     .min(Duration::from_secs(120));
                 tracing::warn!("embedding server returned {status}, retrying in {wait:?}");
@@ -178,10 +199,7 @@ impl Embedder for OpenAiEmbedder {
                 tokio::time::sleep(wait).await;
                 continue;
             }
-            if !(200..300).contains(&status) {
-                bail!("embedding server returned {status}: {v}");
-            }
-            break v;
+            return Ok(Err(Refusal { status, text }));
         };
         let mut data: Vec<(usize, Vec<f32>)> = v["data"]
             .as_array()
@@ -203,6 +221,75 @@ impl Embedder for OpenAiEmbedder {
         let out: Vec<Vec<f32>> = data.into_iter().map(|(_, v)| v).collect();
         if out.iter().any(|v| v.is_empty()) {
             bail!("embedding server returned an empty vector");
+        }
+        if out.len() != texts.len() {
+            let (n, of) = (out.len(), texts.len());
+            bail!("embedding server returned {n} vectors for {of} texts");
+        }
+        Ok(Ok(out))
+    }
+
+    /// What to change after a refusal: fewer texts in a request, or shorter ones. An error when
+    /// neither is likely to help.
+    fn learn(&self, texts: &[String], r: Refusal) -> Result<()> {
+        let t = r.text.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+        let size = texts.iter().map(|t| t.chars().count()).max().unwrap_or(0);
+        let several = texts.len() > 1;
+        let limits = numbers(&t);
+        let long = too_long(&t) || has(&["too large"]) || (has(&["token"]) && !limits.is_empty());
+        let together = several && has(&["batch", "in total", "number of inputs", "array"]);
+        if long && !together && size > 200 {
+            // "at most 512 tokens, but 640 were given"
+            let of: Vec<u64> = limits.into_iter().filter(|n| *n >= 64).collect();
+            let share = match (of.iter().min(), of.iter().max()) {
+                (Some(a), Some(b)) if a < b => (*a as f64 / *b as f64 * 0.9).clamp(0.1, 0.9),
+                _ => 0.5,
+            };
+            self.longest.store((size as f64 * share) as usize, Relaxed);
+        } else if several && matches!(r.status, 400 | 413 | 422 | 500) {
+            let n = texts.len();
+            let named = limits
+                .iter()
+                .map(|l| *l as usize)
+                .filter(|l| (1..n).contains(l));
+            let named = named.max().filter(|_| together);
+            self.most.store(named.unwrap_or(n / 2), Relaxed);
+        } else if size > 1000 && matches!(r.status, 400 | 413 | 422) {
+            self.longest.store(size / 2, Relaxed);
+            // it was the length, not the number of texts
+            self.most.store(usize::MAX, Relaxed);
+        } else {
+            self.longest.store(usize::MAX, Relaxed);
+            bail!("embedding server returned {}: {}", r.status, r.text);
+        }
+        tracing::warn!(
+            "embedding server returned {}: {}; asking for less",
+            r.status,
+            r.text
+        );
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Embedder for OpenAiEmbedder {
+    fn model(&self) -> &str {
+        &self.model
+    }
+
+    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        let mut out = Vec::with_capacity(texts.len());
+        while out.len() < texts.len() {
+            let rest = &texts[out.len()..];
+            let n = self.most.load(Relaxed).clamp(1, rest.len());
+            let longest = self.longest.load(Relaxed);
+            let short = |t: &String| t.chars().take(longest).collect::<String>();
+            let part: Vec<String> = rest[..n].iter().map(short).collect();
+            match self.ask(&part).await? {
+                Ok(v) => out.extend(v),
+                Err(r) => self.learn(&part, r)?,
+            }
         }
         Ok(out)
     }

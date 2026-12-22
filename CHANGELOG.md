@@ -2,6 +2,28 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.78.0
+- Waiting for the AI: a line shows how long a request has been running and whether the AI server is busy. Stop ends the request, and so does closing the dialog.
+- Cancel: cancelling an analysis or another job now also ends the requests that are running, instead of waiting for their answers.
+- Content filters: a text that the filter of your AI gateway refuses no longer stops the other stories. Only that story is left out, and the app names it.
+- Quota: if the quota or budget of the AI gateway is used up, the app says so at once instead of trying again for 30 minutes. If the gateway names a time, the app shows it.
+- Turkish texts: they are no longer shortened more than necessary. The app now learns from the AI server how long a text may be.
+- Connections: if a proxy closes long requests, the app reads the answer piece by piece, which keeps the connection open.
+- Embeddings: long texts and servers that accept only a few texts per request no longer make the similarity search fail.
+- Error messages of the AI server now say what is wrong and what to do, for example that the model is unknown or the API key has no access.
+- AI settings: "Extra request fields" now also work with the Anthropic format, and the model list also works with older gateways.
+
+### Türkçe
+- Yapay zekâyı beklerken: bir satır, isteğin ne kadar süredir çalıştığını ve yapay zekâ sunucusunun meşgul olup olmadığını gösterir. "Durdur" isteği sonlandırır; pencereyi kapatmak da aynı işi görür.
+- İptal: bir analizi veya başka bir işi iptal etmek artık çalışan istekleri de sonlandırır, yanıtları beklenmez.
+- İçerik filtreleri: yapay zekâ ağ geçidinizin filtresinin reddettiği bir metin artık diğer hikâyeleri durdurmaz. Yalnızca o hikâye dışarıda kalır ve uygulama onu belirtir.
+- Kota: yapay zekâ ağ geçidinin kotası veya bütçesi dolduysa uygulama 30 dakika boyunca yeniden denemek yerine bunu hemen bildirir. Ağ geçidi bir süre belirtirse uygulama bunu gösterir.
+- Türkçe metinler: artık gereğinden fazla kısaltılmaz. Uygulama, bir metnin ne kadar uzun olabileceğini yapay zekâ sunucusundan öğrenir.
+- Bağlantılar: bir proxy uzun istekleri kapatıyorsa uygulama yanıtı parça parça okur, böylece bağlantı açık kalır.
+- Gömmeler: uzun metinler ve istek başına az sayıda metin kabul eden sunucular artık benzerlik aramasını başarısız kılmaz.
+- Yapay zekâ sunucusunun hata mesajları artık neyin yanlış olduğunu ve ne yapılacağını söyler; örneğin modelin tanınmadığını veya API anahtarının erişimi olmadığını.
+- Yapay zekâ ayarları: "Ek istek alanları" artık Anthropic biçiminde de çalışır; model listesi eski ağ geçitlerinde de alınır.
+
 ## 0.77.0
 - Test steps: the analysis, the field review and the search for missing stories now read the steps Xray stores for a test. Before, the AI saw only its title and description.
 - Long texts: stories are sent to the AI up to 30,000 characters (3,000 before), acceptance criteria up to 15,000, and tests in full in most cases. If something still has to be shortened, the app names the stories.

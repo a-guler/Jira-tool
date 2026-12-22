@@ -24,10 +24,35 @@ pub struct TokenUsage {
     pub cached: u64,
 }
 
-/// Rough token count: about 4 characters per token for English and code. Used for planning
-/// (batch sizes, rate limits) and when a server reports no usage.
+/// Quarters of a token a character costs, about: four characters of English or code are a token.
+/// Words with letters such as ı, ş and ğ are cut into more pieces, so Turkish has two to three
+/// characters per token.
+fn quarters(c: char) -> u64 {
+    match c {
+        '\0'..='\u{7f}' => 1,
+        '\u{80}'..='\u{24f}' => 6,
+        // other alphabets
+        '\u{250}'..='\u{1fff}' => 2,
+        _ => 5,
+    }
+}
+
+/// Rough token count. Used for planning (batch sizes, rate limits) and when a server reports no
+/// usage.
 pub fn estimate_tokens(text: &str) -> u64 {
-    (text.chars().count() as u64).div_ceil(4)
+    text.chars().map(quarters).sum::<u64>().div_ceil(4)
+}
+
+/// The start of a text that has about `tokens` tokens.
+pub fn start_of(text: &str, tokens: u64) -> &str {
+    let mut left = tokens.saturating_mul(4);
+    for (i, c) in text.char_indices() {
+        match left.checked_sub(quarters(c)) {
+            Some(l) => left = l,
+            None => return &text[..i],
+        }
+    }
+    text
 }
 
 /// About what a picture of a page costs.
@@ -469,11 +494,25 @@ impl Ai for Metered {
             let spread = Duration::from_millis(
                 250 + (u64::from(attempt) * 397 + started.elapsed().subsec_millis() as u64) % 1500,
             );
-            let wait = busy.wait.unwrap_or_else(|| backoff(attempt)) + spread;
-            if started.elapsed() + wait > self.busy_wait {
+            let mut wait = match busy.wait {
+                // "now" again and again would send a request every second
+                Some(w) if w < Duration::from_secs(5) && attempt > 0 => w.max(backoff(attempt - 1)),
+                Some(w) => w,
+                None => backoff(attempt),
+            };
+            // longer than the app may wait: tried twice more, in case it means something else
+            let long = busy.wait.filter(|w| *w > self.busy_wait);
+            if long.is_some() && attempt < 2 {
+                wait = backoff(attempt);
+            }
+            wait += spread;
+            if started.elapsed() + wait > self.busy_wait || (long.is_some() && attempt >= 2) {
                 let mins = self.busy_wait.as_secs() / 60;
                 return Err(err.context(if mins == 0 {
                     "the AI gateway is busy (rate limit or overloaded)".to_string()
+                } else if let Some(w) = long {
+                    let w = crate::ai_trouble::words(w);
+                    format!("the AI gateway accepts requests again in about {w}; try again then")
                 } else {
                     format!(
                         "the AI gateway stayed busy for {mins} minutes; giving up on this request"
@@ -590,6 +629,13 @@ mod tests {
     fn estimates() {
         assert_eq!(estimate_tokens(""), 0);
         assert_eq!(estimate_tokens("abcdefgh"), 2);
+        // between two and three characters per token
+        let tr = "Kullanıcı ödeme sayfasında kartını seçtiğinde sipariş özetini görmelidir. ";
+        let t = tr.repeat(100);
+        let each = t.chars().count() as f64 / estimate_tokens(&t) as f64;
+        assert!((2.0..3.0).contains(&each), "{each}");
+        assert!(estimate_tokens(start_of(&t, 500)).abs_diff(500) < 3);
+        assert_eq!(start_of("short", 10), "short");
         let a = Totals {
             input_tokens: 10,
             output_tokens: 5,

@@ -40,7 +40,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC; on Server/DC the pages after the first are read in parallel, `later_pages`, in Jira's own page size, `SERVER_PAGE` asked), parse issues and links, create issues, create links |
 | AI gateway client | `src/ai.rs`, `src/gateway.rs`, `src/answer.rs`, `src/loose_json.rs` | `Ai` trait; `Gateway` with OpenAI-compatible, Responses and Anthropic Messages adapters that learns what each model accepts; a reader that takes an answer in any form; `Entries` for questions about many issues (§ Any model); retries, timeouts |
 | Privacy | `src/privacy.rs`, `src/pictures.rs` | `Private` and `PrivateEmbedder` wrap the AI and the embedding model: everything sent is masked in one place, names come back in the answer, each request is listed; whether the model reads images |
-| Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
+| Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; learns how many texts and how long a text the server takes; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
 | Publisher | `src/publisher.rs`, `src/publish_fields.rs` | Turns approved drafts into Jira issues and links, assigned and in their test set; dry-run and per-run cap; suggestions for the fields |
@@ -49,6 +49,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Secrets | `src/secrets.rs` | `SecretStore` trait: tokens in the database (server) or the OS credential manager (desktop, via `keyring`) |
 | Model catalog | `src/catalog.rs` | Lists the models of the AI / embedding server (`GET /v1/models`, Anthropic and Ollama shapes too) for the settings page |
 | Light model | `src/ai.rs` (`Tier`, `Light`) | Requests carry a tier: `Main` or `Light`. The gateway sends `Light` to `AI_LIGHT_MODEL` (main model if unset). The brief is always `Light`; stories under `AI_LIGHT_STORY_TOKENS` too, batched separately |
+| AI server trouble | `src/ai_trouble.rs` | Tells a used-up quota from a busy server and a content filter from a missing permission; words for refusals and lost connections |
 | Limits | `src/limits.rs` | `Metered` wraps every AI backend: waits for requests/tokens-per-minute limits and counts tokens (server `usage`, else estimated) and the time spent waiting for answers (`Totals::ai_ms`); token estimates for batch sizing |
 | Progress | `src/progress.rs` | Progress of a running analysis: stage, stories done, re-used and failed, time left; cancel flag; each step's time, AI answers and AI wait (`StepTime`), saved with the report as `totals.timings` |
 | Updates | `src/updates.rs` | `Updater` trait and shared update status (checking, available, downloading, installing, restarting) |
@@ -1003,6 +1004,17 @@ The gateway client only needs a base URL, an auth header and a model name, all f
 - **Many entries** (`Entries`): `each` returns what was found per entry and asks again only for missing ones, in halves when a
   request is too long or a filter refuses it, so one bad entry costs only itself. `together` is for questions about a whole
   (epics, categories, questions). What a model can take (`Learned`) is used for the rest of the job.
+- **Refusals** (`ai_trouble.rs`): a filter (446, 451, or a 400/403 that says so) is `Declined`, which costs only the text it is about.
+  A 403 without a reason counts as one while the model has answered other requests, up to 8 in a row; then it is an error.
+  `UsedUp` (quota or budget) is never retried, `Busy` is waited out in `Metered`. A wait longer than *Keep retrying* is tried
+  twice more and then given up with the time the server named.
+- **Lost connections**: closed before the answer came, the request is repeated; the second time (or at once when it was quiet for
+  20 s) the answer is read as a stream, which keeps proxies from closing it. The way is kept like any other.
+- **Lengths**: `estimate_tokens` weighs characters (Turkish and other letters outside ASCII count more). Real counts from
+  answers and refusals correct it per model (`counted`, `at_most`), and `TooBig.fits` says which share of a text can stay.
+- **Cancelling**: a job runs in `progress::job`; `or_cancelled` drops the request the job waits for, which closes the connection.
+  In the page, `api(path, {ai: text})` shows the waiting line with *Stop* (`aiWait`); stopping or closing the dialog ends the
+  request, and the server drops the handler with everything it waits for. Tests: `tests/ai_server.rs`.
 - **Failures**: `NoAnswers` when nothing was answered and earlier results exist: the job fails and they stay
   (`tests/ai_outage.rs`). Otherwise the job counts what is missing and gives the reason. `from_ai` keeps an error of the AI
   apart from one of Jira with the same status.
@@ -1151,7 +1163,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
 | `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
-| `POST /api/privacy/preview`, `GET/DELETE /api/privacy/sent`, `GET /api/privacy/sent/{id}`, `GET /api/ai/pictures` | What would be sent, what was sent, whether the model reads images |
+| `POST /api/privacy/preview`, `GET/DELETE /api/privacy/sent`, `GET /api/privacy/sent/{id}`, `GET /api/ai/pictures`, `GET /api/ai/wait` | What would be sent, what was sent, whether the model reads images |
 
 ## 7. Roadmap
 

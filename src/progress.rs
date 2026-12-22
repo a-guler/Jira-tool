@@ -1,7 +1,8 @@
 //! Progress of a running analysis, polled by the UI.
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -140,10 +141,46 @@ pub struct Snapshot {
 /// The running step: which, since when, and the AI totals when it started.
 type RunningStep = (Stage, Instant, Totals);
 
+/// The job was cancelled by the user.
+#[derive(Debug)]
+pub struct Cancelled;
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("analysis cancelled")
+    }
+}
+impl std::error::Error for Cancelled {}
+
+tokio::task_local! {
+    /// Whether the user cancelled the job this work belongs to.
+    static STOP: Arc<AtomicBool>;
+}
+
+/// The work of the job `t`: its requests to the AI end when the user cancels it.
+pub async fn job<F: Future>(t: &Tracker, work: F) -> F::Output {
+    STOP.scope(t.cancel.clone(), work).await
+}
+
+/// `work`, which changes nothing, unless the user cancels the job in the meantime.
+pub async fn or_cancelled<T>(work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
+    let Ok(stop) = STOP.try_with(Arc::clone) else {
+        return work.await;
+    };
+    let cancelled = async {
+        while !stop.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    };
+    tokio::select! {
+        r = work => r,
+        _ = cancelled => Err(Cancelled.into()),
+    }
+}
+
 /// Shared between the analysis task and the API.
 pub struct Tracker {
     snap: Mutex<Snapshot>,
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
     started: Instant,
     /// When the analysis step started and how many stories were then already done (re-used).
     analyse_start: Mutex<Option<(Instant, usize)>>,
@@ -168,7 +205,7 @@ impl Tracker {
                 started_at: crate::dates::stamp(),
                 ..Default::default()
             }),
-            cancel: AtomicBool::new(false),
+            cancel: Default::default(),
             started: Instant::now(),
             analyse_start: Mutex::new(None),
             meter: Mutex::new(None),

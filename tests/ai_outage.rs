@@ -37,7 +37,11 @@ impl Ai for Flaky {
             let e = anyhow::anyhow!("{WHY}");
             // a refused text: the others of the request are asked without it
             let one = !self.out.lock().unwrap()[0].is_empty();
-            return Err(if one { e.context(Declined) } else { e });
+            return Err(if one {
+                e.context(Declined::ByFilter)
+            } else {
+                e
+            });
         }
         DemoAi.complete(system, user, schema).await
     }

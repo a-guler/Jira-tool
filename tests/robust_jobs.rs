@@ -143,7 +143,7 @@ async fn an_ai_outage_keeps_the_last_report() {
     // the AI answers for no story: the run fails, the report stays
     *ai.fail_on.lock().unwrap() = " ".into();
     let (code, e) = up.send("POST", again, json!({})).await;
-    assert_eq!((code, up.state().await.as_str()), (500, "failed"));
+    assert_eq!((code, up.state().await.as_str()), (502, "failed"));
     assert!(
         e["detail"]
             .as_str()

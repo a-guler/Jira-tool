@@ -2,6 +2,7 @@
 //! draft new test cases with the company AI gateway, and add approved ones to Jira.
 pub mod access;
 pub mod ai;
+pub mod ai_trouble;
 pub mod analyzer;
 pub mod answer;
 pub mod audit;

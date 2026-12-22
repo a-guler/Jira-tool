@@ -16,9 +16,11 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+pub use crate::ai_trouble::UsedUp;
 use crate::answer::{self, End, Read, Unread};
 pub use crate::gateway::Gateway;
-use crate::limits::{Meter, Problem, TokenUsage};
+use crate::limits::{estimate_tokens, Meter, Problem, TokenUsage};
+use crate::progress::{or_cancelled, Cancelled};
 
 /// A text-completion backend. Implemented by [`Gateway`] and the demo fake.
 #[async_trait]
@@ -479,22 +481,29 @@ pub struct TooBig {
     pub why: String,
     /// It is the text of the request that is too long
     pub text: bool,
+    /// The share of the request that fits, when the server said enough to tell
+    pub fits: Option<f64>,
 }
 
 impl TooBig {
     pub fn text(why: &str) -> Self {
-        let (why, text) = (why.into(), true);
-        Self { why, text }
+        let (why, text, fits) = (why.into(), true, None);
+        Self { why, text, fits }
     }
     pub fn answer(why: impl Into<String>) -> Self {
-        let (why, text) = (why.into(), false);
-        Self { why, text }
+        let (why, text, fits) = (why.into(), false, None);
+        Self { why, text, fits }
     }
 }
 
 /// A filter of the model, the provider or the company turned the request down.
 #[derive(Clone, Debug)]
-pub struct Declined;
+pub enum Declined {
+    /// The answer says so
+    ByFilter,
+    /// Refused, while other requests are answered: most likely because of this text
+    Alone,
+}
 
 /// Whether an error is about the AI (and not about Jira, which a feature reads too).
 pub fn from_ai(e: &anyhow::Error) -> bool {
@@ -502,6 +511,8 @@ pub fn from_ai(e: &anyhow::Error) -> bool {
         || e.downcast_ref::<Declined>().is_some()
         || e.downcast_ref::<BadAnswer>().is_some()
         || e.downcast_ref::<NoAnswers>().is_some()
+        || e.downcast_ref::<UsedUp>().is_some()
+        || e.downcast_ref::<crate::ai_trouble::Away>().is_some()
         || e.downcast_ref::<Busy>().is_some();
     typed || format!("{e:#}").contains("AI gateway")
 }
@@ -517,7 +528,10 @@ impl std::fmt::Display for TooBig {
 }
 impl std::fmt::Display for Declined {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a content filter turned the request down")
+        f.write_str(match self {
+            Self::ByFilter => "a content filter turned the request down",
+            Self::Alone => "the AI gateway refused this request, although it answered others: a filter may have stopped the text, or the access has ended",
+        })
     }
 }
 impl std::fmt::Display for BadAnswer {
@@ -583,11 +597,12 @@ enum Of {
     Each,
 }
 
-/// Less of a text that is too long for the model: its start, and some of its end, where the
-/// question often is.
-fn shortened(t: &str) -> String {
+/// The share `keep` of a text that is too long for the model: its start, and some of its end,
+/// where the question often is.
+fn shortened(t: &str, keep: f64) -> String {
     let n = t.chars().count();
-    let (start, end) = (n * 2 / 5, n / 10);
+    let kept = (n as f64 * keep) as usize;
+    let (start, end) = (kept - kept / 5, kept / 5);
     let first: String = t.chars().take(start).collect();
     let last: String = t.chars().skip(n - end).collect();
     format!("{first}\n[… left out, as the text is too long …]\n{last}")
@@ -632,25 +647,39 @@ async fn ask<T: JsonSchema>(
         let form = (round < ROUNDS).then_some(&strict);
         let mut shorter = 0;
         let text = loop {
-            let answer = match pictures.is_empty() {
-                true => ai.complete(&system, &question, form).await,
-                false => {
-                    let ask = ai.complete_with(Tier::Main, &system, &question, pictures, form);
-                    ask.await.map(|r| r.0)
+            let asked = async {
+                match pictures.is_empty() {
+                    true => ai.complete(&system, &question, form).await,
+                    false => {
+                        let ask = ai.complete_with(Tier::Main, &system, &question, pictures, form);
+                        ask.await.map(|r| r.0)
+                    }
                 }
             };
+            let answer = or_cancelled(asked).await;
             let e = match answer {
                 Ok(t) => break t,
                 Err(e) => e,
             };
-            let long = e.downcast_ref::<TooBig>().is_some_and(|t| t.text);
-            if long && of == Of::One && round == 1 && shorter < 3 && user.len() > 2000 {
+            if e.is::<Cancelled>() {
+                return Err(e);
+            }
+            let big = e.downcast_ref::<TooBig>().filter(|t| t.text);
+            if let Some(big) =
+                big.filter(|_| of == Of::One && round == 1 && shorter < 3 && user.len() > 2000)
+            {
                 shorter += 1;
+                // the instructions stay whole
+                let (s, u) = (
+                    estimate_tokens(&system) as f64,
+                    estimate_tokens(&user) as f64,
+                );
+                let fits = big.fits.map_or(0.5, |f| ((s + u) * f * 0.95 - s) / u);
                 if !less {
                     less = true;
                     crate::fit::cut("");
                 }
-                user = shortened(&user);
+                user = shortened(&user, fits.clamp(0.1, 0.9));
                 question = user.clone();
                 let why = "the text was too long for the model: only part of it was sent";
                 tracing::warn!("{why} ({} characters)", user.len());
@@ -1042,14 +1071,15 @@ pub fn retry_wait(headers: &reqwest::header::HeaderMap, body: &Value) -> Option<
             return Some(Duration::from_millis(wait.max(0) as u64));
         }
     }
-    let resets = [
-        "x-ratelimit-reset-requests",
-        "x-ratelimit-reset-tokens",
-        "x-ratelimit-reset",
-    ]
-    .iter()
-    .filter_map(|k| h(k).and_then(parse_duration))
-    .max();
+    let limits = ["-requests", "-tokens", ""].map(|k| {
+        let left = h(&format!("x-ratelimit-remaining{k}")).and_then(|v| v.parse::<f64>().ok());
+        let reset = h(&format!("x-ratelimit-reset{k}")).and_then(until);
+        (left, reset)
+    });
+    // the limit that is used up, when the server says which one it is
+    let used = limits.iter().filter(|(left, _)| *left == Some(0.0));
+    let resets = used.filter_map(|l| l.1).max();
+    let resets = resets.or_else(|| limits.iter().filter_map(|l| l.1).max());
     if resets.is_some() {
         return resets;
     }
@@ -1061,6 +1091,24 @@ pub fn retry_wait(headers: &reqwest::header::HeaderMap, body: &Value) -> Option<
             .unwrap_or_else(|| v.to_string()),
     };
     wait_in_text(&msg)
+}
+
+/// When a limit starts again: how long that takes ("20s"), or the time itself (seconds or
+/// milliseconds since 1970, or a date).
+fn until(v: &str) -> Option<Duration> {
+    let from_now = |ms: f64| {
+        let now = jiff::Timestamp::now().as_millisecond() as f64;
+        Duration::from_secs_f64((ms - now).max(0.0) / 1000.0)
+    };
+    match v.parse::<f64>() {
+        Ok(n) if n > 1e11 => Some(from_now(n)),
+        Ok(n) if n > 1e9 => Some(from_now(n * 1000.0)),
+        Ok(n) => Some(Duration::from_secs_f64(n.max(0.0))),
+        Err(_) => match v.parse::<jiff::Timestamp>() {
+            Ok(t) => Some(from_now(t.as_millisecond() as f64)),
+            Err(_) => parse_duration(v),
+        },
+    }
 }
 
 /// "20s", "1m30s", "250ms", "1h", "1.5" (seconds).

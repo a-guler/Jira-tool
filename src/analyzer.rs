@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use serde_json::{json, Value};
 
-use crate::ai::{complete_json, Ai, Entries, Learned, Light, Tier};
+use crate::ai::{complete_json, Ai, BadAnswer, Declined, Entries, Learned, Light, Tier, TooBig};
 use crate::config::Settings;
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::fit;
@@ -82,15 +82,7 @@ mod language_tests {
 /// Raise when prompts or the result format change, so earlier cached results are not re-used.
 const CACHE_VERSION: &str = "1";
 
-/// The run was cancelled by the user.
-#[derive(Debug)]
-pub struct Cancelled;
-impl std::fmt::Display for Cancelled {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("analysis cancelled")
-    }
-}
-impl std::error::Error for Cancelled {}
+pub use crate::progress::Cancelled;
 
 /// A story the AI still has to analyse.
 #[derive(Clone)]
@@ -146,10 +138,9 @@ fn clip_tokens(text: &str, tokens: u64) -> String {
     if estimate_tokens(text) <= tokens {
         return text.to_string();
     }
-    let keep = (tokens as usize).saturating_mul(4);
     format!(
         "{} …[cut to fit the model's context window]",
-        text.chars().take(keep).collect::<String>()
+        crate::limits::start_of(text, tokens)
     )
 }
 
@@ -905,7 +896,13 @@ impl Analyzer {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         // stories, tests and NCRs at the same time
-        let (fetched, ncrs) = tokio::join!(self.fetch(project), self.fetch_ncrs_with_note(project));
+        let read = async {
+            Ok(tokio::join!(
+                self.fetch(project),
+                self.fetch_ncrs_with_note(project)
+            ))
+        };
+        let (fetched, ncrs) = crate::progress::or_cancelled(read).await?;
         let (reqs, mut tests) = fetched?;
         let mut warnings: Vec<String> = limit_warnings(reqs.len(), tests.len());
         let ncrs = match ncrs {
@@ -932,7 +929,18 @@ impl Analyzer {
                 ..Default::default()
             }
         } else {
-            let ai_brief = self.project_brief(project, &reqs, &ncrs).await?;
+            let ai_brief = match self.project_brief(project, &reqs, &ncrs).await {
+                Ok(b) => b,
+                // about this one request only: the stories can be analysed without it
+                Err(e) if e.is::<Declined>() || e.is::<TooBig>() || e.is::<BadAnswer>() => {
+                    tracing::warn!("{project}: no project brief: {e:#}");
+                    warnings.push(format!(
+                        "The AI wrote no summary of the project, so the stories were analysed without it: {e:#}"
+                    ));
+                    ProjectBrief::default()
+                }
+                Err(e) => return Err(e),
+            };
             // the fields the user corrected on the Project knowledge page win
             self.effective_brief(project, &ai_brief)
         };
