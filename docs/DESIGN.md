@@ -334,6 +334,22 @@ page, which `page_changes` compares.
 Prompt redaction (`ai.rs`) keeps `password: …` style masking on one line, so it can no longer
 swallow the next line of a prompt.
 
+### Feedback on drafts (`feedback.rs`)
+
+A draft is named `test:<id>`, `story:<gap>` or `plan:<document>:<item>`. `POST …/feedback {on, text}`
+brings the draft into one form (`of_test`, `of_gap`, `of_plan_story`), asks the AI for the whole new
+version, and merges it over the old one (`Merge`): an empty field keeps the old text unless the answer
+names it in `cleared`, unknown priorities and types are not taken, a criterion that stayed keeps its id
+(tests point to it) and its evidence, and texts that differ only in quotes stay (`quiet`). The change
+list is computed (`align`, `differences`), never taken from the answer. The version is saved only when
+the draft still is what the AI got (409 otherwise), and its status goes back to `draft`.
+
+Table `draft_feedback` keeps each message with the versions before and after; undo writes `before` back
+and marks the message `undone`. The bug dialog (`POST …/bugs/feedback`) stores nothing: the page holds
+the versions. `remember` items are offered only; `POST …/feedback/remember` adds one to a list of the
+project knowledge. The list `application` goes only into prompts it shares a word with
+(`Knowledge::application_text`), so a new fact re-analyses the stories it concerns and no others.
+
 ### From a specification to Jira (`specplan.rs`)
 
 Setting `specplan:{project}:{doc}` holds the `Plan` of a document: epics, stories with criteria, tests, test sets, and the notes of

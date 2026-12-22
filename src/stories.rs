@@ -1852,6 +1852,9 @@ impl Analyzer {
         }
         d.summary = clip(d.summary.trim(), 255);
         let checks = self.check_draft(&d, &keys, &stories).await;
+        // what was said about an earlier draft is not about this one
+        self.store
+            .delete_feedback(project, &format!("story:{id}"))?;
         self.update_gap(project, id, |g| {
             g["draft"] = json!({
                 "summary": d.summary, "user_story": d.user_story, "description": d.description,

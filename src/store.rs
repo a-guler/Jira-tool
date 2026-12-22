@@ -148,6 +148,16 @@ CREATE TABLE IF NOT EXISTS run_files (
     sent_at TEXT
 );
 CREATE INDEX IF NOT EXISTS run_files_test ON run_files(project, execution, test);
+-- What reviewers told the AI about a draft and what it changed. `draft` names the draft:
+-- test:12, story:<gap>, plan:<document>:<item>.
+CREATE TABLE IF NOT EXISTS draft_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    body TEXT NOT NULL,                      -- JSON, see feedback.rs
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS draft_feedback_draft ON draft_feedback(project, draft);
 -- A test execution's results as read on a day: the burndown when runs carry no dates.
 CREATE TABLE IF NOT EXISTS run_days (
     project TEXT NOT NULL,
@@ -194,6 +204,7 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("signoffs", "signoffs WHERE project = ?1"),
     ("run_results", "run_results WHERE project = ?1"),
     ("run_files", "run_files WHERE project = ?1"),
+    ("draft_feedback", "draft_feedback WHERE project = ?1"),
 ];
 
 /// A result recorded in the app: what was recorded, when, and when it was sent.
@@ -1553,6 +1564,61 @@ impl Store {
             "UPDATE drafts SET status = ?1, reviewer = COALESCE(?2, reviewer), note = COALESCE(?3, note), \
              updated_at = ?4 WHERE id = ?5",
             params![status, reviewer, note, now(), id])?;
+        Ok(())
+    }
+
+    /// Feedback on a draft, oldest first: (id, message).
+    pub fn feedback(&self, project: &str, draft: &str) -> Result<Vec<(i64, Value)>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT id, body FROM draft_feedback WHERE project = ?1 AND draft = ?2 ORDER BY id",
+        )?;
+        let rows = st.query_map([project, draft], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut out = vec![];
+        for r in rows {
+            let (id, body): (i64, String) = r?;
+            out.push((id, serde_json::from_str(&body)?));
+        }
+        Ok(out)
+    }
+
+    /// How many messages each draft of a project has.
+    pub fn feedback_counts(
+        &self,
+        project: &str,
+    ) -> Result<std::collections::BTreeMap<String, u64>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT draft, COUNT(*) FROM draft_feedback WHERE project = ?1 GROUP BY draft",
+        )?;
+        let rows = st.query_map([project], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn add_feedback(&self, project: &str, draft: &str, body: &Value) -> Result<i64> {
+        let db = self.db.locked();
+        db.execute(
+            "INSERT INTO draft_feedback(project, draft, body, at) VALUES (?1, ?2, ?3, ?4)",
+            params![project, draft, body.to_string(), now()],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    pub fn update_feedback(&self, id: i64, body: &Value) -> Result<()> {
+        self.db.locked().execute(
+            "UPDATE draft_feedback SET body = ?1 WHERE id = ?2",
+            params![body.to_string(), id],
+        )?;
+        Ok(())
+    }
+
+    /// Forget the feedback on a draft, or on every draft of a specification (`plan:<document>:`).
+    pub fn delete_feedback(&self, project: &str, draft: &str) -> Result<()> {
+        self.db.locked().execute(
+            "DELETE FROM draft_feedback WHERE project = ?1 AND (draft = ?2 \
+             OR (substr(?2, -1) = ':' AND substr(draft, 1, length(?2)) = ?2))",
+            [project, draft],
+        )?;
         Ok(())
     }
 

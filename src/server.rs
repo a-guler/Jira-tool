@@ -611,6 +611,16 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/bugs/steps", get(bug_steps))
         .route("/api/projects/{key}/bugs/draft", post(draft_bug))
+        .route("/api/projects/{key}/bugs/feedback", post(report_feedback))
+        .route(
+            "/api/projects/{key}/feedback",
+            get(feedback_on).post(give_feedback),
+        )
+        .route("/api/projects/{key}/feedback/undo", post(undo_feedback))
+        .route(
+            "/api/projects/{key}/feedback/remember",
+            post(remember_feedback),
+        )
         .route("/api/projects/{key}/bugs", post(create_bug))
         .route("/api/projects/{key}/tracking", get(tracking))
         .route("/api/projects/{key}/executions/{exec}", get(execution))
@@ -1855,6 +1865,7 @@ async fn drafts(
     Query(q): Query<DraftQuery>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let a = app.get();
+    let said = a.store.feedback_counts(&key)?;
     // each draft also as a Gherkin scenario, for teams that write Cucumber tests
     let out = a
         .store
@@ -1864,6 +1875,7 @@ async fn drafts(
             let g = crate::gherkin::scenario(&d.test, &[], 0);
             let mut v = serde_json::to_value(&d).unwrap_or_default();
             v["gherkin"] = json!(g);
+            v["feedback"] = json!(said.get(&format!("test:{}", d.id)).unwrap_or(&0));
             v
         })
         .collect();
@@ -2152,7 +2164,7 @@ async fn edit_draft(
     let d = editable(&a, id)?;
     a.store.update_test(id, &t)?;
     // how the team corrects drafts is something the AI can learn from
-    if let Err(e) = a.note_edit(&d.project, id, &d.covers, &d.test, &t) {
+    if let Err(e) = a.note_edit(&d.project, id, &d.covers, &d.test, &t, "") {
         tracing::warn!("draft correction not noted: {e:#}");
     }
     Ok(Json(a.store.get_draft(id)?))
@@ -5248,6 +5260,123 @@ async fn draft_bug(
     b.test = issue_key(&b.test)?;
     b.execution = any_key(&b.execution)?;
     Ok(Json(a.draft_bug(&key, &b).await?))
+}
+
+/// 404 for a draft that is not there, 409 when it cannot be changed (any more), 400 for the message.
+fn feedback_error(e: anyhow::Error) -> ApiError {
+    let m = format!("{e:#}");
+    let of = |list: &[&str]| list.iter().any(|x| m.contains(x));
+    let status = if of(&["no draft ", "no gap ", "no item ", "no document "]) {
+        StatusCode::NOT_FOUND
+    } else if of(&["already in Jira", "in the meantime", "edited after this"]) {
+        StatusCode::CONFLICT
+    } else if of(&[
+        "write what to change",
+        "is too long",
+        "draft the story first",
+        "nothing to undo",
+        "an entry has",
+        "unknown knowledge list",
+        "at most 300 entries",
+    ]) {
+        StatusCode::BAD_REQUEST
+    } else {
+        tracing::warn!("feedback on a draft: {m}");
+        return ApiError(StatusCode::BAD_GATEWAY, jira_error_text(&e));
+    };
+    ApiError(status, m)
+}
+
+#[derive(Deserialize)]
+struct FeedbackOn {
+    on: String,
+}
+
+/// What was said about a draft: `on` is test:12, story:<gap> or plan:<document>:<item>.
+async fn feedback_on(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<FeedbackOn>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let v = a.feedback_on(&key, &q.on).await.map_err(feedback_error)?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct FeedbackText {
+    on: String,
+    text: String,
+}
+
+/// The reviewer says what to change; the AI changes the draft (never anything in Jira).
+async fn give_feedback(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<FeedbackText>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    need_ai(&a)?;
+    let v = a.feedback(&key, &b.on, &b.text).await;
+    Ok(Json(v.map_err(feedback_error)?))
+}
+
+#[derive(Deserialize)]
+struct UndoFeedback {
+    on: String,
+    /// Also when the draft was edited by hand after the change
+    #[serde(default)]
+    edited: bool,
+}
+
+async fn undo_feedback(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<UndoFeedback>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().undo_feedback(&key, &b.on, b.edited).await;
+    Ok(Json(v.map_err(feedback_error)?))
+}
+
+#[derive(Deserialize)]
+struct RememberFeedback {
+    kind: String,
+    text: String,
+}
+
+/// Keep something the reviewer said in the project knowledge.
+async fn remember_feedback(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<RememberFeedback>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    a.remember(&key, &b.kind, &b.text).map_err(feedback_error)?;
+    Ok(Json(json!({"saved": true})))
+}
+
+/// Feedback on a bug or NCR in the dialog: nothing is stored.
+async fn report_feedback(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(mut b): Json<crate::feedback::ReportFeedback>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    need_ai(&a)?;
+    b.test = issue_key(&b.test)?;
+    b.story = any_key(&b.story)?;
+    let v = a.revise_report(&key, &b).await;
+    Ok(Json(v.map_err(feedback_error)?))
+}
+
+fn need_ai(a: &Analyzer) -> ApiResult<()> {
+    if crate::settings::ai_configured(&a.s) {
+        return Ok(());
+    }
+    Err(ApiError(
+        StatusCode::BAD_REQUEST,
+        "connect the AI first".into(),
+    ))
 }
 
 /// Create the reviewed bug in Jira.

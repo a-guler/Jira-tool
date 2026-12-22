@@ -465,6 +465,13 @@
   .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
   .gap-ev summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:4px; } .gap-ev ul { margin:6px 0 0; padding-left:18px; font-size:13px; } .gap-ev li { margin:2px 0; }
   .gap-done { margin-top:8px; font-size:14px; }
+  .fb { border:1px solid var(--line); border-radius:8px; background:var(--subtle); padding:10px 12px; margin-top:10px; display:flex; flex-direction:column; gap:8px; font-size:13px; }
+  .fb-log { display:flex; flex-direction:column; gap:8px; max-height:340px; overflow:auto; } .fb-log:empty { display:none; }
+  .fb-me { align-self:flex-end; max-width:80%; background:var(--accent-soft); border-radius:8px 8px 2px 8px; padding:6px 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .fb-ai { align-self:flex-start; max-width:92%; background:var(--card); border:1px solid var(--line); border-radius:8px 8px 8px 2px; padding:6px 10px; overflow-wrap:anywhere; } .fb-ai.undone { opacity:.6; }
+  .fb-ch { list-style:none; margin:4px 0 0; padding:0; } .fb-ch li { padding:2px 0; } .fb-ch b { font-weight:600; } .fb-ch del { color:var(--muted); } .fb-ch ins { text-decoration:none; background:var(--ok-soft); }
+  .fb-act { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:6px; } .fb-rem { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .fb-form { display:flex; gap:8px; align-items:flex-end; } .fb-form textarea { flex:1; min-height:34px; resize:vertical; } .fb-quick { display:flex; gap:6px; flex-wrap:wrap; }
   .sd-editor { display:flex; flex-direction:column; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
   .sd-editor label { display:flex; flex-direction:column; gap:4px; font-size:13px; } .sd-editor label > span, .sd-h > span:first-child { font-weight:600; }
   .sd-editor > button.small { align-self:flex-start; } .sd-h { display:flex; gap:10px; align-items:baseline; font-size:13px; } .sd-crits { display:flex; flex-direction:column; gap:6px; }
@@ -4337,6 +4344,28 @@ async function bugDialog(x, t, pre = {}) {
         if (pre.done) pre.done(r.key); else openExecution(x.key, true);
       } catch (e) { msg("Error: " + e.message); idle(); }
     }
+    // feedback: the draft is only in this dialog, so the page keeps the versions
+    const chat = { v: { messages: [], undo: null }, past: [] };
+    const now = () => ({ summary: f.summary.value, steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean), expected: f.expected.value, actual: f.actual.value,
+      environment: f.environment.value, severity: f.severity?.value || "", priority: f.priority?.value || "" });
+    const put = v => { for (const k of ["summary", "expected", "actual", "environment", "severity", "priority"]) if (f[k]) f[k].value = v[k]; f.steps.value = v.steps.join("\n"); f.steps.rows = Math.min(12, Math.max(3, v.steps.length + 1)); };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const undoable = () => { const p = chat.past[chat.past.length - 1]; chat.v.undo = p ? { id: p.id, edited: !same(p.after, now()) } : null; return { ...chat.v }; };
+    const talk = {
+      send: async text => {
+        const before = now();
+        const r = await api(`/api/projects/${key}/bugs/feedback`, { method: "POST", body: JSON.stringify({ text, draft: before, test: t.test, story: d.story?.key || "", issue_type: f.type.value,
+          happened: st.actual, said: chat.v.messages.map(m => ({ text: m.text, reply: m.reply, undone: !!m.undone })) }) });
+        if (!same(before, now())) throw new Error("the draft was changed in the meantime: send your message again");
+        const id = chat.v.messages.length + 1;
+        chat.v.messages.push({ id, text, reply: r.reply, changes: r.changes, remember: r.remember });
+        if (r.changes.length) { put(r.draft); chat.past.push({ id, before, after: now() }); }
+        return undoable();
+      },
+      undo: async () => { const p = chat.past.pop(); put(p.before); chat.v.messages.find(m => m.id === p.id).undone = true; return undoable(); },
+    };
+    const on = `report:${t.test}:${Date.now()}`;
+    dlg.addEventListener("close", () => { delete fbState.nodes[on]; });
     const field = (label, input, hint) => el("label", { class: "bug-f" }, el("span", {}, label), input, hint ? el("small", { class: "muted", translate: "no" }, hint) : null);
     // what the AI left out was taken from the test and the tester's words
     const left = (d.filled || []).map(k => ({ steps: "Steps to reproduce", expected: "Expected result", actual: "Actual result", summary: "Summary" })[k]).filter(Boolean);
@@ -4355,6 +4384,7 @@ async function bugDialog(x, t, pre = {}) {
       d.components.length ? el("div", { class: "bug-f" }, el("span", {}, "Components"),
         el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
           el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null,
+      el("div", { class: "bug-f" }, el("span", {}, "Feedback for the AI"), feedbackChat({ on, kind: "report", talk })),
       meta,
       filesAt,
       el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", jk(t.test), " ", el("span", {}, "(test)"),
@@ -4366,6 +4396,115 @@ async function bugDialog(x, t, pre = {}) {
     f.summary.focus();
   }
 }
+
+// ---- feedback on a draft, as a chat: say what to change, the AI changes the draft
+// The open chats keep their page element, so a list that is drawn again keeps what is typed.
+const fbState = { nodes: {}, open: new Set() };
+const FB_QUICK = {
+  test: [["More steps", "Add more steps: split steps that do several things and add checks that are missing."], ["Fewer steps", "Too many steps: join steps that belong together and leave out trivial ones."],
+    ["Add test data", "Add exact test data to the steps that need it."], ["Clearer expected results", "Make the expected results more precise: what exactly does the tester see?"]],
+  story: [["More criteria", "Add more acceptance criteria: errors and limits are missing."], ["Fewer criteria", "Too many acceptance criteria: join those that belong together."],
+    ["Shorter description", "Make the description shorter."], ["Clearer criteria", "Make the acceptance criteria easier to test: exact values and visible results."]],
+  report: [["More steps", "Add more steps to reproduce it."], ["Shorter", "Make the report shorter."], ["Clearer summary", "Make the summary more precise."]],
+};
+const FB_FIELD = { title: "Title", scenario: "Scenario", type: "Type", priority: "Priority", preconditions: "Preconditions", summary: "Summary", user_story: "User story", description: "Description",
+  expected: "Expected result", actual: "Actual result", environment: "Environment", severity: "Severity" };
+const FB_ENTRY = { steps: "Step", criteria: "Criterion", questions: "Question" };
+const FB_KIND = { application: "Where things are in the application", test_rules: "How to write tests", story_rules: "How to write stories", rules: "Business rule", environment: "Test environment and data" };
+// one change: what it is, and the old and new text where that helps
+function fbChange(c) {
+  const t = v => typeof v === "string" ? v : v?.action != null ? v.action : v?.text ?? "";
+  const pair = (a, b) => [a ? el("del", { translate: "no" }, a) : null, a && b ? " → " : null, b ? el("ins", { translate: "no" }, b) : null];
+  if (!c.op) return el("li", {}, el("b", {}, FB_FIELD[c.field] || c.field), " ", pair(c.was, c.now || (c.was ? "–" : "")));
+  const name = FB_ENTRY[c.field] || "Step", head = (n, what) => el("b", {}, `${name} ${n} ${what}`);
+  if (c.op === "added") return el("li", {}, head(c.n, "added"), " ", pair("", t(c.now)));
+  if (c.op === "removed") return el("li", {}, head(c.n, "removed"), " ", pair(t(c.was), ""));
+  if (c.op === "moved") return el("li", {}, el("b", {}, `${name} ${c.from} is now ${name.toLowerCase()} ${c.n}`));
+  const parts = c.now?.action != null ? ["action", "data", "expected"].filter(k => (c.was[k] || "") !== (c.now[k] || "")).map((k, i) => [i ? "; " : "", pair(c.was[k], c.now[k] || "–")]) : pair(t(c.was), t(c.now));
+  return el("li", {}, head(c.n, "changed"), " ", parts);
+}
+// o: { on, kind, changed(v): draw the draft again, before(): save what is typed in the draft,
+//      others(): [{on, title}] drafts the same message could go to, talk: {send, undo} instead of the server }
+function feedbackChat(o) {
+  const old = fbState.nodes[o.on];
+  if (old) { old.o = o; return old.box; }
+  const key = project(), at = `/api/projects/${key}/feedback`, me = { o, box: el("div", { class: "fb", "data-on": o.on }), v: null, busy: "" };
+  fbState.nodes[o.on] = me;
+  const post = (path, b) => api(at + path, { method: "POST", body: JSON.stringify(b) });
+  const talk = () => me.o.talk || { send: text => post("", { on: o.on, text }), undo: edited => post("/undo", { on: o.on, edited }) };
+  const log = el("div", { class: "fb-log", role: "log", "aria-label": "Feedback on this draft" });
+  const input = el("textarea", { rows: 1, maxlength: 2000, "aria-label": "Your feedback", placeholder: "What should be different? e.g. “the Export button is in the toolbar”",
+    onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } } });
+  const go = el("button", { type: "button", class: "primary", onclick: () => send(input.value) }, "Send");
+  const quick = el("div", { class: "fb-quick" }, FB_QUICK[o.kind].map(([l, t]) => el("button", { type: "button", class: "small", title: t, onclick: () => send(tr1(t)) }, l)));
+  const setBusy = b => { me.busy = b; [input, go, ...quick.children].forEach(x => { x.disabled = !!b; }); draw(); };
+  async function run(what, f) {
+    if (me.busy) return;
+    setBusy(what);
+    let v = null;
+    try { v = await f(); me.v = v; } catch (e) { msg("Error: " + e.message); }
+    setBusy("");
+    if (v) await me.o.changed?.(v);
+    if (me.box.isConnected) input.focus({ preventScroll: true });
+    return v;
+  }
+  async function send(text) {
+    text = text.trim();
+    if (!text) return input.focus();
+    if (me.o.before && !(await me.o.before())) return;
+    me.asked = text;
+    const v = await run("The AI is changing the draft…", () => talk().send(text));
+    if (v && input.value.trim() === text) input.value = "";
+    me.asked = null; draw();
+  }
+  async function undo() {
+    const edited = me.v?.undo?.edited;
+    if (edited && !(await ask("The draft was edited after this change. Undo takes those edits back too.", { title: "Undo the change?", ok: "Undo", danger: true }))) return;
+    run("Undoing…", () => talk().undo(!!edited));
+  }
+  // the same message for the other drafts of the story, two at a time
+  async function same(text, list) {
+    if (!(await ask([`"${text}"`, `The AI changes ${plural(list.length, "more draft")}. Each change can be undone in the chat of its draft.`], { title: "Send it to the other drafts too?", ok: "Send" }))) return;
+    let done = 0, bad = [];
+    const left = [...list], show = () => setBusy(`${done} of ${list.length} drafts changed…`);
+    show();
+    await Promise.all([0, 1].map(async () => { for (let x; (x = left.shift());) {
+      try { await post("", { on: x.on, text }); delete fbState.nodes[x.on]; } catch (e) { bad.push(`${x.title}: ${e.message}`); }
+      done++; show(); } }));
+    setBusy("");
+    me.o.changed?.(me.v);
+    if (bad.length) msg("Error: " + bad.join("; ")); else msg(`${plural(list.length, "more draft")} changed.`);
+  }
+  async function keep(r, b) {
+    b.disabled = true;
+    try { await post("/remember", { kind: r.kind, text: r.text }); r.saved = true; knState.data = null; draw(); }
+    catch (e) { b.disabled = false; msg("Error: " + e.message); }
+  }
+  function draw() {
+    const all = me.v?.messages || [], last = all[all.length - 1];
+    fill(log, all.map(m => [
+      el("div", { class: "fb-me", translate: "no" }, m.text),
+      el("div", { class: "fb-ai" + (m.undone ? " undone" : "") },
+        m.reply ? el("div", { translate: "no" }, m.reply) : null,
+        m.changes.length ? el("ul", { class: "fb-ch" }, m.changes.map(fbChange)) : el("div", { class: "muted" }, "The draft was not changed."),
+        (m.remember || []).map(r => el("div", { class: "fb-rem" }, el("span", { class: "muted" }, FB_KIND[r.kind] || r.kind), el("span", { translate: "no" }, r.text),
+          r.saved ? el("span", { class: "s-ok" }, "✓ In the project knowledge")
+            : el("button", { type: "button", class: "small", title: "Add it to the project knowledge: the AI uses it for other drafts too", onclick: e => keep(r, e.target) }, "Remember for this project"))),
+        m.undone ? el("div", { class: "muted" }, "Undone")
+          : el("div", { class: "fb-act" },
+            me.v.undo?.id === m.id && !me.busy ? el("button", { type: "button", class: "small", onclick: undo }, "Undo") : null,
+            m === last && m.changes.length && !me.busy && me.o.others?.().length ? el("button", { type: "button", class: "linkish", onclick: () => same(m.text, me.o.others()) }, `Do the same for the other ${plural(me.o.others().length, "draft")}`) : null))]),
+      me.busy ? [me.asked ? el("div", { class: "fb-me", translate: "no" }, me.asked) : null, el("div", { class: "fb-ai muted", role: "status" }, me.busy)] : null);
+    log.scrollTop = log.scrollHeight;
+  }
+  fill(me.box, log, quick, el("div", { class: "fb-form" }, input, go));
+  if (!o.talk) api(`${at}?on=${encodeURIComponent(o.on)}`).then(v => { if (!me.v) { me.v = v; draw(); } }).catch(e => msg("Error: " + e.message));
+  setTimeout(() => me.box.isConnected && input.focus({ preventScroll: true }));
+  return me.box;
+}
+// The button that opens and closes the chat of a draft.
+const fbButton = (on, n, draw) => el("button", { type: "button", "aria-expanded": String(fbState.open.has(on)), title: "Tell the AI what to change in this draft",
+  onclick: () => { fbState.open.has(on) ? fbState.open.delete(on) : fbState.open.add(on); draw(); } }, fbState.open.has(on) ? "Close feedback" : n ? `Feedback (${n})` : "Feedback");
 
 // ---- NCRs: what needs the test engineer
 function ncrView(d) {
@@ -4672,7 +4811,11 @@ function draftEditor(g) {
       el("button", { onclick: () => saveDraft(box, g) }, "Save draft"),
       el("button", { onclick: async () => { if (await ask("Write the draft again with AI? Your changes to it are lost.", { title: "Draft again", ok: "Draft again", danger: true })) gapAction(g, "draft"); } }, "Draft again"),
       el("span", { class: "grow" }),
-      el("button", { class: "linkish", onclick: () => gapAction(g, "dismiss") }, "Not a missing story")));
+      el("button", { class: "linkish", onclick: () => gapAction(g, "dismiss") }, "Not a missing story")),
+    feedbackChat({ on: "story:" + g.id, kind: "story",
+      before: async () => JSON.stringify(readDraft(box, g)) === first || !!(await saveDraft(box, g, true)),
+      changed: async () => { stState.data = await api(`/api/projects/${project()}/stories`); renderStories(); } }));
+  const first = JSON.stringify(readDraft(box, g));
   return box;
 }
 
@@ -5175,7 +5318,13 @@ function planRow(doc, x, o) {
     el("div", { class: "gr-main" }, el("div", { class: "gr-title", translate: "no" }, o.title), el("div", { class: "gr-sub" }, o.sub),
       x.error ? el("div", { class: "s-bad", style: "font-size:12px" }, el("span", {}, "Not created: "), el("span", { translate: "no" }, x.error)) : null),
     el("div", { class: "pl-acts" }, review));
-  if (open && !spState.edit.node) spState.edit.node = el("div", { class: "gr-body" }, o.body());
+  if (open && !spState.edit.node) {
+    const b = o.body();
+    spState.edit.node = el("div", { class: "gr-body" }, b, ["created", "planned"].includes(x.status) ? null : feedbackChat({ on: `plan:${doc.id}:${x.id}`, kind: o.kind,
+      before: async () => !b.dirty?.() || b.save(true),
+      others: o.others ? () => o.others().map(y => ({ on: `plan:${doc.id}:${y.id}`, title: y.test.title })) : null,
+      changed: () => { if (spState.edit?.id === x.id) spState.edit = { id: x.id }; return loadPlan(doc, true); } }));
+  }
   return el("div", { class: `gap-row${open ? " open" : ""}${x.status === "rejected" ? " gap-dismissed" : ""}`, id: "pl-" + x.id }, head, open ? spState.edit.node : null);
 }
 const plDots = parts => parts.filter(Boolean).flatMap((p, i) => [i ? " · " : "", p]);
@@ -5210,21 +5359,28 @@ function planStoryEditor(doc, v, s) {
     s.checks?.length ? el("div", { class: "sd-checks" }, el("b", {}, "Check before creating:"), el("ul", {}, s.checks.map(c => el("li", {}, c)))) : null,
     plWarn(s.warnings),
     locked ? null : el("div", { class: "fbar" },
-      el("button", { class: "primary", onclick: async () => {
-        const val = q => box.querySelector(q).value, name = val(".sd-epic").trim();
-        const known = v.epics.find(e => e.name.toLowerCase() === name.toLowerCase());
-        const keep = spState.edit; spState.edit = null;
-        const ok = await planEdit(doc, s.id, { summary: val(".sd-summary"), user_story: val(".sd-story"), description: val(".sd-desc"), epic: known ? known.id : name,
-          criteria: [...crits.children].map(r => ({ id: r.dataset.id || null, text: r.querySelector("textarea").value, reqs: r.querySelector("input").value.split(/[,;]/).map(x => x.trim()).filter(Boolean) })),
-          questions: val(".sd-q").split("\n") });
-        if (ok) msg("Draft saved."); else { spState.edit = keep; renderSpecs(); }
-      } }, "Save draft"),
+      el("button", { class: "primary", onclick: () => box.save() }, "Save draft"),
       el("button", { onclick: async () => { if (await ask("Write the draft again with AI? Your changes to it are lost.", { title: "Draft again", ok: "Draft again", danger: true })) planRun(doc, { steps: ["stories"], only: s.id }); } }, "Draft again"),
       el("button", { onclick: async () => { if (await ask("Write the tests of this story again with AI? Tests you changed or approved stay.", { title: "Tests again", ok: "Write tests" })) planRun(doc, { steps: ["tests"], only: s.id }, "tests"); } }, "Write its tests again"),
       el("span", { class: "grow" }),
       el("button", { class: "linkish", onclick: async () => {
         if (!(await ask("Remove this story and its tests from the plan? Its requirements are open again.", { title: "Remove from the plan", ok: "Remove", danger: true }))) return;
         spState.edit = null; planDo(doc, `/items/${s.id}`, "DELETE"); } }, "Remove from the plan")));
+  const read = () => {
+    const val = q => box.querySelector(q).value, name = val(".sd-epic").trim(), known = v.epics.find(e => e.name.toLowerCase() === name.toLowerCase());
+    return { summary: val(".sd-summary"), user_story: val(".sd-story"), description: val(".sd-desc"), epic: known ? known.id : name,
+      criteria: [...crits.children].map(r => ({ id: r.dataset.id || null, text: r.querySelector("textarea").value, reqs: r.querySelector("input").value.split(/[,;]/).map(x => x.trim()).filter(Boolean) })),
+      questions: val(".sd-q").split("\n") };
+  };
+  const first = JSON.stringify(read());
+  box.dirty = () => JSON.stringify(read()) !== first;
+  // stay: the row stays open (its feedback goes on)
+  box.save = async stay => {
+    const keep = spState.edit, b = read(); spState.edit = stay ? { id: s.id } : null;
+    const ok = await planEdit(doc, s.id, b);
+    if (!ok) { spState.edit = keep; renderSpecs(); } else if (!stay) msg("Draft saved.");
+    return ok;
+  };
   return box;
 }
 function planStories(doc, v) {
@@ -5240,7 +5396,7 @@ function planStories(doc, v) {
     groups.map(([e, list]) => el("div", { class: "card gap-sec", style: "padding:0; overflow:hidden" },
       el("div", { class: "pl-group" }, e ? [el("span", { class: "muted" }, e.key ? "Epic" : "New epic"), " ", e.key ? [jk(e.key), " "] : null, el("b", { translate: "no" }, e.name)] : el("b", {}, "Without an epic"), el("span", { class: "grow" }), el("span", { class: "muted" }, plural(list.length, "story", "stories"))),
       list.map(s => { const tests = v.tests.filter(t => t.kind === "story" && t.stories.includes(s.id) && t.wanted).length;
-        return planRow(doc, s, { title: s.summary || s.title, body: () => planStoryEditor(doc, v, s),
+        return planRow(doc, s, { title: s.summary || s.title, kind: "story", body: () => planStoryEditor(doc, v, s),
           sub: plDots([plKeys(s.reqs), s.criteria.length ? el("span", {}, plural(s.criteria.length, "criterion", "criteria")) : null, tests ? el("span", {}, plural(tests, "test")) : null,
             s.questions.length ? el("span", {}, plural(s.questions.length, "open question")) : null, s.checks?.length ? el("span", { class: "gr-conf mid" }, `${s.checks.length} to check`) : null,
             s.changed?.length ? el("span", { class: "gr-conf mid" }, "document changed") : null, s.warnings?.length ? el("span", { class: "gr-conf mid" }, plural(s.warnings.length, "warning")) : null]) }); })))];
@@ -5266,7 +5422,8 @@ function planTestBody(doc, v, t) {
   return box;
 }
 function planTestRow(doc, v, t) {
-  return planRow(doc, t, { title: t.test.title, body: () => planTestBody(doc, v, t),
+  const others = () => (spState.plan?.v || v).tests.filter(y => y.id !== t.id && y.kind === t.kind && y.wanted && ["draft", "approved"].includes(y.status) && y.stories[0] === t.stories[0]);
+  return planRow(doc, t, { title: t.test.title, kind: "test", others: t.kind === "story" ? others : null, body: () => planTestBody(doc, v, t),
     sub: plDots([t.kind === "e2e" ? el("span", { translate: "no" }, t.stories.map(s => plStoryName(v, s)).join(" → ")) : el("span", {}, t.test.type),
       el("span", { translate: "no" }, t.test.priority), t.kind === "story" && t.technique ? el("span", {}, PL_TECH[t.technique] || t.technique) : null, t.smoke ? el("span", {}, "Smoke") : null,
       el("span", {}, plural(t.test.steps.length, "step")), plKeys(t.reqs), t.similar ? el("span", { class: "gr-conf mid" }, "similar test in Jira") : null, t.warnings?.length ? el("span", { class: "gr-conf mid" }, plural(t.warnings.length, "warning")) : null]) });
@@ -5760,7 +5917,7 @@ const STORED_LABELS = {
   test_reviews: ["test checked after story changes", "tests checked after story changes"],
   ncr_marks: ["NCR marked verified", "NCRs marked verified"], check_results: ["saved check result"], readiness: ["saved readiness check"],
   run_days: ["daily execution count", "daily execution counts"], signoffs: ["release sign-off"],
-  run_results: ["test result recorded in the app", "test results recorded in the app"], run_files: ["file of a test run", "files of test runs"],
+  run_results: ["test result recorded in the app", "test results recorded in the app"], run_files: ["file of a test run", "files of test runs"], draft_feedback: ["message to the AI about a draft", "messages to the AI about drafts"],
 };
 const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
 async function renderDataCard(headers) {
@@ -6518,6 +6675,7 @@ const KN_LISTS = [
   ["story_rules", "How to write stories here", "How the team wants user stories cut and written, used by Missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
   ["test_rules", "How to write tests here", "How the team wants test cases, e.g. “Check messages as a step of the functional test, not as a separate test”. Rules learned from rejected drafts are added here."],
   ["rules", "Business rules", "Rules the stories take for granted, e.g. “Orders over 500 EUR need a manager's approval”."],
+  ["application", "Where things are in the application", "Names and places of screens, buttons and fields, e.g. “Export is in the toolbar of the order list”. What you tell the AI in the feedback on a draft can be added here."],
   ["out_of_scope", "Out of scope", "What not to suggest tests for, e.g. “Payment provider pages are tested by the provider”."],
   ["environment", "Test environment and data", "Where and with what to test, e.g. “Test users: buyer1…buyer5 on the staging server”."]];
 const KN_KIND = { conflict: "Conflict", limit: "Missing limit", term: "Unclear term", role: "Who may do it", rule: "Missing rule", other: "Question" };
@@ -6533,7 +6691,7 @@ async function loadKnowledge() {
 }
 
 // Sharing with the team as a file: export it, a colleague imports it (merged; nothing goes to Jira).
-const KN_LIST_NAME = { glossary: "Glossary", rules: "Business rule", test_rules: "How to write tests", story_rules: "How to write stories",
+const KN_LIST_NAME = { glossary: "Glossary", rules: "Business rule", test_rules: "How to write tests", story_rules: "How to write stories", application: "Where things are in the application",
   out_of_scope: "Out of scope", environment: "Test environment and data", answers: "Answer" };
 const knListName = l => l === "brief" ? "Project brief" : KN_LIST_NAME[l] || l;
 const knChanges = r => [r.added ? `${r.added} new` : "", r.changed ? `${r.changed} changed` : "", r.removed ? `${r.removed} removed` : ""].filter(Boolean).join(", ");
@@ -7489,7 +7647,8 @@ async function createAnyway(btn, key, d) {
 const draftText = d => { const t = d.test; return [t.title, t.covers, t.scenario, t.type, t.preconditions, d.jira_key, ...t.steps.flatMap(s => [s.action, s.expected])].join(" ").toLowerCase(); };
 function draftCard(d, cat, compact) {
   const t = d.test;
-  const locked = d.status === "published";
+  const locked = d.status === "published", on = "test:" + d.id, talks = !locked && fbState.open.has(on);
+  if (talks) compact = false;
   const card = el("div", { class: "card dcard draft-" + d.status, "data-text": draftText(d) },
     el("div", { class: "draft-head" },
       el("div", {},
@@ -7506,13 +7665,16 @@ function draftCard(d, cat, compact) {
         t.scenario ? el("div", {}, "Scenario: " + t.scenario) : null),
       locked ? null : el("div", { class: "actions" },
         el("button", { onclick: () => edit(d, card) }, "Edit"),
+        fbButton(on, d.feedback, loadDrafts),
         d.status === "draft" ? [
           el("button", { onclick: e => askReject(d, e.target.closest(".actions")) }, "Reject"),
           el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve")]
         : [el("span", { class: "s-" + (d.status === "approved" ? "ok" : "bad"), style: "align-self:center; font-weight:600" }, d.status === "approved" ? "✓ Approved" : "✗ Rejected"),
           el("button", { title: "Back to review", onclick: () => review(d.id, "reopen") }, "Undo")])),
     compact || (draftView() === "gherkin" && d.gherkin) ? null : t.preconditions ? el("div", { class: "muted" }, "Preconditions: " + t.preconditions) : null,
-    compact ? null : draftView() === "gherkin" && d.gherkin ? el("pre", { class: "gherkin", translate: "no" }, d.gherkin) : stepsTable(t.steps));
+    compact ? null : draftView() === "gherkin" && d.gherkin ? el("pre", { class: "gherkin", translate: "no" }, d.gherkin) : stepsTable(t.steps),
+    talks ? feedbackChat({ on, kind: "test", changed: loadDrafts,
+      others: () => lastDrafts.filter(x => x.id !== d.id && x.covers === d.covers && ["draft", "approved"].includes(x.status)).map(x => ({ on: "test:" + x.id, title: x.test.title })) }) : null);
   return card;
 }
 // Steps or Gherkin: the reviewer's choice, else the house format from Settings

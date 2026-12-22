@@ -606,7 +606,7 @@ impl Analyzer {
 
     /// Change the plan from what it is now, in one step: a change of the user is never lost to a
     /// running job.
-    fn change_plan<R>(
+    pub(crate) fn change_plan<R>(
         &self,
         project: &str,
         doc: &str,
@@ -625,7 +625,7 @@ impl Analyzer {
         out.ok_or_else(|| anyhow!("the plan was not saved"))
     }
 
-    fn spec_doc(&self, project: &str, doc: &str) -> Result<Value> {
+    pub(crate) fn spec_doc(&self, project: &str, doc: &str) -> Result<Value> {
         let docs = self.spec_docs(project)?;
         let d = docs.into_iter().find(|d| d["id"] == doc);
         d.ok_or_else(|| anyhow!("no document {doc}"))

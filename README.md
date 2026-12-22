@@ -139,6 +139,8 @@ with the focus on *Cancel*.
 - **Edit** a draft: title, scenario, priority, preconditions, and the steps as a table with
   **Action**, **Test data** and **Expected result**. Insert, delete and move steps up or down. Test
   data goes to Xray's *Data* column, the Excel / CSV export and the description table.
+- **Feedback** on a draft: tell the AI what should be different, as in a chat. See
+  [below](#feedback-tell-the-ai-what-to-change).
 - **Change several drafts at once**: tick drafts (or **Select shown**), then **Edit N selected…** to
   set the priority or type, add or remove labels, or set the components. Labels and components are
   set on the test when it is added to Jira.
@@ -157,6 +159,24 @@ with the focus on *Cancel*.
   default follows *Settings → Jira → Test case format*.
 - In **Field suggestions**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
   about, to apply them together.
+
+### Feedback: tell the AI what to change
+
+Every draft has a feedback chat: test case drafts (button **Feedback**), the stories and tests of a
+specification, missing stories, and the bug or NCR report before you create it. Write what you would
+tell a colleague (“add more steps”, “too many steps”, “the Export button is in the toolbar”), or
+click a suggestion such as **More steps** or **Add test data**.
+
+- The AI changes the draft and says what it did. Below its answer you see **what really changed**,
+  step by step: the app compares both versions, it does not take the AI's word for it.
+- **Undo** takes the last change back, one after the other. If you edited the draft by hand since, it
+  asks first.
+- A question (“why is the priority High?”) is answered without changing the draft.
+- **Remember for this project** appears when you say something that holds for other drafts too, such
+  as where a button is. One click adds it to *Project knowledge*; nothing is added by itself.
+- **Do the same for the other N drafts** sends your message to the other drafts of the same story.
+- A draft you had approved goes back to review, because its text is new. Nothing in Jira changes.
+- What you ask for also teaches the AI: see *Learning from rejected and corrected test drafts*.
 
 ## Adding test cases to Jira: steps, preconditions, fix version, assignee, test set and labels
 
@@ -735,6 +755,9 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
   analyses keep it, and when the AI writes something else you see it as a proposal (*Use this* or
   *Keep my version*). *Revert to the AI text* undoes your edit.
 - **Glossary**: terms and abbreviations. A story gets the terms it uses.
+- **Where things are in the application**: names and places of screens, buttons and fields (“Export is
+  in the toolbar of the order list”). Only the stories and drafts a fact concerns get it. Filled in by
+  hand or from the [feedback](#feedback-tell-the-ai-what-to-change) on a draft.
 - **Business rules**, **Out of scope** and **Test environment and data**: added to the instructions
   of every story.
 - **Questions from the assistant**: at the end of each analysis the AI lists up to 12 things it had to

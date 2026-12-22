@@ -1124,6 +1124,31 @@ window.I18N_TR = {
     "Oldest first": "En eski önce", "new": "yeni", "No open NCRs with this severity.": "Bu önem derecesinde açık NCR yok.", "✓ No open NCRs.": "✓ Açık NCR yok.",
     "Trend: NCRs opened and resolved per week": "Eğilim: haftalık açılan ve kapanan NCR'ler",
     "Your test executions with every test result, and the NCRs to verify or still open": "Test koşumlarınız ve tüm test sonuçları; doğrulanacak ve hâlâ açık NCR'ler",
+    // feedback on a draft (0.67)
+    "Send": "Gönder", "Step": "Adım", "Feedback": "Geri bildirim", "Close feedback": "Geri bildirimi kapat", "Feedback for the AI": "Yapay zekâya geri bildirim", "Feedback on this draft": "Bu taslakla ilgili geri bildirim",
+    "Your feedback": "Geri bildiriminiz", "What should be different? e.g. “the Export button is in the toolbar”": "Ne farklı olmalı? Örn. “Dışa Aktar düğmesi araç çubuğunda”",
+    "Tell the AI what to change in this draft": "Yapay zekâya bu taslakta neyi değiştireceğini söyleyin",
+    "More steps": "Daha fazla adım", "Fewer steps": "Daha az adım", "Add test data": "Test verisi ekle", "Clearer expected results": "Daha net beklenen sonuçlar",
+    "More criteria": "Daha fazla kriter", "Fewer criteria": "Daha az kriter", "Shorter description": "Daha kısa açıklama", "Clearer criteria": "Daha net kriterler", "Shorter": "Daha kısa", "Clearer summary": "Daha net özet",
+    "Add more steps: split steps that do several things and add checks that are missing.": "Daha fazla adım ekle: birden çok iş yapan adımları böl ve eksik kontrolleri ekle.",
+    "Too many steps: join steps that belong together and leave out trivial ones.": "Çok fazla adım var: birbirine ait adımları birleştir, önemsizleri çıkar.",
+    "Add exact test data to the steps that need it.": "Gereken adımlara kesin test verileri ekle.",
+    "Make the expected results more precise: what exactly does the tester see?": "Beklenen sonuçları daha kesin yaz: test eden kişi tam olarak ne görüyor?",
+    "Add more acceptance criteria: errors and limits are missing.": "Daha fazla kabul kriteri ekle: hatalar ve sınırlar eksik.",
+    "Too many acceptance criteria: join those that belong together.": "Çok fazla kabul kriteri var: birbirine ait olanları birleştir.",
+    "Make the description shorter.": "Açıklamayı kısalt.", "Make the acceptance criteria easier to test: exact values and visible results.": "Kabul kriterlerini daha kolay test edilir yap: kesin değerler ve görünen sonuçlar.",
+    "Add more steps to reproduce it.": "Yeniden oluşturmak için daha fazla adım ekle.", "Make the report shorter.": "Raporu kısalt.", "Make the summary more precise.": "Özeti daha kesin yaz.",
+    "Where things are in the application": "Uygulamada neyin nerede olduğu",
+    "Names and places of screens, buttons and fields, e.g. “Export is in the toolbar of the order list”. What you tell the AI in the feedback on a draft can be added here.": "Ekranların, düğmelerin ve alanların adları ve yerleri, örn. “Dışa Aktar, sipariş listesinin araç çubuğundadır”. Bir taslakla ilgili geri bildirimde yapay zekâya söyledikleriniz buraya eklenebilir.",
+    "The draft was not changed.": "Taslak değiştirilmedi.", "✓ In the project knowledge": "✓ Proje bilgisinde", "Remember for this project": "Bu proje için hatırla",
+    "Add it to the project knowledge: the AI uses it for other drafts too": "Proje bilgisine ekleyin: yapay zekâ bunu diğer taslaklarda da kullanır",
+    "The AI is changing the draft…": "Yapay zekâ taslağı değiştiriyor…", "Undoing…": "Geri alınıyor…", "Undo the change?": "Değişiklik geri alınsın mı?",
+    "The draft was edited after this change. Undo takes those edits back too.": "Taslak bu değişiklikten sonra düzenlendi. Geri alma, bu düzenlemeleri de geri alır.",
+    "Send it to the other drafts too?": "Diğer taslaklara da gönderilsin mi?",
+    "Error: the draft was changed in the meantime: send your message again": "Hata: taslak bu arada değişti: mesajınızı yeniden gönderin",
+    "Error: the AI gave no usable answer: send the message again, or say it in other words": "Hata: yapay zekâ kullanılabilir bir yanıt vermedi: mesajı yeniden gönderin veya başka sözcüklerle yazın",
+    "Error: connect the AI first": "Hata: önce yapay zekâyı bağlayın", "Error: this test is already in Jira": "Hata: bu test zaten Jira'da", "Error: this story is already in Jira": "Hata: bu hikâye zaten Jira'da",
+    "message to the AI about a draft": "taslakla ilgili yapay zekâ mesajı", "messages to the AI about drafts": "taslaklarla ilgili yapay zekâ mesajı",
     // the process of a specification (0.66)
     "More tests for the test set": "Test setine yeni testler", "Requirements": "Gereksinimler", "To write": "Yazılacak",
     "Smoke": "Duman testi",
@@ -1238,6 +1263,13 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    // feedback on a draft (0.67)
+    [/^Feedback \((\d+)\)$/, "Geri bildirim ($1)"],
+    [/^(Step|Criterion|Question) (\d+) (added|removed|changed)$/, (m, w, n, o) => `${({ Step: "Adım", Criterion: "Kriter", Question: "Soru" })[w]} ${n} ${({ added: "eklendi", removed: "çıkarıldı", changed: "değişti" })[o]}`],
+    [/^(Step|Criterion|Question) (\d+) is now (?:step|criterion|question) (\d+)$/, (m, w, a, b) => `${({ Step: "Adım", Criterion: "Kriter", Question: "Soru" })[w]} ${a}, ${b}. sıraya taşındı`],
+    [/^Do the same for the other (\d+) drafts?$/, "Diğer $1 taslak için de aynısını yap"], [/^(\d+) of (\d+) drafts changed…$/, "$2 taslaktan $1 tanesi değiştirildi…"],
+    [/^The AI changes (\d+) more drafts?\. Each change can be undone in the chat of its draft\.$/, "Yapay zekâ $1 taslağı daha değiştirir. Her değişiklik kendi taslağının geri bildiriminden geri alınabilir."],
+    [/^(\d+) more drafts? changed\.$/, "$1 taslak daha değiştirildi."], [/^(\d+) messages? to the AI about (?:a draft|drafts)$/, "taslaklarla ilgili $1 yapay zekâ mesajı"],
     // the process of a specification (0.66)
     [/^(\d+) test sets?$/, "$1 test seti"], [/^(\d+) steps?$/, "$1 adım"],
     [/^Next: (.+) ›$/, (m, x) => `Sonraki: ${tr1(x)} ›`],

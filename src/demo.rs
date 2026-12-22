@@ -1672,6 +1672,92 @@ fn demo_design(user: &str) -> String {
     json!({ "stories": out }).to_string()
 }
 
+/// Demo answer to feedback on a draft: more or fewer steps, test data, and where something is.
+fn demo_feedback(user: &str) -> String {
+    let after = |mark: &str| user.split_once(mark).map_or("", |t| t.1);
+    let draft = after("THE DRAFT AS IT IS NOW\n").lines().next();
+    let mut d: serde_json::Value = serde_json::from_str(draft.unwrap_or("{}")).unwrap_or_default();
+    let said = after("THE REVIEWER'S MESSAGE\n");
+    let said = said.split("\n\n").next().unwrap_or("").trim();
+    let low = said.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    let mut remember = vec![];
+    let list = ["steps", "acceptance_criteria"]
+        .into_iter()
+        .find(|l| d[*l].is_array())
+        .unwrap_or("steps");
+    let what = if list == "steps" { "step" } else { "criterion" };
+    let entry = |text: &str, then: &str| match list {
+        "steps" if d["title"].is_string() => {
+            json!({"action": text, "data": "", "expected": then})
+        }
+        "steps" => json!(text),
+        _ => {
+            json!({"text": format!("Given the page is open, when the user does this: {}, then {then}", text.to_lowercase()), "evidence": []})
+        }
+    };
+    let more = entry(
+        "Reload the page and look at the same place again",
+        "the result is still there after reloading",
+    );
+    let place = has(&[
+        "button",
+        " is in ",
+        " is on ",
+        " is at ",
+        "toolbar",
+        "menu",
+        "düğme",
+        "araç çubuğu",
+    ]);
+    let n = d[list].as_array().map_or(0, Vec::len);
+    let reply = if said.ends_with('?') {
+        "It follows the acceptance criteria of the story; the priority comes from the story's own priority.".to_string()
+    } else if has(&[
+        "too many",
+        "fewer",
+        "less",
+        "shorter",
+        "çok fazla",
+        "kısalt",
+    ]) {
+        let steps = d[list].as_array_mut().filter(|s| s.len() > 1);
+        match steps {
+            Some(s) => {
+                s.remove(0);
+                format!("I took out the first {what}: the others need it only as a precondition.")
+            }
+            None => format!("There is only one {what} left, so I changed nothing."),
+        }
+    } else if has(&["more", "add a step", "add another", "daha fazla"]) {
+        d[list].as_array_mut().unwrap_or(&mut vec![]).push(more);
+        format!(
+            "I added {what} {}: the result must survive a reload.",
+            n + 1
+        )
+    } else if has(&["data", "test veri"]) && d["steps"][0]["data"].is_string() {
+        d["steps"][0]["data"] = json!("anna@example.com");
+        "I added the test data to step 1.".to_string()
+    } else if place {
+        let fact = said.trim_end_matches('.');
+        if let Some(a) = d["steps"][0]["action"].as_str() {
+            d["steps"][0]["action"] = json!(format!("{a} ({fact})"));
+        }
+        remember.push(json!({"kind": "application", "text": format!("{fact}.")}));
+        "I corrected step 1 with the place you named.".to_string()
+    } else if has(&["always", "never", "every test"]) {
+        remember.push(json!({"kind": "test_rules", "text": said}));
+        d["preconditions"] = json!("A clean browser profile");
+        "I set the precondition, and it can hold for all tests.".to_string()
+    } else {
+        "Please say which part of the draft you mean; I changed nothing.".to_string()
+    };
+    d["reply"] = json!(reply);
+    d["cleared"] = json!([]);
+    d["remember"] = json!(remember);
+    d.to_string()
+}
+
 /// Demo end-to-end tests: through the first stories, and through the last ones.
 fn demo_journeys(user: &str) -> String {
     let all: Vec<(String, String)> = entries_of(user)
@@ -2118,6 +2204,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::specs::SPEC_SYSTEM) {
             return Ok(demo_spec(user));
+        }
+        if system.starts_with(crate::feedback::FEEDBACK_SYSTEM) {
+            return Ok(demo_feedback(user));
         }
         if system.starts_with(crate::specplan::PLAN_SYSTEM) {
             return Ok(demo_plan(user));

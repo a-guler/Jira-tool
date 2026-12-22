@@ -2,15 +2,17 @@
 //!
 //! - The project brief the AI writes at each analysis. A field the user edits is locked: later
 //!   analyses do not overwrite it, and a different AI version is shown as a proposal instead.
-//! - What the team adds: a glossary, business rules, what is out of scope, the test environment.
+//! - What the team adds: a glossary, business rules, where things are in the application, what is
+//!   out of scope, the test environment.
 //! - Questions the AI asks after an analysis about what it had to guess; the answers become
 //!   knowledge (and, when the user asks for it, a comment on the stories in Jira).
 //!
 //! Where it is used: rules, out of scope, environment and project-wide answers go into the
 //! instructions of every story (so changing them re-analyses every story, like the house style);
-//! glossary terms and answers about a story go into the prompt of the stories they concern only.
+//! glossary terms, facts about the application and answers about a story go into the prompt of the
+//! stories they concern only.
 //! Kept per project as the setting `knowledge:{project}`, on this computer only.
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use anyhow::{anyhow, bail, Result};
 use futures::stream::{self, StreamExt};
@@ -47,6 +49,8 @@ const MAX_OPEN: usize = 12;
 /// Limits on what the user enters.
 pub(crate) const MAX_ITEMS: usize = 300;
 const MAX_TEXT: usize = 1000;
+/// Facts about the application in one prompt.
+const MAX_FACTS: usize = 40;
 
 pub const BRIEF_FIELDS: &[&str] = &[
     "summary",
@@ -59,13 +63,14 @@ pub const LISTS: &[&str] = &[
     "test_rules",
     "story_rules",
     "rules",
+    "application",
     "out_of_scope",
     "environment",
 ];
 
 pub const LESSON_SYSTEM: &str = "You are a senior QA lead. The test team rejected some test cases \
 an AI suggested for their Jira project, each with a reason, and corrected others before accepting \
-them (the AI's version and the team's version). Find what the rejections and corrections have in \
+them (the AI's version, the team's version and, where a reviewer said it, what was asked for). Find what the rejections and corrections have in \
 common and write general rules for suggesting test cases in this project that would have avoided them.
 For each: rule (one short instruction to the AI that writes the tests, e.g. \"Do not suggest separate \
 tests for message texts; check them in the functional test\"), why (one sentence: which rejections \
@@ -74,7 +79,7 @@ Only patterns seen in at least two rejections or corrections. Do not repeat a ru
 the most useful first. None when there is no pattern.";
 
 /// Bump when the lesson prompt or answer format changes.
-const LESSONS_VERSION: &str = "lessons-2";
+const LESSONS_VERSION: &str = "lessons-3";
 /// Corrected drafts kept per project.
 const MAX_EDITS: usize = 300;
 /// Rejections kept per project, and new ones with a reason that start learning after an analysis.
@@ -166,6 +171,9 @@ pub struct Knowledge {
     /// (term, meaning)
     pub glossary: Vec<(String, String)>,
     pub rules: Vec<String>,
+    /// Where things are in the application and what they are called ("Export is in the toolbar of
+    /// the order list").
+    pub application: Vec<String>,
     pub out_of_scope: Vec<String>,
     pub environment: Vec<String>,
     /// (question, answer, stories)
@@ -205,12 +213,19 @@ fn texts(v: &Value) -> Vec<String> {
 }
 
 /// Shared words of two texts (Dice), to recognise a question asked again in other words.
-fn similar(a: &str, b: &str) -> f32 {
+pub(crate) fn similar(a: &str, b: &str) -> f32 {
     let (x, y) = (crate::stories::words(a), crate::stories::words(b));
     if x.is_empty() || y.is_empty() {
         return 0.0;
     }
     2.0 * x.intersection(&y).count() as f32 / (x.len() + y.len()) as f32
+}
+
+fn same_text(entry: &Value, text: &str) -> bool {
+    let plain = crate::answer::plain;
+    entry["text"]
+        .as_str()
+        .is_some_and(|t| plain(t) == plain(text))
 }
 
 /// Does `text` mention `term` as a word (case ignored)?
@@ -227,7 +242,92 @@ fn mentions(text: &str, term: &str) -> bool {
     })
 }
 
+/// Words of a fact about the application that do not say what it is about.
+const PLACES: &[&str] = &[
+    "button",
+    "buttons",
+    "menu",
+    "screen",
+    "window",
+    "dialog",
+    "field",
+    "left",
+    "right",
+    "corner",
+    "above",
+    "below",
+    "under",
+    "next",
+    "there",
+    "called",
+    "named",
+    "label",
+    "icon",
+    "link",
+    "list",
+    "düğme",
+    "düğmesi",
+    "buton",
+    "butonu",
+    "ekran",
+    "ekranı",
+    "ekranında",
+    "menü",
+    "menüsü",
+    "sayfa",
+    "sayfası",
+    "sayfasında",
+    "altında",
+    "üstünde",
+    "sağda",
+    "solda",
+    "sağ",
+    "sol",
+    "değil",
+    "yanında",
+    "alan",
+    "alanı",
+    "içinde",
+    "liste",
+    "not",
+];
+
+/// Whether a fact about the application concerns `text`: they share a word that says something.
+/// Words with different endings count ("sipariş" and "siparişler").
+fn concerns(fact: &str, text: &BTreeSet<String>) -> bool {
+    let start = |w: &str| w.chars().take(5).collect::<String>();
+    let of = crate::stories::words(fact);
+    of.iter()
+        .filter(|w| w.chars().count() >= 4 && !PLACES.contains(&w.as_str()))
+        .any(|w| {
+            text.contains(w)
+                || (w.chars().count() >= 5
+                    && text
+                        .iter()
+                        .any(|t| t.chars().count() >= 5 && start(t) == start(w)))
+        })
+}
+
 impl Knowledge {
+    /// The facts about the application that `text` concerns, as part of a prompt.
+    pub fn application_text(&self, text: &str) -> String {
+        let said = crate::stories::words(text);
+        let facts: Vec<String> = self
+            .application
+            .iter()
+            .filter(|f| concerns(f, &said))
+            .take(MAX_FACTS)
+            .map(|f| format!("- {f}"))
+            .collect();
+        if facts.is_empty() {
+            return String::new();
+        }
+        format!(
+            "Where things are in the application (from the team; use these names and places):\n{}",
+            facts.join("\n")
+        )
+    }
+
     /// For the instructions of every story: rules, out of scope, environment, project answers.
     pub fn system_text(&self) -> String {
         let mut out = Vec::new();
@@ -284,6 +384,10 @@ impl Knowledge {
                 terms.join("\n")
             ));
         }
+        let facts = self.application_text(text);
+        if !facts.is_empty() {
+            out.push(facts);
+        }
         let answers: Vec<String> = self
             .answers
             .iter()
@@ -331,6 +435,10 @@ impl Knowledge {
         if !terms.is_empty() {
             s.push_str(&format!("\nGlossary:\n{}", terms.join("\n")));
         }
+        let facts = self.application_text(text);
+        if !facts.is_empty() {
+            s.push_str(&format!("\n{facts}"));
+        }
         if !answers.is_empty() {
             s.push_str(&format!(
                 "\nAnswers about these items:\n{}",
@@ -358,6 +466,7 @@ impl Knowledge {
     pub fn is_empty(&self) -> bool {
         self.glossary.is_empty()
             && self.rules.is_empty()
+            && self.application.is_empty()
             && self.out_of_scope.is_empty()
             && self.environment.is_empty()
             && self.answers.is_empty()
@@ -438,6 +547,7 @@ impl Analyzer {
                 })
                 .collect(),
             rules: texts(&v["rules"]),
+            application: texts(&v["application"]),
             out_of_scope: texts(&v["out_of_scope"]),
             environment: texts(&v["environment"]),
             test_rules: texts(&v["test_rules"]),
@@ -556,6 +666,7 @@ impl Analyzer {
             "proposals": proposals,
             "glossary": v["glossary"].as_array().cloned().unwrap_or_default(),
             "rules": v["rules"].as_array().cloned().unwrap_or_default(),
+            "application": v["application"].as_array().cloned().unwrap_or_default(),
             "out_of_scope": v["out_of_scope"].as_array().cloned().unwrap_or_default(),
             "environment": v["environment"].as_array().cloned().unwrap_or_default(),
             "test_rules": v["test_rules"].as_array().cloned().unwrap_or_default(),
@@ -647,6 +758,37 @@ impl Analyzer {
         }
         self.put_knowledge(project, v)?;
         self.knowledge_view(project)
+    }
+
+    /// Add one entry to a list of the knowledge, unless it is there already.
+    pub fn remember(&self, project: &str, list: &str, text: &str) -> Result<()> {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !LISTS.contains(&list) {
+            bail!("unknown knowledge list {list}");
+        }
+        if text.is_empty() || text.chars().count() > MAX_TEXT {
+            bail!("an entry has 1 to {MAX_TEXT} characters");
+        }
+        self.store.change_setting(&setting_key(project), |old| {
+            let mut v = old.filter(Value::is_object).unwrap_or_else(|| json!({}));
+            let mut all = v[list].as_array().cloned().unwrap_or_default();
+            if !all.iter().any(|x| same_text(x, &text)) {
+                if all.len() >= MAX_ITEMS {
+                    bail!("{list}: at most {MAX_ITEMS} entries");
+                }
+                all.push(json!({"text": text, "at": now()}));
+                v[list] = json!(all);
+                v["updated_at"] = json!(now());
+            }
+            Ok(v)
+        })?;
+        Ok(())
+    }
+
+    /// Whether a list of the knowledge has this entry.
+    pub fn remembers(knowledge: &Value, list: &str, text: &str) -> bool {
+        let its = knowledge[list].as_array().into_iter().flatten();
+        its.into_iter().any(|x| same_text(x, text))
     }
 
     /// Take the AI's version of a field you edited, or keep yours and stop showing that version.
@@ -1077,6 +1219,7 @@ impl Analyzer {
 
     /// Remember how the team corrected a test draft: the first version is the AI's. Only the
     /// content counts (title, type, priority, preconditions, steps), not labels or test data.
+    /// `said`: what the reviewer asked the AI for, when the AI made the change.
     pub fn note_edit(
         &self,
         project: &str,
@@ -1084,6 +1227,7 @@ impl Analyzer {
         covers: &str,
         before: &crate::models::SuggestedTest,
         after: &crate::models::SuggestedTest,
+        said: &str,
     ) -> Result<()> {
         let (b, a) = (test_line(before), test_line(after));
         if a == b {
@@ -1091,18 +1235,22 @@ impl Analyzer {
         }
         let mut v = self.knowledge_raw(project)?;
         let mut all = v["edits"].as_array().cloned().unwrap_or_default();
-        let ai = all
-            .iter()
-            .find(|e| e["draft"] == draft)
-            .and_then(|e| e["before"].as_str().map(String::from))
-            .unwrap_or(b);
+        let old = all.iter().find(|e| e["draft"] == draft).cloned();
+        let old = old.unwrap_or_default();
+        let ai = old["before"].as_str().map_or(b, String::from);
+        let mut words = old["said"].as_array().cloned().unwrap_or_default();
+        if !said.trim().is_empty() {
+            words.push(json!(clip(said.trim(), 300)));
+        }
         all.retain(|e| e["draft"] != draft);
         // edited back to the AI's version: nothing to learn
         if ai != a {
-            all.push(
-                json!({"draft": draft, "covers": covers, "title": after.title.trim(),
-                "before": ai, "after": a, "at": now()}),
-            );
+            let mut e = json!({"draft": draft, "covers": covers, "title": after.title.trim(),
+                "before": ai, "after": a, "at": now()});
+            if !words.is_empty() {
+                e["said"] = json!(words);
+            }
+            all.push(e);
         }
         if all.len() > MAX_EDITS {
             all.drain(..all.len() - MAX_EDITS);
@@ -1181,6 +1329,9 @@ impl Analyzer {
                     e["before"].as_str().unwrap_or(""),
                     e["after"].as_str().unwrap_or("")
                 ));
+                for s in e["said"].as_array().into_iter().flatten() {
+                    user.push_str(&format!("  asked for: {}\n", s.as_str().unwrap_or("")));
+                }
             }
         }
         let system = format!("{LESSON_SYSTEM}{}", language_rule(&self.s.output_language));

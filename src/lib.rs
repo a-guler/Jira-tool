@@ -16,6 +16,7 @@ pub mod demo;
 pub mod embed;
 pub mod epics;
 pub mod export;
+pub mod feedback;
 pub mod gateway;
 pub mod gherkin;
 pub mod http;

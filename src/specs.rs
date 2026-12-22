@@ -809,6 +809,8 @@ impl Analyzer {
         }
         self.put_spec_docs(project, docs)?;
         self.store
+            .delete_feedback(project, &format!("plan:{doc}:"))?;
+        self.store
             .delete_setting(&format!("specplan:{project}:{doc}"))
     }
 

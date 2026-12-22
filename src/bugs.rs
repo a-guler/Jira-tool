@@ -518,13 +518,20 @@ impl Analyzer {
         );
     }
 
-    async fn issue(&self, key: &str) -> Result<Issue> {
+    pub(crate) async fn issue(&self, key: &str) -> Result<Issue> {
         self.jira
             .search(&format!("key in ({key})"), 1)
             .await?
             .into_iter()
             .find(|i| i.key.eq_ignore_ascii_case(key))
             .ok_or_else(|| anyhow!("{key} was not found in Jira"))
+    }
+
+    /// The severities an issue type knows, the most severe first; empty when it has none.
+    pub(crate) async fn severities_of(&self, project: &str, issue_type: &str) -> Vec<String> {
+        let kinds = self.defect_types(project).await;
+        let of = kinds.severity.get(issue_type);
+        of.map(|f| f.values.clone()).unwrap_or_default()
     }
 
     /// A test's steps: from the test tool, else from its description.

@@ -28,6 +28,7 @@ pub const LISTS: &[&str] = &[
     "rules",
     "test_rules",
     "story_rules",
+    "application",
     "out_of_scope",
     "environment",
     "answers",
@@ -56,7 +57,14 @@ fn canon(v: &Value) -> Value {
 
 /// A fingerprint of the knowledge, whatever the order of keys.
 pub fn hash(k: &Value) -> String {
-    fingerprint(&[&canon(k).to_string()])
+    let mut k = k.clone();
+    // a list added later: without entries, the version is the one older apps know
+    if let Some(o) = k.as_object_mut() {
+        if o.get("application").is_some_and(|a| *a == json!([])) {
+            o.remove("application");
+        }
+    }
+    fingerprint(&[&canon(&k).to_string()])
 }
 
 /// One entry's identity in its list: the glossary term, the answer's id, else the text.
@@ -279,6 +287,19 @@ pub struct File {
     pub info: Value,
     /// The versions it comes from, newest first (its own first).
     pub seen: Vec<String>,
+    /// Lists the file has not: the app that wrote it does not know them yet.
+    lacks: Vec<&'static str>,
+}
+
+impl File {
+    /// What to merge into `mine`: a list the file cannot have is no removal.
+    fn against(&self, mine: &Value) -> Value {
+        let mut k = self.knowledge.clone();
+        for l in &self.lacks {
+            k[*l] = mine[*l].clone();
+        }
+        k
+    }
 }
 
 /// Read a knowledge file (version 1 or 2).
@@ -311,6 +332,11 @@ pub fn read_file(file: &Value) -> Result<File> {
         "entries": entries(&k),
     });
     Ok(File {
+        lacks: LISTS
+            .iter()
+            .filter(|l| file.get(**l).is_none())
+            .copied()
+            .collect(),
         knowledge: k,
         info,
         seen,
@@ -431,12 +457,13 @@ impl Analyzer {
         let f = read_file(file)?;
         let mine = self.my_shared(project)?;
         let base = self.common(project, &f);
-        let (merged, st) = merge3(base.as_ref(), &mine, &f.knowledge);
-        let (_, rep) = merge3(Some(&mine), &mine, &f.knowledge);
+        let theirs = f.against(&mine);
+        let (merged, st) = merge3(base.as_ref(), &mine, &theirs);
+        let (_, rep) = merge3(Some(&mine), &mine, &theirs);
         Ok(json!({
             "file": f.info,
             "other_project": f.info["project"] != project && f.info["project"] != "",
-            "same": hash(&f.knowledge) == hash(&mine),
+            "same": hash(&theirs) == hash(&mine),
             "common": base.is_some(),
             "changes": hash(&merged) != hash(&mine),
             "merge": st.json(false),
@@ -453,7 +480,7 @@ impl Analyzer {
         } else {
             self.common(project, &f)
         };
-        let (merged, st) = merge3(base.as_ref(), &mine, &f.knowledge);
+        let (merged, st) = merge3(base.as_ref(), &mine, &f.against(&mine));
         if let Some(l) = LISTS
             .iter()
             .find(|l| merged[**l].as_array().map_or(0, Vec::len) > MAX_ITEMS)
