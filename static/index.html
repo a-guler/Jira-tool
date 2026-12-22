@@ -4280,7 +4280,12 @@ async function bugDialog(x, t, pre = {}) {
       } catch (e) { msg("Error: " + e.message); idle(); }
     }
     const field = (label, input, hint) => el("label", { class: "bug-f" }, el("span", {}, label), input, hint ? el("small", { class: "muted", translate: "no" }, hint) : null);
+    // what the AI left out was taken from the test and the tester's words
+    const left = (d.filled || []).map(k => ({ steps: "Steps to reproduce", expected: "Expected result", actual: "Actual result", summary: "Summary" })[k]).filter(Boolean);
     fill(body,
+      left.length ? el("div", { class: "bug-similar bug-filled" }, el("b", {}, "The AI's report was incomplete."), " ",
+        el("span", {}, "These fields were filled in from the test and your description, so check them:"), " ",
+        left.map((l, i) => [i ? ", " : "", el("span", {}, l)])) : null,
       d.similar.length ? el("div", { class: "bug-similar" }, el("b", {}, `Possibly already reported: ${plural(d.similar.length, "similar bug or NCR", "similar bugs or NCRs")}:`),
         el("ul", {}, d.similar.map(s => el("li", {}, jk(s.key), " ", el("span", { translate: "no" }, s.summary), " ",
           el("span", { class: "muted" }, `${s.type} · ${s.done ? "resolved" : s.status || "open"} · ${Math.round(s.similarity * 100)}% alike`)))),

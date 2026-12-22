@@ -159,6 +159,10 @@ pub fn extract_json(text: &str) -> Result<Value> {
     let think = THINK.get_or_init(|| Regex::new(r"(?s)<think>.*?(</think>|$)").unwrap());
     let stripped = think.replace_all(text, "");
     let text = stripped.as_ref();
+    // as it is first: a code block may be inside one of its texts
+    if let Ok(v @ Value::Object(_)) = serde_json::from_str(text.trim()) {
+        return Ok(v);
+    }
     static FENCE: OnceLock<Regex> = OnceLock::new();
     let fence = FENCE.get_or_init(|| Regex::new(r"(?s)```(?:json)?\s*(.*?)```").unwrap());
     let t = fence
@@ -196,7 +200,11 @@ pub fn pythonish_to_json(s: &str) -> String {
             i += 1;
             while i < ch.len() {
                 let d = ch[i];
-                out.push(d);
+                match d {
+                    '\n' => out.push_str("\\n"),
+                    '\r' | '\t' => out.push(' '),
+                    _ => out.push(d),
+                }
                 i += 1;
                 if d == '\\' && i < ch.len() {
                     out.push(ch[i]);
@@ -314,9 +322,12 @@ fn schema_keys(schema: &Value, keys: &mut BTreeSet<String>) {
     }
 }
 
-/// A model that switches from JSON to Python-style quotes in the middle of an answer, under a
-/// JSON grammar, leaves the rest of the answer inside one string:
-/// `"user_story": "As a … .','description':'…','acceptance_criteria':[{'text': …}]}"`.
+/// Some models put the rest of the answer, or all of it, inside one string:
+/// - after switching to Python-style quotes in the middle of an answer, under a JSON grammar:
+///   `"user_story": "As a … .','description':'…','acceptance_criteria':[{'text': …}]}"`
+/// - the same with escaped double quotes: `"summary": "…\", \"steps\": [\"…\"]}"`
+/// - the whole object: `"summary": "{\"summary\": \"…\", \"steps\": […]}"`
+///
 /// Such a string is read again and its fields are put in place (the string itself, and the
 /// fields that are missing or empty). Objects at every depth are checked.
 pub fn fix_mixed_quotes(v: &mut Value, keys: &BTreeSet<String>) {
@@ -328,27 +339,122 @@ pub fn fix_mixed_quotes(v: &mut Value, keys: &BTreeSet<String>) {
         .map(|k| regex::escape(k))
         .collect::<Vec<_>>()
         .join("|");
-    let Ok(re) = Regex::new(&format!(r#"['"]\s*,\s*['"]({alt})['"]\s*:"#)) else {
+    let Ok(starts) = Regex::new(&format!(r#"['"]\s*,\s*['"]({alt})['"]\s*:"#)) else {
         return;
     };
-    fix_mixed(v, keys, &re);
+    let Ok(field) = Regex::new(&format!(r#"(['"\]}}]?)\s*,\s*['"]({alt})['"]\s*:"#)) else {
+        return;
+    };
+    fix_mixed(
+        v,
+        &Mixed {
+            keys,
+            starts,
+            field,
+        },
+    );
 }
-fn fix_mixed(v: &mut Value, keys: &BTreeSet<String>, re: &Regex) {
+
+struct Mixed<'a> {
+    keys: &'a BTreeSet<String>,
+    /// A text ends and another field begins.
+    starts: Regex,
+    /// Any value ends (its last character is captured) and another field begins.
+    field: Regex,
+}
+
+impl Mixed<'_> {
+    /// The fields in the text of field `f`, when it holds more than its own.
+    fn unpack(&self, f: &str, text: &str) -> Option<serde_json::Map<String, Value>> {
+        let several = |v: Value| match v {
+            Value::Object(o) if o.contains_key(f) => {
+                let known = o.keys().filter(|k| self.keys.contains(*k)).count();
+                (known > 1).then_some(o)
+            }
+            _ => None,
+        };
+        let t = text.trim_start();
+        if t.starts_with('{') || t.starts_with("```") {
+            return several(extract_json(t).ok()?);
+        }
+        if !self.starts.is_match(text) {
+            return None;
+        }
+        ["'", "\""]
+            .iter()
+            .find_map(|q| {
+                let whole = format!("{{'{f}':{q}{text}");
+                several(first_json(&balance(&pythonish_to_json(&whole)))?)
+            })
+            .or_else(|| self.by_field(f, text))
+    }
+
+    /// Cut the text where its fields begin and read each value on its own: an apostrophe that
+    /// looks like the end of a text spoils only that value.
+    fn by_field(&self, f: &str, text: &str) -> Option<serde_json::Map<String, Value>> {
+        // one match alone may be a text that only looks like it (code, a quoted example)
+        if self.field.find_iter(text).count() < 2 {
+            return None;
+        }
+        let mut out = serde_json::Map::new();
+        let (mut name, mut from) = (f.to_string(), 0);
+        for c in self.field.captures_iter(text) {
+            let end = c.get(1)?.end();
+            let raw = text.get(from..end).unwrap_or_default();
+            out.entry(std::mem::replace(&mut name, c[2].to_string()))
+                .or_insert_with(|| loose_value(raw));
+            from = c.get(0)?.end();
+        }
+        out.entry(name)
+            .or_insert_with(|| loose_value(text.get(from..).unwrap_or_default()));
+        Some(out)
+    }
+}
+
+/// The first JSON value of a text; what follows it is left out.
+fn first_json(s: &str) -> Option<Value> {
+    serde_json::Deserializer::from_str(s)
+        .into_iter::<Value>()
+        .next()?
+        .ok()
+}
+
+/// A value with whatever quotes: a list, a text, or a number, true, false or null.
+fn loose_value(raw: &str) -> Value {
+    let quotes = |c: char| c == '\'' || c == '"' || c.is_whitespace();
+    let t = raw.trim();
+    if t.starts_with('[') {
+        if let Some(v @ Value::Array(_)) = first_json(&balance(&pythonish_to_json(t))) {
+            return v;
+        }
+        let inner = t
+            .trim_start_matches('[')
+            .trim_end_matches(['}', ']', ' ', '\n']);
+        static NEXT: OnceLock<Regex> = OnceLock::new();
+        let next = NEXT.get_or_init(|| Regex::new(r#"['"]\s*,\s*['"]"#).unwrap());
+        return next
+            .split(inner)
+            .map(|x| x.trim_matches(quotes))
+            .filter(|x| !x.is_empty())
+            .collect();
+    }
+    if !t.starts_with(['\'', '"']) {
+        if let Some(v) = first_json(&pythonish_to_json(t)).filter(|v| !v.is_string()) {
+            return v;
+        }
+    }
+    let t = t.trim_end_matches(|c| c == '}' || quotes(c));
+    json!(t.trim_start_matches(quotes).replace("\\n", "\n"))
+}
+
+fn fix_mixed(v: &mut Value, m: &Mixed) {
     match v {
         Value::Object(obj) => {
-            let mixed: Vec<String> = obj
+            let packed: Vec<(String, serde_json::Map<String, Value>)> = obj
                 .iter()
-                .filter(|(_, x)| x.as_str().is_some_and(|s| re.is_match(s)))
-                .map(|(k, _)| k.clone())
+                .filter_map(|(k, x)| Some((k.clone(), m.unpack(k, x.as_str()?)?)))
                 .collect();
-            for f in mixed {
-                let text = obj[&f].as_str().unwrap_or_default().to_string();
-                let py = format!("{{'{f}':'{text}");
-                let Ok(Value::Object(found)) =
-                    serde_json::from_str::<Value>(&balance(&pythonish_to_json(&py)))
-                else {
-                    continue;
-                };
+            for (f, found) in packed {
                 for (k, x) in found {
                     let empty = match obj.get(&k) {
                         None | Some(Value::Null) => true,
@@ -356,14 +462,14 @@ fn fix_mixed(v: &mut Value, keys: &BTreeSet<String>, re: &Regex) {
                         Some(Value::Array(a)) => a.is_empty(),
                         _ => false,
                     };
-                    if empty && keys.contains(&k) {
+                    if empty && m.keys.contains(&k) {
                         obj.insert(k, x);
                     }
                 }
             }
-            obj.values_mut().for_each(|x| fix_mixed(x, keys, re));
+            obj.values_mut().for_each(|x| fix_mixed(x, m));
         }
-        Value::Array(a) => a.iter_mut().for_each(|x| fix_mixed(x, keys, re)),
+        Value::Array(a) => a.iter_mut().for_each(|x| fix_mixed(x, m)),
         _ => {}
     }
 }

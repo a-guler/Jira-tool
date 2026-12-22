@@ -845,6 +845,8 @@ window.I18N_TR = {
     "Nothing is written to Jira until you check the report and click Create.": "Kaydı kontrol edip Oluştur'a tıklayana kadar Jira'ya hiçbir şey yazılmaz.",
     "(Jira's default)": "(Jira varsayılanı)", "Create bug in Jira": "Hatayı Jira'da oluştur", "The bug needs a summary.": "Hatanın bir özeti olmalı.",
     "If one is the same problem, cancel and add a comment there instead.": "Biri aynı sorunsa iptal edin ve onun yerine oraya yorum ekleyin.",
+    "The AI's report was incomplete.": "Yapay zekânın raporu eksikti.", "Steps to reproduce": "Tekrar üretme adımları",
+    "These fields were filled in from the test and your description, so check them:": "Şu alanlar testten ve açıklamanızdan dolduruldu, kontrol edin:",
     "Steps to reproduce (one per line)": "Tekrar üretme adımları (her satıra bir tane)", "Actual result": "Gerçekleşen sonuç", "Environment": "Ortam",
     "Will be linked to:": "Bağlanacağı kayıtlar:", "(test)": "(test)", "(story)": "(hikâye)", "(no story found)": "(hikâye bulunamadı)",
     "Also added to the test's run in:": "Testin koşumuna da eklenir:", "(where Xray allows it)": "(Xray izin veriyorsa)",

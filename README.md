@@ -503,6 +503,9 @@ views, switched at the top. No AI is used, except to draft a bug report.
     Affects Version), else from the story's Fix Version; add or remove versions from the project's
     list (unreleased first).
 
+  Reports are read from any model, also from one that does not keep to the fields. If the AI leaves a field
+  out, it is filled in from the test and your description, and the dialog says which fields to check.
+
   **Screenshots and logs**: add files, drop them on the dialog or paste a screenshot with Ctrl+V. They
   are attached to the issue after it is created.
 

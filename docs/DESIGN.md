@@ -38,7 +38,7 @@ All AI calls go through the **company AI gateway**. Jira and AI credentials neve
 | Config | `src/config.rs` | Reads env / `.env`: Jira URL and auth, gateway URL, auth and model, behaviour flags |
 | Settings | `src/settings.rs` | Settings edited in the web UI: validated partial updates stored in SQLite on top of `.env`; secrets never returned; clients rebuilt live on save |
 | Jira client | `src/jira.rs` | `JiraApi` trait + REST client: JQL search (paginated, Cloud and Server/DC; on Server/DC the pages after the first are read in parallel, `later_pages`, in Jira's own page size, `SERVER_PAGE` asked), parse issues and links, create issues, create links |
-| AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round; answers in Python style (single quotes, `True`/`None`) or with the rest of the answer quoted inside one field (`fix_mixed_quotes`) are read; `complete_json_with(…, true)` makes every schema field required |
+| AI gateway client | `src/ai.rs` | `Ai` trait + `Gateway` with OpenAI-compatible and Anthropic Messages adapters; retries, timeouts, redaction, schema-checked JSON with one repair round; answers in Python style (single quotes, `True`/`None`) or with the rest of the answer, or all of it, inside one field, in single or escaped double quotes (`fix_mixed_quotes`; each field on its own when the whole cannot be parsed), are read; `complete_json_with(…, true)` makes every schema field required |
 | Embeddings | `src/embed.rs` | Optional OpenAI-compatible embedding client; vectors cached in SQLite; cosine similarity for unlinked-test matching and duplicate detection |
 | Analyzer | `src/analyzer.rs` | Pipeline: fetch → brief → coverage map → gap analysis (batched) → report + drafts; Markdown export |
 | Draft store | `src/store.rs` | SQLite (bundled): reports, drafts, review status, created Jira keys |
@@ -697,7 +697,13 @@ if that JQL fails); the look-alike bugs / NCRs are read, and their texts embedde
 and `timing` (Jira, AI, similar issues, total seconds) is shown under the draft. It sends the test, its steps (the failed one marked),
 what the tester saw, the environment (else Project knowledge's), the story (a requirement linked to
 the test, from either side) and the project's severities (most severe first, as in field review),
-priorities and components to the AI (`BUG_SYSTEM`); values Jira does not know are dropped. It
+priorities and components to the AI (`BUG_SYSTEM`), with every field of the schema required. The answer is
+read by `bug_answer.rs`: other names for the fields ("Steps to Reproduce", `expectedResult`, Turkish ones),
+numbers, lists written as text and steps written as objects are taken, and a report written with headings
+into the summary or a description is cut into its fields. What the AI still left out comes from the test
+(`fill_in`: its steps up to the failed one, that step's expected result, the tester's words); `filled` names
+those fields and the dialog asks to check them. Severity, priority and components are matched to Jira's
+values (`known_value`: "2 - Major" is "2"); values Jira does not know are dropped. It
 also returns up to 5 bugs / NCRs of the project that look alike (embeddings, else word overlap);
 the project's NCR types besides the bug types (`ncr_types`, so a nonconformity can be reported as an
 NCR); label suggestions with their reason (`bug_label_suggestions`: labels of the similar issues,

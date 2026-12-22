@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-use crate::ai::complete_json;
+use crate::ai::complete_json_with;
 use crate::analyzer::{language_rule, Analyzer};
+use crate::bug_answer::{fill_in, known_value, BugAnswer};
 use crate::jira::FieldChange;
 use crate::models::{Issue, TestStep};
 use crate::types::match_types;
@@ -525,21 +526,31 @@ impl Analyzer {
         let jira_s = started.elapsed();
         let asked = std::time::Instant::now();
         let ai = async {
-            let d = complete_json::<BugDraft>(self.ai.as_ref(), &system, &user, self.s.redact_pii)
-                .await;
+            // every field is required: a server that keeps to the schema makes the model write each
+            let d = complete_json_with::<BugAnswer>(
+                self.ai.as_ref(),
+                &system,
+                &user,
+                self.s.redact_pii,
+                true,
+            )
+            .await;
             (d, asked.elapsed())
         };
         let ((d, ai_s), cands) = tokio::join!(ai, candidates);
-        let mut d = d?;
+        let BugAnswer(mut d) = d?;
+        let filled = fill_in(&mut d, &steps, r.step, &r.actual, &r.environment);
+        if !filled.is_empty() {
+            tracing::warn!("the AI's report had no {}: filled in", filled.join(", "));
+        }
         // only values Jira knows
-        if !severities.is_empty() && !severities.contains(&d.severity) {
-            d.severity = String::new();
+        d.severity = known_value(&d.severity, &severities);
+        d.priority = known_value(&d.priority, &priorities);
+        if !components.is_empty() {
+            let known = d.components.iter().map(|c| known_value(c, &components));
+            d.components = known.filter(|c| !c.is_empty()).collect();
+            d.components.dedup();
         }
-        if !priorities.is_empty() && !priorities.contains(&d.priority) {
-            d.priority = String::new();
-        }
-        d.components
-            .retain(|c| components.is_empty() || components.contains(c));
         if d.components.is_empty() {
             d.components = if test.components.is_empty() {
                 story
@@ -576,6 +587,8 @@ impl Analyzer {
 
         Ok(json!({
             "draft": d,
+            // what the AI left out and was filled in from the test
+            "filled": filled,
             "issue_type": bug_kinds[0],
             "issue_types": bug_kinds,
             "ncr_types": ncr_kinds,
