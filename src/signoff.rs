@@ -1096,7 +1096,7 @@ impl Analyzer {
                     .await?,
             );
         }
-        let scale = self.severity_scale().await;
+        let scale = self.severity_scale(project).await;
         let critical = |b: &Issue| {
             if !b.severity.is_empty() && !scale.is_empty() {
                 scale

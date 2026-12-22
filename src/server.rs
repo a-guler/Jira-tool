@@ -4938,11 +4938,14 @@ struct StepsQuery {
 /// The steps of a test, to say which one failed.
 async fn bug_steps(
     State(app): State<AppState>,
-    Path(_key): Path<String>,
+    Path(key): Path<String>,
     Query(q): Query<StepsQuery>,
 ) -> ApiResult<Json<Value>> {
     let test = issue_key(&q.test)?;
     let a = app.get();
+    // the draft needs these: read them while the tester writes
+    let warm = a.clone();
+    tokio::spawn(async move { warm.warm_bug_dialog(&key).await });
     let (found, limit) = tokio::join!(a.steps_of(&test), a.file_limit());
     let (t, steps) = found?;
     Ok(Json(

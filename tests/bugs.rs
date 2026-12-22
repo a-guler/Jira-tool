@@ -104,6 +104,13 @@ async fn a_failed_test_becomes_a_linked_bug() {
             "created"
         ]
     );
+    // the components set with the new bug can be undone
+    let undoable = |r: &&Value| r["action"] == "field changed" && r["undoable"] == true;
+    assert_eq!(
+        log.as_array().unwrap().iter().filter(undoable).count(),
+        1,
+        "{log}"
+    );
 
     // a similar report is offered next time
     let d = draft(&c, &base).await;

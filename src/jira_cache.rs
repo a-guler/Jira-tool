@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use async_trait::async_trait;
 
-use crate::jira::{FieldChange, JiraApi};
+use crate::jira::{FieldChange, JiraApi, SeverityField};
 use crate::models::{
     Issue, JiraUser, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun,
     TestStep, Version,
@@ -158,6 +158,31 @@ impl JiraApi for Cached {
         let r = self
             .inner
             .create_issue(project, issue_type, summary, description, labels, priority)
+            .await;
+        self.changed();
+        r
+    }
+    async fn create_with(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fields: &[FieldChange],
+    ) -> Result<(String, Vec<String>)> {
+        let r = self
+            .inner
+            .create_with(
+                project,
+                issue_type,
+                summary,
+                description,
+                labels,
+                priority,
+                fields,
+            )
             .await;
         self.changed();
         r
@@ -312,6 +337,18 @@ impl JiraApi for Cached {
         let (inner, p) = (self.inner.clone(), project.to_string());
         self.meta(format!("components:{project}"), async move {
             inner.components(&p).await
+        })
+        .await
+    }
+    async fn severity_field(
+        &self,
+        project: &str,
+        issue_type: &str,
+    ) -> Result<Option<SeverityField>> {
+        let inner = self.inner.clone();
+        let (p, t) = (project.to_string(), issue_type.to_string());
+        self.meta(format!("severity:{project}:{issue_type}"), async move {
+            inner.severity_field(&p, &t).await
         })
         .await
     }

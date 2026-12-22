@@ -1,8 +1,9 @@
 //! Jira REST client (Cloud and Server/Data Center, REST API v2).
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
 use reqwest::{Client, RequestBuilder, StatusCode};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
@@ -53,6 +54,44 @@ pub trait JiraApi: Send + Sync {
             vec!["fixVersions".into()]
         };
         Ok((key, dropped))
+    }
+    /// Create an issue with more of its fields. Returns its key and what could not be set, with
+    /// the reason ("severity not set: …"). Where the connection can, the fields go with the
+    /// request that creates the issue: Jira may require one of them.
+    async fn create_with(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fields: &[FieldChange],
+    ) -> Result<(String, Vec<String>)> {
+        let key = self
+            .create_issue(project, issue_type, summary, description, labels, priority)
+            .await?;
+        let mut not_set = vec![];
+        for f in fields {
+            if let Err(e) = self.set_field(&key, f).await {
+                not_set.push(format!("{} not set: {e:#}", f.name()));
+            }
+        }
+        Ok((key, not_set))
+    }
+    /// The severity field as Jira offers it when an issue of this type is created. None: the type
+    /// is created without it. An error: Jira could not say.
+    async fn severity_field(
+        &self,
+        _project: &str,
+        _issue_type: &str,
+    ) -> Result<Option<SeverityField>> {
+        let values = self.severities().await?;
+        Ok((!values.is_empty()).then_some(SeverityField {
+            values,
+            required: false,
+            free: false,
+        }))
     }
     /// Write a test's steps as real test steps (Xray or Zephyr). `None`: no step API, so the steps
     /// stay in the description; otherwise the tool that took them ("xray" / "zephyr").
@@ -318,6 +357,94 @@ pub enum FieldChange {
     Labels(Vec<String>),
     /// Affects Version/s, by version name.
     AffectsVersions(Vec<String>),
+}
+
+impl FieldChange {
+    /// The field, for a message.
+    pub fn name(&self) -> &'static str {
+        match self {
+            FieldChange::Components(_) => "components",
+            FieldChange::Priority(_) => "priority",
+            FieldChange::Severity(_) => "severity",
+            FieldChange::Labels(_) => "labels",
+            FieldChange::AffectsVersions(_) => "affects version",
+        }
+    }
+}
+
+/// How Jira takes the severity of a new issue.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct SeverityField {
+    /// The values to choose from, in Jira's order. Empty: a text or number field.
+    pub values: Vec<String>,
+    pub required: bool,
+    /// Any value may be typed; `values` are those in use.
+    pub free: bool,
+}
+
+/// A field on the screen on which an issue type is created.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CreateField {
+    pub id: String,
+    pub required: bool,
+    pub values: Vec<String>,
+}
+
+/// The fields of a create screen: a page of them (Data Center: "values", Cloud: "fields"), or
+/// the older answer, where "fields" is an object by field id.
+pub fn parse_create_fields(v: &Value) -> Vec<CreateField> {
+    let one = |id: &str, f: &Value| CreateField {
+        id: id.to_string(),
+        // Jira fills in a default by itself
+        required: f["required"] == true && f["hasDefaultValue"] != true,
+        values: f["allowedValues"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["disabled"] != true)
+            .map(field_text)
+            .filter(|t| !t.is_empty())
+            .collect(),
+    };
+    let list = |a: &Vec<Value>| {
+        a.iter()
+            .map(|f| {
+                let id = str_at(f, &["fieldId"]);
+                one(
+                    if id.is_empty() {
+                        str_at(f, &["key"])
+                    } else {
+                        id
+                    },
+                    f,
+                )
+            })
+            .collect()
+    };
+    match (&v["values"], &v["fields"]) {
+        (Value::Array(a), _) | (_, Value::Array(a)) => list(a),
+        (_, Value::Object(o)) => o.iter().map(|(id, f)| one(id, f)).collect(),
+        _ => vec![],
+    }
+}
+
+/// A severity in the forms Jira may want it, the one for this field type first: a select list
+/// ("option") takes {"value": …}, a text field the text and a number field the number.
+fn severity_forms(s: &str, field_type: &str) -> Vec<Value> {
+    let s = s.trim();
+    let mut forms = vec![json!({ "value": s }), json!(s)];
+    if let Ok(n) = s.parse::<i64>() {
+        forms.push(json!(n));
+    } else if let Some(n) = s.parse::<f64>().ok().filter(|n| n.is_finite()) {
+        forms.push(json!(n));
+    }
+    let fits = |v: &Value| match field_type {
+        "number" => v.is_number(),
+        "string" => v.is_string(),
+        _ => v.is_object(),
+    };
+    forms.sort_by_key(|v| !fits(v));
+    forms
 }
 
 /// Fields that hold a planned end date of a test plan or execution, tried in this order:
@@ -586,6 +713,11 @@ fn field_text(v: &Value) -> String {
             .to_string(),
         Value::Array(a) => a.iter().map(field_text).collect::<Vec<_>>().join(", "),
         Value::Null => String::new(),
+        // Jira sends the 2 of a number field as 2.0
+        Value::Number(n) => match n.as_f64() {
+            Some(x) if x.fract() == 0.0 && x.abs() < 1e15 => format!("{x:.0}"),
+            _ => n.to_string(),
+        },
         o => o.to_string(),
     }
 }
@@ -752,6 +884,13 @@ impl JiraClient {
         )
     }
 
+    /// The type of a field in Jira ("option", "string", "number", …); empty when not known.
+    async fn field_type(&self, id: &str) -> String {
+        let all = self.field_list().await.unwrap_or_default();
+        let found = all.iter().find(|[i, ..]| i == id);
+        found.map(|[_, _, t, _]| t.clone()).unwrap_or_default()
+    }
+
     /// Every field as [id, name, type, custom type]. An error when Jira could not say: reading
     /// issues without their severity or epic would look as if they had none.
     async fn field_list(&self) -> Result<std::sync::Arc<Vec<[String; 4]>>> {
@@ -904,6 +1043,59 @@ impl JiraClient {
             (status, v) = self.post_issue(&fields).await?;
         }
         Ok((new_key(status, &v)?, dropped))
+    }
+
+    /// The fields on the screen on which `issue_type` is created. An error when Jira does not say
+    /// (an old version, or no right to create issues).
+    async fn create_fields(&self, project: &str, issue_type: &str) -> Result<Vec<CreateField>> {
+        let v = self
+            .send(self.req(
+                reqwest::Method::GET,
+                &format!("/rest/api/2/project/{project}"),
+            ))
+            .await?;
+        let id = v["issueTypes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|t| str_at(t, &["name"]).eq_ignore_ascii_case(issue_type))
+            .map(|t| str_at(t, &["id"]).to_string())
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| anyhow!("{project} has no issue type {issue_type}"))?;
+        let mut all: Vec<CreateField> = vec![];
+        // Jira sends at most 50 or so a page; no screen has thousands of fields
+        for _ in 0..40 {
+            let path = format!("/rest/api/2/issue/createmeta/{project}/issuetypes/{id}");
+            let start = all.len().to_string();
+            let page = self
+                .req(reqwest::Method::GET, &path)
+                .query(&[("startAt", start.as_str()), ("maxResults", "100")]);
+            let r = page.send_via(&self.gate).await?;
+            // before Jira 8.4: the older address
+            if all.is_empty() && r.status() == StatusCode::NOT_FOUND {
+                let old = self
+                    .req(reqwest::Method::GET, "/rest/api/2/issue/createmeta")
+                    .query(&[
+                        ("projectKeys", project),
+                        ("issuetypeNames", issue_type),
+                        ("expand", "projects.issuetypes.fields"),
+                    ]);
+                let v = self.send(old).await?;
+                all = parse_create_fields(&v["projects"][0]["issuetypes"][0]);
+                break;
+            }
+            let v = json_of(r).await?;
+            let found = parse_create_fields(&v);
+            let last = found.is_empty() || v["isLast"] == true;
+            all.extend(found);
+            if last || v["total"].as_u64().is_none_or(|t| all.len() as u64 >= t) {
+                break;
+            }
+        }
+        if all.is_empty() {
+            bail!("Jira lists no fields to create a {issue_type} in {project}");
+        }
+        Ok(all)
     }
 
     /// Ask Jira to create an issue. [`AnswerLost`] when Jira may have created it without saying
@@ -1130,6 +1322,31 @@ impl std::fmt::Display for AnswerLost {
 }
 impl std::error::Error for AnswerLost {}
 
+/// A field that goes with the request that creates an issue.
+struct Extra<'a> {
+    id: String,
+    change: &'a FieldChange,
+    /// The forms not tried yet.
+    forms: std::collections::VecDeque<Value>,
+    /// Why Jira refused it first.
+    refused: Option<String>,
+}
+
+/// Why Jira refused a request, in its own words: for one field, or all of it.
+fn refusal(v: &Value, field: Option<&str>) -> String {
+    let of = |f: &str| v["errors"][f].as_str().map(String::from);
+    if let Some(t) = field.and_then(of) {
+        return t;
+    }
+    let general = v["errorMessages"].as_array().into_iter().flatten();
+    let named = v["errors"].as_object().into_iter().flat_map(|o| o.values());
+    let all: Vec<&str> = general.chain(named).filter_map(Value::as_str).collect();
+    if all.is_empty() {
+        return "it did not say why".into();
+    }
+    all.join("; ")
+}
+
 /// The key of the issue Jira created, or why it refused.
 fn new_key(status: StatusCode, v: &Value) -> Result<String> {
     if !status.is_success() {
@@ -1347,6 +1564,134 @@ impl JiraApi for JiraClient {
             fix_versions,
         )
         .await
+    }
+
+    async fn create_with(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fields: &[FieldChange],
+    ) -> Result<(String, Vec<String>)> {
+        let mut not_set = vec![];
+        let mut more: Vec<Extra> = vec![];
+        for change in fields {
+            let names = |v: &[String]| {
+                let v: Vec<Value> = v.iter().map(|n| json!({ "name": n })).collect();
+                json!(v)
+            };
+            let (id, forms) = match change {
+                FieldChange::Components(c) => ("components".to_string(), vec![names(c)]),
+                FieldChange::AffectsVersions(v) => ("versions".to_string(), vec![names(v)]),
+                FieldChange::Priority(p) => ("priority".to_string(), vec![json!({ "name": p })]),
+                FieldChange::Labels(l) => ("labels".to_string(), vec![json!(l)]),
+                FieldChange::Severity(s) => {
+                    let id = self.severity_id().await?;
+                    let forms = severity_forms(s, &self.field_type(&id).await);
+                    (id, forms)
+                }
+            };
+            if id.is_empty() {
+                not_set.push(format!(
+                    "{} not set: no such field is set in Settings → Jira",
+                    change.name()
+                ));
+                continue;
+            }
+            more.push(Extra {
+                id,
+                change,
+                forms: forms.into_iter().collect(),
+                refused: None,
+            });
+        }
+        let mut body = json!({
+            "project": {"key": project},
+            "issuetype": {"name": issue_type},
+            "summary": summary.chars().take(250).collect::<String>(),
+            "description": description,
+            "labels": labels,
+        });
+        if let Some(p) = priority {
+            body["priority"] = json!({ "name": p });
+        }
+        for x in &mut more {
+            if let Some(form) = x.forms.pop_front() {
+                body[&x.id] = form;
+            }
+        }
+        // Jira names the fields it refuses, and creates nothing then: try the next form of such a
+        // field, and at last leave it out
+        let key = loop {
+            let (status, v) = self.post_issue(&body).await?;
+            if status != StatusCode::BAD_REQUEST {
+                break new_key(status, &v)?;
+            }
+            let refused = v["errors"].as_object().cloned().unwrap_or_default();
+            let unnamed = refused.is_empty();
+            let mut again = false;
+            let obj = body.as_object_mut().unwrap();
+            for x in &mut more {
+                if !obj.contains_key(&x.id) || !(unnamed || refused.contains_key(&x.id)) {
+                    continue;
+                }
+                again = true;
+                x.refused.get_or_insert_with(|| refusal(&v, Some(&x.id)));
+                match x.forms.pop_front().filter(|_| !unnamed) {
+                    Some(form) => obj.insert(x.id.clone(), form),
+                    None => obj.remove(&x.id),
+                };
+            }
+            // a priority the project does not have (also when Jira does not say what is wrong)
+            if obj.contains_key("priority")
+                && (refused.contains_key("priority") || (unnamed && !again))
+            {
+                obj.remove("priority");
+                let why = refusal(&v, Some("priority"));
+                not_set.push(format!("priority not set: {why}"));
+                again = true;
+            }
+            if !again {
+                // what was refused before is why a required field is missing now
+                let mut why = vec![refusal(&v, None)];
+                let earlier = more.iter().filter(|x| refused.contains_key(&x.id));
+                why.extend(earlier.filter_map(|x| x.refused.clone()));
+                why.dedup();
+                bail!("Jira did not create the {issue_type}: {}", why.join("; "));
+            }
+            tracing::warn!("creating the {issue_type}: {}", refusal(&v, None));
+        };
+        // what the create screen did not take, the edit screen may
+        for x in more.iter().filter(|x| body.get(&x.id).is_none()) {
+            if self.set_field(&key, x.change).await.is_err() {
+                let why = x.refused.as_deref().unwrap_or("Jira refused it");
+                not_set.push(format!("{} not set: {why}", x.change.name()));
+            }
+        }
+        Ok((key, not_set))
+    }
+
+    async fn severity_field(
+        &self,
+        project: &str,
+        issue_type: &str,
+    ) -> Result<Option<SeverityField>> {
+        let id = self.severity_id().await?;
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let screen = self.create_fields(project, issue_type).await?;
+        Ok(screen
+            .into_iter()
+            .find(|f| f.id == id)
+            .map(|f| SeverityField {
+                free: f.values.is_empty(),
+                values: f.values,
+                required: f.required,
+            }))
     }
 
     async fn add_test_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {
@@ -2226,14 +2571,14 @@ impl JiraApi for JiraClient {
                 if id.is_empty() {
                     anyhow::bail!("no severity field is set in Settings → Jira");
                 }
-                // a select list takes {"value": …}; a text field takes the plain value
-                match self.send(put(json!({ id.as_str(): {"value": s} }))).await {
-                    Ok(v) => v,
-                    Err(first) => self
-                        .send(put(json!({ id.as_str(): s })))
-                        .await
-                        .map_err(|_| first)?,
+                let mut first = None;
+                for form in severity_forms(s, &self.field_type(&id).await) {
+                    match self.send(put(json!({ id.as_str(): form }))).await {
+                        Ok(_) => return Ok(()),
+                        Err(e) => first = first.or(Some(e)),
+                    }
                 }
+                return Err(first.unwrap_or_else(|| anyhow!("no severity given")));
             }
         };
         Ok(())

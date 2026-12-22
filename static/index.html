@@ -245,10 +245,10 @@
   .sgn-pill { white-space:nowrap; font-size:12px; font-weight:600; }
   .bug-top { display:flex; align-items:center; justify-content:space-between; gap:12px; } .bug-top h2 { margin:0; font-size:18px; } .bug-top .linkish { font-size:18px; }
   .bug-of { margin:2px 0 14px; font-size:13px; } .bug-body { display:flex; flex-direction:column; gap:12px; }
-  .bug-f { display:flex; flex-direction:column; gap:4px; font-size:13px; min-width:0; } .bug-f > span { font-weight:600; } .bug-f input:not([type=checkbox]), .bug-f select, .bug-f textarea { width:100%; box-sizing:border-box; }
+  .bug-f { display:flex; flex-direction:column; gap:4px; font-size:13px; min-width:0; } .bug-f > span { font-weight:600; } .bug-need { font-weight:400; color:var(--muted); } .bug-f input:not([type=checkbox]), .bug-f select, .bug-f textarea { width:100%; box-sizing:border-box; }
   .bug-steps { border:1px solid var(--line); border-radius:8px; padding:6px 10px 8px; margin:0; display:flex; flex-direction:column; gap:1px; max-height:260px; overflow:auto; } .bug-steps legend { font-weight:600; font-size:13px; padding:0 4px; }
   .bug-step { display:flex; gap:8px; align-items:baseline; font-size:13px; padding:3px 6px; border-radius:6px; cursor:pointer; } .bug-step:hover { background:var(--subtle); } .bug-step.on { background:var(--bad-soft); color:var(--bad-ink); } .bug-step.on .muted { color:inherit; opacity:.8; }
-  .bug-grid { display:grid; grid-template-columns:1fr 170px; gap:12px; } .bug-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .bug-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+  .bug-grid { display:grid; grid-template-columns:1fr 215px; gap:12px; } .bug-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .bug-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
   @media (max-width:700px) { .bug-grid, .bug-grid2, .bug-grid3 { grid-template-columns:1fr; } }
   .bug-meta .pub-labels { min-height:30px; } .bug-meta input.pub-add { width:110px; } select.bug-addv { width:auto; min-height:26px; padding:2px 26px 2px 8px; font-size:12px; border-radius:12px; }
   .bug-comps { display:flex; flex-wrap:wrap; gap:4px 16px; } .bug-comps label { display:inline-flex; align-items:center; gap:4px; font-size:13px; }
@@ -4202,20 +4202,36 @@ async function bugDialog(x, t, pre = {}) {
     const f = {
       summary: el("input", { maxlength: 250, value: dr.summary, translate: "no" }),
       // bug types, and the project's NCR types for a nonconformity found by the test
-      type: el("select", { onchange: () => idle() }, ncrTypes.length
+      type: el("select", { onchange: () => { idle(); drawSeverity(); } }, ncrTypes.length
         ? [el("optgroup", { label: "Bugs" }, opts(d.issue_types, d.issue_type)), el("optgroup", { label: "NCRs" }, opts(ncrTypes, d.issue_type))]
         : opts(d.issue_types, d.issue_type)),
       steps: el("textarea", { rows: Math.min(8, Math.max(3, dr.steps.length + 1)), translate: "no" }, dr.steps.join("\n")),
       expected: el("textarea", { rows: 3, translate: "no" }, dr.expected),
       actual: el("textarea", { rows: 3, translate: "no" }, dr.actual),
       environment: el("input", { value: dr.environment, translate: "no" }),
-      severity: d.severities.length ? el("select", {}, opts(d.severities, dr.severity, "(not set)")) : null,
+      severity: null,
       priority: d.priorities.length ? el("select", {}, opts(d.priorities, dr.priority, "(Jira's default)")) : null,
     };
     const create = el("button", { class: "primary" });
     create.onclick = send;
     function idle() { create.disabled = false; create.textContent = `Create ${f.type.value} in Jira…`; }
     idle();
+
+    // severity as Jira takes it for the chosen type: a list, a free value, or no such field
+    const sevAt = el("div", { class: "bug-f", hidden: "" });
+    let sevNeeded = false;
+    function drawSeverity() {
+      const s = (d.severity_by_type || {})[f.type.value], was = f.severity ? f.severity.value : dr.severity;
+      sevNeeded = !!s?.required; sevAt.hidden = !s;
+      if (!s) { f.severity = null; return fill(sevAt); }
+      f.severity = s.free ? el("input", { value: was, list: "bug-sevs", maxlength: 60, translate: "no" })
+        : el("select", {}, opts(s.values, was, sevNeeded ? "(choose one)" : "(not set)"));
+      if (sevNeeded) f.severity.setAttribute("aria-required", "true");
+      fill(sevAt, el("label", { class: "bug-f" }, el("span", {}, el("span", {}, "Severity"), sevNeeded ? [" ", el("span", { class: "bug-need" }, "(required by Jira)")] : null), f.severity),
+        s.free ? el("datalist", { id: "bug-sevs" }, s.values.map(v => el("option", { value: v }))) : null,
+        dr.reason ? el("small", { class: "muted", translate: "no" }, dr.reason) : null);
+    }
+    drawSeverity();
 
     // labels and Affects Version/s: chips to remove, suggestions to add, and a field for any other
     const chip = (text, title, onRemove) => el("span", { class: "chip", title }, el("span", { translate: "no" }, text),
@@ -4256,11 +4272,13 @@ async function bugDialog(x, t, pre = {}) {
       const b = { test: t.test, execution: x.key, story: d.story?.key || "", issue_type: f.type.value,
         summary: f.summary.value.trim(), steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean),
         expected: f.expected.value.trim(), actual: f.actual.value.trim(), environment: f.environment.value.trim(),
-        severity: f.severity?.value || "", priority: f.priority?.value || "", components: [...comps], reason: dr.reason,
+        severity: (f.severity?.value || "").trim(), priority: f.priority?.value || "", components: [...comps], reason: dr.reason,
         labels: [...labels], affects_versions: [...affects] };
       if (!b.summary) { f.summary.focus(); return msg("The bug needs a summary."); }
+      if (sevNeeded && !b.severity) { f.severity.focus(); return msg("Choose a severity: your Jira requires one for this issue type."); }
       const ok = await ask([`"${b.summary}"`,
         `Linked to the test ${t.test}${b.story ? ` and the story ${b.story}` : ""}, and added to the run of ${t.test} in ${x.key} where Xray allows it.`,
+        ...(f.severity ? [b.severity ? `Severity: ${b.severity}.` : "No severity."] : []),
         b.labels.length ? `Labels: ${b.labels.join(", ")}.` : "No labels.",
         b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s.",
         st.files.length ? `Files attached: ${st.files.map(f => f.name).join(", ")}.` : ""],
@@ -4293,7 +4311,7 @@ async function bugDialog(x, t, pre = {}) {
       el("div", { class: "bug-grid" }, field("Summary", f.summary), field("Type", f.type)),
       field("Steps to reproduce (one per line)", f.steps),
       el("div", { class: "bug-grid2" }, field("Expected result", f.expected), field("Actual result", f.actual)),
-      el("div", { class: "bug-grid3" }, f.severity ? field("Severity", f.severity, dr.reason) : null, f.priority ? field("Priority", f.priority) : null, field("Environment", f.environment)),
+      el("div", { class: "bug-grid3" }, sevAt, f.priority ? field("Priority", f.priority) : null, field("Environment", f.environment)),
       d.components.length ? el("div", { class: "bug-f" }, el("span", {}, "Components"),
         el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
           el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null,
@@ -5904,7 +5922,7 @@ const SETTINGS_FORM = [
     { k: "ncr_verification_fields", type: "list", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification. Names as shown in Jira, or ids." },
     { k: "ncr_fields", type: "list", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Extra NCR fields the AI reads, by name as shown in Jira or by id (customfield_…). Fields that do not exist are skipped." },
     { k: "severity_field", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds severity: its name as shown in Jira, or its id. Empty = severity is not checked." },
-    { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values already used in the project, numbers with 1 as the most severe." } ] },
+    { k: "severity_values", type: "list", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values your Jira offers for bugs and NCRs, or those already used in the project; numbers with 1 as the most severe." } ] },
   { title: "Confluence", test: "confluence", note: "Optional: to read specifications from pages in Confluence. The app only reads there.", fields: [
     { k: "confluence_base_url", label: "Confluence address", ph: "https://confluence.example.com", help: "The address of its start page. Empty on Jira Cloud = the Confluence of the same site." },
     { k: "confluence_api_token", type: "secret", label: "Confluence token", help: "Data Center/Server: a Personal Access Token from your Confluence profile (not the one of Jira). Cloud: empty = the Jira token and email." } ] },

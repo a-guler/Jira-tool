@@ -496,6 +496,10 @@ views, switched at the top. No AI is used, except to draft a bug report.
   of the time, the model is what to change (Settings → AI). Edit anything:
   - **Type**: the project's bug types (Bug, Defect) or, for a nonconformity, its NCR types (Settings →
     NCRs);
+  - **Severity**: the values your Jira offers for the chosen type, most severe first (a number or text
+    field takes any value). *(required by Jira)* means the issue cannot be created without one. The
+    field is not shown when the type has no severity in Jira. To offer fewer values, list them in
+    Settings → Jira → *Severity values*;
   - **Labels**: `found-by-test` to start with; **✦ Suggested** labels come with their reason (on a
     similar bug or NCR, used on bugs and NCRs of the same component, the story's label that bugs also
     use, used on many bugs), and **+ label** offers the labels the project's bugs and NCRs use;

@@ -703,8 +703,18 @@ numbers, lists written as text and steps written as objects are taken, and a rep
 into the summary or a description is cut into its fields. What the AI still left out comes from the test
 (`fill_in`: its steps up to the failed one, that step's expected result, the tester's words); `filled` names
 those fields and the dialog asks to check them. Severity, priority and components are matched to Jira's
-values (`known_value`: "2 - Major" is "2"); values Jira does not know are dropped. It
-also returns up to 5 bugs / NCRs of the project that look alike (embeddings, else word overlap);
+values (`known_value`: "2 - Major" is "2"); values Jira does not know are dropped.
+
+Severity by issue type (`severity_of_types`, `severity_by_type` in the answer): `JiraApi::severity_field`
+reads the type's create screen (`/rest/api/2/issue/createmeta/{project}/issuetypes/{id}` in pages, before
+Jira 8.4 `/issue/createmeta?projectKeys=…&expand=projects.issuetypes.fields`) for its values and whether it
+is required; `most_severe_first` orders them (numbers from 1, known words, else Jira's order) unless
+Settings has the values. A number or text field, or a Jira that does not say, takes any value (`free`) and
+offers those in use on the newest 400 bugs / NCRs (numbers: every one from 1). `severity_scale` (sign-off)
+takes the same values, but not words found in use: the most severe one may be missing there. The dialog
+reads all this while the tester writes (`warm_bug_dialog`, kept by the cache for 10 minutes).
+
+The draft also returns up to 5 bugs / NCRs of the project that look alike (embeddings, else word overlap);
 the project's NCR types besides the bug types (`ncr_types`, so a nonconformity can be reported as an
 NCR); label suggestions with their reason (`bug_label_suggestions`: labels of the similar issues,
 labels on at least 2 bugs / NCRs of the same components, the story's labels that bugs also use,
@@ -713,10 +723,14 @@ versions (unreleased first) and the Affects Version/s to start from: the executi
 `release_versions()` (Fix Version, then Affects Version), else the story's Fix Version
 (`affects_from`: "execution" / "story" / "").
 `create_bug` takes the write guard, writes the description in wiki markup (steps to reproduce,
-expected, actual, environment, "Found by test … in …"), creates the issue with label
-the labels chosen (`NewBug.labels`; none sent: `found-by-test`; cleaned by `clean_labels`: spaces to
-`_`, no duplicates), sets severity, components and Affects Version/s (`FieldChange::AffectsVersions`,
-Jira's `versions` field, undoable), links it to the test and story (`Relates` when it
+expected, actual, environment, "Found by test … in …"), creates the issue with the
+labels chosen (`NewBug.labels`; none sent: `found-by-test`; cleaned by `clean_labels`: spaces to
+`_`, no duplicates), severity, components and Affects Version/s (Jira's `versions` field) in the same
+request (`JiraApi::create_with`), as Jira may require one of them. A field Jira refuses is tried in its
+other forms (`severity_forms`: `{"value": …}`, text, number; the one for the field's type first), then left
+out and set on the created issue (it may be on the edit screen only), else named in a warning; a 400
+creates nothing, so there is never a second issue. The change log lists each field set this way, with its
+undo, after the issue. It then links it to the test and story (`Relates` when it
 exists, else the test link type) and calls `add_run_defect` (Xray Server / DC: the run from
 `/rest/raven/1.0/api/testrun?testExecIssueKey&testIssueKey`, then `POST …/testrun/{id}/defect`,
 else `PUT …/testrun/{id}` with `defects.add`). Steps after creating the issue only add warnings.

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{json, Value};
 
-use crate::jira::{AnswerLost, FieldChange, JiraApi};
+use crate::jira::{AnswerLost, FieldChange, JiraApi, SeverityField};
 use crate::models::{
     Issue, NewFile, Project, RunDetail, RunStatuses, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
@@ -476,6 +476,52 @@ impl JiraApi for Audited {
             Ok(key)
         })
         .await
+    }
+    async fn create_with(
+        &self,
+        project: &str,
+        issue_type: &str,
+        summary: &str,
+        description: &str,
+        labels: &[String],
+        priority: Option<&str>,
+        fields: &[FieldChange],
+    ) -> Result<(String, Vec<String>)> {
+        self.create_once(project, issue_type, summary, |key| (key, vec![]), async {
+            let (key, not_set) = self
+                .inner
+                .create_with(
+                    project,
+                    issue_type,
+                    summary,
+                    description,
+                    labels,
+                    priority,
+                    fields,
+                )
+                .await?;
+            self.log(
+                "created",
+                &key,
+                format!("{issue_type}: {}", short(summary, 160)),
+            );
+            // each field set with it can be undone like any other change
+            let empty = Issue::default();
+            for f in fields {
+                if !not_set.iter().any(|n| n.starts_with(f.name())) {
+                    self.log_undo("field changed", &key, describe(f), field_undo(&empty, f));
+                }
+            }
+            Ok((key, not_set))
+        })
+        .await
+    }
+    async fn severity_field(
+        &self,
+        project: &str,
+        issue_type: &str,
+    ) -> Result<Option<SeverityField>> {
+        self.inner.severity_field(project, issue_type).await
     }
     async fn create_test(
         &self,

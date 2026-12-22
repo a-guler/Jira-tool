@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use crate::ai::complete_json_with;
 use crate::analyzer::{language_rule, Analyzer};
 use crate::bug_answer::{fill_in, known_value, BugAnswer};
-use crate::jira::FieldChange;
+use crate::jira::{FieldChange, SeverityField};
 use crate::models::{Issue, TestStep};
 use crate::types::match_types;
 
@@ -274,20 +274,248 @@ pub fn bug_types(types: &[String]) -> Vec<String> {
     out
 }
 
+/// Severities with the most severe first: numbers from 1 ("1", "S1", "2 - Major"), else by the
+/// words teams use. Values that are neither stay in Jira's order.
+pub fn most_severe_first(mut v: Vec<String>) -> Vec<String> {
+    const WORDS: [&[&str]; 5] = [
+        &["critical", "blocker", "highest", "kritik", "engelleyici"],
+        &[
+            "major", "high", "severe", "serious", "yüksek", "büyük", "ciddi",
+        ],
+        &["medium", "moderate", "normal", "orta"],
+        &["minor", "low", "düşük", "küçük"],
+        &["trivial", "lowest", "cosmetic", "önemsiz", "kozmetik"],
+    ];
+    let number = |x: &String| -> Option<u64> {
+        let digits: String = x
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    };
+    let word = |x: &String| -> Option<u64> {
+        let x = x.trim().to_lowercase();
+        let at = WORDS.iter().position(|w| w.contains(&x.as_str()))?;
+        Some(at as u64)
+    };
+    let rank: &dyn Fn(&String) -> Option<u64> = if v.iter().all(|x| number(x).is_some()) {
+        &number
+    } else if v.iter().all(|x| word(x).is_some()) {
+        &word
+    } else {
+        return v;
+    };
+    v.sort_by_key(|x| rank(x));
+    v
+}
+
+/// The scale behind the severities in use: with numbers, every one from 1 to the highest used,
+/// as the most severe may not have been needed yet.
+fn scale_in_use(mut used: Vec<String>) -> Vec<String> {
+    let numbers: Option<Vec<u32>> = used.iter().map(|x| x.trim().parse().ok()).collect();
+    match numbers.and_then(|n| {
+        n.iter()
+            .max()
+            .copied()
+            .filter(|m| !n.contains(&0) && *m <= 10)
+    }) {
+        Some(max) => (1..=max).map(|n| n.to_string()).collect(),
+        None => {
+            used.dedup();
+            most_severe_first(used)
+        }
+    }
+}
+
+/// The newest bugs and NCRs of a project: for the severities in use and for similar ones.
+fn defects_jql(project: &str, types: &[String]) -> String {
+    format!(
+        "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
+        crate::types::jql_list(types)
+    )
+}
+const DEFECTS: usize = 400;
+
+/// The issue types a bug can be reported as.
+struct DefectTypes {
+    bugs: Vec<String>,
+    /// Those of the project that are not bug types.
+    ncrs: Vec<String>,
+    /// Both, and the NCR types the project may not list.
+    all: Vec<String>,
+    /// How severity is given, for the types that have it.
+    severity: BTreeMap<String, SeverityField>,
+}
+
 impl Analyzer {
-    /// Severity values, most severe first (Settings, else Jira's list; numbers: 1 first).
-    pub(crate) async fn severity_scale(&self) -> Vec<String> {
-        let mut v = self.s.severity_values.clone();
-        if v.is_empty() {
-            v = self.jira.severities().await.unwrap_or_default();
-            if !v.is_empty() && v.iter().all(|x| x.trim().parse::<f64>().is_ok()) {
-                v.sort_by(|a, b| {
-                    let n = |x: &String| x.trim().parse::<f64>().unwrap_or(0.0);
-                    n(a).total_cmp(&n(b))
-                });
+    async fn defect_types(&self, project: &str) -> DefectTypes {
+        let (types, (ncr_types, _)) =
+            tokio::join!(self.jira.issue_types(project), self.ncr_types_for(project));
+        let types = types.unwrap_or_default();
+        let mut bugs = bug_types(&types);
+        if bugs.is_empty() {
+            bugs.push("Bug".to_string());
+        }
+        let ncrs: Vec<String> = ncr_types
+            .iter()
+            .filter(|t| types.is_empty() || types.contains(t))
+            .filter(|t| !bugs.contains(t))
+            .cloned()
+            .collect();
+        let mut all = bugs.clone();
+        for t in ncr_types {
+            if !all.contains(&t) {
+                all.push(t);
+            }
+        }
+        let offered: Vec<String> = bugs.iter().chain(&ncrs).cloned().collect();
+        let severity = self.severity_of_types(project, &offered, &all).await;
+        DefectTypes {
+            bugs,
+            ncrs,
+            all,
+            severity,
+        }
+    }
+
+    /// Whether the project's Jira has severities at all.
+    async fn has_severity(&self) -> bool {
+        !self.s.severity_field.trim().is_empty()
+            || !self.jira.severities().await.unwrap_or_default().is_empty()
+    }
+
+    /// The severities on the newest bugs and NCRs of `types`, by issue type.
+    async fn severities_in_use(&self, project: &str, types: &[String]) -> Vec<(String, String)> {
+        let found = self
+            .jira
+            .search(&defects_jql(project, types), DEFECTS)
+            .await;
+        let mut v: Vec<(String, String)> = vec![];
+        for i in found.unwrap_or_default() {
+            let one = (i.issue_type, i.severity.trim().to_string());
+            if !one.1.is_empty() && !v.contains(&one) {
+                v.push(one);
             }
         }
         v
+    }
+
+    /// How severity is given when an issue of each type is created: the values Jira offers for
+    /// it, in the order of Settings when they are set there. Where Jira does not say, or the
+    /// field is a text or a number, the values in use on the newest `defects`. Types without the
+    /// field are left out.
+    async fn severity_of_types(
+        &self,
+        project: &str,
+        types: &[String],
+        defects: &[String],
+    ) -> BTreeMap<String, SeverityField> {
+        let mut out = BTreeMap::new();
+        if !self.has_severity().await {
+            return out;
+        }
+        let asked = types.iter().map(|t| self.jira.severity_field(project, t));
+        let asked = futures::future::join_all(asked).await;
+        let set = &self.s.severity_values;
+        let lacks_values = |r: &Result<Option<SeverityField>>| match r {
+            Ok(Some(f)) => f.values.is_empty(),
+            _ => true,
+        };
+        let in_use = if set.is_empty() && asked.iter().any(lacks_values) {
+            self.severities_in_use(project, defects).await
+        } else {
+            vec![]
+        };
+        let used = |by: Option<&String>| {
+            let v = in_use.iter().filter(|(t, _)| by.is_none_or(|b| b == t));
+            let mut v: Vec<String> = v.map(|(_, s)| s.clone()).collect();
+            v.sort();
+            scale_in_use(v)
+        };
+        for (t, r) in types.iter().zip(asked) {
+            let f = match r {
+                Ok(Some(mut f)) if !f.values.is_empty() => {
+                    let both: Vec<String> = set
+                        .iter()
+                        .filter_map(|v| f.values.iter().find(|x| x.trim().eq_ignore_ascii_case(v)))
+                        .cloned()
+                        .collect();
+                    f.values = match both.is_empty() {
+                        true => most_severe_first(f.values),
+                        false => both,
+                    };
+                    f
+                }
+                Ok(Some(f)) => SeverityField {
+                    values: if set.is_empty() {
+                        used(None)
+                    } else {
+                        set.clone()
+                    },
+                    free: set.is_empty(),
+                    ..f
+                },
+                // not on the create screen: offered when it is used on this type all the same,
+                // or Settings names the values (it is then set right after creating the issue)
+                Ok(None) => SeverityField {
+                    values: if set.is_empty() {
+                        used(Some(t))
+                    } else {
+                        set.clone()
+                    },
+                    ..Default::default()
+                },
+                Err(e) => {
+                    tracing::info!("{project}: severities of {t} not read: {e:#}");
+                    SeverityField {
+                        values: if set.is_empty() {
+                            used(None)
+                        } else {
+                            set.clone()
+                        },
+                        required: false,
+                        free: set.is_empty(),
+                    }
+                }
+            };
+            if !f.values.is_empty() || f.required || f.free {
+                out.insert(t.clone(), f);
+            }
+        }
+        out
+    }
+
+    /// Every severity of the project's bugs and NCRs, most severe first: from Settings, else what
+    /// Jira offers for them. Empty when the whole scale is not known (words found in use may
+    /// lack the most severe one).
+    pub(crate) async fn severity_scale(&self, project: &str) -> Vec<String> {
+        if !self.s.severity_values.is_empty() {
+            return self.s.severity_values.clone();
+        }
+        if !self.has_severity().await {
+            return vec![];
+        }
+        let kinds = self.defect_types(project).await;
+        let of = |f: &&SeverityField| {
+            let numbers = f.values.iter().all(|x| x.trim().parse::<u32>().is_ok());
+            !f.values.is_empty() && (!f.free || numbers)
+        };
+        let mut all = kinds.bugs.iter().chain(&kinds.ncrs);
+        all.find_map(|t| kinds.severity.get(t).filter(of))
+            .map(|f| f.values.clone())
+            .unwrap_or_default()
+    }
+
+    /// Read what the bug dialog needs from Jira while the tester describes the bug; the cache
+    /// keeps it.
+    pub async fn warm_bug_dialog(&self, project: &str) {
+        tokio::join!(
+            self.defect_types(project),
+            async { self.jira.versions(project).await.ok() },
+            async { self.jira.priorities().await.ok() },
+            async { self.jira.components(project).await.ok() },
+        );
     }
 
     async fn issue(&self, key: &str) -> Result<Issue> {
@@ -324,29 +552,25 @@ impl Analyzer {
                 k => self.issue(k).await.ok(),
             }
         };
-        let (
-            test_steps,
-            req_types,
-            types,
-            (ncr_types, _),
-            exec,
-            versions,
-            severities,
-            priorities,
-            components,
-        ) = tokio::join!(
+        let (test_steps, req_types, kinds, exec, versions, priorities, components) = tokio::join!(
             self.steps_of(&r.test),
             self.requirement_types_for(project),
-            self.jira.issue_types(project),
-            self.ncr_types_for(project),
+            self.defect_types(project),
             exec,
             self.jira.versions(project),
-            self.severity_scale(),
             self.jira.priorities(),
             self.jira.components(project),
         );
         let (test, steps) = test_steps?;
-        let types = types.unwrap_or_default();
+        // for the AI: the first type that has severities (a project's types share the field)
+        let severities: Vec<String> = kinds
+            .bugs
+            .iter()
+            .chain(&kinds.ncrs)
+            .filter_map(|t| kinds.severity.get(t))
+            .map(|f| f.values.clone())
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
         let versions = versions.unwrap_or_default();
         let priorities = priorities.unwrap_or_default();
         let components = components.unwrap_or_default();
@@ -389,20 +613,6 @@ impl Analyzer {
                     .find(|r| r.links.iter().any(|l| l.key == test.key))
             }
         };
-        let bug_kinds = {
-            let b = bug_types(&types);
-            if b.is_empty() {
-                vec!["Bug".to_string()]
-            } else {
-                b
-            }
-        };
-        let ncr_kinds: Vec<String> = ncr_types
-            .iter()
-            .filter(|t| types.is_empty() || types.contains(t))
-            .filter(|t| !bug_kinds.contains(t))
-            .cloned()
-            .collect();
         // the version under test: the execution's release, else the story's
         let known = |v: &Vec<String>| -> Vec<String> {
             v.iter()
@@ -497,23 +707,11 @@ impl Analyzer {
         );
         // bugs and NCRs that may already describe it: read (and their texts embedded) while the
         // AI writes the report
-        let mut look: Vec<String> = bug_kinds.clone();
-        for t in &ncr_types {
-            if !look.contains(t) {
-                look.push(t.clone());
-            }
-        }
         let cand_text = |c: &Issue| format!("{} {}", c.summary, clip(&c.description, 300));
         let candidates = async {
             let cands = self
                 .jira
-                .search(
-                    &format!(
-                        "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
-                        crate::types::jql_list(&look)
-                    ),
-                    400,
-                )
+                .search(&defects_jql(project, &kinds.all), DEFECTS)
                 .await
                 .unwrap_or_default();
             if self.embedder.is_some() && !cands.is_empty() {
@@ -589,9 +787,9 @@ impl Analyzer {
             "draft": d,
             // what the AI left out and was filled in from the test
             "filled": filled,
-            "issue_type": bug_kinds[0],
-            "issue_types": bug_kinds,
-            "ncr_types": ncr_kinds,
+            "issue_type": kinds.bugs[0],
+            "issue_types": kinds.bugs,
+            "ncr_types": kinds.ncrs,
             "labels": [FOUND_BY_TEST],
             "label_suggestions": label_suggestions,
             "labels_known": labels_known,
@@ -603,6 +801,8 @@ impl Analyzer {
             "execution": r.execution,
             "steps": steps.len(),
             "severities": severities,
+            // per issue type: its values, and whether Jira requires one
+            "severity_by_type": kinds.severity,
             "priorities": priorities,
             "components": components,
             "similar": similar.iter().map(|(s, c)| json!({
@@ -672,49 +872,30 @@ impl Analyzer {
             b.test, b.execution
         );
         self.store.not_just_made(&what)?;
-        let key = self
+        let mut fields = vec![];
+        if !d.severity.trim().is_empty() && self.has_severity().await {
+            fields.push(FieldChange::Severity(d.severity.trim().to_string()));
+        }
+        if !d.components.is_empty() {
+            fields.push(FieldChange::Components(d.components.clone()));
+        }
+        if !affects.is_empty() {
+            fields.push(FieldChange::AffectsVersions(affects.clone()));
+        }
+        // the bug exists after this: later steps only add warnings
+        let (key, mut warnings) = self
             .jira
-            .create_issue(
+            .create_with(
                 project,
                 &issue_type,
                 summary,
                 &description,
                 &labels,
                 priority,
+                &fields,
             )
             .await?;
         self.store.just_made(&what, &key);
-        // the bug exists now: later steps only add warnings
-        let mut warnings: Vec<String> = vec![];
-        let severity_on = !self.s.severity_field.trim().is_empty()
-            || !self.jira.severities().await.unwrap_or_default().is_empty();
-        if !d.severity.trim().is_empty() && severity_on {
-            if let Err(e) = self
-                .jira
-                .set_field(&key, &FieldChange::Severity(d.severity.trim().to_string()))
-                .await
-            {
-                warnings.push(format!("severity not set: {e:#}"));
-            }
-        }
-        if !d.components.is_empty() {
-            if let Err(e) = self
-                .jira
-                .set_field(&key, &FieldChange::Components(d.components.clone()))
-                .await
-            {
-                warnings.push(format!("components not set: {e:#}"));
-            }
-        }
-        if !affects.is_empty() {
-            if let Err(e) = self
-                .jira
-                .set_field(&key, &FieldChange::AffectsVersions(affects.clone()))
-                .await
-            {
-                warnings.push(format!("affects version not set: {e:#}"));
-            }
-        }
         for l in &links {
             if let Err(e) = self.jira.link(&key, l, &relates).await {
                 warnings.push(format!("not linked to {l}: {e:#}"));
@@ -741,6 +922,40 @@ impl Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn severities_are_ordered_from_the_most_severe() {
+        let of = |v: &[&str]| most_severe_first(v.iter().map(|x| x.to_string()).collect());
+        assert_eq!(of(&["10", "2", "1"]), ["1", "2", "10"]);
+        assert_eq!(
+            of(&["2 - Major", "1 - Critical"]),
+            ["1 - Critical", "2 - Major"]
+        );
+        assert_eq!(of(&["S3", "S1"]), ["S1", "S3"]);
+        assert_eq!(
+            of(&["Minor", "Major", "Critical"]),
+            ["Critical", "Major", "Minor"]
+        );
+        assert_eq!(
+            of(&["Düşük", "Kritik", "Orta"]),
+            ["Kritik", "Orta", "Düşük"]
+        );
+        // words not known: Jira's order
+        assert_eq!(
+            of(&["Safety", "Comfort", "Major"]),
+            ["Safety", "Comfort", "Major"]
+        );
+    }
+
+    #[test]
+    fn a_scale_of_numbers_starts_at_1() {
+        let of = |v: &[&str]| scale_in_use(v.iter().map(|x| x.to_string()).collect());
+        assert_eq!(of(&["3", "4"]), ["1", "2", "3", "4"]);
+        assert_eq!(of(&["Minor", "Major", "Major"]), ["Major", "Minor"]);
+        assert_eq!(of(&["0", "1"]), ["0", "1"]);
+        assert_eq!(of(&["100", "50"]), ["50", "100"]);
+        assert!(of(&[]).is_empty());
+    }
 
     #[test]
     fn steps_are_read_from_the_description_table() {
