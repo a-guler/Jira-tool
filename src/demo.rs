@@ -1044,6 +1044,11 @@ impl JiraApi for DemoJira {
             .map(String::from)
             .to_vec())
     }
+    async fn all_issue_types(&self) -> Result<Vec<String>> {
+        let mut all = self.issue_types("").await?;
+        all.extend(["Task", "Sub-task", "Improvement"].map(String::from));
+        Ok(all)
+    }
     async fn severities(&self) -> Result<Vec<String>> {
         Ok(["Critical", "Major", "Minor", "Trivial"]
             .map(String::from)

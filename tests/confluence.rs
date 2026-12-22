@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use jira_test_assistant::config::{JiraDeployment, Settings};
 use jira_test_assistant::confluence::{html_blocks, page_ref, PageRef};
 use jira_test_assistant::server::{router, App};
-use jira_test_assistant::specs::{requirements, Block};
+use jira_test_assistant::specread::{requirements, Block};
 use jira_test_assistant::store::Store;
 use serde_json::{json, Value};
 
@@ -280,9 +280,12 @@ async fn a_page_and_those_below_it_become_a_specification() {
     );
     let (_, again) = up.read(d["source"]["page"].as_str().unwrap(), true).await;
     assert_eq!(again["id"], d["id"]);
+    assert_eq!(again["notes"], json!([]));
+    let ch = &again["changes"];
     assert_eq!(
-        again["notes"],
-        json!(["Since it was last read: 2 new or changed, 2 no longer in it."])
+        json!([ch["new"], ch["changed"], ch["removed"]]),
+        json!([1, 1, 1]),
+        "{ch}"
     );
     let ignored: Vec<&Value> = again["requirements"]
         .as_array()
@@ -390,21 +393,26 @@ fn a_page_is_read_as_headings_paragraphs_and_tables() {
       <table><tr><td>a</td><td><table><tr><td>b</td><td>c</td></tr></table></td></tr></table>
       <ac:structured-macro ac:name="code"><ac:parameter ac:name="title">T</ac:parameter><ac:plain-text-body><![CDATA[if a < b]]></ac:plain-text-body></ac:structured-macro>"#;
     let p = |t: &str| Block::Para(t.into());
+    let item = |t: &str| Block::Item(t.into());
     assert_eq!(
         html_blocks(html),
         [
             Block::Heading("1. Login".into()),
             p("The user must log in with SSO."),
-            p("First"),
-            p("Second"),
-            p("Inner"),
+            item("First"),
+            item("Second"),
+            item("Inner"),
             p("a b c"),
             p("if a < b"),
         ]
     );
     // a line break does not cut a sentence, but separates numbered items
     let one = html_blocks("<p>REQ-1 The user shall log in<br/>within 5 seconds.<br/>REQ-2 The user shall log out.</p>");
-    let found: Vec<String> = requirements(&one).into_iter().map(|r| r.text).collect();
+    let found: Vec<String> = requirements(&one)
+        .reqs
+        .into_iter()
+        .map(|r| r.text)
+        .collect();
     assert_eq!(
         found,
         [

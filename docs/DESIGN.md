@@ -8,7 +8,7 @@ A tool that, for any Jira project:
 2. **Analyzes coverage** – maps every requirement (story/bug) to the test cases linked to it.
 3. **Reports gaps** – stories with no tests, and stories whose tests miss scenarios (negative paths, edge cases, acceptance criteria not exercised).
 4. **Suggests new test cases** – structured tests (title, preconditions, steps, expected results, priority, type).
-5. **Prepares drafts** – suggestions are saved as drafts that a QA engineer can edit, approve or reject.
+5. **Prepares drafts** – suggestions are saved as drafts that the user can edit, approve or reject.
 6. **Adds them to Jira** – approved drafts (or all drafts, if auto mode is on) are created as Jira issues and linked to the story they cover.
 
 All AI calls go through the **company AI gateway**. Jira and AI credentials never reach the browser.
@@ -284,7 +284,7 @@ drafted or published. `POST …/stories/{id}/merge {with, title}` (`merge_split`
 stories of the same split into `id` (evidence union, behaviours joined, the given title); with only two left it undoes
 the split and gives the original gap the chosen title. *Find again* keeps the `epic` of an open gap when the new
 search finds none for it (Epic grouping). `check_draft` also flags summaries listing ≥3 features and drafts the AI sees as ≥2
-stories. `Knowledge::story_rules` (*How to write stories here*) goes to naming, splitting and drafting
+stories. `Knowledge::story_rules` (*Story conventions*) goes to naming, splitting and drafting
 only (`story_rules_text`), not to `system_text`, so it re-analyses nothing.
 
 ### Epic grouping (`epics.rs`)
@@ -303,15 +303,32 @@ acceptance criteria). Dry run returns what would happen and writes nothing.
 
 ### Specifications (`specs.rs`)
 
-`extract` turns a file into blocks: PDF text (`pdf-extract`, in `spawn_blocking`, panics caught),
-`.docx` paragraphs and table rows (zip + `word/document.xml`, heading styles), spreadsheets
-(`calamine`: every row, ID / section / text columns from the headers, else the longest column),
-plain text (paragraphs split at blank lines, numbering, bullets and finished sentences). `requirements`
-picks them by rule: ID'd items (`REQ-012`), dotted numbers with a modal verb (else a section heading),
-sentences with a modal verb (English and Turkish), bullets appended to a requirement ending in ":".
-Generated IDs are `R-001…`; duplicates get `-2`. Saved per project as setting `specs:{project}`
-(at most `MAX_DOCS`, `MAX_REQS` each; the file is not kept; re-uploading a name keeps the ignored
-flags and gaps by text). `check_spec` embeds requirements and stories (or Dice words), sends each
+**Reading** (`specread/`). `extract` turns a file into `Block`s (heading, paragraph, list item, row), `requirements` turns the
+blocks into a `Reading`: the requirements, and what was left out with the reason (`Why`). No AI is used.
+
+- `word.rs`: `document.xml` with `numbering.xml` and `styles.xml`, so bullets and automatic numbers are there as Word shows them;
+  tables go to `table.rs`; deleted text of tracked changes, the table of contents, headers and footers are left out.
+- `pdf.rs`: letters with their places (`pdf-extract`, in `spawn_blocking`, panics caught) become lines; tables come from ruled lines
+  or from columns below a header; lines repeated at the top or bottom of the pages are the header or footer; a paragraph or
+  a table goes on over the end of a page.
+- `table.rs`: rows of spreadsheets (`calamine`), CSV files, Word, PDF and Confluence tables. The header is searched below title
+  rows and says which column is what. A table without one is a card (name | value) or loose text.
+- Text that is not UTF-8 is read as Windows-1254 (`encoding_rs`).
+
+`requirements` takes IDs in the ways documents write them (`id_of`), dotted numbers with a modal verb, sentences with a modal verb
+(English and Turkish), and bullets of a requirement that ends in ":". Each knows where its ID comes from (`Named`: the document, the
+number of its place, or none). Saved per project as setting `specs:{project}` (at most `MAX_DOCS`, `MAX_REQS` each, and `MAX_LEFT` left-out
+parts; the file is not kept).
+
+**Versions and changes by hand** (`specdoc.rs`). `merge(old, new)` matches requirements with an ID by the ID, the others by equal or
+nearly equal text (`alike`), so each keeps its number (`last` is the highest one given), result, stories and flags as long as its text is the same;
+a changed one becomes `unchecked` and keeps the old text in `was`. `put_changes` stores what is new, changed and removed. `similar` finds
+the document that a file with another name probably replaces. Changes by hand (`hand`: edit, split, merge, add) are operations with the text they
+were made from; `merge` applies them again to the new version when that text is still there and counts the others as `lost`. When ids change,
+`follow_requirements` renames them in the plan. A result set by the user has `how: manual` (the check's result waits in `ai`). A check writes its
+results only to requirements whose text is still the same, so what the user does during a check stays. While a job works on a document
+(`Tracker::about`), uploading its new version answers 409.
+ `check_spec` embeds requirements and stories (or Dice words), sends each
 non-ignored requirement with its `CANDIDATES` nearest stories to the AI in chunks of `REQS_PER_CALL`
 (`SPEC_SYSTEM`, cached by fingerprint), keeps only candidate keys, turns a "covered" without keys
 into "missing", and falls back to the similarity thresholds where the AI did not answer
@@ -368,6 +385,11 @@ Every change goes through `change_plan` (read, change, save in one go), so a run
 
 Answers are cached by fingerprint, and each one is saved when it arrives, so a cancelled run keeps its work. Names in answers are matched
 loosely (`requirements_named`, `stories_named`). A step without any answer fails with the reason; one with some notes what is missing.
+
+Stories and tests keep the texts they were written from (`from`); `outdated` compares them with the document, also for those in Jira.
+`still_fits` accepts the new text and, for a story in Jira, marks the requirement covered by it. `plan_picked` puts one story of picked
+requirements into the plan. `estimate_spec_plan` counts the requests of the steps (a lower and an upper bound) without asking the AI; the time comes from
+the pace of the last run (`specplan_pace`).
 
 `create_spec_plan` holds one write guard for the whole run: epics → stories (`stories::create_story`, label `from-specification`) →
 tests (rows in the table of drafts, then `publish_now`, linked to every story through `SuggestedTest::also_covers`) → test sets.
@@ -955,6 +977,12 @@ Xray types, *Tests* link, acceptance criteria / severity fields; only custom fie
 The last step saves the patch with `PUT /api/settings`, pins the chosen projects and sets prefs
 `setup: "done"`.
 
+**Selection boxes in Settings.** `POST /api/settings/jira-lists?projects=A,B` takes the unsaved form too and returns what this Jira has
+(`setup::lists`): the issue types of the pinned projects and of the whole Jira (`JiraApi::all_issue_types`,
+`/rest/api/2/issuetype`), link types, fields (custom ones first) and the values of the severity field from the create form of an NCR or
+bug. A list that cannot be read is named in `problems`; without any the answer is `ok: false` with the reason, and the page shows text
+fields. In the page a field with `pick` is drawn by `jiraPick`; it always keeps a saved value, also one that Jira does not have.
+
 ### Prompt cache (`ai.rs`)
 
 `cache_key(model, system)` = `jta-` + hash: requests with the same instructions share it. OpenAI
@@ -1003,8 +1031,8 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST /api/projects/{key}/testsets`, `POST …/testsets/{set}/tests`, `POST …/testsets/suggest` | Test sets and grouping suggestions |
 | `GET/POST /api/projects/{key}/reset`, `GET/DELETE /api/storage/embeddings` | Stored data: reset a project, clear embeddings |
 | `GET/PUT …/knowledge`, `POST …/knowledge/proposals/{field}/{accept\|dismiss}`, `POST …/knowledge/questions/ask`, `POST …/knowledge/questions/{id}/answer` `{answer, comment}`, `POST …/knowledge/questions/{id}/dismiss`, `PUT/DELETE …/knowledge/answers/{id}`, `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode}`, `POST …/knowledge/lessons/learn`, `POST …/knowledge/lessons/{id}/{accept\|dismiss}` | Project knowledge and the AI's questions |
-| `GET/POST …/specs` (raw file body, `?name=`), `POST …/specs/{doc}/check`, `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
-| `GET …/specs/{doc}/plan`, `POST …/plan/run` `{steps, only?}`, `POST …/plan/review` `{ids, status}`, `PUT/DELETE …/plan/items/{id}`, `POST …/plan/clear`, `POST …/plan/create` `{fix_version?}` | From a specification to Jira: the drafts, run steps, approve or reject, edit, start over, create in Jira |
+| `GET/POST …/specs` (raw file body, `?name=&replaces=&as=new\|ask`), `POST …/specs/{doc}/check?only=open`, `GET …/specs/stories`, `PUT/POST …/specs/{doc}/requirements` (status or ignore / edit, split, merge, add), `PUT …/specs/{doc}/requirements/{id}`, `POST …/specs/{doc}/gap`, `GET …/specs.xlsx`, `DELETE …/specs/{doc}` | Specifications: upload, check against stories, ignore, draft, Excel |
+| `GET …/specs/{doc}/plan`, `GET …/plan/estimate?steps=`, `POST …/plan/stories` `{ids}`, `POST …/plan/run` `{steps, only?}`, `POST …/plan/review` `{ids, status}`, `PUT/DELETE …/plan/items/{id}`, `POST …/plan/clear`, `POST …/plan/create` `{fix_version?, all?}` | From a specification to Jira: the drafts, run steps, approve or reject, edit, start over, create in Jira |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, changes made in Jira |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |

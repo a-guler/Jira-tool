@@ -79,6 +79,58 @@ async fn jira_is_read_to_suggest_the_settings() {
     assert_eq!(r.status(), 400);
 }
 
+/// Settings offers what this Jira has.
+#[tokio::test]
+async fn settings_choose_from_the_lists_of_jira() {
+    let base = serve().await;
+    let c = jira_test_assistant::http::client();
+    let read = |q: &str, form: Value| {
+        let r = c.post(format!("{base}/api/settings/jira-lists{q}"));
+        async move {
+            let r = r.json(&form).send().await.unwrap();
+            assert_eq!(r.status(), 200);
+            r.json::<Value>().await.unwrap()
+        }
+    };
+    let has = |v: &Value, x: &str| v.as_array().unwrap().iter().any(|t| t == x);
+    let v = read("?projects=shop,NOPE", json!({})).await;
+    assert_eq!(
+        (&v["ok"], &v["problems"]),
+        (&json!(true), &json!([])),
+        "{v}"
+    );
+    assert!(has(&v["projects"], "SHOP"), "{v}");
+    for t in ["Story", "Bug", "Test", "Test Execution"] {
+        assert!(has(&v["types"], t), "{t} in {v}");
+        assert!(!has(&v["other_types"], t), "{t} is not offered twice: {v}");
+    }
+    assert!(has(&v["link_types"], "Tests"), "{v}");
+    // custom fields first
+    let own: Vec<bool> = v["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["own"] == true)
+        .collect();
+    assert!(own.len() > 2 && own.windows(2).all(|w| w[0] <= w[1]), "{v}");
+    assert!(v["fields"].to_string().contains("Severity"), "{v}");
+
+    // without a project: only what the whole Jira has
+    let v = read("", json!({})).await;
+    assert_eq!((&v["projects"], &v["types"]), (&json!([]), &json!([])));
+    assert!(has(&v["other_types"], "Story"), "{v}");
+
+    // a Jira that does not answer: the reason, and no lists
+    let form =
+        json!({"demo_mode": false, "jira_base_url": "http://127.0.0.1:9", "jira_api_token": "x"});
+    let v = read("?projects=SHOP", form).await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert!(
+        v["message"].as_str().unwrap().contains("Could not reach"),
+        "{v}"
+    );
+}
+
 #[tokio::test]
 async fn finishing_or_skipping_the_assistant_is_remembered() {
     let base = serve().await;

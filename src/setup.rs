@@ -168,6 +168,89 @@ pub async fn discover(jira: &dyn JiraApi, project: &str) -> anyhow::Result<Value
     Ok(v)
 }
 
+fn once(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<String> = names.into_iter().collect();
+    out.retain(|n| seen.insert(lower(n)));
+    out
+}
+
+/// What Settings offers to choose from: the issue types of `projects` and of the whole Jira, the
+/// link types, the fields, and the values of the severity field. A list that cannot be read
+/// stays empty, with the reason in `problems`; an error means that Jira gave nothing at all.
+pub async fn lists(
+    jira: &dyn JiraApi,
+    projects: &[String],
+    severity_types: &[String],
+) -> anyhow::Result<Value> {
+    let of_projects = futures::future::join_all(projects.iter().map(|p| jira.issue_types(p)));
+    let (all, links, fields, mine) = futures::join!(
+        jira.all_issue_types(),
+        jira.link_types(),
+        jira.fields(),
+        of_projects
+    );
+    if let (Err(e), Err(_), Err(_)) = (&all, &links, &fields) {
+        anyhow::bail!("{e:#}");
+    }
+    let mut problems = Vec::new();
+    let mut read = |what: &str, r: anyhow::Result<Vec<String>>| {
+        r.unwrap_or_else(|e| {
+            tracing::warn!("settings: {what} could not be read: {e:#}");
+            problems.push(what.to_string());
+            vec![]
+        })
+    };
+    let mut other = read("issue types", all);
+    let mut links = read("link types", links);
+    let fields = fields.unwrap_or_else(|e| {
+        tracing::warn!("settings: fields could not be read: {e:#}");
+        problems.push("fields".into());
+        vec![]
+    });
+    // projects the account cannot open are left out
+    let (mut from, mut types) = (Vec::new(), Vec::new());
+    for (p, r) in projects.iter().zip(mine) {
+        if let Ok(t) = r {
+            if !t.is_empty() {
+                from.push(p.clone());
+                types.extend(t);
+            }
+        }
+    }
+    let types = once(types);
+    other = once(other);
+    other.retain(|n| !types.iter().any(|t| lower(t) == lower(n)));
+    other.sort_by_key(|n| lower(n));
+    links = once(links);
+    links.sort_by_key(|n| lower(n));
+    let mut fields: Vec<(bool, String, String)> = fields
+        .into_iter()
+        .map(|(id, name)| (!id.starts_with("customfield_"), id, name))
+        .collect();
+    fields.sort_by_key(|(own, _, name)| (*own, lower(name)));
+    // the severity field's values, from the create form of an NCR or bug
+    let mut severities = Vec::new();
+    'found: for p in from.iter().take(3) {
+        for t in severity_types {
+            if !types.iter().any(|x| lower(x) == lower(t)) {
+                continue;
+            }
+            if let Ok(Some(f)) = jira.severity_field(p, t).await {
+                if !f.values.is_empty() {
+                    severities = f.values;
+                    break 'found;
+                }
+            }
+        }
+    }
+    Ok(json!({
+        "projects": from, "types": types, "other_types": other, "link_types": links,
+        "fields": fields.iter().map(|(own, id, name)| json!({"id": id, "name": name, "own": own})).collect::<Vec<_>>(),
+        "severities": severities, "problems": problems,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

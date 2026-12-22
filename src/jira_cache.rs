@@ -377,6 +377,11 @@ impl JiraApi for Cached {
         })
         .await
     }
+    async fn all_issue_types(&self) -> Result<Vec<String>> {
+        let inner = self.inner.clone();
+        self.meta("types".into(), async move { inner.all_issue_types().await })
+            .await
+    }
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
         let (inner, p) = (self.inner.clone(), project.to_string());
         self.meta(format!("versions:{project}"), async move {

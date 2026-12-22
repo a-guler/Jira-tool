@@ -1074,7 +1074,7 @@ impl Analyzer {
         let mut v = self
             .store
             .get_setting(&key)?
-            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+            .ok_or_else(|| anyhow!("search for missing stories first"))?;
         let g = v["gaps"]
             .as_array_mut()
             .and_then(|a| a.iter_mut().find(|g| g["id"] == id))
@@ -1291,7 +1291,7 @@ impl Analyzer {
         let mut v = self
             .store
             .get_setting(&key)?
-            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+            .ok_or_else(|| anyhow!("search for missing stories first"))?;
         let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
         let at = gaps
             .iter()
@@ -1339,7 +1339,7 @@ impl Analyzer {
         let mut v = self
             .store
             .get_setting(&key)?
-            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+            .ok_or_else(|| anyhow!("search for missing stories first"))?;
         let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
         let parent = gaps
             .iter()
@@ -1388,7 +1388,7 @@ impl Analyzer {
         let mut v = self
             .store
             .get_setting(&key)?
-            .ok_or_else(|| anyhow!("look for missing stories first"))?;
+            .ok_or_else(|| anyhow!("search for missing stories first"))?;
         let gaps = v["gaps"].as_array_mut().expect("gaps is an array");
         let find = |gid: &str| gaps.iter().find(|g| g["id"] == gid).cloned();
         let a = find(id).ok_or_else(|| anyhow!("no gap {id}"))?;
@@ -1491,7 +1491,7 @@ impl Analyzer {
         }
         if d.split.len() >= 2 {
             out.push(format!(
-                "The AI sees {} stories in it: consider splitting.",
+                "This covers {} stories: consider splitting it.",
                 d.split.len()
             ));
         }
@@ -1585,6 +1585,32 @@ impl Analyzer {
 
     pub(crate) fn project_stories(reqs: Vec<Issue>) -> Vec<Issue> {
         reqs.into_iter().filter(|r| !is_bug(r)).collect()
+    }
+
+    /// Gaps made of requirements name them by their new ids.
+    pub(crate) fn gaps_follow(
+        &self,
+        project: &str,
+        doc: &str,
+        now: &crate::specdoc::Now,
+    ) -> Result<()> {
+        if self.missing_stories(project)?.is_none() {
+            return Ok(());
+        }
+        self.store.change_setting(&setting_key(project), |v| {
+            let mut v = v.unwrap_or_default();
+            let gaps = v["gaps"].as_array_mut().into_iter().flatten();
+            for g in gaps.filter(|g| g["spec_doc"] == doc) {
+                for e in g["evidence"].as_array_mut().into_iter().flatten() {
+                    let new = e["key"].as_str().and_then(|k| now.get(k)?.first());
+                    if let Some(id) = new.filter(|_| e["kind"] == "spec") {
+                        e["key"] = json!(id);
+                    }
+                }
+            }
+            Ok(v)
+        })?;
+        Ok(())
     }
 
     /// A gap made of requirements from a specification document (see `specs.rs`). Returns the
@@ -2008,7 +2034,7 @@ impl Analyzer {
         let d: StoryDraft = {
             let x = &gap["draft"];
             if !x.is_object() {
-                bail!("draft the story first");
+                bail!("create a draft of the story first");
             }
             StoryDraft {
                 summary: x["summary"].as_str().unwrap_or("").to_string(),

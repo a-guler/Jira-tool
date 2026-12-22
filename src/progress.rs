@@ -59,7 +59,7 @@ impl Stage {
             Stage::Review => "Checking components, priority, severity, labels and test links",
             Stage::Verify => "Checking resolved non-conformance reports",
             Stage::Group => "Grouping tests into sets",
-            Stage::Stories => "Looking for behaviour without a story",
+            Stage::Stories => "Identifying behaviour without a story",
             Stage::Specs => "Checking the requirements against the stories",
             Stage::Questions => "Writing down what to ask the team",
             Stage::PlanGroup => "Grouping the requirements into stories",
@@ -112,6 +112,8 @@ pub struct Snapshot {
     pub note: Option<String>,
     /// Started by the scheduler (not by a click).
     pub automatic: bool,
+    /// What of the project it works on: the id of a specification document. Empty: all of it.
+    pub about: String,
     pub started_at: String,
     /// AI tokens used by this run so far.
     pub tokens: Totals,
@@ -292,6 +294,14 @@ impl Tracker {
 
     pub fn uses_embeddings(&self, yes: bool) {
         self.snap.locked().embeddings = yes;
+    }
+
+    pub fn set_about(&self, what: &str) {
+        self.snap.locked().about = what.to_string();
+    }
+
+    pub fn about(&self) -> String {
+        self.snap.locked().about.clone()
     }
 
     pub fn set_total(&self, total: usize) {

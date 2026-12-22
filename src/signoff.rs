@@ -346,7 +346,7 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
             true,
             if k.stale == 0 {
                 lang.pick(
-                    "No test waits for a check after its story changed",
+                    "No test is awaiting review after a story change",
                     "Hikâyesi değiştiği için kontrol bekleyen test yok",
                 )
                 .into()

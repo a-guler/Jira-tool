@@ -642,7 +642,7 @@ impl Analyzer {
                     bail!("this story is already in Jira");
                 }
                 if !gap["draft"].is_object() {
-                    bail!("draft the story first");
+                    bail!("create a draft of the story first");
                 }
                 let mut about = format!(
                     "WHAT THE STORY IS ABOUT\n{}\n{}\nEVIDENCE",
@@ -677,7 +677,7 @@ impl Analyzer {
                 bail!("this story is already in Jira");
             }
             if s.status == "planned" {
-                bail!("draft the story first");
+                bail!("create a draft of the story first");
             }
             let others = p.stories.iter().filter(|o| o.id != id);
             let others = others.filter(|o| matches!(o.status.as_str(), "draft" | "approved"));
@@ -827,7 +827,7 @@ impl Analyzer {
         let draft = quiet(&s.draft, draft);
         let reply = clip(reply.trim(), 1000);
         if reply.is_empty() && draft == s.draft {
-            bail!("the AI gave no usable answer: send the message again, or say it in other words");
+            bail!("the AI gave no usable answer: send the message again or rephrase it");
         }
         let knows = self.knowledge_raw(project).unwrap_or_default();
         let mut remembered: Vec<Value> = vec![];

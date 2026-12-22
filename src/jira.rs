@@ -232,6 +232,11 @@ pub trait JiraApi: Send + Sync {
         Ok(vec![])
     }
 
+    /// The issue types of the whole Jira, as far as the account sees them (empty if unknown).
+    async fn all_issue_types(&self) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+
     /// The project's versions (fix versions / releases), newest last as Jira lists them.
     async fn versions(&self, _project: &str) -> Result<Vec<Version>> {
         Ok(vec![])
@@ -2180,6 +2185,18 @@ impl JiraApi for JiraClient {
             .await?;
         Ok(v["issueTypes"]
             .as_array()
+            .into_iter()
+            .flatten()
+            .map(|t| str_at(t, &["name"]).to_string())
+            .filter(|n| !n.is_empty())
+            .collect())
+    }
+
+    async fn all_issue_types(&self) -> Result<Vec<String>> {
+        let v = self
+            .send(self.req(reqwest::Method::GET, "/rest/api/2/issuetype"))
+            .await?;
+        Ok(v.as_array()
             .into_iter()
             .flatten()
             .map(|t| str_at(t, &["name"]).to_string())

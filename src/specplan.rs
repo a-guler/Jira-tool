@@ -15,6 +15,7 @@ use crate::ai::{is_named, Entries, Learned, NoAnswers, Tier};
 use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, BudgetReached, Cancelled};
 use crate::models::{Issue, SuggestedTest, TestStep};
 use crate::progress::{Stage, Tracker};
+use crate::specdoc::same_text;
 use crate::store::Draft;
 use crate::stories::{Criterion, StoryDraft};
 
@@ -25,6 +26,8 @@ const WRITE_PER_CALL: usize = 3;
 const TESTS_PER_CALL: usize = 2;
 const JOURNEY_STORIES: usize = 25;
 /// The label of stories written from a specification.
+/// Requirements one story can be drafted from, picked on the page.
+const MOST_PICKED: usize = 20;
 const STORY_LABEL: &str = "from-specification";
 /// Give up creating after this many failures in a row: Jira is down or refuses everything.
 const FAILURES_IN_A_ROW: usize = 3;
@@ -278,10 +281,17 @@ pub struct PlanTest {
     pub criteria: Vec<String>,
     #[serde(default)]
     pub reqs: Vec<String>,
+    /// Its requirements as they were when it was written
+    #[serde(default)]
+    pub from: BTreeMap<String, String>,
     #[serde(default)]
     pub technique: String,
+    /// The AI would take it into the smoke test
     #[serde(default)]
     pub smoke: bool,
+    /// Put into the smoke test, or taken out of it, by the user
+    #[serde(default)]
+    pub smoke_by_hand: Option<bool>,
     /// What the user wants to reach (end-to-end)
     #[serde(default)]
     pub goal: String,
@@ -325,6 +335,8 @@ pub struct PlanSet {
     pub error: String,
 }
 
+/// The setting with the time the AI took per request in the last run.
+const PACE: &str = "specplan_pace";
 /// The steps that can run, in order.
 pub const STEPS: [&str; 5] = ["check", "stories", "tests", "e2e", "groups"];
 
@@ -334,6 +346,111 @@ fn live(status: &str) -> bool {
 }
 
 impl Plan {
+    /// The Jira keys of stories that were created from requirement `id`.
+    pub(crate) fn made_from(&self, id: &str) -> Vec<String> {
+        let its = self
+            .stories
+            .iter()
+            .filter(|s| s.reqs.iter().any(|r| r == id));
+        let keys = its.map(|s| s.jira_key.clone());
+        keys.filter(|k| !k.is_empty()).collect()
+    }
+
+    /// Requirements have other ids now: one before → what it is now.
+    pub(crate) fn follow(&mut self, now: &crate::specdoc::Now) {
+        let list = |ids: &mut Vec<String>| {
+            let mut out: Vec<String> = vec![];
+            for id in std::mem::take(ids) {
+                let new = now.get(&id).cloned().unwrap_or_else(|| vec![id]);
+                for n in new {
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+            }
+            *ids = out;
+        };
+        let texts = |from: &mut BTreeMap<String, String>| {
+            for (id, text) in std::mem::take(from) {
+                let new = now
+                    .get(&id)
+                    .map_or(id, |n| n.first().cloned().unwrap_or_default());
+                from.entry(new).or_insert(text);
+            }
+            from.remove("");
+        };
+        for s in &mut self.stories {
+            list(&mut s.reqs);
+            texts(&mut s.from);
+            s.criteria.iter_mut().for_each(|c| list(&mut c.reqs));
+        }
+        for t in &mut self.tests {
+            list(&mut t.reqs);
+            // tests of a story in Jira: its criteria are the requirements
+            list(&mut t.criteria);
+            texts(&mut t.from);
+        }
+    }
+
+    /// The requirements of a story whose text is another one now, or that are gone. A story in
+    /// Jira that still describes the new text, by itself or with another one, is up to date.
+    fn outdated(&self, s: &PlanStory, reqs: &BTreeMap<&str, &Value>) -> Vec<String> {
+        let fits = |id: &str, r: &Value| {
+            let by_check = r["status"] == "covered" && keys(&r["stories"]).contains(&s.jira_key);
+            let again = |o: &&PlanStory| {
+                let same = |t: &String| same_text(t, field(r, "text"));
+                o.id != s.id && live(&o.status) && o.from.get(id).is_some_and(same)
+            };
+            s.status == "created" && (by_check || self.stories.iter().any(|o| again(&o)))
+        };
+        let changed = s
+            .from
+            .iter()
+            .filter(|(id, text)| match reqs.get(id.as_str()) {
+                Some(r) => !same_text(text, field(r, "text")) && !fits(id, r),
+                None => true,
+            });
+        changed.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The same for a test.
+    fn outdated_test(&self, t: &PlanTest, reqs: &BTreeMap<&str, &Value>) -> Vec<String> {
+        let story = |id: &String| t.stories.iter().find_map(|s| self.story(s)?.from.get(id));
+        let changed = t.reqs.iter().filter(|id| {
+            let text = t.from.get(*id).or_else(|| story(id));
+            match (reqs.get(id.as_str()), text) {
+                (Some(r), Some(text)) => !same_text(text, field(r, "text")),
+                (None, _) => true,
+                _ => false,
+            }
+        });
+        changed.cloned().collect()
+    }
+
+    /// The tests of the smoke test: for each story the most important positive one, and what the
+    /// user put in or took out.
+    fn smoke_tests(&self) -> HashSet<String> {
+        let its = self
+            .tests
+            .iter()
+            .filter(|t| t.kind == "story" && self.wanted(t));
+        let its: Vec<&PlanTest> = its.collect();
+        let mut best: HashMap<&str, &PlanTest> = HashMap::new();
+        let rank = |t: &PlanTest| (t.test.test_type == "negative", !t.smoke, rank(t));
+        for t in &its {
+            let story = t.stories.first().map_or("", |s| s.as_str());
+            let b = best.entry(story).or_insert(t);
+            if rank(t) < rank(b) {
+                *b = t;
+            }
+        }
+        let best: HashSet<&str> = best.values().map(|t| t.id.as_str()).collect();
+        let on = its
+            .iter()
+            .filter(|t| t.smoke_by_hand.unwrap_or(best.contains(t.id.as_str())));
+        on.map(|t| t.id.clone()).collect()
+    }
+
     fn id(&mut self, letter: char) -> String {
         self.last += 1;
         format!("{letter}{}", self.last)
@@ -480,6 +597,27 @@ impl Plan {
         let known: HashSet<String> = self.tests.iter().flat_map(|t| t.stories.clone()).collect();
         self.known.retain(|k, _| known.contains(k));
     }
+}
+
+/// 0 is the most important.
+fn rank(t: &PlanTest) -> u8 {
+    match t.test.priority.to_lowercase().as_str() {
+        "highest" => 0,
+        "high" => 1,
+        "medium" => 2,
+        _ => 3,
+    }
+}
+
+/// What requirements say now, to notice later changes.
+fn texts_of(ids: &[String], reqs: &BTreeMap<&str, &Value>) -> BTreeMap<String, String> {
+    let text = |id: &String| {
+        Some((
+            id.clone(),
+            field(reqs.get(id.as_str())?, "text").to_string(),
+        ))
+    };
+    ids.iter().filter_map(text).collect()
 }
 
 fn plan_key(project: &str, doc: &str) -> String {
@@ -650,14 +788,14 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Run steps of the process for a document (see [`STEPS`]). `only`: write this story, or the
-    /// tests of this story, again. Returns the note to show.
+    /// Run steps of the process for a document (see [`STEPS`]). `only`: write these stories, or
+    /// the tests of these stories, again. Returns the note to show.
     pub async fn run_spec_plan(
         &self,
         project: &str,
         doc: &str,
         steps: &[String],
-        only: Option<&str>,
+        only: &[String],
         tracker: &Tracker,
     ) -> Result<String> {
         let found = self.spec_doc(project, doc)?;
@@ -666,14 +804,16 @@ impl Analyzer {
         let wants = |s: &str| steps.iter().any(|x| x == s);
         // which requirements need a story is only known after the check
         let unchecked = counted(&found).any(|r| r["status"] == "unchecked");
-        let check = wants("stories") && only.is_none() && unchecked;
+        let check = wants("stories") && only.is_empty() && unchecked;
         for step in STEPS
             .iter()
             .filter(|s| wants(s) || (check && **s == "check"))
         {
             said.extend(match *step {
                 "check" => {
-                    let d = self.check_spec(project, doc, tracker).await?;
+                    let d = self
+                        .check_spec(project, doc, !wants("check"), tracker)
+                        .await?;
                     keys(&d["check_notes"])
                 }
                 "stories" => self.plan_stories(project, doc, only, tracker).await?,
@@ -686,6 +826,7 @@ impl Analyzer {
             });
             self.go_on(tracker)?;
         }
+        self.remember_pace(tracker);
         let p = self.spec_plan(project, doc)?;
         let count = |kind: &str| {
             let its = p.tests.iter().filter(|t| t.kind == kind);
@@ -788,23 +929,35 @@ impl Analyzer {
         &self,
         project: &str,
         doc_id: &str,
-        only: Option<&str>,
+        only: &[String],
         tracker: &Tracker,
     ) -> Result<Vec<String>> {
         let doc = self.spec_doc(project, doc_id)?;
         let mut notes = vec![];
-        if only.is_none() {
+        let reqs = requirement_map(&doc);
+        if only.is_empty() {
             notes = self.group_requirements(project, &doc, tracker).await?;
             self.go_on(tracker)?;
+        } else {
+            // requirements that are gone are not written about again
+            self.change_plan(project, doc_id, |p| {
+                for s in p.stories.iter_mut().filter(|s| only.contains(&s.id)) {
+                    if s.status != "created" && s.reqs.iter().any(|r| reqs.contains_key(r.as_str()))
+                    {
+                        s.reqs.retain(|r| reqs.contains_key(r.as_str()));
+                    }
+                }
+                Ok(())
+            })?;
         }
         tracker.stage(Stage::PlanStories);
         let plan = self.spec_plan(project, doc_id)?;
         let write: Vec<&PlanStory> = plan
             .stories
             .iter()
-            .filter(|s| match only {
-                Some(id) => s.id == id && s.status != "created",
-                None => s.status == "planned",
+            .filter(|s| match only.is_empty() {
+                true => s.status == "planned",
+                false => only.contains(&s.id) && s.status != "created",
             })
             .collect();
         if write.is_empty() {
@@ -829,7 +982,6 @@ impl Analyzer {
             ));
         }
         head.push_str("\nSTORIES TO WRITE\n");
-        let reqs = requirement_map(&doc);
         let entry = |(i, s): (usize, &&PlanStory)| {
             let name = format!("S{}", i + 1);
             let mut t = format!("=== {name}: {}\nRequirements:", s.title);
@@ -848,7 +1000,7 @@ impl Analyzer {
             project,
             system: &system,
             head: &head,
-            fresh: only.is_some(),
+            fresh: !only.is_empty(),
             learned: &Learned::default(),
             tracker,
         };
@@ -858,7 +1010,7 @@ impl Analyzer {
         };
         let keep = |i: usize, t: StoryText| -> Result<()> {
             self.change_plan(project, doc_id, |p| {
-                write_story(p, &write[i].id, t, &reqs, only.is_some());
+                write_story(p, &write[i].id, t, &reqs, !only.is_empty());
                 Ok(())
             })
         };
@@ -912,11 +1064,17 @@ impl Analyzer {
     ) -> Result<Vec<String>> {
         let doc_id = field(doc, "id");
         let plan = self.spec_plan(project, doc_id)?;
-        let planned: HashSet<&str> = plan
-            .stories
-            .iter()
-            .flat_map(|s| s.reqs.iter().map(String::as_str))
-            .collect();
+        let texts = requirement_map(doc);
+        let mut planned: HashSet<&str> = HashSet::new();
+        for s in &plan.stories {
+            // what a story in Jira was made from but says something else now: the difference is new
+            let old = match s.status.as_str() {
+                "created" => plan.outdated(s, &texts),
+                _ => vec![],
+            };
+            let stay = s.reqs.iter().filter(|r| !old.contains(r));
+            planned.extend(stay.map(String::as_str));
+        }
         let mut elsewhere = 0;
         let open: Vec<&Value> = counted(doc)
             .filter(|r| r["status"] != "covered" && !planned.contains(field(r, "id")))
@@ -1112,26 +1270,34 @@ impl Analyzer {
         &self,
         project: &str,
         doc_id: &str,
-        only: Option<&str>,
+        only: &[String],
         tracker: &Tracker,
     ) -> Result<Vec<String>> {
         tracker.stage(Stage::PlanTests);
         let doc = self.spec_doc(project, doc_id)?;
         let plan = self.spec_plan(project, doc_id)?;
-        if let Some(id) = only {
-            // written again: the ones the user has not touched go
+        let reqs = requirement_map(&doc);
+        if !only.is_empty() {
+            // written again: the ones the user has not touched go, and those about an old text
             self.change_plan(project, doc_id, |p| {
+                let old = |t: &PlanTest| !p.outdated_test(t, &reqs).is_empty();
+                let old: HashSet<String> = p
+                    .tests
+                    .iter()
+                    .filter(|t| old(t))
+                    .map(|t| t.id.clone())
+                    .collect();
                 p.tests.retain(|t| {
                     t.kind == "e2e"
-                        || !t.stories.iter().any(|s| s == id)
-                        || t.edited
-                        || t.status != "draft"
+                        || t.status == "created"
+                        || !t.stories.iter().any(|s| only.contains(s))
+                        || (!old.contains(&t.id) && (t.edited || t.status != "draft"))
                 });
                 Ok(())
             })?;
         }
         let mut subjects = self.subjects(&doc, &plan).await?;
-        subjects.retain(|s| only.is_none_or(|id| s.id == id));
+        subjects.retain(|s| only.is_empty() || only.contains(&s.id));
         let names: BTreeMap<String, String> = subjects
             .iter()
             .filter(|s| s.id.contains('-'))
@@ -1195,7 +1361,7 @@ impl Analyzer {
                 project,
                 system: &system,
                 head: &head,
-                fresh: only.is_some(),
+                fresh: !only.is_empty(),
                 learned: &learned,
                 tracker,
             };
@@ -1210,7 +1376,7 @@ impl Analyzer {
                         p.known.insert(s.id.clone(), n.clone());
                     }
                     for t in tests {
-                        add_story_test(p, s, t);
+                        add_story_test(p, s, t, &reqs);
                     }
                     Ok(())
                 })
@@ -1423,6 +1589,7 @@ impl Analyzer {
                     }
                 }
                 reqs.dedup();
+                let from = texts_of(&reqs, &requirement_map(&doc));
                 let tid = p.id('t');
                 p.tests.push(PlanTest {
                     id: tid,
@@ -1430,8 +1597,10 @@ impl Analyzer {
                     stories: ids,
                     criteria: vec![],
                     reqs,
+                    from,
                     technique: "use case".into(),
                     smoke: false,
+                    smoke_by_hand: None,
                     goal: j.goal.trim().to_string(),
                     test: SuggestedTest {
                         title,
@@ -1460,7 +1629,7 @@ impl Analyzer {
             Ok(n)
         })?;
         if added == 0 && notes.is_empty() {
-            notes.push("The AI found no journey through several of these stories.".into());
+            notes.push("No user journey across several of these stories was found.".into());
         }
         self.step_done(project, doc_id, "e2e", notes.clone())?;
         Ok(notes)
@@ -1502,17 +1671,14 @@ impl Analyzer {
                 .filter(|c| !tested.contains(c))
                 .collect();
             s["untested"] = json!(open);
-            let changed: Vec<&String> = st
-                .from
-                .iter()
-                .filter(|(id, text)| reqs.get(id.as_str()).map(|r| field(r, "text")) != Some(text))
-                .map(|(id, _)| id)
-                .collect();
-            s["changed"] = json!(changed);
+            s["changed"] = json!(p.outdated(&st, &reqs));
         }
+        let smoke = p.smoke_tests();
         for t in v["tests"].as_array_mut().into_iter().flatten() {
             let mine = p.tests.iter().find(|x| t["id"] == x.id.as_str());
             t["wanted"] = json!(mine.is_some_and(|x| x.status == "rejected" || p.wanted(x)));
+            t["changed"] = json!(mine.map(|x| p.outdated_test(x, &reqs)).unwrap_or_default());
+            t["smoke"] = json!(mine.is_some_and(|x| smoke.contains(&x.id)));
         }
         let of_kind = |k: &str| {
             let its = p.tests.iter().filter(|t| t.kind == k);
@@ -1536,6 +1702,7 @@ impl Analyzer {
         });
         v["matrix"] = json!(rows);
         v["ready"] = json!(ready(&p, self.s.max_publish_per_run));
+        v["ready_all"] = json!(ready(&p, usize::MAX));
         v["label"] = json!(STORY_LABEL);
         Ok(v)
     }
@@ -1551,8 +1718,7 @@ impl Analyzer {
         if !matches!(status, "draft" | "approved" | "rejected") {
             bail!("a review is draft, approved or rejected");
         }
-        self.spec_doc(project, doc)?;
-        self.change_plan(project, doc, |p| {
+        self.regrouped(project, doc, |p| {
             for s in p.stories.iter_mut().filter(|s| ids.contains(&s.id)) {
                 if !matches!(s.status.as_str(), "created" | "planned") {
                     s.status = status.into();
@@ -1571,14 +1737,181 @@ impl Analyzer {
 
     /// Change one item of the plan: a story, a test, an epic or a test set, by its id.
     pub fn edit_spec_plan(&self, project: &str, doc: &str, id: &str, b: &Value) -> Result<()> {
-        self.spec_doc(project, doc)?;
-        self.change_plan(project, doc, |p| edit(p, id, b))
+        if b["fits"] == true {
+            return self.still_fits(project, doc, id);
+        }
+        self.regrouped(project, doc, |p| edit(p, id, b))
+    }
+
+    /// Change the plan; the test sets follow when they were made already.
+    fn regrouped<R>(
+        &self,
+        project: &str,
+        doc: &str,
+        f: impl FnOnce(&mut Plan) -> Result<R>,
+    ) -> Result<R> {
+        let d = self.spec_doc(project, doc)?;
+        let turkish = crate::analyzer::is_turkish(&self.s.output_language);
+        self.change_plan(project, doc, |p| {
+            let out = f(p)?;
+            if p.steps.contains_key("groups") {
+                regroup(p, &d, turkish);
+            }
+            Ok(out)
+        })
+    }
+
+    /// The user looked at a story or test whose requirement changed: it is right as it is.
+    fn still_fits(&self, project: &str, doc: &str, id: &str) -> Result<()> {
+        let d = self.spec_doc(project, doc)?;
+        let reqs = requirement_map(&d);
+        let plan = self.spec_plan(project, doc)?;
+        if let Some(s) = plan.story(id).filter(|s| !s.jira_key.is_empty()) {
+            // the user's word counts more than a check that found it not described
+            let ids = plan.outdated(s, &reqs);
+            self.update_spec(project, doc, |d| {
+                for r in d["requirements"].as_array_mut().into_iter().flatten() {
+                    if r["how"] != "manual" && ids.iter().any(|i| r["id"] == *i) {
+                        crate::specs::covered_by(r, &s.jira_key, &s.summary);
+                    }
+                }
+            })?;
+        }
+        self.change_plan(project, doc, |p| {
+            let there = |r: &String| reqs.contains_key(r.as_str());
+            if let Some(s) = p.stories.iter_mut().find(|s| s.id == id) {
+                s.reqs.retain(there);
+                s.from = texts_of(&s.reqs, &reqs);
+                return Ok(());
+            }
+            let t = p.tests.iter_mut().find(|t| t.id == id);
+            let t = t.ok_or_else(|| anyhow!("no item {id}"))?;
+            t.reqs.retain(there);
+            t.from = texts_of(&t.reqs, &reqs);
+            Ok(())
+        })
+    }
+
+    /// Put a story made of picked requirements into the plan, to be written next. Returns its id.
+    pub fn plan_picked(&self, project: &str, doc: &str, ids: &[String]) -> Result<String> {
+        if ids.is_empty() || ids.len() > MOST_PICKED {
+            bail!("pick 1-{MOST_PICKED} requirements");
+        }
+        let d = self.spec_doc(project, doc)?;
+        let reqs = requirement_map(&d);
+        if let Some(id) = ids.iter().find(|id| !reqs.contains_key(id.as_str())) {
+            bail!("no requirement {id}");
+        }
+        self.change_plan(project, doc, |p| {
+            let has = |s: &&PlanStory| s.reqs.iter().any(|r| ids.contains(r));
+            // one that is planned only, or that was rejected, is made again from the picked ones
+            for s in &mut p.stories {
+                if s.status == "planned" {
+                    s.reqs.retain(|r| !ids.contains(r));
+                }
+            }
+            p.stories
+                .retain(|s| s.status != "planned" || !s.reqs.is_empty());
+            let written = |s: &&PlanStory| matches!(s.status.as_str(), "draft" | "approved");
+            if let Some(s) = p.stories.iter().filter(written).find(has) {
+                bail!(
+                    "the story \"{}\" is already drafted from this requirement",
+                    s.summary
+                );
+            }
+            let first = field(reqs[ids[0].as_str()], "text").trim_end_matches(['.', ';', ':']);
+            let story = PlanStory {
+                id: p.id('s'),
+                title: clip(first, 120),
+                reqs: ids.to_vec(),
+                status: "planned".into(),
+                ..Default::default()
+            };
+            let id = story.id.clone();
+            p.stories.push(story);
+            Ok(id)
+        })
+    }
+
+    /// How long the AI took per request, for the next estimate.
+    fn remember_pace(&self, tracker: &Tracker) {
+        let t = tracker.tokens();
+        if t.requests >= 3 && t.ai_ms > 0 {
+            let each = json!({"ms": t.ai_ms / t.requests});
+            if let Err(e) = self.store.put_setting(PACE, &each) {
+                tracing::warn!("the pace of the AI was not saved: {e:#}");
+            }
+        }
+    }
+
+    /// About how many AI requests the steps need, and how long they take: known only after a
+    /// first run. How many stories the AI makes of the requirements is not known before.
+    pub fn estimate_spec_plan(
+        &self,
+        project: &str,
+        doc_id: &str,
+        steps: &[String],
+    ) -> Result<Value> {
+        let doc = self.spec_doc(project, doc_id)?;
+        let p = self.spec_plan(project, doc_id)?;
+        let wants = |s: &str| steps.iter().any(|x| x == s);
+        let calls = |n: usize, per: usize| n.div_ceil(per);
+        let all = counted(&doc).count();
+        let unchecked = counted(&doc).filter(|r| r["status"] == "unchecked").count();
+        let check = match (wants("check"), wants("stories")) {
+            (true, _) => calls(all, crate::specs::REQS_PER_CALL),
+            (_, true) => calls(unchecked, crate::specs::REQS_PER_CALL),
+            _ => 0,
+        };
+        let planned: HashSet<&String> = p.stories.iter().flat_map(|s| &s.reqs).collect();
+        let open = counted(&doc)
+            .filter(|r| r["status"] != "covered" && !planned.contains(&field(r, "id").to_string()));
+        let open = open.count();
+        let waiting = p.stories.iter().filter(|s| s.status == "planned").count();
+        let done = p.stories.iter().filter(|s| live(&s.status)).count();
+        // one story for one to four requirements
+        let new = |per: usize| {
+            if wants("stories") {
+                waiting + open.div_ceil(per)
+            } else {
+                0
+            }
+        };
+        let has_test = |s: &&PlanStory| p.tests.iter().any(|t| t.stories.contains(&s.id));
+        let untested = p
+            .stories
+            .iter()
+            .filter(|s| live(&s.status) && !has_test(s))
+            .count();
+        let total = |per: usize| {
+            let mut n = check;
+            if wants("stories") {
+                n += calls(open, REQS_PER_CALL) + calls(new(per), WRITE_PER_CALL);
+            }
+            if wants("tests") {
+                n += calls(new(per) + untested, TESTS_PER_CALL);
+            }
+            if wants("e2e") {
+                n += calls(new(per) + done, JOURNEY_STORIES);
+            }
+            n
+        };
+        let (least, most) = (total(4), total(1));
+        let pace = self.store.get_setting(PACE)?.and_then(|v| v["ms"].as_u64());
+        let minutes = pace.map(|ms| {
+            let at_once = self.s.ai_concurrency.max(1) as u64;
+            let one = |n: usize| (n as u64 * ms / at_once).div_ceil(60_000);
+            [one(least), one(most)]
+        });
+        Ok(json!({
+            "requirements": all, "open": open, "requests": [least, most], "minutes": minutes,
+            "token_budget": self.s.ai_token_budget,
+        }))
     }
 
     /// Take a story (with its tests) or a test out of the plan. Its requirements are open again.
     pub fn drop_from_spec_plan(&self, project: &str, doc: &str, id: &str) -> Result<()> {
-        self.spec_doc(project, doc)?;
-        self.change_plan(project, doc, |p| {
+        self.regrouped(project, doc, |p| {
             let in_jira = p.story(id).is_some_and(|s| s.status == "created")
                 || p.tests.iter().any(|t| t.id == id && t.status == "created");
             if in_jira {
@@ -1614,11 +1947,13 @@ impl Analyzer {
 
     /// Step 6: create what is approved: epics, stories, tests with their links, test sets. Each
     /// thing is written down as soon as it exists, so a run that stops continues where it was.
+    /// `all`: also more tests than the limit per run.
     pub async fn create_spec_plan(
         &self,
         project: &str,
         doc_id: &str,
         fix_version: Option<&str>,
+        all: bool,
         tracker: &Tracker,
     ) -> Result<String> {
         let doc = self.spec_doc(project, doc_id)?;
@@ -1627,7 +1962,12 @@ impl Analyzer {
             .begin_write(project, "creating stories and tests of a specification")?;
         tracker.stage(Stage::Create);
         let plan = self.spec_plan(project, doc_id)?;
-        let todo = ready(&plan, self.s.max_publish_per_run);
+        let most = if all {
+            usize::MAX
+        } else {
+            self.s.max_publish_per_run
+        };
+        let todo = ready(&plan, most);
         if todo.epics.len() + todo.stories.len() + todo.tests.len() + todo.sets.len() == 0 {
             bail!("nothing is approved yet");
         }
@@ -2171,7 +2511,7 @@ fn requirement_lines(r: &Value) -> String {
 
 fn no_answers(what: &'static str, of: usize, why: Option<anyhow::Error>) -> anyhow::Error {
     let why = why.map(|e| format!("{e:#}"));
-    let why = why.unwrap_or_else(|| "Its answers could not be read.".into());
+    let why = why.unwrap_or_else(|| "The answers of the AI could not be read.".into());
     NoAnswers { what, of, why }.into()
 }
 
@@ -2226,10 +2566,7 @@ fn write_story(p: &mut Plan, id: &str, t: StoryText, reqs: &BTreeMap<&str, &Valu
             reqs: from,
         });
     }
-    s.from = ids
-        .iter()
-        .filter_map(|id| Some((id.to_string(), field(reqs.get(id)?, "text").to_string())))
-        .collect();
+    s.from = texts_of(&s.reqs, reqs);
     s.summary = clip(or(&t.summary, &s.title).trim(), 250);
     s.user_story = t.user_story.trim().to_string();
     s.description = t.description.trim().to_string();
@@ -2255,7 +2592,7 @@ fn unchecked(p: &Plan, s: &Subject) -> Vec<usize> {
         .collect()
 }
 
-fn add_story_test(p: &mut Plan, s: &Subject, t: DesignedTest) {
+fn add_story_test(p: &mut Plan, s: &Subject, t: DesignedTest, all: &BTreeMap<&str, &Value>) {
     let title = clip(t.title.trim(), 200);
     let same = |x: &PlanTest| {
         x.stories.contains(&s.id) && x.test.title.trim().eq_ignore_ascii_case(&title)
@@ -2299,9 +2636,11 @@ fn add_story_test(p: &mut Plan, s: &Subject, t: DesignedTest) {
         kind: "story".into(),
         stories: vec![s.id.clone()],
         criteria: ids,
+        from: texts_of(&reqs, all),
         reqs,
         technique: t.technique.trim().to_lowercase(),
         smoke: t.smoke,
+        smoke_by_hand: None,
         goal: String::new(),
         test,
         status: "draft".into(),
@@ -2367,24 +2706,9 @@ fn regroup(p: &mut Plan, doc: &Value, turkish: bool) {
         let full = clip(&format!("{name}: {title}"), 200);
         put(format!("g-{id}"), "feature", full, tests);
     }
-    // one test per story: the marked one, else its most important positive test
-    let rank = |t: &PlanTest| match t.test.priority.to_lowercase().as_str() {
-        "highest" => 0,
-        "high" => 1,
-        "medium" => 2,
-        _ => 3,
-    };
-    let mut smoke: Vec<String> = vec![];
-    let mut seen: HashSet<&str> = HashSet::new();
-    for t in &of_stories {
-        let story = t.stories[0].as_str();
-        if !seen.insert(story) {
-            continue;
-        }
-        let its = of_stories.iter().filter(|x| x.stories[0] == story);
-        let best = its.min_by_key(|x| (x.test.test_type == "negative", !x.smoke, rank(x)));
-        smoke.extend(best.map(|b| b.id.clone()));
-    }
+    let marked = p.smoke_tests();
+    let smoke = of_stories.iter().filter(|t| marked.contains(&t.id));
+    let smoke: Vec<String> = smoke.map(|t| t.id.clone()).collect();
     let e2e = tests.iter().filter(|t| t.kind == "e2e");
     let e2e: Vec<String> = e2e.map(|t| t.id.clone()).collect();
     let mut regression: Vec<String> = of_stories
@@ -2597,7 +2921,7 @@ fn edit(p: &mut Plan, id: &str, b: &Value) -> Result<()> {
             bail!("this test is already in Jira");
         }
         if let Some(smoke) = b["smoke"].as_bool() {
-            t.smoke = smoke;
+            t.smoke_by_hand = Some(smoke);
         }
         if b["test"].is_object() {
             let mut new = json!(t.test);

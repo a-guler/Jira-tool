@@ -256,7 +256,7 @@ pub fn bug_description(d: &BugDraft, test: &str, execution: &str) -> String {
     } else {
         format!("Found by test {test} in {execution}.")
     });
-    l.push("_Drafted by Jira Test Assistant (AI) and reviewed by a tester._".into());
+    l.push("_Drafted with AI by Jira Test Assistant and reviewed before creation._".into());
     l.join("\n")
 }
 
@@ -549,7 +549,7 @@ impl Analyzer {
     /// The Jira reads run at the same time, and the similar issues are read while the AI writes.
     pub async fn draft_bug(&self, project: &str, r: &BugRequest) -> Result<Value> {
         if r.actual.trim().is_empty() {
-            bail!("say what happened first");
+            bail!("describe what happened first");
         }
         let started = std::time::Instant::now();
         // what Jira has to say, read at the same time (each read waits a few hundred ms)

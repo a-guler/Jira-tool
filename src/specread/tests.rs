@@ -1,0 +1,410 @@
+use std::io::Write;
+
+use super::*;
+
+fn read(name: &str, bytes: &[u8]) -> Reading {
+    requirements(&extract(name, bytes).unwrap())
+}
+fn text(t: &str) -> Reading {
+    read("a.txt", t.as_bytes())
+}
+/// "id | section | text"
+fn rows(r: &Reading) -> Vec<String> {
+    let one = |r: &Req| format!("{} | {} | {}", r.id, r.section, r.text);
+    r.reqs.iter().map(one).collect()
+}
+fn whys(r: &Reading) -> Vec<(Why, &str)> {
+    r.left.iter().map(|l| (l.why, l.text.as_str())).collect()
+}
+
+fn zipped(parts: &[(&str, &str)]) -> Vec<u8> {
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    for (name, body) in parts {
+        z.start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(body.as_bytes()).unwrap();
+    }
+    z.finish().unwrap().into_inner()
+}
+fn docx(body: &str) -> Vec<u8> {
+    let styles = r#"<w:styles><w:style w:styleId="Balk1"><w:name w:val="heading 1"/></w:style>
+        <w:style w:styleId="Mine"><w:name w:val="My chapter"/><w:basedOn w:val="Balk1"/></w:style>
+        <w:style w:styleId="T1"><w:name w:val="toc 1"/></w:style>
+        <w:style w:styleId="Dot"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>"#;
+    let lists = r#"<w:numbering>
+        <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl></w:abstractNum>
+        <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="7"/><w:numFmt w:val="decimalZero"/><w:lvlText w:val="ACU-REQ-%1"/></w:lvl></w:abstractNum>
+        <w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/></w:lvl>
+          <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/></w:lvl></w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
+        <w:num w:numId="3"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#;
+    zipped(&[
+        (
+            "_rels/.rels",
+            r#"<Relationships><Relationship Id="r1" Type="http://x/officeDocument" Target="word/document2.xml"/></Relationships>"#,
+        ),
+        (
+            "word/document2.xml",
+            &format!("<w:document><w:body>{body}</w:body></w:document>"),
+        ),
+        ("word/styles.xml", styles),
+        ("word/numbering.xml", lists),
+    ])
+}
+fn p(style: &str, list: &str, t: &str) -> String {
+    let list = match list.split_once(':') {
+        Some((n, l)) => {
+            format!(r#"<w:numPr><w:ilvl w:val="{l}"/><w:numId w:val="{n}"/></w:numPr>"#)
+        }
+        None => String::new(),
+    };
+    format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="{style}"/>{list}</w:pPr><w:r><w:t xml:space="preserve">{t}</w:t></w:r></w:p>"#
+    )
+}
+fn row(cells: &[&str]) -> String {
+    let cell = |c: &&str| format!("<w:tc>{}</w:tc>", p("", "", c));
+    format!(
+        "<w:tr>{}</w:tr>",
+        cells.iter().map(cell).collect::<String>()
+    )
+}
+
+#[test]
+fn ids_are_known_in_the_ways_documents_write_them() {
+    let r = text(
+        "1 Interfaces\nSRS-010 Password rules\nThe system shall require 12 characters.\n\
+         FR1: The user shall export a report.\nFR-2.1 The user shall print a report.\n\
+         SYS.REQ.7 The system shall start in 5 seconds.\nREQ 12 The system shall stop on command.\n\
+         req-13 The system shall restart on command.\n(UR-4) The user can cancel an export at any time.\n\
+         [SRS_AUTH_0012] Every action shall be logged.\n[SRS_DATA_0044] Every action shall be logged.\n\
+         LOG-5 Max. 60 dB\nUTF-8 shall be used for all texts.\nISO 27001 shall be applied.\n\
+         The value shall be kept for at least\n44 days in the memory.\nThe unit supports 20 users.",
+    );
+    let ids: Vec<&str> = r.reqs.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "SRS-010",
+            "FR1",
+            "FR-2.1",
+            "SYS.REQ.7",
+            "REQ 12",
+            "req-13",
+            "UR-4",
+            "SRS_AUTH_0012",
+            "SRS_DATA_0044",
+            "LOG-5",
+            "R-001",
+            "R-002",
+            "R-003"
+        ]
+    );
+    assert_eq!(
+        r.reqs[0].text,
+        "Password rules: The system shall require 12 characters."
+    );
+    assert_eq!(r.reqs[9].text, "Max. 60 dB");
+    assert_eq!(
+        r.reqs[12].text,
+        "The value shall be kept for at least 44 days in the memory."
+    );
+    assert_eq!(whys(&r), [(Why::NoWord, "The unit supports 20 users.")]);
+}
+
+#[test]
+fn turkish_requirements_also_in_the_old_code_page() {
+    let t = "1 Giriş\nSistem şifreyi 90 günde bir değiştirmelidir.\nOturum 15 dakika sonra kapatılacaktır.\n\
+             Parola en az 12 karakter olmak zorundadır.\nSistem 100 kullanıcıyı destekleyecektir.\nİşlem kaydı tutulur.";
+    let r = text(t);
+    assert_eq!(r.reqs.len(), 4, "{:?}", rows(&r));
+    let (old, _, _) = encoding_rs::WINDOWS_1254.encode(t);
+    assert_eq!(rows(&read("a.txt", &old)), rows(&r));
+    assert_eq!(r.reqs[0].section, "1 Giriş");
+}
+
+#[test]
+fn a_word_document_with_lists_and_automatic_numbers() {
+    let body = [
+        p("T1", "", "Security 3"),
+        p("Mine", "3:0", "Security"),
+        p("", "2:0", "The system shall lock the account."),
+        p("", "2:0", "The system shall show the last login."),
+        p("", "3:1", "The admin shall unlock an account."),
+        p("", "", "The system shall end a session when:"),
+        p("Dot", "", "the user logs out"),
+        p("Dot", "", "15 minutes pass"),
+        r#"<w:p><w:r><w:t>The alarm shall </w:t></w:r><w:del><w:r><w:delText>not </w:delText></w:r></w:del><w:r><w:t>sound at R&amp;D.</w:t></w:r></w:p>"#.into(),
+    ]
+    .concat();
+    let r = read("a.docx", &docx(&body));
+    assert_eq!(
+        rows(&r),
+        [
+            "ACU-REQ-07 | 1 Security | The system shall lock the account.",
+            "ACU-REQ-08 | 1 Security | The system shall show the last login.",
+            "1.1 | 1 Security | The admin shall unlock an account.",
+            "R-001 | 1 Security | The system shall end a session when: the user logs out; 15 minutes pass",
+            "R-002 | 1 Security | The alarm shall sound at R&D.",
+        ]
+    );
+    assert_eq!(whys(&r), [(Why::Contents, "1 line")]);
+}
+
+#[test]
+fn word_tables_rows_and_cards() {
+    let table = format!(
+        "<w:p/><w:p w:rsidR=\"1\"/><w:tbl>{}{}{}</w:tbl>",
+        row(&["Req ID", "Requirement", "Rationale", "Verification"]),
+        row(&[
+            "VLV-1",
+            "The valve shall close within 2 s.",
+            "The customer asked for it.",
+            "Test"
+        ]),
+        row(&["VLV-2", "Max. 60 dB", "", "Test"]),
+    );
+    let card = format!(
+        "<w:tbl>{}{}{}</w:tbl>",
+        row(&["Requirement ID", "CRD-1"]),
+        row(&["Description", "The reader shall answer within 1 s."]),
+        row(&["Priority", "High"]),
+    );
+    let frame = format!(
+        "<w:tbl>{}</w:tbl>",
+        row(&["The door shall open by itself."])
+    );
+    let r = read(
+        "a.docx",
+        &docx(&(p("Balk1", "", "Valve") + &table + &card + &frame)),
+    );
+    assert_eq!(
+        rows(&r),
+        [
+            "VLV-1 | Valve | The valve shall close within 2 s.",
+            "VLV-2 | Valve | Max. 60 dB",
+            "CRD-1 | Valve | The reader shall answer within 1 s.",
+            "R-001 | Valve | The door shall open by itself.",
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_is_no_word_document() {
+    let e = extract("a.docx", b"PK nothing").unwrap_err().to_string();
+    assert_eq!(e, "this is not a Word (.docx) file");
+    assert!(extract("a.pages", b"x")
+        .unwrap_err()
+        .to_string()
+        .starts_with("use a PDF"));
+}
+
+fn grid(rows: &[&[&str]]) -> Vec<Vec<String>> {
+    rows.iter()
+        .map(|r| r.iter().map(|c| c.to_string()).collect())
+        .collect()
+}
+
+#[test]
+fn an_export_with_a_title_above_the_header() {
+    let r = requirements(&table_blocks(&grid(&[
+        &["Pump control specification", "", "", ""],
+        &["Export of 2026-12-01", "", "", ""],
+        &["ID", "Object Type", "Object Text", "Status"],
+        &["", "Heading", "1 General", ""],
+        &[
+            "PC_2",
+            "Requirement",
+            "The pump shall start within 3 s.",
+            "Approved",
+        ],
+        &[
+            "PC_3",
+            "Information",
+            "The following section lists limits.",
+            "Approved",
+        ],
+        &[
+            "PC_4",
+            "Requirement",
+            "The pump shall stop above 8 bar.",
+            "Deleted",
+        ],
+        &["PC_5", "Requirement", "Max. 60 dB", "Approved"],
+    ])));
+    let ids: Vec<&str> = r.reqs.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["PC_2", "PC_5"]);
+    let whys: Vec<Why> = r.left.iter().map(|l| l.why).collect();
+    assert!(
+        whys.contains(&Why::Info) && whys.contains(&Why::Deleted),
+        "{whys:?}"
+    );
+    // a list of revisions is no requirement
+    let r = requirements(&table_blocks(&grid(&[
+        &["Rev", "Date", "Description"],
+        &["B", "2026-05-01", "Pressure limits must be updated"],
+    ])));
+    assert!(r.reqs.is_empty(), "{:?}", rows(&r));
+}
+
+#[test]
+fn a_csv_file_with_either_separator() {
+    let want = [
+        "A-1 |  | The system shall export a report.",
+        "A-2 |  | The system shall import a list, with \"names\".",
+    ];
+    for t in [
+        "ID;Requirement\nA-1;The system shall export a report.\nA-2;\"The system shall import a list, with \"\"names\"\".\"\n",
+        "ID,Requirement\r\nA-1,The system shall export a report.\r\nA-2,\"The system shall import a list, with \"\"names\"\".\"\r\n",
+        "ID\tRequirement\nA-1\tThe system shall export a report.\nA-2\tThe system shall import a list, with \"names\".\n",
+    ] {
+        assert_eq!(rows(&read("a.csv", t.as_bytes())), want);
+    }
+}
+
+#[test]
+fn the_same_text_twice_is_named_and_not_lost_silently() {
+    let r = text("The door shall close.\nThe door shall close.\nA-1 The door shall close.\nA-2 The door shall close.");
+    let ids: Vec<&str> = r.reqs.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["R-001", "A-1", "A-2"]);
+    assert_eq!(whys(&r), [(Why::Repeated, "The door shall close.")]);
+}
+
+/// Texts at places, and ruled lines.
+type Sheet<'a> = (Vec<(f64, f64, &'a str)>, Vec<[f64; 4]>);
+
+fn pdf(pages: &[Sheet]) -> Vec<u8> {
+    let mut objects = vec![String::new(); 3];
+    let mut kids = vec![];
+    for (texts, lines) in pages {
+        let mut c = String::from("0.5 w\n");
+        for [x0, y0, x1, y1] in lines {
+            c.push_str(&format!("{x0} {y0} m {x1} {y1} l S\n"));
+        }
+        for (x, y, t) in texts {
+            c.push_str(&format!("BT /F1 10 Tf 1 0 0 1 {x} {y} Tm ({t}) Tj ET\n"));
+        }
+        objects.push(format!("<< /Length {} >>\nstream\n{c}endstream", c.len()));
+        let content = objects.len();
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {content} 0 R >>"
+        ));
+        kids.push(format!("{} 0 R", objects.len()));
+    }
+    objects[0] = "<< /Type /Catalog /Pages 2 0 R >>".into();
+    objects[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.join(" "),
+        kids.len()
+    );
+    let widths = vec!["500"; 224].join(" ");
+    objects[2] = format!("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 255 /Widths [{widths}] >>");
+    let (mut out, mut at) = (String::from("%PDF-1.4\n"), vec![]);
+    for (i, o) in objects.iter().enumerate() {
+        at.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+    }
+    let xref = out.len();
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for a in &at {
+        out.push_str(&format!("{a:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+#[test]
+fn a_pdf_text_that_goes_on_over_the_page() {
+    let head = |n| {
+        (
+            72.0,
+            800.0,
+            [
+                "Pump specification Page 1 of 2",
+                "Pump specification Page 2 of 2",
+            ][n],
+        )
+    };
+    let r = read(
+        "a.pdf",
+        &pdf(&[
+            (
+                vec![
+                    head(0),
+                    (72.0, 700.0, "P-1 The pump shall start within 3 s."),
+                    (
+                        72.0,
+                        676.0,
+                        "P-2 The pump shall send the value to the control",
+                    ),
+                    (72.0, 664.0, "room when the connection is"),
+                ],
+                vec![],
+            ),
+            (
+                vec![
+                    head(1),
+                    (72.0, 700.0, "available again."),
+                    (72.0, 676.0, "P-3 The pump shall stop."),
+                ],
+                vec![],
+            ),
+        ]),
+    );
+    assert_eq!(
+        rows(&r),
+        ["P-1 |  | The pump shall start within 3 s.", "P-2 |  | The pump shall send the value to the control room when the connection is available again.", "P-3 |  | The pump shall stop."]
+    );
+    assert_eq!(
+        whys(&r),
+        [(Why::PageEdge, "Pump specification Page 1 of 2")]
+    );
+}
+
+#[test]
+fn pdf_tables_with_wrapped_cells() {
+    let texts = vec![
+        (76.0, 700.0, "ID"),
+        (156.0, 700.0, "Requirement"),
+        (406.0, 700.0, "Method"),
+        (76.0, 680.0, "T-1"),
+        (156.0, 680.0, "The controller shall close the"),
+        (406.0, 680.0, "Test on"),
+        (156.0, 668.0, "valve within 2 s."),
+        (406.0, 668.0, "site"),
+        (76.0, 648.0, "T-2"),
+        (156.0, 648.0, "The controller shall log it."),
+        (406.0, 648.0, "Review"),
+    ];
+    let want = [
+        "T-1 |  | The controller shall close the valve within 2 s.",
+        "T-2 |  | The controller shall log it.",
+    ];
+    let mut lines: Vec<[f64; 4]> = [712.0, 692.0, 660.0, 640.0]
+        .iter()
+        .map(|y| [70.0, *y, 500.0, *y])
+        .collect();
+    lines.extend(
+        [70.0, 150.0, 400.0, 500.0]
+            .iter()
+            .map(|x| [*x, 640.0, *x, 712.0]),
+    );
+    for lines in [vec![], lines] {
+        assert_eq!(rows(&read("a.pdf", &pdf(&[(texts.clone(), lines)]))), want);
+    }
+}
+
+#[test]
+fn a_pdf_without_text() {
+    let e = extract("a.pdf", &pdf(&[(vec![], vec![])]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.starts_with("this PDF has no text"), "{e}");
+    assert!(extract("a.pdf", b"nothing").is_err());
+}

@@ -75,7 +75,7 @@ pub fn title_problem(summary: &str) -> Option<&'static str> {
     } else if PLACEHOLDER.is_match(summary) {
         Some("Placeholder title")
     } else if WORD.find_iter(summary).count() < 3 {
-        Some("Too short to say what is checked")
+        Some("Too short to describe what is verified")
     } else {
         None
     }
@@ -168,7 +168,7 @@ pub fn automation_score(
     }
     if flaky {
         score -= 10;
-        why.push("Flaky: find out why first".into());
+        why.push("Flaky: determine the cause first".into());
     } else if stale {
         score -= 5;
         why.push("Its story changed since: update it first".into());
@@ -523,7 +523,7 @@ impl Analyzer {
                             let mut it = item(
                                 tb,
                                 format!(
-                                    "Says much the same as {} ({}% alike)",
+                                    "Nearly identical to {} ({}% similar)",
                                     ta.key,
                                     (sim * 100.0).round()
                                 ),
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(title_problem("deneme"), Some("Placeholder title"));
         assert_eq!(
             title_problem("Login"),
-            Some("Too short to say what is checked")
+            Some("Too short to describe what is verified")
         );
         assert_eq!(title_problem("Login with valid credentials"), None);
         assert_eq!(title_problem("Geçersiz şifre ile giriş"), None);

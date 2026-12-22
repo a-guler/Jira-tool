@@ -1,9 +1,11 @@
 //! Specification documents → stories traceability.
 //!
-//! 1. Upload: a PDF, Word (.docx), Excel (.xlsx/.xls/.ods) or text file. Its text is read here and
-//!    the requirements are picked out by rule, not by AI: numbered or ID'd requirements ("REQ-012",
-//!    "3.2.1 The system shall …"), sentences with "shall / must / should / -malıdır …", or the rows
-//!    of a requirements table. The file itself is not kept, only the requirements.
+//! 1. Upload: a PDF, Word (.docx), Excel (.xlsx/.xls/.ods), CSV or text file. Its text is read here
+//!    and the requirements are picked out by rule, not by AI (`specread`): numbered or ID'd
+//!    requirements ("REQ-012", "3.2.1 The system shall …"), sentences with "shall / must / should /
+//!    -malıdır …", or the rows of a requirements table. The file itself is not kept, only the
+//!    requirements and what was left out. A new version is compared with the one before
+//!    (`specdoc`), and requirements can be changed by hand.
 //! 2. Check: each requirement is compared with the project's stories (embeddings, else shared
 //!    words) and the AI judges, for the nearest stories only, whether they describe it fully,
 //!    partly or not at all. The tests of the covering stories are listed, so the matrix reads
@@ -11,11 +13,9 @@
 //! 3. A requirement no story describes can be sent to Missing stories, where the AI drafts the story
 //!    from the requirement's text and the user reviews it before anything is created in Jira.
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::{Cursor, Read};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use futures::stream::{self, StreamExt};
-use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,6 +26,8 @@ use crate::answer::jira_key;
 use crate::embed::issue_text;
 use crate::models::Issue;
 use crate::progress::{Stage, Tracker};
+use crate::specdoc::{change, merge, put_changes, similar, HandChange, Merged};
+use crate::specread::{extract, kind_of, requirements, Block, KINDS};
 
 pub const SPEC_SYSTEM: &str = "You are a systems engineer tracing a specification to the user \
 stories of a project. You get numbered requirements from a specification document, each with the \
@@ -43,12 +45,50 @@ feature that leaves out a condition or limit is partial. Answer for every requir
 /// Bump when the prompt or the answer format changes, so cached answers are not re-used.
 const SPECS_VERSION: &str = "specs-1";
 /// Requirements per AI request, stories shown per requirement.
-const REQS_PER_CALL: usize = 20;
+pub(crate) const REQS_PER_CALL: usize = 20;
 const CANDIDATES: usize = 4;
 /// Limits: documents per project, upload size, requirements per document.
 pub const MAX_DOCS: usize = 10;
 pub const MAX_UPLOAD: usize = 30 * 1024 * 1024;
 const MAX_REQS: usize = 1500;
+/// Pieces of a document that were left out: how many are kept to look at.
+const MAX_LEFT: usize = 400;
+
+/// Where a document that is read goes.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Into {
+    /// Over the one with the same name
+    #[default]
+    SameName,
+    /// Like `SameName`; when another document has mostly the same requirements, nothing is saved
+    /// and the answer names it
+    Ask,
+    /// Over this document
+    Version(String),
+    /// A document of its own
+    New,
+}
+
+/// A document as it was read.
+struct Read<'a> {
+    name: &'a str,
+    kind: &'a str,
+    size: usize,
+    blocks: &'a [Block],
+    source: Value,
+}
+
+/// What the user says about requirements.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Verdict {
+    pub ids: Vec<String>,
+    pub ignored: Option<bool>,
+    /// covered, partial, missing or not_requirement; "auto": what the check said
+    pub status: Option<String>,
+    pub stories: Vec<String>,
+    pub missing: String,
+}
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct SpecVerdicts {
@@ -66,463 +106,28 @@ pub struct SpecVerdict {
     pub missing: String,
 }
 
-/// A piece of a document: a heading, a paragraph, or a row of a table (already one requirement).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Block {
-    Heading(String),
-    Para(String),
-    Row {
-        id: Option<String>,
-        section: Option<String>,
-        text: String,
-    },
-}
-
-/// A requirement found in a document.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Req {
-    pub id: String,
-    pub section: String,
-    pub text: String,
-}
+/// What a check says about a requirement.
+const RESULT: [&str; 5] = ["status", "stories", "tests", "missing", "how"];
 
 fn setting_key(project: &str) -> String {
     format!("specs:{project}")
 }
 
-fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
+fn story_row(s: &Issue) -> Value {
+    json!({"key": s.key, "summary": s.summary, "status": s.status, "done": s.done})
 }
 
-fn squash(t: &str) -> String {
-    t.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The kind of file, from its name.
-pub fn kind_of(name: &str) -> Option<&'static str> {
-    let ext = name.rsplit('.').next()?.to_lowercase();
-    Some(match ext.as_str() {
-        "pdf" => "pdf",
-        "docx" | "docm" => "word",
-        "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => "excel",
-        "txt" | "md" | "text" => "text",
-        _ => return None,
-    })
-}
-
-/// Read a document into blocks.
-pub fn extract(name: &str, bytes: &[u8]) -> Result<Vec<Block>> {
-    match kind_of(name) {
-        Some("pdf") => {
-            let owned = bytes.to_vec();
-            let text = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem(&owned))
-                .map_err(|_| anyhow!("could not read this PDF"))?
-                .map_err(|e| anyhow!("could not read this PDF: {e}"))?;
-            if text.trim().is_empty() {
-                bail!(
-                    "this PDF has no text (a scanned document?): export it with text, or as Word"
-                );
-            }
-            Ok(text_blocks(&text))
-        }
-        Some("word") => docx_blocks(bytes),
-        Some("excel") => sheet_blocks(bytes),
-        Some("text") => Ok(text_blocks(&String::from_utf8_lossy(bytes))),
-        _ => bail!("use a PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or text (.txt, .md) file"),
-    }
-}
-
-fn docx_blocks(bytes: &[u8]) -> Result<Vec<Block>> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|_| anyhow!("this is not a Word (.docx) file"))?;
-    let mut xml = String::new();
-    zip.by_name("word/document.xml")
-        .map_err(|_| anyhow!("this is not a Word (.docx) file"))?
-        .read_to_string(&mut xml)
-        .context("could not read the Word file")?;
-    // a table row is one line ("REQ-3 | The system shall …"), other paragraphs one each
-    let part = Regex::new(r"(?s)<w:tbl>.*?</w:tbl>|<w:p[ >].*?</w:p>").unwrap();
-    let row = Regex::new(r"(?s)<w:tr[ >].*?</w:tr>").unwrap();
-    let para = Regex::new(r"(?s)<w:p[ >].*?</w:p>").unwrap();
-    let style = Regex::new(r#"<w:pStyle w:val="([^"]+)""#).unwrap();
-    let run = Regex::new(r"(?s)<w:t(?:\s[^>]*)?>([^<]*)</w:t>|<w:tab/>|<w:br/>").unwrap();
-    let heading = Regex::new(r"(?i)heading|ba[sş]l[ıi]k|^title$").unwrap();
-    let text_of = |p: &str| {
-        let mut text = String::new();
-        for c in run.captures_iter(p) {
-            match c.get(1) {
-                Some(t) => text.push_str(&unescape(t.as_str())),
-                None => text.push(' '),
-            }
-        }
-        squash(&text)
-    };
-    let mut out = Vec::new();
-    for m in part.find_iter(&xml) {
-        let p = m.as_str();
-        if p.starts_with("<w:tbl>") {
-            for r in row.find_iter(p) {
-                let cells: Vec<String> = para
-                    .find_iter(r.as_str())
-                    .map(|c| text_of(c.as_str()))
-                    .filter(|t| !t.is_empty())
-                    .collect();
-                if !cells.is_empty() {
-                    out.push(Block::Para(cells.join(" ")));
-                }
-            }
-            continue;
-        }
-        let text = text_of(p);
-        if text.is_empty() {
-            continue;
-        }
-        let is_heading = style.captures(p).is_some_and(|c| heading.is_match(&c[1]));
-        out.push(if is_heading {
-            Block::Heading(text)
-        } else {
-            Block::Para(text)
-        });
-    }
-    Ok(out)
-}
-
-/// Every row of every sheet with text is a requirement: the ID and section come from columns
-/// whose header says so, the text from the requirement / description column (else the longest).
-fn sheet_blocks(bytes: &[u8]) -> Result<Vec<Block>> {
-    use calamine::Reader;
-    let mut wb = calamine::open_workbook_auto_from_rs(Cursor::new(bytes.to_vec()))
-        .map_err(|e| anyhow!("could not read this spreadsheet: {e}"))?;
-    let mut out = Vec::new();
-    for name in wb.sheet_names() {
-        let Ok(range) = wb.worksheet_range(&name) else {
-            continue;
-        };
-        let rows: Vec<Vec<String>> = range
-            .rows()
-            .map(|r| r.iter().map(|c| squash(&c.to_string())).collect())
-            .filter(|r: &Vec<String>| r.iter().any(|c| !c.is_empty()))
-            .collect();
-        let section = named_sheet(&name).then_some(name.as_str());
-        out.extend(rows_of(&rows, section));
-    }
-    if out.is_empty() {
-        bail!("no requirements found in this spreadsheet: put one requirement per row");
-    }
-    Ok(out)
-}
-
-/// The rows of a table as requirements, one per row, with the ID and section from the columns
-/// whose header says so. `section`: the one of rows without a section column.
-fn rows_of(rows: &[Vec<String>], section: Option<&str>) -> Vec<Block> {
-    let mut out = Vec::new();
-    let (id_head, text_head, section_head) = table_heads();
-    let Some(head) = rows.first() else {
-        return out;
-    };
-    let find = |re: &Regex| head.iter().position(|h| re.is_match(h.trim()));
-    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-    // text column: the requirement header, else the column with the longest texts
-    let text_col = head
-        .iter()
-        .position(|h| text_head.is_match(h) && !id_head.is_match(h.trim()))
-        .unwrap_or_else(|| {
-            (0..width)
-                .max_by_key(|c| {
-                    rows.iter()
-                        .skip(1)
-                        .map(|r| r.get(*c).map_or(0, |t| t.chars().count()))
-                        .sum::<usize>()
-                })
-                .unwrap_or(0)
-        });
-    let id_col = find(&id_head).filter(|c| *c != text_col);
-    let sec_col = find(&section_head).filter(|c| *c != text_col);
-    // a first row that is no header is a requirement too
-    let has_head = id_col.is_some()
-        || sec_col.is_some()
-        || text_head.is_match(&head[text_col.min(head.len().saturating_sub(1))]);
-    for r in rows.iter().skip(usize::from(has_head)) {
-        let text = r.get(text_col).cloned().unwrap_or_default();
-        if text.chars().count() < 12 {
-            continue;
-        }
-        let cell = |c: Option<usize>| {
-            c.and_then(|c| r.get(c))
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty())
-        };
-        let section = cell(sec_col).or_else(|| section.map(String::from));
-        out.push(Block::Row {
-            id: cell(id_col),
-            section,
-            text,
-        });
-    }
-    out
-}
-
-/// What the header of an ID, a text and a section column looks like.
-fn table_heads() -> (Regex, Regex, Regex) {
-    let id_head = Regex::new(r"(?i)^(id|req\.?\s*(id|no|#)?|requirement\s*(id|no|#)|no\.?|#|ref(erence)?|numara|kimlik|madde\s*no|gereksinim\s*(no|id))$").unwrap();
-    let text_head = Regex::new(r"(?i)requirement|description|text|statement|shall|gereksinim|açıklama|aciklama|tanım|tanim|metin").unwrap();
-    let section_head = Regex::new(
-        r"(?i)^(section|chapter|category|feature|area|module|bölüm|bolum|kategori|modül|modul)$",
-    )
-    .unwrap();
-    (id_head, text_head, section_head)
-}
-
-/// A table in a page: one requirement per row when a header names the requirement or ID column,
-/// else every row as a line of text.
-pub fn table_blocks(rows: &[Vec<String>]) -> Vec<Block> {
-    let rows: Vec<Vec<String>> = rows
-        .iter()
-        .filter(|r| r.iter().any(|c| !c.is_empty()))
-        .cloned()
-        .collect();
-    let (id_head, text_head, _) = table_heads();
-    let requirements = rows.len() > 1
-        && rows[0].iter().any(|h| {
-            h.chars().count() <= 40 && (id_head.is_match(h.trim()) || text_head.is_match(h))
-        });
-    if requirements {
-        return rows_of(&rows, None);
-    }
-    rows.iter()
-        .map(|r| {
-            let cells: Vec<&str> = r
-                .iter()
-                .map(String::as_str)
-                .filter(|c| !c.is_empty())
-                .collect();
-            Block::Para(cells.join(" "))
-        })
+fn story_keys(r: &Value) -> Vec<String> {
+    let all = r["stories"].as_array().into_iter().flatten();
+    all.filter_map(|s| s["key"].as_str())
+        .map(String::from)
         .collect()
-}
-
-/// Sheet names other than the default ones are worth showing as the section.
-fn named_sheet(name: &str) -> bool {
-    let n = name.to_lowercase();
-    !(n.starts_with("sheet")
-        || n.starts_with("sayfa")
-        || n.starts_with("tablo")
-        || n == "requirements")
-}
-
-/// Plain text (from a PDF or a text file) into paragraphs: a paragraph ends at an empty line or
-/// where a numbered item, an ID'd requirement, a bullet or a markdown heading starts.
-pub fn text_blocks(text: &str) -> Vec<Block> {
-    let starts = Regex::new(
-        r"^\s*(#{1,6}\s|\d+(\.\d+)*[.)]?\s+\S|[A-Z][A-Z0-9]*([-_.][A-Z0-9]+)*[-_]\d+\b|[-•*▪●◦–]\s|\(?[a-z]\)\s)",
-    )
-    .unwrap();
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<Block>| {
-        let t = squash(cur);
-        if !t.is_empty() {
-            match t.strip_prefix('#') {
-                Some(h) => out.push(Block::Heading(h.trim_start_matches('#').trim().to_string())),
-                None => out.push(Block::Para(t)),
-            }
-        }
-        cur.clear();
-    };
-    let bullet = Regex::new(r"^\s*([-•*▪●◦–]|\(?[a-z]\))\s").unwrap();
-    let numbered = Regex::new(r"^\s*\d+(\.\d+)*\.?\s+\S").unwrap();
-    for line in text.lines() {
-        let l = line.trim();
-        // a new sentence after a finished one or after a bullet item starts a new paragraph
-        let capital = l.chars().next().is_some_and(char::is_uppercase);
-        let done = cur.trim_end().ends_with(['.', ';', ':', '!', '?'])
-            || bullet.is_match(&cur)
-            || (numbered.is_match(&cur) && cur.trim().chars().count() <= 80);
-        if l.is_empty() || starts.is_match(line) || (capital && done) {
-            flush(&mut cur, &mut out);
-        }
-        // page numbers and the like
-        if l.chars()
-            .all(|c| c.is_ascii_digit() || c == ' ' || c == '/' || c == '-')
-            && l.chars().count() < 10
-        {
-            continue;
-        }
-        if !l.is_empty() {
-            cur.push(' ');
-            cur.push_str(l);
-        }
-    }
-    flush(&mut cur, &mut out);
-    out
-}
-
-struct Rules {
-    modal: Regex,
-    boiler: Regex,
-    req_id: Regex,
-    num: Regex,
-    bullet: Regex,
-    chapter: Regex,
-}
-
-fn rules() -> Rules {
-    Rules {
-        modal: Regex::new(
-            r"(?i)\b(shall|must|should|will|is required to|are required to|needs? to|has to|have to|is able to)\b|\w(m[ae]l[ıi]d[ıi]r|m[ae]l[ıi]|mamal[ıi]d[ıi]r|memelidir)\b|\b(zorunludur|gerekir|gereklidir|gerekmektedir|sağlanacaktır|yapılacaktır|olacaktır|edilecektir|desteklenecektir)\b",
-        )
-        .unwrap(),
-        boiler: Regex::new(
-            r"(?i)^(this (document|section|chapter|specification|paragraph)|the purpose of (this|the) (document|section)|see |refer to |for more|note:|bu (doküman|döküman|belge|bölüm|şartname)|bkz\.?)",
-        )
-        .unwrap(),
-        // REQ-012, SRS-4.2, SYS_REQ_7, [UR-3]
-        req_id: Regex::new(r"^\[?([A-Z][A-Z0-9]*(?:[-_.][A-Z0-9]+)*[-_]\d+(?:\.\d+)*)\]?[\s:.)–-]+(.+)$").unwrap(),
-        // 3.2.1 Text / 3.2.1. Text
-        num: Regex::new(r"^(\d+(?:\.\d+)+)\.?\s+(.+)$").unwrap(),
-        chapter: Regex::new(r"^(\d{1,2})\.?\s+(\p{Lu}.{1,80})$").unwrap(),
-        bullet: Regex::new(r"^([-•*▪●◦–]|\(?[a-z]\)|\d+[.)])\s+(.+)$").unwrap(),
-    }
-}
-
-/// Split into sentences at . ! ? followed by a space and a capital letter or digit.
-fn sentences(t: &str) -> Vec<String> {
-    let chars: Vec<char> = t.chars().collect();
-    let mut out = Vec::new();
-    let mut start = 0;
-    for i in 0..chars.len() {
-        if matches!(chars[i], '.' | '!' | '?')
-            && chars.get(i + 1) == Some(&' ')
-            && chars
-                .get(i + 2)
-                .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
-            // not "e.g. X", "Fig. 3" or "3.2. Text"
-            && !(i >= 1 && chars[i - 1].is_ascii_digit())
-            && !(i >= 2 && chars[i - 2] == '.')
-        {
-            out.push(
-                chars[start..=i]
-                    .iter()
-                    .collect::<String>()
-                    .trim()
-                    .to_string(),
-            );
-            start = i + 1;
-        }
-    }
-    let rest: String = chars[start..].iter().collect();
-    if !rest.trim().is_empty() {
-        out.push(rest.trim().to_string());
-    }
-    out
-}
-
-/// The requirements in a document's blocks, with the section each is in.
-pub fn requirements(blocks: &[Block]) -> Vec<Req> {
-    let r = rules();
-    let mut out: Vec<Req> = Vec::new();
-    let mut section = String::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut ids: HashSet<String> = HashSet::new();
-    let mut n = 0usize;
-    let mut push = |out: &mut Vec<Req>, id: Option<String>, section: &str, text: &str| {
-        let text = clip(text.trim(), 1000);
-        if text.chars().count() < 12 || !seen.insert(text.to_lowercase()) {
-            return;
-        }
-        n += 1;
-        let mut id = id.unwrap_or_else(|| format!("R-{n:03}"));
-        if !ids.insert(id.clone()) {
-            let mut k = 2;
-            while ids.contains(&format!("{id}-{k}")) {
-                k += 1;
-            }
-            id = format!("{id}-{k}");
-            ids.insert(id.clone());
-        }
-        out.push(Req {
-            id,
-            section: clip(section, 160),
-            text,
-        });
-    };
-    // a requirement ending in ":" takes the bullets that follow it
-    let mut open_list = false;
-    for b in blocks {
-        match b {
-            Block::Heading(h) => {
-                section = h.clone();
-                open_list = false;
-            }
-            Block::Row {
-                id,
-                section: s,
-                text,
-            } => {
-                push(&mut out, id.clone(), s.as_deref().unwrap_or(&section), text);
-                open_list = false;
-            }
-            Block::Para(p) => {
-                if let Some(b) = r.bullet.captures(p) {
-                    if open_list {
-                        if let Some(last) = out.last_mut() {
-                            last.text = clip(&format!("{} {};", last.text, b[2].trim()), 1500);
-                            continue;
-                        }
-                    }
-                }
-                open_list = false;
-                if let Some(c) = r.req_id.captures(p) {
-                    // an ID'd item is a requirement even without "shall", unless it is a heading
-                    let body = c[2].trim();
-                    if body.chars().count() >= 12 {
-                        push(&mut out, Some(c[1].to_string()), &section, body);
-                        open_list = body.ends_with(':');
-                    }
-                    continue;
-                }
-                if let Some(c) = r.num.captures(p) {
-                    let body = c[2].trim();
-                    if !r.modal.is_match(body) {
-                        // "3.2 Password reset": a numbered heading
-                        if body.chars().count() <= 100 && !body.ends_with('.') {
-                            section = format!("{} {}", &c[1], body);
-                        }
-                        continue;
-                    }
-                    if r.modal.is_match(body) && !r.boiler.is_match(body) {
-                        push(&mut out, Some(c[1].to_string()), &section, body);
-                        open_list = body.ends_with(':');
-                    }
-                    continue;
-                }
-                // "1 Introduction": a chapter heading
-                if let Some(c) = r.chapter.captures(p) {
-                    if !r.modal.is_match(p) && !p.ends_with('.') {
-                        section = format!("{} {}", &c[1], c[2].trim());
-                        continue;
-                    }
-                }
-                for s in sentences(p) {
-                    if r.modal.is_match(&s) && !r.boiler.is_match(&s) {
-                        push(&mut out, None, &section, &s);
-                        open_list = s.ends_with(':');
-                    }
-                }
-            }
-        }
-    }
-    out
 }
 
 /// A story just created describes this requirement.
 pub(crate) fn covered_by(r: &mut Value, key: &str, summary: &str) {
     let mut stories = r["stories"].as_array().cloned().unwrap_or_default();
+    stories.retain(|s| s["key"] != key);
     stories.push(json!({"key": key, "summary": summary, "status": "", "done": false}));
     r["stories"] = json!(stories);
     r["status"] = json!("covered");
@@ -553,6 +158,8 @@ fn recount(doc: &mut Value) {
                 && r["tests"].as_array().is_none_or(Vec::is_empty)
         })
         .count();
+    let sections: HashSet<&str> = reqs.iter().filter_map(|r| r["section"].as_str()).collect();
+    doc["sections"] = json!(sections.iter().filter(|s| !s.is_empty()).count());
     doc["counts"] = json!({
         "requirements": reqs.len(),
         "covered": c.get("covered").copied().unwrap_or(0),
@@ -574,28 +181,49 @@ impl Analyzer {
             .unwrap_or_default())
     }
 
-    fn put_spec_docs(&self, project: &str, docs: Vec<Value>) -> Result<()> {
-        self.store
-            .put_setting(&setting_key(project), &json!({ "docs": docs }))
+    /// Change the documents from what they are now, in one step: nothing that is changed meanwhile,
+    /// by a check or on the page, is lost.
+    fn change_specs<R>(
+        &self,
+        project: &str,
+        f: impl FnOnce(&mut Vec<Value>) -> Result<R>,
+    ) -> Result<R> {
+        let mut out = None;
+        self.store.change_setting(&setting_key(project), |old| {
+            let docs = old.and_then(|v| v["docs"].as_array().cloned());
+            let mut docs = docs.unwrap_or_default();
+            out = Some(f(&mut docs)?);
+            Ok(json!({ "docs": docs }))
+        })?;
+        out.ok_or_else(|| anyhow!("the specification was not saved"))
     }
 
-    /// Change one saved document (read, change, write without waiting in between).
+    /// Change one saved document.
     pub(crate) fn update_spec(
         &self,
         project: &str,
         doc: &str,
         f: impl FnOnce(&mut Value),
     ) -> Result<Value> {
-        let mut docs = self.spec_docs(project)?;
-        let d = docs
-            .iter_mut()
-            .find(|d| d["id"] == doc)
-            .ok_or_else(|| anyhow!("no document {doc}"))?;
-        f(d);
-        recount(d);
-        let out = d.clone();
-        self.put_spec_docs(project, docs)?;
-        Ok(out)
+        self.try_update_spec(project, doc, |d| {
+            f(d);
+            Ok(())
+        })
+    }
+
+    fn try_update_spec(
+        &self,
+        project: &str,
+        doc: &str,
+        f: impl FnOnce(&mut Value) -> Result<()>,
+    ) -> Result<Value> {
+        self.change_specs(project, |docs| {
+            let d = docs.iter_mut().find(|d| d["id"] == doc);
+            let d = d.ok_or_else(|| anyhow!("no document {doc}"))?;
+            f(d)?;
+            recount(d);
+            Ok(d.clone())
+        })
     }
 
     /// For the portfolio: missing stories by status, and the requirements of every checked
@@ -645,13 +273,15 @@ impl Analyzer {
         Ok(json!({ "docs": self.spec_docs(project)? }))
     }
 
-    /// Read a document and save its requirements (not the file). A document with the same name
-    /// replaces the old one; requirements the user ignored stay ignored.
+    /// Read a document and save its requirements (not the file). A document with the same name is
+    /// a new version of it.
     pub fn add_spec(&self, project: &str, name: &str, bytes: &[u8]) -> Result<Value> {
+        self.add_spec_to(project, name, bytes, Into::SameName)
+    }
+
+    pub fn add_spec_to(&self, project: &str, name: &str, bytes: &[u8], to: Into) -> Result<Value> {
         let name = clip(name.trim().rsplit(['/', '\\']).next().unwrap_or(""), 200);
-        let kind = kind_of(&name).ok_or_else(|| {
-            anyhow!("use a PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or text (.txt, .md) file")
-        })?;
+        let kind = kind_of(&name).ok_or_else(|| anyhow!(KINDS))?;
         if bytes.is_empty() {
             bail!("the file is empty");
         }
@@ -663,7 +293,14 @@ impl Analyzer {
         }
         let blocks = extract(&name, bytes)?;
         let id = format!("d{}", &fingerprint(&[&name.to_lowercase()])[..10]);
-        self.save_spec(project, id, &name, kind, bytes.len(), &blocks, Value::Null)
+        let read = Read {
+            name: &name,
+            kind,
+            size: bytes.len(),
+            blocks: &blocks,
+            source: Value::Null,
+        };
+        self.save_spec(project, id, read, to)
     }
 
     /// Read a Confluence page (its address or id), with the pages below it when `children`, and
@@ -680,7 +317,14 @@ impl Analyzer {
         let mut source = crate::confluence::source_of(&pages, children);
         source["more"] = json!(more);
         let name = clip(pages[0].title.trim(), 200);
-        self.save_spec(project, id, &name, "confluence", size, &blocks, source)
+        let read = Read {
+            name: &name,
+            kind: "confluence",
+            size,
+            blocks: &blocks,
+            source,
+        };
+        self.save_spec(project, id, read, Into::SameName)
     }
 
     /// How many of a specification's Confluence pages changed, were added or removed since they
@@ -715,20 +359,11 @@ impl Analyzer {
         })))
     }
 
-    /// Save a document's requirements. One with the same id replaces the old one; requirements
-    /// the user ignored stay ignored.
-    #[allow(clippy::too_many_arguments)]
-    fn save_spec(
-        &self,
-        project: &str,
-        id: String,
-        name: &str,
-        kind: &str,
-        size: usize,
-        blocks: &[Block],
-        source: Value,
-    ) -> Result<Value> {
-        let mut reqs = requirements(blocks);
+    /// Save a document's requirements, over the version before when there is one: what did not
+    /// change keeps its number, stories and result.
+    fn save_spec(&self, project: &str, id: String, read: Read, to: Into) -> Result<Value> {
+        let reading = requirements(read.blocks);
+        let mut reqs = reading.reqs;
         let mut notes: Vec<String> = Vec::new();
         if reqs.is_empty() {
             bail!("no requirements found in this document: requirements are sentences with \"shall\", \"must\" or \"should\" (\"-malıdır\", \"-melidir\"), numbered or ID'd items (REQ-012), or the rows of a requirements table");
@@ -740,74 +375,197 @@ impl Analyzer {
             ));
             reqs.truncate(MAX_REQS);
         }
-        let sections = reqs
-            .iter()
-            .map(|r| r.section.as_str())
-            .filter(|s| !s.is_empty())
-            .collect::<HashSet<_>>()
-            .len();
-        if source["more"] == true {
+        if read.source["more"] == true {
             notes.push(format!(
                 "There are more pages below this one: the first {} are read.",
                 crate::confluence::MOST_PAGES
             ));
         }
-        let mut docs = self.spec_docs(project)?;
-        let old = docs
+        let left_total = reading.left.len();
+        let left: Vec<Value> = reading
+            .left
             .iter()
-            .position(|d| d["id"] == id.as_str())
-            .map(|i| docs.remove(i));
-        if old.is_none() && docs.len() >= MAX_DOCS {
-            bail!("at most {MAX_DOCS} documents per project: remove one first");
-        }
-        if let Some(old) = old.as_ref().and_then(|o| o["requirements"].as_array()) {
-            let before: HashSet<&str> = old.iter().filter_map(|r| r["text"].as_str()).collect();
-            let after: HashSet<&str> = reqs.iter().map(|r| r.text.as_str()).collect();
-            let (new, gone) = (
-                after.difference(&before).count(),
-                before.difference(&after).count(),
-            );
-            notes.push(if new + gone == 0 {
-                "The requirements are the same as when it was last read.".into()
-            } else {
-                format!("Since it was last read: {new} new or changed, {gone} no longer in it.")
-            });
-        }
-        let was = |text: &str, field: &str| -> Value {
-            old.as_ref()
-                .and_then(|o| o["requirements"].as_array())
-                .and_then(|a| a.iter().find(|r| r["text"] == text))
-                .map(|r| r[field].clone())
-                .unwrap_or(Value::Null)
-        };
-        let requirements: Vec<Value> = reqs
-            .iter()
-            .map(|r| {
-                json!({
-                    "id": r.id, "section": r.section, "text": r.text, "status": "unchecked",
-                    "ignored": was(&r.text, "ignored") == true, "gap": was(&r.text, "gap"),
-                })
-            })
+            .take(MAX_LEFT)
+            .map(|l| json!(l))
             .collect();
-        let mut doc = json!({
-            "id": id, "name": name, "kind": kind, "size": size, "source": source,
-            "uploaded_at": crate::dates::stamp_exact(), "sections": sections,
-            "notes": notes, "requirements": requirements, "checked_at": null,
-        });
-        recount(&mut doc);
-        docs.insert(0, doc.clone());
-        self.put_spec_docs(project, docs)?;
+        let mut renamed = HashMap::new();
+        let doc = self.change_specs(project, |docs| {
+            let there = |docs: &[Value], id: &str| docs.iter().position(|d| d["id"] == id);
+            let by_name = |d: &Value| {
+                let name = d["name"].as_str().unwrap_or("");
+                read.source.is_null() && d["source"].is_null() && name.eq_ignore_ascii_case(read.name)
+            };
+            // a document that got another name with a new version is found by the name it has now
+            let mut at = docs.iter().position(by_name);
+            if !read.source.is_null() {
+                at = there(docs, &id);
+            }
+            match &to {
+                Into::Version(id) => {
+                    at = Some(there(docs, id).ok_or_else(|| anyhow!("no document {id}"))?);
+                }
+                Into::New => at = None,
+                Into::Ask if at.is_none() => {
+                    if let Some((d, same)) = similar(docs, &reqs) {
+                        return Ok(json!({"similar": {
+                            "id": d["id"], "name": d["name"], "same": same,
+                            "requirements": reqs.len(), "before": d["counts"]["requirements"],
+                        }}));
+                    }
+                }
+                _ => {}
+            }
+            let old = at.map(|i| docs.remove(i));
+            if old.is_none() && docs.len() >= MAX_DOCS {
+                bail!("at most {MAX_DOCS} documents per project: remove one first");
+            }
+            let id = match &old {
+                Some(o) => o["id"].as_str().unwrap_or("").to_string(),
+                None => {
+                    let used = |id: &String| docs.iter().any(|d| d["id"] == id.as_str());
+                    let mut free = id.clone();
+                    let mut n = 2;
+                    while used(&free) {
+                        (free, n) = (format!("{id}-{n}"), n + 1);
+                    }
+                    free
+                }
+            };
+            let old = old.unwrap_or(Value::Null);
+            let mut merged: Merged = merge(&old, reqs);
+            let mut doc = json!({
+                "id": id, "name": read.name, "kind": read.kind, "size": read.size,
+                "source": read.source, "uploaded_at": crate::dates::stamp_exact(),
+                "requirements": merged.requirements, "hand": merged.hand, "last": merged.last,
+                "left": left, "left_total": left_total,
+                "checked_at": old["checked_at"], "check_notes": [],
+                "stories": old["stories"], "with_embeddings": old["with_embeddings"],
+            });
+            if !old.is_null() {
+                put_changes(&mut doc, &old, &mut merged);
+                if merged.changes.is_empty() {
+                    notes.push("The requirements are the same as when it was last read.".into());
+                }
+                if merged.lost > 0 {
+                    notes.push(format!(
+                        "{} of your changes could not be made again: the text they were made from is not in this version.",
+                        merged.lost
+                    ));
+                }
+            }
+            doc["notes"] = json!(notes);
+            recount(&mut doc);
+            renamed = std::mem::take(&mut merged.renamed);
+            docs.insert(0, doc.clone());
+            Ok(doc)
+        })?;
+        if let Some(id) = doc["id"].as_str() {
+            self.follow_requirements(project, id, &renamed)?;
+        }
         Ok(doc)
     }
 
-    pub fn remove_spec(&self, project: &str, doc: &str) -> Result<()> {
-        let mut docs = self.spec_docs(project)?;
-        let n = docs.len();
-        docs.retain(|d| d["id"] != doc);
-        if docs.len() == n {
-            bail!("no document {doc}");
+    /// Edit, split, merge or add requirements by hand, or put back what the document says.
+    pub fn change_spec_reqs(&self, project: &str, doc: &str, b: &HandChange) -> Result<Value> {
+        let mut now = HashMap::new();
+        let d = self.try_update_spec(project, doc, |d| {
+            now = change(d, b, MAX_REQS)?;
+            Ok(())
+        })?;
+        self.follow_requirements(project, doc, &now)?;
+        Ok(d)
+    }
+
+    /// The stories a requirement can be put to, newest first.
+    pub async fn spec_stories(&self, project: &str) -> Result<Value> {
+        let all = Self::project_stories(self.fetch_all(project).await?.all());
+        let mut rows: Vec<Value> = all.iter().map(story_row).collect();
+        rows.reverse();
+        Ok(json!(rows))
+    }
+
+    /// What the user says about requirements: left out of the counts, or how the stories cover
+    /// them. A check does not change it, only another text of the requirement does.
+    pub async fn judge_spec_reqs(&self, project: &str, doc: &str, b: &Verdict) -> Result<Value> {
+        let status = b.status.as_deref();
+        let known = ["covered", "partial", "missing", "not_requirement", "auto"];
+        if status.is_some_and(|s| !known.contains(&s)) {
+            bail!("the verdict is covered, partial, missing or not_requirement");
         }
-        self.put_spec_docs(project, docs)?;
+        if b.ids.is_empty() || (b.ignored.is_none() && status.is_none()) {
+            bail!("pick a requirement");
+        }
+        let has_stories = matches!(status, Some("covered" | "partial"));
+        let keys: Vec<String> = b.stories.iter().map(|k| jira_key(k)).collect();
+        if has_stories && keys.is_empty() {
+            bail!("pick the story that covers it");
+        }
+        let (mut stories, mut tests): (Vec<Value>, Vec<String>) = (vec![], vec![]);
+        if has_stories {
+            let fetched = self.fetch_all(project).await?;
+            let all = fetched.all();
+            let cov = coverage_map(&all, &fetched.tests);
+            for k in &keys {
+                let s = all.iter().find(|s| &s.key == k);
+                let s = s.ok_or_else(|| anyhow!("no story {k} in {project}"))?;
+                stories.push(story_row(s));
+                tests.extend(cov.get(k).into_iter().flatten().map(|t| t.key.clone()));
+            }
+            tests.sort();
+            tests.dedup();
+        }
+        self.try_update_spec(project, doc, |d| {
+            let all = d["requirements"].as_array_mut().into_iter().flatten();
+            let mut found = 0;
+            for r in all.filter(|r| b.ids.iter().any(|i| r["id"] == i.as_str())) {
+                found += 1;
+                if let Some(i) = b.ignored {
+                    r["ignored"] = json!(i);
+                }
+                let Some(status) = status else { continue };
+                if status == "auto" {
+                    if r["how"] == "manual" {
+                        let before = r["ai"].take();
+                        for f in RESULT {
+                            r[f] = before[f].clone();
+                        }
+                        if r["status"].is_null() {
+                            r["status"] = json!("unchecked");
+                        }
+                    }
+                    continue;
+                }
+                if r["how"] != "manual" {
+                    r["ai"] = RESULT
+                        .iter()
+                        .map(|f| (f.to_string(), r[*f].clone()))
+                        .collect();
+                }
+                r["status"] = json!(status);
+                r["stories"] = json!(stories);
+                r["tests"] = json!(tests);
+                r["missing"] = match status {
+                    "partial" => json!(clip(b.missing.trim(), 300)),
+                    _ => json!(""),
+                };
+                r["how"] = json!("manual");
+            }
+            if found < b.ids.len() {
+                bail!("no requirement {}", b.ids.join(", "));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn remove_spec(&self, project: &str, doc: &str) -> Result<()> {
+        self.change_specs(project, |docs| {
+            let n = docs.len();
+            docs.retain(|d| d["id"] != doc);
+            if docs.len() == n {
+                bail!("no document {doc}");
+            }
+            Ok(())
+        })?;
         self.store
             .delete_feedback(project, &format!("plan:{doc}:"))?;
         self.store
@@ -822,27 +580,23 @@ impl Analyzer {
         req: &str,
         ignored: bool,
     ) -> Result<Value> {
-        let mut found = false;
-        let d = self.update_spec(project, doc, |d| {
-            if let Some(r) = d["requirements"]
-                .as_array_mut()
-                .and_then(|a| a.iter_mut().find(|r| r["id"] == req))
-            {
-                r["ignored"] = json!(ignored);
-                found = true;
-            }
-        })?;
-        if !found {
-            bail!("no requirement {req}");
-        }
-        Ok(d)
+        self.try_update_spec(project, doc, |d| {
+            let mut all = d["requirements"].as_array_mut().into_iter().flatten();
+            let r = all.find(|r| r["id"] == req);
+            let r = r.ok_or_else(|| anyhow!("no requirement {req}"))?;
+            r["ignored"] = json!(ignored);
+            Ok(())
+        })
     }
 
-    /// Check every requirement of a document against the project's stories.
+    /// Check the requirements of a document against the project's stories. `open`: only those
+    /// that are not checked yet, such as the changed ones of a new version. What the user decided
+    /// stays, and so does a story that was created from the requirement as it is now.
     pub async fn check_spec(
         &self,
         project: &str,
         doc_id: &str,
+        open: bool,
         tracker: &Tracker,
     ) -> Result<Value> {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
@@ -869,7 +623,17 @@ impl Analyzer {
             })
             .collect();
         let cov = coverage_map(&reqs, &tests);
-        let items: Vec<Value> = doc["requirements"].as_array().cloned().unwrap_or_default();
+        let fetched_tests: HashSet<&str> = tests.iter().map(|t| t.key.as_str()).collect();
+        let plan = self.spec_plan(project, doc_id)?;
+        let all: Vec<Value> = doc["requirements"].as_array().cloned().unwrap_or_default();
+        let items: Vec<Value> = all
+            .into_iter()
+            .filter(|r| r["ignored"] != true && (!open || r["status"] == "unchecked"))
+            .collect();
+        let settled = |r: &Value| {
+            let there = |k: &String| reqs.iter().any(|s| &s.key == k);
+            r["how"] == "manual" || (r["how"] == "created" && story_keys(r).iter().any(there))
+        };
 
         tracker.stage(Stage::Embed);
         let mut texts: Vec<String> = items
@@ -881,20 +645,25 @@ impl Analyzer {
         let n = items.len();
         let nearest: Vec<Vec<(usize, f32)>> = (0..n)
             .map(|i| {
+                // stories known to belong to it come first: found before, or made from it
+                let mut mine = story_keys(&items[i]);
+                mine.extend(plan.made_from(items[i]["id"].as_str().unwrap_or("")));
+                let known = |s: usize| mine.contains(&stories[s].key);
                 let mut v: Vec<(usize, f32)> = (0..stories.len())
                     .map(|s| (s, vecs.sim(i, n + s)))
-                    .filter(|(_, sim)| *sim > 0.0)
+                    .filter(|(s, sim)| *sim > 0.0 || known(*s))
                     .collect();
-                v.sort_by(|a, b| b.1.total_cmp(&a.1));
-                v.truncate(CANDIDATES);
+                v.sort_by(|a, b| known(b.0).cmp(&known(a.0)).then(b.1.total_cmp(&a.1)));
+                let first = v.iter().take_while(|(s, _)| known(*s)).count();
+                v.truncate(CANDIDATES.max(first.min(CANDIDATES) + 2));
                 v
             })
             .collect();
 
-        // the AI judges each requirement with its nearest stories; ignored ones and ones with no
-        // similar story at all are not sent
+        // the AI judges each requirement with its nearest stories; ones with no similar story at
+        // all are not sent
         let ask: Vec<usize> = (0..n)
-            .filter(|i| items[*i]["ignored"] != true && !nearest[*i].is_empty())
+            .filter(|i| !settled(&items[*i]) && !nearest[*i].is_empty())
             .collect();
         let system = SPEC_SYSTEM.to_string();
         let head = format!(
@@ -991,7 +760,7 @@ impl Analyzer {
                 tracker.batch_done(1 - none, none);
                 (chunk, v, answers.error)
             })
-            .buffer_unordered(3)
+            .buffer_unordered(self.s.ai_concurrency.max(1))
             .collect()
             .await;
         if tracker.cancelled() {
@@ -1039,53 +808,72 @@ impl Analyzer {
             }
         }
         let failed = ask.iter().filter(|i| !verdicts.contains_key(i)).count();
-        let mut out: Vec<Value> = Vec::with_capacity(n);
+        let tests_of = |keys: &[String]| -> Vec<String> {
+            let all = keys.iter().flat_map(|k| cov.get(k).into_iter().flatten());
+            let mut out: Vec<String> = all.map(|t| t.key.clone()).collect();
+            out.sort();
+            out.dedup();
+            out
+        };
+        let rows_of = |keys: &[String]| -> Vec<Value> {
+            let found = keys
+                .iter()
+                .filter_map(|k| reqs.iter().find(|s| &s.key == k));
+            found.map(story_row).collect()
+        };
+        // by the id and the text that was judged: the document can have changed meanwhile
+        let mut results: HashMap<(String, String), Value> = HashMap::new();
         for (i, r) in items.iter().enumerate() {
-            let mut r = r.clone();
-            if r["ignored"] == true {
-                out.push(r);
-                continue;
-            }
-            let (status, keys, missing, how) = verdicts.remove(&i).unwrap_or_else(|| {
-                let best = nearest[i].first();
-                match best {
-                    Some((s, sim)) if *sim >= covered_at => (
-                        "covered".into(),
-                        vec![stories[*s].key.clone()],
-                        String::new(),
-                        "similarity",
-                    ),
+            let settled = settled(r);
+            let (status, keys, missing, how) = match verdicts.remove(&i) {
+                Some(v) => v,
+                None if settled => (
+                    r["status"].as_str().unwrap_or("covered").to_string(),
+                    story_keys(r),
+                    r["missing"].as_str().unwrap_or("").to_string(),
+                    if r["how"] == "manual" {
+                        "manual"
+                    } else {
+                        "created"
+                    },
+                ),
+                None => match nearest[i].iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
                     Some((s, sim)) if *sim >= partial_at => (
-                        "partial".into(),
+                        if *sim >= covered_at {
+                            "covered"
+                        } else {
+                            "partial"
+                        }
+                        .to_string(),
                         vec![stories[*s].key.clone()],
                         String::new(),
                         "similarity",
                     ),
                     _ => ("missing".into(), vec![], String::new(), "similarity"),
-                }
-            });
-            let story_rows: Vec<Value> = keys
-                .iter()
-                .filter_map(|k| stories.iter().find(|s| &s.key == k))
-                .map(|s| json!({"key": s.key, "summary": s.summary, "status": s.status, "done": s.done}))
-                .collect();
-            let mut test_keys: Vec<String> = keys
-                .iter()
-                .flat_map(|k| cov.get(k).into_iter().flatten().map(|t| t.key.clone()))
-                .collect();
-            test_keys.sort();
-            test_keys.dedup();
-            r["status"] = json!(status);
-            r["stories"] = json!(story_rows);
-            r["tests"] = json!(test_keys);
-            r["missing"] = json!(missing);
-            r["how"] = json!(how);
-            out.push(r);
+                },
+            };
+            let mut tests = tests_of(&keys);
+            if settled {
+                // tests made from the requirement are linked to its story
+                let mine = r["tests"].as_array().into_iter().flatten();
+                let known = mine.filter_map(|t| t.as_str()).map(String::from);
+                let known: Vec<String> = known.filter(|t| !tests.contains(t)).collect();
+                let there = |k: &String| fetched_tests.contains(k.as_str());
+                tests.extend(known.into_iter().filter(there));
+            }
+            let name = |f: &str| r[f].as_str().unwrap_or("").to_string();
+            results.insert(
+                (name("id"), name("text")),
+                json!({
+                    "status": status, "stories": rows_of(&keys), "tests": tests,
+                    "missing": missing, "how": how,
+                }),
+            );
         }
         let mut notes: Vec<String> = Vec::new();
         if failed > 0 {
             notes.push(format!(
-                "The AI could not check {failed} requirement{}: they were judged by similarity only.",
+                "The AI could not check {failed} requirement{}: they were rated by text similarity only.",
                 if failed == 1 { "" } else { "s" }
             ));
             if let Some(e) = why {
@@ -1095,7 +883,18 @@ impl Analyzer {
         let with_embeddings = vecs.embedded();
         let stories_n = stories.len();
         self.update_spec(project, doc_id, move |d| {
-            d["requirements"] = json!(out);
+            for r in d["requirements"].as_array_mut().into_iter().flatten() {
+                let name = |f: &str| r[f].as_str().unwrap_or("").to_string();
+                let new = results.remove(&(name("id"), name("text")));
+                // decided on the page while the check ran
+                let decided =
+                    r["how"] == "manual" && new.as_ref().is_some_and(|v| v["how"] != "manual");
+                if let Some(Value::Object(v)) = new.filter(|_| !decided) {
+                    for (f, x) in v {
+                        r[f.as_str()] = x;
+                    }
+                }
+            }
             d["checked_at"] = json!(crate::dates::stamp_exact());
             d["with_embeddings"] = json!(with_embeddings);
             d["stories"] = json!(stories_n);
@@ -1323,57 +1122,5 @@ impl Analyzer {
             )?;
         }
         Ok(wb.save_to_buffer()?)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_requirements_in_text() {
-        let text = "1 Introduction\nThis document describes the shop.\n\n\
-3.2 Password reset\n3.2.1 The system shall send a reset link by email. The link\nshall expire after 24 hours.\n\
-REQ-014: Orders over 500 EUR need a manager's approval.\n\
-The checkout shall accept:\n- credit cards\n- PayPal\n\
-Sistem kullanıcı verilerini talep üzerine silmelidir.\n";
-        let reqs = requirements(&text_blocks(text));
-        let t: Vec<(&str, &str)> = reqs
-            .iter()
-            .map(|r| (r.id.as_str(), r.text.as_str()))
-            .collect();
-        assert_eq!(t[0].0, "3.2.1");
-        assert!(t[0].1.contains("24 hours"), "{t:?}");
-        assert_eq!(reqs[0].section, "3.2 Password reset");
-        assert_eq!(t[1].0, "REQ-014");
-        assert!(
-            t[2].1.contains("credit cards") && t[2].1.contains("PayPal"),
-            "{t:?}"
-        );
-        assert!(t[3].1.contains("silmelidir"));
-        assert_eq!(reqs.len(), 4, "{t:?}");
-        assert!(!t.iter().any(|(_, x)| x.contains("This document")));
-        assert_eq!(reqs[3].section, "3.2 Password reset");
-        let r = requirements(&text_blocks("2 Payments\nThe shop shall accept PayPal.\n"));
-        assert_eq!(r[0].section, "2 Payments");
-    }
-
-    #[test]
-    fn splits_sentences() {
-        let s = sentences(
-            "The app shall log in. E.g. users. It must lock after 5 tries. See 3.2. Done",
-        );
-        assert_eq!(s.len(), 4, "{s:?}");
-        assert_eq!(s[1], "E.g. users.");
-        assert!(s[2].starts_with("It must"));
-    }
-
-    #[test]
-    fn reads_kinds() {
-        assert_eq!(kind_of("Spec v2.DOCX"), Some("word"));
-        assert_eq!(kind_of("reqs.xlsx"), Some("excel"));
-        assert_eq!(kind_of("a.pdf"), Some("pdf"));
-        assert_eq!(kind_of("a.exe"), None);
-        assert!(extract("x.docx", b"not a zip").is_err());
     }
 }

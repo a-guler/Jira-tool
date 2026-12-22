@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::config::{JiraDeployment, Settings};
 use crate::polite::{Gate, SendVia};
-use crate::specs::{table_blocks, text_blocks, Block};
+use crate::specread::{table_blocks, text_blocks, Block};
 
 /// Child pages read with a page.
 pub const MOST_PAGES: usize = 100;
@@ -474,6 +474,8 @@ struct Builder {
     /// Open tables; the cells of inner ones are part of the outer cell.
     tables: usize,
     rows: Vec<Vec<String>>,
+    /// The next text is the start of a list item
+    item: bool,
 }
 
 impl Builder {
@@ -506,7 +508,10 @@ impl Builder {
         }
         let t = self.take();
         if !t.is_empty() {
-            self.out.push(Block::Para(t));
+            self.out.push(match std::mem::take(&mut self.item) {
+                true => Block::Item(t),
+                false => Block::Para(t),
+            });
         }
     }
 
@@ -537,6 +542,9 @@ impl Builder {
             self.text.push(LINE);
         } else if ends_paragraph(name) {
             self.flush();
+            if name == "li" {
+                self.item = true;
+            }
         }
     }
 

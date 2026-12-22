@@ -243,7 +243,7 @@ impl App {
         let mut left_out = self.left_out.locked();
         if self.jobs.locked().values().any(|t| t.running()) || !self.store.writes().is_empty() {
             return Err(conflict(
-                "Something is running. Wait for it to finish or cancel it, then restore.",
+                "Another task is running. Wait until it has finished or cancel it, then restore.",
             ));
         }
         let checked = self.upload.locked().take_if(|u| u.0 == id);
@@ -387,6 +387,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/settings/test-embedding", post(test_embedding))
         .route("/api/settings/models", post(list_models))
         .route("/api/settings/discover", post(discover_jira))
+        .route("/api/settings/jira-lists", post(jira_lists))
         .route("/api/projects/{key}/links", post(link_test))
         .route("/api/projects", get(projects))
         .route("/api/prefs", get(get_prefs).put(put_prefs))
@@ -450,6 +451,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/specs.xlsx", get(specs_xlsx))
         .route("/api/projects/{key}/specs/sample", post(sample_spec))
+        .route("/api/projects/{key}/specs/stories", get(spec_stories))
         .route("/api/projects/{key}/specs/confluence", post(read_page))
         .route("/api/projects/{key}/specs/{doc}/changes", get(page_changes))
         .route("/api/projects/{key}/specs/progress", get(specs_progress))
@@ -487,6 +489,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/projects/{key}/specs/{doc}/requirements/{req}",
             put(ignore_spec_req),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/requirements",
+            put(judge_spec_reqs).post(change_spec_reqs),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/estimate",
+            get(estimate_spec_plan),
+        )
+        .route(
+            "/api/projects/{key}/specs/{doc}/plan/stories",
+            post(draft_picked),
         )
         .route(
             "/api/projects/{key}/knowledge",
@@ -825,7 +839,7 @@ impl Drop for EndJob<'_> {
     fn drop(&mut self) {
         if self.0.running() {
             let why = if std::thread::panicking() {
-                "The app stopped this because of an internal error. What was finished is kept; \
+                "The app stopped this because of an internal error. Completed work is kept; \
                  start it again. If it happens again, report it with the app's log."
             } else {
                 "The connection was closed before this finished. Start it again."
@@ -940,7 +954,7 @@ async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyho
     note_run_ended(&a.store, key, ended);
     if ended == Some(Ended::LimitReached) && t.snapshot().automatic {
         t.set_note(
-            "Finished stories are kept. The analysis continues at the next automatic run, or when you analyze the project.",
+            "Completed stories are kept. The analysis continues at the next automatic run, or when you analyze the project.",
         );
     }
     match &result {
@@ -1575,7 +1589,8 @@ fn jira_error_text(e: &anyhow::Error) -> String {
     if crate::ai::from_ai(e) {
         full.chars().take(900).collect()
     } else if full.contains("429") {
-        "Jira is limiting requests right now (429 Too Many Requests); it was asked again several times".into()
+        "Jira is limiting requests right now (429 Too Many Requests); several retries were made"
+            .into()
     } else if full.contains("503") {
         "Jira is overloaded right now (503)".into()
     } else if full.contains("401") || full.contains("403") {
@@ -1843,7 +1858,7 @@ pub async fn scheduler_pass(app: &App) -> anyhow::Result<()> {
                     // the quiet hours are over: stop; finished stories are re-used next time
                     let w = window().map(|w| w.from.strftime("%H:%M").to_string());
                     t.set_note(&format!(
-                        "Paused at the end of the automatic-analysis window. Stories finished so far are kept; it continues{}.",
+                        "Paused at the end of the automatic-analysis window. Completed stories are kept; it continues{}.",
                         w.map(|f| format!(" at {f}")).unwrap_or_default()
                     ));
                     t.cancel();
@@ -2688,6 +2703,42 @@ async fn discover_jira(
 }
 
 #[derive(Deserialize)]
+struct ListsQuery {
+    /// Project keys, comma-separated: their issue types come first.
+    #[serde(default)]
+    projects: String,
+}
+
+/// Settings: what there is to choose from in Jira, using the settings in the form.
+async fn jira_lists(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<ListsQuery>,
+    Json(patch): Json<SettingsPatch>,
+) -> ApiResult<Json<Value>> {
+    check_admin(&app, &headers)?;
+    let (_, s) = app.preview(patch).map_err(bad_request)?;
+    let (jira, _) = build_backends(&s, &app.demo_jira).map_err(bad_request)?;
+    let mut keys: Vec<String> = Vec::new();
+    for k in q.projects.split(',').map(|k| k.trim().to_uppercase()) {
+        if !k.is_empty() && !keys.contains(&k) && keys.len() < 12 {
+            keys.push(k);
+        }
+    }
+    let mut kinds = s.ncr_types.clone();
+    kinds.extend(["Bug".to_string(), "Hata".to_string()]);
+    Ok(Json(
+        match crate::setup::lists(jira.as_ref(), &keys, &kinds).await {
+            Ok(mut v) => {
+                v["ok"] = json!(true);
+                v
+            }
+            Err(e) => json!({"ok": false, "message": explain(&e, "Jira", &s.jira_base_url)}),
+        },
+    ))
+}
+
+#[derive(Deserialize)]
 struct ModelsQuery {
     /// "chat" (default) or "embedding"
     target: Option<String>,
@@ -2870,9 +2921,9 @@ async fn apply(
                 a.jira.set_field(&s.issue_key, &change).await?;
                 Accepted::Done(note)
             }
-            Some(Accept::Already) => {
-                Accepted::Done(Some("Jira had this value already: nothing changed".into()))
-            }
+            Some(Accept::Already) => Accepted::Done(Some(
+                "Jira already has this value: nothing was changed".into(),
+            )),
             Some(Accept::Changed(now)) => Accepted::AskAgain(now),
             None => anyhow::bail!("unknown field {}", s.field),
         })
@@ -3242,12 +3293,12 @@ fn story_error(e: anyhow::Error) -> ApiError {
     let m = format!("{e:#}");
     let user = [
         "no gap",
-        "draft the story first",
+        "create a draft of the story first",
         "already in Jira",
         "the summary",
         "too long",
         "needs a summary",
-        "look for missing stories first",
+        "search for missing stories first",
         "has no evidence",
         "can be split",
         "cannot be split",
@@ -3701,7 +3752,13 @@ fn spec_error(e: anyhow::Error) -> ApiError {
         "pick 1-20",
         "upload a specification",
         "is already in Jira",
+        "is already drafted",
         "needs a",
+        "the verdict is",
+        "pick ",
+        "no story ",
+        "was not changed by hand",
+        "another requirement has",
         "a review is",
     ];
     if user.iter().any(|u| m.contains(u)) {
@@ -3751,6 +3808,15 @@ async fn read_page(
     Json(b): Json<PageBody>,
 ) -> ApiResult<Json<Value>> {
     let a = app.get();
+    let docs = a.specs(&key)?;
+    for d in docs["docs"].as_array().into_iter().flatten() {
+        if d["source"]["page"]
+            .as_str()
+            .is_some_and(|p| b.page.contains(p))
+        {
+            not_in_use(&app, &key, d["id"].as_str().unwrap_or(""))?;
+        }
+    }
     let doc = a.add_page(&key, &b.page, b.children).await;
     Ok(Json(doc.map_err(|e| page_error(e, &a.s))?))
 }
@@ -3802,6 +3868,24 @@ async fn specs_saved(
 #[derive(Deserialize)]
 struct UploadQuery {
     name: String,
+    /// The document this file is a new version of
+    #[serde(default)]
+    replaces: String,
+    /// "new": a document of its own; "ask": name the document it looks like
+    #[serde(default, rename = "as")]
+    kind: String,
+}
+
+/// What runs on specifications works on one document (`about`): it is not replaced meanwhile.
+fn not_in_use(app: &AppState, key: &str, doc: &str) -> ApiResult<()> {
+    let jobs = app.jobs.locked();
+    match jobs.get(&specs_job(key)) {
+        Some(t) if t.running() && t.about() == doc => Err(ApiError(
+            StatusCode::CONFLICT,
+            "This document is currently being processed. Wait until this has finished or stop it, then read the new version.".into(),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The file is the request body; its name is in `?name=`. Reading a PDF can take a while, so it
@@ -3812,8 +3896,27 @@ async fn upload_spec(
     Query(q): Query<UploadQuery>,
     body: axum::body::Bytes,
 ) -> ApiResult<Json<Value>> {
+    use crate::specs::Into;
     let a = app.get();
-    let r = tokio::task::spawn_blocking(move || a.add_spec(&key, &q.name, &body))
+    let to = match (q.replaces.as_str(), q.kind.as_str()) {
+        ("", "new") => Into::New,
+        ("", "ask") => Into::Ask,
+        ("", _) => Into::SameName,
+        (doc, _) => Into::Version(doc.to_string()),
+    };
+    let docs = a.specs(&key)?;
+    let docs = docs["docs"].as_array().into_iter().flatten();
+    let same = |d: &&Value| match &to {
+        Into::Version(id) => d["id"] == id.as_str(),
+        Into::New => false,
+        _ => d["name"]
+            .as_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case(q.name.trim())),
+    };
+    if let Some(d) = docs.clone().find(same) {
+        not_in_use(&app, &key, d["id"].as_str().unwrap_or(""))?;
+    }
+    let r = tokio::task::spawn_blocking(move || a.add_spec_to(&key, &q.name, &body, to))
         .await
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "could not read this file".into()))?;
     Ok(Json(r.map_err(spec_error)?))
@@ -3863,6 +3966,83 @@ async fn ignore_spec_req(
     ))
 }
 
+/// The project's stories, to pick from.
+async fn spec_stories(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().spec_stories(&key).await;
+    Ok(Json(v.map_err(spec_error)?))
+}
+
+/// What the user says about requirements: left out, or how the stories cover them.
+async fn judge_spec_reqs(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<crate::specs::Verdict>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().judge_spec_reqs(&key, &doc, &b).await;
+    Ok(Json(v.map_err(spec_error)?))
+}
+
+/// Edit, split, merge, add or put back requirements.
+async fn change_spec_reqs(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<crate::specdoc::HandChange>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().change_spec_reqs(&key, &doc, &b);
+    Ok(Json(v.map_err(spec_error)?))
+}
+
+#[derive(Deserialize)]
+struct EstimateQuery {
+    /// Separated by commas
+    steps: String,
+}
+
+async fn estimate_spec_plan(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Query(q): Query<EstimateQuery>,
+) -> ApiResult<Json<Value>> {
+    let steps: Vec<String> = q.steps.split(',').map(|s| s.trim().to_string()).collect();
+    let v = app.get().estimate_spec_plan(&key, &doc, &steps);
+    Ok(Json(v.map_err(spec_error)?))
+}
+
+/// Draft one story from picked requirements, in the background (202), or 409 if a job runs.
+async fn draft_picked(
+    State(app): State<AppState>,
+    Path((key, doc)): Path<(String, String)>,
+    Json(b): Json<GapBody>,
+) -> ApiResult<Response> {
+    let a = app.get();
+    let t = match app.new_job(&specs_job(&key)) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    t.set_about(&doc);
+    let id = match a.plan_picked(&key, &doc, &b.ids) {
+        Ok(id) => id,
+        Err(e) => {
+            // nothing started: the next one can
+            app.jobs.locked().remove(&specs_job(&key));
+            return Err(spec_error(e));
+        }
+    };
+    let job = t.clone();
+    let what = format!("drafting a story from a specification in {key}");
+    let only = vec![id];
+    run_background(t.clone(), what, async move {
+        a.run_spec_plan(&key, &doc, &["stories".to_string()], &only, &job)
+            .await
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
 #[derive(Deserialize)]
 struct GapBody {
     ids: Vec<String>,
@@ -3898,10 +4078,18 @@ async fn specs_xlsx(State(app): State<AppState>, Path(key): Path<String>) -> Api
         .into_response())
 }
 
+#[derive(Deserialize)]
+struct CheckQuery {
+    /// "open": only requirements that are not checked yet
+    #[serde(default)]
+    only: String,
+}
+
 /// Check a document in the background (202), or 409 if a check of the project is running.
 async fn start_spec_check(
     State(app): State<AppState>,
     Path((key, doc)): Path<(String, String)>,
+    Query(q): Query<CheckQuery>,
 ) -> ApiResult<Response> {
     let a = app.get();
     if !a.specs(&key)?["docs"]
@@ -3920,9 +4108,10 @@ async fn start_spec_check(
         }
     };
     let job = t.clone();
+    t.set_about(&doc);
     let what = format!("specification check for {key}");
     run_background(t.clone(), what, async move {
-        let d = a.check_spec(&key, &doc, &job).await?;
+        let d = a.check_spec(&key, &doc, q.only == "open", &job).await?;
         let c = &d["counts"];
         Ok(format!(
             "{} covered, {} partly, {} not covered.",
@@ -3945,9 +4134,21 @@ async fn spec_plan(
 #[derive(Deserialize)]
 struct RunPlan {
     steps: Vec<String>,
-    /// Only this story: written again, or its tests
+    /// Only these stories: written again, or their tests
     #[serde(default)]
-    only: Option<String>,
+    only: OneOrMore,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMore {
+    One(String),
+    More(Vec<String>),
+}
+impl Default for OneOrMore {
+    fn default() -> Self {
+        Self::More(vec![])
+    }
 }
 
 /// Run steps of the process in the background (202), or 409 if a job of the project is running.
@@ -3969,10 +4170,14 @@ async fn run_spec_plan(
         }
     };
     let job = t.clone();
+    t.set_about(&doc);
     let what = format!("specification plan for {key}");
+    let only = match b.only {
+        OneOrMore::One(id) => vec![id],
+        OneOrMore::More(ids) => ids,
+    };
     run_background(t.clone(), what, async move {
-        a.run_spec_plan(&key, &doc, &b.steps, b.only.as_deref(), &job)
-            .await
+        a.run_spec_plan(&key, &doc, &b.steps, &only, &job).await
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
@@ -4034,6 +4239,9 @@ async fn clear_spec_plan(
 struct CreatePlan {
     /// "story" | "" (none) | a version name; default: the setting
     fix_version: Option<String>,
+    /// Also more tests than the limit per run
+    #[serde(default)]
+    all: bool,
 }
 
 /// Create what is approved in Jira, in the background.
@@ -4060,9 +4268,10 @@ async fn create_spec_plan(
         }
     };
     let job = t.clone();
+    t.set_about(&doc);
     let what = format!("creating the plan of a specification in {key}");
     run_background(t.clone(), what, async move {
-        a.create_spec_plan(&key, &doc, b.fix_version.as_deref(), &job)
+        a.create_spec_plan(&key, &doc, b.fix_version.as_deref(), b.all, &job)
             .await
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
@@ -4503,7 +4712,7 @@ async fn reset_project(
     if busy {
         return Err(ApiError(
             StatusCode::CONFLICT,
-            "Something is running for this project. Wait for it to finish or cancel it, then reset."
+            "Another task is running for this project. Wait until it has finished or cancel it, then reset."
                 .into(),
         ));
     }
@@ -5029,7 +5238,7 @@ async fn sign_off(
     if by.is_empty() || by.chars().count() > 100 {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "say who signs off (100 characters at most)".into(),
+            "enter the name of the person signing off (at most 100 characters)".into(),
         ));
     }
     if b.notes.chars().count() > 10_000 {
@@ -5265,7 +5474,7 @@ async fn readiness_comment(
     if text.is_empty() || text.chars().count() > 10_000 {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "write the comment first (10 000 characters at most)".into(),
+            "enter a comment (at most 10 000 characters)".into(),
         ));
     }
     Ok(Json(
@@ -5333,7 +5542,7 @@ async fn draft_bug(
     if b.test.trim().is_empty() || b.actual.trim().is_empty() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "say which test failed and what happened".into(),
+            "enter the failed test and what happened".into(),
         ));
     }
     if b.actual.chars().count() > 4000 || b.environment.chars().count() > 500 {
@@ -5358,7 +5567,7 @@ fn feedback_error(e: anyhow::Error) -> ApiError {
     } else if of(&[
         "write what to change",
         "is too long",
-        "draft the story first",
+        "create a draft of the story first",
         "nothing to undo",
         "an entry has",
         "unknown knowledge list",

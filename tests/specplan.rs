@@ -1,6 +1,7 @@
 //! The whole process of a specification: draft stories, tests, end-to-end tests and test sets
 //! from its requirements, reviewed, and created in Jira in an order in which every link has a
 //! target. What the user changed stays, and a run that stops continues where it was.
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,12 +22,18 @@ const WHY: &str = "AI gateway returned 503: the model is being replaced";
 #[derive(Default)]
 struct Model {
     out: Mutex<Option<String>>,
+    /// Milliseconds an answer takes
+    slow: AtomicU64,
     asked: Mutex<Vec<String>>,
 }
 #[async_trait]
 impl Ai for Model {
     async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
         self.asked.lock().unwrap().push(user.to_string());
+        let ms = self.slow.load(Ordering::Relaxed);
+        if ms > 0 {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
         let out = self.out.lock().unwrap().clone();
         if out.is_some_and(|t| system.contains(&t) || user.contains(&t)) {
             anyhow::bail!("{WHY}");
@@ -92,6 +99,18 @@ impl Up {
         let c = jira_test_assistant::http::client();
         let r = c.get(format!("{}/specs.xlsx", self.base)).send().await;
         sheets(&r.unwrap().bytes().await.unwrap())
+    }
+    /// Read a text file; `q`: "&as=ask", "&replaces=…"
+    async fn upload(&self, name: &str, q: &str, text: &str) -> (u16, Value) {
+        let url = format!("{}/specs?name={}{q}", self.base, name.replace(' ', "%20"));
+        let c = jira_test_assistant::http::client();
+        let r = c.post(url).body(text.to_string()).send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap())
+    }
+    async fn doc(&self, id: &str) -> Value {
+        let v = self.send("GET", "/specs", json!({})).await.1;
+        let all = list(&v, "docs").iter();
+        all.clone().find(|d| d["id"] == id).unwrap().clone()
     }
     async fn plan(&self, p: &str) -> Value {
         self.send("GET", p, json!({})).await.1
@@ -712,4 +731,350 @@ async fn a_test_added_from_the_drafts_is_not_created_twice() {
     assert_eq!((&t["status"], &t["jira_key"]), (&json!("created"), &key));
     let all = up.jira.issues.lock().unwrap().clone();
     assert_eq!(all[n..].iter().filter(|i| i.summary == title).count(), 0);
+}
+
+/// (id, text) of the requirements of a document
+fn reqs(d: &Value) -> Vec<(&str, &str)> {
+    let l = list(d, "requirements").iter();
+    l.map(|r| (r["id"].as_str().unwrap(), r["text"].as_str().unwrap()))
+        .collect()
+}
+fn req<'a>(d: &'a Value, id: &str) -> &'a Value {
+    let l = list(d, "requirements").iter();
+    l.clone()
+        .find(|r| r["id"] == id)
+        .unwrap_or_else(|| panic!("no {id} in {d}"))
+}
+/// (kind, id) of what a new version changed
+fn changes(d: &Value) -> Vec<(&str, &str)> {
+    let l = list(&d["changes"], "items").iter();
+    l.map(|c| (c["kind"].as_str().unwrap(), c["id"].as_str().unwrap()))
+        .collect()
+}
+
+const REV_A: &str = "The operator shall start the pump from the panel.
+The operator shall stop the pump from the panel.
+The pump shall stop when the tank is empty.
+The log shall keep every alarm for one year.
+";
+
+#[tokio::test]
+async fn a_file_with_another_name_is_a_new_version_when_the_user_says_so() {
+    let up = serve(|_| {}).await;
+    let (_, a) = up.upload("Pump rev A.txt", "&as=ask", REV_A).await;
+    let id = a["id"].as_str().unwrap();
+    assert_eq!(reqs(&a).len(), 4, "{a}");
+    assert_eq!(a["changes"], Value::Null, "nothing to compare with");
+
+    // no IDs in the document: one sentence more does not change the numbers of the others
+    let rev_b = REV_A
+        .replace(
+            "The operator shall stop",
+            "The operator shall confirm each start.\nThe operator shall stop",
+        )
+        .replace("one year", "two years")
+        .replace("The pump shall stop when the tank is empty.\n", "");
+    let (_, v) = up.upload("Pump rev B.txt", "&as=ask", &rev_b).await;
+    let s = &v["similar"];
+    assert_eq!((&s["id"], &s["name"]), (&a["id"], &json!("Pump rev A.txt")));
+    assert_eq!((&s["same"], &s["requirements"]), (&json!(2), &json!(4)));
+    let all = up.send("GET", "/specs", json!({})).await.1;
+    assert_eq!(list(&all, "docs").len(), 1, "nothing is saved yet");
+
+    let (_, b) = up
+        .upload("Pump rev B.txt", &format!("&replaces={id}"), &rev_b)
+        .await;
+    assert_eq!((&b["id"], &b["name"]), (&a["id"], &json!("Pump rev B.txt")));
+    assert_eq!(
+        reqs(&b),
+        [
+            ("R-001", "The operator shall start the pump from the panel."),
+            ("R-005", "The operator shall confirm each start."),
+            ("R-002", "The operator shall stop the pump from the panel."),
+            ("R-004", "The log shall keep every alarm for two years."),
+        ]
+    );
+    let mut c = changes(&b);
+    c.sort();
+    assert_eq!(
+        c,
+        [("changed", "R-004"), ("new", "R-005"), ("removed", "R-003")]
+    );
+    let was = "The log shall keep every alarm for one year.";
+    assert_eq!(req(&b, "R-004")["was"], was);
+    assert_eq!(b["history"][0]["name"], "Pump rev A.txt");
+
+    // or a document of its own
+    let (_, c) = up.upload("Pump rev C.txt", "&as=new", &rev_b).await;
+    assert_ne!(c["id"], a["id"]);
+    assert_eq!(c["changes"], Value::Null);
+    let (code, _) = up.upload("x.txt", "&replaces=nothing", REV_A).await;
+    assert_eq!(code, 404);
+}
+
+#[tokio::test]
+async fn requirements_are_changed_by_hand_and_stay_changed() {
+    let up = serve(|_| {}).await;
+    let (_, a) = up.upload("Pump.txt", "&as=new", REV_A).await;
+    let at = format!("/specs/{}/requirements", a["id"].as_str().unwrap());
+    let post = |b: Value| up.send("POST", &at, b);
+
+    // edit one, split one, merge two, add one
+    let to = json!([{"id": "R-001", "text": "The operator shall start the pump with the key."}]);
+    let (code, d) = post(json!({"from": ["R-001"], "to": to})).await;
+    assert_eq!(code, 200, "{d}");
+    let to = json!([
+        {"id": "R-002", "text": "The operator shall stop the pump."},
+        {"id": "", "text": "The panel shall show that the pump stands still."},
+    ]);
+    let (code, d) = post(json!({"from": ["R-002"], "to": to})).await;
+    assert_eq!(code, 200, "{d}");
+    let to = json!([{"id": "R-003", "text": "The pump shall stop on an empty tank and log it."}]);
+    let (code, d) = post(json!({"from": ["R-003", "R-004"], "to": to})).await;
+    assert_eq!(code, 200, "{d}");
+    let to = json!([{"id": "SAFE-1", "text": "The pump shall never run dry."}]);
+    let (code, d) = post(json!({"from": [], "to": to, "after": "R-001"})).await;
+    assert_eq!(code, 200, "{d}");
+    let ids: Vec<&str> = reqs(&d).iter().map(|r| r.0).collect();
+    assert_eq!(ids, ["R-001", "SAFE-1", "R-002", "R-002b", "R-003"]);
+
+    // what cannot be done says why
+    for (b, why) in [
+        (
+            json!({"from": ["R-9"], "to": [{"id": "R-9", "text": "x y z"}]}),
+            "no requirement R-9",
+        ),
+        (
+            json!({"from": ["R-001"], "to": [{"id": "R-001", "text": " "}]}),
+            "needs a text",
+        ),
+        (
+            json!({"from": [], "to": [{"id": "SAFE-1", "text": "Again."}]}),
+            "SAFE-1",
+        ),
+    ] {
+        let (code, v) = post(b).await;
+        assert!(code >= 400 && v.to_string().contains(why), "{code} {v}");
+    }
+
+    // the next version of the document: the changes are made again
+    let next = format!("{REV_A}The pump shall have a cover.\n");
+    let (_, d) = up.upload("Pump.txt", "&as=ask", &next).await;
+    let ids: Vec<&str> = reqs(&d).iter().map(|r| r.0).collect();
+    assert_eq!(
+        ids,
+        ["R-001", "SAFE-1", "R-002", "R-002b", "R-003", "R-005"]
+    );
+    assert!(reqs(&d)[0].1.ends_with("with the key."), "{d}");
+    assert_eq!(changes(&d), [("new", "R-005")]);
+
+    // and taken back: the text of the document
+    let (code, d) = post(json!({"restore": "R-002b"})).await;
+    assert_eq!(code, 200, "{d}");
+    assert!(reqs(&d)[2].1.contains("from the panel"), "{d}");
+    assert!(reqs(&d).iter().all(|r| r.0 != "R-002b"));
+}
+
+#[tokio::test]
+async fn the_users_verdict_counts_until_the_text_changes() {
+    let up = serve(|_| {}).await;
+    let p = up.sample().await;
+    let id = p.split('/').nth(2).unwrap().to_string();
+    up.job(&format!("/specs/{id}/check"), json!({})).await;
+    assert_eq!(req(&up.doc(&id).await, "REQ-040")["status"], "missing");
+
+    // the stories to pick from, newest first
+    let all = up.send("GET", "/specs/stories", json!({})).await.1;
+    let keys: Vec<&str> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect();
+    assert!(keys.contains(&"SHOP-1") && keys.len() > 3, "{all}");
+    assert_eq!(keys.last(), Some(&"SHOP-1"));
+
+    let at = format!("/specs/{id}/requirements");
+    let put = |b: Value| up.send("PUT", &at, b);
+    let (code, v) = put(json!({"ids": ["REQ-040"], "status": "covered"})).await;
+    assert!(
+        code >= 400 && v.to_string().contains("pick the story"),
+        "{v}"
+    );
+    let b = json!({"ids": ["REQ-040"], "status": "covered", "stories": ["shop-1"]});
+    let (code, d) = put(b).await;
+    assert_eq!(code, 200, "{d}");
+    let r = req(&d, "REQ-040");
+    assert_eq!(
+        (&r["status"], &r["how"]),
+        (&json!("covered"), &json!("manual"))
+    );
+    assert_eq!(r["stories"][0]["key"], "SHOP-1");
+    assert_eq!(r["tests"], json!(["SHOP-101"]));
+
+    // a check of everything leaves it alone; "auto" is what the check had said
+    up.job(&format!("/specs/{id}/check"), json!({})).await;
+    assert_eq!(req(&up.doc(&id).await, "REQ-040")["how"], "manual");
+    let (_, d) = put(json!({"ids": ["REQ-040"], "status": "auto"})).await;
+    assert_eq!(req(&d, "REQ-040")["status"], "missing");
+
+    // another text: checked again
+    put(json!({"ids": ["REQ-040"], "status": "covered", "stories": ["SHOP-1"]})).await;
+    let next = SAMPLE_SPEC.replace("over 500 EUR", "over 700 EUR");
+    let (_, d) = up.upload("Shop requirements v1.2.txt", "", &next).await;
+    assert_eq!(req(&d, "REQ-040")["status"], "unchecked");
+    assert_eq!(changes(&d), [("changed", "REQ-040")]);
+    let asked = up.ai.asked.lock().unwrap().len();
+    up.job(&format!("/specs/{id}/check?only=open"), json!({}))
+        .await;
+    let asked = up.ai.asked.lock().unwrap()[asked..].concat();
+    assert!(
+        asked.contains("over 700 EUR") && !asked.contains("search products"),
+        "{asked}"
+    );
+}
+
+#[tokio::test]
+async fn a_running_check_keeps_the_document_and_what_the_user_says() {
+    let up = serve(|_| {}).await;
+    let p = up.sample().await;
+    let id = p.split('/').nth(2).unwrap().to_string();
+    up.ai.slow.store(400, Ordering::Relaxed);
+    let (code, v) = up
+        .send("POST", &format!("/specs/{id}/check"), json!({}))
+        .await;
+    assert_eq!((code, &v["about"]), (202, &json!(id)), "{v}");
+
+    // a new version waits; another document does not
+    let (code, v) = up.upload("Shop requirements v1.2.txt", "", REV_A).await;
+    assert_eq!(code, 409, "{v}");
+    assert!(v.to_string().contains("currently being processed"), "{v}");
+    let (code, _) = up.upload("Pump.txt", "&as=ask", REV_A).await;
+    assert_eq!(code, 200);
+    // ignored meanwhile: still ignored when the check is done
+    let b = json!({"ids": ["3.1.1"], "ignored": true});
+    let (code, _) = up
+        .send("PUT", &format!("/specs/{id}/requirements"), b)
+        .await;
+    assert_eq!(code, 200);
+    loop {
+        let s = up.send("GET", "/specs/progress", json!({})).await.1;
+        if s["state"] != "running" {
+            assert_eq!(s["state"], "done", "{s}");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let d = up.doc(&id).await;
+    assert_eq!(req(&d, "3.1.1")["ignored"], true);
+    assert_ne!(req(&d, "3.1.2")["status"], "unchecked");
+}
+
+#[tokio::test]
+async fn one_story_from_picked_requirements_and_the_size_of_the_job() {
+    let up = serve(|_| {}).await;
+    let p = up.sample().await;
+    let (up, at) = (&up, format!("{p}/estimate?steps="));
+    let size = |steps: &str| {
+        let path = format!("{at}{steps}");
+        async move { up.send("GET", &path, json!({})).await }
+    };
+    let (code, v) = size("check,stories,tests,e2e,groups").await;
+    assert_eq!(code, 200, "{v}");
+    let all = v["requirements"].as_u64().unwrap();
+    let (least, most) = (&v["requests"][0], &v["requests"][1]);
+    assert!(
+        all >= 10 && least.as_u64() > Some(1) && most.as_u64() >= least.as_u64(),
+        "{v}"
+    );
+    let before = up.ai.asked.lock().unwrap().len();
+    assert_eq!(size("groups").await.1["requests"], json!([0, 0]));
+    assert_eq!(
+        up.ai.asked.lock().unwrap().len(),
+        before,
+        "an estimate asks nobody"
+    );
+
+    let at = format!("{p}/stories");
+    let pick = |ids: Value| up.send("POST", &at, json!({ "ids": ids }));
+    assert!(pick(json!([])).await.0 >= 400);
+    assert!(pick(json!(["NO-1"])).await.0 >= 400);
+    let b = json!({"ids": ["REQ-040", "3.3.2"]});
+    let (state, said) = up.job(&format!("{p}/stories"), b).await;
+    assert_eq!(state, "done", "{said}");
+    let v = up.plan(&p).await;
+    let s = &list(&v, "stories")[0];
+    assert_eq!(list(&v, "stories").len(), 1, "{v}");
+    assert_eq!(
+        (&s["reqs"], &s["status"]),
+        (&json!(["REQ-040", "3.3.2"]), &json!("draft"))
+    );
+    // not twice
+    let (code, v) = pick(json!(["REQ-040"])).await;
+    assert!(
+        code >= 400 && v.to_string().contains("already drafted"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn everything_is_created_with_one_approval() {
+    let up = serve(|s| s.max_publish_per_run = 5).await;
+    let p = up.sample().await;
+    let v = up.run(&p, &ALL).await;
+    let v = up.approve(&p, &everything(&v)).await;
+    assert_eq!(list(&v["ready"], "tests").len(), 5);
+    assert_eq!(list(&v["ready_all"], "tests").len(), 18);
+    let (state, said) = up.job(&format!("{p}/create"), json!({"all": true})).await;
+    assert_eq!(state, "done", "{said}");
+    assert!(said.contains("5 stories, 18 tests"), "{said}");
+    let v = up.plan(&p).await;
+    assert!(
+        list(&v, "tests").iter().all(|t| t["status"] == "created"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn a_changed_requirement_of_a_story_in_jira_is_open_again() {
+    let up = serve(|_| {}).await;
+    let p = up.sample().await;
+    let id = p.split('/').nth(2).unwrap().to_string();
+    let v = up.run(&p, &["check", "stories", "tests"]).await;
+    up.approve(&p, &everything(&v)).await;
+    up.job(&format!("{p}/create"), json!({})).await;
+    let v = up.plan(&p).await;
+    let story = |v: &Value| {
+        let l = list(v, "stories").iter();
+        l.clone()
+            .find(|s| strings(&s["reqs"]).contains(&"REQ-040"))
+            .unwrap()
+            .clone()
+    };
+    let made = story(&v)["jira_key"].as_str().unwrap().to_string();
+    assert!(!made.is_empty(), "{v}");
+
+    let next = SAMPLE_SPEC.replace("over 500 EUR", "over 700 EUR");
+    up.upload("Shop requirements v1.2.txt", "", &next).await;
+    let v = up.plan(&p).await;
+    let s = story(&v);
+    assert_eq!(s["changed"], json!(["REQ-040"]));
+    let sid = s["id"].as_str().unwrap();
+    let mine = |v: &Value| {
+        let l = list(v, "tests").iter();
+        let l = l.filter(|t| strings(&t["stories"]).contains(&sid));
+        l.map(|t| t["changed"].clone()).collect::<Vec<_>>()
+    };
+    assert!(mine(&v).iter().any(|c| c == &json!(["REQ-040"])), "{v}");
+
+    // the user looked: the story still describes it
+    let (code, v) = up
+        .send("PUT", &format!("{p}/items/{sid}"), json!({"fits": true}))
+        .await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(story(&v)["changed"], json!([]));
+    let r = up.doc(&id).await;
+    let r = req(&r, "REQ-040");
+    assert_eq!(r["status"], "covered", "{r}");
+    assert_eq!(r["stories"][0]["key"], made.as_str());
 }

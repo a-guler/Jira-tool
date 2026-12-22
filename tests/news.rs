@@ -18,7 +18,7 @@ async fn app() -> String {
 }
 
 async fn call(app: &str, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-    let r = reqwest::Client::new()
+    let r = jira_test_assistant::http::client()
         .request(method.parse().unwrap(), format!("{app}{path}"))
         .header("origin", app)
         .json(&body)

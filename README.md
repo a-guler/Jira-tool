@@ -50,7 +50,7 @@ same assistant inside its own window; data and settings live in your user profil
 The first time the app opens without Jira and an AI connected, a setup assistant walks you through it
 (also under **⚙ Settings → Setup assistant** at any time):
 
-1. **Welcome**: interface language (English / Türkçe) and the view you use most (*Project* or *Portfolio*);
+1. **Welcome**: interface language (English / Türkçe) and the start page (*Home* or *Portfolio*);
    or *Explore with demo data*, or *Set up in Settings instead* (then it does not open again by itself).
 2. **Jira**: the address (Cloud or Data Center / Server is recognised from it; `jira.yourcompany.com`
    is taken as `https://jira.yourcompany.com`, here and in Settings), and a token, with a link
@@ -64,7 +64,7 @@ The first time the app opens without Jira and an AI connected, a setup assistant
    this computer. *Load models* lists what the server has: choose the main model, an optional light
    model and an embedding model, then *Test the model*.
 5. **Finish**: the language of the tests, whether to re-analyse your projects every night or week,
-   masking personal data, practice mode (dry run), and a summary. *Save and analyze* starts the first
+   masking personal data, dry run, and a summary. *Save and analyze* starts the first
    analysis.
 
 Nothing is saved before the last step, and nothing is written to Jira during setup.
@@ -343,7 +343,7 @@ field, old → new value) before anything is written. **Jira changes** can still
 
 ## Sprint: is the sprint ready to test?
 
-**Sprint & release → Sprint** shows a sprint from the tester's side. Select a sprint (active, upcoming, or one of the
+**Sprint & release → Sprint** shows the test readiness of a sprint. Select a sprint (active, upcoming, or one of the
 last three closed ones of the project's scrum boards), or **Open stories** for every story not done
 yet. Without Jira Software boards the open stories are shown.
 
@@ -688,7 +688,7 @@ splits made inside it). In the split editor **⤒** merges a story with the one 
 split, **Merge with…** puts two of its stories together (evidence of both, a title you choose), and
 merging the last two brings the original back. A story of a split can be split again. A draft
 whose summary lists several features (*line, curve, arrow and ring*) or that the AI sees as several
-stories gets a *consider splitting* check. Project knowledge → **How to write stories here** holds
+stories gets a *consider splitting* check. Project knowledge → **Story conventions** holds
 your own rules (*one screen per story*, *name the role*…), used when gaps are named, split and drafted.
 
 
@@ -704,30 +704,54 @@ what its draft says (user story, description, acceptance criteria), not only by 
 ## Specifications: requirements → stories → tests
 
 Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /
-.xls / .ods`, or `.txt / .md`; drop it on the page or click *Upload a specification*). The app
+.xls / .ods`, `.csv / .tsv`, or `.txt / .md`; drop it on the page or click *Upload a specification*). The app
 reads its requirements by rule, not by AI:
 
-- numbered items with *shall / must / should* (`3.2.1 The system shall …`), Turkish *-malıdır /
+- sentences and numbered items with *shall / must / should* (`3.2.1 The system shall …`), Turkish *-malıdır /
   -melidir / gerekir* too, and bullet lists that belong to them;
-- ID'd items (`REQ-012`, `SRS-4`, `[UR-3]`), also in Word tables;
-- in Excel, every row: the ID, section and text columns are found from their headers.
+- items with an ID (`REQ-012`, `[UR-3]`), also when the ID is in a heading or on a line of its own;
+- tables in Excel, CSV, Word, PDF and Confluence: the ID, section and text columns are found from their header, also
+  below title rows. Cover sheets, revision histories and rows marked as information or deleted are not requirements.
+
+**What was left out** is never lost silently: *More → Left out of the document* lists the parts that were not
+recognised as requirements, with the reason. **Add as a requirement** takes one over.
 
 **Read from Confluence…** does the same with a page in Confluence: paste its address and choose whether the pages
 below it are read too (up to 100). Every page is a section. The app tells you when a page changed since it was
-read; **Read again** takes the changes over, keeps what you ignored, and says how many requirements are new or gone.
-It needs the address and a token in **Settings → Confluence** (Data Center / Server: a personal access token of
-Confluence; on Jira Cloud nothing more than the Jira token). The app never writes to Confluence.
+read; **Read again** applies the changes. It needs the address and a token in **Settings → Confluence** (Data Center /
+Server: a personal access token of Confluence; on Jira Cloud nothing more than the Jira token). The app never writes to
+Confluence.
 
-Only the requirements are kept (with their section), not the file. Look through the list and
-**Ignore** what is not a requirement, then **Check against stories**: each requirement is compared
-with the most similar stories and the AI judges them *covered*, *partly covered* (and says what is
-left out), *not covered* or *not a requirement*. Covered requirements show the tests of their
-stories, so *Covered, no test* finds what is written down but never tested.
+Only the requirements are kept (with their section), not the file. **⋯** on a requirement edits, splits or ignores it,
+adds one below it, or sets its status. Select several to merge, ignore or draft them together (up to 20 at once).
+
+**Check against stories** compares each requirement with the most similar stories; the AI rates it as *covered*,
+*partly covered* (and says what is missing), *not covered* or *not a requirement*. Covered requirements show the tests of
+their stories, so *Covered, no test* finds what is written down but never tested. **Set the status…** overrides the
+result: choose the status and the story that describes the requirement. Your decision is kept in later checks until the
+text of the requirement changes.
+
+### A new version of a document
+
+Upload the new file, also under another name: if it has much in common with a document in the list, the app asks whether it
+is a new version. As a new version,
+
+- requirements are matched by their ID, or by their text when the document has no IDs, so an added sentence does not
+  change the numbers of the others;
+- unchanged requirements keep their stories, tests, results and your changes by hand;
+- **New version** lists what is new, changed (with the previous text) and removed, with the stories and tests
+  concerned. **Check new or changed** checks only those;
+- drafts based on a changed requirement are marked. **Update the drafts** writes them again; **Still valid** keeps them.
+  The same mark appears on stories and tests that are already in Jira: a check shows whether the story still describes the
+  requirement, and a new story is drafted for what it does not.
+
+While a document is being processed, its new version waits: the app asks whether to stop the process first.
 
 ### From the document to Jira, step by step
 
 Each document has six steps, shown with what is left to do in each. **Draft everything with AI** runs
-them all; or open a step and run only that one. You review the drafts, and nothing is created in Jira
+them all, after showing how many AI requests that takes (and the expected duration, once the app has measured your AI
+server); or open a step and run only that one. You review the drafts, and nothing is created in Jira
 before you approve it and confirm.
 
 1. **Requirements**: which ones the stories describe (above).
@@ -743,17 +767,16 @@ before you approve it and confirm.
 6. **Create**: how many requirements have a story, a test and an end-to-end test, the
    open questions, the traceability table, and **Create in Jira…**. A dialog lists everything first. Epics are
    created before stories, stories before tests, tests before test sets, so every link has its target.
-   *Max issues per publish* in Settings limits the tests per run. If Jira refuses something, the app says what and why;
+   When there are more tests than *Max issues per publish* in Settings, choose between creating everything with this one
+   approval and creating only a first part. If Jira refuses something, the app says what and why;
    creating again adds only what is missing.
 
 Open a line to edit it. What you edit, approve or rename stays when a step runs again; *Draft again*
-writes one story anew, *Write its tests again* its tests. If the document changes (*Read again*, or a
-new upload under the same name), stories whose requirements changed are marked. **Start over** deletes the drafts of
+writes one story anew, *Write its tests again* its tests. **Start over** deletes the drafts of
 the document, not what is in Jira.
 
-**Draft story** (one requirement) or **Draft one story from them** (several ticked) sends requirements to
-*Missing stories* instead, where the AI drafts the story from the requirement text and the part the
-existing stories leave out. Once you create it in Jira the requirements show it as covered.
+**Draft story** on a requirement (or **Draft one story** for several selected ones) drafts only that story, in the Stories step
+of the same document.
 **Coverage matrix (Excel)** exports every document: requirement → status → stories → tests, and the drafted
 stories and tests with their steps.
 Up to 10 documents per project, 30 MB each.
@@ -769,7 +792,7 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
   analyses keep it, and when the AI writes something else you see it as a proposal (*Use this* or
   *Keep my version*). *Revert to the AI text* undoes your edit.
 - **Glossary**: terms and abbreviations. A story gets the terms it uses.
-- **Where things are in the application**: names and places of screens, buttons and fields (“Export is
+- **Screens and controls**: names and places of screens, buttons and fields (“Export is
   in the toolbar of the order list”). Only the stories and drafts a fact concerns get it. Filled in by
   hand or from the [feedback](#feedback-tell-the-ai-what-to-change) on a draft.
 - **Business rules**, **Out of scope** and **Test environment and data**: added to the instructions
@@ -784,19 +807,18 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 - **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
   and your answer are also added as a comment on the stories it concerns (not in dry run).
 
-- **How to write stories here**: rules for *Missing stories* (naming, splitting, drafting); they do
+- **Story conventions**: rules for *Missing stories* (naming, splitting, drafting); they do
   not change the analysis.
 
 - **Learning from rejected and corrected test drafts**: *Reject* on a test draft asks why in one click (duplicate,
   out of scope, misunderstands the story, not worth a test, not testable like this, other) with an
   optional note; *Skip* rejects without a reason. The next analysis of that story is told which tests
-  were rejected and why. After an analysis with 3 new reasons (or with *Learn now*) the AI proposes
-  general rules that would have avoided them; *Add to the rules* puts a rule in **How to write tests
-  here**, which every story follows. *Undo* on a rejected draft also forgets its reason. A draft you
+  were rejected and why. After an analysis with 3 new reasons (or with *Propose rules*) the AI proposes
+  general rules that would have avoided them; *Add to the rules* puts a rule in the **Test case conventions**, which every story follows. *Undo* on a rejected draft also forgets its reason. A draft you
   correct (title, type, priority, preconditions or steps) is kept next to the AI's version and counts
   the same way.
 
-What is re-analysed: how to write tests, rules, out of scope, the environment and answers about the whole project change
+What is re-analysed: test case conventions, rules, out of scope, the environment and answers about the whole project change
 the analysis of every story; glossary terms and answers about a story only of the stories they
 concern. Knowledge is kept on this computer, also when you reset a project. To give it to your team,
 see below.
@@ -804,7 +826,7 @@ see below.
 ### Shared with the team as a file
 
 The card **Knowledge sharing** passes the knowledge on as a file: the brief fields you edited, the
-glossary, rules, out of scope, the environment, how to write tests and stories, and your answers.
+glossary, rules, out of scope, the environment, the conventions for tests and stories, and your answers.
 Questions, proposals and rejected drafts stay on your computer. Nothing is written to Jira, and no
 permission or server is needed.
 
@@ -865,11 +887,11 @@ Empty means English. After a change, the next analysis writes each story again o
 Home reads from Jira what was added or changed in your pinned projects (*My projects*; without one, the
 project you used last), and puts it in three groups:
 
-- **Needs you now**: a comment that mentions you, a test execution assigned to you, a new critical NCR or one
+- **Action required**: a comment that mentions you, a test execution assigned to you, a new critical NCR or one
   whose severity became critical, a bug or NCR that was reopened;
-- **Do next**: a story that is new or whose text changed (analyse it, check its tests, review its drafts), a
+- **Next**: a story that is new or whose text changed (analyse it, check its tests, review its drafts), a
   fixed bug to test again, a closed NCR whose fix to check, a finished execution, a new NCR;
-- **Good to know**: the other changes, e.g. a story moved to another release.
+- **For information**: the other changes, e.g. a story moved to another release.
 
 Each row says what changed (old → new), who did it and when, why it matters to you, and has a button for
 the next step. Open a row to see every change, with the lines added to and removed from a text.
@@ -891,7 +913,7 @@ Projects live for years, so the app remembers the ones you work on:
   **Waiting in the app** lists what waits for you in them: resolved NCRs that need attention, open NCRs, tests
   that may need updating, drafts to review, approved drafts to add to Jira, questions from the AI, field and
   test set suggestions. Each one opens the page where you handle it.
-- **Automatic analysis.** In Settings → *Keeping my projects up to date*, set how often to re-analyse
+- **Automatic analysis.** In Settings → *Automatic analysis*, set how often to re-analyse
   pinned projects (`AUTO_ANALYZE_HOURS`, e.g. 24 = daily, 0 = off). It runs while the app is open,
   one project at a time. Unchanged stories re-use their earlier result, so only new or changed
   stories cost AI tokens, and new test drafts for them are waiting when you open the app.
@@ -950,7 +972,7 @@ The four pages under **Portfolio** cover all the projects you follow, which are 
   are worth a look (*Watch*). **Sign-off** opens the release sign-off of that version,
   **Regression set** its regression set, **Coverage report** the project's report.
 - **Team & test runs**: **＋ Add your team** (later **Manage team**): find people by name or email in
-  Jira and add them, with an optional role such as "Test engineer". The team is kept in the app;
+  Jira and add them, with an optional role. The team is kept in the app;
   removing someone changes nothing in Jira. *Your team* then shows a card per member, also those with
   nothing open (**Free**), followed by other assignees (*not in your team*) and unassigned work. With a
   team, an open plan or execution has **Assign…** (or ✎ next to its assignee, with **Nobody**): it asks
@@ -978,7 +1000,7 @@ The four pages under **Portfolio** cover all the projects you follow, which are 
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
 once); the project figures come from the stored analyses and cost no Jira or AI calls. Keep them current
-with automatic analysis (Settings → Keeping my projects up to date).
+with automatic analysis (Settings → Automatic analysis).
 
 **Reading Jira once for several pages.** Pages ask Jira for the same things again and again: the
 project's issue types, versions, components and priorities, and the last test executions' results
@@ -1004,7 +1026,10 @@ Start the app and open **⚙ Settings** (it opens by itself on first run). The m
 jumps to a section, and **Search settings** shows only the fields whose name or help matches
 (e.g. "fix version", "token"). There you set:
 
-- **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, acceptance-criteria field
+- **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, fields and severity values.
+  The issue types, link types, fields and values are **selection boxes filled from your Jira**: first those of your pinned projects,
+  then the others. *Other… (enter a name)* accepts any name, and a saved name that Jira does not have is marked ⚠. *↻ Read again*
+  reads the lists again. When Jira cannot be read, the boxes become text fields.
 - **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
   **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you select the chat and embedding model from a list.
 - **Confluence** (optional): address and token, to read specifications from pages
@@ -1318,7 +1343,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv\|feature&status=all` | drafts as Excel, CSV (one row per step) or a Cucumber feature file |
 | GET | `/api/projects/{key}/suite` | test suite health checks and automation candidates |
 | POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
-| GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / a sprint from the tester's side |
+| GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / the test readiness of a sprint |
 | POST | `/api/projects/{key}/readiness/{story}?force=true` · `/readiness/{story}/comment` | the AI's readiness check of a story / post the questions in Jira |
 | GET | `/api/projects/{key}/executions/{exec}/run` | what is recorded in the app for the execution, the results to choose from, the largest file Jira takes |
 | GET / PUT / DELETE | `/api/projects/{key}/executions/{exec}/run/{test}` | one test to run (steps, preconditions, result in Xray) / keep a result in the app / discard it |
@@ -1340,6 +1365,14 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/update/check` · `/install` | check for / install an update (desktop app only) |
 
 | GET | `/api/notices?after=` | finished jobs and new critical NCRs since that id; without `after` only the last id |
+| POST | `/api/projects/{key}/specs?name=` | read a specification; the body is the file. `&replaces={doc}`: a new version of that document; `&as=new`: a document of its own; `&as=ask`: answers `{"similar":{…}}` instead of saving when it looks like a new version of another one |
+| POST | `/api/projects/{key}/specs/{doc}/check?only=open` | check against the stories; `only=open`: only new and changed requirements |
+| PUT | `/api/projects/{key}/specs/{doc}/requirements` | ignore, or set the status: `{"ids":["R-001"],"ignored":true}`, `{"ids":["R-001"],"status":"covered","stories":["P-1"]}` (`auto`: the result of the check) |
+| POST | `/api/projects/{key}/specs/{doc}/requirements` | edit, split, merge or add: `{"from":["R-001"],"to":[{"id":"R-001","text":"…"}],"after":"R-000"}`; `{"restore":"R-001"}` |
+| GET | `/api/projects/{key}/specs/stories` | the project's stories to choose from |
+| GET | `/api/projects/{key}/specs/{doc}/plan/estimate?steps=stories,tests` | how many AI requests these steps take, and the expected minutes |
+| POST | `/api/projects/{key}/specs/{doc}/plan/stories` | draft one story from these requirements: `{"ids":["R-001","R-002"]}` |
+| POST | `/api/settings/jira-lists?projects=A,B` | issue types, link types, fields and severity values of the Jira in the given (unsaved) values |
 | POST | `/api/projects/{key}/specs/confluence` | read a specification from Confluence: `{"page":"https://…","children":true}` |
 | GET | `/api/projects/{key}/specs/{doc}/changes` | how many of its Confluence pages changed since it was read |
 | GET | `/api/settings/ai-answers` | how many answers of the AI could be read, the last that could not, what was adapted for the model |

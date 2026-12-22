@@ -2166,7 +2166,7 @@ dependencies = [
 
 [[package]]
 name = "jira-test-assistant"
-version = "0.68.0"
+version = "0.69.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2174,6 +2174,7 @@ dependencies = [
  "base64 0.22.1",
  "calamine",
  "dotenvy",
+ "encoding_rs",
  "futures",
  "html-escape",
  "jiff",
@@ -2196,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "jira-test-assistant-desktop"
-version = "0.68.0"
+version = "0.69.0"
 dependencies = [
  "anyhow",
  "async-trait",
