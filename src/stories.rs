@@ -379,6 +379,10 @@ fn setting_key(project: &str) -> String {
     format!("stories:{project}")
 }
 
+/// In place of a specification document: a gap that is made of needs of projects which use the
+/// product (`crate::portfolio`).
+pub(crate) const PROJECT_NEEDS: &str = "portfolio";
+
 /// A gap's id: stable across runs and app updates for the same evidence.
 /// Only a safety cap on the size of one answer or request, not a rule: a gap is split into as
 /// many stories as it has features.
@@ -1684,6 +1688,10 @@ impl Analyzer {
         } else {
             shorten(&text(&reqs[0]), 100)
         };
+        let kind = match doc_id == PROJECT_NEEDS {
+            true => "Need",
+            false => "Requirement",
+        };
         let gap = json!({
             "id": id,
             "source": "spec",
@@ -1693,7 +1701,7 @@ impl Analyzer {
             "confidence": "high",
             "epic": null,
             "evidence": reqs.iter().map(|r| json!({
-                "key": r["id"], "type": "Requirement", "kind": "spec", "summary": text(r),
+                "key": r["id"], "type": kind, "kind": "spec", "summary": text(r),
                 "status": "", "done": false, "doc": doc_name, "section": r["section"],
             })).collect::<Vec<_>>(),
             "components": [],
@@ -1798,7 +1806,16 @@ impl Analyzer {
             }
         }
         user.push_str("\nEVIDENCE\n");
-        for s in &spec {
+        let asked = gap["spec_doc"] == PROJECT_NEEDS;
+        for s in spec.iter().filter(|_| asked) {
+            user.push_str(&format!(
+                "=== {} [Need of the project \"{}\", which uses this product]\n{}\n",
+                s["key"].as_str().unwrap_or(""),
+                s["section"].as_str().unwrap_or(""),
+                s["summary"].as_str().unwrap_or("")
+            ));
+        }
+        for s in spec.iter().filter(|_| !asked) {
             user.push_str(&format!(
                 "=== {} [Requirement in the specification \"{}\"{}]\n{}\n",
                 s["key"].as_str().unwrap_or(""),
@@ -2108,11 +2125,14 @@ impl Analyzer {
         let epic = gap["epic"].as_str().unwrap_or("").to_string();
         let mut ev_text: Vec<String> = Vec::new();
         if !spec_lines.is_empty() {
-            ev_text.push(format!(
-                "This story comes from the specification \"{}\":\n{}",
-                gap["spec_name"].as_str().unwrap_or(""),
-                spec_lines.join("\n")
-            ));
+            let lines = spec_lines.join("\n");
+            ev_text.push(match gap["spec_doc"] == PROJECT_NEEDS {
+                true => format!("Projects that use this product need this:\n{lines}"),
+                false => format!(
+                    "This story comes from the specification \"{}\":\n{lines}",
+                    gap["spec_name"].as_str().unwrap_or(""),
+                ),
+            });
         }
         if !evidence.is_empty() {
             ev_text.push(format!(

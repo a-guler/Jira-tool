@@ -1,0 +1,502 @@
+//! What is read of a product or project: its stories and requirements, their tests with the last
+//! results, and the NCRs and bugs about them.
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{side_key, Item};
+use crate::analyzer::{clip, coverage_map, fingerprint, Analyzer};
+use crate::embed::issue_text;
+use crate::models::{Issue, Link, Version};
+use crate::release::last_runs;
+use crate::store::Store;
+
+/// Bugs read of a project, the newest first.
+const MAX_BUGS: usize = 1000;
+/// The text of a story or requirement that is kept to show, and the part the AI is given.
+const MAX_TEXT: usize = 400;
+const MAX_BODY: usize = 1500;
+
+/// A story or requirement: what a product can do, or what a project needs.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ability {
+    /// The story's key, or "document/requirement"
+    pub id: String,
+    /// What is shown: the story's key, or the requirement's ID
+    pub key: String,
+    pub text: String,
+    /// The part of the product it belongs to: its component or epic, or the document's section
+    pub area: String,
+    pub status: String,
+    pub done: bool,
+    /// Fix versions
+    pub versions: Vec<String>,
+    pub tests: Vec<String>,
+    pub issues: Vec<Trouble>,
+    /// Of its text: another one means that it was changed
+    pub hash: String,
+    /// Issues of other projects it is linked with
+    pub links: Vec<String>,
+    /// The document a requirement is from
+    pub doc: String,
+    /// The stories that describe a requirement
+    pub stories: Vec<String>,
+    /// All of its text, while it is compared
+    #[serde(skip)]
+    pub body: String,
+}
+
+/// An NCR or bug about a story.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trouble {
+    pub key: String,
+    pub summary: String,
+    /// "ncr" or "bug"
+    pub kind: String,
+    pub open: bool,
+    pub severity: String,
+    pub fixed_in: Vec<String>,
+    /// "link", or "text": no link says so, only the similar text
+    pub how: String,
+}
+
+/// A test's last result.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ran {
+    pub status: String,
+    pub execution: String,
+}
+
+/// What was read of an item.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Side {
+    pub read_at: String,
+    /// Its stories
+    pub abilities: Vec<Ability>,
+    /// The requirements of its specifications
+    pub reqs: Vec<Ability>,
+    /// The summaries of its tests
+    pub tests: BTreeMap<String, String>,
+    /// The last results in its own test executions, also of tests of other projects
+    pub results: BTreeMap<String, Ran>,
+    pub versions: Vec<Version>,
+    /// Open NCRs and bugs that no story was found for (none for a part of a Jira project)
+    pub loose: Vec<Trouble>,
+    /// Links to issues of other projects, by issue
+    pub outside: BTreeMap<String, usize>,
+    pub notes: Vec<String>,
+}
+
+impl Side {
+    /// What the item needs, compared with the products it uses.
+    pub fn needs(&self, item: &Item) -> &[Ability] {
+        let specs = match item.basis.as_str() {
+            "specs" => true,
+            "stories" => false,
+            _ => !item.is_product(),
+        };
+        if specs && !self.reqs.is_empty() {
+            &self.reqs
+        } else {
+            &self.abilities
+        }
+    }
+
+    /// What the item can do for those that use it.
+    pub fn offers(&self, item: &Item) -> &[Ability] {
+        if item.basis == "specs" && !self.reqs.is_empty() {
+            &self.reqs
+        } else {
+            &self.abilities
+        }
+    }
+
+    pub fn ability(&self, id: &str) -> Option<&Ability> {
+        let mut all = self.abilities.iter().chain(&self.reqs);
+        all.find(|a| a.id == id)
+    }
+}
+
+pub fn side(store: &Store, id: &str) -> Result<Option<Side>> {
+    Ok(store
+        .get_setting(&side_key(id))?
+        .and_then(|v| serde_json::from_value(v).ok()))
+}
+
+/// The issues of a Jira project, read once for all items in it.
+pub struct Raw {
+    stories: Vec<Issue>,
+    tests: Vec<Issue>,
+    ncrs: Vec<Issue>,
+    bugs: Vec<Issue>,
+    epics: HashMap<String, String>,
+    results: BTreeMap<String, Ran>,
+    versions: Vec<Version>,
+    notes: Vec<String>,
+}
+
+fn all_links(i: &Issue) -> impl Iterator<Item = &Link> {
+    i.links.iter().chain(&i.other_links)
+}
+
+/// The project a key belongs to.
+pub(crate) fn project_of(key: &str) -> &str {
+    key.rsplit_once('-').map_or(key, |(p, _)| p)
+}
+
+/// Whether the stories are better told apart by their component or by their epic: the one more
+/// of them have.
+fn by_component(stories: &[&Issue], epics: &HashMap<String, String>) -> bool {
+    let component = stories.iter().filter(|s| !s.components.is_empty()).count();
+    let epic = stories
+        .iter()
+        .filter(|s| epics.contains_key(&s.parent))
+        .count();
+    component >= epic
+}
+
+fn trouble(i: &Issue, kind: &str, how: &str) -> Trouble {
+    Trouble {
+        key: i.key.clone(),
+        summary: clip(&i.summary, 200),
+        kind: kind.into(),
+        open: !i.done,
+        severity: match i.severity.is_empty() {
+            true => i.priority.clone(),
+            false => i.severity.clone(),
+        },
+        fixed_in: i.fix_versions.clone(),
+        how: how.into(),
+    }
+}
+
+impl Raw {
+    /// The stories of an item.
+    fn stories_of(&self, item: &Item) -> Vec<&Issue> {
+        let mine = |i: &&Issue| {
+            item.components.is_empty() || i.components.iter().any(|c| item.components.contains(c))
+        };
+        self.stories.iter().filter(mine).collect()
+    }
+
+    /// Which stories an NCR or bug is about, by the links in Jira: its own, those of the stories
+    /// and those of their tests.
+    fn about(&self, stories: &[&Issue], of_test: &HashMap<&str, Vec<usize>>) -> Vec<Vec<usize>> {
+        let place: HashMap<&str, usize> = stories
+            .iter()
+            .enumerate()
+            .map(|(n, s)| (s.key.as_str(), n))
+            .collect();
+        let mut from_story: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (n, s) in stories.iter().enumerate() {
+            for l in all_links(s) {
+                from_story.entry(l.key.as_str()).or_default().push(n);
+            }
+        }
+        let mut from_test: HashMap<&str, Vec<usize>> = HashMap::new();
+        for t in &self.tests {
+            let Some(of) = of_test.get(t.key.as_str()) else {
+                continue;
+            };
+            for l in all_links(t) {
+                from_test.entry(l.key.as_str()).or_default().extend(of);
+            }
+        }
+        let find = |i: &Issue| {
+            let mut out: Vec<usize> = Vec::new();
+            for l in all_links(i) {
+                out.extend(place.get(l.key.as_str()));
+                out.extend(of_test.get(l.key.as_str()).into_iter().flatten());
+            }
+            out.extend(from_story.get(i.key.as_str()).into_iter().flatten());
+            out.extend(from_test.get(i.key.as_str()).into_iter().flatten());
+            out.sort_unstable();
+            out.dedup();
+            out
+        };
+        self.ncrs.iter().chain(&self.bugs).map(find).collect()
+    }
+}
+
+impl Analyzer {
+    /// The issues of a Jira project that the portfolio needs.
+    pub(crate) async fn portfolio_raw(&self, project: &str) -> Result<Raw> {
+        let known = self.issue_type_names(project).await;
+        let bug_types = crate::bugs::bug_types(&known);
+        let bugs = async {
+            if bug_types.is_empty() {
+                return Ok(vec![]);
+            }
+            let jql = format!(
+                "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
+                crate::types::jql_list(&bug_types)
+            );
+            self.jira.search(&jql, MAX_BUGS).await
+        };
+        let (fetched, ncrs, bugs, epics, runs, versions) = tokio::join!(
+            self.fetch_all(project),
+            self.fetch_ncrs_noted(project),
+            bugs,
+            self.epics_of(project),
+            self.recent_execution_runs(project, ""),
+            self.jira.versions(project),
+        );
+        let fetched = fetched.with_context(|| format!("{project} could not be read"))?;
+        let mut notes: Vec<String> = fetched.notes.clone();
+        let mut or_note = |what: &str, r: Result<Vec<Issue>>| {
+            r.unwrap_or_else(|e| {
+                notes.push(format!(
+                    "{what} of {project} not read: {}",
+                    crate::trouble::text(&e)
+                ));
+                vec![]
+            })
+        };
+        let ncrs = or_note("NCRs", ncrs.map(|(n, _)| n));
+        let mut bugs = or_note("Bugs", bugs);
+        notes.extend(runs.note);
+        let is_ncr: HashSet<&str> = ncrs.iter().map(|n| n.key.as_str()).collect();
+        bugs.retain(|b| !is_ncr.contains(b.key.as_str()));
+        let is_bug: HashSet<&str> = bugs.iter().map(|b| b.key.as_str()).collect();
+        let epics: HashMap<String, String> =
+            epics.into_iter().map(|e| (e.key, e.summary)).collect();
+        let mut stories = fetched.all();
+        stories.retain(|s| {
+            let t = s.issue_type.to_lowercase();
+            !is_ncr.contains(s.key.as_str())
+                && !is_bug.contains(s.key.as_str())
+                && !epics.contains_key(&s.key)
+                && !matches!(t.as_str(), "bug" | "defect" | "epic")
+        });
+        let results = last_runs(&runs.runs).into_iter();
+        Ok(Raw {
+            tests: fetched.tests,
+            results: results
+                .map(|(t, r)| {
+                    let (status, execution) = (r.status, r.execution);
+                    (t, Ran { status, execution })
+                })
+                .collect(),
+            versions: versions.unwrap_or_default(),
+            stories,
+            ncrs,
+            bugs,
+            epics,
+            notes,
+        })
+    }
+
+    /// What an item can do and needs, from the issues of its Jira project.
+    pub(crate) async fn portfolio_side(&self, item: &Item, raw: &Raw) -> Result<Side> {
+        let stories = raw.stories_of(item);
+        let owned: Vec<Issue> = stories.iter().map(|s| (*s).clone()).collect();
+        let cov = coverage_map(&owned, &raw.tests);
+        let mut of_test: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (n, s) in stories.iter().enumerate() {
+            for t in cov.get(&s.key).into_iter().flatten() {
+                of_test.entry(t.key.as_str()).or_default().push(n);
+            }
+        }
+        // NCRs and bugs: by their links, else (open ones) by the most similar story
+        let mut issues: Vec<Vec<Trouble>> = vec![vec![]; stories.len()];
+        let mut lone: Vec<(&Issue, &str)> = Vec::new();
+        let mut loose: Vec<Trouble> = Vec::new();
+        let kinds = raw
+            .ncrs
+            .iter()
+            .map(|i| (i, "ncr"))
+            .chain(raw.bugs.iter().map(|i| (i, "bug")));
+        for ((i, kind), about) in kinds.zip(raw.about(&stories, &of_test)) {
+            if about.is_empty() && !i.done {
+                lone.push((i, kind));
+            }
+            for n in about {
+                issues[n].push(trouble(i, kind, "link"));
+            }
+        }
+        if !lone.is_empty() && !stories.is_empty() {
+            let mut texts: Vec<String> = lone.iter().map(|(i, _)| issue_text(i)).collect();
+            texts.extend(stories.iter().map(|s| issue_text(s)));
+            let v = self.vectors(&texts).await;
+            let at = if v.embedded() {
+                self.sim_thresholds().0
+            } else {
+                0.4
+            };
+            for (k, (i, kind)) in lone.iter().enumerate() {
+                let near = (0..stories.len())
+                    .map(|n| (n, v.sim(k, lone.len() + n)))
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                match near.filter(|(_, sim)| *sim >= at) {
+                    Some((n, _)) => issues[n].push(trouble(i, kind, "text")),
+                    // of a part, it can be about another part
+                    None if item.components.is_empty() => loose.push(trouble(i, kind, "")),
+                    None => {}
+                }
+            }
+        }
+        let component = by_component(&stories, &raw.epics);
+        let area = |s: &Issue| {
+            let c = s.components.first().cloned();
+            let e = raw.epics.get(&s.parent).cloned();
+            let both = if component { [c, e] } else { [e, c] };
+            both.into_iter().flatten().next().unwrap_or_default()
+        };
+        let foreign = |k: &str| project_of(k) != item.project;
+        let abilities: Vec<Ability> = stories
+            .iter()
+            .zip(issues)
+            .map(|(s, issues)| {
+                let body = format!("{} {}", s.description, s.acceptance_criteria);
+                let mut links: Vec<String> = all_links(s).map(|l| l.key.clone()).collect();
+                links.retain(|k| foreign(k));
+                links.dedup();
+                Ability {
+                    id: s.key.clone(),
+                    key: s.key.clone(),
+                    text: clip(&s.summary, MAX_TEXT),
+                    area: area(s),
+                    status: s.status.clone(),
+                    done: s.done,
+                    versions: s.fix_versions.clone(),
+                    tests: cov
+                        .get(&s.key)
+                        .into_iter()
+                        .flatten()
+                        .map(|t| t.key.clone())
+                        .collect(),
+                    issues,
+                    hash: fingerprint(&[&s.summary, &body])[..16].to_string(),
+                    links,
+                    body: clip(&body.replace('\n', " "), MAX_BODY),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let reqs = self.portfolio_reqs(item, &abilities)?;
+        let mut outside: BTreeMap<String, usize> = BTreeMap::new();
+        let of_item = stories.iter().copied();
+        for i in of_item.chain(&raw.tests).chain(&raw.ncrs).chain(&raw.bugs) {
+            for l in all_links(i).filter(|l| foreign(&l.key)) {
+                *outside.entry(l.key.clone()).or_default() += 1;
+            }
+        }
+        let shown: BTreeMap<String, String> = raw
+            .tests
+            .iter()
+            .map(|t| (t.key.clone(), clip(&t.summary, 200)))
+            .collect();
+        Ok(Side {
+            read_at: crate::dates::stamp_exact(),
+            abilities,
+            reqs,
+            tests: shown,
+            results: raw.results.clone(),
+            versions: raw.versions.clone(),
+            loose,
+            outside,
+            notes: raw.notes.clone(),
+        })
+    }
+
+    /// The requirements of the item's specifications, with the stories that describe them.
+    fn portfolio_reqs(&self, item: &Item, stories: &[Ability]) -> Result<Vec<Ability>> {
+        // the documents are of the whole Jira project
+        if !item.components.is_empty() {
+            return Ok(vec![]);
+        }
+        let by_key: HashMap<&str, &Ability> = stories.iter().map(|s| (s.id.as_str(), s)).collect();
+        let mut out = Vec::new();
+        for d in self.spec_docs(&item.project)? {
+            let doc = d["name"].as_str().unwrap_or("").to_string();
+            for r in d["requirements"].as_array().into_iter().flatten() {
+                if r["ignored"] == true || r["status"] == "not_requirement" {
+                    continue;
+                }
+                let name = |f: &str| r[f].as_str().unwrap_or("").to_string();
+                let of = |f: &str| -> Vec<String> {
+                    let all = r[f].as_array().into_iter().flatten();
+                    all.filter_map(|x| x.as_str().or(x["key"].as_str()))
+                        .map(String::from)
+                        .collect()
+                };
+                let mine: Vec<&Ability> = of("stories")
+                    .iter()
+                    .filter_map(|k| by_key.get(k.as_str()).copied())
+                    .collect();
+                let mut tests = of("tests");
+                tests.extend(mine.iter().flat_map(|s| s.tests.clone()));
+                tests.sort();
+                tests.dedup();
+                let mut issues: Vec<Trouble> = Vec::new();
+                for t in mine.iter().flat_map(|s| &s.issues) {
+                    if !issues.iter().any(|x| x.key == t.key) {
+                        issues.push(t.clone());
+                    }
+                }
+                let text = name("text");
+                out.push(Ability {
+                    id: format!("{}/{}", d["id"].as_str().unwrap_or(""), name("id")),
+                    key: name("id"),
+                    area: name("section"),
+                    done: !mine.is_empty() && mine.iter().all(|s| s.done),
+                    versions: vec![],
+                    tests,
+                    issues,
+                    hash: fingerprint(&[&text])[..16].to_string(),
+                    links: mine.iter().flat_map(|s| s.links.clone()).collect(),
+                    doc: doc.clone(),
+                    stories: mine.iter().map(|s| s.id.clone()).collect(),
+                    text: clip(&text, MAX_TEXT),
+                    body: match text.chars().count() > MAX_TEXT {
+                        true => clip(&text, MAX_BODY),
+                        false => String::new(),
+                    },
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Read these items from Jira and keep what was read. A project that cannot be read keeps
+    /// what is known of it; which and why is in the answer.
+    pub(crate) async fn read_items(
+        &self,
+        items: &[Item],
+    ) -> Result<(HashMap<String, Side>, Vec<Value>)> {
+        let mut projects: Vec<&str> = items.iter().map(|i| i.project.as_str()).collect();
+        projects.sort_unstable();
+        projects.dedup();
+        let mut raws: HashMap<&str, Raw> = HashMap::new();
+        let mut errors = Vec::new();
+        for p in projects {
+            match crate::progress::or_cancelled(self.portfolio_raw(p)).await {
+                Ok(r) => {
+                    raws.insert(p, r);
+                }
+                Err(e) if e.is::<crate::progress::Cancelled>() => return Err(e),
+                Err(e) => {
+                    tracing::warn!("{p} not read for the portfolio: {e:#}");
+                    errors.push(json!({"project": p, "error": crate::trouble::text(&e)}));
+                }
+            }
+        }
+        let mut out = HashMap::new();
+        for i in items {
+            let Some(raw) = raws.get(i.project.as_str()) else {
+                continue;
+            };
+            let side = self.portfolio_side(i, raw).await?;
+            self.store.put_setting(&side_key(&i.id), &json!(side))?;
+            out.insert(i.id.clone(), side);
+        }
+        Ok((out, errors))
+    }
+}

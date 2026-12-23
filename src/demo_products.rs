@@ -1,0 +1,244 @@
+//! Demo data of the portfolio: a product (a payment service), a project (a store kiosk) that
+//! builds on it and on the demo shop, a second variant of the kiosk for desktop computers, and
+//! the comparisons an AI would make.
+use serde_json::json;
+
+use crate::demo::issue;
+use crate::models::{Issue, Link, Project, Version};
+
+pub const PROJECTS: [(&str, &str); 3] = [
+    ("PAY", "Demo Payment Service"),
+    ("KIOSK", "Demo Store Kiosk"),
+    ("KDESK", "Demo Store Kiosk Desktop"),
+];
+
+pub fn projects() -> impl Iterator<Item = Project> {
+    PROJECTS.into_iter().map(|(key, name)| Project {
+        key: key.into(),
+        name: name.into(),
+    })
+}
+
+fn linked(mut i: Issue, links: &[(&str, &str, &str)]) -> Issue {
+    for (link_type, key, issue_type) in links {
+        i.links.push(Link {
+            link_type: link_type.to_string(),
+            direction: "outward".into(),
+            key: key.to_string(),
+            issue_type: issue_type.to_string(),
+        });
+    }
+    i
+}
+
+fn done(i: Issue) -> Issue {
+    Issue {
+        status: "Done".into(),
+        done: true,
+        ..i
+    }
+}
+
+pub fn issues() -> Vec<Issue> {
+    let story = |key, summary, text, criteria, part, tests: &[&str]| {
+        issue(
+            key,
+            "Story",
+            summary,
+            text,
+            criteria,
+            &[part],
+            "High",
+            tests,
+        )
+    };
+    let test = |key, summary, steps| issue(key, "Test", summary, steps, "", &[], "", &[]);
+    let run = |key, summary, tests: &[&str]| {
+        let tests: Vec<(&str, &str, &str)> = tests.iter().map(|t| ("Tests", *t, "Test")).collect();
+        linked(
+            issue(key, "Test Execution", summary, "", "", &[], "High", &[]),
+            &tests,
+        )
+    };
+    vec![
+        // the product
+        done(story("PAY-1", "Take a card payment", "Customers pay with a credit or debit card on the payment page.",
+            "- Visa and Mastercard are accepted\n- A declined card shows the reason\n- Payments up to 5000 EUR",
+            "Payments", &["PAY-101", "PAY-102"])),
+        done(story("PAY-2", "Refund a payment", "A payment is refunded in full or in part to the card it was made with.",
+            "- Partial refunds up to the paid amount\n- The customer is told by email", "Refunds", &["PAY-103"])),
+        story("PAY-3", "Pay in instalments", "Customers split a payment into 3, 6 or 12 instalments.",
+            "- Offered from 100 EUR\n- The plan is shown before the payment", "Payments", &[]),
+        done(story("PAY-4", "Confirm a payment with 3-D Secure", "The customer's bank confirms online payments.",
+            "- The payment is refused when the bank does not confirm it", "Security", &["PAY-104"])),
+        linked(
+            Issue {
+                status: "In Progress".into(),
+                ..issue("PAY-5", "Bug", "Partial refund is rejected for payments older than 90 days",
+                    "Refunding a part of an old payment ends with the error 'amount not available'.", "", &["Refunds"], "High", &[])
+            },
+            &[("Relates", "PAY-2", "Story")],
+        ),
+        test("PAY-101", "Pay with a valid card", "1. Enter a valid card 2. Pay -> the payment is accepted"),
+        test("PAY-102", "Declined card shows the reason", "1. Enter a card without cover 2. Pay -> 'insufficient funds' is shown"),
+        test("PAY-103", "Refund a payment in full", "1. Open a payment 2. Refund it -> the amount goes back to the card"),
+        test("PAY-104", "Payment refused without 3-D Secure confirmation", "1. Pay 2. Cancel at the bank -> the payment is refused"),
+        run("PAY-200", "2.1 release tests", &["PAY-101", "PAY-102", "PAY-103", "PAY-104"]),
+        // the project
+        linked(story("KIOSK-1", "Shoppers search products on the kiosk", "Shoppers search products by name on the touch screen.",
+            "- Matching products are listed\n- No results shows a message", "Sales", &[]), &[("Relates", "SHOP-6", "Story")]),
+        linked(story("KIOSK-2", "Add a product to the cart by scanning its barcode", "Shoppers scan a product and it is added to the cart.",
+            "- An unknown barcode shows an error\n- Quantity can be changed", "Sales", &["KIOSK-101"]), &[("Relates", "SHOP-3", "Story")]),
+        story("KIOSK-3", "Apply a discount code at the kiosk checkout", "Shoppers enter a discount code before they pay.",
+            "- Expired code shows error\n- One code per order", "Sales", &[]),
+        linked(story("KIOSK-4", "Pay by card at the terminal", "Shoppers pay with a card at the terminal of the kiosk, with chip or contactless.",
+            "- Contactless up to 50 EUR without a PIN\n- A declined card shows the reason", "Payment", &[]), &[("Relates", "PAY-1", "Story")]),
+        story("KIOSK-5", "Refund a purchase at the kiosk", "Staff refund a purchase to the card it was paid with.",
+            "- Full and partial refund", "Payment", &[]),
+        story("KIOSK-6", "Keep selling without a network connection", "The kiosk stores sales while the network is down and sends them later.",
+            "- Up to 4 hours\n- No sale is lost or sent twice", "Operation", &[]),
+        story("KIOSK-7", "Staff sign in with their badge", "Store staff log in at the kiosk with their badge.",
+            "- An unknown badge is refused\n- Staff are logged out after 2 minutes", "Staff", &["KIOSK-102"]),
+        story("KIOSK-8", "Kiosks are installed in 12 stores", "The kiosks are delivered, installed and calibrated in 12 stores.",
+            "- An acceptance report is signed per store", "Rollout", &[]),
+        story("KIOSK-9", "Customers see and print their invoices", "Customers list their earlier invoices at the kiosk and print one.",
+            "- Newest first\n- Only their own invoices", "Sales", &[]),
+        test("KIOSK-101", "Scanned product is in the cart", "1. Scan a product -> it is in the cart with quantity 1"),
+        test("KIOSK-102", "Unknown badge is refused", "1. Hold an unknown badge to the reader -> 'not recognised' is shown"),
+        run("KIOSK-200", "1.0 integration tests", &["KIOSK-101", "SHOP-104", "SHOP-105", "PAY-101"]),
+        // its variant for desktop computers
+        linked(story("KDESK-1", "Search products", "Users search products by name with the keyboard.",
+            "- Matching products are listed\n- No results shows a message", "Sales", &[]), &[("Relates", "SHOP-6", "Story")]),
+        story("KDESK-2", "Scan a barcode with a USB scanner", "A product scanned with a USB scanner is added to the cart.",
+            "- An unknown barcode shows an error\n- Quantity can be typed", "Sales", &[]),
+        story("KDESK-3", "Sign in with user name and password", "Staff sign in with their user name and password.",
+            "- Five wrong passwords lock the account\n- Staff are logged out after 15 minutes", "Staff", &["KDESK-101"]),
+        story("KDESK-4", "Keep selling without a network connection", "Sales are stored while the network is down and sent later.",
+            "- Up to 24 hours\n- No sale is lost or sent twice", "Operation", &["KDESK-102"]),
+        story("KDESK-5", "Print a receipt on any printer", "Users print the receipt on a printer of the computer.",
+            "- The last printer is remembered", "Sales", &[]),
+        story("KDESK-6", "Installer for Windows", "The program is installed and updated with a signed installer.",
+            "- Updates keep the settings", "Platform", &[]),
+        linked(
+            Issue {
+                status: "In Progress".into(),
+                ..issue("KDESK-7", "Bug", "Sale is sent twice when the network returns during a payment",
+                    "A sale stored offline is in the back office twice.", "", &["Operation"], "High", &[])
+            },
+            &[("Relates", "KDESK-4", "Story")],
+        ),
+        test("KDESK-101", "Account is locked after five wrong passwords", "1. Enter a wrong password five times -> the account is locked"),
+        test("KDESK-102", "Offline sales are sent once", "1. Disconnect the network 2. Sell a product 3. Connect -> the sale is sent once"),
+        run("KDESK-200", "1.0 desktop tests", &["KDESK-101", "KDESK-102"]),
+    ]
+}
+
+pub fn versions(project: &str) -> Option<Vec<Version>> {
+    let v = |name: &str, date: &str| Version {
+        name: name.into(),
+        released: !date.is_empty(),
+        release_date: date.into(),
+    };
+    match project {
+        "PAY" => Some(vec![v("2.0", "2026-05-04"), v("2.1", "2026-10-12")]),
+        "KIOSK" | "KDESK" => Some(vec![v("1.0", "")]),
+        _ => None,
+    }
+}
+
+/// The version and the date of creation of the demo issues.
+pub fn dated(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "PAY-2" | "PAY-200" => ("2.1", "2026-09-07T09:00:00.000+0000"),
+        "PAY-1" | "PAY-4" => ("2.0", "2026-03-02T09:00:00.000+0000"),
+        "KIOSK-200" | "KDESK-200" => ("1.0", "2026-12-08T09:00:00.000+0000"),
+        k if k.starts_with("KIOSK-") || k.starts_with("KDESK-") => {
+            ("", "2026-11-09T09:00:00.000+0000")
+        }
+        k if k.starts_with("PAY-") => ("", "2026-06-15T09:00:00.000+0000"),
+        _ => return None,
+    })
+}
+
+pub fn runs(execution: &str) -> Option<&'static [&'static str]> {
+    match execution {
+        "PAY-200" => Some(&["PASS", "PASS", "PASS", "FAIL"]),
+        "KIOSK-200" => Some(&["PASS", "PASS", "FAIL", "TODO"]),
+        "KDESK-200" => Some(&["PASS", "FAIL"]),
+        _ => None,
+    }
+}
+
+/// Demo comparison of needs with capabilities, by key.
+pub fn fit(user: &str) -> String {
+    // the kiosk compared with its desktop variant
+    const VARIANT: [(&str, &str, &str, &str); 5] = [
+        ("KIOSK-1", "KDESK-1", "covered", ""),
+        (
+            "KIOSK-2",
+            "KDESK-2",
+            "partial",
+            "Scans with the built-in reader; the quantity is set with buttons.",
+        ),
+        (
+            "KIOSK-6",
+            "KDESK-4",
+            "partial",
+            "Works for up to 4 hours without a network, not 24.",
+        ),
+        (
+            "KIOSK-7",
+            "KDESK-3",
+            "partial",
+            "Sign-in with a badge, and logout after 2 minutes, not 15.",
+        ),
+        ("KIOSK-8", "", "own", ""),
+    ];
+    const RULES: [(&str, &str, &str, &str); 14] = [
+        ("KDESK-1", "SHOP-6", "covered", ""),
+        ("KDESK-2", "SHOP-3", "partial", "Products are added with a USB scanner."),
+        ("KIOSK-1", "SHOP-6", "covered", ""),
+        ("KIOSK-2", "SHOP-3", "partial", "Products are added by scanning a barcode; the shop adds them only from the product page."),
+        ("KIOSK-3", "SHOP-4", "covered", ""),
+        ("KIOSK-4", "PAY-1", "partial", "Payment at the card terminal, contactless up to 50 EUR without a PIN."),
+        ("KIOSK-5", "PAY-2", "covered", ""),
+        ("KIOSK-6", "", "missing", "Sales are stored while the network is down and sent later."),
+        ("KIOSK-7", "SHOP-2", "partial", "Sign-in with a badge, and logout after 2 minutes without use."),
+        ("KIOSK-8", "", "own", ""),
+        ("KIOSK-9", "", "missing", "A list of the customer's earlier invoices."),
+        ("PORTAL-1", "", "missing", "Invoices can be listed and downloaded as PDF."),
+        ("PORTAL-2", "", "missing", "Customers change their addresses."),
+        ("PORTAL-3", "SHOP-2", "partial", "A second factor from an authenticator app at login, with recovery codes."),
+    ];
+    let rules = match user.contains("Two variants of the same") {
+        true => &VARIANT[..],
+        false => &RULES[..],
+    };
+    let mut items = vec![];
+    for block in user.split("=== Need ").skip(1) {
+        let mut head = block.split_whitespace();
+        let n: u32 = head.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let key = head.next().unwrap_or("").trim_matches(['[', ']']);
+        let (need, caps) = block.split_once("\nCapabilities:").unwrap_or((block, ""));
+        let shown: Vec<&str> = caps
+            .lines()
+            .filter_map(|l| l.strip_prefix("- ")?.split_whitespace().next())
+            .collect();
+        let hit = rules.iter().find(|r| r.0 == key);
+        items.push(match hit {
+            Some((_, cap, verdict, delta)) if cap.is_empty() || shown.contains(cap) => {
+                let caps: Vec<&str> = [*cap].into_iter().filter(|c| !c.is_empty()).collect();
+                json!({"n": n, "verdict": verdict, "capabilities": caps, "delta": delta})
+            }
+            Some((_, _, _, delta)) if !delta.is_empty() => {
+                json!({"n": n, "verdict": "missing", "capabilities": [], "delta": delta})
+            }
+            _ => {
+                let title = need.lines().nth(1).unwrap_or("").split(" | ").next();
+                json!({"n": n, "verdict": "missing", "capabilities": [],
+                    "delta": format!("The product does not offer this: {}", title.unwrap_or(""))})
+            }
+        });
+    }
+    json!({ "items": items }).to_string()
+}

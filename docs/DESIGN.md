@@ -502,9 +502,30 @@ a snapshot and returns the knowledge view. `knowledge_view` carries `sharing`
 Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 `{data, mode: preview|merge|replace}`.
 
-### Portfolio (`lead.rs`)
-Four pages over the pinned projects.
-- **Portfolio** reads only the store: the history summaries (latest, previous, trend), what waits
+### Products and projects (`portfolio/`)
+- **Model** (`mod.rs`): setting `portfolio:map` with `Item`s (id, kind product or project, Jira project,
+  components, basis, customer, family) and `Relation`s (`uses` a version, `makes`). A pinned project
+  nothing was said about is an item of its own. `family.rs` groups items by family and derives relations of
+  kind `variant` from it: each member to the first one by id. They are not stored.
+- **Reading** (`read.rs`): one search per Jira project for stories, tests, NCRs, bugs and executions, kept
+  as a `Side` under `portfolio:side:<item>` with the runs and the links to other projects.
+  `Side::needs` are the requirements of the specifications (or the stories), `Side::offers` the stories.
+- **Comparison** (`compare.rs`): per relation, the candidates of a need come from the links and the
+  embeddings, then the AI judges batches of needs (`FIT_SYSTEM`). A `Match` keeps the hashes of both
+  texts, so a second run asks only for what changed. Manual results stay until the text of the need
+  changes. Kept under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`.
+  Needs that a product does not cover are grouped by similarity (`portfolio:asks:<product>`), and so are
+  the stories that the first variant does not have (`portfolio:asks:~<family>`).
+- **Views** (`views.rs`, `family.rs`): `World` loads everything once and derives the pages from it, without
+  Jira or the AI: overview, needs with the test scope, capabilities, families and impact. `reach` follows a
+  capability through products that use other products. `export.rs` writes the Excel files and the section
+  of the status report.
+- **Routes** (`server/portfolio.rs`): one background job at a time (`portfolio:`). The only write to Jira
+  is a test execution (`create_execution_in`), which the page asks to confirm and dry run respects.
+
+### Test status (`lead.rs`)
+Pages over the pinned projects, under Portfolio → Test status.
+- **Health** reads only the store: the history summaries (latest, previous, trend), what waits
   (`needs_work`), the last NCR verification and draft counts. `project_health` turns these into
   risk / watch / good / unknown with the reasons, using fixed thresholds (`STALE_DAYS`, `COVERAGE_*`).
 - **Releases**: for each pinned project, its unreleased versions due within `lead_release_days` (or
@@ -514,11 +535,10 @@ Four pages over the pinned projects.
   (`execution_runs`, 6 at a time, at most 60, through the Jira read cache so the test plans re-use them)
   and added by `with_runs`: each execution gets its counts, the release their sum (`runs`), failed runs
   become a reason (a risk within `RELEASE_RISK_DAYS`), and runs not done yet within those days too.
-- **Dashboard** (page only): five figures (all buttons), *Needs your attention* (releases at risk,
-  recurring NCRs, overdue, failed, unassigned-and-due, projects at risk; most urgent first),
-  *Coming up* grouped by day, and a projects table built from the three lead endpoints (next release
-  from `releases`, open runs from `plans`, the waiting work from `attention`, `drafts_pending` and
-  `story_gaps`). Kinds are written as small text tags (Release / Plan / Execution), not icons.
+- **Projects** (page only): five figures (all buttons), *Needs your attention* (recurring NCRs, failed
+  runs, releases and projects at risk; most urgent first), and a projects table built from the three lead
+  endpoints (next release from `releases`, open runs from `plans`, the waiting work from `attention`,
+  `drafts_pending` and `story_gaps`).
 - **Status report** (`status_markdown`): *Summary* and *Needs attention* first, then Projects,
   Releases coming up (with `release_runs_words`), Test plans and executions, and Workload as a table.
   The page shows status cells (`🔴 At risk` …) as the app's status chips; the copied Markdown keeps the

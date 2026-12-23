@@ -32,7 +32,7 @@ use crate::testsets::GROUP_SYSTEM;
 use crate::verify::VERIFY_SYSTEM;
 
 #[allow(clippy::too_many_arguments)]
-fn issue(
+pub(crate) fn issue(
     key: &str,
     ty: &str,
     summary: &str,
@@ -372,6 +372,7 @@ impl Default for DemoJira {
                 ..issue("PORTAL-200", "Test Execution", "1.0 acceptance tests", "", "", &[], "High", &[])
             },
         ]);
+        issues.extend(crate::demo_products::issues());
         // releases, and dates for the history checks
         for i in &mut issues {
             let (version, created, resolved) = match i.key.as_str() {
@@ -402,7 +403,10 @@ impl Default for DemoJira {
                     "2026-07-01T10:00:00.000+0000",
                     "2026-07-20T10:00:00.000+0000",
                 ),
-                _ => ("", "2026-06-01T09:00:00.000+0000", ""),
+                k => match crate::demo_products::dated(k) {
+                    Some((version, created)) => (version, created, ""),
+                    None => ("", "2026-06-01T09:00:00.000+0000", ""),
+                },
             };
             // SHOP-402 records its release in Affects Version/s, as many teams do
             if i.key == "SHOP-402" {
@@ -641,7 +645,10 @@ impl JiraApi for DemoJira {
                 key: "PORTAL".into(),
                 name: "Demo Customer Portal".into(),
             },
-        ])
+        ]
+        .into_iter()
+        .chain(crate::demo_products::projects())
+        .collect())
     }
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         // `project = "X"`: only that project's issues
@@ -700,7 +707,7 @@ impl JiraApi for DemoJira {
         let results: &[&str] = match execution_key {
             "SHOP-401" => &["PASS", "PASS", "FAIL", "TODO"],
             // executions created in the demo: nothing run yet
-            _ if is_exec => &[],
+            _ if is_exec => crate::demo_products::runs(execution_key).unwrap_or_default(),
             _ => return Ok(None),
         };
         let written = self.results.locked();
@@ -1052,7 +1059,7 @@ impl JiraApi for DemoJira {
             .any(|i| i.key == execution && i.issue_type == "Test Execution"))
     }
     async fn issue_types(&self, project: &str) -> Result<Vec<String>> {
-        Ok(if project == "PORTAL" {
+        Ok(if project != "SHOP" {
             vec!["Story", "Bug", "Test", "Test Execution"]
         } else {
             vec![
@@ -1096,6 +1103,9 @@ impl JiraApi for DemoJira {
         Ok(())
     }
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
+        if let Some(v) = crate::demo_products::versions(project) {
+            return Ok(v);
+        }
         // release dates around today, so the lead view always has releases coming up
         Ok(if project == "PORTAL" {
             vec![Version {
@@ -2725,6 +2735,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::specs::SPEC_SYSTEM) {
             return Ok(demo_spec(user));
+        }
+        if system.starts_with(crate::portfolio::compare::FIT_SYSTEM) {
+            return Ok(crate::demo_products::fit(user));
         }
         if system.starts_with(crate::feedback::FEEDBACK_SYSTEM) {
             return Ok(demo_feedback(user));

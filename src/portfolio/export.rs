@@ -1,0 +1,453 @@
+//! A product or project as an Excel workbook, and its part of the status report.
+use anyhow::{anyhow, Result};
+use serde_json::Value;
+
+use super::views::World;
+use super::{COVERED, LATER, MISSING, OWN, PARTIAL};
+use crate::traceability::{sheet, text, Cell};
+
+pub fn state_words(status: &str) -> &'static str {
+    match status {
+        COVERED => "Covered",
+        LATER => "In a later version",
+        PARTIAL => "Partly covered",
+        MISSING => "Not covered",
+        OWN => "Project-specific",
+        _ => "Not compared",
+    }
+}
+
+fn verified_words(v: &Value) -> &'static str {
+    match v.as_str().unwrap_or("") {
+        "passed" => "Passed",
+        "failed" => "Failed",
+        "not_run" => "Not run",
+        _ => "No test",
+    }
+}
+
+fn rows_of(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+fn words(v: &Value) -> String {
+    v.as_str().unwrap_or("").to_string()
+}
+fn list(v: &Value, f: impl Fn(&Value) -> String) -> Cell {
+    let all: Vec<String> = rows_of(v).map(f).filter(|t| !t.is_empty()).collect();
+    text(all.join("\n"))
+}
+fn number(v: &Value) -> Cell {
+    v.as_f64().map_or(text(""), Cell::Num)
+}
+/// A Jira key as a link, a requirement's ID as text.
+fn key(row: &Value) -> Cell {
+    match row["jira"] == true {
+        true => Cell::Key(words(&row["key"])),
+        false => text(words(&row["key"])),
+    }
+}
+fn key_and_text(v: &Value) -> String {
+    format!("{} {}", words(&v["key"]), words(&v["text"]))
+}
+
+pub fn workbook(w: &World, id: &str, browse: Option<&str>) -> Result<Vec<u8>> {
+    let item = w.map.item(id).ok_or_else(|| anyhow!("no item {id}"))?;
+    let uses = w.map.relations.iter().any(|r| r.from == item.id);
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    if uses {
+        needs(&mut wb, &w.needs_view(id, None)?, browse)?;
+    }
+    let offered = w.map.relations.iter().any(|r| r.to == item.id);
+    if offered || !uses {
+        capabilities(&mut wb, &w.capabilities_view(id)?, browse)?;
+    }
+    Ok(wb.save_to_buffer()?)
+}
+
+fn needs(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) -> Result<()> {
+    let mut summary: Vec<Vec<Cell>> = Vec::new();
+    let mut count = |name: String, version: String, c: &Value| {
+        let mut row = vec![text(name), text(version), number(&c["pct"])];
+        row.extend(super::STATES.iter().map(|s| number(&c[*s])));
+        summary.push(row);
+    };
+    count("All products".into(), String::new(), &v["counts"]);
+    for p in rows_of(&v["products"]) {
+        count(words(&p["name"]), words(&p["version"]), &p["counts"]);
+    }
+    let mut heads: Vec<(&str, f64)> =
+        vec![("Product", 32.0), ("Version", 12.0), ("Covered %", 11.0)];
+    heads.extend(super::STATES.iter().map(|s| (state_words(s), 15.0)));
+    sheet(wb, "Summary", &heads, &summary, None)?;
+
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for n in rows_of(&v["needs"]) {
+        let best = &n["by"][0];
+        rows.push(vec![
+            text(words(&n["area"])),
+            key(n),
+            text(words(&n["text"])),
+            text(state_words(n["status"].as_str().unwrap_or(""))),
+            list(&n["by"], |b| match b["caps"].as_array() {
+                Some(c) if !c.is_empty() => words(&b["name"]),
+                _ => String::new(),
+            }),
+            text(
+                rows_of(&n["by"])
+                    .flat_map(|b| rows_of(&b["caps"]))
+                    .map(key_and_text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            list(&n["by"], |b| {
+                let from = match b["from_version"].as_str() {
+                    Some(v) => format!("From version {v}. "),
+                    None => String::new(),
+                };
+                format!("{from}{}", words(&b["delta"])).trim().to_string()
+            }),
+            text(match best["how"].as_str().unwrap_or("") {
+                "ai" => "AI",
+                "similarity" => "Similarity",
+                "manual" => "Decided manually",
+                _ => "",
+            }),
+            number(&n["tests"]),
+            number(&n["product_tests"]),
+            text(verified_words(&n["verified"])),
+        ]);
+    }
+    sheet(
+        wb,
+        "Requirements and deltas",
+        &[
+            ("Part", 24.0),
+            ("ID", 13.0),
+            ("Requirement", 55.0),
+            ("Status", 17.0),
+            ("Product", 24.0),
+            ("Capabilities", 48.0),
+            ("Delta", 48.0),
+            ("Decided by", 15.0),
+            ("Own tests", 10.0),
+            ("Product tests", 12.0),
+            ("Result in the project", 18.0),
+        ],
+        &rows,
+        browse,
+    )?;
+
+    let s = &v["scope"];
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for (what, list_of) in [
+        ("Run the product's tests", "reuse"),
+        ("Test the differences", "delta"),
+        ("Test completely", "full"),
+    ] {
+        for n in rows_of(&s[list_of]) {
+            rows.push(vec![
+                text(what),
+                key(n),
+                text(words(&n["text"])),
+                list(&n["delta"], words),
+                list(&n["product_tests"], words),
+                list(&n["tests"], |t| {
+                    format!("{} {}", words(&t["key"]), words(&t["summary"]))
+                }),
+            ]);
+        }
+    }
+    sheet(
+        wb,
+        "Test scope",
+        &[
+            ("What to do", 25.0),
+            ("ID", 13.0),
+            ("Requirement", 55.0),
+            ("Delta", 45.0),
+            ("Product tests", 16.0),
+            ("Own tests", 45.0),
+        ],
+        &rows,
+        browse,
+    )?;
+    let ran = |v: &Value| match v["status"].as_str() {
+        Some(s) => format!("{s} ({})", words(&v["execution"])),
+        None => "Not run".to_string(),
+    };
+    let rows: Vec<Vec<Cell>> = rows_of(&s["tests"])
+        .map(|t| {
+            vec![
+                Cell::Key(words(&t["key"])),
+                text(words(&t["summary"])),
+                list(&t["needs"], words),
+                text(ran(&t["result"])),
+                text(ran(&t["here"])),
+            ]
+        })
+        .collect();
+    sheet(
+        wb,
+        "Product tests to run",
+        &[
+            ("Test", 13.0),
+            ("Summary", 55.0),
+            ("Requirements", 18.0),
+            ("Last result in the product", 26.0),
+            ("Last result in the project", 26.0),
+        ],
+        &rows,
+        browse,
+    )
+}
+
+fn capabilities(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) -> Result<()> {
+    let users: Vec<(String, String)> = rows_of(&v["users"])
+        .map(|u| (words(&u["id"]), words(&u["name"])))
+        .collect();
+    let rows: Vec<Vec<Cell>> = rows_of(&v["capabilities"])
+        .map(|c| {
+            let mut row = vec![
+                text(words(&c["area"])),
+                key(c),
+                text(words(&c["text"])),
+                text(words(&c["status_jira"])),
+                number(&c["tests"]),
+                text(verified_words(&c["verified"])),
+                list(&c["issues"], |t| words(&t["key"])),
+                number(&c["used"]),
+            ];
+            row.extend(users.iter().map(|(id, _)| {
+                text(match c["by"][id]["status"].as_str() {
+                    Some(s) => state_words(s),
+                    None => "",
+                })
+            }));
+            row
+        })
+        .collect();
+    let mut heads: Vec<(&str, f64)> = vec![
+        ("Part", 24.0),
+        ("ID", 13.0),
+        ("Capability", 55.0),
+        ("Status in Jira", 14.0),
+        ("Tests", 8.0),
+        ("Last result", 12.0),
+        ("Open NCRs and bugs", 18.0),
+        ("Used by", 9.0),
+    ];
+    heads.extend(users.iter().map(|(_, name)| (name.as_str(), 20.0)));
+    sheet(wb, "Capabilities", &heads, &rows, browse)?;
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for (n, g) in rows_of(&v["asks"]).enumerate() {
+        for a in rows_of(&g["needs"]) {
+            rows.push(vec![
+                Cell::Num(n as f64 + 1.0),
+                number(&g["projects"]),
+                text(words(&a["name"])),
+                key(a),
+                text(words(&a["text"])),
+                text(state_words(a["status"].as_str().unwrap_or(""))),
+                text(words(&a["delta"])),
+            ]);
+        }
+    }
+    sheet(
+        wb,
+        "Requested by projects",
+        &[
+            ("No.", 6.0),
+            ("Projects", 9.0),
+            ("Project", 26.0),
+            ("ID", 13.0),
+            ("Requirement", 55.0),
+            ("Status", 16.0),
+            ("Delta", 48.0),
+        ],
+        &rows,
+        browse,
+    )
+}
+
+/// What a family's variants have of a capability, in words.
+pub fn family_words(state: &str) -> &'static str {
+    match state {
+        "common" => "In all variants",
+        "differs" => "Differs between variants",
+        "some" => "In some variants",
+        "only" => "In one variant only",
+        OWN => "Platform-specific",
+        _ => "Not compared",
+    }
+}
+
+/// The variants of a family side by side, and the tests of others each one could run.
+pub fn family(w: &World, name: &str, browse: Option<&str>) -> Result<Vec<u8>> {
+    let v = w.family_view(name)?;
+    let variants: Vec<String> = rows_of(&v["variants"]).map(|i| words(&i["name"])).collect();
+    let mut heads: Vec<(String, f64)> = vec![
+        ("Part".into(), 22.0),
+        ("Capability".into(), 50.0),
+        ("Result".into(), 22.0),
+    ];
+    for n in &variants {
+        heads.push((n.clone(), 40.0));
+        heads.push((format!("{n}: last result"), 14.0));
+    }
+    heads.push(("Open NCRs, bugs and failed tests".into(), 26.0));
+    let rows: Vec<Vec<Cell>> = rows_of(&v["rows"])
+        .map(|r| {
+            let mut row = vec![
+                text(words(&r["area"])),
+                text(words(&r["text"])),
+                text(family_words(r["state"].as_str().unwrap_or(""))),
+            ];
+            for c in rows_of(&r["cells"]) {
+                if c.is_null() {
+                    row.extend([text("–"), text("")]);
+                    continue;
+                }
+                row.push(list(&c["items"], |i| match words(&i["delta"]) {
+                    d if d.is_empty() => key_and_text(i),
+                    d => format!("{} ({d})", key_and_text(i)),
+                }));
+                row.push(text(verified_words(&c["verified"])));
+            }
+            row.push(list(&r["issues"], |t| words(&t["key"])));
+            row
+        })
+        .collect();
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let heads: Vec<(&str, f64)> = heads.iter().map(|(h, w)| (h.as_str(), *w)).collect();
+    sheet(&mut wb, "Variants", &heads, &rows, browse)?;
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for i in rows_of(&v["variants"]) {
+        for t in rows_of(&i["take"]).filter_map(Value::as_str) {
+            let summary = text(words(&v["tests"][t]));
+            rows.push(vec![text(words(&i["name"])), Cell::Key(t.into()), summary]);
+        }
+    }
+    let heads = [("Variant", 32.0), ("Test", 13.0), ("Summary", 60.0)];
+    sheet(&mut wb, "Tests of other variants", &heads, &rows, browse)?;
+    Ok(wb.save_to_buffer()?)
+}
+
+/// The families in the status report.
+fn families(w: &World, out: &mut Vec<String>) {
+    let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");
+    let all: Vec<Value> = w
+        .map
+        .families()
+        .iter()
+        .filter_map(|f| w.family_view(&f.name).ok())
+        .collect();
+    if all.is_empty() {
+        return;
+    }
+    out.extend([
+        String::new(),
+        "| Family | Variants | In all variants | Differs | Only in some | Tested in some variants only |".into(),
+        "| --- | --- | --- | --- | --- | --- |".into(),
+    ]);
+    for v in all {
+        let n = |f: &str| v["counts"][f].as_u64().unwrap_or(0);
+        let names: Vec<String> = rows_of(&v["variants"])
+            .map(|i| cell(&words(&i["name"])))
+            .collect();
+        out.push(format!(
+            "| {} | {} | {} | {} | {} | {} |",
+            cell(&words(&v["name"])),
+            names.join(", "),
+            n("common"),
+            n("differs"),
+            n("some") + n("only"),
+            n("take"),
+        ));
+    }
+}
+
+/// The section of the status report: how far products cover the projects, and what to look at.
+/// Nothing when no relation is set.
+pub fn markdown(w: &World) -> Vec<String> {
+    let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");
+    let mut rows = Vec::new();
+    for i in &w.map.items {
+        let used: Vec<String> = w
+            .map
+            .relations
+            .iter()
+            .filter(|r| r.from == i.id)
+            .filter_map(|r| w.map.item(&r.to))
+            .map(|p| cell(&p.name))
+            .collect();
+        if used.is_empty() {
+            continue;
+        }
+        let Ok(v) = w.needs_view(&i.id, None) else {
+            continue;
+        };
+        let n = |f: &str| v["counts"][f].as_u64().unwrap_or(0);
+        rows.push(format!(
+            "| {} | {} | {} | {} | {} | {} | {} |",
+            cell(&i.name),
+            used.join(", "),
+            v["counts"]["pct"]
+                .as_f64()
+                .map_or("–".into(), |p| format!("{p:.0}%")),
+            n(COVERED),
+            n(PARTIAL) + n(LATER),
+            n(MISSING),
+            n(OWN),
+        ));
+    }
+    let title = || vec![String::new(), "## Products and projects".to_string()];
+    if rows.is_empty() {
+        let mut out = title();
+        families(w, &mut out);
+        return if out.len() > 2 { out } else { vec![] };
+    }
+    let mut out = title();
+    out.extend([
+        String::new(),
+        "| Item | Built on | Requirements covered | Covered | Partly | Not covered | Project-specific |"
+            .into(),
+        "| --- | --- | --- | --- | --- | --- | --- |".into(),
+    ]);
+    out.extend(rows);
+    families(w, &mut out);
+    let hit = w.impact("");
+    let list: Vec<String> = rows_of(&hit["rows"])
+        .take(10)
+        .map(|r| {
+            let mut why: Vec<String> = rows_of(&r["issues"]).map(|t| words(&t["key"])).collect();
+            why.extend(rows_of(&r["failed"]).map(|t| format!("{} failed", words(&t["key"]))));
+            if r["changed"] == true {
+                why.push("changed".into());
+            }
+            let who: Vec<String> = rows_of(&r["affected"])
+                .map(|a| match words(&a["customer"]) {
+                    c if c.is_empty() => words(&a["name"]),
+                    c => format!("{} ({c})", words(&a["name"])),
+                })
+                .collect();
+            let why = if why.is_empty() {
+                "fixed in a later version".into()
+            } else {
+                why.join(", ")
+            };
+            format!(
+                "- {} {} ({why}): affects {}",
+                words(&r["key"]),
+                words(&r["text"]),
+                who.join(", ")
+            )
+        })
+        .collect();
+    if !list.is_empty() {
+        out.push(String::new());
+        out.push("Product issues that affect projects:".into());
+        out.push(String::new());
+        out.extend(list);
+    }
+    out
+}

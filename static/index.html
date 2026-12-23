@@ -17,7 +17,8 @@
           --track:#dfe1e6; --star:#8590a2; --star-on:#cf9f02; --shadow:rgba(9,30,66,.18);
           --grid:#e4e6ea; --cross:#8590a2; --series-1:#257de0; --series-2:#f47230;
           --field-bg:#fff; --field-line:#b3bac5; --field-hover:#8590a2; --focus-ring:rgba(12,102,228,.25);
-          --c-no_tests:#c9372c; --c-unlinked:#6e5dc6; --c-weak:#b65c02; --c-improvable:#0c66e4; --c-good:#1f845a; --c-not_analysed:#626f86; }
+          --c-no_tests:#c9372c; --c-unlinked:#6e5dc6; --c-weak:#b65c02; --c-improvable:#0c66e4; --c-good:#1f845a; --c-not_analysed:#626f86;
+          --f-cov:#1f845a; --f-lat:#257de0; --f-par:#d99a00; --f-mis:#c9372c; --f-one:#8bbcf2; }
   /* Dark theme: its own steps for the dark surface (chart series validated against --card). */
   :root[data-theme=dark] { color-scheme:dark;
           --bg:#161a1d; --card:#22272b; --ink:#dee4ea; --muted:#9fadbc; --line:#38414a; --accent:#579dff; --on-accent:#161a1d;
@@ -27,7 +28,8 @@
           --track:#38414a; --star:#738496; --star-on:#e2b203; --shadow:rgba(0,0,0,.5);
           --grid:#2f363c; --cross:#8c9bab; --series-1:#338ced; --series-2:#e76624;
           --field-bg:#1d2125; --field-line:#4b5662; --field-hover:#738496; --focus-ring:rgba(87,157,255,.32);
-          --c-no_tests:#f87168; --c-unlinked:#9f8fef; --c-weak:#fea362; --c-improvable:#579dff; --c-good:#4bce97; --c-not_analysed:#8c9bab; }
+          --c-no_tests:#f87168; --c-unlinked:#9f8fef; --c-weak:#fea362; --c-improvable:#579dff; --c-good:#4bce97; --c-not_analysed:#8c9bab;
+          --f-cov:#2e9e6f; --f-lat:#4b9bf0; --f-par:#c98f12; --f-mis:#d9534a; --f-one:#2f659f; }
   * { box-sizing: border-box; }
   body { margin:0; font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
   .modes { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
@@ -45,10 +47,6 @@
   .meter .track > div { height:100%; border-radius:3px; background:var(--accent); }
   .spark { display:block; } .spark polyline { fill:none; stroke:var(--series-1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
   .spark circle { fill:var(--series-1); stroke:var(--card); stroke-width:2; }
-  .ag-day + .ag-day { margin-top:10px; } .ag-when { font-size:13px; padding:0 0 4px; border-bottom:1px solid var(--line); } .ag-when.late { color:var(--bad); }
-  .agenda ul { list-style:none; margin:0; padding:0; } .agenda li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:center; padding:6px 4px; font-size:13px; }
-  .ag-what { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ag-late { margin-right:8px; } .ag-tag { font-size:12px; white-space:nowrap; }
-  .agenda .kind-tag { min-width:64px; text-align:center; box-sizing:border-box; }
   .kind-tag { display:inline-block; font-size:11px; font-weight:600; color:var(--muted); background:var(--neutral-soft); padding:1px 6px; border-radius:4px; white-space:nowrap; vertical-align:1px; }
   .rel { display:grid; grid-template-columns:minmax(220px,1.1fr) 2fr; gap:16px; }
   .rel h3 { margin:0 0 4px; font-size:15px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
@@ -407,7 +405,7 @@
   .runs .other { background:var(--warn) !important; }
   .trk-more > summary { cursor:pointer; font-weight:600; }
   .rk-other { background:var(--warn) !important; }
-  .dash-kpis { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+  .dash-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
   .kpi.dk { text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:2px; }
   .kpi.dk.go { cursor:pointer; } .kpi.dk.go:hover, .kpi.dk.go:focus-visible { border-color:var(--accent); box-shadow:0 2px 10px var(--shadow); outline:none; }
   .kpi .sub { font-size:12px; color:var(--muted); margin-top:2px; }
@@ -427,12 +425,40 @@
   .wchips { display:flex; flex-wrap:wrap; gap:4px; max-width:260px; } .wchip { font-size:12px; white-space:nowrap; padding:1px 8px; border-radius:10px; border:none; background:var(--neutral-soft); color:inherit; cursor:pointer; }
   .wchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .wchip:hover { box-shadow:0 0 0 1px var(--accent); }
   .chooser .pick-list { margin-top:8px; } .dash-legend { font-size:12px; color:var(--muted); margin:10px 0; } .dash-legend > summary { cursor:pointer; } .dash-legend p { margin:6px 0 0; }
+  .pviews { padding:0 0 8px; }
+  /* products and projects: where a need stands. Colours checked for colour vision deficiency; always with a sign or words */
+  .f-cov { --f:var(--f-cov); } .f-lat { --f:var(--f-lat); } .f-par { --f:var(--f-par); } .f-mis { --f:var(--f-mis); } .f-own { --f:var(--cross); } .f-one { --f:var(--f-one); } .f-opn { --f:var(--track); }
+  .fit { display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; } .fit i { font-style:normal; font-weight:700; font-size:11px; width:17px; height:17px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:color-mix(in srgb, var(--f) 18%, var(--card)); box-shadow:inset 0 0 0 1.5px var(--f); color:var(--ink); }
+  .fit.f-par i, .fit-key .f-par.sg { background:linear-gradient(90deg, var(--f) 50%, color-mix(in srgb, var(--f) 12%, var(--card)) 50%); color:transparent; } .fit.f-opn i { box-shadow:inset 0 0 0 1.5px var(--cross); background:none; }
+  .fitbar { display:flex; gap:2px; height:8px; min-width:90px; border-radius:4px; overflow:hidden; } .fitbar > div { background:var(--f); min-width:2px; }
+  .fit-key { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); margin-top:8px; } .fit-key > span { display:inline-flex; gap:5px; align-items:center; } .fit-key i, .fitf i { width:10px; height:10px; border-radius:3px; background:var(--f); flex:none; }
+  .fitfs { display:flex; flex-wrap:wrap; gap:5px; } .fitf { display:inline-flex; align-items:center; gap:6px; font-size:12px; border-radius:14px; padding:2px 10px; min-height:26px; color:var(--muted); } .fitf b { color:var(--ink); font-variant-numeric:tabular-nums; } .fitf.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); } .fitf.on b { color:var(--accent); }
+  .kind-tag.k-product { background:var(--accent-soft); color:var(--accent); }
+  .pf-grid { align-items:start; } .pf-dia { padding:12px; margin-bottom:0; } .pf-map .pf-box { fill:var(--card); stroke:var(--field-line); } .pf-map .lr-e:hover .pf-box, .pf-map .lr-e:focus-visible .pf-box { stroke:var(--accent); stroke-width:1.8; } .pf-map text.pf-k { font-size:10.5px; fill:var(--muted); } .pf-map text.pf-t { font-size:12.5px; font-weight:600; }
+  .pf-mark { fill:var(--cross); } .k-product .pf-mark { fill:var(--accent); } .pf-seg { fill:var(--f); } .pf-lb { fill:var(--card); stroke:var(--line); } .lr-e:hover .pf-lb { stroke:var(--accent); }
+  .pf-lone { margin-top:10px; font-size:12px; display:flex; flex-wrap:wrap; gap:4px; align-items:center; } .pf-sug { margin:6px 0 0; } .pf-guide .lr-row { background:var(--card); }
+  .pf-cov { min-width:130px; } .pf-cov > button { display:block; width:100%; text-align:left; color:inherit; padding:0; } .pf-cov b { font-size:15px; } .pf-cov .fitbar { margin:3px 0; }
+  .pf-sub { font-size:12px; } .pf-prods { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:10px; margin-bottom:10px; } .pf-prod { margin:0; padding:9px 12px; } .pf-prod.on { border-color:var(--accent); } .pf-prod-h { display:flex; align-items:center; gap:2px; margin-bottom:6px; } .pf-prod-h .linkish { font-weight:600; } .pf-prod .fitbar { margin-bottom:5px; }
+  .pf-up { font-size:12px; margin-top:6px; } .pf-up summary { cursor:pointer; } .pf-up ul { margin:4px 0 0; padding-left:18px; } .pf-fil { margin-bottom:8px; }
+  .ptable.pf-needs td { vertical-align:top; } .pf-needs td:nth-child(2) { min-width:150px; } .pf-needs td:nth-child(4) { min-width:160px; } .pf-needs .fit { white-space:normal; } .pf-needs .fit i { flex:none; } td.ck { width:26px; padding-right:0 !important; } td.ck input { margin:0; } .pf-delta { min-width:140px; max-width:360px; } .pf-by + .pf-by { margin-top:5px; } .f-latx { color:var(--accent); }
+  tr.pf-area th { background:var(--subtle); padding:5px 10px; text-align:left; font-weight:400; } tr.pf-area th > div { display:flex; gap:10px; align-items:center; } tr.pf-area .fitbar { width:140px; flex:none; } tr.pf-area b { color:var(--ink); }
+  .pf-caps { max-height:240px; overflow:auto; margin-top:6px; } .askdlg [hidden] { display:none; }
+  .pf-matrix .pf-cell { text-align:center; } th.pf-cell { min-width:86px; max-width:140px; } th.pf-cell .linkish { font-weight:600; white-space:normal; text-align:center; } th.pf-cell small { display:block; font-weight:400; } td.pf-cell button { border:none; background:none; padding:3px 6px; min-height:0; } td.pf-cell button:hover { background:var(--neutral-soft); }
+  .pf-more td { background:var(--subtle); } .pf-use + .pf-use { margin-top:8px; } .pf-use ul, .pf-looses { margin:4px 0 0; padding-left:18px; } .pf-use li { margin:3px 0; }
+  .pf-asks { padding:0; } .pf-asks .lr-row { align-items:flex-start; } .pf-asks .lr-row > .pf-askn { flex:none; width:54px; text-align:center; } .pf-askn b { display:block; font-size:17px; } .pf-askn small { color:var(--muted); font-size:11px; } .pf-askn.many b { color:var(--accent); } .pf-ask + .pf-ask { margin-top:6px; }
+  .pf-imp { padding:10px 14px; } .pf-imp-h { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px; } .pf-why { font-size:13px; margin:3px 0; } .pf-aff { border-top:1px solid var(--line); margin-top:8px; padding-top:6px; font-size:13px; display:grid; gap:4px; } .pf-aff .linkish { font-weight:600; margin-right:6px; } .pf-aff .ver-pill { margin-right:4px; } .pf-imp-h .grow { flex:1; }
+  .pf-edit { max-width:1120px; }
+  .pf-terms { margin:0 0 12px; padding-left:18px; font-size:13px; } .pf-fam + .pf-fam { border-top:1px solid var(--line); margin-top:9px; padding-top:9px; } .pf-fam .fitbar { margin:5px 0 3px; } .pf-fam .linkish { font-weight:600; }
+  .pf-col { display:grid; gap:12px; align-content:start; min-width:0; } .pf-col > .card { margin:0; min-width:0; } .pf-take { margin-top:5px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  table.ptable.pf-var td { vertical-align:top; } .pf-var th.pf-vc { min-width:150px; } .pf-var td.pf-vc .fit { margin-right:2px; } .pf-vc .pf-sub { margin-top:2px; } .pf-var .pf-no { color:var(--muted); } .pf-edit td { vertical-align:middle; } .pf-edit tr.on td { background:var(--accent-soft); } .pf-edit input { width:100%; min-width:110px; } .pf-edit td:first-child input { min-width:170px; } .pf-edit td { padding:5px 8px; } .pf-edit .lr-row select { max-width:230px; } dialog.askdlg.wide:has(.pf-edit) { width:min(1160px, 96vw); max-width:none; } .pf-edit .jp select { max-width:140px; } .pf-edit th { white-space:nowrap; }
+  .askdlg .ask-label > textarea { width:100%; } .askdlg .pf-caps label > b { flex:none; } .askdlg .pf-caps { grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); padding:2px; }
+  table.ptable .pname .kind-tag { display:inline-block; margin:2px 0; vertical-align:middle; min-width:0; } table.ptable .pname > span:has(.kind-tag) > span { vertical-align:middle; }
+  .pf-needs td.pt-go, .pf-matrix td.pt-go { position:sticky; right:0; background:var(--card); } .pf-matrix .status { white-space:nowrap; } #msg a, #msg button { color:inherit; text-decoration:underline; }
   ul.att { list-style:none; margin:0; padding:0; } ul.att li { display:flex; align-items:center; gap:10px; padding:8px 0 8px 12px; border-top:1px solid var(--line); border-left:3px solid transparent; }
   ul.att li:first-child { border-top:none; } ul.att li.sev3 { border-left-color:var(--bad); } ul.att li.sev2 { border-left-color:var(--warn); } ul.att li.sev1 { border-left-color:var(--line); }
   .att-main { flex:1; min-width:0; } .att-label { font-weight:600; font-size:13px; }
   .att-what { font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .att-what b { color:var(--text); }
   button.linkish { border:none; background:none; color:var(--accent); padding:4px 0; font-size:13px; cursor:pointer; }
-  .agenda li.go { cursor:pointer; border-radius:6px; } .agenda li.go:hover { background:var(--subtle); }
   .relrow { display:grid; grid-template-columns:90px minmax(0,1fr) auto; gap:16px; align-items:start; border-left:3px solid var(--line); }
   .relrow.lvl-risk { border-left-color:var(--bad); } .relrow.lvl-watch { border-left-color:var(--warn); } .relrow.lvl-good { border-left-color:var(--ok); }
   .relrow.focus { box-shadow:0 0 0 2px var(--accent-line); }
@@ -811,6 +837,11 @@
   <section id="sets" hidden></section>
   <section id="jlog" hidden></section>
   <section id="lead-portfolio" hidden></section>
+  <section id="lead-needs" hidden></section>
+  <section id="lead-caps" hidden></section>
+  <section id="lead-family" hidden></section>
+  <section id="lead-impact" hidden></section>
+  <section id="lead-status" hidden></section>
   <section id="lead-releases" hidden></section>
   <section id="lead-plans" hidden></section>
   <section id="lead-report" hidden></section>
@@ -954,10 +985,11 @@ async function drawWaits(n) {
 // Message at the bottom: shown for a while, then cleared. A short confirmation ("Draft saved.")
 // goes quickly, a longer message stays longer and an error longest; a click closes it.
 let msgTimer = null;
+// `t` is a text, or an element with links in it.
 const msg = t => {
-  const m = $("#msg"); clearTimeout(msgTimer);
-  m.textContent = t || ""; m.title = t || "";
-  if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(t) ? 20000 : t.length <= 40 ? 3500 : 8000);
+  const m = $("#msg"), said = t?.nodeType ? t.textContent : t || ""; clearTimeout(msgTimer);
+  m.replaceChildren(t || ""); m.title = t?.nodeType ? "" : said;
+  if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(said) ? 20000 : said.length <= 40 && !t.nodeType ? 3500 : 8000);
 };
 document.addEventListener("click", e => { if (e.target.id === "msg") msg(""); });
 // A button to the part of Settings that a problem names.
@@ -1427,7 +1459,9 @@ const NAV = [
   ["release", "Sprint & release", "project", [["sprint", "Sprint"], ["tracking", "Test executions"], ["release", "Regression set"], ["signoff", "Sign-off"], ["compare", "Compare releases"]]],
   ["ncrs", "NCRs", "project", [["ncrs", "To verify & open"], ["ncr", "Check resolved"]]],
   ["knowledge", "Project knowledge", "project", [["knowledge"]]],
-  ["portfolio", "Portfolio", "all", [["lead-portfolio", "Dashboard"], ["lead-releases", "Releases"], ["lead-plans", "Team & test runs"], ["lead-report", "Status report"]]],
+  ["portfolio", "Portfolio", "all", [["lead-portfolio", "Overview"], ["lead-needs", "Requirements and deltas"], ["lead-caps", "Capabilities"], ["lead-family", "Families"], ["lead-impact", "Impact"], ["lead-status", "Test status"],
+    // views of "Test status"
+    ["lead-plans", "Team & test runs", "lead-status"], ["lead-releases", "Releases", "lead-status"], ["lead-report", "Status report", "lead-status"]]],
   ["jlog", "Jira changes", "foot", [["jlog"]]],
   ["settings", "Settings", "foot", [["settings"]]],
 ];
@@ -1441,7 +1475,7 @@ const TAB_LOAD = {
   overview: () => loadOverview(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), links: () => loadLinks(), ncr: () => loadVerify(),
   sprint: () => loadSprint(), suite: () => loadSuite(), automation: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
   sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
-  "lead-portfolio": () => loadPortfolio(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
+  "lead-portfolio": () => loadPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 // What a page is for and how it works: behind the "?" in the page head.
 const HELP = {
@@ -1473,7 +1507,17 @@ const HELP = {
     "Rules, exclusions, the environment and project-wide answers affect the analysis of every story; glossary terms and story-specific answers affect only the stories concerned.",
     "The information is stored on this computer. To share it, export it as a file and send it through your team's usual channel. When a team member imports the file, their own additions are retained and your corrections and removals are applied. Jira is not changed."],
   jlog: ["All changes this app made in Jira, newest first: created tests, links, fields, comments, test sets and test executions. The list is kept when a project is reset. Links, fields, epics, assignees and test set changes can be undone here."],
-  "lead-portfolio": ["Open items, upcoming dates and the status of every project you follow."],
+  "lead-portfolio": ["Products are developed in-house for reuse in projects and other products. Projects are delivered to customers.", "Shows which projects are based on which products and how far the products cover their requirements. Arrows lead from a product to the project that uses it. Select a box or an arrow for details.",
+    "Project requirements are taken from the imported specifications or, if there are none, from the stories. Product capabilities are taken from the stories. Classifications, relations and results are stored in this app only; Jira remains unchanged."],
+  "lead-needs": ["Lists each requirement of a project with the product capabilities that cover it and the delta, which is what the project has to add or change.",
+    "Requirements are matched using Jira links, text similarity and the AI. Results can be set manually and are retained until the text of the requirement changes. Project-specific requirements, such as installation or training, are excluded from the percentage.",
+    "The test scope is derived from the deltas: product tests for covered requirements, additional tests for deltas, and complete tests for functions the product does not provide."],
+  "lead-caps": ["Lists the capabilities of a product, the projects that use them and the respective deltas. Filters show unused and untested capabilities.",
+    "Requested by projects lists requirements that the product covers only partly or not at all. Similar requirements of several projects are grouped."],
+  "lead-family": ["A family groups the variants of a product or project, such as web and desktop editions. The comparison shows common capabilities, differences, and capabilities available in one variant only.",
+    "Reusable tests cover a shared capability in one variant that is untested in another. Open NCRs, bugs and failed tests of a shared capability should also be verified in the other variants."],
+  "lead-impact": ["Lists capabilities in use with an open NCR or bug, a failed test or a changed text, together with the affected requirements and projects, including those affected indirectly through other products.", "Enter an issue key to determine the impact of a story, test, NCR or bug, and create a test execution for the required retests."],
+  "lead-status": ["Test coverage, test runs, open NCRs and pending work of all selected projects."],
   "lead-releases": ["Upcoming releases of all projects and their test progress."],
   "lead-plans": ["Assignment of test plans and executions, overdue items and test run progress."],
   "lead-report": ["For management and team reporting: copy the report into an email, Confluence or Teams, or send the Excel file."],
@@ -1502,13 +1546,16 @@ function drawNav() {
 }
 function drawHead() {
   const [, name, , pages] = navOf(PAGE), read = READS[PAGE], help = HELP[PAGE];
+  // a page can be a view of another one: they share a tab and are chosen in a row below it
+  const tab = pages.find(([p]) => p === PAGE)?.[2] || PAGE, views = pages.filter(([p, , up]) => up === tab);
   fill($("#page-head"), el("div", { class: "ph" }, el("h1", {}, name),
-      pages.length > 1 ? el("div", { class: "ptabs", role: "tablist" }, pages.filter(([p]) => p !== "links" || CFG.link_rules || p === PAGE).map(([p, l]) => el("button", { type: "button", role: "tab", class: "ptab" + (p === PAGE ? " active" : ""), "aria-selected": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) },
+      pages.length > 1 ? el("div", { class: "ptabs", role: "tablist" }, pages.filter(([p, , up]) => !up && (p !== "links" || CFG.link_rules || p === PAGE)).map(([p, l]) => el("button", { type: "button", role: "tab", class: "ptab" + (p === tab ? " active" : ""), "aria-selected": String(p === tab), "data-tab": p, onclick: () => showTab(p) },
         el("span", {}, l), COUNTS[p] ? el("span", { class: "count" }, COUNTS[p]) : null))) : null,
       el("div", { class: "ph-r" }, PAGE === "overview" ? nyWish() : null,
         read ? [read.busy ? el("span", {}, "Reading Jira…") : read.at ? el("span", {}, `Read ${ago(read.at)}`) : null,
           read.again ? el("button", { type: "button", class: "icon-b", id: "read-again", title: "Read Jira again", "aria-label": "Read Jira again", ...(read.busy ? { disabled: "" } : {}), onclick: read.again }, "↻") : null] : null,
         help ? el("button", { type: "button", class: "icon-b", title: "About this page", "aria-label": "About this page", "aria-expanded": String(helpOpen), onclick: () => { helpOpen = !helpOpen; drawHead(); } }, "?") : null)),
+    views.length ? el("div", { class: "pviews" }, el("div", { class: "modes", role: "group", "aria-label": "View" }, [[tab, "Projects"], ...views].map(([p, l]) => el("button", { type: "button", class: p === PAGE ? "on" : "", "aria-pressed": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) }, l)))) : null,
     helpOpen && help ? el("div", { class: "page-help" }, help.map(t => el("p", {}, t))) : null);
 }
 // The number of open items of a page, on its tab and its menu entry.
@@ -2327,14 +2374,14 @@ function runsBar(r) {
 function projectChooser(fixed) {
   const list = el("div", { class: "pick-list" });
   const draw = q => fill(list, PROJECTS.filter(p => !q || (p.key + " " + p.name).toLowerCase().includes(q.toLowerCase())).map(p =>
-    el("label", {}, el("input", { type: "checkbox", ...(isPinned(p.key) ? { checked: "" } : {}), onchange: async () => { LEAD.chooserOpen = true; await togglePin(p.key); loadPortfolio(); } }),
+    el("label", {}, el("input", { type: "checkbox", ...(isPinned(p.key) ? { checked: "" } : {}), onchange: async () => { LEAD.chooserOpen = true; await togglePin(p.key); LEAD.portfolio = null; showTab(PAGE); } }),
       el("b", {}, p.key), el("span", { class: "muted" }, p.name))));
   draw("");
   return el("div", { class: "card chooser" },
     el("div", { class: "toolbar", style: "margin-bottom:6px" },
       el("b", {}, "Projects in this view"), el("span", { class: "muted" }, `(${PREFS.pinned.length} of ${PROJECTS.length}: the same as ★ My projects)`),
       el("span", { class: "grow" }),
-      fixed ? null : el("button", { class: "small", onclick: () => { LEAD.chooserOpen = false; renderDashboard(); } }, "Done")),
+      fixed ? null : el("button", { class: "small", onclick: () => { LEAD.chooserOpen = false; showTab(PAGE); } }, "Done")),
     el("input", { type: "search", class: "search", placeholder: "Find a project…", oninput: e => draw(e.target.value) }), list);
 }
 
@@ -2358,69 +2405,642 @@ function openExec(projectKey, key) {
 const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["pass", "fail", "todo", "executing", "other", "total"]) a[k] += i.runs[k] || 0; return a; },
   { pass: 0, fail: 0, todo: 0, executing: 0, other: 0, total: 0 });
 
-// ---------------------------------------------------------------- dashboard
-async function loadPortfolio(fresh) {
-  const box = $("#lead-portfolio");
-  try { LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, errorBox(e.message)); }
+// ---------------------------------------------------------------- products and projects
+// Which project builds on which product, how much of its needs that covers, and what differs.
+// Everything is drawn from what the server read and compared before; Jira is read on the first
+// opening and with ↻, the AI compares only when asked.
+const PF = { data: null, family: "", fam: null, famShow: "", item: "", only: "", mode: "needs", state: "", needs: null, cap: "", caps: null, capMode: "matrix", capShow: "", capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
+const PF_JOB = el("div", {});
+// Where a need stands: [words, sign, CSS class].
+const FIT = { covered: ["Covered", "✓", "f-cov"], later: ["In a later version", "↑", "f-lat"], partial: ["Partly covered", "◐", "f-par"], missing: ["Not covered", "✕", "f-mis"], own: ["Project-specific", "◇", "f-own"], open: ["Not compared", "○", "f-opn"] };
+const FIT_ORDER = Object.keys(FIT);
+const fitChip = s => el("span", { class: "fit " + FIT[s][2] }, el("i", { "aria-hidden": "true" }, FIT[s][1]), el("span", {}, FIT[s][0]));
+const pctText = c => c?.pct == null ? "–" : `${Math.round(c.pct)}%`;
+// The needs as one bar, a part per state.
+function fitBar(c, big) {
+  const parts = FIT_ORDER.filter(s => c?.[s]);
+  if (!parts.length) return el("span", { class: "muted" }, "–");
+  return el("div", { class: "fitbar" + (big ? " big" : ""), role: "img", "aria-label": parts.map(s => `${tr1(FIT[s][0])}: ${c[s]}`).join(", ") }, parts.map(s => el("div", { class: FIT[s][2], style: `flex:${c[s]}`, title: `${tr1(FIT[s][0])}: ${c[s]}` })));
+}
+const VERIFIED = { passed: ["Passed", "run pass"], failed: ["Failed", "run fail"], not_run: ["Not run", "run todo"], no_test: ["No test", "muted"] };
+const verChip = (v, title) => el("span", { class: VERIFIED[v][1], title: title || null }, VERIFIED[v][0]);
+const pfItem = id => PF.data?.items.find(i => i.id === id);
+const pfName = id => pfItem(id)?.name || id;
+const KIND = { product: "Product", project: "Project", "": "Not set" };
+const kindTag = k => el("span", { class: "kind-tag k-" + (k || "none") }, KIND[k || ""]);
+const pfUses = id => PF.data.relations.filter(r => r.from === id);
+const pfUsers = id => PF.data.relations.filter(r => r.to === id);
+const pfKey = x => x.jira ? jk(x.key) : el("b", { class: "jkey", translate: "no" }, x.key);
+const PF_PAGES = { "lead-portfolio": () => renderPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-impact": () => loadImpact() };
+
+async function loadPf() {
   if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
-  const p = LEAD.portfolio;
-  if (!p.projects.length) {
-    return fill(box, el("div", { class: "empty" }, "Choose the projects your team works on. They are the same as the pinned projects on Home."), projectChooser(true));
+  PF.data = await api("/api/portfolio");
+}
+// One page of the portfolio: its data first, then `draw`.
+async function pfPage(name, draw) {
+  const box = $("#" + name);
+  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "Select the products and projects to include. The selection is shared with the pinned projects on Home."), projectChooser(true));
+  try { await loadPf(); } catch (e) { return fill(box, errorBox(e.message)); }
+  if (!onPage(name)) return;
+  pfRead();
+  draw(box);
+  watchPf();
+  // what was never read is read now, and all of it once a day: Jira only, no AI
+  const d = PF.data, old = d.read_at && Date.now() - Date.parse(d.read_at) > 864e5;
+  if ((d.unread.length || old) && PF.tried !== d.unread.join() + d.read_at) { PF.tried = d.unread.join() + d.read_at; runPf({ items: old ? [] : d.unread }); }
+}
+const pfRead = busy => { for (const p of Object.keys(PF_PAGES)) READS[p] = { at: PF.data?.read_at, again: () => runPf({}), busy }; if (PF_PAGES[PAGE]) drawHead(); };
+async function runPf(body) {
+  try { await api("/api/portfolio/run", { method: "POST", body: JSON.stringify(body) }); }
+  catch (e) { if (!/already running|stage/.test(e.message)) msg("Error: " + e.message); }
+  watchPf(true);
+}
+// Follows a running job and draws the page again when it has ended.
+async function watchPf(started) {
+  clearTimeout(PF.timer);
+  let p; try { p = await api("/api/portfolio/progress"); } catch { return; }
+  const running = p.state === "running", reading = p.about === "read";
+  if (running) PF.ran = p.started_at;
+  if (running && reading) pfRead(true);
+  const seen = PF.closed === p.started_at || p.state === "idle" || (!running && ((reading && !p.error && !p.note) || (PF.ran !== p.started_at && !started)));
+  fill(PF_JOB, seen || (running && reading && PF.data?.items.every(i => i.read_at)) ? null : jobRow(p, reading ? { done: "Read from Jira with notes", cancelled: "Reading cancelled", failed: "✗ Reading failed" } : { done: "✓ Comparison finished", cancelled: "Comparison cancelled", failed: "✗ Comparison failed" },
+    [p.total ? `${p.done} of ${p.total} requests` : ""], "/api/portfolio/cancel", () => { PF.closed = p.started_at; fill(PF_JOB); }));
+  if (running) { if (PF_PAGES[PAGE]) PF.timer = setTimeout(() => watchPf(true), 1000); return; }
+  if (started) { PF.needs = PF.caps = PF.impact = PF.fam = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
+}
+const comparePf = (body = {}) => runPf({ ...body, compare: true });
+// How much a comparison would look at: needs of all or of some items, stories of the variants.
+const toCompare = ids => PF.data.relations.filter(r => !ids?.length || ids.includes(r.from)).reduce((n, r) => n + r.to_compare, 0);
+const variantsToCompare = name => PF.data.families.filter(f => !name || f.name === name).reduce((n, f) => n + f.to_compare, 0);
+function compareBtn({ items = [], family = "" } = {}) {
+  const needs = family ? 0 : toCompare(items), stories = items.length ? 0 : variantsToCompare(family), n = needs + stories, cls = n ? "primary" : "";
+  const label = !n ? "Compare" : !stories ? `Compare ${plural(n, "requirement")}` : !needs ? `Compare ${plural(n, "story", "stories")}` : `Compare ${n} entries`;
+  return el("div", { class: "split" }, el("button", { type: "button", class: cls, title: family ? "Compares the stories of the variants. Only new and changed stories are sent to the AI." : "Compares project requirements with the capabilities of the products in use. Only new and changed requirements are sent to the AI.", onclick: () => comparePf({ items, family }) }, label),
+    menuBtn("▾", [{ label: "Compare new and changed entries", hint: "Unchanged entries retain their result.", onclick: () => comparePf({ items, family }) },
+      { label: "Repeat the full comparison", hint: "Manual results are retained.", onclick: () => comparePf({ items, family, again: true }) }], { cls, title: "More ways to compare", aria: "More ways to compare" }));
+}
+
+// ---- overview
+async function loadPortfolio() { return pfPage("lead-portfolio", renderPortfolio); }
+function openNeeds(id, only = "", state = "", mode = "needs") { Object.assign(PF, { item: id, only, state, mode, needs: null, picked: new Set() }); showTab("lead-needs"); }
+function openCaps(id, mode = "matrix", show = "") { Object.assign(PF, { cap: id, capMode: mode, capShow: show, caps: null }); showTab("lead-caps"); }
+function openImpact(of = "") { Object.assign(PF, { of, impact: null }); showTab("lead-impact"); }
+
+function renderPortfolio() {
+  const d = PF.data, box = $("#lead-portfolio");
+  if (!d) return loadPortfolio();
+  const rel = d.relations.length, fam = d.families.length, items = d.items, products = items.filter(i => i.kind === "product").length, projects = items.filter(i => i.kind === "project").length;
+  const sum = (l, f) => l.reduce((a, x) => a + (f(x) || 0), 0), users = items.filter(i => i.counts);
+  const asked = sum(users, i => i.counts.asked), cov = sum(users, i => i.counts.covered), offered = items.filter(i => i.used_by.length);
+  const tile = (v, label, sub, cls, go) => el("button", { type: "button", class: "kpi dk go", onclick: go }, el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), sub ? el("div", { class: "sub" }, sub) : null);
+  const down = () => $("#pf-items")?.scrollIntoView({ behavior: "smooth" });
+  const open = sum(offered, i => i.open_issues);
+  fill(box, PF_JOB,
+    el("div", { class: "toolbar" }, rel ? el("span", { class: "muted" }, `${plural(products, "product")}, ${plural(projects, "project")}`) : null, el("span", { class: "grow" }),
+      el("button", { "aria-expanded": String(!!LEAD.chooserOpen), onclick: () => { LEAD.chooserOpen = !LEAD.chooserOpen; renderPortfolio(); } }, "Choose projects"),
+      rel || fam ? el("button", { onclick: () => editPf() }, "Products and relations") : null, rel || fam ? compareBtn() : null),
+    LEAD.chooserOpen ? projectChooser(false) : null, pfNotes(d),
+    rel ? null : pfGuide(d), rel ? pfSuggestions(d) : null,
+    rel ? el("div", { class: "kpis dash-kpis" },
+      tile(asked ? Math.round(100 * cov / asked) + "%" : "–", "project requirements covered by products", asked ? `${cov} of ${asked}` : "not compared yet", "", down),
+      tile(offered.length ? `${sum(offered, i => i.capabilities_used)} of ${sum(offered, i => i.capabilities)}` : "–", "product capabilities in use", "", "", () => openCaps(offered[0]?.id || "")),
+      tile(sum(users, i => i.counts.missing + i.counts.partial), "requirements not or only partly covered", "", "", () => { const w = [...users].sort((a, b) => b.counts.missing + b.counts.partial - a.counts.missing - a.counts.partial)[0]; if (w) openNeeds(w.id); }),
+      tile(d.impact, "product issues that affect projects", d.impact ? el("span", { class: "s-mid" }, "to review") : "none", d.impact ? "s-mid" : "s-ok", () => openImpact()),
+      tile(open, "open NCRs and bugs in products", "", "", () => openImpact())) : null,
+    rel ? el("div", { class: "dash-grid pf-grid" },
+      el("div", { class: "card" }, el("h3", { class: "dash-h" }, "Products and projects"), relationMap(d)),
+      el("div", { class: "pf-col" }, el("div", { class: "card" }, pfAttention(d)), pfFamilies(d))) : pfFamilies(d),
+    el("div", { id: "pf-items" }, pfTable(d)));
+}
+const pfNotes = d => d.notes?.length ? el("div", { class: "banner" }, d.notes.map(n => el("div", {}, n))) : null;
+
+// The families, with how much their variants have in common.
+function pfFamilies(d) {
+  if (!d.families.length) return null;
+  return el("div", { class: "card" }, el("h3", { class: "dash-h" }, "Families"), el("div", { class: "pf-fams" }, d.families.map(f => el("div", { class: "pf-fam" },
+    el("div", {}, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openFamily(f.name) }, f.name), " ", el("span", { class: "muted pf-sub" }, f.counts.total && f.counts.total !== f.counts.open ? `${f.counts.common + f.counts.differs} of ${plural(f.counts.total, "capability", "capabilities")} in all variants` : "not compared yet")),
+    famBar(f.counts), el("div", { class: "muted pf-sub", translate: "no" }, f.items.map(pfName).join(" · "))))));
+}
+
+// First time: what is a product, what a project, and who uses what.
+function pfGuide(d) {
+  const reading = d.unread.length, sug = [...d.suggestions.relations, ...d.suggestions.families];
+  return el("div", { class: "card pf-guide" },
+    el("h3", { style: "margin:0 0 6px" }, "Set up products and projects"),
+    el("p", { class: "muted", style: "margin:0 0 10px" }, "The requirements of each project are compared with the capabilities of the products it uses, and the variants of a family are compared with each other. The result shows coverage, deltas and the resulting test scope. Jira remains unchanged."),
+    el("ul", { class: "pf-terms" }, [["Product", "developed in-house for reuse in projects and other products, for example a library"], ["Project", "delivered to a customer"], ["Family", "variants of one product or project, for example web and desktop editions"]].map(([t, d]) => el("li", {}, el("b", {}, t), " – ", el("span", {}, d)))),
+    reading ? el("p", { class: "muted" }, "Reading stories, tests, NCRs and links from Jira…") : sug.length ? [el("b", {}, "Suggestions"), pfSuggestions(d, true)]
+      : d.items.length < 2 ? el("p", {}, "Select at least two projects with \"Choose projects\".") : el("p", { class: "muted" }, "No links between these projects were found in Jira."),
+    el("div", { class: "toolbar", style: "margin:12px 0 0" }, el("button", { class: sug.length ? "" : "primary", onclick: () => editPf() }, "Set products and relations")));
+}
+const relPhrase = (from, to, kind = "uses") => [el("b", { translate: "no" }, pfName(from)), " ", el("span", { class: "lr-phrase" }, kind === "makes" ? "builds the product" : "uses"), " ", el("b", { translate: "no" }, pfName(to))];
+function pfSuggestions(d, plain) {
+  const no = async (from, to) => { try { PF.data = await api("/api/portfolio/dismiss", { method: "POST", body: JSON.stringify({ from, to }) }); } catch (e) { msg("Error: " + e.message); } renderPortfolio(); };
+  const s = d.suggestions, rows = s.relations.map(x => {
+    const add = async (from, to) => {
+      const m = pfMap(), kind = (id, k) => { const i = m.items.find(i => i.id === id); if (!i.kind) i.kind = k; };
+      kind(to, "product"); kind(from, "project");
+      m.relations.push({ from, to, kind: "uses", version: "" });
+      await savePf(m);
+    };
+    return el("div", { class: "lr-row" }, el("div", {}, relPhrase(x.from, x.to), " ", el("span", { class: "muted" }, plural(x.links, "link") + " in Jira")),
+      el("button", { class: "small primary", onclick: () => add(x.from, x.to) }, "Add"),
+      el("button", { class: "small", title: "Swaps the two roles", onclick: () => add(x.to, x.from) }, "Add reversed"),
+      el("button", { class: "linkish", title: "Do not suggest this again", "aria-label": "Do not suggest this again", onclick: () => no(x.from, x.to) }, "×"));
+  });
+  // names that differ only in the variant
+  rows.push(...s.families.map(x => el("div", { class: "lr-row" }, el("div", {}, el("span", { class: "lr-phrase" }, "Family"), " ", el("b", { translate: "no" }, x.name), " ", el("span", { class: "muted", translate: "no" }, x.items.map(pfName).join(" · "))),
+    el("button", { class: "small primary", onclick: async () => { const m = pfMap(); m.items.filter(i => x.items.includes(i.id)).forEach(i => { i.family = x.name; }); await savePf(m); } }, "Add"),
+    el("button", { class: "linkish", title: "Do not suggest this again", "aria-label": "Do not suggest this again", onclick: () => no("~family", x.name) }, "×"))));
+  const other = s.projects.filter(p => PROJECTS.some(x => x.key === p.project)).slice(0, 5).map(p => el("div", { class: "lr-row" }, el("div", {}, el("b", { translate: "no" }, p.project), " ", el("span", { class: "muted", translate: "no" }, PROJECTS.find(x => x.key === p.project)?.name || ""), " ", el("span", { class: "muted" }, `${plural(p.links, "link")} with your projects`)),
+    el("button", { class: "small", onclick: async () => { await togglePin(p.project); loadPortfolio(); } }, "Add to this view")));
+  if (!rows.length && !other.length) return null;
+  const list = el("div", { class: "lr-list pf-sug" }, rows, other);
+  return plain ? list : foldRow("pf-sug", "Suggested from the links in Jira", rows.length + other.length, null, list, true).tagName ? el("div", { class: "card folds" }, foldRow("pf-sug", "Suggested from the links in Jira", rows.length + other.length, null, list, true)) : null;
+}
+
+// The relations as a drawing: products on the left, what is built on them to the right.
+function relationMap(d) {
+  const S = (tag, attrs, ...kids) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); kids.flat().forEach(c => c != null && e.append(c)); return e; };
+  // an arrow goes from what is used to what uses it, and from a project to the product built in it
+  const edges = d.relations.map(r => ({ r, a: r.kind === "makes" ? r.from : r.to, b: r.kind === "makes" ? r.to : r.from }));
+  const ids = [...new Set(edges.flatMap(e => [e.a, e.b]))], depth = Object.fromEntries(ids.map(i => [i, 0]));
+  for (let n = 0; n < ids.length; n++) { let moved = false; for (const e of edges) if (depth[e.b] < depth[e.a] + 1 && depth[e.a] + 1 < ids.length) { depth[e.b] = depth[e.a] + 1; moved = true; } if (!moved) break; }
+  // what is used stands next to its first user
+  for (const i of ids) { const next = edges.filter(e => e.a === i).map(e => depth[e.b]); if (next.length && !edges.some(e => e.b === i)) depth[i] = Math.max(0, Math.min(...next) - 1); }
+  const cols = []; const put = (c, n) => { (cols[c] ||= []).push(n); return n; };
+  const nodes = new Map(ids.map(i => [i, put(depth[i], { id: i, c: depth[i], h: 62, to: [], from: [] })]));
+  for (let c = 0; c < cols.length; c++) cols[c] ||= [];
+  // a long arrow passes the columns between through a place of its own
+  for (const e of edges) {
+    const a = nodes.get(e.a), b = nodes.get(e.b); e.path = [a];
+    for (let c = a.c + 1; c < b.c; c++) e.path.push(put(c, { c, h: 14, to: [], from: [] }));
+    e.path.push(b);
+    for (let k = 1; k < e.path.length; k++) { e.path[k - 1].to.push(e.path[k]); e.path[k].from.push(e.path[k - 1]); }
   }
+  const mean = (l, n) => l.length ? l.reduce((s, x) => s + x.o, 0) / l.length : n.o;
+  cols.forEach(v => v.forEach((n, i) => { n.o = i; }));
+  for (let k = 0; k < 6; k++) for (const v of k % 2 ? [...cols].reverse() : cols) { v.forEach(n => { n.w8 = mean(k % 2 ? n.to : n.from, n); }); v.sort((a, b) => a.w8 - b.w8).forEach((n, i) => { n.o = i; }); }
+  const W = 196, GAP = 92, V = 18, tall = Math.max(...cols.map(v => v.reduce((s, n) => s + n.h + V, -V)));
+  cols.forEach((v, c) => { let y = 4 + (tall - v.reduce((s, n) => s + n.h + V, -V)) / 2; for (const n of v) { n.x = 2 + c * (W + GAP); n.y = y; y += n.h + V; } });
+  const width = cols.length * (W + GAP) - GAP + 4, height = tall + 8;
+  const id = `pf-tip-${++relationMap.n}`, svg = S("svg", { class: "lr-svg pf-map", role: "group", "aria-label": tr1("Products and projects"), viewBox: `0 0 ${width} ${height}`, style: `max-width:${width}px;min-width:${Math.min(width, Math.round(width * .8))}px` },
+    S("defs", {}, S("marker", { id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" }, S("path", { d: "M0 0L8 4L0 8z", class: "lr-tip" }))));
+  const act = (g, go) => { g.addEventListener("click", go); g.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } }); };
+  const port = (n, list, x) => n.y + n.h * (list.filter(y => y !== x).length ? (list.indexOf(x) + 1) / (list.length + 1) : .5);
+  const labels = [];
+  for (const e of edges) {
+    const pts = e.path; let dd = "", mid = null;
+    for (const n of pts) { n.to.sort((p, q) => p.y - q.y); n.from.sort((p, q) => p.y - q.y); }
+    for (let k = 1; k < pts.length; k++) {
+      const [p, q] = [pts[k - 1], pts[k]], x1 = p.id ? p.x + W : p.x + W, y1 = p.id ? port(p, p.to, q) : p.y + 7, x2 = q.x, y2 = q.id ? port(q, q.from, p) : q.y + 7, m = GAP / 2;
+      dd += `${k === 1 ? "M" : "L"}${x1} ${y1}C${x1 + m} ${y1} ${x2 - m} ${y2} ${x2 - (k === pts.length - 1 ? 2 : 0)} ${y2}`;
+      if (k === pts.length - 1) mid = [(x1 + x2) / 2 - 3, (y1 + y2) / 2];
+    }
+    const makes = e.r.kind === "makes", text = tr1(makes ? "built in" : pctText(e.r.counts)), w = 14 + [...text].length * 6.6;
+    while (labels.some(([x, y]) => Math.abs(x - mid[0]) < 40 && Math.abs(y - mid[1]) < 19)) mid[1] += 19;
+    labels.push(mid);
+    const words = `${pfName(e.r.from)} ${tr1(makes ? "builds the product" : "uses")} ${pfName(e.r.to)}`;
+    const g = S("g", { class: "lr-e" + (makes ? "" : " must"), "data-rel": `${e.r.from}>${e.r.to}`, tabindex: 0, role: "button", "aria-label": `${words}, ${text}` },
+      S("path", { d: dd, class: "lr-hit" }), S("path", { d: dd, class: "lr-line", "marker-end": `url(#${id})` }),
+      S("rect", { x: mid[0] - w / 2, y: mid[1] - 9, width: w, height: 18, rx: 9, class: "pf-lb" }), S("text", { x: mid[0], y: mid[1] + 4, "text-anchor": "middle", translate: "no" }, text),
+      S("title", { translate: "no" }, words + (e.r.version ? ` (${e.r.version})` : "")));
+    act(g, () => openNeeds(e.r.from, e.r.to)); svg.append(g);
+  }
+  const cut = (s, n) => [...s].length > n ? [...s].slice(0, n - 1).join("") + "…" : s;
+  for (const n of nodes.values()) {
+    const i = pfItem(n.id), c = i.counts, sub = c ? `${tr1(pctText(c))} ${tr1("covered")}` : `${i.capabilities_used}/${i.capabilities} ${tr1("in use")}`;
+    const g = S("g", { class: "lr-e pf-n k-" + (i.kind || "none"), tabindex: 0, role: "button", "aria-label": `${i.name}, ${tr1(KIND[i.kind || ""])}, ${sub}` },
+      S("rect", { x: n.x, y: n.y, width: W, height: n.h, rx: 8, class: "pf-box" }), S("rect", { x: n.x, y: n.y + 8, width: 4, height: n.h - 16, rx: 2, class: "pf-mark" }),
+      S("text", { x: n.x + 14, y: n.y + 17, class: "pf-k", translate: "no" }, tr1(KIND[i.kind || ""])), S("text", { x: n.x + W - 10, y: n.y + 17, class: "pf-k", "text-anchor": "end", translate: "no" }, sub),
+      S("text", { x: n.x + 14, y: n.y + 36, class: "pf-t", translate: "no" }, cut(i.name, 24)), S("title", { translate: "no" }, `${i.name} (${i.project})`));
+    if (c) {
+      const parts = FIT_ORDER.filter(s => c[s]), all = parts.reduce((s, k) => s + c[k], 0), room = W - 28 - (parts.length - 1) * 2; let x = n.x + 14;
+      for (const s of parts) { const w = room * c[s] / all; g.append(S("rect", { x, y: n.y + 46, width: Math.max(1, w), height: 6, rx: 1.5, class: "pf-seg " + FIT[s][2] })); x += w + 2; }
+    }
+    act(g, () => c ? openNeeds(n.id) : openCaps(n.id)); svg.append(g);
+  }
+  const lone = d.items.filter(i => !nodes.has(i.id));
+  return el("div", {}, el("div", { class: "lr-dia pf-dia" }, svg), fitLegend(),
+    lone.length ? el("div", { class: "muted pf-lone" }, el("span", {}, "Without relations:"), " ", lone.map(i => el("button", { type: "button", class: "wchip", translate: "no", title: tr1("Set its relations"), onclick: () => editPf(i.id) }, i.name))) : null);
+}
+relationMap.n = 0;
+const fitLegend = signs => el("div", { class: "fit-key" }, FIT_ORDER.filter(s => !signs || !["missing", "own", "open"].includes(s)).map(s => signs ? fitChip(s) : el("span", {}, el("i", { class: FIT[s][2] }), el("span", {}, FIT[s][0]))));
+
+// What to look at first: problems of products that reach projects, then what is not compared.
+function pfAttention(d) {
+  const out = [], n = toCompare();
+  for (const r of d.impact_first) {
+    const ncr = r.issues.filter(t => t.kind === "ncr"), who = r.affected.map(a => a.name).join(", ");
+    const what = ncr.length ? "NCR in a used capability" : r.failed.length ? "Failed test of a used capability" : r.issues.length ? "Bug in a used capability" : r.changed ? "Used capability changed" : "Fix not in the version in use";
+    out.push({ sev: ncr.length || r.failed.length ? 3 : 2, label: what, what: [pfKey(r), " ", el("span", { translate: "no" }, r.text), " · ", el("span", {}, "affects"), " ", el("b", { translate: "no" }, who)], action: ["Impact", () => openImpact(r.key)] });
+  }
+  if (n) out.push({ sev: 1, label: "Not compared", what: el("span", {}, plural(n, "requirement") + " new or changed since the last comparison"), action: ["Compare", () => comparePf({ items: [...new Set(d.relations.filter(r => r.to_compare).map(r => r.from))] })] });
+  for (const f of d.families) {
+    if (f.counts.issues) out.push({ sev: 2, label: "Issue relevant to several variants", what: [el("b", { translate: "no" }, f.name), " · ", el("span", {}, `${plural(f.counts.issues, "shared capability", "shared capabilities")} with an open NCR, a bug or a failed test`)], action: ["Variants", () => openFamily(f.name, "issues")] });
+    if (f.counts.take) out.push({ sev: 1, label: "Not tested in all variants", what: [el("b", { translate: "no" }, f.name), " · ", el("span", {}, `${plural(f.counts.take, "capability", "capabilities")} tested in another variant only`)], action: ["Variants", () => openFamily(f.name, "take")] });
+  }
+  const unset = d.items.filter(i => !i.kind);
+  if (unset.length) out.push({ sev: 1, label: "Not set", what: [el("b", { translate: "no" }, unset.map(i => i.name).join(", ")), " ", el("span", {}, unset.length === 1 ? "is not classified as a product or project" : "are not classified as a product or project")], action: ["Set", () => editPf(unset[0].id)] });
+  return [el("h3", { class: "dash-h" }, "To review", out.length ? el("span", { class: "seg-n" }, out.length) : null),
+    out.length ? el("ul", { class: "att" }, out.map(a => el("li", { class: "sev" + a.sev }, el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, a.what)), el("button", { class: "small", onclick: a.action[1] }, a.action[0])))) : el("p", { class: "muted" }, "✓ No product issues affect the projects, and all requirements have been compared."),
+    d.impact > d.impact_first.length ? el("button", { class: "linkish", onclick: () => openImpact() }, `Show all ${d.impact}`) : null];
+}
+
+function pfTable(d) {
+  const order = { product: 0, project: 1, "": 2 }, rows = [...d.items].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2) || a.name.localeCompare(b.name));
+  const names = l => l.length ? el("div", { class: "wchips" }, l.map(id => el("span", { class: "chip", translate: "no" }, pfName(id)))) : el("span", { class: "muted" }, "–");
+  const row = i => el("tr", {},
+    el("td", { class: "pname" }, el("b", { translate: "no" }, i.name), el("span", {}, kindTag(i.kind), " ", el("span", { translate: "no", style: "display:inline" }, [i.project, i.components.join(", "), i.customer].filter(Boolean).join(" · ")))),
+    el("td", {}, names(i.uses)),
+    el("td", { class: "pf-cov" }, !i.read_at ? el("span", { class: "muted" }, "…") : i.counts ? el("button", { type: "button", class: "linkish", title: "Show requirements and deltas", onclick: () => openNeeds(i.id) }, el("b", {}, pctText(i.counts)), fitBar(i.counts), el("small", { class: "muted" }, `${i.counts.covered} of ${plural(i.counts.asked, "requirement")}`)) : el("span", { class: "muted" }, "uses no product")),
+    el("td", {}, names(i.used_by)),
+    el("td", {}, i.used_by.length ? el("button", { type: "button", class: "linkish", title: "Show the capabilities", onclick: () => openCaps(i.id) }, `${i.capabilities_used} of ${i.capabilities}`) : el("span", { class: "muted" }, i.read_at ? plural(i.stories, "story", "stories") : "…")),
+    el("td", { class: "num" }, i.read_at ? [`${i.with_test} of ${i.stories}`] : "…"),
+    el("td", { class: "num" }, i.open_issues ? el("button", { type: "button", class: "linkish s-mid", onclick: () => i.used_by.length ? openImpact() : openProject(i.project, "ncrs") }, i.open_issues) : el("span", { class: "muted" }, i.read_at ? "0" : "…")),
+    el("td", { class: "pt-go" }, menuBtn("⋯", [i.counts ? { label: "Requirements and deltas", onclick: () => openNeeds(i.id) } : null, i.counts ? { label: "Test scope", hint: "Applicable product tests and the additional tests the project requires", onclick: () => openNeeds(i.id, "", "", "scope") } : null,
+      { label: "Capabilities", onclick: () => openCaps(i.id) }, { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" })));
+  return el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable" },
+    el("thead", {}, el("tr", {}, ["Product / project", "Uses", "Requirements covered", "Used in", "Capabilities in use", "Stories with a test", "Open NCRs and bugs", ""].map(h => el("th", {}, h)))), el("tbody", {}, rows.map(row)))));
+}
+
+// ---- types and relations
+const pfMap = () => ({ items: PF.data.items.map(({ id, name, kind, project, components, basis, customer, family }) => ({ id, name, kind, project, components: [...components], basis, customer, family })), relations: PF.data.relations.map(({ from, to, kind, version }) => ({ from, to, kind, version })), dismissed: PF.data.dismissed || [] });
+async function savePf(map) {
+  try { PF.data = await api("/api/portfolio", { method: "PUT", body: JSON.stringify(map) }); } catch (e) { msg("Error: " + e.message); return false; }
+  PF.needs = PF.caps = PF.impact = PF.fam = null; pfRead(); PF_PAGES[PAGE]?.();
+  if (PF.data.unread.length) runPf({ items: PF.data.unread });
+  return true;
+}
+function editPf(focus) {
+  const m = pfMap(), box = el("div", { class: "pf-edit" }), comps = {}, vers = Object.fromEntries(PF.data.items.map(i => [i.id, i.versions || []])), wrong = el("p", { class: "s-bad", hidden: "" });
+  let fresh = 0;
+  const famNames = el("datalist", { id: "pf-fam-names", translate: "no" }), names = () => fill(famNames, [...new Set(m.items.map(i => i.family.trim()).filter(Boolean))].map(v => el("option", { value: v })));
+  const label = i => i.name || PROJECTS.find(p => p.key === i.project)?.name || i.project;
+  const part = async i => {
+    const n = { id: `new-${++fresh}`, name: "", kind: i.kind, project: i.project, components: [], basis: "", customer: i.customer, family: i.family };
+    m.items.splice(m.items.indexOf(i) + 1, 0, n);
+    if (!comps[i.project]) comps[i.project] = await api(`/api/projects/${i.project}/components`).then(r => Array.isArray(r) ? r : r.components || []).catch(() => []);
+    draw(); box.querySelector(`[data-item="${n.id}"] input`)?.focus();
+  };
+  const itemRow = i => {
+    const whole = !i.components.length && !String(i.id).startsWith("new-") && i.id === i.project;
+    if (!whole && !comps[i.project]) { comps[i.project] = []; api(`/api/projects/${i.project}/components`).then(r => { comps[i.project] = Array.isArray(r) ? r : r.components || []; draw(); }).catch(() => {}); }
+    const left = (comps[i.project] || []).filter(c => !i.components.includes(c));
+    return el("tr", { "data-item": i.id, class: i.id === focus ? "on" : null },
+      el("td", {}, el("input", { value: i.name, maxlength: 100, placeholder: whole ? "" : tr1("Name of the part"), "aria-label": tr1("Name"), translate: "no", oninput: e => { i.name = e.target.value; drawRels(); } })),
+      el("td", {}, el("div", { class: "modes", role: "group", "aria-label": "Type" }, [["product", "Product"], ["project", "Project"]].map(([v, l]) => el("button", { type: "button", class: i.kind === v ? "on" : "", "aria-pressed": String(i.kind === v), onclick: () => { i.kind = i.kind === v ? "" : v; draw(); } }, l)))),
+      el("td", {}, el("input", { value: i.kind === "product" ? "" : i.customer, maxlength: 100, disabled: i.kind === "product" ? "" : null, "aria-label": tr1("Customer"), translate: "no", oninput: e => { i.customer = e.target.value; } })),
+      el("td", {}, el("input", { value: i.family, maxlength: 100, list: "pf-fam-names", "aria-label": tr1("Family"), translate: "no", oninput: e => { i.family = e.target.value; }, onchange: names })),
+      el("td", {}, el("b", { translate: "no" }, i.project), " ", whole ? el("span", { class: "muted" }, "whole project") : el("span", { class: "jp" }, i.components.map(c => el("span", { class: "chip" }, el("span", { translate: "no" }, c), el("button", { type: "button", "aria-label": "Remove " + c, onclick: () => { i.components = i.components.filter(x => x !== c); draw(); } }, "×"))),
+        el("select", { "aria-label": "Component", onchange: e => { if (e.target.value) { i.components.push(e.target.value); draw(); } } }, el("option", { value: "" }, "＋ Component"), left.map(c => el("option", { value: c, translate: "no" }, c))))),
+      el("td", {}, trkSel(i.basis, [["", "Automatic"], ["stories", "Stories"], ["specs", "Specifications"]], v => { i.basis = v; }, "Compare by")),
+      el("td", { class: "pt-go" }, whole ? el("button", { type: "button", class: "small", title: "Divides a Jira project that contains several products or projects by component", onclick: () => part(i) }, "Divide…")
+        : el("button", { type: "button", class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => { m.items = m.items.filter(x => x !== i); m.relations = m.relations.filter(r => r.from !== i.id && r.to !== i.id); if (!m.items.some(x => x.project === i.project)) m.items.push({ id: i.project, name: PROJECTS.find(p => p.key === i.project)?.name || "", kind: "", project: i.project, components: [], basis: "" }); draw(); } }, "×")));
+  };
+  const rels = el("div", { class: "lr-list" });
+  const drawRels = () => {
+    const opts = m.items.map(i => [i.id, label(i)]);
+    // the choices are names from Jira
+    const pick = (v, on, l) => { const s = trkSel(v, opts, on, l); s.setAttribute("translate", "no"); return s; };
+    fill(rels, m.relations.map(r => el("div", { class: "lr-row" }, pick(r.from, v => { r.from = v; }, "Project"), trkSel(r.kind, [["uses", "uses"], ["makes", "builds the product"]], v => { r.kind = v; drawRels(); }, "Relation"), pick(r.to, v => { r.to = v; r.version = ""; drawRels(); }, "Product"),
+        r.kind === "uses" ? trkSel(r.version, [["", "current version"], ...[...new Set([...(vers[r.to] || []), r.version].filter(Boolean))].map(v => [v, v])], v => { r.version = v; }, "Version in use") : null, el("span", { class: "grow" }),
+        el("button", { type: "button", class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => { m.relations = m.relations.filter(x => x !== r); drawRels(); } }, "×"))),
+      m.relations.length ? null : el("div", { class: "lr-row muted" }, "No relations yet."));
+  };
+  function draw() {
+    names();
+    fill(box, famNames, el("div", { class: "tbl-scroll" }, el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["Name", "Type", "Customer", "Family", "Jira project", "Compare by", ""].map(h => el("th", {}, h)))), el("tbody", {}, m.items.map(itemRow)))),
+      el("h3", { class: "dash-h", style: "margin:14px 0 2px" }, "Relations"), el("p", { class: "muted pf-sub", style: "margin:0 0 6px" }, "Specify the product version in use to identify capabilities that are only available after an upgrade."), rels,
+      el("button", { type: "button", disabled: m.items.length < 2 ? "" : null, onclick: () => {
+        const from = m.items.find(i => i.id === focus) || m.items.find(i => i.kind === "project" && !m.relations.some(r => r.from === i.id)) || m.items.find(i => i.kind !== "product") || m.items[0];
+        const to = m.items.find(i => i !== from && i.kind === "product" && !m.relations.some(r => r.from === from.id && r.to === i.id)) || m.items.find(i => i !== from);
+        m.relations.push({ from: from.id, to: to.id, kind: "uses", version: "" }); drawRels(); } }, "＋ Add relation"));
+    drawRels();
+  }
+  draw();
+  const say = t => { wrong.textContent = t; wrong.hidden = !t; };
+  return askForm({ title: "Products and relations", message: "Classify each Jira project. Products are developed in-house for reuse in projects and other products. Projects are delivered to customers. Assign variants, such as web and desktop editions, to a common family. These settings are stored in this app only; Jira remains unchanged.", ok: "Save", focus: focus ? ".on .modes button" : ".modes button" }, [box, wrong], () => {
+    if (m.relations.some(r => r.from === r.to)) return say("A relation needs two different items."), null;
+    const bare = m.items.find(i => String(i.id).startsWith("new-") && (!i.components.length || !i.name.trim()));
+    if (bare) return say("Each part of a Jira project requires a name and at least one component."), null;
+    return m;
+  }).then(v => v ? savePf(v) : null);
+}
+
+// ---- needs and deltas of a project
+async function loadNeeds() {
+  return pfPage("lead-needs", async box => {
+    const list = PF.data.items.filter(i => i.uses.length);
+    if (!list.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No project uses a product yet. Define the relations first.", " ", el("button", { onclick: () => showTab("lead-portfolio") }, "Overview")));
+    if (!list.some(i => i.id === PF.item)) { PF.item = (list.find(i => i.kind === "project") || list[0]).id; PF.only = ""; PF.needs = null; }
+    if (PF.only && !pfItem(PF.item).uses.includes(PF.only)) PF.only = "";
+    if (!PF.needs) { try { PF.needs = await api(`/api/portfolio/items/${encodeURIComponent(PF.item)}/needs${PF.only ? `?with=${encodeURIComponent(PF.only)}` : ""}`); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); } }
+    if (onPage("lead-needs")) renderNeeds();
+  });
+}
+const again = patch => { Object.assign(PF, patch, { needs: null, picked: new Set(), tests: null }); loadNeeds(); };
+function itemSel(value, list, on, label) { const s = trkSel(value, list.map(i => [i.id, i.name]), on, label); s.setAttribute("translate", "no"); return s; }
+function renderNeeds() {
+  const v = PF.needs, box = $("#lead-needs"), d = PF.data, list = d.items.filter(i => i.uses.length), open = toCompare([v.id]);
+  const seg = (m, label, n) => el("button", { type: "button", class: PF.mode === m ? "on" : "", "aria-pressed": String(PF.mode === m), onclick: () => { PF.mode = m; renderNeeds(); } }, label, n != null ? el("span", { class: "seg-n" }, n) : null);
+  const product = p => el("div", { class: "card pf-prod" + (PF.only === p.id ? " on" : "") },
+    el("div", { class: "pf-prod-h" }, el("button", { type: "button", class: "linkish", translate: "no", title: tr1(PF.only === p.id ? "Show all products" : "Show only this product"), onclick: () => again({ only: PF.only === p.id ? "" : p.id }) }, p.name), p.version ? el("span", { class: "ver-pill", translate: "no", title: tr1("Version in use") }, p.version) : null, el("span", { class: "grow" }), el("b", {}, pctText(p.counts))),
+    fitBar(p.counts), el("div", { class: "muted pf-sub" }, `${p.capabilities_used} of ${plural(p.capabilities, "capability", "capabilities")} used`, p.parts.length ? [" · ", el("span", { translate: "no" }, p.parts.join(", "))] : null),
+    p.upgrade && (p.upgrade.needs || p.upgrade.capabilities.length || p.upgrade.fixes.length) ? upgradeNote(p) : null);
+  fill(box, PF_JOB,
+    el("div", { class: "toolbar" }, itemSel(v.id, list, id => again({ item: id, only: "", state: "" }), "Project"),
+      el("div", { class: "modes", role: "group" }, seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope")),
+      el("span", { class: "grow" }), el("a", { class: "button", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx`, download: "" }, "Excel"), compareBtn({ items: [v.id] })),
+    pfNotes({ notes: open && v.counts.open === v.counts.total ? ["These requirements have not been compared with the products yet. Select Compare to start the analysis."] : [] }),
+    el("div", { class: "pf-prods" }, v.products.map(product)),
+    PF.mode === "scope" ? scopeView(v) : needsList(v));
+}
+function upgradeNote(p) {
+  const u = p.upgrade, last = u.versions[u.versions.length - 1];
+  const line = (n, one, many) => n ? plural(n, one, many) : "";
+  const parts = [line(u.needs, "requirement") && `${line(u.needs, "requirement")} covered`, line(u.capabilities.length, "new capability", "new capabilities"), line(u.fixes.length, "fix", "fixes")].filter(Boolean);
+  return el("details", { class: "pf-up" }, el("summary", {}, el("span", {}, "With version"), " ", el("b", { translate: "no" }, last), ": ", parts.map((t, i) => [i ? " · " : "", el("span", {}, t)])),
+    el("ul", {}, u.capabilities.map(c => el("li", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text))), u.fixes.map(c => el("li", {}, jk(c.key), " ", el("span", { translate: "no" }, c.summary), " ", el("span", { class: "bchip ok" }, "Fixed")))));
+}
+function needsList(v) {
+  const n = s => v.counts[s], shown = v.needs.filter(x => !PF.state || x.status === PF.state || (PF.state === "changed" && x.by.some(b => b.cap_changed || b.need_changed)));
+  const changed = v.needs.filter(x => x.by.some(b => b.cap_changed || b.need_changed)).length;
+  const chip = (s, label, c, sign) => c || PF.state === s ? el("button", { type: "button", class: "fitf" + (PF.state === s ? " on" : ""), "aria-pressed": String(PF.state === s), onclick: () => { PF.state = PF.state === s ? "" : s; renderNeeds(); } }, sign ? el("i", { class: sign }) : null, el("span", {}, label), el("b", {}, c)) : null;
+  const picked = [...PF.picked].filter(id => v.needs.some(x => x.id === id));
+  const row = x => {
+    const by = x.by.filter(b => b.caps.length), best = x.by[0], delta = (by.length ? by : x.by).map(b => b.delta).find(Boolean);
+    return el("tr", { "data-text": [x.key, x.text, x.area, delta, ...by.flatMap(b => [b.name, ...b.caps.flatMap(c => [c.key, c.text])])].join(" ").toLowerCase(), "data-need": x.id },
+      el("td", { class: "ck" }, el("input", { type: "checkbox", "aria-label": `Select ${x.key}`, ...(PF.picked.has(x.id) ? { checked: "" } : {}), onchange: e => { e.target.checked ? PF.picked.add(x.id) : PF.picked.delete(x.id); renderNeeds(); } })),
+      el("td", {}, pfKey(x), x.doc ? el("span", { class: "muted pf-sub", translate: "no" }, " " + x.doc) : null, el("div", { translate: "no" }, x.text)),
+      el("td", {}, fitChip(x.status), best?.how === "manual" ? el("div", { class: "muted pf-sub" }, "set manually") : best?.how === "similarity" ? el("div", { class: "muted pf-sub", title: "The AI returned no result for this requirement." }, "by text similarity") : null),
+      el("td", {}, by.map(b => el("div", { class: "pf-by" }, v.products.length > 1 ? el("span", { class: "muted", translate: "no" }, b.name + ": ") : null, b.caps.map(c => el("div", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text), c.open_issues ? [" ", el("button", { type: "button", class: "wchip mid", onclick: () => openImpact(c.key) }, plural(c.open_issues, "open issue"))] : null)),
+          b.from_version ? el("div", { class: "pf-sub f-latx" }, `from version ${b.from_version}, in use: ${b.used_version}`) : null, b.cap_changed ? el("div", { class: "pf-sub s-mid" }, "capability changed since the comparison") : null, b.need_changed ? el("div", { class: "pf-sub s-mid" }, "requirement changed since the comparison") : null)), by.length ? null : el("span", { class: "muted" }, "–")),
+      el("td", { translate: "no", class: "pf-delta" }, delta || el("span", { class: "muted" }, "–")),
+      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified, tr1("Latest result in the test executions of this project")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)]))] : verChip("no_test")),
+      el("td", { class: "pt-go" }, menuBtn("⋯", [{ label: "Set the result…", hint: "Covered, partly covered, not covered or project-specific", onclick: () => decideFit([x.id]) }, x.by.some(b => b.how === "manual") ? { label: "Remove the manual result", hint: "The next comparison decides.", onclick: () => putFit({ from: v.id, to: x.by.find(b => b.how === "manual").to, needs: [x.id], status: "auto" }) } : null,
+        x.jira ? { label: "Open the project's test drafts", onclick: () => openProject(v.project, "drafts") } : null], { cls: "small", title: "Actions", aria: "Actions" })));
+  };
+  const areas = v.areas.map(a => [a, shown.filter(x => x.area === a.name)]).filter(a => a[1].length);
+  return [
+    el("div", { class: "toolbar pf-fil" }, el("div", { class: "fitfs", role: "group", "aria-label": "Filter by result" }, chip("", "All", v.needs.length), FIT_ORDER.map(s => chip(s, FIT[s][0], n(s), FIT[s][2])), changed ? chip("changed", "Changed", changed) : null), el("span", { class: "grow" }),
+      searchBox("pf-need-q", "Search requirements…", "#lead-needs tr[data-need]", "#pf-need-hits"), el("span", { id: "pf-need-hits", class: "muted" })),
+    picked.length ? el("div", { class: "selbar on" }, el("b", {}, `${picked.length} selected`), el("button", { class: "small", onclick: () => decideFit(picked) }, "Set the result…"), el("button", { class: "linkish", onclick: () => { PF.picked.clear(); renderNeeds(); } }, "Clear selection")) : null,
+    shown.length ? el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable pf-needs" },
+      el("thead", {}, el("tr", {}, ["", "Requirement", "Result", "Capabilities of the product", "Delta", "Verified in the project", ""].map(h => el("th", {}, h)))),
+      areas.map(([a, rows]) => el("tbody", {}, v.areas.length > 1 ? el("tr", { class: "pf-area" }, el("th", { colspan: 7 }, el("div", {}, a.name ? el("b", { translate: "no" }, a.name) : el("b", {}, "Other"), el("span", { class: "muted" }, pctText(a.counts)), fitBar(a.counts)))) : null, rows.map(row)))))) : el("div", { class: "empty" }, v.needs.length ? "No requirements match the filter." : "No stories or requirements were found in this project.")];
+}
+async function putFit(body) {
+  try { await api("/api/portfolio/match", { method: "PUT", body: JSON.stringify(body) }); } catch (e) { return msg("Error: " + e.message); }
+  if (body.variant) { PF.fam = null; loadFamily(); } else again({});
+  msg("Saved.");
+}
+// The user's own verdict about needs: with which product, what it is, which capabilities, what differs.
+// A result set by hand: which product or variant, what it is, by which capabilities, with which delta.
+async function fitForm(o) {
+  let to = o.to, status = o.status, caps = null;
+  const chosen = new Set(o.caps), list = el("div", { class: "pick-list pf-caps" }), wrong = el("p", { class: "s-bad", hidden: "" });
+  const delta = el("textarea", { rows: 2, maxlength: 500, translate: "no" }, o.delta), q = el("input", { type: "search", class: "search", placeholder: "Search capabilities…", oninput: () => draw() });
+  const capBox = el("div", { class: "ask-label" }, el("span", {}, o.capLabel), q, list), deltaBox = askField(o.deltaLabel, delta);
+  const load = async () => { caps = null; draw(); try { caps = (await api(`/api/portfolio/items/${encodeURIComponent(to)}/capabilities`)).capabilities; } catch (e) { caps = []; } draw(); };
+  const draw = () => {
+    const covers = status === "covered" || status === "partial", w = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    capBox.hidden = !covers; deltaBox.hidden = !(status === "partial" || (status === "missing" && !o.variant));
+    if (!caps) return fill(list, el("span", { class: "muted" }, "Loading…"));
+    const hits = caps.filter(c => w.every(x => `${c.key} ${c.text} ${c.area}`.toLowerCase().includes(x))).sort((a, b) => chosen.has(b.id) - chosen.has(a.id));
+    fill(list, hits.slice(0, 200).map(c => el("label", {}, el("input", { type: "checkbox", ...(chosen.has(c.id) ? { checked: "" } : {}), onchange: e => { e.target.checked ? chosen.add(c.id) : chosen.delete(c.id); } }), el("b", { translate: "no" }, c.key), el("span", { translate: "no" }, c.text))));
+  };
+  const which = o.products?.length > 1 ? askField("Product", (() => { const s = trkSel(to, o.products.map(p => [p.id, p.name]), x => { to = x; chosen.clear(); load(); }); s.setAttribute("translate", "no"); return s; })()) : null;
+  const stat = askField("Result", trkSel(status, o.states, x => { status = x; draw(); }), o.hint);
+  load();
+  const r = await askForm({ title: o.title, ok: "Save", focus: "select" }, [which, stat, capBox, deltaBox, wrong].filter(Boolean), () => {
+    if ((status === "covered" || status === "partial") && !chosen.size) { wrong.textContent = "Select at least one capability."; wrong.hidden = false; return null; }
+    return { from: o.from, to, variant: !!o.variant, needs: o.needs, status, caps: [...chosen], delta: delta.value };
+  });
+  if (r) putFit(r);
+}
+function decideFit(ids) {
+  const v = PF.needs, rows = v.needs.filter(x => ids.includes(x.id)), first = rows[0], cur = first.by[0], to = PF.only || cur?.to || v.products[0].id;
+  return fitForm({ title: rows.length === 1 ? `Result for ${first.key}` : `Result for ${rows.length} requirements`, from: v.id, to, products: v.products, needs: ids,
+    status: ["covered", "partial", "missing", "own"].includes(cur?.status) ? cur.status : "covered", states: ["covered", "partial", "missing", "own"].map(s => [s, FIT[s][0]]),
+    caps: cur?.to === to ? cur.caps.map(c => c.id) : [], delta: rows.length === 1 ? cur?.delta || "" : "", capLabel: "Capabilities that cover it", deltaLabel: "Delta (what the project adds or changes)",
+    hint: "The manual result is retained in later comparisons until the text of the requirement changes." });
+}
+
+// ---- what to test in the project
+function scopeView(v) {
+  const s = v.scope;
+  if (!PF.tests) PF.tests = new Set(s.tests.filter(t => !t.here).map(t => t.key));
+  const ran = r => r ? el("span", { class: "run " + (/^pass/i.test(r.status) ? "pass" : /^fail/i.test(r.status) ? "fail" : "other"), title: r.execution }, r.status) : el("span", { class: "muted" }, "not run");
+  const needRow = x => el("tr", {}, el("td", {}, pfKey(x), el("div", { translate: "no" }, x.text)), el("td", { translate: "no", class: "pf-delta" }, x.delta.join(" ") || el("span", { class: "muted" }, "–")),
+    el("td", {}, x.tests.length ? x.tests.map(t => el("div", {}, jk(t.key), " ", el("span", { translate: "no" }, t.summary || ""), " ", ran(t.here))) : el("span", { class: "s-mid" }, "no test yet")));
+  const table = (heads, rows) => el("div", { class: "tbl-scroll" }, el("table", { class: "pf" }, el("thead", {}, el("tr", {}, heads.map(h => el("th", {}, h)))), el("tbody", {}, rows)));
+  const n = PF.tests.size, all = s.tests.length;
+  const redraw = () => renderNeeds();
+  const noTest = c => c ? el("span", { class: "s-mid" }, plural(c, "requirement") + " without a test") : null;
+  const reuse = el("div", {},
+    s.tests.length ? [el("div", { class: "toolbar" }, el("span", { class: "muted" }, `${n} of ${plural(all, "test")} selected`),
+        el("button", { class: "linkish", onclick: () => { PF.tests = new Set(s.tests.filter(t => !t.here).map(t => t.key)); redraw(); } }, "Not run yet"), el("button", { class: "linkish", onclick: () => { PF.tests = new Set(s.tests.map(t => t.key)); redraw(); } }, "All"), el("button", { class: "linkish", onclick: () => { PF.tests = new Set(); redraw(); } }, "None"), el("span", { class: "grow" }),
+        el("button", { class: "small primary", disabled: n ? null : "", onclick: () => makeExecution(v, [...PF.tests]) }, "Create test execution…")),
+      table(["", "Test", "Product", "Requirements", "Result in the product", "Result in this project"], s.tests.map(t => el("tr", {}, el("td", { class: "ck" }, el("input", { type: "checkbox", "aria-label": `Select ${t.key}`, ...(PF.tests.has(t.key) ? { checked: "" } : {}), onchange: e => { e.target.checked ? PF.tests.add(t.key) : PF.tests.delete(t.key); redraw(); } })),
+        el("td", {}, jk(t.key), " ", el("span", { translate: "no" }, t.summary || "")), el("td", { translate: "no" }, pfName(t.of)), el("td", { translate: "no" }, t.needs.join(", ")), el("td", {}, ran(t.result)), el("td", {}, ran(t.here)))))]
+      : el("p", { class: "muted" }, "The capabilities in use have no tests in the product."),
+    s.reuse_untested ? el("p", { class: "s-mid" }, `${plural(s.reuse_untested, "covered requirement")} without a test in the product or in the project: ${s.reuse.filter(x => !x.tests.length && !x.product_tests.length).map(x => x.key).join(", ")}`) : null);
+  return [el("p", { class: "muted", style: "margin:0 0 8px" }, "Test effort is focused on the differences between project and product: existing product tests for covered requirements, additional tests for deltas, and complete tests for functions the product does not provide."),
+    folds(foldRow("pf-reuse", "Run the product's tests", all, s.not_run ? `${s.not_run} not run in this project yet` : "all run in this project", reuse, true),
+      foldRow("pf-delta", "Test the deltas", s.delta.length, noTest(s.delta_untested), s.delta.length ? table(["Requirement", "Delta", "Tests in this project"], s.delta.map(needRow)) : el("p", { class: "muted" }, "No partly covered requirements."), true),
+      foldRow("pf-full", "Test completely", s.full.length, noTest(s.full_untested), s.full.length ? table(["Requirement", "Delta", "Tests in this project"], s.full.map(needRow)) : el("p", { class: "muted" }, "No requirements outside the products."), true)),
+    v.counts.open ? el("p", { class: "muted" }, `${plural(v.counts.open, "requirement")} not compared yet and not listed here.`) : null];
+}
+async function makeExecution(v, tests, title = "Product tests in") {
+  const vs = pfItem(v.id)?.versions || [], ver = trkSel("", [["", "No version"], ...vs.map(x => [x, x])], () => {}, "Fix version");
+  const summary = await ask(`Creates a test execution with ${plural(tests.length, "test")} in the Jira project ${v.project}.`, { title: "Create test execution", ok: "Create in Jira", needs: { kinds: ["execution"], project: v.project },
+    input: { label: "Name", required: true, value: tr1(title) + ` ${v.name}` }, extra: askField("Fix version", ver) });
+  if (!summary) return;
+  try {
+    const r = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/execution`, { method: "POST", body: JSON.stringify({ summary, tests, version: ver.value }) });
+    if (r.dry_run) return msg(`Dry run: a test execution with ${plural(tests.length, "test")} would be created. Nothing was changed in Jira.`);
+    if (r.error) return msg("Error: " + r.error);
+    msg(el("span", {}, el("span", {}, "Created:"), " ", jk(r.key)));
+    runPf({ items: [v.id] });
+  } catch (e) { msg("Error: " + e.message); }
+}
+
+// ---- capabilities of a product
+async function loadCaps() {
+  return pfPage("lead-caps", async box => {
+    const items = PF.data.items;
+    if (!items.some(i => i.id === PF.cap)) { PF.cap = (items.find(i => i.used_by.length && i.kind === "product") || items.find(i => i.used_by.length) || items.find(i => i.kind === "product") || items[0])?.id || ""; PF.caps = null; }
+    if (!PF.cap) return fill(box, PF_JOB, el("div", { class: "empty" }, "No products or projects yet."));
+    if (!PF.caps) { try { PF.caps = await api(`/api/portfolio/items/${encodeURIComponent(PF.cap)}/capabilities`); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); } }
+    if (onPage("lead-caps")) renderCaps();
+  });
+}
+function renderCaps() {
+  const v = PF.caps, box = $("#lead-caps"), order = { product: 0, project: 1, "": 2 }, list = [...PF.data.items].sort((a, b) => (b.used_by.length > 0) - (a.used_by.length > 0) || order[a.kind] - order[b.kind]);
+  const seg = (m, label, n) => el("button", { type: "button", class: PF.capMode === m ? "on" : "", "aria-pressed": String(PF.capMode === m), onclick: () => { PF.capMode = m; renderCaps(); } }, label, n != null ? el("span", { class: "seg-n" }, n) : null);
+  fill(box, PF_JOB,
+    el("div", { class: "toolbar" }, itemSel(v.id, list, id => { PF.cap = id; PF.caps = null; PF.capShow = ""; PF.capOpen.clear(); loadCaps(); }, "Product"),
+      el("div", { class: "modes", role: "group" }, seg("matrix", "By project", v.capabilities.length), seg("asks", "Requested by projects", v.asks.length)), el("span", { class: "grow" }),
+      el("a", { class: "button", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx`, download: "" }, "Excel")),
+    PF.capMode === "asks" ? asksView(v) : capMatrix(v));
+}
+function capMatrix(v) {
+  const c = v.capabilities, tests = { "": () => true, used: x => x.used, shared: x => x.used > 1, unused: x => !x.used, issues: x => x.issues.length || x.verified === "failed", untested: x => !x.tests };
+  const shown = c.filter(tests[PF.capShow] || (() => true)), n = k => c.filter(tests[k]).length;
+  const chip = (k, label) => el("button", { type: "button", class: "fitf" + (PF.capShow === k ? " on" : ""), "aria-pressed": String(PF.capShow === k), onclick: () => { PF.capShow = k; renderCaps(); } }, el("span", {}, label), el("b", {}, n(k)));
+  const areas = [...new Set(shown.map(x => x.area))].sort((a, b) => !a - !b), cols = 5 + v.users.length;
+  const toggle = x => { PF.capOpen.has(x.id) ? PF.capOpen.delete(x.id) : PF.capOpen.add(x.id); renderCaps(); };
+  const cell = (x, u) => { const b = x.by[u.id]; return el("td", { class: "pf-cell" }, b ? el("button", { type: "button", class: "fit " + FIT[b.status][2], title: `${tr1(FIT[b.status][0])}: ${b.needs.map(q => q.key).join(", ")}`, "aria-label": `${u.name}: ${tr1(FIT[b.status][0])}`, onclick: () => toggle(x) }, el("i", { "aria-hidden": "true" }, FIT[b.status][1]), b.needs.length > 1 ? el("span", {}, b.needs.length) : null) : u.compared ? el("span", { class: "muted", "aria-label": tr1("not used") }, "·") : el("span", { class: "muted", title: "Not compared" }, "?")); };
+  const rows = x => [el("tr", { "data-text": `${x.key} ${x.text} ${x.area}`.toLowerCase(), "data-cap": x.id },
+      el("td", {}, pfKey(x), " ", el("span", { translate: "no" }, x.text), x.versions.length ? el("span", { class: "muted pf-sub", translate: "no" }, ` ${x.versions.join(", ")}`) : null),
+      el("td", {}, el("span", { class: "status" + (x.done ? " published" : "") }, x.status_jira)),
+      el("td", {}, x.tests ? [verChip(x.verified), " ", el("span", { class: "muted pf-sub" }, plural(x.tests, "test"))] : verChip("no_test")),
+      el("td", {}, x.issues.length ? el("button", { type: "button", class: "wchip mid", title: x.issues.map(t => `${t.key} ${t.summary}`).join("\n"), onclick: () => openImpact(x.key) }, x.issues.map(t => t.key).slice(0, 2).join(", ") + (x.issues.length > 2 ? ` +${x.issues.length - 2}` : "")) : el("span", { class: "muted" }, "–")),
+      v.users.map(u => cell(x, u)),
+      el("td", { class: "pt-go" }, x.used ? el("button", { type: "button", class: "small", "aria-expanded": String(PF.capOpen.has(x.id)), onclick: () => toggle(x) }, "Details") : null)),
+    PF.capOpen.has(x.id) && x.used ? el("tr", { class: "pf-more" }, el("td", { colspan: cols }, v.users.filter(u => x.by[u.id]).map(u => el("div", { class: "pf-use" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openNeeds(u.id, v.id) }, u.name), el("ul", {}, x.by[u.id].needs.map(q => el("li", {}, fitChip(q.status), " ", pfKey(q), " ", el("span", { translate: "no" }, q.text), q.delta ? el("div", { class: "muted pf-sub" }, el("span", {}, "Delta:"), " ", el("span", { translate: "no" }, q.delta)) : null))))))) : null];
+  return [v.users.length ? null : el("div", { class: "banner" }, "No project uses it yet.", " ", el("button", { class: "small", onclick: () => editPf(v.id) }, "Set relations")),
+    el("div", { class: "toolbar pf-fil" }, el("div", { class: "fitfs", role: "group", "aria-label": "Filter" }, chip("", "All"), v.users.length ? [chip("used", "In use"), v.users.length > 1 ? chip("shared", "In several projects") : null, chip("unused", "Not used")] : null, chip("issues", "With issues"), chip("untested", "Without a test")), el("span", { class: "grow" }),
+      searchBox("pf-cap-q", "Search capabilities…", "#lead-caps tr[data-cap]", "#pf-cap-hits"), el("span", { id: "pf-cap-hits", class: "muted" })),
+    shown.length ? el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable pf-matrix" },
+      el("thead", {}, el("tr", {}, ["Capability", "Status", "Tests", "Open NCRs and bugs"].map(h => el("th", {}, h)), v.users.map(u => el("th", { class: "pf-cell" }, el("button", { type: "button", class: "linkish", translate: "no", title: u.name + (u.version ? ` · ${u.version}` : ""), onclick: () => openNeeds(u.id, v.id) }, u.name), u.version ? el("small", { translate: "no" }, u.version) : null)), el("th", {}))),
+      areas.map(a => el("tbody", {}, areas.length > 1 ? el("tr", { class: "pf-area" }, el("th", { colspan: cols }, el("div", {}, a ? el("b", { translate: "no" }, a) : el("b", {}, "Other"), el("span", { class: "muted" }, `${shown.filter(x => x.area === a && x.used).length} of ${shown.filter(x => x.area === a).length} in use`)))) : null, shown.filter(x => x.area === a).map(rows)))))) : el("div", { class: "empty" }, c.length ? "No capabilities match the filter." : "No stories were found in this project."),
+    v.users.length ? fitLegend(true) : null];
+}
+// What projects need and the product does not do: the wishes of several projects first.
+function asksView(v) {
+  if (!v.asks.length) return el("div", { class: "empty" }, v.users.length ? "No open requests. This product fully covers the requirements of its projects." : "No project uses it yet.");
+  const add = async g => {
+    const ok = await ask([`Adds the request to the missing stories of ${v.name}, where a story can be drafted from it. Nothing is created in Jira.`], { title: "Add to missing stories", ok: "Add", list: g.needs.map(n => `${n.name} · ${n.key}: ${n.text}`) });
+    if (!ok) return;
+    try { await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/request`, { method: "POST", body: JSON.stringify({ needs: g.needs.map(n => ({ item: n.item, need: n.id })) }) }); }
+    catch (e) { return msg("Error: " + e.message); }
+    msg(el("span", {}, el("span", {}, "Added to the missing stories."), " ", el("button", { class: "linkish", onclick: () => openProject(v.project, "stories") }, "Open")));
+  };
+  return [el("p", { class: "muted", style: "margin:0 0 8px" }, "Requirements that projects implement themselves because the product covers them only partly or not at all. Similar requirements of several projects are grouped and listed first as candidates for the product."),
+    el("div", { class: "lr-list card pf-asks" }, v.asks.map(g => el("div", { class: "lr-row" }, el("div", { class: "pf-askn" + (g.projects > 1 ? " many" : "") }, el("b", {}, g.projects), el("small", {}, g.projects === 1 ? "project" : "projects")),
+      el("div", {}, g.needs.map(n => el("div", { class: "pf-ask" }, fitChip(n.status), " ", pfKey(n), " ", el("span", { translate: "no" }, n.text), el("span", { class: "muted pf-sub", translate: "no" }, ` · ${n.name}`), n.delta ? el("div", { class: "pf-sub" }, el("span", { class: "muted" }, "Delta:"), " ", el("span", { translate: "no" }, n.delta)) : null))),
+      el("button", { class: "small", onclick: () => add(g) }, "Add to missing stories…"))))];
+}
+
+// ---- families: the variants of a product or project side by side
+const FAM = { common: ["In all variants", "✓", "f-cov"], differs: ["Differs", "◐", "f-par"], some: ["In some variants", "+", "f-lat"], only: ["In one variant only", "1", "f-one"], own: ["Platform-specific", "◇", "f-own"], open: ["Not compared", "○", "f-opn"] };
+const FAM_ORDER = Object.keys(FAM);
+const famChip = s => el("span", { class: "fit " + FAM[s][2] }, el("i", { "aria-hidden": "true" }, FAM[s][1]), el("span", {}, FAM[s][0]));
+const famBar = c => { const parts = FAM_ORDER.filter(s => c[s]), say = s => `${tr1(FAM[s][0])}: ${c[s]}`; return parts.length ? el("div", { class: "fitbar", role: "img", "aria-label": parts.map(say).join(", ") }, parts.map(s => el("div", { class: FAM[s][2], style: `flex:${c[s]}`, title: say(s) }))) : null; };
+function openFamily(name, show = "") { Object.assign(PF, { family: name, famShow: show, fam: null }); showTab("lead-family"); }
+async function loadFamily() {
+  return pfPage("lead-family", async box => {
+    const all = PF.data.families;
+    if (!all.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No families defined. Assign the variants of a product or project, such as web and desktop editions, to a common family.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+    if (!all.some(f => f.name === PF.family)) { PF.family = all[0].name; PF.fam = null; PF.famShow = ""; }
+    if (!PF.fam) { try { PF.fam = await api(`/api/portfolio/family?name=${encodeURIComponent(PF.family)}`); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); } }
+    if (onPage("lead-family")) renderFamily();
+  });
+}
+function renderFamily() {
+  const v = PF.fam, box = $("#lead-family"), c = v.counts, names = PF.data.families.map(f => [f.name, f.name]);
+  const pick = trkSel(v.name, names, x => { PF.family = x; PF.fam = null; PF.famShow = ""; loadFamily(); }, "Family"); pick.setAttribute("translate", "no");
+  const tests = { "": () => true, take: r => r.take, issues: r => r.concerns_others }, shown = v.rows.filter(tests[PF.famShow] || (r => r.state === PF.famShow));
+  const chip = (s, label, n, sign) => n || PF.famShow === s ? el("button", { type: "button", class: "fitf" + (PF.famShow === s ? " on" : ""), "aria-pressed": String(PF.famShow === s), onclick: () => { PF.famShow = PF.famShow === s ? "" : s; renderFamily(); } }, sign ? el("i", { class: sign }) : null, el("span", {}, label), el("b", {}, n)) : null;
+  const variant = i => el("div", { class: "card pf-prod" }, el("div", { class: "pf-prod-h" }, el("b", { translate: "no" }, i.name), i.customer ? el("span", { class: "muted pf-sub", translate: "no" }, `· ${i.customer}`) : null),
+    el("div", { class: "muted pf-sub" }, el("span", {}, plural(i.stories, "story", "stories")), i.only ? [" · ", el("span", {}, `${i.only} only in this variant`)] : null),
+    i.take.length ? el("div", { class: "pf-take" }, el("span", { class: "s-mid pf-sub" }, `${plural(i.take.length, "reusable test")} of other variants`), " ", el("button", { type: "button", class: "small", title: "Runs tests of the other variants for shared capabilities that this variant does not test yet", onclick: () => makeExecution(i, i.take, "Tests of other variants in") }, "Create test execution…")) : null);
+  const cell = (r, k) => {
+    const x = r.cells[k];
+    if (!x) return el("td", { class: "pf-vc pf-no" }, "–");
+    return el("td", { class: "pf-vc" }, x.items.map(h => el("div", {}, pfKey(h), h.text !== r.text ? [" ", el("span", { translate: "no" }, h.text)] : null, h.manual ? el("span", { class: "muted pf-sub" }, " set manually") : null, h.delta && h.status === "partial" ? el("div", { class: "pf-sub" }, el("span", { class: "muted" }, "Differs:"), " ", el("span", { translate: "no" }, h.delta)) : null)),
+      el("div", { class: "pf-sub" }, x.take.length ? el("span", { class: "s-mid", title: tr1("Tests of other variants for this capability") + ": " + x.take.join(", ") }, "tested only in another variant") : verChip(x.verified), x.others_run ? el("span", { class: "muted" }, " with tests of another variant") : null));
+  };
+  const issue = t => el("div", { class: "pf-sub" }, el("span", { class: "run " + (t.kind === "bug" ? "other" : "fail") }, t.kind === "ncr" ? "NCR" : t.kind === "bug" ? "Bug" : "Failed"), " ", jk(t.key), v.variants.length > 1 ? el("span", { class: "muted", translate: "no" }, ` ${v.variants[t.of].name}`) : null);
+  const acts = r => v.variants.flatMap((i, k) => k && r.cells[k] ? r.cells[k].items.flatMap(h => [{ label: `Result for ${h.key}…`, hint: "Identical, different or not available in the other variant", onclick: () => decideVariant(r, k, h) },
+    h.manual ? { label: `Remove the manual result of ${h.key}`, hint: "The next comparison decides.", onclick: () => putFit({ from: i.id, to: v.variants[0].id, variant: true, needs: [h.id], status: "auto" }) } : null]) : []).filter(Boolean);
+  const areas = [...new Set(shown.map(r => r.area))].sort((a, b) => !a - !b), cols = v.variants.length + 4;
+  const row = r => el("tr", { "data-row": r.text, "data-text": `${r.text} ${r.area} ${r.cells.flatMap(x => x ? x.items.map(h => h.key + " " + h.text) : []).join(" ")}`.toLowerCase() }, el("td", { translate: "no" }, r.text), el("td", {}, famChip(r.state)), v.variants.map((_, k) => cell(r, k)),
+    el("td", {}, r.issues.length ? [r.issues.map(issue), r.concerns_others ? el("div", { class: "s-mid pf-sub" }, "verify in the other variants") : null] : el("span", { class: "muted" }, "–")),
+    el("td", { class: "pt-go" }, acts(r).length ? menuBtn("⋯", acts(r), { cls: "small", title: "Actions", aria: "Actions" }) : null));
+  fill(box, PF_JOB,
+    el("div", { class: "toolbar" }, pick, el("span", { class: "grow" }), el("a", { class: "button", href: `/api/portfolio/family.xlsx?name=${encodeURIComponent(v.name)}`, download: "" }, "Excel"), compareBtn({ family: v.name })),
+    pfNotes({ notes: v.to_compare && !v.checked_at ? ["These variants have not been compared yet. Select Compare to start the analysis."] : [] }),
+    el("div", { class: "pf-prods" }, v.variants.map(variant)),
+    el("div", { class: "toolbar pf-fil" }, el("div", { class: "fitfs", role: "group", "aria-label": "Filter by result" }, chip("", "All", v.rows.length), FAM_ORDER.map(s => chip(s, FAM[s][0], c[s], FAM[s][2])), chip("take", "Reusable tests", c.take), chip("issues", "Issues relevant to other variants", c.issues)), el("span", { class: "grow" }),
+      searchBox("pf-fam-q", "Search capabilities…", "#lead-family tr[data-row]", "#pf-fam-hits"), el("span", { id: "pf-fam-hits", class: "muted" })),
+    shown.length ? el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable pf-var" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Capability"), el("th", {}, "Result"), v.variants.map(i => el("th", { class: "pf-vc", translate: "no" }, i.name)), el("th", {}, "NCRs, bugs and failed tests"), el("th", {}))),
+      areas.map(a => el("tbody", {}, areas.length > 1 ? el("tr", { class: "pf-area" }, el("th", { colspan: cols }, el("div", {}, a ? el("b", { translate: "no" }, a) : el("b", {}, "Other")))) : null, shown.filter(r => r.area === a).map(row))))))
+      : el("div", { class: "empty" }, v.rows.length ? "No capabilities match the filter." : "No stories were found in this project."));
+}
+function decideVariant(r, k, h) {
+  const v = PF.fam, base = v.variants[0], status = h.status === "open" ? "covered" : r.cells[0] ? h.status : h.status === "own" ? "own" : "missing";
+  return fitForm({ title: `Result for ${h.key}`, from: v.variants[k].id, to: base.id, variant: true, needs: [h.id], status,
+    states: [["covered", "Identical in the other variant"], ["partial", "Differs"], ["missing", "Not available in the other variant"], ["own", "Platform-specific"]],
+    caps: (r.cells[0]?.items || []).map(x => x.id), delta: h.delta, capLabel: el("span", {}, el("span", {}, "Corresponding capability in"), " ", el("b", { translate: "no" }, base.name)), deltaLabel: "Difference",
+    hint: "The manual result is retained in later comparisons until the text of the story changes." });
+}
+
+// ---- impact of changes and problems
+async function loadImpact() {
+  return pfPage("lead-impact", async box => {
+    if (!PF.impact) { try { PF.impact = await api("/api/portfolio/impact" + (PF.of ? `?of=${encodeURIComponent(PF.of)}` : "")); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); } }
+    if (onPage("lead-impact")) renderImpact();
+  });
+}
+function renderImpact() {
+  const v = PF.impact, box = $("#lead-impact"), go = of => { PF.of = of; PF.impact = null; loadImpact(); };
+  const input = el("input", { type: "search", class: "search", placeholder: tr1("Story, test, NCR or bug, e.g. ABC-123"), "aria-label": tr1("Issue key"), translate: "no", value: PF.of, onkeydown: e => { if (e.key === "Enter") go(e.target.value.trim()); } });
+  const why = r => [r.issues.map(t => el("div", { class: "pf-why" }, el("span", { class: "run " + (t.kind === "ncr" ? "fail" : "other") }, t.kind === "ncr" ? "NCR" : "Bug"), " ", jk(t.key), " ", el("span", { translate: "no" }, t.summary), t.severity ? el("span", { class: "muted pf-sub", translate: "no" }, ` ${t.severity}`) : null, t.how === "text" ? el("span", { class: "muted pf-sub", title: "Based on text similarity; there is no link in Jira." }, " assigned by text") : null)),
+    r.failed.map(t => el("div", { class: "pf-why" }, el("span", { class: "run fail" }, "Failed"), " ", jk(t.key), " ", el("span", { translate: "no" }, t.summary || ""), el("span", { class: "muted pf-sub", translate: "no" }, ` ${t.execution}`))),
+    r.changed ? el("div", { class: "pf-why" }, el("span", { class: "run other" }, "Changed"), " ", el("span", {}, "The text of the capability has changed since the comparison.")) : null];
+  const card = r => el("div", { class: "card pf-imp" },
+    el("div", { class: "pf-imp-h" }, el("span", { class: "muted", translate: "no" }, r.name), el("div", {}, pfKey(r), " ", el("b", { translate: "no" }, r.text)), el("span", { class: "grow" }),
+      r.changed ? el("button", { class: "small", title: "Clears the changed status in all projects. Comparison results are retained.", onclick: async () => { try { await api(`/api/portfolio/items/${encodeURIComponent(r.item)}/reviewed`, { method: "POST", body: JSON.stringify({ ids: [r.id] }) }); } catch (e) { return msg("Error: " + e.message); } go(PF.of); } }, "Mark as reviewed") : null,
+      r.tests.length || (r.variants.length && r.own_tests.length) ? menuBtn("Repeat tests ▾", [...r.affected, ...(r.own_tests.length ? r.variants.map(a => ({ ...a, tests: r.own_tests })) : [])].map(a => ({ label: `${a.name}: ${plural(a.tests.length, "test")}`, hint: tr1("Create a test execution in this project"), onclick: () => makeExecution({ id: a.id, name: a.name, project: pfItem(a.id).project }, a.tests) })), { cls: "small" }) : null),
+    why(r),
+    r.affected.length ? el("div", { class: "pf-aff" }, r.affected.map(a => el("div", {}, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => pfItem(a.id)?.counts ? openNeeds(a.id) : openCaps(a.id) }, a.name), a.customer ? el("span", { class: "muted pf-sub", translate: "no" }, a.customer + " ") : null, a.version ? el("span", { class: "ver-pill", translate: "no" }, a.version) : null, a.direct ? null : el("span", { class: "muted pf-sub" }, " indirectly"),
+        el("span", { class: "pf-sub" }, " ", a.needs.map((n, i) => [i ? ", " : "", pfKey(n), " ", el("span", { class: "muted", translate: "no" }, n.text)])), a.without_fix.length ? el("div", { class: "s-mid pf-sub" }, el("span", {}, "Fix not in the version in use:"), " ", a.without_fix.map((t, i) => [i ? ", " : "", jk(t.key), ` (${t.fixed_in.join(", ")})`])) : null)))
+      : r.variants.length ? null : el("p", { class: "muted", style: "margin:6px 0 0" }, "No project uses this capability."),
+    r.variants.length ? el("div", { class: "pf-aff" }, el("div", { class: "muted pf-sub" }, "Corresponding capability in other variants:"), r.variants.map(a => el("div", {}, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openFamily(pfItem(a.id)?.family || "") }, a.name), a.customer ? el("span", { class: "muted pf-sub", translate: "no" }, a.customer + " ") : null, a.items.map((n, i) => [i ? ", " : "", pfKey(n), " ", el("span", { class: "muted pf-sub", translate: "no" }, n.text)])))) : null);
+  fill(box, PF_JOB, el("div", { class: "toolbar" }, input, el("button", { onclick: () => go(input.value.trim()) }, "Show impact"), PF.of ? el("button", { class: "linkish", onclick: () => go("") }, "Show all") : null, el("span", { class: "grow" }), el("span", { class: "muted" }, PF.of ? null : plural(v.rows.length, "capability", "capabilities") + " to review")),
+    v.rows.length ? v.rows.map(card) : el("div", { class: "empty" }, PF.of ? `${PF.of} is not a story, test, NCR or bug of a product in this view, or it was created after the last reading.` : PF.data.relations.length ? "✓ No open NCRs, bugs, failed tests or changes in the capabilities in use." : "No relations defined. Specify which projects use which products first."),
+    v.unreached && !PF.of ? el("p", { class: "muted" }, `${plural(v.unreached, "capability", "capabilities")} with open issues, but not used by any project.`) : null,
+    v.loose.length && !PF.of ? foldsLoose(v.loose) : null);
+}
+const foldsLoose = l => folds(foldRow("pf-loose", "Open NCRs and bugs without a story", l.reduce((n, x) => n + x.issues.length, 0), "The impact cannot be determined until these issues are linked to a story in Jira.", el("ul", { class: "pf-looses" }, l.flatMap(x => x.issues.map(t => el("li", {}, el("span", { class: "muted", translate: "no" }, x.name), " ", jk(t.key), " ", el("span", { translate: "no" }, t.summary)))))));
+
+// ---------------------------------------------------------------- test status
+async function loadStatus(fresh) {
+  const box = $("#lead-status");
+  try { LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, errorBox(e.message)); }
+  const p = LEAD.portfolio;
+  if (!p.projects.length) return fill(box, el("div", { class: "empty" }, "No projects selected. ", el("button", { onclick: () => showTab("lead-portfolio") }, "Choose projects")));
   if (fresh) { LEAD.releases = null; LEAD.plans = null; }
-  renderDashboard();
-  if (p.projects.some(x => x.running)) { clearTimeout(loadPortfolio.t); loadPortfolio.t = setTimeout(() => { if (!$("#lead-portfolio").hidden) loadPortfolio(); }, 3000); }
+  renderStatus();
+  if (p.projects.some(x => x.running)) { clearTimeout(loadStatus.t); loadStatus.t = setTimeout(() => { if (onPage("lead-status")) loadStatus(); }, 3000); }
   // releases and test runs need Jira: read in the background
   const q = fresh ? "?fresh=1" : "";
   try {
     const [r, t] = await Promise.all([api("/api/lead/releases" + q), api("/api/lead/plans" + q)]);
     LEAD.releases = r; LEAD.plans = t; LEAD.jiraError = null;
   } catch (e) { LEAD.jiraError = e.message; }
-  if (!$("#lead-portfolio").hidden) renderDashboard();
+  if (onPage("lead-status")) renderStatus();
 }
 
-// What the lead should act on first, most urgent first: releases at risk, late or failing test
-// runs, work nobody has, projects at risk. Work waiting inside a project is in the projects table.
+// What to act on first, most urgent first: recurring NCRs, failed test runs, releases and
+// projects at risk. Work waiting inside a project is in the projects table.
 function needsAttention(p, r, t) {
   const out = [];
   const add = (sev, label, what, action) => out.push({ sev, label, what, action });
-  for (const x of (r?.releases || []).filter(x => x.level === "risk" && x.days_left != null && x.days_left <= 14))
-    add(3, "Release at risk", [el("b", { translate: "no" }, `${x.project} ${x.version}`), " · ", el("span", { class: x.days_left < 0 ? "s-bad" : "" }, dueText(x.days_left)), x.reasons[0] ? [" · ", el("span", {}, x.reasons[0])] : null],
-      ["See release", () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); }]);
   for (const x of p.projects.filter(x => x.ncrs_recurred))
     add(3, "Recurring NCRs", [el("b", { translate: "no" }, x.key), " · ", el("span", {}, plural(x.ncrs_recurred, "resolved NCR") + " recurred")], ["Check NCRs", () => openProject(x.key, "ncr")]);
-  const items = (t?.items || []).filter(i => !i.done);
-  for (const i of items.filter(i => i.overdue))
-    add(3, "Overdue", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, dueText(i.days_to_due)), " · ", i.assignee ? el("span", { translate: "no" }, i.assignee) : el("span", { class: "s-mid" }, "unassigned")],
-      i.kind === "execution" ? ["Open ›", () => openExec(i.project, i.key)] : ["See plans", () => showTab("lead-plans")]);
-  for (const i of items.filter(i => i.days_after_release != null && !i.overdue))
-    add(3, "Ends after the release", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-mid" }, `ends ${plural(i.days_after_release, "day")} after ${i.next_release_name}`)],
-      i.kind === "execution" ? ["Open ›", () => openExec(i.project, i.key)] : ["See plans", () => showTab("lead-plans")]);
-  for (const i of items.filter(i => i.kind === "execution" && i.runs?.fail))
-    add(2, "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
-  for (const i of items.filter(i => !i.assignee && !i.overdue && i.days_to_due != null && i.days_to_due <= 14))
-    add(2, "Unassigned", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", {}, dueText(i.days_to_due))], ["Assign", () => { LEAD.planFilter.who = ""; showTab("lead-plans"); }]);
+  for (const i of (t?.items || []).filter(i => !i.done && i.kind === "execution" && i.runs?.fail))
+    add(3, "Failed tests", [jk(i.key), " ", el("span", { translate: "no" }, i.summary), " · ", el("span", { class: "s-bad" }, `${i.runs.fail} of ${i.runs.total} failed`)], ["Open ›", () => openExec(i.project, i.key)]);
+  for (const x of (r?.releases || []).filter(x => x.level === "risk"))
+    add(2, "Release at risk", [el("b", { translate: "no" }, `${x.project} ${x.version}`), x.reasons[0] ? [" · ", el("span", {}, x.reasons[0])] : null], ["See release", () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); }]);
   for (const x of p.projects.filter(x => x.health.level === "risk" && !x.ncrs_recurred))
     add(2, "Project at risk", [el("b", { translate: "no" }, x.key), x.health.reasons?.[0] ? [" · ", el("span", {}, x.health.reasons[0])] : null], ["Open ›", () => openProject(x.key)]);
   return out.sort((a, b) => b.sev - a.sev);
-}
-
-// Releases, plans and executions due soon, grouped by day (overdue ones first).
-function agendaList(agenda) {
-  const groups = [];
-  for (const i of agenda) {
-    const k = i.days < 0 ? "late" : i.date;
-    let g = groups.find(g => g.k === k);
-    if (!g) groups.push(g = { k, days: i.days, date: i.date, items: [] });
-    g.items.push(i);
-  }
-  return el("div", { class: "agenda" }, groups.map(g => el("div", { class: "ag-day" },
-    el("div", { class: "ag-when" + (g.k === "late" ? " late" : "") }, g.k === "late" ? el("b", {}, "Overdue")
-      : [el("b", {}, fmtDay(g.date)), " ", el("span", { class: "muted" }, dueText(g.days))]),
-    el("ul", {}, g.items.map(i => el("li", { class: "go", tabindex: 0, onclick: e => { if (!e.target.closest("a")) i.go(); }, onkeydown: e => { if (e.key === "Enter") i.go(); } },
-      el("span", { class: "kind-tag" }, i.kind),
-      el("span", { class: "ag-what", translate: "no", title: i.title || null }, i.what),
-      el("span", { class: "ag-tag" }, g.k === "late" ? el("span", { class: "s-bad ag-late" }, dueText(i.days)) : null, i.tag)))))));
 }
 
 // One row per project: status, coverage, next release, test runs and the work waiting in it.
@@ -2428,7 +3048,7 @@ function projectsTable(p, r, t) {
   const open = (t?.items || []).filter(i => !i.done);
   const order = { risk: 0, watch: 1, unknown: 2, good: 3 };
   const ps = [...p.projects].sort((a, b) => (order[a.health.level] ?? 2) - (order[b.health.level] ?? 2) || a.key.localeCompare(b.key));
-  const analyze = async (x, ev) => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadPortfolio, 800); };
+  const analyze = async (x, ev) => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadStatus, 800); };
   const waiting = x => {
     const a = x.attention || {}, g = x.story_gaps, missing = g ? g.open + g.drafted : 0, spec = g?.spec?.missing || 0;
     const w = [
@@ -2455,8 +3075,8 @@ function projectsTable(p, r, t) {
         : el("span", { class: "muted" }, "Not analysed yet")),
       el("td", {}, !r ? el("span", { class: "muted" }, "…") : rel ? el("button", { type: "button", class: "linkish pt-rel", title: "See the release", onclick: () => { LEAD.relFocus = `${rel.project} ${rel.version}`; showTab("lead-releases"); } },
           el("span", {}, el("b", { translate: "no" }, rel.version), " ", lvl(rel.level)),
-          el("span", { class: "muted pt-sub" + (rel.days_left < 0 ? " s-bad" : "") }, rel.release_date ? `${fmtDay(rel.release_date)} · ${dueText(rel.days_left)}` : "no release date"))
-        : el("span", { class: "muted" }, "none due")),
+          el("span", { class: "muted pt-sub" }, rel.release_date ? fmtDay(rel.release_date) : "no release date"))
+        : el("span", { class: "muted" }, "–")),
       el("td", {}, !t ? el("span", { class: "muted" }, "…") : runs?.total ? runsBar(runs) : el("span", { class: "muted" }, execs.length ? "no results read" : "no open execution")),
       el("td", {}, waiting(x)),
       el("td", { class: "pt-an" }, x.running ? el("span", { class: "muted" }, `Analysing… ${x.running.done}/${x.running.total}`)
@@ -2470,13 +3090,12 @@ function projectsTable(p, r, t) {
       el("tbody", {}, ps.map(row)))));
 }
 
-function renderDashboard() {
-  const p = LEAD.portfolio, r = LEAD.releases, t = LEAD.plans, box = $("#lead-portfolio");
+function renderStatus() {
+  const p = LEAD.portfolio, r = LEAD.releases, t = LEAD.plans, box = $("#lead-status");
   const ps = p.projects, sum = f => ps.reduce((a, x) => a + (f(x) || 0), 0);
   const reqs = sum(x => x.latest?.totals?.requirements), covered = sum(x => x.latest?.totals?.covered);
   const count = l => ps.filter(x => x.health.level === l).length;
-  const soon = (r?.releases || []).filter(x => x.days_left != null && x.days_left <= 14);
-  const open = (t?.items || []).filter(i => !i.done), execs = open.filter(i => i.kind === "execution");
+  const execs = (t?.items || []).filter(i => !i.done && i.kind === "execution");
   const rs = runSum(execs), passRate = rs.pass + rs.fail ? Math.round(100 * rs.pass / (rs.pass + rs.fail)) : null;
   const ran = rs.total - rs.todo - rs.executing;
   const ncrs = sum(x => x.attention?.open_ncrs), recurred = sum(x => x.ncrs_recurred), ncrProjects = ps.filter(x => x.attention?.open_ncrs);
@@ -2484,41 +3103,24 @@ function renderDashboard() {
   const tile = (v, label, sub, cls, go, title) => el("button", { type: "button", class: "kpi dk go", onclick: go, title: title || null },
     el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), sub ? el("div", { class: "sub" }, sub) : null);
   const loadingJira = !r && !LEAD.jiraError;
-  setRead("lead-portfolio", r?.read_at, () => loadPortfolio(true), loadingJira);
+  setRead("lead-status", r?.read_at, () => loadStatus(true), loadingJira);
   const att = needsAttention(p, r, t), shownAtt = LEAD.allAttention ? att : att.slice(0, 6);
-  const agenda = [
-    ...soon.map(x => ({ days: x.days_left, date: x.release_date, kind: "Release", what: el("b", { translate: "no" }, `${x.project} ${x.version}`), tag: lvl(x.level), go: () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); } })),
-    ...open.filter(i => i.days_to_due != null && i.days_to_due <= 14).map(i => ({ days: i.days_to_due, date: i.due_date, kind: i.kind === "plan" ? "Plan" : "Execution", title: `${i.key} ${i.summary}`,
-      what: [jk(i.key), " ", el("span", { translate: "no" }, i.summary)],
-      tag: i.runs?.total ? el("span", { class: "muted", title: `${i.runs.pass} passed, ${i.runs.fail} failed, ${i.runs.todo + i.runs.executing} not run` }, `${i.runs.total - i.runs.todo - i.runs.executing} of ${i.runs.total} run`) : el("span", { class: "status" }, i.status),
-      go: () => i.kind === "execution" ? openExec(i.project, i.key) : showTab("lead-plans") })),
-  ].sort((a, b) => a.days - b.days);
   fill(box,
-    el("div", { class: "toolbar" },
-      el("span", { class: "muted" }, `${plural(ps.length, "project")} you follow`), el("span", { class: "grow" }),
-      el("button", { "aria-expanded": !!LEAD.chooserOpen, onclick: () => { LEAD.chooserOpen = !LEAD.chooserOpen; renderDashboard(); } }, "Choose projects")),
-    LEAD.chooserOpen ? projectChooser(false) : null,
-    LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : leadProblems(() => loadPortfolio(true), r, t),
+    LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : leadProblems(() => loadStatus(true), r, t),
     el("div", { class: "kpis dash-kpis" },
       tile(`${count("good")} of ${ps.length}`, "projects on track", [count("risk") ? el("span", { class: "s-bad" }, `${count("risk")} at risk`) : null, count("risk") && count("watch") ? " · " : null, count("watch") ? `${count("watch")} to watch` : null, !count("risk") && !count("watch") ? "all on track" : null],
         count("risk") ? "s-bad" : count("watch") ? "s-mid" : "s-ok", toProjects, "See the projects"),
       tile(reqs ? Math.round(100 * covered / reqs) + "%" : "–", "stories with a test", reqs ? `${covered} of ${reqs}` : "no analysis yet", reqs ? scoreClass(100 * covered / reqs) : "", toProjects, "See the projects"),
-      tile(loadingJira ? "…" : soon.length, "releases in the next 14 days", soon.filter(x => x.level === "risk").length ? el("span", { class: "s-bad" }, `${soon.filter(x => x.level === "risk").length} at risk`) : soon.length ? "none at risk" : "", soon.some(x => x.level === "risk") ? "s-bad" : "", () => showTab("lead-releases"), "See the releases"),
       tile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", rs.total ? [`${ran} of ${rs.total} run`, rs.fail ? [" · ", el("span", { class: "s-bad" }, `${rs.fail} failed`)] : null] : execs.length ? "no results read" : "no open test executions", passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", () => showTab("lead-plans"), "See the test runs"),
       tile(ncrs, "open NCRs", recurred ? el("span", { class: "s-bad" }, `${recurred} recurred`) : ncrProjects.length ? (ncrProjects.length === 1 ? `in ${ncrProjects[0].key}` : `in ${ncrProjects.length} projects`) : "", ncrs ? "s-mid" : "",
         ncrProjects.length === 1 ? () => openProject(ncrProjects[0].key, "report") : toProjects, ncrProjects.length === 1 ? `Open ${ncrProjects[0].key}` : "See the projects")),
-    el("div", { class: "dash-grid" },
-      el("div", { class: "card" },
-        el("h3", { class: "dash-h" }, "Needs your attention", att.length ? el("span", { class: "seg-n" }, att.length) : null),
-        att.length ? el("ul", { class: "att" }, shownAtt.map(a => el("li", { class: "sev" + a.sev },
-            el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, a.what)),
-            a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
-          : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ No urgent items: releases, test runs and projects are on track."),
-        att.length > 6 ? el("button", { class: "linkish", onclick: () => { LEAD.allAttention = !LEAD.allAttention; renderDashboard(); } }, LEAD.allAttention ? "Show fewer" : `Show all ${att.length}`) : null),
-      el("div", { class: "card" },
-        el("h3", { class: "dash-h" }, "Scheduled in the next 14 days"),
-        loadingJira ? el("p", { class: "muted" }, "Reading releases and test plans from Jira…") :
-        agenda.length ? agendaList(agenda.slice(0, 12)) : el("p", { class: "muted" }, "No releases or test plans due in the next two weeks."))),
+    el("div", { class: "card" },
+      el("h3", { class: "dash-h" }, "Needs your attention", att.length ? el("span", { class: "seg-n" }, att.length) : null),
+      att.length ? el("ul", { class: "att" }, shownAtt.map(a => el("li", { class: "sev" + a.sev },
+          el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, a.what)),
+          a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
+        : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ No urgent items: releases, test runs and projects are on track."),
+      att.length > 6 ? el("button", { class: "linkish", onclick: () => { LEAD.allAttention = !LEAD.allAttention; renderStatus(); } }, LEAD.allAttention ? "Show fewer" : `Show all ${att.length}`) : null),
     el("h2", { class: "trk-h", id: "dash-projects" }, "Projects"),
     projectsTable(p, r, t),
     el("details", { class: "dash-legend" }, el("summary", {}, "How the status is decided"),
@@ -2529,7 +3131,7 @@ function renderDashboard() {
 // ---------------------------------------------------------------- releases
 async function loadReleases(fresh) {
   const box = $("#lead-releases");
-  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects selected. Select them on the Dashboard."));
+  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects selected. Select projects on the Overview page."));
   if (!LEAD.releases || fresh) {
     fill(box, el("div", { class: "empty" }, "Reading releases from Jira…"));
     try { LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, errorBox(e.message)); }
@@ -4928,7 +5530,7 @@ async function bugDialog(x, t, pre = {}) {
     const meta = el("div", { class: "bug-grid2 bug-meta" });
     function drawMeta(focus) {
       const addLabel = v => { v = v.trim().replace(/\s+/g, "_"); if (v && !labels.includes(v)) labels.push(v); drawMeta("label"); };
-      const addL = el("input", { class: "pub-add", placeholder: "+ label", list: "bug-labels-known", "aria-label": "Add a label", translate: "no",
+      const addL = el("input", { class: "pub-add", placeholder: "+ label", list: "bug-labels-known", "aria-label": tr1("Add a label"), translate: "no",
         onchange: e => addLabel(e.target.value),
         oninput: e => { if (!e.inputType || e.inputType === "insertReplacementText") addLabel(e.target.value); } });
       const sug = (d.label_suggestions || []).filter(l => !labels.includes(l.label));
@@ -6634,7 +7236,7 @@ function renderStandards() {
   const at = document.activeElement?.id, cur = document.activeElement?.selectionStart;
   fill(box, el("div", { class: "card" }, el("div", { class: "gap-head" },
       el("button", { class: "linkish", onclick: () => openStd(null) }, "‹ All standards"),
-      list.length > 1 ? stdSel(list.map(s => [s.id, s.name]), d.id, { "aria-label": "Standard", translate: "no", onchange: e => openStd(e.target.value, stdState.view === "compare" ? "contents" : stdState.view) }) : el("b", { translate: "no" }, d.name),
+      list.length > 1 ? stdSel(list.map(s => [s.id, s.name]), d.id, { "aria-label": tr1("Standard"), translate: "no", onchange: e => openStd(e.target.value, stdState.view === "compare" ? "contents" : stdState.view) }) : el("b", { translate: "no" }, d.name),
       el("span", { class: "muted sp-info" }, el("span", { translate: "no" }, d.title), d.edition ? [" · ", el("span", { translate: "no" }, d.edition)] : null, d.pages ? [" · ", el("span", {}, plural(d.pages, "page"))] : null, " · ", el("span", {}, `imported ${ago(d.added_at)}`)),
       stdMenu({ ...d, applies, tests }))),
     el("div", { class: "pl-steps std-steps" },

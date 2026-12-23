@@ -87,6 +87,7 @@ pub fn of_job(s: &Snapshot) -> Option<Notice> {
         "standards" => ("Test design from a standard", "standards"),
         "library" => ("Import of the standard", "standards"),
         "testsets" => ("Test set grouping", "sets"),
+        "portfolio" => ("Comparison of products and projects", "lead-portfolio"),
         "ai-compare" => ("Comparison of two models", "settings"),
         _ => return None,
     };

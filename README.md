@@ -25,8 +25,9 @@ A small Rust service that works through a Jira project for your QA team:
 5. **Adds them to Jira**: approved drafts become `Test` issues linked to their story (or all drafts, with auto mode).
 6. **Shows what changed**: Home lists what others added or changed in Jira, with the next step for each
    (see [Home](#home-what-changed-and-what-to-do-next)).
-7. **Portfolio**: all your team's projects at once: health, releases coming up, test plans and runs,
-   and a status report (see [Portfolio](#portfolio)).
+7. **Portfolio**: products and projects with their relations: what a project uses of a product, which
+   of its requirements the product covers, the deltas, variants of a family, the impact of an issue, and
+   the test status of all projects (see [Portfolio](#portfolio)).
 
 AI calls go to **any OpenAI-compatible server**: a local model (Ollama, LM Studio, vLLM, llama.cpp, LocalAI),
 your company's AI gateway, or OpenRouter. The Anthropic Messages format is supported too.
@@ -153,7 +154,7 @@ The menu on the left has one entry per kind of work; its pages are tabs at the t
 | **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
 | **NCRs** | To verify & open · Check resolved |
 | **Project knowledge** | what the AI knows about the project |
-| **Portfolio** | Dashboard · Releases · Team & test runs · Status report |
+| **Portfolio** | Overview · Requirements and deltas · Capabilities · Families · Impact · Test status |
 | **Jira changes**, **Settings** | at the bottom, with the language and light / dark |
 
 The project is chosen above its pages, with **Analyze project** below it (▾: analyze every story again).
@@ -831,7 +832,7 @@ of the same document.
 stories and tests with their steps.
 Up to 10 documents per project, 30 MB each.
 
-The portfolio dashboard shows, per project, the missing stories to do and how many requirements
+Portfolio → Test status shows, per project, the missing stories to do and how many requirements
 of its specifications the stories describe.
 
 ## Standards: clauses → tests → conformance
@@ -1053,20 +1054,68 @@ Projects live for years, so the app remembers the ones you work on:
 
 ## Portfolio
 
-The four pages under **Portfolio** cover all the projects you follow, which are the same as ★ My projects
-(**Choose projects** at the top of the Dashboard). To open the app there instead of on Home, set
+**Portfolio** covers the products and projects you follow, which are the same as ★ My projects
+(**Choose projects** at the top of the Overview). To open the app there instead of on Home, set
 **Settings → Language & start page → Start page**.
 
-- **Dashboard** (the main page): what needs you first.
+A **product** is developed in-house for reuse in projects and other products. A **project** is delivered
+to a customer. A **family** groups the variants of one product or project, such as web and desktop
+editions. Everything on these pages is kept in this app; Jira changes only when you create a test
+execution, and only after you confirm it.
+
+**Set up** (Overview → **Products and relations**): choose for each Jira project whether it is a product or
+a project, optionally with its customer and its family, and which project uses which product in which
+version. **Divide…** makes several items of one Jira project by its components. The app suggests relations
+from the links between the projects in Jira, and families from names that differ only in the variant.
+A project can also *build* a product, and a product can use another product.
+
+**Compare** matches the requirements of each project with the capabilities of the products it uses. The
+requirements are those of the project's imported specifications, or its stories; the capabilities are the
+product's stories. Links in Jira and similar texts select the candidates, the AI judges them, and without
+an AI the similarity decides. Only new and changed texts are sent. Each requirement gets one result:
+
+| Result | Meaning |
+|---|---|
+| ✓ Covered | the product provides it |
+| ↑ In a later version | the product provides it, but only after the version in use |
+| ◐ Partly covered | the product provides it with a **delta**: what the project adds or changes |
+| ✕ Not covered | the project has to develop it |
+| ◇ Project-specific | installation, training and the like; not part of the percentage |
+| ○ Not compared | new or changed since the last comparison |
+
+A result can be set manually (**⋯** in the row, or for several selected rows). It is retained until the text
+of the requirement changes.
+
+- **Overview**: how far the products cover the projects, a map of the relations, the families, what to
+  review (failed tests, NCRs, bugs and changed texts in capabilities that are in use), and a table of all
+  products and projects.
+- **Requirements and deltas**: one project against its products.
+  - *Requirements*: each requirement with the capabilities that cover it, the delta and the last test result.
+    For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
+  - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
+    requirements that require complete tests. **Create test execution** puts the product tests into a test
+    execution of the project.
+- **Capabilities**: one product against its projects, as a matrix, with filters for unused and untested
+  capabilities. *Requested by projects* lists what the product does not cover, grouped when several
+  projects need the same; a request can be added to the missing stories of the product.
+- **Families**: the variants side by side: capabilities in all variants, with differences, in some or in one
+  variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
+  can be put into a test execution of that variant. Issues of a shared capability are marked for the other
+  variants.
+- **Impact**: enter a story, test, NCR or bug of a product to see which requirements, projects, customers and
+  variants it affects, also through other products, and which tests to repeat. Without a key, the page lists
+  all capabilities in use that have an open issue, a failed test or a changed text.
+- **Excel** on these pages exports what they show. The status report has a section *Products and projects*.
+
+**Test status** has the pages below: the projects, Team & test runs, Releases and the status report.
+
+- **Test status**: the test work of all projects.
   - Five figures: projects on track, stories with a test, releases in the next 14 days (and how many
     are at risk), the pass rate of open test runs (how many have run and how many failed), and open
     NCRs. Each is a button: it goes to its tab, or down to the projects.
-  - **Needs your attention**, most urgent first: releases at risk, recurring NCRs, overdue test
-    plans and executions, executions with failed tests, plans and executions nobody is assigned to
-    and due soon, and projects at risk. Each has one button that takes you there (an execution opens
+  - **Needs your attention**, most urgent first: recurring NCRs, executions with failed tests, releases
+    at risk and projects at risk. Each has one button that takes you there (an execution opens
     with every test's result). Work waiting inside a project is in the projects table.
-  - **Coming up in the next 14 days**: releases, test plans and executions grouped by day, overdue
-    first, each marked *Release*, *Plan* or *Execution*, with its status or how many of its tests have run.
   - **Projects**: one row per project, those at risk first: its status and why, the share of stories
     with a test (with the change since the analysis before, and the trend), its next release, how far
     its open test runs are, what waits in it (open NCRs, test drafts to review, tests to update,
@@ -1102,8 +1151,8 @@ The four pages under **Portfolio** cover all the projects you follow, which are 
   execution goes by the first date it has: Jira's **due date**, a **planned end** field (Xray's "End
   Date", "Planned End Date", Advanced Roadmaps' "Target end"), **your date**, else the **release date**
   of its fix version. The source is shown under the date. Where Jira has no date, **Set date** (or ✎)
-  sets your own: it is kept in this app and Jira is not changed. Overdue, due this week, the
-  dashboard and the report all use these dates. Also under Sprint & release → Test executions.
+  sets your own: it is kept in this app and Jira is not changed. Overdue, due this week and the report
+  all use these dates. Also under Sprint & release → Test executions.
   **⚠ N days after release …** marks a plan or execution that ends later than the release it is
   for (its first unreleased fix or affects version with a date): under its date, in **Needs attention**,
   among the reasons of the release, and in the report.
@@ -1491,6 +1540,18 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
 | GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"new_year":false}`, `{"mode":"lead"}` (`engineer`, `lead`), `{"order":["ABC","XYZ"]}`) |
+| GET / PUT | `/api/portfolio` | products, projects, families and relations with their figures; PUT saves the items and relations (`{items, relations, dismissed}`) |
+| POST | `/api/portfolio/run` | `{items, family, compare, again}`: read from Jira and compare in the background; `GET …/progress`, `POST …/cancel` |
+| POST | `/api/portfolio/dismiss` | `{from, to}`: do not suggest this relation again (`~family` and a name for a family) |
+| GET | `/api/portfolio/items/{id}/needs?with=` | the requirements of a project, how products cover them, and the test scope |
+| GET | `/api/portfolio/items/{id}/capabilities` | the capabilities of a product, the projects that use them, and requests |
+| GET | `/api/portfolio/items/{id}/portfolio.xlsx` | both as Excel |
+| PUT | `/api/portfolio/match` | `{from, to, variant, needs, status, caps, delta}`: set a result manually; `status: "auto"` removes it |
+| POST | `/api/portfolio/items/{id}/execution` | `{summary, tests}`: create a test execution with tests of a product or another variant |
+| POST | `/api/portfolio/items/{id}/request` | add a request of projects to the missing stories of the product |
+| POST | `/api/portfolio/items/{id}/reviewed` | a changed capability was reviewed |
+| GET | `/api/portfolio/family?name=` | the variants of a family side by side; `/api/portfolio/family.xlsx?name=` as Excel |
+| GET | `/api/portfolio/impact?of=KEY` | what an issue affects; without a key, all capabilities in use with an issue or a change |
 | GET | `/api/lead/portfolio` | Portfolio: every pinned project with its health (`level`, `reasons`), trend and what waits |
 | GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
 | GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |

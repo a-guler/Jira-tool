@@ -1,0 +1,388 @@
+//! Products and projects over the demo projects: relations, the comparison of needs with
+//! capabilities, manual results, test scope, requests, impact and the exports.
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use jira_test_assistant::config::Settings;
+use jira_test_assistant::server::{router, App};
+use jira_test_assistant::store::Store;
+
+struct Client(reqwest::Client, String);
+
+impl Client {
+    async fn start() -> Client {
+        let store = Arc::new(Store::open(":memory:").unwrap());
+        let app = Arc::new(App::new(Settings::demo(), store, None).unwrap());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+        let c = Client(jira_test_assistant::http::client(), base);
+        for (key, name) in [
+            ("SHOP", "Demo Web Shop"),
+            ("PAY", "Demo Payment Service"),
+            ("KIOSK", "Demo Store Kiosk"),
+        ] {
+            let pin = json!({"pin": {"key": key, "name": name, "pinned": true}});
+            c.send("PUT", "/api/prefs", pin).await;
+        }
+        c
+    }
+    async fn get(&self, path: &str) -> Value {
+        let r = self.0.get(format!("{}{path}", self.1)).send().await;
+        r.unwrap().json().await.unwrap()
+    }
+    /// The status and the answer.
+    async fn try_send(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+        let m = method.parse().unwrap();
+        let r = self.0.request(m, format!("{}{path}", self.1)).json(&body);
+        let r = r.send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or_default())
+    }
+    async fn send(&self, method: &str, path: &str, body: Value) -> Value {
+        let (status, v) = self.try_send(method, path, body).await;
+        assert!(status < 300, "{method} {path}: {status} {v}");
+        v
+    }
+    async fn run(&self, body: Value) -> Value {
+        self.send("POST", "/api/portfolio/run", body).await;
+        for _ in 0..400 {
+            let p = self.get("/api/portfolio/progress").await;
+            if p["state"] != "running" {
+                assert_eq!(p["state"], "done", "{p}");
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the comparison did not finish");
+    }
+    /// KIOSK uses SHOP 2.3 and PAY 2.0, compared.
+    async fn compared() -> Client {
+        let c = Client::start().await;
+        c.run(json!({})).await;
+        c.send("PUT", "/api/portfolio", map()).await;
+        c.run(json!({"compare": true})).await;
+        c
+    }
+}
+
+fn map() -> Value {
+    json!({
+        "items": [
+            {"id": "SHOP", "name": "Demo Web Shop", "kind": "product", "project": "SHOP"},
+            {"id": "PAY", "name": "Demo Payment Service", "kind": "product", "project": "PAY"},
+            {"id": "KIOSK", "name": "Demo Store Kiosk", "kind": "project", "project": "KIOSK"},
+        ],
+        "relations": [
+            {"from": "KIOSK", "to": "SHOP", "kind": "uses", "version": "2.3"},
+            {"from": "KIOSK", "to": "PAY", "kind": "uses", "version": "2.0"},
+        ],
+    })
+}
+
+fn list(v: &Value) -> &Vec<Value> {
+    v.as_array().unwrap_or_else(|| panic!("no list: {v}"))
+}
+fn with<'a>(v: &'a Value, field: &str, is: &str) -> &'a Value {
+    let hit = list(v).iter().find(|x| x[field] == is);
+    hit.unwrap_or_else(|| panic!("no {is} in {v}"))
+}
+
+#[tokio::test]
+async fn relations_are_suggested_and_kept() {
+    let c = Client::start().await;
+    let v = c.get("/api/portfolio").await;
+    assert_eq!(list(&v["unread"]).len(), 3);
+    // nothing to compare without a relation
+    let (status, _) = c
+        .try_send("POST", "/api/portfolio/run", json!({"compare": true}))
+        .await;
+    assert_eq!(status, 400);
+    c.run(json!({})).await;
+    let v = c.get("/api/portfolio").await;
+    assert_eq!(list(&v["unread"]).len(), 0);
+    let s = list(&v["suggestions"]["relations"]);
+    let pairs: Vec<(&str, &str)> = s
+        .iter()
+        .map(|r| (r["from"].as_str().unwrap(), r["to"].as_str().unwrap()))
+        .collect();
+    // the kiosk is built on the others, not the other way round
+    assert!(pairs.contains(&("KIOSK", "SHOP")), "{pairs:?}");
+    assert!(pairs.contains(&("KIOSK", "PAY")), "{pairs:?}");
+
+    // one is declined: it is not suggested again, also after the map was saved
+    let pair = json!({"from": "KIOSK", "to": "PAY"});
+    let v = c.send("POST", "/api/portfolio/dismiss", pair).await;
+    assert_eq!(list(&v["suggestions"]["relations"]).len(), 1);
+    let mut m = map();
+    m["relations"] = json!([]);
+    m["dismissed"] = v["dismissed"].clone();
+    let v = c.send("PUT", "/api/portfolio", m).await;
+    assert_eq!(list(&v["suggestions"]["relations"]).len(), 1);
+
+    // an item cannot use itself
+    let mut m = map();
+    m["relations"] = json!([{"from": "SHOP", "to": "SHOP", "kind": "uses"}]);
+    let (status, _) = c.try_send("PUT", "/api/portfolio", m).await;
+    assert_eq!(status, 400);
+
+    // a part of a Jira project by its components
+    let mut m = map();
+    m["items"][0] = json!({"id": "new-1", "name": "Accounts", "kind": "product",
+        "project": "SHOP", "components": ["Accounts"]});
+    m["relations"] = json!([{"from": "KIOSK", "to": "new-1", "kind": "uses"}]);
+    let v = c.send("PUT", "/api/portfolio", m).await;
+    let part = with(&v["items"], "name", "Accounts");
+    assert_ne!(part["id"], "new-1");
+    assert_eq!(v["relations"][0]["to"], part["id"]);
+}
+
+#[tokio::test]
+async fn needs_deltas_and_scope() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio").await;
+    let kiosk = with(&v["items"], "id", "KIOSK");
+    assert_eq!(kiosk["counts"]["open"], 0, "{kiosk}");
+    assert!(list(&v["relations"]).iter().all(|r| r["to_compare"] == 0));
+    // the same again: nothing is sent to the AI
+    let p = c.run(json!({"compare": true})).await;
+    assert_eq!(p["note"], "No changes since the last comparison.");
+
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let of = |k: &str| with(&v["needs"], "key", k)["status"].clone();
+    assert_eq!(of("KIOSK-1"), "covered");
+    assert_eq!(of("KIOSK-2"), "partial");
+    assert_eq!(of("KIOSK-6"), "missing");
+    assert_eq!(of("KIOSK-8"), "own");
+    // covered by a capability that came after the version in use
+    let later = with(&v["needs"], "key", "KIOSK-3");
+    assert_eq!(later["status"], "later");
+    assert_eq!(later["by"][0]["from_version"], "2.4");
+    let shop = with(&v["products"], "id", "SHOP");
+    assert_eq!(shop["upgrade"]["needs"], 1, "{shop}");
+    // what is project-specific is not counted
+    let n = &v["counts"];
+    assert_eq!(n["asked"].as_i64(), Some(n["total"].as_i64().unwrap() - 1));
+
+    // the scope: product tests for what is covered, the rest by delta
+    let s = &v["scope"];
+    assert!(list(&s["tests"]).iter().any(|t| t["key"] == "SHOP-104"));
+    with(&s["delta"], "key", "KIOSK-4");
+    let full = with(&s["full"], "key", "KIOSK-6");
+    assert_eq!(list(&full["delta"]).len(), 1);
+
+    // with one product only
+    let v = c.get("/api/portfolio/items/KIOSK/needs?with=PAY").await;
+    assert_eq!(with(&v["needs"], "key", "KIOSK-1")["status"], "missing");
+
+    let (status, _) = c
+        .try_send("GET", "/api/portfolio/items/NOPE/needs", json!({}))
+        .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn manual_results_are_kept() {
+    let c = Client::compared().await;
+    let need = |v: &Value, k: &str| with(&v["needs"], "key", k).clone();
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let id = need(&v, "KIOSK-6")["id"].clone();
+    let shop = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    let cap = with(&shop["capabilities"], "key", "SHOP-6")["id"].clone();
+
+    // covered needs a capability
+    let mut d = json!({"from": "KIOSK", "to": "SHOP", "needs": [id], "status": "covered",
+        "caps": [], "delta": ""});
+    let (status, _) = c.try_send("PUT", "/api/portfolio/match", d.clone()).await;
+    assert_eq!(status, 400);
+    d["caps"] = json!([cap]);
+    c.send("PUT", "/api/portfolio/match", d.clone()).await;
+    // also when everything is compared again
+    c.run(json!({"compare": true, "again": true})).await;
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let n = need(&v, "KIOSK-6");
+    assert_eq!(n["status"], "covered", "{n}");
+    assert_eq!(n["by"][0]["how"], "manual");
+    // removed: the next comparison decides
+    d["status"] = json!("auto");
+    c.send("PUT", "/api/portfolio/match", d).await;
+    c.run(json!({"compare": true})).await;
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(need(&v, "KIOSK-6")["status"], "missing");
+}
+
+#[tokio::test]
+async fn capabilities_requests_and_executions() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    let search = with(&v["capabilities"], "key", "SHOP-6");
+    assert_eq!(search["by"]["KIOSK"]["status"], "covered");
+    assert_eq!(with(&v["capabilities"], "key", "SHOP-1")["used"], 0);
+
+    // what the product lacks becomes a missing story of the product
+    let ask = &list(&v["asks"])[0]["needs"][0];
+    let body = json!({"needs": [{"item": ask["item"], "need": ask["id"]}]});
+    c.send("POST", "/api/portfolio/items/SHOP/request", body)
+        .await;
+    let gaps = c.get("/api/projects/SHOP/stories").await;
+    assert!(
+        gaps.to_string().contains("Requirements of projects"),
+        "{gaps}"
+    );
+
+    // a test execution in the project with tests of the product
+    let url = "/api/portfolio/items/KIOSK/execution";
+    let (status, _) = c.try_send("POST", url, json!({"tests": ["NOPE-1"]})).await;
+    assert_eq!(status, 400);
+    let body = json!({"summary": "Product tests", "tests": ["SHOP-104", "PAY-101"]});
+    let v = c.send("POST", url, body).await;
+    let key = v["key"].as_str().unwrap_or_default();
+    assert!(key.starts_with("KIOSK-"), "{v}");
+
+    let r =
+        c.0.get(format!("{}/api/portfolio/items/KIOSK/portfolio.xlsx", c.1));
+    let bytes = r.send().await.unwrap().bytes().await.unwrap();
+    assert!(bytes.starts_with(b"PK"));
+}
+
+#[tokio::test]
+async fn impact_of_product_issues() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/impact").await;
+    let refund = with(&v["rows"], "key", "PAY-2");
+    with(&refund["issues"], "key", "PAY-5");
+    let kiosk = with(&refund["affected"], "id", "KIOSK");
+    with(&kiosk["needs"], "key", "KIOSK-5");
+    // of one issue: the story, the bug and the test lead to the same capability
+    for of in ["PAY-2", "PAY-5", "PAY-103"] {
+        let v = c.get(&format!("/api/portfolio/impact?of={of}")).await;
+        assert_eq!(list(&v["rows"]).len(), 1, "{of}: {v}");
+        assert_eq!(v["rows"][0]["key"], "PAY-2");
+    }
+    let v = c.get("/api/portfolio/impact?of=PAY-999").await;
+    assert_eq!(list(&v["rows"]).len(), 0);
+
+    // the status report has them first
+    let r = c.0.get(format!("{}/api/lead/report?format=md", c.1));
+    let md = r.send().await.unwrap().text().await.unwrap();
+    assert!(md.contains("Demo Store Kiosk"), "{md}");
+    assert!(md.contains("Products and projects"), "{md}");
+}
+
+/// The kiosk and its desktop version, both for a customer.
+fn variants() -> Value {
+    let mut m = map();
+    m["items"][2]["family"] = json!("Store Kiosk");
+    m["items"][2]["customer"] = json!(" Example Stores ");
+    // a product has no customer
+    m["items"][0]["customer"] = json!("Example Stores");
+    let desktop = json!({"id": "KDESK", "name": "Demo Store Kiosk Desktop", "kind": "project",
+        "project": "KDESK", "family": "store kiosk"});
+    m["items"].as_array_mut().unwrap().push(desktop);
+    m
+}
+
+#[tokio::test]
+async fn variants_of_a_family_side_by_side() {
+    let c = Client::start().await;
+    let pin = json!({"pin": {"key": "KDESK", "name": "Demo Store Kiosk Desktop", "pinned": true}});
+    c.send("PUT", "/api/prefs", pin).await;
+    c.run(json!({})).await;
+    // the names differ only in the variant
+    let v = c.get("/api/portfolio").await;
+    let s = &v["suggestions"]["families"][0];
+    assert_eq!(s["name"], "Demo Store Kiosk");
+    assert_eq!(s["items"], json!(["KIOSK", "KDESK"]));
+
+    let v = c.send("PUT", "/api/portfolio", variants()).await;
+    assert_eq!(
+        with(&v["items"], "id", "KIOSK")["customer"],
+        "Example Stores"
+    );
+    assert_eq!(with(&v["items"], "id", "SHOP")["customer"], "");
+    assert_eq!(list(&v["suggestions"]["families"]).len(), 0);
+    let f = &v["families"][0];
+    assert_eq!(f["items"], json!(["KDESK", "KIOSK"]));
+    assert_eq!(f["to_compare"], 9);
+
+    // only the family: the needs of the products are left for later
+    let p = c
+        .run(json!({"compare": true, "family": "Store Kiosk"}))
+        .await;
+    assert_eq!(p["note"], "9 stories of variants compared.");
+    let v = c.get("/api/portfolio").await;
+    assert_eq!(v["families"][0]["to_compare"], 0);
+    assert!(list(&v["relations"]).iter().all(|r| r["to_compare"] != 0));
+
+    let v = c.get("/api/portfolio/family?name=store%20kiosk").await;
+    let row = |key: &str| {
+        let has = |r: &&Value| {
+            let cells = list(&r["cells"]).iter().filter(|c| !c.is_null());
+            cells
+                .flat_map(|c| list(&c["items"]))
+                .any(|i| i["key"] == key)
+        };
+        list(&v["rows"]).iter().find(has).cloned().unwrap()
+    };
+    assert_eq!(row("KIOSK-1")["state"], "common");
+    assert_eq!(row("KIOSK-8")["state"], "own");
+    assert_eq!(row("KIOSK-4")["state"], "only");
+    // both sell offline, tested only on the desktop, where it fails and has a bug
+    let offline = row("KIOSK-6");
+    assert_eq!(offline["state"], "differs");
+    assert_eq!(offline["cells"][0]["items"][0]["key"], "KDESK-4");
+    assert_eq!(offline["cells"][1]["take"], json!(["KDESK-102"]));
+    assert_eq!(offline["concerns_others"], true);
+    let found: Vec<&str> = list(&offline["issues"])
+        .iter()
+        .map(|t| t["key"].as_str().unwrap())
+        .collect();
+    assert!(found.contains(&"KDESK-7") && found.contains(&"KDESK-102"));
+
+    // the bug of one variant names the other one
+    let v = c.get("/api/portfolio/impact?of=KDESK-7").await;
+    assert_eq!(v["rows"][0]["variants"][0]["id"], "KIOSK");
+    assert_eq!(v["rows"][0]["own_tests"], json!(["KDESK-102"]));
+
+    // a test of the other variant is run in this one
+    let run = json!({"summary": "Offline sales", "tests": ["KDESK-102"]});
+    let r = c
+        .send("POST", "/api/portfolio/items/KIOSK/execution", run)
+        .await;
+    assert!(r["key"].as_str().unwrap().starts_with("KIOSK-"), "{r}");
+
+    // a result set manually is kept by a comparison of everything
+    let own = json!({"from": "KIOSK", "to": "KDESK", "variant": true, "needs": ["KIOSK-1"],
+        "status": "partial", "caps": ["KDESK-1"], "delta": "Shows pictures"});
+    c.send("PUT", "/api/portfolio/match", own).await;
+    let again = json!({"compare": true, "family": "Store Kiosk", "again": true});
+    c.run(again).await;
+    let v = c.get("/api/portfolio/family?name=Store%20Kiosk").await;
+    let first = &v["rows"][0];
+    assert_eq!(first["state"], "differs");
+    assert_eq!(first["cells"][1]["items"][0]["delta"], "Shows pictures");
+    // a relation of use is another thing
+    let (status, _) = c
+        .try_send(
+            "PUT",
+            "/api/portfolio/match",
+            json!({"from": "KIOSK", "to": "KDESK", "needs": ["KIOSK-1"], "status": "missing"}),
+        )
+        .await;
+    assert_eq!(status, 400);
+
+    // everything: needs and variants
+    let p = c.run(json!({"compare": true})).await;
+    let note = p["note"].as_str().unwrap();
+    assert!(note.contains("requirements compared."), "{note}");
+    assert!(!note.contains("variants compared"), "{note}");
+
+    // Excel and the status report
+    let url = format!("{}/api/portfolio/family.xlsx?name={}", c.1, "Store%20Kiosk");
+    let r = c.0.get(url).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.bytes().await.unwrap().starts_with(b"PK"));
+    let r = c.0.get(format!("{}/api/portfolio/family?name=none", c.1));
+    assert_eq!(r.send().await.unwrap().status(), 404);
+}

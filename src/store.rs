@@ -1408,7 +1408,10 @@ impl Store {
         }
         let results: i64 = db.query_row(
             "SELECT COUNT(*) FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1, 'ai_compare:' || ?1) \
-             OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':'",
+             OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':' \
+             OR key IN ('portfolio:side:' || ?1, 'portfolio:asks:' || ?1) \
+             OR substr(key, 1, length('portfolio:side:' || ?1 || '.')) = 'portfolio:side:' || ?1 || '.' \
+             OR substr(key, 1, length('portfolio:fit:' || ?1 || '>')) = 'portfolio:fit:' || ?1 || '>'",
             [project],
             |r| r.get(0),
         )?;
@@ -1437,7 +1440,10 @@ impl Store {
         }
         let n = tx.execute(
             "DELETE FROM settings WHERE key IN ('verify:' || ?1, 'testsets:' || ?1, 'stories:' || ?1, 'specs:' || ?1, 'ai_compare:' || ?1) \
-             OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':'",
+             OR substr(key, 1, length('specplan:' || ?1 || ':')) = 'specplan:' || ?1 || ':' \
+             OR key IN ('portfolio:side:' || ?1, 'portfolio:asks:' || ?1) \
+             OR substr(key, 1, length('portfolio:side:' || ?1 || '.')) = 'portfolio:side:' || ?1 || '.' \
+             OR substr(key, 1, length('portfolio:fit:' || ?1 || '>')) = 'portfolio:fit:' || ?1 || '>'",
             [project],
         )?;
         out.insert("check_results", n as u64);

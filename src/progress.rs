@@ -51,6 +51,8 @@ pub enum Stage {
     StandardWhole,
     StandardAi,
     StandardAspects,
+    /// Portfolio: the requirements of projects with the capabilities of products.
+    Compare,
     Create,
     Finished,
 }
@@ -79,6 +81,7 @@ impl Stage {
             Stage::StandardWhole => "Reading what the standard is about",
             Stage::StandardAi => "Designing tests from the written rules",
             Stage::StandardAspects => "Designing tests for the standard as a whole",
+            Stage::Compare => "Comparing requirements with capabilities",
             Stage::Create => "Creating in Jira",
             Stage::Finished => "Finished",
         }

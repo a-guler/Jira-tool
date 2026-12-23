@@ -835,7 +835,14 @@ pub fn release_runs_words(r: &Value) -> String {
 
 /// The status report as Markdown (for email, Confluence or Teams): a summary and what needs
 /// attention first, then projects, releases, test plans and the workload.
-pub fn status_markdown(portfolio: &Value, releases: &Value, plans: &Value, today: Day) -> String {
+/// `products`: the lines about products and projects (`crate::portfolio::export::markdown`).
+pub fn status_markdown(
+    portfolio: &Value,
+    releases: &Value,
+    plans: &Value,
+    products: &[String],
+    today: Day,
+) -> String {
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let mut out = vec![format!("# Test status — {}", today), String::new()];
     let projects = portfolio["projects"]
@@ -982,6 +989,7 @@ pub fn status_markdown(portfolio: &Value, releases: &Value, plans: &Value, today
     }
 
     // ---- projects
+    out.extend_from_slice(products);
     out.push(String::new());
     out.push("## Projects".into());
     out.push("| Project | Status | Stories with a test | Open NCRs | Notes |".into());
@@ -1543,7 +1551,7 @@ mod tests {
              "assignee": "", "due_date": "2025-12-30", "days_to_due": -2, "overdue": true, "done": false,
              "runs": {"pass": 2, "fail": 1, "todo": 1, "executing": 0, "total": 4}}],
             "workload": [{"assignee": "", "open": 1, "overdue": 1, "due_soon": 0}]});
-        let md = status_markdown(&portfolio, &releases, &plans, day("2026-01-01"));
+        let md = status_markdown(&portfolio, &releases, &plans, &[], day("2026-01-01"));
         let summary = md.find("## Summary").unwrap();
         let attention = md.find("## Needs attention").unwrap();
         assert!(summary < attention && attention < md.find("## Projects").unwrap());

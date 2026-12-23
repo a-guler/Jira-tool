@@ -957,7 +957,10 @@ impl Analyzer {
 
     /// A story created from requirements covers them: shown at once, before the next check.
     pub(crate) fn spec_story_created(&self, project: &str, gap: &Value, key: &str, summary: &str) {
-        let Some(doc_id) = gap["spec_doc"].as_str() else {
+        let Some(doc_id) = gap["spec_doc"]
+            .as_str()
+            .filter(|d| *d != crate::stories::PROJECT_NEEDS)
+        else {
             return;
         };
         let ids: Vec<&str> = gap["evidence"]

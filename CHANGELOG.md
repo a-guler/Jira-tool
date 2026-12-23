@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.83.0
+- Portfolio, new structure: the portfolio now focuses on products and projects instead of due dates. Products are developed in-house for reuse, projects are delivered to customers. The Overview shows a map of what is based on what, how far the products cover the requirements of the projects, and what to review.
+- Portfolio, Products and relations: classify each Jira project, enter the customer, and specify which project uses which product in which version. Relations are suggested from the links in Jira, and one Jira project can be divided by components.
+- Portfolio, Requirements and deltas: each requirement of a project is compared with the capabilities of the products it uses. The result is covered, in a later version, partly covered with the delta, not covered or project-specific, and can be set manually. The Test scope lists which product tests to run again in the project, which deltas require additional tests, and what requires complete tests, and creates the test execution.
+- Portfolio, Capabilities: shows which project uses which capability of a product, unused and untested capabilities, and what several projects request from the product.
+- Portfolio, Families: compares the variants of a product or project, such as web and desktop editions, side by side: common capabilities, differences, and reusable tests of the other variants.
+- Portfolio, Impact: enter a story, test, NCR or bug to see the affected requirements, projects, customers and variants, also through other products, and create a test execution for the retests.
+- Portfolio, Test status: projects, team, releases and the status report are now on this page. The status report has a new section on products and projects, and the new pages can be exported to Excel.
+
+### Türkçe
+- Portföy, yeni yapı: portföy artık son tarihler yerine ürünlere ve projelere odaklanıyor. Ürünler yeniden kullanılmak üzere kurum içinde geliştirilir, projeler müşterilere teslim edilir. Genel bakış; neyin neye dayandığını gösteren haritayı, ürünlerin proje gereksinimlerini ne ölçüde kapsadığını ve incelenecekleri gösterir.
+- Portföy, Ürünler ve ilişkiler: her Jira projesini sınıflandırın, müşterisini girin ve hangi projenin hangi ürünün hangi sürümünü kullandığını belirtin. İlişkiler Jira'daki bağlantılardan önerilir; bir Jira projesi bileşenlere göre bölünebilir.
+- Portföy, Gereksinimler ve farklar: bir projenin her gereksinimi, kullandığı ürünlerin yetenekleriyle karşılaştırılır. Sonuç kapsanıyor, sonraki bir sürümde, farkıyla birlikte kısmen kapsanıyor, kapsanmıyor veya projeye özgü olur ve elle de belirlenebilir. Test kapsamı; projede yeniden koşulacak ürün testlerini, ek test gerektiren farkları ve eksiksiz test gerektirenleri listeler ve test koşumunu oluşturur.
+- Portföy, Yetenekler: hangi projenin bir ürünün hangi yeteneğini kullandığını, kullanılmayan ve test edilmeyen yetenekleri ve birden fazla projenin üründen taleplerini gösterir.
+- Portföy, Aileler: bir ürünün veya projenin web ve masaüstü sürümleri gibi varyantlarını yan yana karşılaştırır: ortak yetenekler, farklar ve diğer varyantların yeniden kullanılabilir testleri.
+- Portföy, Etki: etkilenen gereksinimleri, projeleri, müşterileri ve varyantları başka ürünler üzerinden olanlar dahil görmek için bir hikâye, test, NCR veya hata girin ve tekrar testleri için bir test koşumu oluşturun.
+- Portföy, Test durumu: projeler, ekip, sürümler ve durum raporu artık bu sayfada. Durum raporunda ürünler ve projeler için yeni bir bölüm var; yeni sayfalar Excel'e aktarılabilir.
+
 ## 0.82.1
 - Specifications, Excel: files whose rows clearly say shall, must or should are no longer refused with "no requirements found". A sheet with columns such as No, Description and Version was taken for a list of revisions; sheets with a Type column, an uncommon name for the requirement column or a legend above the table were affected too. The rows themselves now decide, whatever the columns are named.
 - Specifications, messages: when a file cannot be used, the reason is shown on the page in plain words and stays until you close it. Encrypted files, for example with a password or a sensitivity label, are recognized, and a sheet that cannot be read is listed under what was left out.

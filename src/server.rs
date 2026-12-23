@@ -29,6 +29,7 @@ use crate::sync::Locked;
 use crate::updates::{Phase, Updater};
 
 mod links;
+mod portfolio;
 mod standards;
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
@@ -482,6 +483,7 @@ pub fn router(state: AppState) -> Router {
             get(test_sets).post(create_test_set),
         )
         .merge(links::routes())
+        .merge(portfolio::routes())
         .merge(standards::routes())
         .route(
             "/api/projects/{key}/specs",
@@ -1794,7 +1796,7 @@ async fn lead_report(
                     format!("inline; filename=\"test-status-{stamp}.md\""),
                 ),
             ],
-            crate::lead::status_markdown(&p, &r, &t, today),
+            crate::lead::status_markdown(&p, &r, &t, &portfolio::report(&app)?, today),
         )
             .into_response(),
         "xlsx" => {
