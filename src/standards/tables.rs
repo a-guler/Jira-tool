@@ -860,7 +860,7 @@ pub struct Listed {
 }
 
 /// The rows of a table as clauses, when each of them is a requirement with a number.
-pub fn requirements(t: &Table, capitals: bool) -> Option<Vec<Listed>> {
+pub fn requirements(t: &Table, wording: super::read::Wording) -> Option<Vec<Listed>> {
     pattern!(
         LIKE_ID,
         r"^[\[(]?(?:[A-Za-z]{0,12}[-_. ]?)*\d+(?:[.\-_/]\d+)*[a-z]?[\])]?$"
@@ -878,7 +878,7 @@ pub fn requirements(t: &Table, capitals: bool) -> Option<Vec<Listed>> {
     let long = |c: usize| t.rows.iter().map(|r| r.cells[c].len()).sum::<usize>() / rows;
     let text = (0..names.len()).max_by_key(|c| (long(*c), usize::MAX - c))?;
     let asks = (t.rows.iter())
-        .filter(|r| super::read::strength_in(&cell(r, text), capitals).is_some())
+        .filter(|r| super::read::strength_in(&cell(r, text), wording).is_some())
         .count();
     let called = TEXTS.is_match(names[text].trim());
     // "Description" alone can be a list of codes with their meaning

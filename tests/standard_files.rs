@@ -193,8 +193,8 @@ impl Read {
         .collect()
     }
 
-    async fn design(&self, ai: bool) -> Vec<Draft> {
-        let a = Analyzer {
+    fn analyzer(&self) -> Analyzer {
+        Analyzer {
             s: Settings {
                 dry_run: false,
                 ..Settings::demo()
@@ -203,7 +203,11 @@ impl Read {
             ai: Arc::new(DemoAi),
             store: self.store.clone(),
             embedder: None,
-        };
+        }
+    }
+
+    async fn design(&self, ai: bool) -> Vec<Draft> {
+        let a = self.analyzer();
         let wanted = Wanted {
             only: &[],
             ai,
@@ -264,13 +268,7 @@ async fn markdown_gets_tests_of_its_records_and_of_what_it_only_describes() {
 #[tokio::test]
 async fn what_is_only_described_is_sent_to_be_tested_as_well() {
     let r = read("parcels-3.md", MARKDOWN);
-    let a = Analyzer {
-        s: Settings::demo(),
-        jira: Arc::new(DemoJira::default()),
-        ai: Arc::new(DemoAi),
-        store: r.store.clone(),
-        embedder: None,
-    };
+    let a = r.analyzer();
     let v = a.standard_design_preview("SHOP", &r.std.id).unwrap();
     assert_eq!(v["whole"]["aspects"], 1, "{}", v["whole"]);
     let sent = v["whole"]["texts"].to_string();
@@ -329,4 +327,172 @@ async fn a_list_of_requirements_is_read_row_by_row() {
         .unwrap()
         .rows;
     assert_eq!(rows, &[["Level 1", "3"], ["Level 2", "2"]]);
+}
+
+const DOORS: &str = "# Door Controller Requirements
+
+Version 1.0
+
+## 1 Scope
+
+This document says what a door controller does, and how a laboratory finds out that it does so.
+
+## 4 Requirements
+
+### 4.1 Opening
+
+The door shall open when the button is pressed.
+
+### 4.2 Blocked door
+
+The controller shall sound an alarm while the door is blocked.
+
+### 4.3 Power
+
+The door shall stay closed when the power fails.
+
+### 4.4 Language
+
+The display shall show its texts in the language of the building.
+
+## Annex A Test methods
+
+### A.4.1 Opening
+
+Preconditions: The door is closed.
+
+Procedure:
+
+1. Press the button for one second.
+2. Check that the door opens completely.
+
+Result: Pass: step 2 is true.
+
+### A.4.2 Blocked door
+
+Procedure:
+
+1. Put a box between the door and its frame.
+2. Verify that the alarm sounds.
+
+Result: Pass: step 2 is true.
+
+### A.4.3 Power
+
+Procedure:
+
+1. Switch the power off and push the door.
+2. Verify that the door stays closed.
+
+Result: Pass: step 2 is true.
+";
+
+#[tokio::test]
+async fn the_tests_a_standard_gives_itself_are_used_for_its_clauses() {
+    let r = read("doors.md", DOORS);
+    let its = r.store.items_of(&r.std.id, None).unwrap();
+    let of = |n: &str| its.iter().find(|i| i.number == n).unwrap();
+    assert_eq!(of("A.4.1").checks, ["4.1"], "{its:#?}");
+    // a test method is no requirement of its own
+    let rules = r.rules();
+    let with: Vec<&str> = rules.iter().map(|r| r.0.as_str()).collect();
+    assert_eq!(with, ["4.1", "4.2", "4.3", "4.4"]);
+
+    let drafts = r.design(false).await;
+    let t = &by(&drafts, "test method of the standard: Opening").test;
+    assert!(t.preconditions.contains("The door is closed."), "{t:?}");
+    assert!(t.scenario.contains("step 2 is true"), "{t:?}");
+    assert_eq!(t.steps.len(), 2, "{:?}", t.steps);
+    assert_eq!(t.steps[0].action, "Press the button for one second.");
+    assert_eq!(t.steps[1].expected, "The door opens completely.");
+    assert_eq!(t.source.as_ref().unwrap().clause, "4.1");
+    // it stands in for the templates, which the other clause still gets
+    let template = |n: &str| {
+        let its = drafts.iter().filter(|d| {
+            let from = d.test.source.as_ref();
+            from.is_some_and(|s| s.clause == n) && d.test.scenario.starts_with("Template")
+        });
+        its.count()
+    };
+    assert_eq!((template("4.1"), template("4.4")), (0, 2));
+
+    // the AI gets it with the clause
+    let r = read("doors-2.md", DOORS);
+    let a = r.analyzer();
+    let v = a.standard_design_preview("SHOP", &r.std.id).unwrap();
+    assert!(v.to_string().contains("4.1"), "{v}");
+}
+
+const CONTROLS: &str = "# Controls for Workshops
+
+Version 3
+
+## 1 Purpose
+
+This catalog lists what a workshop does to keep its tools safe. Each control is written as a command to the workshop.
+
+## 2 Controls
+
+### 2.1 Tool list
+
+Maintain a list of all tools.
+
+Discussion
+
+The list can be kept on paper. Lost tools are found sooner with it, which must not be underestimated.
+
+### 2.2 Access
+
+Lock the room when nobody works in it.
+
+### 2.3 Repairs
+
+Mark broken tools with a red label.
+
+### 2.4 Training
+
+Train new members before they use a machine.
+
+### 2.5 Lights
+
+Switch the lights off at night.
+
+### 2.6 Waste
+
+Remove waste every evening.
+
+### 2.7 Keys
+
+Assign every key to one person.
+
+### 2.8 Records
+
+Record each loan of a tool.
+
+### 2.9 Review
+
+Review the list of tools once a year.
+
+### 2.10 Alarms
+
+Test the fire alarm every month.
+
+### 2.11 Doors
+
+Inspect the doors every week.
+
+### 2.12 History
+
+The first workshops of this kind were opened long ago by a group of friends.
+";
+
+#[tokio::test]
+async fn requirements_can_be_written_as_commands() {
+    let r = read("controls.md", CONTROLS);
+    let rules = r.rules();
+    let of: Vec<&str> = rules.iter().map(|r| r.0.as_str()).collect();
+    let all: Vec<String> = (1..12).map(|n| format!("2.{n}")).collect();
+    assert_eq!(of, all, "{rules:?}");
+    // the discussion below a control explains it
+    assert_eq!(rules[0].1, ["Maintain a list of all tools."]);
 }

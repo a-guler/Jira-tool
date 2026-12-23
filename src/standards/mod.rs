@@ -13,6 +13,7 @@
 //!    editions can be compared (`compare`).
 //!
 //! The document itself is kept next to the database, not in it: a backup stays small.
+pub mod checks;
 pub mod cite;
 mod compare;
 pub mod design;
@@ -140,9 +141,9 @@ pub struct Standard {
     /// Of each kind and content, for the list: {"rules": 28, "codes": 13, "must": 81}
     #[serde(default)]
     pub counts: BTreeMap<String, usize>,
-    /// Only words in capitals are binding (`read::in_capitals`)
-    #[serde(default)]
-    pub capitals: bool,
+    /// How its requirements are written
+    #[serde(default, flatten)]
+    pub wording: read::Wording,
 }
 
 impl Standard {
@@ -432,7 +433,7 @@ impl Store {
             mut notices,
             markings,
             turned,
-            capitals,
+            wording,
         } = reading;
         let locked = markings.iter().any(|m| m.locks);
         let old = old.unwrap_or_default();
@@ -484,7 +485,7 @@ impl Store {
             corrected,
             lost,
             chapters,
-            capitals,
+            wording,
         };
         let rows = items.iter().map(row_of).collect::<Result<Vec<_>>>()?;
         if !old.file.is_empty() {
@@ -715,7 +716,7 @@ impl Store {
         }
         if let Some(t) = c.text {
             i.text = t.trim().into();
-            i.rules = read::rules_of(&i.text, s.capitals);
+            i.rules = read::rules_of(&i.text, s.wording);
             if c.content.is_none() && i.kind == Kind::Clause {
                 i.content = read::content_of(&i.text, &i.rules);
             }

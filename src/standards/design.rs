@@ -10,12 +10,13 @@
 //! | conditions | a decision table, or every pair of values |
 //! | procedures | the steps in order; steps left out or swapped |
 //! | pictures | comparison with the picture in the standard |
-//! | written rules | one test that the rule is met, one that it is not broken |
+//! | written rules | one test that the rule is met, one that it is not broken; or the test that the standard itself gives (`checks`) |
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::checks::{self, Given};
 use super::read::{Content, Item, Kind, Rule, Strength};
 use super::tables::{self, Role, Table};
 use super::{Crop, Question, Standard, Way};
@@ -61,6 +62,8 @@ pub struct Design<'a> {
     pub lang: Lang,
     /// What each item is known by ([`marks`])
     pub marks: &'a BTreeMap<u32, String>,
+    /// The tests the standard gives itself, by the number of their clause
+    pub given: &'a BTreeMap<String, Vec<Given>>,
     /// What the product does with a value the standard does not list ("": not answered yet)
     pub open: &'a str,
 }
@@ -262,9 +265,15 @@ impl Design<'_> {
         // limits and steps in the text are worked out from the text
         out.extend(self.limits(i, &its));
         out.extend(self.procedure(i));
+        // the AI starts from the tests the standard gives, for what it writes
+        let open = self.open(i);
+        let given = self.given(i);
+        if !rules && open.is_empty() {
+            out.extend(given.clone());
+        }
         if rules {
-            let open = self.open(i);
             match i.content {
+                _ if !given.is_empty() => out.extend(given),
                 Content::Conditions => out.extend(self.conditions(i, &open)),
                 _ => out.extend(self.templates(i, &open)),
             }
@@ -1359,6 +1368,69 @@ impl Design<'_> {
             say!(self.lang, "Rule of the standard:", "Standardın kuralı:"),
             line(&r.text)
         )
+    }
+
+    /// The tests the standard itself gives for a clause.
+    fn given(&self, i: &Item) -> Vec<Designed> {
+        let l = self.lang;
+        let rules = self.rules(i);
+        let its = self.given.get(&i.number).filter(|_| !rules.is_empty());
+        let its = its.map_or(&[][..], Vec::as_slice);
+        let strength = rules.iter().map(|r| r.strength).max();
+        let mut out = vec![];
+        for (n, g) in its.iter().enumerate() {
+            let title = match g.aim.is_empty() {
+                true => say!(
+                    l,
+                    "test method of the standard: {}",
+                    "standardın test yöntemi: {}",
+                    self.name(i)
+                ),
+                false => clip(&g.aim, 110),
+            };
+            // "Check that X": X is what has to be seen
+            let mut steps: Vec<TestStep> = vec![];
+            for s in &g.steps {
+                let seen = checks::seen(s);
+                let done = || {
+                    say!(
+                        l,
+                        "The step is completed as described in the standard.",
+                        "Adım, standartta anlatıldığı gibi tamamlanır."
+                    )
+                };
+                steps.push(step(clip(s, 1000), seen.unwrap_or_else(done)));
+            }
+            let judged = g.result.join("\n");
+            let scenario = match judged.is_empty() {
+                true => say!(
+                    l,
+                    "From the test method that the standard gives for this clause",
+                    "Standardın bu madde için verdiği test yönteminden"
+                ),
+                false => say!(
+                    l,
+                    "Assessment according to the standard: {}",
+                    "Standarda göre değerlendirme: {}",
+                    clip(&judged, 800)
+                ),
+            };
+            let mut before = g.before.clone();
+            before.extend(rules.iter().map(|r| self.rule_text(r)));
+            out.push(self.make(
+                i,
+                &format!("given|{}", n + 1),
+                Said {
+                    title: parted(title, n, its.len() > 1),
+                    scenario,
+                    priority: priority(strength.unwrap_or(Strength::Should)),
+                    preconditions: clip(&before.join("\n"), 3000),
+                    steps,
+                    ..Default::default()
+                },
+            ));
+        }
+        out
     }
 
     fn templates(&self, i: &Item, rules: &[(usize, &Rule)]) -> Vec<Designed> {

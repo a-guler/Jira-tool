@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::checks::{self, Given};
 use super::design::{self, Design, Designed};
 use super::read::{Item, Kind, Strength};
 use super::{missing, whole, wrong, Made, Question, Standard, Use, Way};
@@ -47,6 +48,9 @@ follows its rules:
 - When the same steps are carried out with several values, write one test with a table: \
   case_columns: the names of its columns, the last one is the expected result. cases: one line for \
   each case, the cells separated by \" | \". Else leave both empty.
+- When the request gives the standard's own test for a clause, start from it: keep its conditions, \
+  its steps and how it judges the result, and add the exact data. Write more tests only for what it \
+  leaves out.
 - What the request says about the standard, about the clause above and about clauses that are \
   mentioned helps to understand a rule and to choose realistic states and data. It gets no tests of \
   its own.
@@ -153,6 +157,8 @@ pub struct Plan {
     pub(super) all: Vec<Item>,
     /// Those that apply
     pub(super) items: Vec<Item>,
+    /// The tests the standard gives itself, by the number of their clause
+    given: BTreeMap<String, Vec<Given>>,
     /// Definitions that may be sent
     terms: Vec<(String, String)>,
     pub(super) lang: Lang,
@@ -175,6 +181,7 @@ impl Plan {
             from: self.used.from,
             lang: self.lang,
             marks: &self.marks,
+            given: &self.given,
             open: self
                 .used
                 .questions
@@ -206,6 +213,7 @@ impl Plan {
             let of = k.strip_prefix("ai|");
             k.starts_with("rule|")
                 || k.starts_with("conditions|")
+                || k.starts_with("given|")
                 || of.is_some_and(|k| k.starts_with(|c: char| c.is_ascii_digit()))
         };
         if keys.iter().any(whole) {
@@ -237,6 +245,8 @@ impl Plan {
 /// Finds clauses by their number, for texts that refer to each other.
 struct Clauses<'a> {
     by: HashMap<String, &'a Item>,
+    /// The items with the standard's own test for a clause
+    tests: HashMap<&'a str, Vec<&'a Item>>,
 }
 
 impl<'a> Clauses<'a> {
@@ -248,7 +258,9 @@ impl<'a> Clauses<'a> {
                 by.entry(n).or_insert(i);
             }
         }
-        Self { by }
+        let open = plan.all.iter().filter(|i| plan.std.may_send(&i.chapter));
+        let tests = checks::by_clause(open);
+        Self { by, tests }
     }
 
     /// The clause a clause is part of, when it says something.
@@ -353,6 +365,15 @@ fn clause_text(plan: &Plan, all: &Clauses, c: &Clause, name: &str) -> String {
             table_text(x, 8)
         )
     };
+    for x in all.tests.get(i.number.as_str()).into_iter().flatten() {
+        let own = checks::of_clause(x, &i.number, &i.title);
+        let own: String = own.iter().map(checks::text).collect();
+        let at = plan.std.number_of(x);
+        t.push_str(&format!(
+            "\nThe standard's own test for it ({at}):\n{}",
+            clip(own.trim(), 2500)
+        ));
+    }
     if let Some(a) = all.above(i) {
         t.push_str(&format!("\nThe clause above it:\n{}", brief(a)));
     }
@@ -639,10 +660,21 @@ impl Analyzer {
             .filter(|i| used.has(i) && i.kind != Kind::Definition)
             .cloned()
             .collect();
+        let mut titles: HashMap<&str, &str> = HashMap::new();
+        for i in all.iter().filter(|i| i.checks.is_empty()) {
+            titles.entry(&i.number).or_insert(&i.title);
+        }
+        let mut given: BTreeMap<String, Vec<Given>> = BTreeMap::new();
+        for (n, its) in checks::by_clause(all.iter()) {
+            let title = titles.get(n).copied().unwrap_or_default();
+            let tests = its.iter().flat_map(|x| checks::of_clause(x, n, title));
+            given.insert(n.to_string(), tests.collect());
+        }
         Ok(Plan {
             std,
             used,
             marks,
+            given,
             all,
             items,
             terms,
@@ -1294,7 +1326,7 @@ impl Store {
 
 /// The kind of a designed test, from its key.
 pub fn kind_name(key: &str) -> Option<&'static str> {
-    const KINDS: [&str; 20] = [
+    const KINDS: [&str; 21] = [
         "aspect",
         "scope",
         "levels",
@@ -1314,6 +1346,7 @@ pub fn kind_name(key: &str) -> Option<&'static str> {
         "steps",
         "steps-wrong",
         "conditions",
+        "given",
         "rule",
     ];
     key.split('|')

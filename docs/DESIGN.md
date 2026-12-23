@@ -420,14 +420,19 @@ with it as far as the user chooses (`leftover`); drafts a newer edition has take
   headers and footers are removed (they give name and marking), turned pages are read upright, tables are built from their lines and continued over pages, numbers are
   checked against the table of contents and the bookmarks. `notices` say what the reader is unsure about. `other` reads Word, web pages, Markdown, plain text
   (`specread::outline`, also memos with page heads such as RFCs), and Excel or CSV as tables or as lists of requirements. Where a document says that only words in capitals
-  bind (`capitals`), "should" and "may" in small letters are no rules; "must" and "shall" always are.
+  bind (`Wording::capitals`), "should" and "may" in small letters are no rules; "must" and "shall" always are. A catalog of controls writes its requirements as
+  commands (`Wording::commands`: "Enforce …", many clauses start with one and few say "shall"); there the discussion, guidance and references below a control hold no rules.
+- **The standard's own tests** (`checks`): `find` looks for chapters with test methods (an abstract test suite, "Determination of conformance") and pairs their items with
+  clauses by an annex number (`C.5.1.2` tests `5.1.2`), a line "Requirement: …" or the numbers in the text; fewer than three pairs count as chance. Such an item keeps the numbers in
+  `Item::checks` and has no rules itself. `of` reads its conditions, steps and result from their labels.
 - **Correction**: a corrected item keeps a print of what was read (`Item::was`). A new reading keeps the correction where the document still says the same
   (`compare::keep_corrections`), and the scope, tests and questions follow their items (`follow_items`).
 - **Sending**: `Standard::may_send(chapter)` is asked by every prompt that could contain text of a standard: design, pictures, chat on drafts, clauses for
   other prompts, learning from edits (`Store::may_tell`). A marking (`LOCKED`) locks a document until someone permits it by name; another file has to be permitted again.
 - **Design** (`design`, `work`): the same item always gives the same tests, each with a key (`table:TABLE I|values|`), so a second run only adds what is missing and a rejected draft does not
   return. Values that are not listed are made from listed ones and checked against the list; combinations are pairwise. The AI gets clauses in groups (`RULES_SYSTEM`)
-  and returns tests per clause; unknown clause names are dropped. A clause goes with the one above it and those it names (`clause_text`); mandatory rules no test
+  and returns tests per clause; unknown clause names are dropped. A clause goes with the one above it, those it names, and the standard's own test for it (`clause_text`); without the AI
+  that test is taken as it is (`given|1`) instead of the templates. Mandatory rules no test
   names are asked for a second time, then named in the note.
 - **The standard as a whole** (`whole`): keys start with `all|`. `told` picks the outline and the general texts that may be sent (scope, purpose, conformance, general rules, how chapters
   begin), `overview` keeps what the AI made of them in `Use::overview` with its aspects, and `waiting` lists the aspects without tests, together with descriptive clauses that have no

@@ -852,7 +852,8 @@ click its next edition. *Remove from the app…* asks whether the test drafts of
    Tables, fields, limits, conditions, procedures and figures become tests by fixed rules, without AI: allowed values, values that
    are not listed, minimum and maximum lengths, boundary values, combinations of values (pairwise), steps left out or swapped, comparison
    with pictures. Similar checks are one test with a table of cases. Written rules get concrete steps from the AI, or a
-   template if their text may not be sent. What the standard leaves open is listed as a question; answers are used in the next design.
+   template if their text may not be sent. If the standard itself describes how a clause is tested (an annex with test methods, an abstract
+   test suite), that test is used, with its conditions, steps and assessment. What the standard leaves open is listed as a question; answers are used in the next design.
    *Tests for the standard as a whole* go across the clauses: the AI reads the scope, the general chapters and the outline, says what the
    standard is about (*About this standard*), and designs tests of what no single clause shows, for example general rules, end-to-end use, consistency
    and errors. Without AI there are fixed ones: every part is implemented, the claimed level is met, an item keeps its content on its whole way.

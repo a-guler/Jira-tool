@@ -558,7 +558,12 @@ fn described(plan: &Plan, used: &HashSet<u32>) -> Vec<Aspect> {
         .items
         .iter()
         .filter(|i| i.kind == Kind::Clause && i.content == Content::Info && i.table.is_none())
-        .filter(|i| i.text.len() >= 80 && !used.contains(&i.id) && plan.std.may_send(&i.chapter))
+        .filter(|i| {
+            i.checks.is_empty()
+                && i.text.len() >= 80
+                && !used.contains(&i.id)
+                && plan.std.may_send(&i.chapter)
+        })
         .filter(|i| {
             let line = up.get(i.chapter.as_str()).into_iter().flatten();
             !AROUND.is_match(&i.title)

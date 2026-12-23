@@ -92,6 +92,9 @@ pub struct Item {
     /// The conformance level or class it belongs to, as the document says it: "Level 2", "AA"
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub level: String,
+    /// It describes the test for the requirements with these numbers (`checks`)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -150,8 +153,18 @@ pub struct Reading {
     pub markings: Vec<Marking>,
     /// The pages whose text is turned: page → how
     pub turned: BTreeMap<u32, Turn>,
+    pub wording: Wording,
+}
+
+/// How a document writes its requirements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Wording {
     /// Only words in capitals are binding (MUST, SHOULD, MAY)
+    #[serde(default)]
     pub capitals: bool,
+    /// As commands, with a discussion after them: "Enforce approved authorizations …"
+    #[serde(default)]
+    pub commands: bool,
 }
 
 /// What a file says about itself, apart from its pages.
@@ -241,7 +254,7 @@ pattern!(
 );
 pattern!(
     pub(super) NAME,
-    r"(?i)\b(MIL-(?:STD|DTL|PRF|HDBK|SPEC|I)-\d+(?:-\d+)?[A-Z]?|DOD-STD-\d+[A-Z]?|STANAG\s*(?:No\.?\s*)?\d{4}|STANREC\s*\d+|(?:APP|AEP|ATP|AJP|AQAP|AEDP|ADatP|ACP|AOP|AAP|STANAG|AECTP|ADMP|ALP|MC)-\d+(?:\.\d+)*(?:\s?\(?[A-Z]\)?)?(?:\(\d\))?|ISO(?:/IEC)?(?:/IEEE)?\s*\d+(?:-\d+)?(?::\d{4})?|IEC\s*\d+(?:-\d+)*|IEEE\s*(?:Std\s*)?\d+(?:\.\d+)*|DO-\d+[A-Z]?|EN\s*\d+(?:-\d+)*|TS(?:\s?EN)?\s*\d+(?:-\d+)*|ARINC\s*\d+|RFC\s*\d+|DEF\s?STAN\s*[\d-]+)"
+    r"(?i)\b(MIL-(?:STD|DTL|PRF|HDBK|SPEC|I)-\d+(?:-\d+)?[A-Z]?|DOD-STD-\d+[A-Z]?|STANAG\s*(?:No\.?\s*)?\d{4}|STANREC\s*\d+|(?:APP|AEP|ATP|AJP|AQAP|AEDP|ADatP|ACP|AOP|AAP|STANAG|AECTP|ADMP|ALP|MC)-\d+(?:\.\d+)*(?:\s?\(?[A-Z]\)?)?(?:\(\d\))?|ISO(?:/IEC)?(?:/IEEE)?\s*\d+(?:-\d+)?(?::\d{4})?|IEC\s*\d+(?:-\d+)*|IEEE\s*(?:Std\s*)?\d+(?:\.\d+)*|DO-\d+[A-Z]?|(?-i:EN|TS|TR|ES|EG|GS)\s\d{3}\s\d{3}(?:-\d+)*|EN\s*\d+(?:-\d+)*|TS(?:\s?EN)?\s*\d+(?:-\d+)*|ARINC\s*\d+|RFC\s*\d+|DEF\s?STAN\s*[\d-]+)"
 );
 // a designation of any other publisher, alone in the header: "XS-4100A", "ABC-SPEC-0012 B"
 pattern!(
@@ -256,7 +269,7 @@ pattern!(
 );
 pattern!(
     pub(super) EDITION,
-    r"(?i)\b(edition\s+[A-Z0-9]+(?:,?\s*version\s+\d+)?|\(edition\s+\d+\)|version\s+\d+(?:\.\d+)*|(?-i:v)\d+(?:\.\d+)+|release\s+\d+(?:\.\d+)*|revision\s+[A-Z0-9]+|\d{1,2}\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:\d{1,2},\s*)?\d{4})\b"
+    r"(?i)\b(edition\s+(?-i:[A-Z]|[IVX]+|\d+)\b(?:,?\s*version\s+\d+)?|(?-i:V)\d+\.\d+\.\d+|\(edition\s+\d+\)|version\s+\d+(?:\.\d+)*|(?-i:v)\d+(?:\.\d+)+|release\s+\d+(?:\.\d+)*|revision\s+(?-i:[A-Z]|[IVX]+|\d+)\b|\d{1,2}\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:\d{1,2},\s*)?\d{4})\b"
 );
 // a line that is nothing but a marking, at the edge of a page
 pattern!(
@@ -300,12 +313,86 @@ pattern!(SMALL, r"\b(?:shall|should|may|recommended|optional)\b");
 pattern!(CAPITAL_WORDS, r"(?i)\b(?:RFC\s?(?:2119|8174)|BCP\s?14)\b");
 
 pub fn strength(t: &str) -> Option<Strength> {
-    strength_in(t, false)
+    strength_in(t, Wording::default())
+}
+
+/// A sentence that tells what to do: "Enforce …", "b. Assign account managers".
+fn is_command(t: &str) -> bool {
+    // (words that are no nouns)
+    pattern!(
+        SURE,
+        r"^(?:(?i:acquire|adopt|align|allocate|allow|analy[sz]e|apply|approve|assess|assign|attach|authenticate|authorize|avoid|bind|choose|classify|collect|communicate|compare|comply|conduct|configure|confirm|connect|coordinate|correct|correlate|create|define|delete|deliver|deny|deploy|describe|designate|destroy|detect|determine|develop|disable|disconnect|display|disseminate|distribute|document|eliminate|employ|enable|encrypt|enforce|ensure|erase|establish|evaluate|exclude|execute|generate|identify|implement|include|incorporate|inform|inspect|insert|install|integrate|invalidate|invoke|isolate|keep|limit|maintain|make|manage|minimi[sz]e|mitigate|notify|obtain|obscure|partition|perform|permit|prevent|produce|prohibit|protect|provide|receive|reduce|refresh|reject|remediate|remove|replace|require|resolve|respond|restore|restrict|retain|retire|retrieve|revoke|sanitize|select|send|separate|specify|store|submit|switch|synchronize|terminate|transmit|uninstall|validate|verify|withhold)\b|\[Selection\b)"
+    );
+    // (these are nouns too: "Control of …" and "Test procedures are …" tell nothing)
+    pattern!(
+        ALSO,
+        r"^(?i:address|alert|audit|block|change|check|control|design|escort|filter|issue|lock|log|mark|monitor|plan|process|protocol|purge|record|report|review|route|scan|screen|support|test|track|train|transport|update|use)\s+(?:(?i:a|an|the|all|any|each|every|only|that|whether|if|and|or|its|their|access|information|for|in)\b|\[|\p{Ll}+(?:ed|ing|al|ic|ical|ive)?\s\p{Ll}+)"
+    );
+    pattern!(
+        TELLS,
+        r"^(?:is|are|was|were|has|have|can|may|will|should|includes?|refers?|provides?|describes?|contains?)$"
+    );
+    pattern!(
+        LINKS,
+        r"^(?:that|which|who|when|where|if|as|and|or|to|for|until|whether)$"
+    );
+    pattern!(
+        LEAD,
+        r"^(?:(?:[-•*▪●◦–—]|\(?[a-z0-9]{1,3}[.)])\s+)*(?:(?i:control|requirement|practice)\s*:\s+)?(?:(?:When|Where|If|Prior to|Before|After|Upon|At|For|In|As|During|Based on|Within)\b[^.:;,]{3,160},\s+)?(?:(?:Do not|Never)\s+)?(?:\p{L}+ly\s+(?:and\s+\p{L}+ly\s+)?)?"
+    );
+    let t = t.trim();
+    let own = &t[LEAD.find(t).map_or(0, |m| m.end())..];
+    // "Refresh token rotation may be used" tells nothing to do, "Employ tools that are …" does
+    let tells = || {
+        let mut next = own.split(' ').skip(1).take(6);
+        let stop = |w: &&str| TELLS.is_match(w) || LINKS.is_match(w);
+        next.find(stop).is_some_and(|w| TELLS.is_match(w))
+    };
+    (SURE.is_match(own) || ALSO.is_match(own)) && !tells()
+}
+
+/// What explains the requirements above it: "Discussion: …", "References". In a document of
+/// commands it holds no rules.
+fn is_explained(t: &str) -> bool {
+    pattern!(
+        EXPLAINED,
+        r"(?i)^(?:discussion|(?:supplemental |implementation |further |additional )?guidance|rationale|explanation|commentary|background|references?|related controls?|source controls?|supporting publications?)\s*(?::|$)"
+    );
+    EXPLAINED.is_match(t)
+}
+
+/// Requirements go on after an explanation: "Control enhancements:", "(2) NAME | OTHER NAME".
+fn goes_on(t: &str) -> bool {
+    pattern!(
+        ON,
+        r"^(?:(?i:control enhancements?|control|(?:security )?requirements?|practice|statement)\s*(?::|$)|\(\d{1,3}\)\s+\p{Lu}[\p{Lu}\d ,/&()—–-]+(?:\||$))"
+    );
+    ON.is_match(t)
+}
+
+/// Whether a document writes its requirements as commands: many of its clauses start with one, and
+/// few say "shall".
+pub(super) fn in_commands(items: &[&Item]) -> bool {
+    let (mut told, mut said, mut all) = (0, 0, 0);
+    let commands = Wording {
+        commands: true,
+        ..Default::default()
+    };
+    for i in items.iter().filter(|i| !is_explained(&i.title)) {
+        let Some(first) = i.text.lines().map(str::trim).find(|l| !l.is_empty()) else {
+            continue;
+        };
+        all += 1;
+        told += usize::from(is_command(first) && !TOLD.is_match(first));
+        let must = |r: &Rule| MUST.is_match(&r.text);
+        said += usize::from(rules_of(&i.text, commands).iter().any(must));
+    }
+    told >= 10 && told * 4 >= all && told > 2 * said
 }
 
 /// `capitals`: the document says that only MUST, SHOULD and MAY in capitals are binding. "must"
 /// and "shall" in small letters still count: nothing that may be a duty is dropped.
-pub fn strength_in(t: &str, capitals: bool) -> Option<Strength> {
+pub fn strength_in(t: &str, Wording { capitals, commands }: Wording) -> Option<Strength> {
     if BOILER.is_match(t) {
         return None;
     }
@@ -313,7 +400,7 @@ pub fn strength_in(t: &str, capitals: bool) -> Option<Strength> {
     let own = MONTH.replace_all(&own, " ");
     let hit = |r: &Regex| r.is_match(&own);
     let loud = |words: &[&str]| words.iter().any(|w| own.contains(w)) && CAPITALS.is_match(&own);
-    if hit(&MUST) || hit(&TOLD) {
+    if hit(&MUST) || hit(&TOLD) || commands && is_command(t) {
         Some(Strength::Must)
     } else if hit(&SHOULD) && (!capitals || loud(&["SHOULD", "RECOMMENDED"])) {
         Some(Strength::Should)
@@ -406,30 +493,69 @@ pub fn sentences(t: &str) -> Vec<String> {
 }
 
 /// The rules in a text of paragraphs. A sentence that ends with ":" goes on with its list.
-/// `capitals`: only words in capitals are binding (`strength_in`).
-pub fn rules_of(text: &str, capitals: bool) -> Vec<Rule> {
+pub fn rules_of(text: &str, wording: Wording) -> Vec<Rule> {
+    rules_with(text, wording, false)
+}
+
+/// `told`: a discussion follows on this text, so in a document of commands all of it is binding.
+fn rules_with(text: &str, wording: Wording, told: bool) -> Vec<Rule> {
     let paras: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
+    // the kind of a mark: "a." and "b.", "1." and "2.", bullets
+    #[derive(PartialEq, Clone, Copy)]
+    enum Mark {
+        Letter,
+        Digit,
+        Bullet,
+    }
+    let marked = |t: &str| -> Option<Mark> {
+        let m = LIST_MARK.find(t)?.as_str();
+        let m = m.split_whitespace().next()?;
+        Some(match m.contains(['.', ')']) {
+            false => Mark::Bullet,
+            true if m.contains(|c: char| c.is_ascii_digit()) => Mark::Digit,
+            true => Mark::Letter,
+        })
+    };
     let mut out: Vec<Rule> = vec![];
     let mut i = 0;
+    let mut explained = false;
+    let told = wording.commands && (told || paras.iter().any(|p| is_explained(p)));
+    // "[Withdrawn: Incorporated into AC-2.]"
+    let strength_of = |s: &str| match strength_in(s, wording) {
+        None if told && !s.starts_with('[') && s.contains(' ') => Some(Strength::Must),
+        x => x,
+    };
     while i < paras.len() {
         let p = paras[i];
         i += 1;
+        if wording.commands {
+            explained = is_explained(p) || explained && !goes_on(p);
+            if explained {
+                continue;
+            }
+        }
         if NOTE.is_match(p) {
             continue;
         }
         let all = sentences(p);
         let last = all.len().saturating_sub(1);
         for (n, s) in all.into_iter().enumerate() {
-            let Some(strength) = strength_in(&s, capitals).filter(|_| !s.ends_with('?')) else {
+            let Some(strength) = strength_of(&s).filter(|_| !s.ends_with('?')) else {
                 continue;
             };
             let mut text = s;
             if n == last && text.ends_with(':') {
-                while i < paras.len() && LIST_MARK.is_match(paras[i]) && text.len() < 3000 {
+                // (the next item of the same list is no part of this one; bullets can be both)
+                let own = marked(p);
+                let below = |t: &str| {
+                    let duty = || strength_of(t).is_some();
+                    marked(t).is_some_and(|m| own != Some(m) || m == Mark::Bullet && !duty())
+                };
+                while i < paras.len() && below(paras[i]) && text.len() < 3000 {
                     text.push('\n');
                     text.push_str(paras[i]);
                     i += 1;
@@ -835,6 +961,8 @@ struct Marked {
     /// (page, height of the line) → the heading that starts there, or None: its title goes on
     at: HashMap<(u32, i32), Option<usize>>,
     numbers: HashSet<String>,
+    /// The numbers whose heading was found: elsewhere they are only named
+    placed: HashSet<String>,
     /// How many parts the numbers have
     deep: usize,
 }
@@ -864,13 +992,29 @@ impl Marked {
             })
             .collect();
         let annexes = letters.contains(&'A') && letters.contains(&'B');
+        // "AC-2 Account management", "AC-3 …": numbers of the publisher's own
+        pattern!(CODED, r"^([A-Z]{2,5})-\d{1,3}(?:\.\d{1,3})*\s");
+        let mut codes: HashMap<&str, usize> = HashMap::new();
+        for c in marks.iter().filter_map(|m| CODED.captures(&m.title)) {
+            *codes
+                .entry(c.get(1).map_or("", |x| x.as_str()))
+                .or_default() += 1;
+        }
+        let coded = |t: &str| {
+            let c = CODED.captures(t)?;
+            let (number, title) = t.split_once(char::is_whitespace)?;
+            (codes.get(&c[1]).is_some_and(|n| *n > 2) && !title.trim().is_empty())
+                .then(|| (number.to_string(), title.trim().to_string(), false))
+        };
         let mut out = Marked::default();
         let (mut found, mut tables) = (0, 0);
         let mut kept: HashSet<(usize, i32)> = HashSet::new();
         let mut titles: HashSet<String> = HashSet::new();
         for m in &marks {
             let want = bare(&m.title);
-            let (number, title, annex) = heading_of(&m.title, annexes);
+            let own = coded(m.title.trim());
+            let is_coded = own.is_some();
+            let (number, title, annex) = own.unwrap_or_else(|| heading_of(&m.title, annexes));
             if !number.is_empty() {
                 titles.insert(want.clone());
             }
@@ -919,6 +1063,7 @@ impl Marked {
             }
             found += usize::from(best.is_some() || inside);
             if let Some((_, p, i, n)) = best {
+                out.placed.insert(number.clone());
                 for (j, l) in lines[p][i..i + n].iter().enumerate() {
                     kept.insert((p, height(l)));
                     let its = (p as u32 + 1, height(l));
@@ -926,7 +1071,7 @@ impl Marked {
                 }
             }
             let parts = number.matches('.').count() + 1;
-            if number.chars().any(|c| c.is_ascii_digit()) {
+            if number.chars().any(|c| c.is_ascii_digit()) && !is_coded {
                 out.deep = out.deep.max(parts);
                 out.numbers.insert(number.clone());
             }
@@ -970,6 +1115,8 @@ struct Builder {
     /// the frame can go on on the next page
     boxed: Option<usize>,
     contents: HashMap<String, String>,
+    /// Headings that stand in the document again and again: "References" below each requirement
+    again: HashSet<String>,
     words: Words,
     /// The last clause number, and whether the numbers go in tens
     last: Number,
@@ -991,6 +1138,8 @@ struct Builder {
     /// The title of a clause that can go on on the next line: its height, and whether the clause
     /// is a chapter
     heading: Option<(f32, bool)>,
+    /// Its next line belongs to it only in capitals
+    in_capitals: bool,
 }
 
 impl Builder {
@@ -1081,7 +1230,7 @@ impl Builder {
         let ended = item.text.ends_with(['.', ':', ';', '?', '!']);
         if item.text.is_empty() {
             item.text = t.to_string();
-        } else if new && (ended || !self.open || LIST_MARK.is_match(t)) {
+        } else if new && (ended || !self.open || LIST_MARK.is_match(t) || is_explained(t)) {
             item.text.push('\n');
             item.text.push_str(t);
         } else {
@@ -1119,6 +1268,9 @@ impl Builder {
             && !self.marked.numbers.contains(&shown)
             && (n.at.len() == 1 || named(n.at[0] as usize))
         {
+            return false;
+        }
+        if n.at.len() > 1 && !in_annex && self.marked.placed.contains(&shown) {
             return false;
         }
         let title_line = |b: &Self| title_of(line, &shown, rest, &b.contents, alone);
@@ -1463,13 +1615,20 @@ fn repeated(pages: &mut [Vec<Line>]) {
             .collect()
     };
     let mut on: HashMap<String, HashSet<usize>> = HashMap::new();
+    // "Discussion" and "References" below every requirement are no heads: they stand on some pages
+    // more than once
+    let mut twice: HashMap<String, HashSet<usize>> = HashMap::new();
     for (i, p) in pages.iter().enumerate() {
         for l in p.iter().filter(|l| l.words.len() < 9) {
             let t = l.text();
             // the end of a sentence, or the names of columns, can be the same on many pages
             let end = t.starts_with(char::is_lowercase) && t.ends_with(['.', ';', ',', ':']);
             if !end && levels_named(l).is_none() {
-                on.entry(plain(&t)).or_default().insert(i);
+                let t = plain(&t);
+                let short = l.words.len() < 4;
+                if !on.entry(t.clone()).or_default().insert(i) && short {
+                    twice.entry(t).or_default().insert(i);
+                }
             }
         }
     }
@@ -1478,7 +1637,10 @@ fn repeated(pages: &mut [Vec<Line>]) {
         let t = plain(t);
         t.chars().filter(|c| c.is_alphabetic()).count() > 3
             && !t.contains('|')
-            && on.get(&t).is_some_and(|n| n.len() >= least)
+            && on.get(&t).is_some_and(|n| {
+                let more = twice.get(&t).map_or(0, HashSet::len);
+                n.len() >= least && more * 10 < n.len()
+            })
     };
     for p in pages {
         let gone: Vec<bool> = p.iter().map(|l| often(&l.text())).collect();
@@ -1542,6 +1704,7 @@ pub fn standard(mut pages: Vec<Page>, file: &str, about: &About) -> Reading {
     let mut lines: Vec<Vec<Line>> = vec![];
     let mut drawings: Vec<Vec<Bounds>> = vec![];
     let mut notices: Vec<Notice> = vec![];
+    let mut first: Vec<Line> = vec![];
     watermarks(&mut pages);
     for (i, p) in pages.iter_mut().enumerate() {
         let n = i as u32 + 1;
@@ -1564,19 +1727,38 @@ pub fn standard(mut pages: Vec<Page>, file: &str, about: &About) -> Reading {
         if p.unknown > 5 && p.unknown * 50 > p.letters {
             add("signs", p.unknown.to_string());
         }
+        // (a cover can stand in a frame)
+        let upright = |p: &Page| {
+            let words = p.words.iter().filter(|w| w.turn == Turn::No).cloned();
+            layout::lines(words.collect())
+        };
+        if i == 0 {
+            first = upright(p);
+        }
         grids.push(layout::grids(p));
         underlined(p);
-        let words = p.words.iter().filter(|w| w.turn == Turn::No).cloned();
-        lines.push(layout::lines(words.collect()));
+        lines.push(upright(p));
         drawings.push(regions(p));
     }
     let highs: Vec<f32> = pages.iter().map(|p| p.high).collect();
-    let first: Vec<Line> = lines.first().cloned().unwrap_or_default();
     let edges = layout::edges(&mut lines, &highs);
     repeated(&mut lines);
-    let markings = markings(&edges, &lines);
+    let called = named(&first, &lines, &edges, file, &about.title);
+    let markings = markings(&edges, &lines, &called.1);
     let marked = Marked::find(about.marks.clone(), &mut lines);
     let words = Words::of(&lines);
+    let again = {
+        let mut on: HashMap<String, usize> = HashMap::new();
+        for l in lines.iter().flatten().filter(|l| l.words.len() < 5) {
+            let t = l.text();
+            let t = t.trim_end_matches(['.', ':']);
+            if PLAIN_CHAPTER.is_match(t) {
+                *on.entry(t.to_lowercase()).or_default() += 1;
+            }
+        }
+        on.retain(|_, n| *n > 5);
+        on.into_keys().collect()
+    };
     let size = {
         let mut by: HashMap<i32, usize> = HashMap::new();
         for l in lines.iter().flatten() {
@@ -1595,7 +1777,10 @@ pub fn standard(mut pages: Vec<Page>, file: &str, about: &About) -> Reading {
         side: None,
         boxed: None,
         out: Reading {
-            capitals,
+            wording: Wording {
+                capitals,
+                commands: false,
+            },
             pages: count,
             notices,
             markings,
@@ -1603,6 +1788,7 @@ pub fn standard(mut pages: Vec<Page>, file: &str, about: &About) -> Reading {
             ..Default::default()
         },
         contents: HashMap::new(),
+        again,
         words,
         last: Number::default(),
         tens: false,
@@ -1614,8 +1800,9 @@ pub fn standard(mut pages: Vec<Page>, file: &str, about: &About) -> Reading {
         size,
         titled: None,
         heading: None,
+        in_capitals: false,
     };
-    (b.out.name, b.out.title, b.out.edition) = named(&first, &lines, &edges, file, &about.title);
+    (b.out.name, b.out.title, b.out.edition) = called;
     for (number, title, ..) in &b.marked.heads {
         if !number.is_empty() && !title.is_empty() {
             b.contents.insert(number.clone(), title.clone());
@@ -1899,24 +2086,43 @@ fn named(
     let name = name.unwrap_or_else(|| file.to_string());
     let size = first.iter().map(|l| l.size).fold(0.0, f32::max);
     let all_small = first.iter().all(|l| (l.size - size).abs() < 1.0);
-    let title: Vec<String> = first
+    // "Approved: 2022-09-08", "Superseding …" on a cover
+    pattern!(
+        COVER,
+        r"(?i)^(?:approved|supersed\w+|dated?|issued|published)\b.*\d|\d{4}-\d{2}-\d{2}|:$"
+    );
+    let of_title = |l: &&Line| {
+        let t = l.text();
+        let words = t.chars().filter(|c| c.is_alphabetic()).count() > 5;
+        let big = l.size > 0.72 * size && !all_small || all_small && l.bold();
+        let named = NAME.is_match(&t) || OWN_NAME.is_match(t.trim());
+        words && big && !named && !EDITION.is_match(&t) && !OPEN.is_match(&t)
+    };
+    let its: Vec<&Line> = first
         .iter()
-        .filter(|l| {
-            let t = l.text();
-            let words = t.chars().filter(|c| c.is_alphabetic()).count() > 5;
-            let big = l.size > 0.72 * size && !all_small || all_small && l.bold();
-            words && big && !NAME.is_match(&t) && !EDITION.is_match(&t) && !OPEN.is_match(&t)
-        })
-        .map(Line::text)
-        .take(5)
+        .filter(of_title)
+        .filter(|l| !COVER.is_match(l.text().trim()))
         .collect();
+    let title: Vec<String> = its.iter().take(5).map(|l| l.text()).collect();
     let mut early = texts.iter().chain([]).cloned().collect::<Vec<_>>();
     early.extend(lines.iter().take(3).flatten().map(Line::text).take(60));
+    pattern!(
+        DAY,
+        r"(?i)\b(?:approved|dated?|issued|published|approval date)\s*:?\s*(\d{4}-\d{2}-\d{2})\b"
+    );
     let edition = early.iter().find_map(|t| {
         EDITION
             .find(t)
-            .map(|m| m.as_str().trim_matches(['(', ')']).to_string())
+            .map(|m| m.as_str().trim_start_matches('(').to_string())
+            .map(|t| {
+                if t.contains('(') {
+                    t
+                } else {
+                    t.replace(')', "")
+                }
+            })
     });
+    let edition = edition.or_else(|| Some(texts.iter().find_map(|t| DAY.captures(t))?[1].into()));
     let mut title = title.join(" ");
     // the title the file gives itself, if it is on the first pages, or nothing else is known
     pattern!(
@@ -1932,7 +2138,12 @@ fn named(
     let on = |w: &&str| !bare(w).is_empty() && shown.contains(&bare(w));
     let most =
         told.split_whitespace().filter(on).count() * 5 >= told.split_whitespace().count() * 4;
-    if words && (title.is_empty() || most) {
+    // (a small line of the cover that was taken for the title)
+    let line = first.iter().any(|l| {
+        let own = bare(told);
+        l.size < 0.9 * size && !own.is_empty() && bare(&l.text()) == own
+    });
+    if words && (title.is_empty() || most && !line) {
         title = told.to_string();
     }
     if title.len() > 200 {
@@ -1972,10 +2183,16 @@ pub(super) fn marked_as<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<Marking
 
 /// How the document is classified: said at the edge of its pages, or on a line of its own on the
 /// first ones.
-fn markings(edges: &[Vec<(f32, String)>], lines: &[Vec<Line>]) -> Vec<Marking> {
+fn markings(edges: &[Vec<(f32, String)>], lines: &[Vec<Line>], title: &str) -> Vec<Marking> {
     let mut found: BTreeMap<(String, bool), HashSet<usize>> = BTreeMap::new();
+    let title = bare(title);
     let mut look = |i: usize, t: &str| {
-        if let Some(m) = marking(t) {
+        // "Protecting Controlled Unclassified Information" is the title of the document
+        let titled = |m: &(String, bool)| {
+            let (all, own) = (bare(t), bare(&m.0));
+            all.len() > own.len() + 3 && title.contains(&all)
+        };
+        if let Some(m) = marking(t).filter(|m| !titled(m)) {
             found.entry(m).or_default().insert(i);
         }
     };
@@ -2209,7 +2426,8 @@ impl Builder {
                     continue;
                 }
                 let plain = t.trim_end_matches(['.', ':']);
-                if PLAIN_CHAPTER.is_match(plain) && Number::parse(&t).is_none() {
+                let again = self.again.contains(&plain.to_lowercase());
+                if PLAIN_CHAPTER.is_match(plain) && Number::parse(&t).is_none() && !again {
                     let known = self
                         .out
                         .chapters
@@ -2254,10 +2472,16 @@ impl Builder {
                 continue;
             }
             // the title of the clause goes on
+            let below = self.in_capitals;
             if let Some((base, chapter)) = self.heading.take() {
                 let capitals = t.to_uppercase() == t && t.chars().any(char::is_alphabetic);
                 let bold = line.words.iter().take_while(|w| w.bold).count();
-                let more = if capitals { line.words.len() } else { bold };
+                let only = std::mem::take(&mut self.in_capitals);
+                let more = match capitals {
+                    true => line.words.len(),
+                    false if only => 0,
+                    false => bold,
+                };
                 if y > base && y - base < 1.3 * step.max(line.size * 1.1) && more > 0 {
                     let of = |w: &[super::page::Word]| {
                         w.iter()
@@ -2277,12 +2501,31 @@ impl Builder {
                     continue;
                 }
             }
+            // "(2) ACCOUNT MANAGEMENT | AUTOMATED …" below "AC-2"
+            pattern!(
+                MORE,
+                r"^(\(\d{1,3}\))\s+\p{Lu}[\p{Lu}\d ,/&()’'—–-]+\|\s*(\p{Lu}[^\p{Ll}]*)?$"
+            );
+            if let Some(c) = MORE.captures(&t) {
+                let (chapter, part) = self.here(n);
+                let its = self.out.chapters.iter().find(|x| x.id == chapter);
+                let number = its.map_or(String::new(), |x| x.number.clone());
+                if part == Part::Main && !number.is_empty() {
+                    let title = c.get(2).map_or("", |m| m.as_str().trim());
+                    self.item(Kind::Clause, &format!("{number}{}", &c[1]), title, "", n);
+                    self.open = false;
+                    self.heading = Some((y, false));
+                    self.in_capitals = true;
+                    continue;
+                }
+            }
             // a heading without a number
             let next_far = next_base.is_none_or(|b| b - y > 1.15 * step);
             let heading = (line.bold() || big)
                 && t.len() < 100
                 && gap > 1.2 * step
                 && next_far
+                && !below
                 && !t.ends_with(['.', ',', ';'])
                 && !LIST_MARK.is_match(&t);
             if heading {
@@ -2312,7 +2555,8 @@ impl Builder {
             let new = gap > 1.35 * step
                 || LIST_MARK.is_match(&t)
                 || (indent > 12.0 && gap > 1.1 * step)
-                || NOTE.is_match(&t);
+                || NOTE.is_match(&t)
+                || is_explained(&t);
             self.table = self
                 .table
                 .filter(|_| at + 1 < count && gap < 3.0 * step && NOTE.is_match(&t));
@@ -2481,9 +2725,14 @@ impl Builder {
             i.table.is_none() && i.to + 1 >= n && first
         });
         let i = item.or(named).or(open).unwrap_or_else(|| {
-            let (number, title) = match self.out.chapters.last() {
-                Some(c) => (c.number.clone(), c.title.clone()),
-                None => (String::new(), String::new()),
+            // the clause it stands in: "C.5.5.2", else the chapter
+            let clause = self.out.items.iter().rev().find(|i| i.kind == Kind::Clause);
+            let (number, title) = match (clause, self.out.chapters.last()) {
+                (Some(i), Some(c)) if i.chapter == c.id && !i.number.is_empty() => {
+                    (i.number.clone(), i.title.clone())
+                }
+                (_, Some(c)) => (c.number.clone(), c.title.clone()),
+                _ => (String::new(), String::new()),
             };
             self.item(Kind::Table, &number, &title, "", n)
         });
@@ -2720,13 +2969,13 @@ fn levels_in_text(items: &mut [Item]) {
 
 /// The clauses of a list of requirements in a table: a row for each, with its number.
 fn listed(out: &mut Reading) {
-    let capitals = out.capitals;
+    let wording = out.wording;
     let mut items = Vec::with_capacity(out.items.len());
     for i in std::mem::take(&mut out.items) {
         let its = i
             .table
             .as_ref()
-            .and_then(|t| tables::requirements(t, capitals));
+            .and_then(|t| tables::requirements(t, wording));
         match its {
             Some(all) => items.extend(all.into_iter().map(|r| Item {
                 chapter: i.chapter.clone(),
@@ -2745,7 +2994,7 @@ fn listed(out: &mut Reading) {
 }
 
 /// What the rows of a table say in words: "`stop_id`: Required if …".
-fn rules_in(t: &tables::Table, capitals: bool) -> Vec<Rule> {
+fn rules_in(t: &tables::Table, wording: Wording) -> Vec<Rule> {
     use tables::Role;
     // "Customer cannot be reached" says what a code means
     pattern!(CANNOT, r"(?i)\b(?:cannot|can not|can't)\b");
@@ -2761,8 +3010,8 @@ fn rules_in(t: &tables::Table, capitals: bool) -> Vec<Rule> {
             (_, n) => n,
         };
         for text in texts.filter(|x| *x != name) {
-            for rule in rules_of(&text, capitals) {
-                if strength_in(&CANNOT.replace_all(&rule.text, " "), capitals).is_none() {
+            for rule in rules_of(&text, wording) {
+                if strength_in(&CANNOT.replace_all(&rule.text, " "), wording).is_none() {
                     continue;
                 }
                 let text = match name.is_empty() {
@@ -2776,11 +3025,56 @@ fn rules_in(t: &tables::Table, capitals: bool) -> Vec<Rule> {
     out
 }
 
+/// "It shall satisfy the criterion in Table 10.1", and that table is only a text in a frame, read
+/// as the text of the clause: no table is missing. The clauses with the number of such a frame.
+fn in_frames(items: &mut Vec<Item>) -> HashMap<usize, String> {
+    let mut out = HashMap::new();
+    let mut kept: Vec<Item> = Vec::with_capacity(items.len());
+    for i in std::mem::take(items) {
+        let own = kept.last().filter(|c| {
+            let open = i.kind == Kind::Table && i.table.is_none() && !i.number.is_empty();
+            open && c.kind == Kind::Clause
+                && c.chapter == i.chapter
+                && after_name(&c.text, &i.number).is_some_and(|t| t.len() > 40)
+        });
+        match own {
+            Some(_) => {
+                out.insert(kept.len() - 1, i.number);
+            }
+            None => kept.push(i),
+        }
+    }
+    *items = kept;
+    out
+}
+
+/// The paragraphs after the one that names a table, up to the first note.
+fn after_name(text: &str, number: &str) -> Option<String> {
+    let mut paras = text.lines();
+    let number = number.to_lowercase();
+    // (named at its end, and what follows is a sentence, not the rows of a table)
+    paras.find(|p| {
+        let p = p.trim_end_matches(['.', ':']).to_lowercase();
+        p.ends_with(&number)
+    })?;
+    let rest: Vec<&str> = paras.take_while(|p| !NOTE.is_match(p)).collect();
+    let sentence = |t: &&&str| t.split(' ').count() > 7 && t.ends_with(['.', ':', ';']);
+    rest.first().filter(sentence)?;
+    Some(rest.join("\n"))
+}
+
 /// What the items hold, once their chapters are known; their ids, and where each chapter ends.
 pub(super) fn classify(out: &mut Reading) {
     listed(out);
     levels_in_text(&mut out.items);
-    let capitals = out.capitals;
+    let framed = in_frames(&mut out.items);
+    out.wording.commands = {
+        let mains = out.chapters.iter().filter(|c| c.part == Part::Main);
+        let main: HashSet<&str> = mains.map(|c| c.id.as_str()).collect();
+        let its = |i: &&Item| i.kind == Kind::Clause && main.contains(i.chapter.as_str());
+        in_commands(&out.items.iter().filter(its).collect::<Vec<_>>())
+    };
+    let wording = out.wording;
     // an "Overview" or "Introduction" that has several duties in it is more than that
     pattern!(
         LOOSE,
@@ -2788,7 +3082,7 @@ pub(super) fn classify(out: &mut Reading) {
     );
     let mut duties: HashMap<&str, usize> = HashMap::new();
     for i in out.items.iter().filter(|i| i.kind == Kind::Clause) {
-        let its = rules_of(&i.text, capitals);
+        let its = rules_of(&i.text, wording);
         let n = its.iter().filter(|r| r.strength == Strength::Must).count();
         *duties.entry(&i.chapter).or_default() += n;
     }
@@ -2811,7 +3105,13 @@ pub(super) fn classify(out: &mut Reading) {
         .map(|c| (c.id.clone(), c.part))
         .collect();
     let mut alone: Vec<Notice> = vec![];
-    for i in &mut out.items {
+    // the clauses with a "Discussion" of their own below them
+    let discussed: HashSet<usize> = (out.items.windows(2).enumerate())
+        .filter(|(_, w)| w[0].number == w[1].number && is_explained(&w[1].title))
+        .filter(|(_, w)| w[0].kind == Kind::Clause && !is_explained(&w[0].title))
+        .map(|(n, _)| n)
+        .collect();
+    for (n, i) in out.items.iter_mut().enumerate() {
         let part = parts.get(&i.chapter).copied().unwrap_or_default();
         match i.kind {
             Kind::Clause => {
@@ -2819,13 +3119,25 @@ pub(super) fn classify(out: &mut Reading) {
                     i.kind = Kind::Definition;
                     continue;
                 }
-                if part == Part::Main {
-                    i.rules = rules_of(&i.text, capitals);
+                if part == Part::Main && !(wording.commands && is_explained(&i.title)) {
+                    i.rules = rules_with(&i.text, wording, discussed.contains(&n));
                     if let Some(s) = given(i).filter(|_| i.rules.is_empty()) {
                         i.rules = vec![Rule {
                             text: i.text.chars().take(3000).collect(),
                             strength: s,
                         }];
+                    }
+                    // the rule and the text it names belong together
+                    if let Some(number) = framed.get(&n) {
+                        let text = after_name(&i.text, number).unwrap_or_default();
+                        let named = |r: &Rule| r.text.contains(number.as_str());
+                        if let Some(k) = i.rules.iter().position(named) {
+                            i.rules.retain(|r| named(r) || !text.contains(&r.text));
+                            let k = k.min(i.rules.len() - 1);
+                            let own = &mut i.rules[k].text;
+                            own.push('\n');
+                            own.extend(text.chars().take(3000));
+                        }
                     }
                     i.content = content_of(&i.text, &i.rules);
                 }
@@ -2842,7 +3154,12 @@ pub(super) fn classify(out: &mut Reading) {
                 t.roles();
                 if part == Part::Main {
                     i.content = t.content();
-                    i.rules = rules_in(t, capitals);
+                    // rows of a document of commands are read as rows
+                    let words = Wording {
+                        commands: false,
+                        ..wording
+                    };
+                    i.rules = rules_in(t, words);
                 }
             }
             Kind::Figure if part == Part::Main => i.content = Content::Pictures,
@@ -2867,6 +3184,7 @@ pub(super) fn classify(out: &mut Reading) {
             i.content = content_of(&i.text, &i.rules);
         }
     }
+    super::checks::find(&out.chapters, &mut out.items);
     // a clause without a text is only a heading
     out.items
         .retain(|i| i.kind != Kind::Clause || !i.text.trim().is_empty());
@@ -2901,5 +3219,126 @@ mod tests {
             sentences("A. Text of the U.S. Army e.g. in part B").len(),
             1
         );
+    }
+
+    #[test]
+    fn a_command_is_told_from_a_heading_and_a_description() {
+        for t in [
+            "Enforce approved authorizations for access to the system.",
+            "b. Assign account managers;",
+            "(3) Automatically disable accounts after 30 days.",
+            "Upon termination of employment, revoke all credentials.",
+            "Review the list of users every month.",
+            "Employ tools that are approved.",
+            "Do not store passwords in plain text.",
+        ] {
+            assert!(is_command(t), "{t}");
+        }
+        for t in [
+            "Refresh token rotation may be used.",
+            "Control of access is a wide field.",
+            "Test procedures are described in annex B.",
+            "The list of users is kept by the owner.",
+        ] {
+            assert!(!is_command(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn an_explanation_ends_where_the_next_requirement_starts() {
+        assert!(is_explained("DISCUSSION") && is_explained("Related Controls: AC-3, AC-5."));
+        assert!(!is_explained(
+            "References to other documents shall be dated."
+        ));
+        assert!(goes_on("(2) TOOL LIST | LOST TOOLS") && goes_on("Control Enhancements:"));
+        assert!(!goes_on("(2) The list can be kept on paper."));
+        let text = "Keep a list of all tools:\na. with their place; and\nb. with their owner.\nDiscussion: Lost tools must not be underestimated.\n(1) TOOL LIST | LOST TOOLS\nReport lost tools within a day.";
+        let commands = Wording {
+            commands: true,
+            ..Default::default()
+        };
+        let rules = rules_of(text, commands);
+        let all: Vec<&str> = rules.iter().map(|r| r.text.as_str()).collect();
+        assert!(!all.iter().any(|t| t.contains("underestimated")), "{all:?}");
+        assert!(all.iter().any(|t| t.contains("within a day")), "{all:?}");
+        assert!(
+            all.iter().any(|t| t.contains("with their owner")),
+            "{all:?}"
+        );
+    }
+
+    fn line(text: &str, size: f32) -> Line {
+        let words = text
+            .split(' ')
+            .map(|w| crate::standards::page::Word::plain(w, size))
+            .collect();
+        Line {
+            at: Bounds::default(),
+            base: 0.0,
+            size,
+            words,
+        }
+    }
+
+    #[test]
+    fn name_title_and_edition_are_read_from_the_cover() {
+        let cover = [
+            line("EN 399 645 V2.1.1 (2020-06)", 12.0),
+            line("Lamps and Switches; Rules for Lamps in Homes", 20.0),
+        ];
+        let read = |first: &[Line], told: &str| named(first, &[], &[], "file", told);
+        let (name, title, edition) = read(&cover, "");
+        assert_eq!(name, "EN 399 645");
+        assert_eq!(title, "Lamps and Switches; Rules for Lamps in Homes");
+        assert_eq!(edition, "V2.1.1");
+        // only a day is known, and the title of the file is a small line of the cover
+        let cover = [
+            line("RULES FOR LAMPS", 20.0),
+            line("Approved: 2022-09-08", 12.0),
+            line("The purpose of this document", 12.0),
+        ];
+        let (_, title, edition) = read(&cover, "The purpose of this document");
+        assert_eq!(
+            (title.as_str(), edition.as_str()),
+            ("RULES FOR LAMPS", "2022-09-08")
+        );
+    }
+
+    #[test]
+    fn a_title_that_names_a_marking_is_no_marking() {
+        let title = "Protecting Controlled Unclassified Information";
+        let first = vec![line(title, 20.0)];
+        assert_eq!(markings(&[], std::slice::from_ref(&first), title).len(), 0);
+        let head = vec![(10.0, "CONTROLLED UNCLASSIFIED INFORMATION".to_string())];
+        let all = markings(&[head], &[first], title);
+        assert!(all.len() == 1 && all[0].locks, "{all:?}");
+    }
+
+    #[test]
+    fn short_lines_below_every_clause_are_no_running_heads() {
+        let page = |n: usize| {
+            let texts = ["Rules for Lamps", "Discussion", "A lamp is", "Discussion"];
+            let mut its: Vec<Line> = texts.iter().map(|t| line(t, 10.0)).collect();
+            its.push(line(
+                &format!("Text of clause {}", ["one", "two"][n % 2]),
+                10.0,
+            ));
+            its
+        };
+        let mut pages: Vec<Vec<Line>> = (0..6).map(page).collect();
+        repeated(&mut pages);
+        let left: Vec<String> = pages[0].iter().map(Line::text).collect();
+        assert!(!left.contains(&"Rules for Lamps".to_string()), "{left:?}");
+        assert!(left.contains(&"Discussion".to_string()), "{left:?}");
+    }
+
+    #[test]
+    fn a_table_that_frames_a_text_belongs_to_its_clause() {
+        let clause = "The page shall satisfy the criterion in Table 9.1.\nA user can stop every sound that plays longer than three seconds.\nNOTE: This is new.";
+        let said = after_name(clause, "Table 9.1").unwrap_or_default();
+        assert!(said.contains("stop every sound"), "{said}");
+        // rows are no sentence: such a table is missing
+        let rows = "The formats are listed in Table 2.5.\nName Size Kind\nRGB 24 colour";
+        assert_eq!(after_name(rows, "Table 2.5"), None);
     }
 }

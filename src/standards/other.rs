@@ -183,10 +183,10 @@ impl Building {
 
     fn sheets(&mut self, sheets: Vec<(String, Vec<Vec<String>>)>) {
         let cells = sheets.iter().flat_map(|s| s.1.iter().flatten());
-        self.out.capitals = in_capitals(cells.map(String::as_str));
+        self.out.wording.capitals = in_capitals(cells.map(String::as_str));
         for (sheet, rows) in sheets {
             let Some(t) = table(&rows) else { continue };
-            if let Some(all) = tables::requirements(&t, self.out.capitals) {
+            if let Some(all) = tables::requirements(&t, self.out.wording) {
                 self.listed(&sheet, all);
                 continue;
             }
@@ -471,8 +471,8 @@ pub fn standard(file: &str, bytes: &[u8]) -> Result<Reading> {
         .map(String::as_str)
         .chain(early.iter().copied());
     let markings = marked_as(texts);
-    if !out.capitals {
-        out.capitals = in_capitals(out.items.iter().map(|i| i.text.as_str()));
+    if !out.wording.capitals {
+        out.wording.capitals = in_capitals(out.items.iter().map(|i| i.text.as_str()));
     }
     (out.name, out.edition, out.markings) = (name, edition, markings);
     // what stands before the first chapter, when the chapters have numbers

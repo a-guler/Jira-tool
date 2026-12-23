@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.81.1
+- Standards, test methods: when a standard describes how its own requirements are tested, for example in an annex with test procedures or an abstract test suite, these tests are now used. Each clause gets the test of the standard with its conditions, steps and assessment, and the AI starts from it.
+- Requirements written as commands ("Enforce …", "Review …"), as in catalogs of security controls, are now recognized as mandatory. Discussions, guidance and references below them are not taken for rules, and control enhancements such as AC-2(1) are clauses of their own.
+- Reading documents: names and editions of European standards (EN 303 645, V2.1.1), titles in a frame on the cover, requirements in a framed table and lists after a colon are read correctly.
+- Tried with 9 more published standards from security, accessibility, broadcasting and software safety. To use this for a standard you imported earlier, read its document again and design the tests again.
+
+### Türkçe
+- Standartlar, test yöntemleri: bir standart kendi gereksinimlerinin nasıl test edileceğini anlatıyorsa (örneğin test yordamları içeren bir ek veya soyut test paketi), bu testler artık kullanılır. Her madde, standardın testini koşulları, adımları ve değerlendirmesiyle alır; yapay zekâ da buradan başlar.
+- Güvenlik kontrolü kataloglarında olduğu gibi komut biçiminde yazılan gereksinimler ("Enforce …", "Review …") artık zorunlu olarak tanınır. Altlarındaki açıklama, kılavuz ve kaynaklar kural sayılmaz; AC-2(1) gibi kontrol geliştirmeleri ayrı madde olur.
+- Belge okuma: Avrupa standartlarının adları ve sürümleri (EN 303 645, V2.1.1), kapakta çerçeve içindeki başlıklar, çerçeveli tablodaki gereksinimler ve iki noktadan sonraki listeler doğru okunur.
+- Güvenlik, erişilebilirlik, yayıncılık ve yazılım emniyeti alanlarından yayımlanmış 9 standartla daha denendi. Daha önce içe aktardığınız bir standartta kullanmak için belgesini yeniden okuyun ve testleri yeniden tasarlayın.
+
 ## 0.81.0
 - Standards, tests for the standard as a whole: test design no longer looks at single clauses only. The app reads the purpose, scope, general rules and conformance of a standard and adds tests that go across its clauses, for example end-to-end use, consistency and error handling. "Tests for the standard as a whole" in Test design switches them on or off.
 - About this standard: Test design shows what the standard is for, whom it applies to, which rules hold everywhere, and which aspects are tested across clauses. "Read and design again…" repeats only this part.
