@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::analyzer::clip;
 
+mod named_xls;
 mod pdf;
 mod table;
 mod word;
@@ -256,6 +257,9 @@ type Sheets = Vec<(String, Vec<Vec<String>>)>;
 /// The sheets of a workbook, and the ones that cannot be read with the reason.
 fn workbook(bytes: &[u8]) -> Result<(Sheets, Vec<(String, String)>)> {
     use calamine::Reader;
+    if let Some(sheets) = named_xls::sheets(bytes) {
+        return Ok((sheets, vec![]));
+    }
     let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes.to_vec()))
         .map_err(|e| anyhow!("could not read this spreadsheet: {e}"))?;
     let (mut all, mut bad) = (vec![], vec![]);

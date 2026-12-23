@@ -42,6 +42,18 @@ pub struct Failed {
     pub error: String,
 }
 
+/// Someone rejected, reopened or deleted the draft while the ones before it were created.
+#[derive(Debug)]
+struct Withdrawn;
+
+impl std::fmt::Display for Withdrawn {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the draft is no longer approved, so it was not created")
+    }
+}
+
+impl std::error::Error for Withdrawn {}
+
 /// Jira wiki-markup description (accepted by REST v2 on Cloud and Server).
 pub fn render_description(t: &SuggestedTest) -> String {
     description(t, true)
@@ -641,7 +653,13 @@ impl Run<'_> {
     fn create(&self, todo: Todo) -> BoxFuture<'_, Tried> {
         async move { self.create_now(todo).await }.boxed()
     }
-    async fn create_now(&self, todo: Todo) -> Tried {
+    async fn create_now(&self, mut todo: Todo) -> Tried {
+        // others may have been created first, which takes a while: what was decided since counts
+        match self.store.get_draft(todo.d.id) {
+            Ok(Some(d)) if d.status == "approved" => todo.d = d,
+            Ok(_) => return (todo, Err(Withdrawn.into())),
+            Err(e) => return (todo, Err(e)),
+        }
         let t = &todo.d.test;
         let gherkin = self.gherkin();
         // where they have a place of their own, the description is without the preconditions
@@ -756,7 +774,9 @@ impl Run<'_> {
             Err(e) => {
                 tracing::error!("publishing draft {} failed: {e:#}", d.id);
                 let msg: String = format!("{e:#}").chars().take(500).collect();
-                self.store.set_status(d.id, "failed", None, Some(&msg))?;
+                if !e.is::<Withdrawn>() {
+                    self.store.set_status(d.id, "failed", None, Some(&msg))?;
+                }
                 return Ok(Finished::Failed(Failed {
                     draft: d.id,
                     error: msg,

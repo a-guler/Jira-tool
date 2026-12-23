@@ -755,8 +755,9 @@ what its draft says (user story, description, acceptance criteria), not only by 
 ## Specifications: requirements → stories → tests
 
 Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /
-.xls / .ods`, `.csv / .tsv`, or `.txt / .md`; drop it on the page or click *Upload a specification*). The app
-reads its requirements by rule, not by AI:
+.xls / .ods`, `.csv / .tsv`, or `.txt / .md`; drop it on the page or click *Upload a specification*). An
+`.xls` file that is really a web page, XML or text is read as well, for example Jira's export *Excel (HTML)*.
+The app reads its requirements by rule, not by AI:
 
 - sentences and numbered items with *shall / must / should* (`3.2.1 The system shall …`), Turkish *-malıdır /
   -melidir / gerekir* too, and bullet lists that belong to them;

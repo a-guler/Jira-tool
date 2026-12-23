@@ -951,7 +951,18 @@ function signedOut(r) {
   return new Promise(() => {}); // nothing goes on meanwhile
 }
 // fresh: read Jira again instead of using what the server read from it shortly before
-async function api(path, opts = {}) {
+// The same write again while the last one is still running (a double click, an impatient second click)
+// is one write: both get its answer.
+let lastWrite = null;
+function api(path, opts = {}) {
+  const { method = "GET", body = "", signal } = opts;
+  if (method === "GET" || signal || typeof body !== "string") return request(path, opts);
+  const what = `${method} ${path}\n${body}`;
+  if (lastWrite?.what === what) return lastWrite.run;
+  const it = lastWrite = { what, run: request(path, opts).finally(() => { if (lastWrite === it) lastWrite = null; }) };
+  return it.run;
+}
+async function request(path, opts) {
   const { fresh, ai, signal, ...o } = opts;
   const headers = { "Content-Type": "application/json", ...(fresh ? { "X-Jira-Fresh": "1" } : {}), ...(o.headers || {}) };
   const ctl = new AbortController(), stop = () => ctl.abort();
@@ -966,10 +977,13 @@ async function api(path, opts = {}) {
     if (r.headers.get("x-ai-backup")) notAll("Backup model used", r.headers.get("x-ai-backup"));
     return await r.json();
   } catch (e) {
-    throw ctl.signal.aborted ? Object.assign(new Error("Stopped."), { stopped: true }) : e;
+    const why = ctl.signal.aborted ? new Error("Stopped.") : e instanceof TypeError ? new Error("The app does not answer. Check that it is still running.") : e;
+    throw Object.assign(why, { stopped: ctl.signal.aborted, request: true });
   } finally { end?.(); signal?.removeEventListener("abort", stop); }
 }
 const failed = e => msg(e.stopped ? e.message : "Error: " + e.message);
+// a request that failed and that nothing else reports
+addEventListener("unhandledrejection", e => { if (e.reason?.request) { e.preventDefault(); failed(e.reason); } });
 // ---- while the page waits for the AI: what it does, for how long, why it takes longer, and Stop.
 // Closing the dialog that asked stops it as well. Returns what ends the waiting.
 const aiWaits = new Map();
@@ -5457,12 +5471,14 @@ async function sendRun(x) {
     { title: `Send ${plural(ready.length, "result")} to Xray?`, ok: "Send to Xray", list: ready.map(o => line(o, o.files ? plural(o.files, "file") : "")) });
   if (!ok) return;
   const rep = { sent: 0, kept: [], errors: [], warnings: [] };
+  // all of them are sent, also when another project or execution is opened meanwhile
+  const key = project(), here = () => key === project() && r.exec === x.key;
   let changed = [], dry = 0;
   const send = async (list, replace) => {
     for (let i = 0; i < list.length; i += 5) {
-      r.sending = `Sending ${i} of ${list.length}…`; drawRunList();
+      if (here()) { r.sending = `Sending ${i} of ${list.length}…`; drawRunList(); }
       const part = list.slice(i, i + 5).map(o => o.test);
-      const res = await api(`/api/projects/${project()}/executions/${x.key}/send`, { method: "POST", body: JSON.stringify({ tests: part, replace: replace ? part : [] }) });
+      const res = await api(`/api/projects/${key}/executions/${x.key}/send`, { method: "POST", body: JSON.stringify({ tests: part, replace: replace ? part : [] }) });
       if (res.dry_run) { dry += res.tests; continue; }
       for (const o of res.results) {
         if (o.error) rep.errors.push(o);
@@ -5485,9 +5501,10 @@ async function sendRun(x) {
       if (yes) await send(c, true); else rep.kept = c.map(o => o.test);
     }
   } catch (e) { rep.errors.push({ test: x.key, error: e.message }); }
-  r.sending = "";
+  if (here()) r.sending = "";
   if (dry) { drawRunList(); return msg(`Dry run: would send ${plural(dry, "result")} to Xray. Nothing was changed in Jira.`); }
   if (rep.sent) trkState.stale = true;
+  if (!here()) return msg(`${x.key}: ${plural(rep.sent, "result")} sent to Xray.${rep.errors.length ? ` ${rep.errors.length} not sent: ${rep.errors[0].error}` : ""}`);
   r.report = rep.errors.length || rep.warnings.length || rep.kept.length ? rep : null;
   if (!r.report) msg(`${plural(rep.sent, "result")} sent to Xray.`);
   try { r.over = await api(runBase()); } catch (e) { msg("Error: " + e.message); }
@@ -10259,7 +10276,7 @@ async function loadDrafts() {
         open.forEach(d => all ? draftSel.delete(d.id) : draftSel.add(d.id)); loadDrafts(); } }, "Select shown"),
       ds.some(d => d.status === "draft") ? el("button", { class: "linkish", title: "Approve the drafts shown (after filters and search) that are awaiting review", onclick: () => bulk(searched(), "approve") }, "Approve shown pending") : null) : null,
     pubRun ? el("div", { class: "card pub-run", role: "status" },
-      el("b", {}, `Creating test cases in Jira: ${pubRun.done} of ${pubRun.total}`),
+      el("b", {}, `Creating test cases in Jira: ${pubRun.done} of ${pubRun.total}`), pubRun.key === project() ? null : el("span", { class: "muted", translate: "no" }, ` ${pubRun.key}`),
       el("div", { class: "bar" }, el("div", { style: `width:${Math.max(3, 100 * pubRun.done / pubRun.total)}%` }))) : null,
     leftDraftsBar(),
     el("div", { id: "pub-panel" }),
@@ -10712,29 +10729,31 @@ function askReject(d, box) {
       el("button", { class: "linkish", onclick: () => loadDrafts() }, "Cancel"))));
   box.querySelector("button")?.focus();
 }
-async function review(id, action) { await api(`/api/drafts/${id}/${action}`, { method: "POST", body: "{}" }); loadDrafts(); }
+const review = (id, action) => api(`/api/drafts/${id}/${action}`, { method: "POST", body: "{}" }).then(loadDrafts);
 async function bulk(ds, action) {
-  for (const d of ds.filter(d => d.status === "draft")) await api(`/api/drafts/${d.id}/${action}`, { method: "POST", body: "{}" });
-  loadDrafts();
+  try { for (const d of ds.filter(d => d.status === "draft")) await api(`/api/drafts/${d.id}/${action}`, { method: "POST", body: "{}" }); }
+  finally { loadDrafts(); }  // what was done before an error is shown as well
 }
 // Approved drafts go to Jira a few at a time, so the page can show how far it got; one run at a time
 // (the button is disabled, and the server refuses a second write of the project).
 let pubRun = null;
 async function publishApproved() {
   if (pubRun) return;
-  const all = await api(`/api/projects/${project()}/drafts`);
+  const key = project(), all = await api(`/api/projects/${key}/drafts`);
   const ids = all.filter(d => d.status === "approved").map(d => d.id);
   if (!ids.length) return loadDrafts();
   const limit = CFG.max_publish_per_run || 25, take = ids.slice(0, limit), left = ids.length - take.length;
   pubPanel.open = false;
-  pubRun = { done: 0, total: take.length, created: [], failed: [], dry: false };
-  loadDrafts();
+  pubRun = { key, done: 0, total: take.length, created: [], failed: [], dry: false };
+  // it goes on, with the same choices, when another project is opened meanwhile
+  const version = pubVersion.choice, redraw = () => loadDrafts().catch(() => {});
+  redraw();
   try {
     for (let i = 0; i < take.length; i += 5) {
-      const r = await api(`/api/projects/${project()}/publish`, { method: "POST", body: JSON.stringify({ fix_version: pubVersion.choice, draft_ids: take.slice(i, i + 5) }) });
+      const r = await api(`/api/projects/${key}/publish`, { method: "POST", body: JSON.stringify({ fix_version: version, draft_ids: take.slice(i, i + 5) }) });
       pubRun.created.push(...(r.created || [])); pubRun.failed.push(...(r.failed || [])); pubRun.dry = r.dry_run;
       pubRun.done = Math.min(take.length, i + 5);
-      if (i + 5 < take.length) await loadDrafts();
+      if (i + 5 < take.length) await redraw();
     }
     const { created: c, failed } = pubRun;
     const steps = [...new Set(c.map(x => x.steps).filter(Boolean))];

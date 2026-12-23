@@ -45,7 +45,7 @@ enum Mark {
     Label(String),
 }
 
-fn attr(e: &BytesStart, name: &str) -> Option<String> {
+pub(super) fn attr(e: &BytesStart, name: &str) -> Option<String> {
     let found = e.attributes().flatten().find(|a| {
         let key: &str = a.key.local_name().into_inner();
         key == name

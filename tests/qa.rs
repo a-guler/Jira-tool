@@ -130,6 +130,10 @@ async fn regression_set_for_a_release() {
     let csv = jira_test_assistant::release::to_csv(&set);
     assert!(csv.starts_with("Tier,Test,Summary"));
     assert!(csv.contains("\"must\",\"SHOP-102\""));
+    // a title that Excel would run
+    let like = json!({"tests": [{"tier": "must", "key": "P-1", "summary": "=HYPERLINK(\"x\")"}]});
+    let csv = jira_test_assistant::release::to_csv(&like);
+    assert!(csv.contains(r#""'=HYPERLINK(""x"")""#), "{csv}");
 }
 
 #[tokio::test]

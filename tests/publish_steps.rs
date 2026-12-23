@@ -370,3 +370,77 @@ async fn export_and_overview_endpoints() {
     assert_eq!(w["field_suggestions"], 0);
     assert_eq!(w["ncrs_to_check"], 0, "not checked yet");
 }
+
+/// A Jira during whose first new issue the user rejects one draft and edits another.
+struct Meanwhile {
+    store: Arc<Store>,
+    made: std::sync::Mutex<Vec<String>>,
+    rejected: i64,
+    edited: i64,
+}
+
+#[async_trait::async_trait]
+impl jira_test_assistant::jira::JiraApi for Meanwhile {
+    async fn list_projects(&self) -> anyhow::Result<Vec<jira_test_assistant::models::Project>> {
+        Ok(vec![])
+    }
+    async fn search(
+        &self,
+        _: &str,
+        _: usize,
+    ) -> anyhow::Result<Vec<jira_test_assistant::models::Issue>> {
+        Ok(vec![])
+    }
+    async fn create_issue(
+        &self,
+        _: &str,
+        _: &str,
+        summary: &str,
+        _: &str,
+        _: &[String],
+        _: Option<&str>,
+    ) -> anyhow::Result<String> {
+        let mut made = self.made.lock().unwrap();
+        if made.is_empty() {
+            let status = |s| self.store.set_status(self.rejected, s, None, Some("no"));
+            status("rejected").unwrap();
+            let mut t = self.store.get_draft(self.edited).unwrap().unwrap().test;
+            t.title = "Edited meanwhile".into();
+            self.store.update_test(self.edited, &t).unwrap();
+        }
+        made.push(summary.into());
+        Ok(format!("SHOP-90{}", made.len()))
+    }
+    async fn link(&self, _: &str, _: &str, _: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn what_is_decided_while_others_are_created_counts() {
+    let (a, _) = setup(|_| {});
+    a.run("SHOP").await.unwrap();
+    let ids: Vec<i64> = a.store.list_drafts("SHOP", Some("draft")).unwrap()[..3]
+        .iter()
+        .map(|d| d.id)
+        .collect();
+    for id in &ids {
+        a.store.set_status(*id, "approved", None, None).unwrap();
+    }
+    // the order in which they are created
+    let order = a.store.list_drafts("SHOP", Some("approved")).unwrap();
+    let order: Vec<i64> = order.iter().map(|d| d.id).collect();
+    let jira = Meanwhile {
+        store: a.store.clone(),
+        made: Default::default(),
+        rejected: order[1],
+        edited: order[2],
+    };
+    let r = publish("SHOP", &a.s, &jira, &a.store, None).await.unwrap();
+    let made = jira.made.lock().unwrap().clone();
+    assert_eq!((made.len(), made[1].as_str()), (2, "Edited meanwhile"));
+    assert_eq!((r.created.len(), r.failed.len()), (2, 1));
+    assert!(r.failed[0].error.contains("no longer approved"));
+    let d = a.store.get_draft(order[1]).unwrap().unwrap();
+    assert_eq!(d.status, "rejected");
+}

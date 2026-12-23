@@ -322,6 +322,7 @@ blocks into a `Reading`: the requirements, and what was left out with the reason
 
 - `word.rs`: `document.xml` with `numbering.xml` and `styles.xml`, so bullets and automatic numbers are there as Word shows them;
   tables go to `table.rs`; deleted text of tracked changes, the table of contents, headers and footers are left out.
+- `named_xls.rs`: files that only have the name of a spreadsheet: web pages (Jira's Excel export), the XML of Excel 2003, text.
 - `pdf.rs`: letters with their places (`pdf-extract`, in `spawn_blocking`, panics caught) become lines; tables come from ruled lines
   or from columns below a header; lines repeated at the top or bottom of the pages are the header or footer; a paragraph or
   a table goes on over the end of a page.
@@ -983,6 +984,11 @@ in `field` or `xray` mode is a warning that keeps them in the description.
   Pre-Condition is created once.
 - When the steps or the preconditions moved, the description is written once more without them
   (`description_with`). Creating and associating are in the audit log; the association is not undoable.
+
+Requests: `api()` sends a write only once while the same one is still running (both callers get its answer), and marks its
+errors with `request`, so that a failure nobody handles is still shown (`unhandledrejection`). A loop of writes keeps the
+project it was started for in a variable: `project()` can change meanwhile. After reading, pages compare it before they draw.
+`loadPage` shows why a page could not be loaded, with another try.
 
 Downloads: the page intercepts clicks on export links (a `download` attribute, `blob:` links, `/api/`
 paths ending in `.xlsx/.csv/.md` or with `format=`), fetches the file to show progress and the

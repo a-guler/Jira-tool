@@ -1941,6 +1941,7 @@ window.I18N_TR = {
     "this entry is not there any more": "bu madde artık mevcut değil",
     "this question is not there any more": "bu soru artık mevcut değil",
     "this standard is not there any more": "bu standart artık mevcut değil",
+    "the draft is no longer approved, so it was not created": "taslak artık onaylı olmadığı için oluşturulmadı",
     // the map of products and projects (0.86)
     "This page could not be loaded.": "Bu sayfa yüklenemedi.", "The app does not answer. Check that it is still running.": "Uygulama yanıt vermiyor. Hâlâ çalıştığını kontrol edin.", "No products are defined yet.": "Henüz tanımlı ürün yok.",
     "By family": "Aileye göre", "By customer": "Müşteriye göre", "Not grouped": "Gruplanmamış", "Group the entries": "Öğeleri grupla",
@@ -2581,7 +2582,8 @@ window.I18N_TR = {
     [/^(\d+) files? (?:is|are) added to the test runs\.$/, "Test koşumlarına $1 dosya eklenir."],
     [/^(\d+) started tests? without a result (?:is|are) not sent\.$/, "Başlanmış ama sonucu olmayan $1 test gönderilmez."],
     [/^(\d+) files?$/, "$1 dosya"], [/^Sending (\d+) of (\d+)…$/, "Gönderiliyor: $1 / $2…"], [/^Attaching (\d+) of (\d+)…$/, "Ekleniyor: $1 / $2…"],
-    [/^(\d+) results? sent to Xray\.$/, "$1 sonuç Xray'e gönderildi."], [/^(\d+) results? changed in Xray$/, "Xray'de $1 sonuç değişti"],
+    [/^(\d+) results? sent to Xray\.$/, "$1 sonuç Xray'e gönderildi."], [/^(\S+-\d+): (\d+) results? sent to Xray\.(?: (\d+) not sent: (.+))?$/, (m, k, n, f, e) => `${k}: ${n} sonuç Xray'e gönderildi.${f ? ` ${f} sonuç gönderilmedi: ${tr1(e)}` : ""}`],
+ [/^(\d+) results? changed in Xray$/, "Xray'de $1 sonuç değişti"],
     [/^Left as they are in Xray: (.+)\.$/, "Xray'de olduğu gibi bırakılanlar: $1."],
     [/^Dry run: would send (\d+) results? to Xray\. Nothing was changed in Jira\.$/, "Deneme modu: $1 sonuç Xray'e gönderilecekti. Jira'da hiçbir şey değişmedi."],
     [/^Mark the other (\d+) steps? as passed$/, "Diğer $1 adımı başarılı işaretle"], [/^Step (\d+) did not pass\.$/, "$1. adım başarılı değil."],

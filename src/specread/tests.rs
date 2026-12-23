@@ -371,6 +371,51 @@ fn what_a_table_says_about_its_rows_still_counts() {
 }
 
 #[test]
+fn files_that_only_have_the_name_of_a_spreadsheet_are_read_as_what_they_are() {
+    // Jira: Export → Excel (HTML)
+    let html = r#"<html><head><meta charset="utf-8"><title>Issues</title></head><body>
+        <table><tr><td><h3>Web Shop</h3></td></tr></table>
+        <table id="issuetable"><thead><tr><th>Key</th><th>Summary</th><th>Requirement</th></tr></thead>
+        <tr><td><a href="x">SHOP-1</a></td><td>Giriş</td><td><p>The system shall log in &amp; out.</p></td></tr></table></body></html>"#;
+    for name in ["jira.xls", "jira.xlsx"] {
+        let r = read(name, html.as_bytes());
+        assert_eq!(r.reqs.len(), 1);
+        assert_eq!(r.reqs[0].id, "SHOP-1");
+        assert!(r.reqs[0].text.contains("The system shall log in & out."));
+    }
+    // the XML of Excel 2003; column 2 is left out in the second row
+    let xml = r#"<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>
+        <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+        <Worksheet ss:Name="Pump"><Table>
+        <Row><Cell><Data ss:Type="String">ID</Data></Cell><Cell><Data ss:Type="String">Owner</Data></Cell><Cell><Data ss:Type="String">Requirement</Data></Cell></Row>
+        <Row><Cell><Data ss:Type="String">P-1</Data><Comment><ss:Data>a note</ss:Data></Comment></Cell>
+        <Cell ss:Index="3"><Data ss:Type="String">The pump shall stop at 5 &lt; bar.</Data></Cell></Row></Table></Worksheet></Workbook>"#;
+    let sheets = rows_of("old.xls", xml.as_bytes()).unwrap();
+    assert_eq!(sheets[0].0, "Pump");
+    assert_eq!(
+        sheets[0].1[1],
+        ["P-1", "", "The pump shall stop at 5 < bar."]
+    );
+    assert_eq!(read("old.xls", xml.as_bytes()).reqs.len(), 1);
+    // text with separators, also as Excel's "Unicode text"
+    let tabs = "ID\tRequirement\r\nP-2\tSistem şifreyi doğrulamalıdır.\r\n";
+    let utf16: Vec<u8> = "\u{feff}"
+        .encode_utf16()
+        .chain(tabs.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for bytes in [tabs.as_bytes(), &utf16] {
+        let r = read("list.xls", bytes);
+        assert_eq!(rows(&r).len(), 1, "{:?}", rows(&r));
+        assert_eq!(r.reqs[0].id, "P-2");
+    }
+    // anything else is still refused
+    for bytes in [&b"hello"[..], b"<p>no table</p>", b"", b"PK\x03\x04"] {
+        assert!(extract("a.xls", bytes).is_err());
+    }
+}
+
+#[test]
 fn an_encrypted_file_is_named_as_such() {
     let mut bytes = vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
     bytes.extend("EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes));

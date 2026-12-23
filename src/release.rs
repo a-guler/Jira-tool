@@ -293,7 +293,15 @@ pub fn regression_set(
 
 /// The regression set as CSV (Excel opens it).
 pub fn to_csv(set: &Value) -> String {
-    let q = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+    // Excel would run a text that starts like a formula
+    let q = |s: &str| {
+        let safe = if s.starts_with(['=', '+', '-', '@', '\t']) {
+            "'"
+        } else {
+            ""
+        };
+        format!("\"{safe}{}\"", s.replace('"', "\"\""))
+    };
     let mut out = vec!["Tier,Test,Summary,Stories,Why,Needs update,Last run".to_string()];
     for r in set["tests"].as_array().into_iter().flatten() {
         let list = |k: &str| {

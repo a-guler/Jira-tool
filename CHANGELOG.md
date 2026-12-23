@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.86.1
+- Adding approved tests to Jira, sending results to Xray: if you opened another project while this was running, the remaining tests or results were not written. They now go to the project they were started for, with the chosen fix version.
+- Adding approved tests to Jira: a draft that is rejected or edited while others are being created is no longer written in its earlier state.
+- Specifications and standards: Excel files that are actually web pages, XML or text can be read, for example the export "Excel (HTML)" of Jira and the exports of older requirements tools.
+- A double click on a button, or a second click while the first one is still being processed, sends the request only once. Approving drafts and pinning a project now report an error instead of doing nothing visible.
+- Regression set, CSV: titles that begin like a formula are shown as text in Excel.
+
+### Türkçe
+- Onaylanan testleri Jira'ya ekleme, sonuçları Xray'e gönderme: işlem sürerken başka bir proje açarsanız kalan testler veya sonuçlar yazılmıyordu. Artık işlemin başlatıldığı projeye ve seçilen düzeltme sürümüyle yazılırlar.
+- Onaylanan testleri Jira'ya ekleme: diğerleri oluşturulurken reddedilen veya düzenlenen bir taslak artık önceki hâliyle yazılmaz.
+- Şartnameler ve standartlar: aslında web sayfası, XML veya metin olan Excel dosyaları okunabilir; örneğin Jira'nın "Excel (HTML)" dışa aktarımı ve eski gereksinim araçlarının dışa aktarımları.
+- Bir düğmeye çift tıklamak veya ilk tıklama işlenirken yeniden tıklamak isteği yalnızca bir kez gönderir. Taslakları onaylama ve proje sabitleme, hata olduğunda artık bunu bildirir; önceden görünür bir şey olmuyordu.
+- Regresyon seti, CSV: formül gibi başlayan başlıklar Excel'de metin olarak gösterilir.
+
 ## 0.86.0
 - Portfolio, map of products and projects: redesigned, also for dozens of products and projects. Products are on the left, projects on the right, and the width of a line shows how much of the project the product covers.
 - Portfolio, map, selection: select a product or project to highlight everything it is connected to, also through other products, with the coverage per product and the key figures. "Only these" reduces the map to these entries.
