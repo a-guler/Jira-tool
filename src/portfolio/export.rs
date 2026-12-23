@@ -1,4 +1,6 @@
 //! A product or project as an Excel workbook, and its part of the status report.
+use std::collections::BTreeSet;
+
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
@@ -419,13 +421,85 @@ pub fn groups(w: &World, id: &str) -> Result<Vec<u8>> {
     Ok(wb.save_to_buffer()?)
 }
 
+/// What changed in a project since a baseline (`Analyzer::since_baseline`).
+pub fn changes(v: &Value, browse: Option<&str>) -> Result<Vec<u8>> {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let (then, now) = (&v["then"], &v["now"]);
+    let line = |name: &str, f: &str| vec![text(name), number(&then[f]), number(&now[f])];
+    let summary = vec![
+        line("Requirements", "total"),
+        line("Provided by products (%)", "pct"),
+        line("In the product", COVERED),
+        line("Partly in the product", PARTIAL),
+        line("Not in the product", MISSING),
+        line("Open deltas", "open_deltas"),
+        line("Tested successfully", "passed"),
+        line("With a failed test", "failed"),
+    ];
+    let name = words(&v["baseline"]["name"]);
+    let name: String = name.chars().take(40).collect();
+    let heads = [("", 30.0), (name.as_str(), 20.0), ("Now", 12.0)];
+    sheet(&mut wb, "Summary", &heads, &summary, None)?;
+    let was = |r: &Value, f: &str, say: &dyn Fn(&Value) -> String| match r["was"][f].is_null() {
+        true => text(""),
+        false => text(say(&r["was"][f])),
+    };
+    let status = |s: &Value| state_words(s.as_str().unwrap_or("")).to_string();
+    let rows: Vec<Vec<Cell>> = rows_of(&v["rows"])
+        .map(|r| {
+            let change = match r["change"].as_str().unwrap_or("") {
+                "new" => "New",
+                "removed" => "Removed",
+                _ if r["reworded"] == true => "Text changed",
+                _ => "Status changed",
+            };
+            vec![
+                text(change),
+                text(words(&r["area"])),
+                key(r),
+                text(words(&r["text"])),
+                was(r, "text", &words),
+                was(r, "status", &status),
+                text(status(&r["status"])),
+                was(r, "delta", &words),
+                text(words(&r["delta"])),
+                was(r, "state", &|s| delta_words(s).to_string()),
+                text(delta_words(&r["state"])),
+                was(r, "verified", &|s| verified_words(s).to_string()),
+                text(verified_words(&r["verified"])),
+            ]
+        })
+        .collect();
+    let heads = [
+        ("Change", 15.0),
+        ("Area", 22.0),
+        ("ID", 14.0),
+        ("Requirement", 50.0),
+        ("Earlier text", 50.0),
+        ("Earlier result", 20.0),
+        ("Result", 20.0),
+        ("Earlier delta", 40.0),
+        ("Delta", 40.0),
+        ("Earlier delta status", 18.0),
+        ("Delta status", 14.0),
+        ("Earlier test result", 18.0),
+        ("Test result", 14.0),
+    ];
+    sheet(&mut wb, "Changes", &heads, &rows, browse)?;
+    Ok(wb.save_to_buffer()?)
+}
+
 /// The families in the status report.
-fn families(w: &World, out: &mut Vec<String>) {
+fn families(w: &World, only: Option<&BTreeSet<String>>, out: &mut Vec<String>) {
+    let about = |f: &super::family::Family| {
+        only.is_none_or(|o| f.items.iter().filter(|i| o.contains(&i.id)).count() > 1)
+    };
     let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");
     let all: Vec<Value> = w
         .map
         .families()
         .iter()
+        .filter(|f| about(f))
         .filter_map(|f| w.family_view(&f.name).ok())
         .collect();
     if all.is_empty() {
@@ -454,11 +528,12 @@ fn families(w: &World, out: &mut Vec<String>) {
 }
 
 /// The section of the status report: how far products cover the projects, and what to look at.
-/// Nothing when no relation is set.
-pub fn markdown(w: &World) -> Vec<String> {
+/// Nothing when no relation is set. `only`: about these items.
+pub fn markdown(w: &World, only: Option<&BTreeSet<String>>) -> Vec<String> {
+    let about = |id: &str| only.is_none_or(|o| o.contains(id));
     let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");
     let mut rows = Vec::new();
-    for i in &w.map.items {
+    for i in w.map.items.iter().filter(|i| about(&i.id)) {
         let used: Vec<String> = w
             .map
             .relations
@@ -494,7 +569,7 @@ pub fn markdown(w: &World) -> Vec<String> {
     let title = || vec![String::new(), "## Products and projects".to_string()];
     if rows.is_empty() {
         let mut out = title();
-        families(w, &mut out);
+        families(w, only, &mut out);
         return if out.len() > 2 { out } else { vec![] };
     }
     let mut out = title();
@@ -505,18 +580,22 @@ pub fn markdown(w: &World) -> Vec<String> {
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
     ]);
     out.extend(rows);
-    families(w, &mut out);
+    families(w, only, &mut out);
     let hit = w.impact("");
     let list: Vec<String> = rows_of(&hit["products"])
-        .map(|p| {
+        .filter_map(|p| {
             let n = |f: &str| p[f].as_u64().unwrap_or(0);
             let who: Vec<String> = p["projects"]
                 .as_object()
                 .into_iter()
                 .flatten()
+                .filter(|(id, _)| about(id))
                 .map(|(id, _)| w.map.item(id).map_or(id.clone(), |i| cell(&i.name)))
                 .collect();
-            format!(
+            if who.is_empty() {
+                return None;
+            }
+            Some(format!(
                 "| {} | {} | {} | {} | {} | {} |",
                 cell(&words(&p["name"])),
                 n("capabilities"),
@@ -524,7 +603,7 @@ pub fn markdown(w: &World) -> Vec<String> {
                 n("bugs"),
                 n("failed"),
                 who.join(", "),
-            )
+            ))
         })
         .collect();
     if !list.is_empty() {

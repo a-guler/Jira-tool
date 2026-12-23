@@ -186,6 +186,9 @@ pub struct Settings {
     /// Automatic analysis only between these local times ("22:00" / "06:00"); empty = any time.
     pub auto_analyze_from: String,
     pub auto_analyze_to: String,
+    /// What is done with the Portfolio every night: "off", "read" (Jira only) or "compare" (also
+    /// what is new or changed, with the AI).
+    pub portfolio_refresh: String,
     /// Tell when an analysis or another long job ended.
     pub notify_jobs: bool,
     /// Jobs shorter than this end without a notice (seconds).
@@ -398,6 +401,7 @@ impl Settings {
             auto_analyze_hours: n("AUTO_ANALYZE_HOURS", 0u32),
             auto_analyze_from: s("AUTO_ANALYZE_FROM", ""),
             auto_analyze_to: s("AUTO_ANALYZE_TO", ""),
+            portfolio_refresh: s("PORTFOLIO_REFRESH", "read"),
             notify_jobs: b("NOTIFY_JOBS", true),
             notify_after_s: n("NOTIFY_AFTER_S", 20u64),
             ncr_watch_minutes: n("NCR_WATCH_MINUTES", 15u32),

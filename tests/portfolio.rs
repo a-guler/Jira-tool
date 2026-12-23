@@ -8,10 +8,10 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use jira_test_assistant::config::{JiraDeployment, Settings};
-use jira_test_assistant::server::{router, App};
+use jira_test_assistant::server::{nightly_pass, router, App};
 use jira_test_assistant::store::Store;
 
-struct Client(reqwest::Client, String);
+struct Client(reqwest::Client, String, Arc<App>, Arc<Store>);
 
 impl Client {
     async fn start() -> Client {
@@ -25,11 +25,12 @@ impl Client {
     /// The app with these settings, following these projects.
     async fn with(settings: Settings, follow: &[(&str, &str)]) -> Client {
         let store = Arc::new(Store::open(":memory:").unwrap());
-        let app = Arc::new(App::new(settings, store, None).unwrap());
+        let app = Arc::new(App::new(settings, store.clone(), None).unwrap());
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
-        let c = Client(jira_test_assistant::http::client(), base);
+        let served = router(app.clone());
+        tokio::spawn(async move { axum::serve(l, served).await.unwrap() });
+        let c = Client(jira_test_assistant::http::client(), base, app, store);
         for (key, name) in follow {
             let pin = json!({"pin": {"key": key, "name": name, "pinned": true}});
             c.send("PUT", "/api/prefs", pin).await;
@@ -641,4 +642,179 @@ async fn edited_groups_are_kept() {
         .try_send("PUT", "/api/portfolio/items/NONE/groups", json!({}))
         .await;
     assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn the_trend_starts_with_the_first_reading() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/trend").await;
+    assert!(v["since"].is_null(), "one day is no trend: {v}");
+    // as it was 40 days ago: fewer tests, more NCRs
+    let key = "portfolio:trend:KIOSK";
+    let kept = c.3.get_setting(key).unwrap().unwrap();
+    let today = list(&kept)[0].clone();
+    let ago = |n: i64| {
+        let t = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * n);
+        t.strftime("%Y-%m-%d").to_string()
+    };
+    let mut old = today.clone();
+    old["day"] = json!(ago(40));
+    old["with_test"] = json!(0);
+    old["ncrs"] = json!(7);
+    let both = json!([old, today]);
+    c.3.put_setting(key, &both).unwrap();
+    let v = c.get("/api/portfolio/trend").await;
+    assert!(!v["since"].is_null() && v["since"].as_str().unwrap() > ago(40).as_str());
+    assert_eq!(v["then"]["with_test_pct"], 0.0);
+    assert_eq!(v["then"]["ncrs"], 7);
+    assert_eq!(v["now"]["stories"], today["stories"]);
+    assert_eq!(v["added"], 2, "the products have no figures from then");
+    let v = c.get("/api/portfolio/trend?of=SHOP").await;
+    assert!(v["since"].is_null());
+    let r = c.0.get(format!("{}/api/lead/report", c.1)).send().await;
+    let md = r.unwrap().text().await.unwrap();
+    assert!(md.contains("open NCRs 7 → "), "{md}");
+}
+
+#[tokio::test]
+async fn a_status_report_about_one_customer_product_or_project() {
+    let c = Client::compared().await;
+    let mut m = map();
+    m["items"][2]["customer"] = json!("Nordic Retail");
+    c.send("PUT", "/api/portfolio", m).await;
+    let read = |scope: &'static str| {
+        let r =
+            c.0.get(format!("{}/api/lead/report?brief=1&scope={scope}", c.1));
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status().as_u16(), r.text().await.unwrap())
+        }
+    };
+    let (status, md) = read("customer:nordic%20retail").await;
+    assert_eq!(status, 200);
+    assert!(md.contains("Customer: Nordic Retail"), "{md}");
+    assert!(md.contains("- 1 project:") && md.contains("Demo Store Kiosk"));
+    assert!(!md.contains("\n## Products\n"), "{md}");
+    let (_, md) = read("product:PAY").await;
+    assert!(md.contains("Product: Demo Payment Service (used by 1)"));
+    let made = md.split("\n## Products\n").nth(1).unwrap();
+    assert!(md.contains("Demo Store Kiosk") && !made.contains("Demo Web Shop"));
+    let (_, md) = read("project:KIOSK").await;
+    assert!(
+        md.contains("Project: Demo Store Kiosk") && !md.contains("SHOP"),
+        "{md}"
+    );
+    assert_eq!(read("family:None").await.0, 404);
+    assert_eq!(read("team:x").await.0, 400);
+    let url = format!("{}/api/lead/report?format=xlsx&scope=project:KIOSK", c.1);
+    let r = c.0.get(url).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.bytes().await.unwrap().starts_with(b"PK"));
+}
+
+#[tokio::test]
+async fn a_baseline_tells_what_changed_since() {
+    let c = Client::compared().await;
+    let url = "/api/portfolio/items/KIOSK/baselines";
+    assert_eq!(c.get(url).await, json!([]));
+    let (status, _) = c.try_send("POST", url, json!({"name": " "})).await;
+    assert_eq!(status, 400);
+    let b = c.send("POST", url, json!({"name": "PDR"})).await;
+    let (status, _) = c.try_send("POST", url, json!({"name": "pdr"})).await;
+    assert_eq!(status, 400, "the name is taken");
+    let one = format!("{url}/{}", b["id"].as_str().unwrap());
+    let v = c.get(&one).await;
+    assert_eq!(v["rows"], json!([]), "nothing changed yet");
+    assert_eq!(v["then"], v["now"]);
+
+    // a requirement gets another result, and the project moves to another version of a product
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let covered = with(&v["needs"], "status", "covered");
+    let by = with(&covered["by"], "status", "covered");
+    let id = covered["id"].clone();
+    let d = json!({"from": "KIOSK", "to": by["to"], "needs": [id], "status": "missing"});
+    c.send("PUT", "/api/portfolio/match", d).await;
+    let mut m = map();
+    m["relations"][1]["version"] = json!("");
+    c.send("PUT", "/api/portfolio", m).await;
+    let v = c.get(&one).await;
+    let r = with(&v["rows"], "id", id.as_str().unwrap());
+    assert_eq!(
+        (&r["was"]["status"], &r["result"]),
+        (&json!("covered"), &json!(-1))
+    );
+    assert_eq!(v["counts"]["worse"], 1);
+    assert_eq!(
+        v["baseline"]["products"][1],
+        json!(["Demo Payment Service", "2.0"])
+    );
+    assert_eq!(v["products"][1], json!(["Demo Payment Service", ""]));
+    let r = c.0.get(format!("{}{one}/changes.xlsx", c.1)).send().await;
+    assert!(r.unwrap().bytes().await.unwrap().starts_with(b"PK"));
+
+    c.send("DELETE", &one, json!({})).await;
+    assert_eq!(c.try_send("GET", &one, json!({})).await.0, 404);
+    assert_eq!(c.get(url).await, json!([]));
+}
+
+#[tokio::test]
+async fn the_portfolio_is_updated_once_a_night() {
+    let mut s = Settings::demo();
+    s.portfolio_refresh = "compare".into();
+    let demo = [("SHOP", "Shop"), ("PAY", "Pay"), ("KIOSK", "Kiosk")];
+    let c = Client::with(s, &demo).await;
+    let ran = |c: &Client| c.3.get_setting("portfolio:auto").unwrap();
+    // never read: nobody uses it
+    nightly_pass(&c.2).await.unwrap();
+    assert!(ran(&c).is_none());
+    c.run(json!({})).await;
+    c.send("PUT", "/api/portfolio", map()).await;
+    // read just now
+    nightly_pass(&c.2).await.unwrap();
+    assert!(ran(&c).is_none());
+    // the app was not open for days: made up for, but relations never compared are left alone
+    let days_ago = |n: i64| {
+        let t = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * n);
+        json!(t.to_string())
+    };
+    c.3.put_setting("portfolio:auto", &json!({"at": days_ago(3)}))
+        .unwrap();
+    nightly_pass(&c.2).await.unwrap();
+    let p = c.get("/api/portfolio/progress").await;
+    assert_eq!(
+        (&p["state"], &p["about"]),
+        (&json!("done"), &json!("read")),
+        "{p}"
+    );
+    let kept = ran(&c).unwrap();
+    assert!(kept["at"].as_str().unwrap() > days_ago(1).as_str().unwrap());
+    // one of the two is compared by the user: that one is kept up to date
+    let mut m = map();
+    m["relations"].as_array_mut().unwrap().pop();
+    c.send("PUT", "/api/portfolio", m).await;
+    c.run(json!({"compare": true})).await;
+    c.send("PUT", "/api/portfolio", map()).await;
+    c.3.put_setting("portfolio:auto", &json!({"at": days_ago(3)}))
+        .unwrap();
+    nightly_pass(&c.2).await.unwrap();
+    let p = c.get("/api/portfolio/progress").await;
+    assert_eq!(
+        (&p["state"], &p["about"]),
+        (&json!("done"), &json!("compare")),
+        "{p}"
+    );
+    let v = c.get("/api/portfolio").await;
+    let of = |to: &str| with(&v["relations"], "to", to)["checked_at"].clone();
+    assert!(!of("SHOP").is_null() && of("PAY").is_null(), "{v}");
+    // switched off
+    let off = json!({"portfolio_refresh": "off"});
+    c.send("PUT", "/api/settings", off).await;
+    c.3.put_setting("portfolio:auto", &json!({"at": days_ago(3)}))
+        .unwrap();
+    nightly_pass(&c.2).await.unwrap();
+    assert!(ran(&c).unwrap()["tried"].is_null());
+    let (status, _) = c
+        .try_send("PUT", "/api/settings", json!({"portfolio_refresh": "x"}))
+        .await;
+    assert_eq!(status, 400);
 }

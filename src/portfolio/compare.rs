@@ -190,6 +190,8 @@ pub struct Which<'a> {
     pub family: &'a str,
     /// Also what has not changed since the last comparison
     pub again: bool,
+    /// Only the relations that were compared before
+    pub known: bool,
 }
 
 /// One request: the places of its entries, and what each is called (its number) and says.
@@ -219,6 +221,32 @@ struct Asked<'a> {
 }
 
 impl Analyzer {
+    /// Read `items` (none: all) from Jira or, with `which`, compare them; then keep the figures of
+    /// today. What the user should know of it is in the answer.
+    pub async fn refresh_portfolio(
+        &self,
+        followed: &[Followed],
+        items: &[String],
+        which: Option<Which<'_>>,
+        tracker: &Tracker,
+    ) -> Result<String> {
+        let note = match which {
+            Some(w) => self.compare_portfolio(followed, w, tracker).await?,
+            None => {
+                let mut all = self.portfolio_map(followed)?.items;
+                all.retain(|i| items.is_empty() || items.contains(&i.id));
+                let (_, errors) = self.read_items(&all, tracker).await?;
+                let lines = errors.iter().map(|e| {
+                    let of = |f: &str| e[f].as_str().unwrap_or("").to_string();
+                    format!("{} could not be read: {}", of("project"), of("error"))
+                });
+                lines.collect::<Vec<_>>().join("\n")
+            }
+        };
+        self.note_trend(followed)?;
+        Ok(note)
+    }
+
     /// Read items and what they use, or the variants of a family, and compare them. Returns a note.
     pub async fn compare_portfolio(
         &self,
@@ -226,7 +254,12 @@ impl Analyzer {
         which: Which<'_>,
         tracker: &Tracker,
     ) -> Result<String> {
-        let Which { ids, family, again } = which;
+        let Which {
+            ids,
+            family,
+            again,
+            known,
+        } = which;
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
         let map = self.portfolio_map(followed)?;
@@ -241,6 +274,12 @@ impl Analyzer {
             (name, _) => map.family(name).map_or(vec![], |f| f.relations()),
         };
         relations.extend(&variants);
+        if known {
+            let before = |r: &&Relation| Ok(fit(&self.store, r)?.is_some());
+            let all: Result<Vec<bool>> = relations.iter().map(before).collect();
+            let mut before = all?.into_iter();
+            relations.retain(|_| before.next().unwrap_or(false));
+        }
         if relations.is_empty() {
             bail!("no relation to compare");
         }

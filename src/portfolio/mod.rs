@@ -15,6 +15,9 @@
 //!   needs and deltas, capabilities by project, impact, test scope. ([`views`], [`export`])
 //! - For the wider picture, the capabilities of a product are in **groups**: the components or
 //!   epics of Jira, or groups found by the AI. ([`groups`])
+//! - The figures of each day are kept, to tell what changed since last month ([`trend`]); how a
+//!   project stands at a milestone can be frozen, to tell what changed since then. ([`baseline`])
+pub mod baseline;
 pub mod compare;
 pub mod export;
 pub mod family;
@@ -23,6 +26,8 @@ pub mod joint;
 mod picture;
 pub mod proof;
 pub mod read;
+pub mod scope;
+pub mod trend;
 pub mod views;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

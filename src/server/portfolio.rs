@@ -3,6 +3,7 @@
 use super::*;
 use crate::portfolio::compare::{Decision, Which};
 use crate::portfolio::groups::Wanted;
+use crate::portfolio::scope::Scope;
 use crate::portfolio::views::World;
 use crate::portfolio::{dismiss, save_map, Followed, Map};
 
@@ -29,6 +30,19 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/portfolio/family.xlsx", get(family_xlsx))
         .route("/api/portfolio/match", put(decide))
         .route("/api/portfolio/impact", get(impact))
+        .route("/api/portfolio/trend", get(trend))
+        .route(
+            "/api/portfolio/items/{id}/baselines",
+            get(baselines).post(save_baseline),
+        )
+        .route(
+            "/api/portfolio/items/{id}/baselines/{base}",
+            get(since_baseline).delete(delete_baseline),
+        )
+        .route(
+            "/api/portfolio/items/{id}/baselines/{base}/changes.xlsx",
+            get(baseline_xlsx),
+        )
 }
 
 pub(super) fn followed(app: &App) -> Vec<Followed> {
@@ -40,18 +54,13 @@ pub(super) fn world(app: &App) -> anyhow::Result<World> {
     World::load(&app.get(), &followed(app))
 }
 
-/// The lines of the status report.
-pub(super) fn report(app: &App) -> anyhow::Result<Vec<String>> {
-    Ok(crate::portfolio::export::markdown(&world(app)?))
-}
-
 /// What the user can put right is no fault of the server.
 fn wrong(e: anyhow::Error) -> ApiError {
     if crate::trouble::of(&e).is_some() || crate::ai::from_ai(&e) || busy(&e).is_some() {
         return e.into();
     }
     let m = format!("{e:#}");
-    let gone = ["no item ", "no need ", "no capability "];
+    let gone = ["no item ", "no need ", "no capability ", "no baseline "];
     let status = match gone.iter().any(|p| m.starts_with(p)) {
         true => StatusCode::NOT_FOUND,
         false => StatusCode::BAD_REQUEST,
@@ -140,27 +149,209 @@ async fn run(State(app): State<AppState>, Json(b): Json<RunBody>) -> ApiResult<R
         if b.groups {
             return a.find_groups(&followed, &b.items, b.again, &job).await;
         }
-        if b.compare {
-            let which = Which {
-                ids: &b.items,
-                family: &b.family,
-                again: b.again,
-            };
-            return a.compare_portfolio(&followed, which, &job).await;
-        }
-        let items: Vec<_> = map
-            .items
-            .into_iter()
-            .filter(|i| b.items.is_empty() || b.items.contains(&i.id))
-            .collect();
-        let (_, errors) = a.read_items(&items, &job).await?;
-        let lines = errors.iter().map(|e| {
-            let of = |f: &str| e[f].as_str().unwrap_or("").to_string();
-            format!("{} could not be read: {}", of("project"), of("error"))
+        let which = b.compare.then_some(Which {
+            ids: &b.items,
+            family: &b.family,
+            again: b.again,
+            known: false,
         });
-        Ok(lines.collect::<Vec<_>>().join("\n"))
+        a.refresh_portfolio(&followed, &b.items, which, &job).await
     });
     Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
+}
+
+/// Where the last automatic refresh is kept: `at`, when it last worked, and `tried`.
+const AUTO_KEY: &str = "portfolio:auto";
+/// The hours it runs in when Settings name none.
+const NIGHT: crate::schedule::Window = crate::schedule::Window {
+    from: jiff::civil::Time::constant(22, 0, 0, 0),
+    to: jiff::civil::Time::constant(6, 0, 0, 0),
+};
+/// Outside these hours it is only made up for: when the last one is older than this, because the
+/// app was not open at night.
+const OVERDUE_HOURS: i64 = 30;
+
+/// Whether the portfolio is to be refreshed now, given when it was last done: once a night, or
+/// when that was missed.
+fn refresh_due(
+    last: jiff::Timestamp,
+    now: &jiff::ZonedDateTime,
+    night: &crate::schedule::Window,
+) -> bool {
+    match night.opened(now) {
+        Some(opened) => last < opened.timestamp(),
+        None => {
+            let late = jiff::SignedDuration::from_hours(OVERDUE_HOURS);
+            last.duration_until(now.timestamp()) >= late
+        }
+    }
+}
+
+/// Read the portfolio from Jira every night, and compare what is new or changed when Settings say
+/// so. A portfolio that was never read is left alone: nobody uses it.
+pub async fn nightly_pass(app: &App) -> anyhow::Result<()> {
+    let a = app.get();
+    let how = a.s.portfolio_refresh.clone();
+    if how == "off" || !crate::settings::jira_configured(&a.s) {
+        return Ok(());
+    }
+    let followed = followed(app);
+    let world = World::load(&a, &followed)?;
+    let read = world.map.items.iter().filter_map(|i| {
+        let at = &world.side(&i.id)?.read_at;
+        crate::dates::time(at)
+    });
+    let Some(read) = read.min() else {
+        return Ok(());
+    };
+    let kept = app.store.get_setting(AUTO_KEY)?.unwrap_or(Value::Null);
+    let time = |f: &str| kept[f].as_str().and_then(crate::dates::time);
+    let hour = jiff::SignedDuration::from_hours(crate::schedule::RETRY_FAILED);
+    if time("tried").is_some_and(|t| crate::dates::since(t) < hour) {
+        return Ok(());
+    }
+    let last = time("at");
+    let night =
+        crate::schedule::Window::from_settings(&a.s.auto_analyze_from, &a.s.auto_analyze_to)
+            .unwrap_or(NIGHT);
+    let now = jiff::ZonedDateTime::now();
+    if !refresh_due(last.unwrap_or(read), &now, &night) {
+        return Ok(());
+    }
+    // relations that were never compared are left to the user: they can take many requests
+    let known = |r: &&crate::portfolio::Relation| world.was_compared(r);
+    let variants = world.map.families();
+    let mut variants = variants.iter().flat_map(|f| f.relations());
+    let any = world.map.relations.iter().any(|r| known(&r)) || variants.any(|r| known(&&r));
+    let compare = how == "compare" && any && crate::settings::ai_configured(&a.s);
+    let Ok(t) = app.new_job(JOB) else {
+        return Ok(());
+    };
+    tracing::info!("automatic refresh of the portfolio ({how})");
+    t.set_automatic();
+    t.set_about(if compare { "compare" } else { "read" });
+    let job = t.clone();
+    let what = "refreshing the portfolio".to_string();
+    run_background(t.clone(), what, async move {
+        let which = compare.then_some(Which {
+            known: true,
+            ..Default::default()
+        });
+        a.refresh_portfolio(&followed, &[], which, &job).await
+    });
+    let (inside, started) = (night.contains(now.time()), now.timestamp());
+    while t.running() {
+        if inside && !night.contains(jiff::ZonedDateTime::now().time()) {
+            t.set_note("Stopped at the end of the quiet hours. Results so far are kept; it continues the next night.");
+            t.cancel();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    // Jira out of reach at night (no VPN): tried again later. Cancelled by the user: it is not.
+    let after = World::load(&app.get(), &self::followed(app))?;
+    let read = |i: &crate::portfolio::Item| {
+        let at = after
+            .side(&i.id)
+            .and_then(|s| crate::dates::time(&s.read_at));
+        at.is_some_and(|t| t >= started)
+    };
+    let cancelled = t.snapshot().state == JobState::Cancelled;
+    let stamp = crate::dates::stamp_exact();
+    let at = match cancelled || after.map.items.iter().any(read) {
+        true => json!(stamp),
+        false => kept["at"].clone(),
+    };
+    app.store
+        .put_setting(AUTO_KEY, &json!({"at": at, "tried": stamp}))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Since {
+    /// Compared with so many days ago (30)
+    days: Option<i64>,
+    /// Only this item
+    of: String,
+}
+
+/// How the figures of the products and projects changed.
+async fn trend(State(app): State<AppState>, Query(q): Query<Since>) -> ApiResult<Json<Value>> {
+    let map = app.get().portfolio_map(&followed(&app))?;
+    let about = |i: &&crate::portfolio::Item| q.of.is_empty() || i.id == q.of;
+    let items: Vec<_> = map.items.iter().filter(about).collect();
+    let all = crate::portfolio::trend::load(&app.store, &map)?;
+    let days = q.days.unwrap_or(LAST_MONTH).clamp(1, 730);
+    let today = crate::dates::today();
+    Ok(Json(crate::portfolio::trend::view(
+        &all, &items, days, today,
+    )))
+}
+
+/// The status report says what changed in so many days.
+const LAST_MONTH: i64 = 30;
+
+/// What the status report says of the portfolio, about the items of `scope`.
+pub(super) fn report_parts(
+    app: &App,
+    scope: Option<&Scope>,
+) -> anyhow::Result<crate::lead::ReportParts> {
+    let w = world(app)?;
+    let ids = scope.map(|s| &s.ids);
+    let about = |i: &&crate::portfolio::Item| ids.is_none_or(|o| o.contains(&i.id));
+    let items: Vec<_> = w.map.items.iter().filter(about).collect();
+    let all = crate::portfolio::trend::load(&app.store, &w.map)?;
+    let v = crate::portfolio::trend::view(&all, &items, LAST_MONTH, crate::dates::today());
+    Ok(crate::lead::ReportParts {
+        scope: scope.map(|s| s.title.clone()),
+        products: crate::portfolio::export::markdown(&w, ids),
+        trend: crate::portfolio::trend::line(&v),
+        brief: false,
+    })
+}
+
+pub(super) fn scope(app: &App, scope: &str) -> ApiResult<Option<Scope>> {
+    world(app)?.scope_of(scope).map_err(wrong)
+}
+
+async fn baselines(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().baselines(&id)?))
+}
+
+async fn save_baseline(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<Named>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().save_baseline(&world(&app)?, &id, &b.name);
+    Ok(Json(v.map_err(wrong)?))
+}
+
+async fn since_baseline(
+    State(app): State<AppState>,
+    Path((id, base)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let v = app.get().since_baseline(&world(&app)?, &id, &base);
+    Ok(Json(v.map_err(wrong)?))
+}
+
+async fn delete_baseline(
+    State(app): State<AppState>,
+    Path((id, base)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    app.get().delete_baseline(&id, &base).map_err(wrong)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn baseline_xlsx(
+    State(app): State<AppState>,
+    Path((id, base)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let v = app
+        .get()
+        .since_baseline(&world(&app)?, &id, &base)
+        .map_err(wrong)?;
+    let bytes = crate::portfolio::export::changes(&v, browse(&app).as_deref())?;
+    Ok(workbook("changes", &id, bytes))
 }
 
 async fn progress(State(app): State<AppState>) -> Json<Value> {
@@ -391,4 +582,26 @@ async fn request(
     let picked: Vec<(String, String)> = b.needs.into_iter().map(|n| (n.item, n.need)).collect();
     let gap = app.get().request_capability(&w, &id, &picked);
     Ok(Json(gap.map_err(wrong)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_night_without_the_app_is_made_up_for() {
+        let at = |d: i8, h: i8| {
+            let t = jiff::civil::date(2026, 12, d).at(h, 0, 0, 0);
+            t.to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap()
+        };
+        let due = |last: jiff::ZonedDateTime, now: jiff::ZonedDateTime| {
+            refresh_due(last.timestamp(), &now, &NIGHT)
+        };
+        // every night once, also when the last one was read during the day
+        assert!(due(at(1, 15), at(1, 22)) && due(at(1, 22), at(2, 22)));
+        assert!(!due(at(1, 23), at(2, 5)));
+        // not by day, unless the app was closed at night
+        assert!(!due(at(1, 23), at(2, 21)) && !due(at(1, 23), at(2, 9)));
+        assert!(due(at(1, 23), at(3, 9)));
+    }
 }

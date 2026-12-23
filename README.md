@@ -1057,6 +1057,11 @@ Projects live for years, so the app remembers the ones you work on:
   each night. A run still going when the window closes pauses; stories finished so far are kept, and it
   continues in the next window. **Analyze** by hand works at any time. The app must be open (it can be
   minimised) and the computer awake (not asleep) during the window.
+- **Portfolio every night.** *Update the Portfolio every night* (`PORTFOLIO_REFRESH`) reads the products and
+  projects from Jira (the default, no AI), also compares what is new or changed, or is off. It runs in the quiet hours, or
+  between 22:00 and 06:00 when none are set. If the app was closed at night, it is made up for after the next start; if Jira
+  could not be reached, it is tried again an hour later. Relations that were never compared are left out, since a first
+  comparison can take many AI requests. A Portfolio that was never opened is not read.
 - **Since the analysis before.** Each report, and its Markdown export, lists:
   - stories that declined (moved to a more urgent group, or their score dropped 10 or more);
   - new stories;
@@ -1144,6 +1149,9 @@ Each page starts with the general picture; single requirements and issues are on
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. **Create test execution** puts the product tests into a test
     execution of the project.
+  - *Baselines*: **Save a baseline** records how the project stands at a milestone (contract, PDR, CDR). Later the page
+    shows what has changed since: new, removed and changed requirements, better and worse results, deltas and
+    test results, and other product versions, also as Excel. Baselines are kept in the app only, up to 30 per project.
   - A delta is what the project has to add or change. It is *open*, *implemented* (the story of the project is done
     in Jira) or *tested* (all tests of the project for it have passed; the delta is closed). Its type says what it is
     about: *function*, *limit*, *interface*, *data* or *environment*. **Open deltas** are all that are not closed.
@@ -1182,6 +1190,10 @@ Each page starts with the general picture; single requirements and issues are on
   - **Needs your attention**, most urgent first: recurring NCRs, failed tests in open executions, projects,
     products and releases at risk, test drafts to review, tests to update, possible missing stories and
     requirements without a story. Each is one line with the names concerned.
+  - **Trend**: stories with a test, tests passed and open NCRs over the last month, 3 months or year, together and by
+    product and project. Jira does not keep these figures, so the app records them on each day the Portfolio is
+    read: the first comparison is available the day after the first reading. What was added after the first day of the period is left out, so
+    that a new project does not look like a change.
 
   The status is derived from what was read from Jira and needs no AI analysis (also under *How the status is
   decided*):
@@ -1226,11 +1238,13 @@ Each page starts with the general picture; single requirements and issues are on
   attention** (releases at risk and why, overdue and failing test executions, projects at risk), then
   tables of the projects, the products, the releases (with their test runs), the open test plans and executions, and
   the workload per person. The page shows the *Summary* form, which counts test plans and executions per
-  project; *With test executions* lists them. **Copy (Markdown)** for email, Confluence or Teams, or
+  project; *With test executions* lists them. The list at the top limits the report to one customer, family, product
+  (with the projects that use it) or project; **Status report** in the menus of these opens it that way. It also
+  says what changed since last month. **Copy (Markdown)** for email, Confluence or Teams, or
   **Download Excel** (sheets for products and projects, Releases with run counts, Test plans).
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
-once). The figures of products and projects are read once a day when you open the Portfolio, or with the button
+once). The figures of products and projects are read every night, once a day when you open the Portfolio, or with the button
 beside *Read … ago*.
 
 **Reading Jira once for several pages.** Pages ask Jira for the same things again and again: the
@@ -1620,10 +1634,13 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/portfolio/items/{id}/reviewed` | a changed capability was reviewed |
 | GET | `/api/portfolio/family?name=` | the variants of a family side by side; `/api/portfolio/family.xlsx?name=` as Excel |
 | GET | `/api/portfolio/impact?of=KEY` | what an issue affects; without a key, all capabilities in use with an issue or a change |
+| GET | `/api/portfolio/trend?days=30&of=` | the figures now and so many days ago, in all, per item and as a series |
+| GET / POST | `/api/portfolio/items/{id}/baselines` | the baselines of a project; `{name}` saves one |
+| GET / DELETE | `/api/portfolio/items/{id}/baselines/{baseline}` | what changed since; `…/changes.xlsx` as Excel |
 | GET | `/api/lead/portfolio` | Portfolio: every product and project with its status (`health`: `level`, `reasons`), what was read of it (`facts`), trend and what waits |
 | GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
 | GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |
-| GET | `/api/lead/report?format=md\|xlsx&brief=1` | Portfolio: the status report as Markdown or Excel; `brief=1`: Markdown without the lists of test plans and executions |
+| GET | `/api/lead/report?format=md\|xlsx&brief=1&scope=` | Portfolio: the status report as Markdown or Excel; `brief=1`: Markdown without the lists of test plans and executions; `scope`: only `customer:<name>`, `family:<name>`, `product:<id>` or `project:<id>` |
 | GET | `/api/news?days=7&own=&fresh=` | what others added or changed in the pinned projects, with the next step for each issue, and the open issues assigned to you |
 | POST | `/api/news/done` | `{marks: {KEY: time}}`: mark issues as done up to that time; an empty time takes it back |
 | GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status, what waits (`attention`) and any running analysis |

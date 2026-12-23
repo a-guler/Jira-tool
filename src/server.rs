@@ -30,6 +30,7 @@ use crate::updates::{Phase, Updater};
 
 mod links;
 mod portfolio;
+pub use portfolio::nightly_pass;
 mod standards;
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
@@ -1693,6 +1694,7 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
             "release_risk_days": crate::lead::RELEASE_RISK_DAYS,
         },
         "auto_analyze_hours": a.s.auto_analyze_hours,
+        "refresh": a.s.portfolio_refresh,
     }))
 }
 
@@ -1707,6 +1709,9 @@ struct LeadQuery {
     format: Option<String>,
     /// 1 = the status report without single test plans and executions
     brief: Option<u8>,
+    /// What the status report is about, see `World::scope_of`; empty: everything
+    #[serde(default)]
+    scope: String,
 }
 
 /// An error of Jira or the AI server, at a length a page can show.
@@ -1807,19 +1812,26 @@ async fn lead_plans(State(app): State<AppState>, Query(q): Query<LeadQuery>) -> 
     Json(lead_data(&app, "plans", q.fresh == Some(1)).await)
 }
 
-/// The status report of all pinned projects: Markdown (default) or Excel (`format=xlsx`).
+/// The status report of all pinned projects, or of a part of them (`scope`): Markdown (default) or
+/// Excel (`format=xlsx`).
 async fn lead_report(
     State(app): State<AppState>,
     Query(q): Query<LeadQuery>,
 ) -> ApiResult<Response> {
     let fresh = q.fresh == Some(1);
-    let p = portfolio(&app)?;
-    let (r, t) = tokio::join!(
+    let mut p = portfolio(&app)?;
+    let scope = portfolio::scope(&app, &q.scope)?;
+    let (mut r, mut t) = tokio::join!(
         lead_data(&app, "releases", fresh),
         lead_data(&app, "plans", fresh)
     );
     let today = crate::dates::today();
-    let stamp = today;
+    let mut stamp = today.to_string();
+    if let Some(scope) = &scope {
+        crate::lead::narrow(&mut p, &mut r, &mut t, &scope.ids);
+        let name = scope.title.chars().filter(char::is_ascii_alphanumeric);
+        stamp = format!("{}-{today}", name.take(60).collect::<String>());
+    }
     Ok(match q.format.as_deref().unwrap_or("md") {
         "md" => (
             [
@@ -1836,9 +1848,11 @@ async fn lead_report(
                 &p,
                 &r,
                 &t,
-                &portfolio::report(&app)?,
+                &crate::lead::ReportParts {
+                    brief: q.brief == Some(1),
+                    ..portfolio::report_parts(&app, scope.as_ref())?
+                },
                 today,
-                q.brief == Some(1),
             ),
         )
             .into_response(),
@@ -1928,6 +1942,9 @@ pub fn spawn_scheduler(app: AppState) {
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         loop {
+            if let Err(e) = portfolio::nightly_pass(&app).await {
+                tracing::warn!("automatic refresh of the portfolio: {e:#}");
+            }
             if let Err(e) = scheduler_pass(&app).await {
                 tracing::warn!("automatic analysis: {e:#}");
             }

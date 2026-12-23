@@ -99,6 +99,8 @@ pub struct SettingsPatch {
     /// "HH:MM" local time; empty = any time.
     pub auto_analyze_from: Option<String>,
     pub auto_analyze_to: Option<String>,
+    /// "off", "read" or "compare"
+    pub portfolio_refresh: Option<String>,
     pub notify_jobs: Option<bool>,
     /// 0 = off
     pub ncr_watch_minutes: Option<u32>,
@@ -499,6 +501,12 @@ impl SettingsPatch {
                 .map_err(|e| anyhow::anyhow!("Automatic analysis until: {e}"))?;
             s.auto_analyze_to = v.trim().to_string();
         }
+        if let Some(v) = &p.portfolio_refresh {
+            if !["off", "read", "compare"].contains(&v.as_str()) {
+                bail!("The nightly update of the Portfolio must be off, read or compare");
+            }
+            s.portfolio_refresh = v.clone();
+        }
         if s.auto_analyze_from.is_empty() != s.auto_analyze_to.is_empty() {
             bail!("Set both times of the automatic analysis window (e.g. 22:00 and 06:00), or neither");
         }
@@ -761,6 +769,7 @@ pub fn public_view(s: &Settings) -> Value {
     v["output_language"] = json!(s.output_language);
     v["auto_analyze_from"] = json!(s.auto_analyze_from);
     v["auto_analyze_to"] = json!(s.auto_analyze_to);
+    v["portfolio_refresh"] = json!(s.portfolio_refresh);
     v["ai_context_tokens"] = json!(s.ai_context_tokens);
     v["ai_token_budget"] = json!(s.ai_token_budget);
     v["ai_requests_per_minute"] = json!(s.ai_requests_per_minute);

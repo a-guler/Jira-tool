@@ -476,6 +476,8 @@
   .runs.tst { max-width:none; } .tst .wait { background:var(--cross); } .tst .none { background:var(--track); } .fit-key.tst i { background:var(--track); } .fit-key.tst i.pass { background:var(--ok); } .fit-key.tst i.fail { background:var(--bad); } .fit-key.tst i.wait { background:var(--cross); }
   .kpi.dk .fitbar, .kpi.dk .runs { height:6px; margin:5px 0 1px; min-width:0; } .pf-keys { display:flex; flex-wrap:wrap; gap:0 28px; margin:0 0 10px; }
   .pf-fig2 { display:flex; align-items:center; gap:8px; } .pf-fig2 b { min-width:36px; font-variant-numeric:tabular-nums; } .pf-fig2 > div { flex:1 1 60px; min-width:60px; max-width:190px; }
+  .pf-trend .toolbar { margin:0 0 6px; } .pf-trend .dash-h { margin:0; } .pf-lines { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap:10px 26px; } .pf-line-h { display:flex; align-items:baseline; gap:7px; font-size:12.5px; margin-bottom:2px; } .pf-line-h b { font-size:15px; } .pf-line-h > span:first-child { color:var(--muted); } .pf-chart { position:relative; max-width:350px; margin:0; }
+  .pf-moved { margin-top:8px; font-size:13px; } .pf-moved summary { cursor:pointer; color:var(--muted); margin-bottom:6px; } .pf-from { display:flex; align-items:center; gap:5px; margin-bottom:3px; opacity:.75; } .pf-diff td:first-child { min-width:240px; }
   .pf-list { padding:10px 0 2px; overflow:hidden; } .pf-list > .toolbar { padding:0 14px; margin:0 0 6px; } .pf-list .dash-h { margin:0; } #pf-items { margin-top:12px; }
   table.pf-sum td, table.pf-sum tbody th { vertical-align:middle; } table.pf-sum td.num, table.pf-sum th.num { text-align:right; } table.pf-sum th.num { max-width:120px; } .pf-who { min-width:190px; max-width:260px; text-align:left; } .pf-who .linkish { font-weight:600; text-align:left; } .pf-sum .pt-go { width:44px; } .pf-names { max-width:380px; }
   .pf-land td:nth-child(2) { width:58%; } .pf-land td:nth-child(3) { min-width:130px; } .pf-land td:nth-child(4) { white-space:nowrap; } .pf-tiles { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
@@ -2478,7 +2480,7 @@ const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["p
 // Which project builds on which product, how much of its needs that covers, and what differs.
 // Everything is drawn from what the server read and compared before; Jira is read on the first
 // opening and with ↻, the AI compares only when asked.
-const PF = { data: null, family: "", fam: null, famShow: "", famMode: "sum", famArea: null, item: "", only: "", mode: "sum", area: null, projBy: "none", projSort: "status", projLevel: "", impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, state: "", kind: "", dstate: "", needs: null, cap: "", caps: null, groups: null, capMode: "groups", capShow: "", capArea: null, capUser: "", groupShow: "", groupShut: new Set(), capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
+const PF = { data: null, family: "", fam: null, famShow: "", famMode: "sum", famArea: null, item: "", only: "", mode: "sum", area: null, projBy: "none", projSort: "status", projLevel: "", impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, state: "", kind: "", dstate: "", needs: null, trend: null, days: 30, bases: null, base: "", diff: null, diffShow: "", cap: "", caps: null, groups: null, capMode: "groups", capShow: "", capArea: null, capUser: "", groupShow: "", groupShut: new Set(), capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
 const PF_JOB = el("div", {});
 // Where a need stands: [words, sign, CSS class].
 const FIT = { covered: ["In the product", "✓", "f-cov"], later: ["Not in this version yet", "↑", "f-lat"], partial: ["Partly in the product", "◐", "f-par"], missing: ["Not in the product", "✕", "f-mis"], check: ["To be checked", "?", "f-chk"], own: ["Project-specific", "◇", "f-own"], open: ["Not compared", "○", "f-opn"] };
@@ -2546,7 +2548,7 @@ async function watchPf(started) {
   fill(PF_JOB, seen || (running && reading && PF.data?.items.every(i => i.read_at)) ? null : jobRow(p, p.about === "groups" ? { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed" } : reading ? { done: "Read from Jira with notes", cancelled: "Reading cancelled", failed: "✗ Reading failed" } : { done: "✓ Comparison finished", cancelled: "Comparison cancelled", failed: "✗ Comparison failed" },
     [p.total ? `${p.done} of ${p.total} ${reading || p.stage === "fetch" ? "projects" : "requests"}` : ""], "/api/portfolio/cancel", () => { PF.closed = p.started_at; fill(PF_JOB); }));
   if (running) { if (PF_PAGES[PAGE]) PF.timer = setTimeout(() => watchPf(true), 1000); return; }
-  if (started) { PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
+  if (started) { PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
 }
 async function comparePf(body = {}) {
   const d = PF.data, per = d.per_request || 20, all = c => FIT_ORDER.reduce((n, s) => n + (c?.[s] || 0), 0);
@@ -2616,7 +2618,7 @@ const numCell = (n, cls = "") => el("td", { class: "num" }, n ? el("span", { cla
 const someNames = (l, most = 2) => l.length ? el("span", { translate: "no", title: l.length > most ? l.join("\n") : null }, l.slice(0, most).join(", ") + (l.length > most ? ` +${l.length - most}` : "")) : el("span", { class: "muted" }, "–");
 const pfMenu = i => menuBtn("⋯", [i.used_by.length || i.kind === "product" ? { label: "Capabilities", onclick: () => openCaps(i.id, "matrix") } : null, i.counts ? { label: "Requirements and deltas", onclick: () => openNeeds(i.id, "", "", "needs") } : null,
   i.counts ? { label: "Test scope", hint: "Applicable product tests and the additional tests the project requires", onclick: () => openNeeds(i.id, "", "", "scope") } : null, i.family ? { label: "Variants", onclick: () => openFamily(i.family) } : null,
-  { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", LEAD.by?.get(i.id) ? { label: "Analyze with AI", hint: LEAD.by.get(i.id).last_analysed ? `Last analysed ${ago(LEAD.by.get(i.id).last_analysed)}` : "Never analysed", disabled: !!LEAD.by.get(i.id).running, onclick: () => analyzeNow(i.project) } : null, { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" });
+  { label: "Status report", onclick: () => openReport((i.kind === "product" ? "product:" : "project:") + i.id) }, { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", LEAD.by?.get(i.id) ? { label: "Analyze with AI", hint: LEAD.by.get(i.id).last_analysed ? `Last analysed ${ago(LEAD.by.get(i.id).last_analysed)}` : "Never analysed", disabled: !!LEAD.by.get(i.id).running, onclick: () => analyzeNow(i.project) } : null, { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" });
 const kpiTile = (v, label, { sub, cls, go, bar } = {}) => el(go ? "button" : "div", { type: go ? "button" : null, class: "kpi dk" + (go ? " go" : ""), onclick: go || null },
   el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), bar || null, sub ? el("div", { class: "sub" }, sub) : null);
 const shareBar = (n, all) => all ? el("div", { class: "fitbar", role: "img", "aria-label": `${n} of ${all}` }, n ? el("div", { class: "f-lat", style: `flex:${n}` }) : null, all > n ? el("div", { class: "f-opn", style: `flex:${all - n}` }) : null) : null;
@@ -3089,7 +3091,8 @@ function statusRule() {
     el("p", {}, `At risk: fewer than ${t.coverage_risk}% of the stories have a test, at least ${t.failed_risk}% of the tests failed, or a resolved NCR recurred.`),
     el("p", {}, `Watch: fewer than ${t.coverage_watch}% of the stories have a test, at least ${t.failed_watch}% of the tests failed, at least ${t.ncrs_watch} NCRs are open, coverage decreased, or the data is older than ${t.stale_days} days.`),
     el("p", {}, "These figures are read from Jira. Recurring NCRs and decreasing coverage are only known for projects that were analysed with AI."),
-    auto ? el("p", {}, `Projects are re-analysed automatically every ${auto} h.`) : null);
+    auto ? el("p", {}, `Projects are re-analysed automatically every ${auto} h.`) : null,
+    el("p", {}, LEAD.portfolio.refresh === "off" ? "The Portfolio is not updated automatically." : LEAD.portfolio.refresh === "compare" ? "The Portfolio is read from Jira and compared every night." : "The Portfolio is read from Jira every night.", " ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Change")));
 }
 // The next release of a Jira project: the first one ahead, else the last one whose date has passed.
 const nextRelease = key => { const l = (LEAD.releases?.releases || []).filter(r => r.project === key); return l.find(r => !(r.days_left < 0)) || l[l.length - 1]; };
@@ -3165,11 +3168,71 @@ function renderNeeds() {
     p.upgrade && (p.upgrade.needs || p.upgrade.capabilities.length || p.upgrade.fixes.length) ? upgradeNote(p) : null);
   fill(box, PF_JOB,
     el("div", { class: "toolbar" }, projectSel(v.id),
-      el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope")),
-      el("span", { class: "grow" }), el("a", { class: "button", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx`, download: "" }, "Excel"), compareBtn({ items: [v.id] })),
+      el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope"), seg("base", "Baselines")),
+      el("span", { class: "grow" }), menuBtn("Reports ▾", [{ label: "Status report", hint: "Status, releases and test runs of this project", onclick: () => openReport("project:" + v.id) }, { label: "Excel", hint: "Requirements, deltas and tests", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx` }]), compareBtn({ items: [v.id] })),
     basisNote(v), pfNotes({ notes: open && v.counts.open === v.counts.total ? ["These requirements have not been compared with the products yet. Select Compare to start the analysis."] : [] }),
-    PF.mode === "sum" ? needsSummary(v) : null, PF.mode === "needs" ? null : el("div", { class: "pf-prods" }, v.products.map(product)),
-    PF.mode === "scope" ? scopeView(v) : PF.mode === "needs" ? needsList(v) : needsAreas(v));
+    PF.mode === "sum" ? [needsSummary(v), sinceLine(v.id)] : null, PF.mode === "needs" || PF.mode === "base" ? null : el("div", { class: "pf-prods" }, v.products.map(product)),
+    PF.mode === "scope" ? scopeView(v) : PF.mode === "base" ? baselineView(v) : PF.mode === "needs" ? needsList(v) : needsAreas(v));
+}
+// What changed in a project since last month, in one line; nothing before a second day is known.
+function sinceLine(id) {
+  const p = el("p", { class: "muted pf-about", hidden: "" }), parts = [["covered_pct", "Provided by products", "%", 1], ["passed_pct", "Tested successfully", "%", 1], ["deltas", "Open deltas", "", -1], ["ncrs", "Open NCRs", "", -1]];
+  getTrend(id).then(v => {
+    if (!v.since) return;
+    p.hidden = false;
+    fill(p, el("span", {}, `Since ${fmtDay(v.since)}:`), " ", parts.filter(([k]) => v.now[k] != null).map(([k, label, unit, good], i) => [i ? " · " : "", el("span", {}, label), " ", el("b", {}, trendNum(v.now[k], unit)), " ", moved(v.then[k], v.now[k], unit, good)]));
+  }).catch(() => {});
+  return p;
+}
+// ---- baselines: how a project stood at a milestone, and what changed since
+const CHANGE = { "": ["All", () => true], new: ["New", r => r.change === "new"], removed: ["Removed", r => r.change === "removed"], reworded: ["Text changed", r => r.reworded], better: ["Better result", r => r.result === 1], worse: ["Worse result", r => r.result === -1], tests_better: ["Tests better", r => r.tests === 1], tests_worse: ["Tests worse", r => r.tests === -1] };
+function baselineView(v) {
+  const box = el("div", { id: "pf-base" }), url = `/api/portfolio/items/${encodeURIComponent(v.id)}/baselines`;
+  const draw = async () => {
+    try {
+      if (PF.bases?.id !== v.id) Object.assign(PF, { bases: { id: v.id, list: await api(url) }, base: "", diff: null, diffShow: "" });
+      const list = PF.bases.list;
+      if (!list.some(b => b.id === PF.base)) { PF.base = list[0]?.id || ""; PF.diff = null; }
+      if (PF.base && !PF.diff) PF.diff = await api(`${url}/${PF.base}`);
+      if (PF.mode === "base" && PF.item === v.id) show(list);
+    } catch (e) { fill(box, errorBox(e.message)); }
+  };
+  const save = async () => {
+    const name = await askText("The requirements, comparison results, deltas and test results of this project are saved as they are now. Later you can see what has changed since. Nothing is written to Jira.", "", { title: "Save a baseline", ok: "Save", input: { placeholder: tr1("e.g. Contract, PDR, CDR") } });
+    if (!name?.trim()) return;
+    try { const b = await api(url, { method: "POST", body: JSON.stringify({ name }) }); Object.assign(PF, { bases: null }); msg(`Baseline ${b.name} saved.`); await draw(); PF.base = b.id; PF.diff = null; draw(); } catch (e) { msg("Error: " + e.message); }
+  };
+  const drop = async b => {
+    if (!await ask([`The baseline ${b.name} is deleted. What changed since then can no longer be shown.`], { title: "Delete the baseline?", ok: "Delete", danger: true })) return;
+    try { await api(`${url}/${b.id}`, { method: "DELETE" }); Object.assign(PF, { bases: null, base: "", diff: null }); draw(); } catch (e) { msg("Error: " + e.message); }
+  };
+  const show = list => {
+    const saveBtn = el("button", { class: list.length ? "" : "primary", onclick: save }, "Save a baseline…");
+    if (!list.length) return fill(box, el("div", { class: "empty" }, el("p", {}, "A baseline records how the project stands at a milestone, for example at contract, PDR or CDR. Afterwards this page shows which requirements, results, deltas and tests have changed since."), saveBtn));
+    const d = PF.diff, b = d.baseline, pick = trkSel(b.id, list.map(x => [x.id, `${x.name} · ${fmtDay(x.created_at.slice(0, 10))}`]), id => { Object.assign(PF, { base: id, diff: null, diffShow: "" }); draw(); }, "Baseline");
+    pick.setAttribute("translate", "no");
+    const was = t => el("span", {}, `${t} in the baseline`), pct = (n, all) => all ? Math.round(100 * n / all) + "%" : "–", n = (k, good) => ({ cls: d.now[k] === d.then[k] ? "" : (d.now[k] - d.then[k]) * good > 0 ? "s-ok" : "s-bad", sub: was(d.then[k]) });
+    const up = d.now.pct == null || d.then.pct == null ? 0 : d.now.pct - d.then.pct, rate = x => x.total ? x.passed / x.total : 0;
+    const old = Object.fromEntries(b.products), vers = d.products.filter(([p, ver]) => !(p in old) || old[p] !== ver).map(([p, ver]) => p in old ? `${p}: ${old[p] || tr1("current version")} → ${ver || tr1("current version")}` : `${p}: ${tr1("new")}`).concat(b.products.filter(([p]) => !d.products.some(x => x[0] === p)).map(([p]) => `${p}: ${tr1("no longer in use")}`));
+    const count = k => k ? d.counts[k] : d.rows.length, chip = k => count(k) || PF.diffShow === k ? el("button", { type: "button", class: "fitf" + (PF.diffShow === k ? " on" : ""), "aria-pressed": String(PF.diffShow === k), onclick: () => { PF.diffShow = PF.diffShow === k ? "" : k; show(list); } }, el("span", {}, CHANGE[k][0]), el("b", {}, count(k))) : null;
+    const shown = d.rows.filter(CHANGE[PF.diffShow][1]);
+    const row = r => el("tr", { "data-base": r.id, "data-text": [r.key, r.text, r.area, r.was?.text, r.delta].join(" ").toLowerCase() },
+      el("td", {}, pfKey(r), r.change !== "changed" ? [" ", el("span", { class: "run " + (r.change === "new" ? "pass" : "other") }, r.change === "new" ? "New" : "Removed")] : null, el("div", { translate: "no" }, r.text), r.was?.text != null ? el("div", { class: "pf-sub muted" }, el("span", {}, "Before:"), " ", el("span", { translate: "no" }, r.was.text)) : r.reworded ? el("div", { class: "pf-sub muted" }, "The description was changed") : null),
+      el("td", {}, r.was?.status != null ? el("div", { class: "pf-from" }, fitChip(r.was.status), el("span", { class: "muted" }, "→")) : null, fitChip(r.status)),
+      el("td", { class: "pf-delta" }, r.delta ? el("div", { translate: "no" }, r.delta) : el("span", { class: "muted" }, "–"), r.was?.delta ? el("div", { class: "pf-sub muted" }, el("span", {}, "Before:"), " ", el("span", { translate: "no" }, r.was.delta)) : null, r.was?.state ? el("div", { class: "pf-from pf-tags" }, el("span", { class: "run " + DELTA_STATE[r.was.state][1] }, DELTA_STATE[r.was.state][0]), el("span", { class: "muted" }, "→")) : null, deltaTags(r)),
+      el("td", {}, r.was?.verified != null ? el("div", { class: "pf-from" }, verChip(r.was.verified), el("span", { class: "muted" }, "→")) : null, verChip(r.verified)));
+    fill(box, el("div", { class: "toolbar" }, pick, el("span", { class: "grow" }), saveBtn, menuBtn("⋯", [{ label: "Excel", href: `${url}/${b.id}/changes.xlsx` }, "-", { label: "Delete the baseline…", danger: true, onclick: () => drop(b) }], { title: "Actions", aria: "Actions" })),
+      el("div", { class: "kpis dash-kpis" },
+        kpiTile(d.now.total, "requirements", { sub: [was(d.then.total), d.counts.new || d.counts.removed ? [" · ", el("span", {}, `${d.counts.new} new, ${d.counts.removed} removed`)] : null] }),
+        kpiTile(pctText(d.now), "requirements provided by products", { cls: up ? up > 0 ? "s-ok" : "s-bad" : "", sub: was(pctText(d.then)) }), kpiTile(d.now.open_deltas, "open deltas", n("open_deltas", -1)),
+        kpiTile(pct(d.now.passed, d.now.total), "requirements tested successfully", { cls: rate(d.now) === rate(d.then) ? "" : rate(d.now) > rate(d.then) ? "s-ok" : "s-bad", sub: was(pct(d.then.passed, d.then.total)) }), kpiTile(d.now.failed, "requirements with a failed test", n("failed", -1))),
+      vers.length ? el("p", { class: "muted pf-about" }, el("span", {}, "Products in use:"), " ", el("span", { translate: "no" }, vers.join(" · "))) : null,
+      d.rows.length ? [el("div", { class: "toolbar pf-fil" }, el("div", { class: "fitfs", role: "group", "aria-label": "Filter by change" }, Object.keys(CHANGE).map(chip)), el("span", { class: "grow" }), searchBox("pf-base-q", "Search requirements…", "#pf-base tr[data-base]", "#pf-base-hits"), el("span", { id: "pf-base-hits", class: "muted" })),
+        el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable pf-needs pf-diff" }, el("thead", {}, el("tr", {}, ["Requirement", "Result", "Delta", "Tests in this project"].map(h => el("th", {}, h)))), el("tbody", {}, shown.map(row)))))]
+        : el("div", { class: "empty" }, "No changes since this baseline."));
+  };
+  fill(box, loadingBox()); draw();
+  return box;
 }
 // One project in figures: how far it is covered, by which part, and what has to be tested.
 const verifiedOf = l => l.reduce((s, x) => { s[x.verified]++; return s; }, { passed: 0, failed: 0, not_run: 0, no_test: 0 });
@@ -3584,7 +3647,7 @@ function renderFamily() {
     el("td", {}, r.issues.length ? [r.issues.map(issue), r.concerns_others ? el("div", { class: "s-mid pf-sub" }, "verify in the other variants") : null] : el("span", { class: "muted" }, "–")),
     el("td", { class: "pt-go" }, acts(r).length ? menuBtn("⋯", acts(r), { cls: "small", title: "Actions", aria: "Actions" }) : null));
   fill(box, PF_JOB,
-    el("div", { class: "toolbar" }, familySel(v.name), el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("rows", "Capabilities", v.rows.length)), el("span", { class: "grow" }), el("a", { class: "button", href: `/api/portfolio/family.xlsx?name=${encodeURIComponent(v.name)}`, download: "" }, "Excel"), compareBtn({ family: v.name })),
+    el("div", { class: "toolbar" }, familySel(v.name), el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("rows", "Capabilities", v.rows.length)), el("span", { class: "grow" }), el("button", { onclick: () => openReport("family:" + v.name) }, "Status report"), el("a", { class: "button", href: `/api/portfolio/family.xlsx?name=${encodeURIComponent(v.name)}`, download: "" }, "Excel"), compareBtn({ family: v.name })),
     pfNotes({ notes: v.to_compare && !v.checked_at ? ["These variants have not been compared yet. Select Compare to start the analysis."] : [] }),
     sum ? [el("div", { class: "pf-prods" }, v.variants.map(variant)), v.rows.length ? familySummary(v) : el("div", { class: "empty" }, "No stories were found in this project.")] : [withinTag(PF.famArea, () => { PF.famArea = null; renderFamily(); }),
     el("div", { class: "toolbar pf-fil" }, el("div", { class: "fitfs", role: "group", "aria-label": "Filter by result" }, chip("", "All", all.length), FAM_ORDER.map(s => chip(s, FAM[s][0], n(s), FAM[s][2])), chip("take", "Reusable tests", n("take")), chip("issues", "Issues relevant to other variants", n("issues"))), el("span", { class: "grow" }),
@@ -3735,7 +3798,57 @@ function renderStatus() {
           el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label, " ", el("span", { class: "seg-n" }, a.list.length)), el("div", { class: "wchips pf-wide" }, a.list.slice(0, 6).map(([name, n, title, go]) => el("button", { type: "button", class: "wchip", translate: "no", title, onclick: go }, el("span", {}, name), n ? [" ", el("b", {}, n)] : null)), a.list.length > 6 ? el("span", { class: "muted pf-sub", translate: "no", title: a.list.slice(6).map(x => x[0]).join("\n") }, `+${a.list.length - 6}`) : null)),
           a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
         : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ No urgent items: releases, test runs and projects are on track.")),
-    statusRule());
+    TREND_BOX, statusRule());
+  drawTrend();
+}
+// ---- what changed since last month: the figures the app keeps of each day
+const TREND_BOX = el("div", {});
+const TREND = [["with_test_pct", "Stories with a test", "%", 1], ["passed_pct", "Tested successfully", "%", 1], ["ncrs", "Open NCRs", "", -1]];
+const trendNum = (v, unit) => v == null ? "–" : Math.round(v) + unit;
+// How far a figure moved: more is better (`good` 1) or worse (-1).
+function moved(a, b, unit, good) {
+  const d = a == null || b == null ? 0 : Math.round(b) - Math.round(a);
+  return d ? el("span", { class: "cmp-d " + (d * good > 0 ? "s-ok" : "s-bad") }, `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}`) : el("span", { class: "muted" }, "unchanged");
+}
+async function getTrend(of = "") {
+  if (PF.trend?.of !== of || PF.trend.days !== PF.days) PF.trend = { of, days: PF.days, v: await api(`/api/portfolio/trend?days=${PF.days}${of ? `&of=${encodeURIComponent(of)}` : ""}`) };
+  return PF.trend.v;
+}
+async function drawTrend() {
+  let v; try { v = await getTrend(); } catch { return fill(TREND_BOX); }
+  const pick = trkSel(PF.days, [[30, "Last month"], [90, "Last 3 months"], [365, "Last year"]], d => { PF.days = +d; drawTrend(); }, "Period");
+  const head = more => el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Trend"), more, el("span", { class: "grow" }), v.since ? pick : null);
+  if (!v.since) return fill(TREND_BOX, el("div", { class: "card pf-trend" }, head(), el("p", { class: "muted" }, "The figures of each day are recorded when the Portfolio is read. The first comparison is available tomorrow.")));
+  const change = x => Math.max(...TREND.map(([k]) => Math.abs((x.now[k] || 0) - (x.then[k] || 0)))), most = 6;
+  const list = v.items.length > 1 ? v.items.filter(x => TREND.some(([k]) => trendNum(x.now[k], "") !== trendNum(x.then[k], ""))).sort((a, b) => change(b) - change(a)) : [];
+  const pair = (x, [k, , unit, good]) => { const a = trendNum(x.then[k], unit), b = trendNum(x.now[k], unit); return el("td", { class: "num" }, a === b ? el("span", { class: "muted" }, b) : [el("span", { class: "muted" }, `${a} → `), el("b", {}, b), " ", moved(x.then[k], x.now[k], unit, good)]); };
+  fill(TREND_BOX, el("div", { class: "card pf-trend" }, head(el("span", { class: "muted pf-sub" }, el("span", {}, `since ${fmtDay(v.since)}`), v.added ? [" · ", el("span", { title: "Products and projects added after this day are not included." }, `without ${v.added} added later`)] : null)),
+    el("div", { class: "pf-lines" }, TREND.map(([k, label, unit, good]) => el("div", {}, el("div", { class: "pf-line-h" }, el("span", {}, label), el("b", {}, trendNum(v.now[k], unit)), moved(v.then[k], v.now[k], unit, good)), lineChart(v.series, k, label, unit)))),
+    list.length ? el("details", { class: "pf-moved" }, el("summary", {}, `Changes by product and project (${list.length})`), sumTable(["Product or project", ...TREND.map(t => [t[1]])], el("tbody", {}, list.slice(0, most * 5).map(x => el("tr", {}, el("td", { class: "pf-who", translate: "no" }, x.name), TREND.map(t => pair(x, t))))), "pf-slim")) : null));
+}
+// One figure over time as a line, with the values of a day on hover.
+function lineChart(series, k, label, unit) {
+  const ns = "http://www.w3.org/2000/svg", S = (tag, a) => { const e = document.createElementNS(ns, tag); for (const [n, v] of Object.entries(a)) e.setAttribute(n, v); return e; };
+  const pts = series.filter(p => p[k] != null).map(p => ({ t: Date.parse(p.day), v: p[k], day: p.day })), W = 250, H = 88, L = 34, R = 8, T = 8, B = 18;
+  if (pts.length < 2) return el("p", { class: "muted pf-sub" }, "No figures yet");
+  const top = unit === "%" ? 100 : Math.max(4, Math.ceil(Math.max(...pts.map(p => p.v)) * 1.15)), t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = t => L + (W - L - R) * (t - t0) / (t1 - t0), y = v => T + (H - T - B) * (1 - v / top), text = (at, s, a = {}) => { const e = S("text", { ...at, "font-size": 10, class: "axis", ...a }); e.textContent = s; return e; };
+  const svg = S("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${tr1(label)}: ${tr1(trendNum(pts[0].v, unit))} → ${tr1(trendNum(pts[pts.length - 1].v, unit))}` });
+  for (const g of [0, top / 2, top]) svg.append(S("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), class: "grid", "stroke-width": 1 }), text({ x: L - 5, y: y(g) + 3, "text-anchor": "end" }, tr1(Math.round(g) + unit)));
+  const short = d => new Date(d + "T00:00:00").toLocaleDateString(LOC(), { day: "numeric", month: "short" });
+  svg.append(text({ x: L, y: H - 4 }, short(pts[0].day)), text({ x: W - R, y: H - 4, "text-anchor": "end" }, short(pts[pts.length - 1].day)));
+  svg.append(S("path", { d: pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(""), class: "s-1", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  const dot = S("circle", { r: 4, class: "s-1 dot", "stroke-width": 2 }), cross = S("line", { y1: T, y2: H - B, class: "cross", "stroke-width": 1, visibility: "hidden" }), tip = el("div", { class: "tip", hidden: "" }), last = pts[pts.length - 1];
+  const at = p => { dot.setAttribute("cx", x(p.t)); dot.setAttribute("cy", y(p.v)); }, hit = S("rect", { x: L - 6, y: 0, width: W - L - R + 12, height: H, fill: "transparent" });
+  at(last); svg.append(cross, dot, hit);
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width, p = pts.reduce((a, b) => Math.abs(x(b.t) - mx) < Math.abs(x(a.t) - mx) ? b : a);
+    at(p); cross.setAttribute("x1", x(p.t)); cross.setAttribute("x2", x(p.t)); cross.setAttribute("visibility", "visible");
+    fill(tip, el("b", {}, tr1(trendNum(p.v, unit))), " ", el("span", { class: "muted" }, fmtDay(p.day))); tip.hidden = false;
+    const px = x(p.t) * r.width / W; tip.style.left = Math.max(0, px > r.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + "px"; tip.style.top = "0";
+  });
+  hit.addEventListener("mouseleave", () => { at(last); cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
+  return el("div", { class: "trend pf-chart", translate: "no" }, svg, tip);
 }
 // ---------------------------------------------------------------- releases
 async function loadReleases(fresh) {
@@ -4007,15 +4120,23 @@ function mdToHtml(md) {
   }
   return out;
 }
+// What a status report can be about besides everything.
+function reportScopes() {
+  const d = PF.data, some = f => [...new Set(d.items.map(f).filter(Boolean))].sort((a, b) => a.localeCompare(b)), of = (kind, l) => l.map(i => [`${kind}:${i.id}`, i.name]);
+  return [["Customers", some(i => i.customer).map(c => [`customer:${c}`, c])], ["Families", d.families.map(f => [`family:${f.name}`, f.name])], ["Products", of("product", d.items.filter(i => i.kind === "product"))], ["Projects", of("project", d.items.filter(i => i.kind !== "product"))]].filter(g => g[1].length);
+}
+function openReport(scope = "") { LEAD.reportScope = scope; showTab("lead-report"); }
 async function loadLeadReport(fresh) {
   const box = $("#lead-report");
   if (!(PREFS.pinned || []).length) return fill(box, el("div", { class: "empty" },
     "No projects in this view yet, so there is nothing to report. ",
     el("button", { onclick: () => showTab("lead-portfolio") }, "Choose projects")));
   fill(box, el("div", { class: "empty" }, "Preparing the report…"));
-  let md;
+  let md; const scope = () => LEAD.reportScope ? `&scope=${encodeURIComponent(LEAD.reportScope)}` : "";
   try {
-    const r = await fetch(`/api/lead/report?brief=${LEAD.reportFull ? 0 : 1}${fresh ? "&fresh=1" : ""}`);
+    if (!PF.data) await loadPf();
+    if (!reportScopes().some(g => g[1].some(o => o[0] === LEAD.reportScope))) LEAD.reportScope = "";
+    const r = await fetch(`/api/lead/report?brief=${LEAD.reportFull ? 0 : 1}${scope()}${fresh ? "&fresh=1" : ""}`);
     await signedOut(r);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     md = LEAD.report = trMd(await r.text());
@@ -4024,9 +4145,11 @@ async function loadLeadReport(fresh) {
   setRead("lead-report", new Date().toISOString(), () => loadLeadReport(true));
   fill(box,
     el("div", { class: "toolbar" },
+      el("select", { "aria-label": "Report on", onchange: e => { LEAD.reportScope = e.target.value; loadLeadReport(); } }, el("option", { value: "" }, "All products and projects"),
+        reportScopes().map(([group, l]) => el("optgroup", { label: tr1(group) }, l.map(([v, name]) => el("option", { value: v, translate: "no", ...(LEAD.reportScope === v ? { selected: "" } : {}) }, name))))),
       el("div", { class: "modes", role: "group", "aria-label": "Status report" }, [[false, "Summary"], [true, "With test executions"]].map(([v, l]) => el("button", { type: "button", class: !!LEAD.reportFull === v ? "on" : "", "aria-pressed": String(!!LEAD.reportFull === v), onclick: () => { LEAD.reportFull = v; loadLeadReport(); } }, l))),
       el("span", { class: "grow" }),
-      menuBtn("Download ▾", [{ label: "Excel", href: "/api/lead/report?format=xlsx" }, { label: "Markdown (.md)", href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `test-status-${day}.md` }]),
+      menuBtn("Download ▾", [{ label: "Excel", href: "/api/lead/report?format=xlsx" + scope() }, { label: "Markdown (.md)", href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `test-status-${day}.md` }]),
       el("button", { class: "primary", onclick: async () => { try { await navigator.clipboard.writeText(md); msg("Report copied as Markdown."); } catch { msg("Could not copy: select the text below instead."); } } }, "Copy (Markdown)")),
     el("div", { class: "card md" }, mdToHtml(md)));
 }
@@ -9422,7 +9545,8 @@ const SETTINGS_FORM = [
   { title: "Automatic analysis", fields: [
     { k: "auto_analyze_hours", type: "number", label: "Re-analyse pinned projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories are sent to the AI, which keeps the cost low. 24 = daily, 168 = weekly, 0 = off." },
     { k: "auto_analyze_from", type: "time", label: "Only between", help: "Start of the quiet hours on this computer's clock, e.g. 22:00. Leave both times empty to run at any time." },
-    { k: "auto_analyze_to", type: "time", label: "and", help: "End of the quiet hours, e.g. 06:00 (the next morning). A run in progress is paused at this time; completed stories are kept and it continues in the next window. Manual analyses are possible at any time." } ] },
+    { k: "auto_analyze_to", type: "time", label: "and", help: "End of the quiet hours, e.g. 06:00 (the next morning). A run in progress is paused at this time; completed stories are kept and it continues in the next window. Manual analyses are possible at any time." },
+    { k: "portfolio_refresh", type: "select", opts: [["off", "Off"], ["read", "Read from Jira"], ["compare", "Read from Jira and compare with AI"]], label: "Update the Portfolio every night", help: "Between the times above, or 22:00 and 06:00 when none are set, while the app is open. If the app was closed at night, it is done after the next start. Comparing sends only new and changed requirements to the AI, and only for relations that were compared before." } ] },
   { title: "Notifications", extra: notifyRow, note: "While this app is open, also when its window is in the background.", fields: [
     { k: "notify_jobs", type: "bool", label: "Completion of long-running tasks", help: "An analysis, NCR verification, field check or other task that took longer than 20 seconds has finished, failed or stopped." },
     { k: "ncr_watch_minutes", type: "number", label: "Check for new critical NCRs every (minutes)", help: "Checks your pinned projects (★) for NCRs that are new or were raised to critical, with one small request per project. 5 or more; 0 = off." },

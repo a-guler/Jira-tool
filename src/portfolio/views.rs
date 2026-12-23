@@ -397,6 +397,11 @@ impl World {
         })
     }
 
+    /// Whether a relation was compared before.
+    pub fn was_compared(&self, r: &Relation) -> bool {
+        self.fit(r).is_some()
+    }
+
     /// Needs of a relation that a comparison would look at.
     pub(super) fn to_compare(&self, r: &Relation) -> usize {
         let offers: HashMap<&str, &Ability> = self
@@ -414,16 +419,24 @@ impl World {
         }
     }
 
+    /// How far products provide what an item needs, its deltas and its test results. The first
+    /// two are null for an item that uses no product.
+    pub(super) fn standing(&self, i: &Item) -> Value {
+        let uses = self.used_by(&i.id).next().is_some();
+        let counts = uses.then(|| {
+            let of = |n| self.whole(&i.id, n, &self.stands(&i.id, n, None)).status;
+            tally(self.needs(&i.id).iter().map(of))
+        });
+        let deltas = uses.then(|| self.deltas(i));
+        json!({"counts": counts, "deltas": deltas, "tested": self.tested(i, uses)})
+    }
+
     fn figures(&self, i: &Item, index: &Index) -> Value {
         let side = self.sides.get(&i.id);
         let uses: Vec<&Relation> = self.used_by(&i.id).collect();
         let users: Vec<&Relation> = self.users_of(&i.id).collect();
         let needs = self.needs(&i.id);
-        let counts = (!uses.is_empty()).then(|| {
-            let of = |n| self.whole(&i.id, n, &self.stands(&i.id, n, None)).status;
-            tally(needs.iter().map(of))
-        });
-        let deltas = (!uses.is_empty()).then(|| self.deltas(i));
+        let stands = self.standing(i);
         let all = side.map_or(&[][..], |s| &s.abilities);
         let tested = all.iter().filter(|a| !a.tests.is_empty()).count();
         let open: BTreeSet<&str> = all
@@ -446,13 +459,13 @@ impl World {
             "requirements": side.map_or(0, |s| s.reqs.len()),
             "needs": needs.len(),
             "by_specs": side.is_some_and(|s| !s.reqs.is_empty() && std::ptr::eq(s.needs(i), &s.reqs[..])),
-            "counts": counts, "deltas": deltas,
+            "counts": stands["counts"], "deltas": stands["deltas"],
             "open_issues": open.len(),
             "uses": uses.iter().map(|r| r.to.clone()).collect::<Vec<_>>(),
             "used_by": users.iter().map(|r| r.from.clone()).collect::<Vec<_>>(),
             "capabilities": offers.len(),
             "capabilities_used": if users.is_empty() { 0 } else { used.count() },
-            "tested": self.tested(i, !uses.is_empty()),
+            "tested": stands["tested"],
             "groups": if users.is_empty() && !i.is_product() { vec![] } else { self.groups_in_short(i, index) },
             "versions": side.map(|s| s.versions.iter().map(|v| v.name.clone()).collect::<Vec<_>>()),
         })

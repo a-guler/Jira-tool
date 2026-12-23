@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.91.0
+- Portfolio, trend: Test status now shows how stories with a test, successful tests and open NCRs have changed since last month, over 3 months or over a year, in total and by product and project. The page of a project shows its own changes. The app records these figures each time the Portfolio is read, so the first comparison is available the day after the update.
+- Portfolio, baselines: save how a project stands at a milestone, for example contract, PDR or CDR (Projects → select a project → Baselines). Later the page shows which requirements, results, deltas, tests and product versions have changed since, also as Excel. Nothing is written to Jira.
+- Portfolio, status report: can be limited to one customer, family, product or project, on the page, as Markdown and as Excel. The report also states what has changed since last month.
+- Portfolio, nightly update: the Portfolio is read from Jira every night while the app is open. In Settings → Automatic analysis you can also have new and changed requirements compared by the AI, or turn the update off.
+
+### Türkçe
+- Portföy, eğilim: Test durumu sayfası artık testi olan hikâyelerin, başarılı testlerin ve açık NCR'lerin son bir ayda, üç ayda veya bir yılda nasıl değiştiğini toplam olarak ve ürün ile proje bazında gösterir. Her projenin sayfasında kendi değişiklikleri yer alır. Uygulama bu değerleri Portföy her okunduğunda kaydeder; ilk karşılaştırma güncellemeden bir gün sonra görüntülenebilir.
+- Portföy, referans noktaları: bir projenin sözleşme, PDR veya CDR gibi bir kilometre taşındaki durumunu kaydedin (Projeler → bir proje seçin → Referans noktaları). Sayfa daha sonra hangi gereksinimlerin, sonuçların, farkların, testlerin ve ürün sürümlerinin değiştiğini gösterir; Excel olarak da indirilebilir. Jira'ya hiçbir şey yazılmaz.
+- Portföy, durum raporu: sayfada, Markdown'da ve Excel'de tek bir müşteri, aile, ürün veya proje ile sınırlandırılabilir. Rapor son bir aydaki değişiklikleri de belirtir.
+- Portföy, gece güncellemesi: uygulama açıkken Portföy her gece Jira'dan okunur. Ayarlar → Otomatik analiz bölümünde yeni ve değişen gereksinimlerin yapay zekâ ile karşılaştırılmasını da seçebilir veya güncellemeyi kapatabilirsiniz.
+
 ## 0.90.0
 - Test results: every page now uses the last result of a test, wherever it was run. The app compares its own reading with the status that Xray shows, so results from older executions and from other Jira projects are included. Requires Xray on Data Center or Server.
 - Test results: your own result statuses in Xray, such as "PASSED WITH REMARKS", now count as passed or failed, as they are mapped in the Xray settings. Until now, they counted as neither. Blocked and aborted runs no longer count as failed on some pages.

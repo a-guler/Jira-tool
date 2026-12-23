@@ -564,6 +564,21 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   groups get only new capabilities assigned, unless they are grouped again; what was edited in the meantime
   stays. `groups_view` calls a product `weak` when Jira gives it fewer than 2 or more than 20 parts, or leaves
   more than a third of the capabilities without one; the page then offers the grouping.
+- **Trend** (`trend.rs`): `refresh_portfolio` (every reading and comparison, by hand or at night) ends with
+  `note_trend`: a `Point` with today's figures for each item read in the last 20 hours, under
+  `portfolio:trend:<item>`. Every day is kept for 100 days, then the first of each calendar week. `view` compares
+  the last point with the one on or before the day asked for (the oldest day there is, if none is that old),
+  adds up counts and never averages percentages, and leaves out items without a point from then.
+- **Baselines** (`baseline.rs`): `portfolio:baselines:<item>` lists them, `portfolio:baseline:<item>:<n>` holds
+  the rows of `needs_view` with the hash of each text. `changes` matches by ID, then, for a document imported again,
+  by hash. The AI words a delta differently each time, so another wording counts only if the
+  requirement changed.
+- **Every night** (`nightly_pass`, from the scheduler loop): once per window (`auto_analyze_from`/`to`, else
+  22:00–06:00), or when the last one is over 30 hours old. `portfolio:auto` keeps when it last worked and was last
+  tried; a night in which no item could be read is tried again after an hour. With `compare`, `Which::known` limits it to
+  relations with a result.
+- **Scope of the report** (`scope.rs`): `scope_of` turns `customer:…`, `family:…`, `product:…` or `project:…` into
+  item ids; `lead::narrow` cuts the data of the report down to them.
 - **Routes** (`server/portfolio.rs`): one background job at a time (`portfolio:`). The only write to Jira
   is a test execution (`create_execution_in`), which the page asks to confirm and dry run respects.
 

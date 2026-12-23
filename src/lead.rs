@@ -957,20 +957,62 @@ fn per_project(of: &[&Value], runs: Option<&str>, name: &dyn Fn(&Value) -> Strin
     out.join(", ")
 }
 
+/// Leave in the data of the status report only the items `ids`, and the releases and test plans of
+/// their Jira projects.
+pub fn narrow(
+    portfolio: &mut Value,
+    releases: &mut Value,
+    plans: &mut Value,
+    ids: &std::collections::BTreeSet<String>,
+) {
+    let has = |v: &Value| v.as_str().is_some_and(|id| ids.contains(id));
+    let mut projects: Vec<Value> = vec![];
+    if let Some(all) = portfolio["projects"].as_array_mut() {
+        all.retain(|p| has(&p["id"]));
+        projects.extend(all.iter().map(|p| p["key"].clone()));
+    }
+    for (v, lists) in [
+        (releases, ["releases", "errors", "stale"]),
+        (&mut *plans, ["items", "errors", "stale"]),
+    ] {
+        for l in lists {
+            if let Some(all) = v[l].as_array_mut() {
+                all.retain(|x| projects.contains(&x["project"]));
+            }
+        }
+    }
+    let items = plans["items"].as_array().cloned().unwrap_or_default();
+    plans["workload"] = json!(workload(&items));
+}
+
+/// What the status report says besides the projects, releases and test plans.
+#[derive(Default)]
+pub struct ReportParts {
+    /// What it is about ("Customer: Alfa"); none: everything
+    pub scope: Option<String>,
+    /// The lines about products and projects (`crate::portfolio::export::markdown`)
+    pub products: Vec<String>,
+    /// What changed since last month (`crate::portfolio::trend::line`)
+    pub trend: Option<String>,
+    /// The general picture, with counts per project in place of single test executions
+    pub brief: bool,
+}
+
 /// The status report as Markdown (for email, Confluence or Teams): a summary and what needs
 /// attention first, then projects, releases, test plans and the workload.
-/// `products`: the lines about products and projects (`crate::portfolio::export::markdown`).
-/// `brief`: the general picture, with counts per project in place of single test executions.
 pub fn status_markdown(
     portfolio: &Value,
     releases: &Value,
     plans: &Value,
-    products: &[String],
+    more: &ReportParts,
     today: Day,
-    brief: bool,
 ) -> String {
+    let brief = more.brief;
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let mut out = vec![format!("# Test status — {}", today), String::new()];
+    if let Some(scope) = &more.scope {
+        out.extend([scope.replace(['\n', '\r'], " "), String::new()]);
+    }
     let all = portfolio["projects"]
         .as_array()
         .cloned()
@@ -1002,7 +1044,9 @@ pub fn status_markdown(
 
     // ---- summary
     out.push("## Summary".into());
-    out.push(standing(&projects, "project"));
+    if !projects.is_empty() || made.is_empty() {
+        out.push(standing(&projects, "project"));
+    }
     if !made.is_empty() {
         out.push(standing(&made, "product"));
     }
@@ -1063,6 +1107,7 @@ pub fn status_markdown(
     if ncrs > 0 {
         out.push(format!("- Open NCRs: {ncrs}."));
     }
+    out.extend(more.trend.clone());
 
     // ---- what needs attention, most urgent first
     out.push(String::new());
@@ -1149,7 +1194,7 @@ pub fn status_markdown(
     }
 
     // ---- projects
-    out.extend_from_slice(products);
+    out.extend_from_slice(&more.products);
     for (title, head, of) in [
         ("## Projects", "Project", &projects),
         ("## Products", "Product", &made),
@@ -1774,6 +1819,13 @@ mod tests {
         assert_eq!(release_runs_words(&r), "2 executions, no results read");
     }
 
+    fn in_brief() -> ReportParts {
+        ReportParts {
+            brief: true,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn status_report_starts_with_a_summary() {
         let portfolio = json!({"projects": [
@@ -1793,7 +1845,13 @@ mod tests {
              "assignee": "", "due_date": "2025-12-30", "days_to_due": -2, "overdue": true, "done": false,
              "runs": {"pass": 2, "fail": 1, "todo": 1, "executing": 0, "total": 4}}],
             "workload": [{"assignee": "", "open": 1, "overdue": 1, "due_soon": 0}]});
-        let md = status_markdown(&portfolio, &releases, &plans, &[], day("2026-01-01"), false);
+        let md = status_markdown(
+            &portfolio,
+            &releases,
+            &plans,
+            &ReportParts::default(),
+            day("2026-01-01"),
+        );
         let summary = md.find("## Summary").unwrap();
         let attention = md.find("## Needs attention").unwrap();
         assert!(summary < attention && attention < md.find("## Projects").unwrap());
@@ -1818,7 +1876,13 @@ mod tests {
             assert!(md.contains(line), "{line}\n{md}");
         }
         // in short: the same figures, test plans and executions counted per project
-        let md = status_markdown(&portfolio, &releases, &plans, &[], day("2026-01-01"), true);
+        let md = status_markdown(
+            &portfolio,
+            &releases,
+            &plans,
+            &in_brief(),
+            day("2026-01-01"),
+        );
         for line in [
             "- 2 projects: 1 on track, 0 to watch, 1 at risk.",
             "- Overdue test plans and executions: Alpha 1",
@@ -1838,7 +1902,13 @@ mod tests {
             })
             .collect();
         let releases = json!({ "releases": many });
-        let md = status_markdown(&portfolio, &releases, &plans, &[], day("2026-01-01"), true);
+        let md = status_markdown(
+            &portfolio,
+            &releases,
+            &plans,
+            &in_brief(),
+            day("2026-01-01"),
+        );
         assert!(md.contains("- Releases in the next 14 days: 2, 2 at risk."));
         assert!(md.contains("- Overdue releases: 10."), "{md}");
         assert!(md.contains("- 4 more releases at risk"), "{md}");
