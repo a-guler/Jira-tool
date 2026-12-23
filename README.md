@@ -1121,7 +1121,7 @@ it stopped. You can also compare one project at a time. Each requirement gets on
 |---|---|
 | ✓ In the product | the product provides it; whether it is tested is shown under *Tests in this project* |
 | ↑ Not in this version yet | the product provides it, but only after the version in use, or its story is neither done nor released |
-| ◐ Partly in the product | the product provides it with a **delta**: what the project adds or changes |
+| ◐ Partly in the product | the product provides it with a **delta**: what the project adds or changes. *Not in this version yet* below it: also this part comes with a later version |
 | ✕ Not in the product | the project has to develop it |
 | ? To be checked | the AI returned no result, or nothing in the text of the product shows the match. Not part of the percentage |
 | ◇ Project-specific | installation, training and the like; not part of the percentage |
@@ -1136,10 +1136,8 @@ Each page starts with the general picture; single requirements and issues are on
 
 - **Overview**: five figures (requirements provided by products, capabilities in use, capabilities tested
   successfully, products with problems that affect projects, capabilities common to all variants), the
-  **key points** (which products, projects and families stand out, and why), the relations, and one table each
-  for products and projects. A product shows its capability groups: the darker the box, the more of the group
-  projects use; the red line is the share with open NCRs, bugs or failed tests. The relations are a map or a
-  matrix; the choice is remembered.
+  **key points** (which products, projects and families stand out, and why) and the relations as a map or a
+  matrix; the choice is remembered. All products and projects are listed on their own pages.
   - *Map*: products on the left with the number of their users, projects on the right with the share provided. The
     width of a line is the share of the project's requirements that the product provides. Selecting an entry
     highlights what it is connected to, directly and through other products, and shows its key figures with
@@ -1147,18 +1145,21 @@ Each page starts with the general picture; single requirements and issues are on
     projects of a customer) are kept together and can be shown as one entry, which is how a map with more
     than 24 relations starts. **⤢** shows the map in the whole window.
   - *Matrix*: projects and products with the share of provided requirements in each cell.
-  - The search limits map, matrix and table to a name, key, customer or family.
+  - The search limits map and matrix to a name, key, customer or family.
+  - Colors: blue shades for what products provide (dark: in the product, light: partly), orange for what is not in the product.
+    Green and red are only used for test results.
 - **Projects**: one table with all projects: status and why, requirements provided by products, open deltas, share tested
-  successfully, open NCRs and bugs, and the next release. The most urgent are first; the table can be sorted
-  otherwise, filtered by status, searched, and grouped by family or customer.
+  successfully, open NCRs and bugs, and the next release, with an overdue one in red. The most urgent are first, of
+  equal status the nearest release; the table can be sorted otherwise (**Next release first**), filtered by status, searched, and grouped by family or customer.
   **⋯ → Analyze with AI** starts the analysis of one project. Select a project for:
   - *Summary*: its figures, the share per product and the requirements by area. Select an area for the
     requirements in it.
   - *Requirements and deltas*: each requirement with the capabilities that provide it, the text that shows it, the
     delta and the last test result, with the tests that failed. For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
-    requirements that require complete tests. **Create test execution** puts the product tests into a test
-    execution of the project. **Test effort left** estimates the work: product tests and own tests that have not
+    requirements that require complete tests. Tests of functions that the version in use does not have yet are listed under
+    *After a product update* and are not part of the scope. **Create test execution** puts the product tests into a test
+    execution of the project; those that have not been run or are *to be repeated* are selected. **Test effort left** estimates the work: product tests and own tests that have not
     passed in the project, and tests to write for deltas and requirements without one, by minutes per test
     (15, 60 and 120 unless changed there; the values apply to all projects).
   - *Similar projects*: other projects with corresponding requirements, which use the same capabilities or develop
@@ -1174,6 +1175,9 @@ Each page starts with the general picture; single requirements and issues are on
     whatever Jira project they are. A requirement without a test of its own counts by the tests of the product
     that provides it. A failed product test is listed but does not outweigh the project's own tests. A delta
     requires a test of the project itself.
+  - Results count for the product version in use. When the version of a product is changed under *Products and relations*, tests that
+    passed before are *to be repeated* for the requirements that use this product. The day since when the version is in use
+    is shown next to it and can be changed. A failed test stays failed.
 - **Products**: what the products provide and which projects use it.
   - *Capability groups*: all products with their groups in rows and the projects in columns, for example
     Routing, Map layers and Offline maps of a map application. A cell shows how many capabilities of the group
@@ -1183,15 +1187,16 @@ Each page starts with the general picture; single requirements and issues are on
     **Group with AI** groups the capabilities by function. **Edit groups** renames, merges and adds groups and
     moves capabilities. Both are kept in the app only. New capabilities are assigned on request.
   - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
-    capabilities. *Requested by projects* lists what the product does not provide, grouped when several
-    projects need the same; a request can be added to the missing stories of the product.
-- **Products → Project requests**: what projects request beyond the capabilities of the products. The comparison determines both lists:
+    capabilities. *In use* counts what the project's version of the product has; ↑ marks what comes with a later one.
+- **Products → Project requests**: what projects request beyond the capabilities of the products, for all products or for one. The comparison determines the lists:
   - *Conflicting requests*: projects request different things of the same capability. *Conflict*: one behavior of the
     product cannot meet all of them, so it needs a setting or a variant. *Different values*: a product that meets the
     strictest request meets all. A project that uses the capability as it is counts as well. **No conflict** removes
     a wrong result until one of the texts changes.
   - *Developed in several projects*: the same requirement that no product provides, developed by two or more projects.
     It can be added to the missing stories of a product.
+  - *Not provided by the product* (with a product selected): all requirements that its projects implement themselves, grouped
+    when several projects need the same.
 - **Projects → Customers**: all projects of a customer together: status, open deltas, tests, test effort left, next
   release, the products in use with their versions and open problems, and conflicting requests. The customer is
   entered under *Products and relations*.
@@ -1222,12 +1227,14 @@ Each page starts with the general picture; single requirements and issues are on
 
   The status is derived from what was read from Jira and needs no AI analysis (also under *How the status is
   decided*):
-  - *At risk*: fewer than 60% of the stories have a test, at least 10% of the tests failed, or a resolved NCR
-    recurred.
+  - *At risk*: fewer than 60% of the stories have a test, at least 10% of the tests failed, a resolved NCR
+    recurred, or an NCR or bug of the highest severity is open.
   - *Watch*: fewer than 80% have a test, at least 5% of the tests failed, 5 or more NCRs are open, coverage fell
     by 5 points or more since the analysis before, or the data is older than 7 days.
   - *On track*: none of these; a few open NCRs or failed tests are still mentioned. *Not read*: not read from
     Jira yet.
+  - **Change the limits…** (below this explanation) sets these limits for all products and projects. The highest severity is
+    what **Settings → Critical severities** names; without an entry it is 1, Critical or Blocker.
 - **Releases**: unreleased versions due within 60 days (`LEAD_RELEASE_DAYS`) and overdue ones, by date.
   One line per release, grouped into *Overdue*, *Next 14 days*, *Later* and *No release date*: date, status and
   why, stories done, stories with a test, **test runs** (from the release's test executions), and open NCRs and
@@ -1658,6 +1665,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/portfolio/items/{id}/alike?with=` | similar projects; `with`: the requirements side by side with those of one of them, with its tests |
 | GET | `/api/portfolio/requests`, `/api/portfolio/requests.xlsx` | conflicting requests to products, and requirements that several projects develop |
 | POST / DELETE | `/api/portfolio/items/{id}/conflicts/{conflict}` | mark requests to a product as no conflict / undo |
+| PUT | `/api/portfolio/limits` | the limits for the status: `{coverage_risk, coverage_watch, failed_risk, failed_watch, critical_risk, ncrs_watch, stale_days}` |
 | PUT | `/api/portfolio/effort` | `{run, delta, full}`: minutes per test for the estimate of the test effort |
 | POST | `/api/portfolio/items/{id}/request` | add a request of projects to the missing stories of the product |
 | POST | `/api/portfolio/items/{id}/reviewed` | a changed capability was reviewed |

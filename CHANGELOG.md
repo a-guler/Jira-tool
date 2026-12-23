@@ -9,6 +9,12 @@ The app shows this list under "What's new". Each version has its changes in Engl
 - Portfolio, figures per product: a requirement that one product provides is no longer counted as missing for the other products. A requirement that no product provides is counted for the product it belongs to.
 - Portfolio, cancelled stories: stories, NCRs and bugs that were cancelled, rejected or closed as a duplicate in Jira are ignored.
 - Portfolio, Compare: the menu shows about how many AI requests a comparison takes. Existing results are kept; to renew them, select Repeat the full comparison once.
+- Portfolio, product versions: functions that the version in use does not have yet are no longer counted as in use and no longer selected in the test scope; they are listed under After a product update. When you change the version of a product under Products and relations, tests that passed before are shown as To be repeated.
+- Portfolio, status limits: the limits for At risk and Watch can be changed (How the status is decided → Change the limits…). An open NCR or bug of the highest severity now also means At risk. Projects of equal status are sorted by the nearest release.
+- Portfolio, releases: an overdue release stays visible next to the following one and is shown in red.
+- Portfolio, colors: green and red are now used only for test results. Blue shades show what the products provide, orange shows what is not in the product.
+- Portfolio, corrected figures: Similar projects counted finished stories as Tested successfully, failed tests and open deltas had different meanings on different pages, and requests that differ only in a value were counted as conflicts.
+- Portfolio, shorter pages: the Overview no longer repeats the lists of products, projects and families. Requested by projects is now part of Project requests; select a product there to see all requests to it. The project selection on the left is hidden in the Portfolio.
 
 ### Türkçe
 - Portföy, karşılaştırma: yapay zekâya çok daha az istek gönderilir. Her gereksinim artık her ürün için ayrı ayrı değil, kullanılan tüm ürünlerin en iyi adaylarıyla birlikte tek seferde değerlendirilir; tüm projelerin gereksinimleri istekleri paylaşır. 14 ürün ve 34 projeyle yapılan bir testte ilk karşılaştırma 902 yerine 202 istek aldı ve gönderilen metin dörtte birine indi.
@@ -17,6 +23,12 @@ The app shows this list under "What's new". Each version has its changes in Engl
 - Portföy, ürün bazındaki sayılar: bir ürünün karşıladığı gereksinim artık diğer ürünlerde eksik sayılmaz. Hiçbir ürünün karşılamadığı gereksinim, ait olduğu ürün için sayılır.
 - Portföy, iptal edilen hikâyeler: Jira'da iptal edilen, reddedilen veya mükerrer olarak kapatılan hikâyeler, NCR'ler ve hatalar dikkate alınmaz.
 - Portföy, Karşılaştır: menü, bir karşılaştırmanın yaklaşık kaç yapay zekâ isteği gerektirdiğini gösterir. Mevcut sonuçlar korunur; yenilemek için bir kez Karşılaştırmanın tamamını yinele seçeneğini kullanın.
+- Portföy, ürün sürümleri: kullanılan sürümde henüz bulunmayan işlevler artık kullanılıyor sayılmaz ve test kapsamında seçilmez; Ürün güncellemesinden sonra başlığı altında listelenir. Ürünler ve ilişkiler altında bir ürünün sürümünü değiştirdiğinizde, daha önce geçen testler Yinelenmeli olarak gösterilir.
+- Portföy, durum sınırları: Riskte ve İzlenmeli sınırları değiştirilebilir (Durum nasıl belirlenir → Sınırları değiştir…). En yüksek önem derecesinde açık bir NCR veya hata olan projeler de artık Riskte sayılır. Aynı durumdaki projeler en yakın sürüme göre sıralanır.
+- Portföy, sürümler: gecikmiş bir sürüm, sonraki sürümün yanında kırmızı olarak görünmeye devam eder.
+- Portföy, renkler: yeşil ve kırmızı artık yalnızca test sonuçları için kullanılır. Mavi tonları ürünlerin sağladıklarını, turuncu üründe olmayanları gösterir.
+- Portföy, düzeltilen sayılar: Benzer projeler bitmiş hikâyeleri başarıyla test edilmiş sayıyordu, başarısız testler ve açık farklar sayfalara göre farklı anlamlar taşıyordu, yalnızca değeri farklı olan talepler çelişki sayılıyordu.
+- Portföy, daha kısa sayfalar: Genel bakış artık ürün, proje ve aile listelerini tekrarlamaz. Projelerin talepleri artık Proje talepleri sayfasındadır; bir ürüne yönelik tüm talepleri görmek için orada ürünü seçin. Soldaki proje seçimi Portföy'de gizlenir.
 
 ## 0.92.0
 - Portfolio, conflicting requests: Products → Project requests shows where projects request different things of the same capability of a product, for example two different limits. The app states whether one solution that meets the strictest request is sufficient, or whether the product needs a setting or a variant. If a result is wrong, select No conflict. Run Compare once after the update.

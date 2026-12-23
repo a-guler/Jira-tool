@@ -1,6 +1,7 @@
 //! Products and projects: relations, comparison, needs, capabilities and impact
 //! (`crate::portfolio`).
 use super::*;
+use crate::lead::Limits;
 use crate::portfolio::compare::{Decision, Which};
 use crate::portfolio::effort::Rates;
 use crate::portfolio::groups::Wanted;
@@ -34,6 +35,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/portfolio/requests", get(requests))
         .route("/api/portfolio/requests.xlsx", get(requests_xlsx))
         .route("/api/portfolio/effort", put(save_effort))
+        .route("/api/portfolio/limits", put(save_limits))
         .route("/api/portfolio/items/{id}/alike", get(alike))
         .route(
             "/api/portfolio/items/{id}/conflicts/{of}",
@@ -479,6 +481,12 @@ async fn reopen(
 /// The minutes per test that the test effort is estimated with.
 async fn save_effort(State(app): State<AppState>, Json(b): Json<Rates>) -> ApiResult<Json<Value>> {
     crate::portfolio::effort::save_rates(&app.store, b).map_err(wrong)?;
+    Ok(Json(json!(b)))
+}
+
+/// From where on a project is to be watched or at risk.
+async fn save_limits(State(app): State<AppState>, Json(b): Json<Limits>) -> ApiResult<Json<Value>> {
+    crate::lead::save_limits(&app.store, b).map_err(wrong)?;
     Ok(Json(json!(b)))
 }
 

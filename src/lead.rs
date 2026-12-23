@@ -8,14 +8,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::dates::{days_between, Day};
-use anyhow::Result;
+use anyhow::{bail, Result};
 use futures::{stream, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
 use crate::models::{Issue, TestRun};
 use crate::release::RecentRuns;
+use crate::store::Store;
 use crate::types::{jql_list, match_types};
 
 /// A project analysed longer ago than this is "stale".
@@ -37,6 +38,68 @@ pub const MAX_RELEASE_ISSUES: usize = 3000;
 pub const RELEASE_RISK_DAYS: i64 = 7;
 /// Releases this close without a test execution are worth a look.
 pub const RELEASE_EXEC_DAYS: i64 = 14;
+
+/// From where on a project is to be watched or at risk; can be changed on the page.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Limits {
+    /// Stories with a test, in %: below it
+    pub coverage_risk: f64,
+    pub coverage_watch: f64,
+    /// Failed tests, in %: from it on
+    pub failed_risk: f64,
+    pub failed_watch: f64,
+    /// Open NCRs and bugs of the highest severity that are a risk; 0: their severity does not count
+    pub critical_risk: usize,
+    /// Open NCRs, of any severity
+    pub ncrs_watch: usize,
+    pub stale_days: i64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            coverage_risk: COVERAGE_RISK,
+            coverage_watch: COVERAGE_WATCH,
+            failed_risk: FAILED_RISK,
+            failed_watch: FAILED_WATCH,
+            critical_risk: 1,
+            ncrs_watch: NCRS_WATCH,
+            stale_days: STALE_DAYS,
+        }
+    }
+}
+
+const LIMITS_KEY: &str = "status_limits";
+
+pub fn limits(store: &Store) -> Result<Limits> {
+    let v = store.get_setting(LIMITS_KEY)?;
+    Ok(v.and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+pub fn save_limits(store: &Store, l: Limits) -> Result<()> {
+    let share = |v: f64| (0.0..=100.0).contains(&v);
+    let shares = [
+        l.coverage_risk,
+        l.coverage_watch,
+        l.failed_risk,
+        l.failed_watch,
+    ];
+    if !shares.into_iter().all(share) {
+        bail!("enter 0 to 100 percent");
+    }
+    if l.coverage_risk > l.coverage_watch || l.failed_risk < l.failed_watch {
+        bail!("the limit for \"At risk\" has to be stricter than the one for \"Watch\"");
+    }
+    if l.critical_risk > 9999 || !(1..=9999).contains(&l.ncrs_watch) {
+        bail!("enter a number up to 9999");
+    }
+    if !(1..=365).contains(&l.stale_days) {
+        bail!("enter 1 to 365 days");
+    }
+    store.put_setting(LIMITS_KEY, &json!(l))
+}
 
 pub(crate) fn norm(s: &str) -> String {
     s.chars()
@@ -97,6 +160,8 @@ pub struct Facts {
     pub failed: usize,
     pub open_ncrs: usize,
     pub open_bugs: usize,
+    /// Open NCRs and bugs of the highest severity
+    pub critical: usize,
     pub read_at: String,
 }
 
@@ -128,6 +193,7 @@ pub fn project_health(
     previous: Option<&Value>,
     attention: &Value,
     recurred: u64,
+    limits: &Limits,
 ) -> Value {
     let Some(f) = facts else {
         return json!({"level": "unknown", "reasons": ["Not read yet"]});
@@ -139,11 +205,11 @@ pub fn project_health(
         100.0 * f.with_test as f64 / f.stories.max(1) as f64,
         f.stories - f.with_test.min(f.stories),
     );
-    if f.stories > 0 && pct < COVERAGE_RISK {
+    if f.stories > 0 && pct < limits.coverage_risk {
         risk.push(format!(
             "Only {pct:.0}% of stories have a test ({without} without)"
         ));
-    } else if f.stories > 0 && pct < COVERAGE_WATCH {
+    } else if f.stories > 0 && pct < limits.coverage_watch {
         watch.push(format!(
             "{pct:.0}% of stories have a test ({without} without)"
         ));
@@ -152,11 +218,19 @@ pub fn project_health(
         let n = s(recurred as usize);
         risk.push(format!("{recurred} resolved NCR{n} recurred"));
     }
+    if limits.critical_risk > 0 && f.critical > 0 {
+        let to = match f.critical >= limits.critical_risk {
+            true => &mut risk,
+            false => &mut watch,
+        };
+        let (n, s) = (f.critical, s(f.critical));
+        to.push(format!("{n} open issue{s} of the highest severity"));
+    }
     if f.failed > 0 {
         let share = 100.0 * f.failed as f64 / f.ran.max(1) as f64;
-        let to = if share >= FAILED_RISK {
+        let to = if share >= limits.failed_risk {
             &mut risk
-        } else if share >= FAILED_WATCH {
+        } else if share >= limits.failed_watch {
             &mut watch
         } else {
             &mut notes
@@ -164,7 +238,7 @@ pub fn project_health(
         to.push(format!("{} of {} tests failed", f.failed, f.ran));
     }
     if f.open_ncrs > 0 {
-        let to = if f.open_ncrs >= NCRS_WATCH {
+        let to = if f.open_ncrs >= limits.ncrs_watch {
             &mut watch
         } else {
             &mut notes
@@ -178,7 +252,7 @@ pub fn project_health(
         }
     }
     let age = crate::dates::time(&f.read_at).map(|d| crate::dates::since(d).as_hours() / 24);
-    if let Some(d) = age.filter(|d| *d > STALE_DAYS) {
+    if let Some(d) = age.filter(|d| *d > limits.stale_days) {
         watch.push(format!("Last read {d} days ago"));
     }
     let stale = attention["tests_to_update"].as_u64().unwrap_or(0);
@@ -1567,12 +1641,13 @@ mod tests {
     #[test]
     fn a_status_needs_no_analysis() {
         let att = json!({"tests_to_update": 0});
+        let usual = Limits::default();
         let level = |f: &Facts, recurred| {
-            let h = project_health(Some(f), None, None, &att, recurred);
+            let h = project_health(Some(f), None, None, &att, recurred, &usual);
             let reasons = h["reasons"].as_array().unwrap().len();
             (h["level"].as_str().unwrap().to_string(), reasons)
         };
-        let nothing = project_health(None, None, None, &att, 0);
+        let nothing = project_health(None, None, None, &att, 0, &usual);
         assert_eq!(nothing["level"], "unknown");
         let good = Facts {
             stories: 10,
@@ -1610,13 +1685,41 @@ mod tests {
             ..good.clone()
         };
         assert_eq!(level(&old, 0), ("watch".into(), 2));
-        let h = project_health(Some(&old), None, None, &att, 0);
+        let h = project_health(Some(&old), None, None, &att, 0, &usual);
         assert_eq!(h["reasons"][1], "1 open NCR");
         // the analyses tell that the coverage fell
         let of =
             |pct: f64| json!({"totals": {"coverage_pct": pct, "requirements": 10, "covered": 9}});
-        let h = project_health(Some(&good), Some(&of(82.0)), Some(&of(90.0)), &att, 0);
+        let h = project_health(
+            Some(&good),
+            Some(&of(82.0)),
+            Some(&of(90.0)),
+            &att,
+            0,
+            &usual,
+        );
         assert_eq!(h["reasons"], json!(["Coverage dropped from 90% to 82%"]));
+        // one open issue of the highest severity outweighs many others
+        let critical = Facts {
+            critical: 1,
+            open_bugs: 1,
+            ..good.clone()
+        };
+        assert_eq!(level(&critical, 0), ("risk".into(), 1));
+        // the limits can be changed
+        let own = |f: &Facts, l: Limits| {
+            let h = project_health(Some(f), None, None, &att, 0, &l);
+            h["level"].as_str().unwrap().to_string()
+        };
+        let mut l = usual;
+        l.critical_risk = 0;
+        assert_eq!(own(&critical, l), "good");
+        l.critical_risk = 2;
+        assert_eq!(own(&critical, l), "watch");
+        l.coverage_risk = 30.0;
+        assert_eq!(own(&few, l), "watch");
+        l.coverage_watch = 40.0;
+        assert_eq!(own(&few, l), "good");
         // not read for the Portfolio yet: the figures of the analysis
         let f = Facts::of_analysis(Some(&of(90.0)), &json!({"open_ncrs": 2}), "").unwrap();
         assert_eq!((f.stories, f.with_test, f.open_ncrs), (10, 9, 2));

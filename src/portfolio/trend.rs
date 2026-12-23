@@ -193,7 +193,7 @@ impl World {
         }
         let v = self.standing(i);
         let n = |a: &str, b: &str| v[a][b].as_u64().unwrap_or(0) as usize;
-        let tested = ["passed", "failed", "not_run", "no_test"];
+        let tested = ["passed", "failed", "repeat", "not_run", "no_test"];
         Some(Point {
             day: today.to_string(),
             stories: facts.stories,

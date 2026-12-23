@@ -451,8 +451,10 @@ mod tests {
         assert_eq!(at(near.clone()), [5, 0, 1, 2, 3]);
         assert!(near[0].linked && !near[0].like);
         // a new one is shown although eight others are as good
-        let words = [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.8, 0.1, 0.1, 0.1];
-        let near = pick(&words, None, &[false; 12]);
+        let mut words = [0.05; 40];
+        words[..8].fill(0.9);
+        words[8] = 0.8;
+        let near = pick(&words, None, &[false; 40]);
         assert_eq!(near.len(), MOST);
         let shown = |new: &[usize]| with_new(near.clone(), &words, None, new).map(at);
         assert_eq!(shown(&[8]), Some(vec![0, 1, 2, 3, 4, 5, 6, 7, 8]));

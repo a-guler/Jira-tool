@@ -33,7 +33,7 @@ pub fn kind_words(kind: &str) -> &'static str {
 
 fn delta_words(state: &Value) -> &'static str {
     match state.as_str().unwrap_or("") {
-        "open" => "Open",
+        "open" => "Not implemented",
         "implemented" => "Implemented",
         "tested" => "Tested",
         _ => "",
@@ -45,6 +45,7 @@ fn verified_words(v: &Value) -> &'static str {
         "passed" => "Passed",
         "failed" => "Failed",
         "not_run" => "Not fully run",
+        "repeat" => "To be repeated",
         _ => "No test",
     }
 }

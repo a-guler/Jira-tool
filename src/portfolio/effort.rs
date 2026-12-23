@@ -64,7 +64,9 @@ fn rows(v: &Value) -> impl Iterator<Item = &Value> {
 impl World {
     /// The testing that is left in an item, from its test scope (`World::scope`).
     pub(super) fn effort(&self, scope: &Value) -> Value {
-        let done = |t: &&Value| t["here"]["status"].as_str().is_some_and(passed);
+        let done = |t: &&Value| {
+            t["here"]["status"].as_str().is_some_and(passed) && t["here"]["repeat"] != true
+        };
         let product = rows(&scope["tests"]).count();
         let product_done = rows(&scope["tests"]).filter(done).count();
         let of = ["reuse", "delta", "full"].map(|part| rows(&scope[part]));

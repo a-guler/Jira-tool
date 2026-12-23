@@ -554,6 +554,11 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   of a product, or of the same thing it lacks, when at least one of them needs it otherwise than it is. The AI judges each subject once
   (`CLASH_SYSTEM`: same, strictest or conflict); a `Clash` is kept under `portfolio:clashes:<product>` by the
   fingerprint of the texts and deltas, so a change asks again; equal texts are `same` without the AI. `settled`: the user found that it is none.
+- **Version in use** (`views.rs`): `Stand::coming` holds the capabilities that are unfinished or only in a later version than the
+  one the project uses. They are not `in_use`, their tests are in the scope's `coming` instead of `tests`, and the pages mark
+  them with ↑. `Relation::since` is the day since when the version applies: set to today when it is changed in the app, or as entered.
+  `Ran::day` is the day of a run; a test that passed before `since` is `repeat` (`outcome`): not passed, not failed, and
+  effort left. The day is asked from Xray only for passed tests where a relation has `since` (`Analyzer::date_results`).
 - **Test effort** (`effort.rs`): derived from the test scope and the minutes per test in `portfolio:effort`.
 - **Similar projects** (`alike.rs`): two needs correspond when they use the same capability or are in the same group of `portfolio:asks:*`;
   of several, the one with the most similar text. No AI, no Jira.
@@ -568,6 +573,8 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   `reach` adds the rows of the impact up per product. The summaries by area and variant are added up in the
   page from the lists it has anyway (`needsSummary`, `familySummary`, `impactSummary`). Rule: no issue keys on
   these pages; they are in the lists behind them.
+- **Colors** (`--f-*`): one blue ramp for what products provide (in the product, later, partly), orange for not in the
+  product, violet to be checked, grey for project-specific and not compared. Green and red are only for test results (`TST`).
 - **Map** (`mapModel`, `relationMap`): two columns, products and what uses them; relations within a column are
   arcs at its outer side. `mapModel` puts families or customers together (as one entry from `MAP_FOLD`
   relations on), merges the relations of a folded entry (`sumFit`), orders each side in turn by the mean place of
@@ -608,8 +615,8 @@ Pages over the pinned projects, under Portfolio → Test status.
 - **Status** reads only the store, one row per item of the Portfolio: its `Facts` (`World::facts`: stories,
   tests, results, open NCRs and bugs of its `Side`; else those of the latest analysis), the history summaries
   (latest, previous, trend), what waits (`needs_work`), the last NCR verification and draft counts.
-  `project_health` turns these into risk / watch / good / unknown with fixed thresholds (`COVERAGE_*`,
-  `FAILED_*`, `NCRS_WATCH`, `STALE_DAYS`). Its reasons are ordered: what decides the level first, then what is only
+  `project_health` turns these into risk / watch / good / unknown by `Limits` (setting `status_limits`, changed with
+  `PUT /api/portfolio/limits`). Its reasons are ordered: what decides the level first, then what is only
   worth knowing (a few open NCRs or failed tests), so that not every project is one to watch.
 - **Releases**: for each pinned project, its unreleased versions due within `lead_release_days` (or
   overdue, or undated with work in them), one `fixVersion = …` search each. `release_status` splits the

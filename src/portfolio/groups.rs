@@ -481,6 +481,8 @@ impl Analyzer {
 #[derive(Default)]
 struct Use<'a> {
     caps: BTreeSet<&'a str>,
+    /// Those that the version in use does not have yet
+    coming: BTreeSet<&'a str>,
     needs: BTreeSet<&'a str>,
     /// The capabilities that do only a part of what the project needs
     partial: BTreeSet<&'a str>,
@@ -552,11 +554,17 @@ impl World {
                     let uses = index.get(&(p.id.as_str(), c.id.as_str()));
                     for (r, n) in uses.into_iter().flatten().copied() {
                         let u = by.entry(&r.from).or_default();
+                        let s = self.stand(r, n);
+                        // what the version in use does not have is not used yet
+                        if s.coming.contains(c.id.as_str()) {
+                            u.coming.insert(&c.id);
+                            continue;
+                        }
                         u.caps.insert(&c.id);
                         u.needs.insert(&n.id);
                         let stands = self.stands(&r.from, n, None);
                         // what products do together leaves nothing to add
-                        if self.stand(r, n).status == PARTIAL
+                        if s.status == PARTIAL
                             && self.whole(&r.from, n, &stands).status == PARTIAL
                         {
                             u.partial.insert(&c.id);
@@ -565,6 +573,9 @@ impl World {
                 }
                 let used: BTreeSet<&str> =
                     by.values().flat_map(|u| u.caps.iter().copied()).collect();
+                let coming: BTreeSet<&str> = (by.values().flat_map(|u| u.coming.iter().copied()))
+                    .filter(|c| !used.contains(c))
+                    .collect();
                 let open: BTreeSet<&str> = l
                     .iter()
                     .flat_map(|c| c.issues.iter().filter(|t| t.open).map(|t| t.key.as_str()))
@@ -578,8 +589,9 @@ impl World {
                     "tested": l.iter().filter(|c| !c.tests.is_empty()).count(),
                     "failed": l.iter().filter(bad).count(),
                     "troubled": l.iter().filter(trouble).count(),
+                    "coming": coming.len(),
                     "by": by.iter().map(|(who, u)| (who.to_string(), json!({
-                        "used": u.caps.len(), "needs": u.needs.len(), "partial": u.partial.len(),
+                        "used": u.caps.len(), "coming": u.coming.difference(&u.caps).count(), "needs": u.needs.len(), "partial": u.partial.len(),
                     }))).collect::<BTreeMap<_, _>>(),
                 })
             })

@@ -21,7 +21,7 @@ impl World {
     /// How the tests of what an item needs (`needs`; the tests of the products count too) or of
     /// what it offers went: by result.
     pub(super) fn tested(&self, i: &Item, needs: bool) -> Value {
-        let mut n: BTreeMap<&str, usize> = ["passed", "failed", "not_run", "no_test"]
+        let mut n: BTreeMap<&str, usize> = ["passed", "failed", "repeat", "not_run", "no_test"]
             .map(|s| (s, 0))
             .into();
         let Some(side) = self.side(&i.id) else {
@@ -69,6 +69,11 @@ impl World {
             failed: ran.iter().filter(|r| failed(&r.status)).count(),
             open_ncrs: open("ncr"),
             open_bugs: open("bug"),
+            critical: {
+                let all = side.abilities.iter().flat_map(|a| &a.issues);
+                let of = all.chain(&side.loose).filter(|t| t.open && t.critical);
+                of.map(|t| &t.key).collect::<BTreeSet<_>>().len()
+            },
             read_at: side.read_at.clone(),
         })
     }
@@ -80,6 +85,7 @@ impl World {
             let by = g["by"].as_object();
             json!({
                 "name": g["name"], "what": g["what"], "total": g["total"], "used": g["used"],
+                "coming": g["coming"],
                 "tested": g["tested"], "failed": g["failed"], "open": g["open"],
                 "troubled": g["troubled"],
                 "users": by.map_or(0, |b| b.len()),

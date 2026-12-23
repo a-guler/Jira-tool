@@ -136,13 +136,14 @@ impl World {
                     && self.state_of(&o.id, t.need).1 != "open"
             });
             let needs = self.needs(&o.id);
-            let done = needs.iter().filter(|n| n.done).count();
+            let passed = |n: &&Ability| self.state_of(&o.id, n).0 == "passed";
+            let passed = needs.iter().filter(passed).count();
             out.push(json!({
                 "id": o.id, "name": o.name, "kind": o.kind, "customer": o.customer,
                 "variant": !o.family.is_empty() && o.family.to_lowercase() == item.family.to_lowercase(),
                 "same": same.len(), "of": mine.len(), "pct": pct,
                 "tests": tests.len(), "solved": solved.count(),
-                "done": 100 * done / needs.len().max(1),
+                "passed": 100 * passed / needs.len().max(1),
             }));
         }
         out.sort_by_key(|v| std::cmp::Reverse((v["pct"].as_u64(), v["tests"].as_u64())));

@@ -1621,6 +1621,7 @@ async fn set_plan_date(
 /// before (nothing is fetched).
 fn portfolio(app: &App) -> anyhow::Result<Value> {
     let world = portfolio::world(app)?;
+    let limits = crate::lead::limits(&app.store)?;
     let a = app.get();
     let mut out = Vec::new();
     for p in &world.map.items {
@@ -1660,6 +1661,7 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
             previous.as_ref(),
             &attention,
             recurred,
+            &limits,
         );
         let uses = world.map.relations.iter().filter(|r| r.from == p.id);
         out.push(json!({
@@ -1688,11 +1690,8 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
     }
     Ok(json!({
         "projects": out,
-        "thresholds": {
-            "stale_days": crate::lead::STALE_DAYS, "coverage_risk": crate::lead::COVERAGE_RISK,
-            "coverage_watch": crate::lead::COVERAGE_WATCH, "failed_risk": crate::lead::FAILED_RISK, "failed_watch": crate::lead::FAILED_WATCH, "ncrs_watch": crate::lead::NCRS_WATCH,
-            "release_risk_days": crate::lead::RELEASE_RISK_DAYS,
-        },
+        "limits": limits,
+        "usual_limits": crate::lead::Limits::default(),
         "auto_analyze_hours": a.s.auto_analyze_hours,
         "refresh": a.s.portfolio_refresh,
     }))

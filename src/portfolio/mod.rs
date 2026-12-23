@@ -94,6 +94,9 @@ pub struct Relation {
     pub kind: String,
     /// The version of `to` that is used; empty: the current one
     pub version: String,
+    /// The day since when (YYYY-MM-DD), where another version was used before: a test that passed
+    /// before that day says nothing about this version
+    pub since: String,
 }
 
 impl Relation {
@@ -254,14 +257,17 @@ impl Map {
             if relations.iter().any(|x| x.from == *from && x.to == *to) {
                 continue;
             }
+            let version: String = match r.kind.as_str() {
+                "uses" => r.version.trim().chars().take(MAX_NAME).collect(),
+                _ => String::new(),
+            };
+            let old = (self.relations.iter()).find(|x| x.from == *from && x.to == *to);
             relations.push(Relation {
+                since: since(old, &version, r.since.trim()),
+                version,
                 from: from.to_string(),
                 to: to.to_string(),
                 kind: r.kind.clone(),
-                version: match r.kind.as_str() {
-                    "uses" => r.version.trim().chars().take(MAX_NAME).collect(),
-                    _ => String::new(),
-                },
             });
         }
         // what belongs to projects that are not followed now stays as it is
@@ -308,6 +314,18 @@ pub fn saved_map(store: &Store) -> Result<Map> {
         .get_setting(MAP_KEY)?
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default())
+}
+/// Since when the version of a relation is used: the day that was entered (`day`), or today when
+/// the version is changed. `old`: the relation as it was.
+fn since(old: Option<&Relation>, version: &str, day: &str) -> String {
+    let before = old.filter(|o| !o.version.is_empty());
+    let entered = crate::dates::day(day).is_some() && !old.is_some_and(|o| o.since == day);
+    match before {
+        _ if version.is_empty() => String::new(),
+        Some(o) if o.version != version && !entered => crate::dates::today().to_string(),
+        _ if crate::dates::day(day).is_some() => day.chars().take(10).collect(),
+        _ => String::new(),
+    }
 }
 
 pub fn save_map(store: &Store, new: &Map, followed: &[Followed]) -> Result<Map> {
@@ -454,8 +472,32 @@ mod tests {
             from: from.into(),
             to: to.into(),
             kind: "uses".into(),
-            version: String::new(),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_new_version_is_used_since_today_or_the_day_that_was_entered() {
+        let used = |version: &str, day: &str| Relation {
+            version: version.into(),
+            since: day.into(),
+            ..uses("K", "S")
+        };
+        let today = crate::dates::today().to_string();
+        let old = used("2.3", "");
+        assert_eq!(since(Some(&old), "2.3", ""), "");
+        assert_eq!(since(Some(&old), "2.4", ""), today);
+        assert_eq!(since(Some(&old), "2.4", "2026-05-01"), "2026-05-01");
+        assert_eq!(since(Some(&old), "2.4", "soon"), today);
+        // the first version that is named says nothing about earlier ones
+        assert_eq!(since(Some(&used("", "")), "2.4", ""), "");
+        assert_eq!(since(None, "2.4", ""), "");
+        // it stays until the next version, and can be corrected
+        let old = used("2.4", "2026-05-01");
+        assert_eq!(since(Some(&old), "2.4", "2026-05-01"), "2026-05-01");
+        assert_eq!(since(Some(&old), "2.4", "2026-04-11"), "2026-04-11");
+        assert_eq!(since(Some(&old), "2.5", "2026-05-01"), today);
+        assert_eq!(since(Some(&old), "", "2026-05-01"), "");
     }
 
     #[test]

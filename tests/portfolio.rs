@@ -172,7 +172,8 @@ async fn needs_deltas_and_scope() {
     assert_eq!(later["status"], "later");
     assert_eq!(later["by"][0]["from_version"], "2.4");
     let shop = with(&v["products"], "id", "SHOP");
-    assert_eq!(shop["upgrade"]["needs"], 1, "{shop}");
+    // with three others that it does a part of
+    assert_eq!(shop["upgrade"]["needs"], 4, "{shop}");
     // two products that each do a part cover it together, one of them in a later version; that
     // needs a test of the project
     let both = with(&v["needs"], "key", "KIOSK-10");
@@ -199,6 +200,14 @@ async fn needs_deltas_and_scope() {
     // the scope: product tests for what is covered, the rest by delta
     let s = &v["scope"];
     assert!(list(&s["tests"]).iter().any(|t| t["key"] == "SHOP-104"));
+    // tests of what comes with a later version are not among those to run now
+    assert!(!list(&s["tests"]).iter().any(|t| t["key"] == "PAY-103"));
+    assert_eq!(
+        with(&s["coming"], "key", "PAY-103")["from_version"],
+        "2.1",
+        "{}",
+        s["coming"]
+    );
     with(&s["delta"], "key", "KIOSK-4");
     let both = with(&s["delta"], "key", "KIOSK-10");
     assert_eq!(list(&both["together"]).len(), 2);
@@ -705,7 +714,9 @@ async fn groups_show_which_project_uses_which_part() {
     assert_eq!(shop["own"], false);
     let accounts = with(&shop["groups"], "name", "Accounts");
     assert_eq!(accounts["total"], 2);
-    assert_eq!(accounts["by"]["KIOSK"]["used"], 1);
+    // what the project needs of it comes with the next version
+    let kiosk = &accounts["by"]["KIOSK"];
+    assert_eq!((&kiosk["used"], &kiosk["coming"]), (&json!(0), &json!(1)));
     // every capability is in one group, and counted as often as in the capabilities
     let caps = c.get("/api/portfolio/items/SHOP/capabilities").await;
     let caps = list(&caps["capabilities"]).clone();
@@ -731,7 +742,7 @@ async fn groups_show_which_project_uses_which_part() {
     // the other pages use them as well
     let v = c.get("/api/portfolio/items/KIOSK/needs").await;
     let card = with(&v["products"], "id", "SHOP");
-    let chip = with(&card["groups"], "name", "Security and accounts");
+    let chip = with(&card["groups"], "name", "Catalogue and cart");
     assert_eq!((&chip["used"], &chip["total"]), (&json!(1), &json!(2)));
     let x = c.get("/api/portfolio/items/SHOP/capabilities").await;
     let login = with(&x["capabilities"], "key", "SHOP-2");
@@ -959,4 +970,69 @@ async fn the_portfolio_is_updated_once_a_night() {
         .try_send("PUT", "/api/settings", json!({"portfolio_refresh": "x"}))
         .await;
     assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn another_version_of_a_product_has_to_be_tested_again() {
+    let c = Client::compared().await;
+    let how = |v: &Value| {
+        let kiosk = |n: usize| v["needs"][n]["verified"].as_str().unwrap().to_string();
+        (kiosk(0), kiosk(1))
+    };
+    let before = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(how(&before), ("failed".into(), "passed".into()));
+    assert_eq!(before["scope"]["repeat"], 0);
+    // SHOP 2.4 from today on: what passed with 2.3 is to be repeated, what failed stays failed
+    let mut m = map();
+    let shop = m["relations"].as_array_mut().unwrap().iter_mut();
+    let shop = shop.filter(|r| r["to"] == "SHOP");
+    shop.for_each(|r| r["version"] = json!("2.4"));
+    let v = c.send("PUT", "/api/portfolio", m.clone()).await;
+    let since = with(&v["relations"], "to", "SHOP")["since"].clone();
+    assert_eq!(
+        since,
+        json!(jira_test_assistant::dates::today().to_string())
+    );
+    assert_eq!(with(&v["relations"], "to", "PAY")["since"], "");
+    c.run(json!({"items": ["KIOSK"]})).await;
+    let after = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(how(&after), ("failed".into(), "repeat".into()));
+    let item = c.get("/api/portfolio").await;
+    let item = with(&item["items"], "id", "KIOSK");
+    assert_eq!(item["tested"]["repeat"], 1, "{}", item["tested"]);
+    // the day can be corrected: the test was run after it
+    for r in m["relations"].as_array_mut().unwrap() {
+        if r["to"] == "SHOP" {
+            r["since"] = json!("2020-01-01");
+        }
+    }
+    c.send("PUT", "/api/portfolio", m).await;
+    let after = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(how(&after), how(&before));
+}
+
+#[tokio::test]
+async fn the_limits_for_the_status_can_be_changed() {
+    let c = Client::compared().await;
+    let v = c.get("/api/lead/portfolio").await;
+    assert_eq!(v["limits"], v["usual_limits"]);
+    let level = |v: &Value| with(&v["projects"], "id", "KIOSK")["health"]["level"].clone();
+    assert_eq!(level(&v), "risk", "{}", v["projects"]);
+    let mut l = v["limits"].clone();
+    l["critical_risk"] = json!(0);
+    for k in ["coverage_risk", "coverage_watch"] {
+        l[k] = json!(0.0);
+    }
+    for k in ["failed_risk", "failed_watch"] {
+        l[k] = json!(100.0);
+    }
+    l["ncrs_watch"] = json!(9999);
+    c.send("PUT", "/api/portfolio/limits", l.clone()).await;
+    let v = c.get("/api/lead/portfolio").await;
+    assert_eq!(v["limits"], l);
+    assert_eq!(level(&v), "good", "{}", v["projects"]);
+    // a limit for "at risk" that is reached before the one for "watch"
+    l["coverage_risk"] = json!(90);
+    let (status, e) = c.try_send("PUT", "/api/portfolio/limits", l).await;
+    assert_eq!(status, 400, "{e}");
 }

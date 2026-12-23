@@ -12,7 +12,9 @@ use super::{side_key, Item};
 use crate::analyzer::{clip, coverage_map, fingerprint, Analyzer};
 use crate::embed::issue_text;
 use crate::models::{Issue, Link, Version};
+use crate::notices::is_critical;
 use crate::progress::Tracker;
+use crate::release::passed;
 use crate::store::Store;
 
 /// Jira projects read side by side.
@@ -61,10 +63,15 @@ pub struct Trouble {
     pub kind: String,
     pub open: bool,
     pub severity: String,
+    /// Of the highest severity (see `notices::is_critical`)
+    pub critical: bool,
     pub fixed_in: Vec<String>,
     /// "link", or "text": no link says so, only the similar text
     pub how: String,
 }
+
+/// Test executions that are asked for the days of their runs.
+const MOST_DATED: usize = 40;
 
 /// A test's last result.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -74,6 +81,17 @@ pub struct Ran {
     pub execution: String,
     /// In an execution of another Jira project, the one of the test
     pub elsewhere: bool,
+    /// The day it was run (YYYY-MM-DD)
+    pub day: String,
+    /// The day is not known: it is the latest one it can be, by when the result was first read
+    pub guess: bool,
+}
+
+impl Ran {
+    /// Whether it was run before that day, with an earlier version of a product.
+    pub fn is_before(&self, since: &str) -> bool {
+        !self.day.is_empty() && self.day.as_str() < since
+    }
 }
 
 /// What was read of an item.
@@ -169,7 +187,7 @@ fn by_component(stories: &[&Issue], epics: &HashMap<String, String>) -> bool {
     component >= epic
 }
 
-fn trouble(i: &Issue, kind: &str, how: &str) -> Trouble {
+fn trouble(i: &Issue, kind: &str, how: &str, critical: &[String]) -> Trouble {
     Trouble {
         key: i.key.clone(),
         summary: clip(&i.summary, 200),
@@ -179,6 +197,7 @@ fn trouble(i: &Issue, kind: &str, how: &str) -> Trouble {
             true => i.priority.clone(),
             false => i.severity.clone(),
         },
+        critical: is_critical(i, critical),
         fixed_in: i.fix_versions.clone(),
         how: how.into(),
     }
@@ -322,6 +341,8 @@ impl Analyzer {
                 status: crate::run_status::plain(&r.status),
                 elsewhere: project_of(&r.execution) != project,
                 execution: r.execution,
+                day: r.day,
+                guess: false,
             };
             (t, ran)
         });
@@ -350,6 +371,7 @@ impl Analyzer {
             }
         }
         // NCRs and bugs: by their links, else (open ones) by the most similar story
+        let critical = &self.s.critical_severities;
         let mut issues: Vec<Vec<Trouble>> = vec![vec![]; stories.len()];
         let mut lone: Vec<(&Issue, &str)> = Vec::new();
         let mut loose: Vec<Trouble> = Vec::new();
@@ -363,7 +385,7 @@ impl Analyzer {
                 lone.push((i, kind));
             }
             for n in about {
-                issues[n].push(trouble(i, kind, "link"));
+                issues[n].push(trouble(i, kind, "link", critical));
             }
         }
         if !lone.is_empty() && !stories.is_empty() {
@@ -380,9 +402,11 @@ impl Analyzer {
                     .map(|n| (n, v.sim(k, lone.len() + n)))
                     .max_by(|a, b| a.1.total_cmp(&b.1));
                 match near.filter(|(_, sim)| *sim >= at) {
-                    Some((n, _)) => issues[n].push(trouble(i, kind, "text")),
+                    Some((n, _)) => issues[n].push(trouble(i, kind, "text", critical)),
                     // of a part, it can be about another part
-                    None if item.components.is_empty() => loose.push(trouble(i, kind, "")),
+                    None if item.components.is_empty() => {
+                        loose.push(trouble(i, kind, "", critical))
+                    }
                     None => {}
                 }
             }
@@ -549,9 +573,61 @@ impl Analyzer {
         Ok((out, errors))
     }
 
+    /// Fill in the days of the results of `items`. Jira is asked for them only where it matters:
+    /// for tests that passed, once another version of a product is used.
+    async fn date_results(&self, items: &[Item], new: &mut BTreeMap<String, Ran>) -> Result<()> {
+        let map = super::saved_map(&self.store)?;
+        let own = |id: &str| items.iter().any(|i| i.id == id);
+        let of = map.relations.iter().filter(|r| own(&r.from));
+        let since = of.map(|r| r.since.as_str()).max().unwrap_or("");
+        let today = crate::dates::today();
+        let earlier = today.yesterday().unwrap_or(today).to_string();
+        for i in items {
+            let old = side(&self.store, &i.id)?;
+            // what the first reading finds was run at some time before it
+            let first = old.as_ref().is_none_or(|s| s.read_at.is_empty());
+            let old = old.unwrap_or_default().results;
+            for (t, r) in new.iter_mut().filter(|(_, r)| r.day.is_empty()) {
+                let same = |o: &&Ran| o.status == r.status && o.execution == r.execution;
+                match old.get(t).filter(same) {
+                    Some(o) if !o.day.is_empty() => (r.day, r.guess) = (o.day.clone(), o.guess),
+                    None if !first => {}
+                    _ => (r.day, r.guess) = (earlier.clone(), true),
+                }
+            }
+        }
+        let open = new.values().filter(|r| {
+            let late = r.day.is_empty() || r.guess && r.is_before(since);
+            !since.is_empty() && late && !r.execution.is_empty() && passed(&r.status)
+        });
+        let open: BTreeSet<String> = open.map(|r| r.execution.clone()).collect();
+        let read = open.into_iter().take(MOST_DATED).map(|e| async move {
+            let days = self.jira.run_dates(&e).await.unwrap_or_else(|x| {
+                tracing::warn!("run dates of {e} not read: {x:#}");
+                None
+            });
+            (e, days)
+        });
+        let read: Vec<_> = read.collect();
+        let read: Vec<_> = stream::iter(read).buffer_unordered(4).collect().await;
+        for (e, days) in read {
+            for (t, day) in days.into_iter().flatten() {
+                if let Some(r) = new.get_mut(&t).filter(|r| r.execution == e) {
+                    r.day = day.chars().take(10).collect();
+                    r.guess = false;
+                }
+            }
+        }
+        for r in new.values_mut().filter(|r| r.day.is_empty()) {
+            (r.day, r.guess) = (today.to_string(), true);
+        }
+        Ok(())
+    }
+
     /// The items of one Jira project, read and kept.
     async fn project_sides(&self, project: &str, items: &[Item]) -> Result<Vec<(String, Side)>> {
-        let raw = self.portfolio_raw(project).await?;
+        let mut raw = self.portfolio_raw(project).await?;
+        self.date_results(items, &mut raw.results).await?;
         let mut out = Vec::new();
         for i in items.iter().filter(|i| i.project == project) {
             let side = self.portfolio_side(i, &raw).await?;

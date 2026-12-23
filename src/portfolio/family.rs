@@ -75,7 +75,7 @@ impl Family {
             from: i.id.clone(),
             to: to.clone(),
             kind: "variant".into(),
-            version: String::new(),
+            ..Default::default()
         };
         self.items.iter().skip(1).map(variant).collect()
     }

@@ -83,6 +83,8 @@ pub struct Stand<'a> {
     pub from_version: Option<String>,
     /// A capability that covers it is not finished in the product
     pub unfinished: bool,
+    /// Those of `caps` that the project does not have yet: not finished, or only in a later version
+    pub coming: HashSet<&'a str>,
     /// The need, or a capability that covers it, was changed since the comparison
     pub need_changed: bool,
     pub cap_changed: bool,
@@ -96,6 +98,17 @@ impl Stand<'_> {
             false => &self.caps,
         }
     }
+
+    /// Of these, those that the version in use has.
+    pub(super) fn in_use(&self) -> impl Iterator<Item = &Ability> {
+        let there = |c: &&&Ability| !self.coming.contains(c.id.as_str());
+        self.used().iter().filter(there).copied()
+    }
+
+    /// The product has something for the need, but nothing of it in the version in use.
+    pub(super) fn is_coming(&self) -> bool {
+        !self.used().is_empty() && self.in_use().next().is_none()
+    }
 }
 
 /// How the tests linked with a requirement went, wherever they were run: passed when every one of
@@ -104,27 +117,38 @@ pub(super) fn verified<'a>(
     tests: impl Iterator<Item = &'a String>,
     results: &'a Side,
 ) -> &'static str {
-    outcome(tests, |t| results.results.get(t))
+    outcome(tests, |t| results.results.get(t), "")
 }
 
-/// How tests went by the results `of` gives: passed when every one of them has passed.
+/// How tests went by the results `of` gives: passed when every one of them has passed. One that
+/// passed before the day `since`, with an earlier version of a product, is to be repeated.
 fn outcome<'a>(
     tests: impl Iterator<Item = &'a String>,
     of: impl Fn(&str) -> Option<&'a Ran>,
+    since: &str,
 ) -> &'static str {
-    let (mut any, mut all, mut bad) = (false, true, false);
+    let (mut any, mut all, mut bad, mut old) = (false, true, false, false);
     for t in tests {
         any = true;
-        let r = of(t).map_or("", |r| r.status.as_str());
+        let ran = of(t);
+        old |= ran.is_some_and(|r| r.is_before(since));
+        let r = ran.map_or("", |r| r.status.as_str());
         bad |= failed(r);
         all &= passed(r);
     }
     match (any, bad, all) {
         (false, ..) => "no_test",
         (_, true, _) => "failed",
+        (_, _, true) if old => "repeat",
         (_, _, true) => "passed",
         _ => "not_run",
     }
+}
+
+/// Since when the versions in use are those of now, of the products that have something for a need.
+fn since<'a>(stands: &'a [Stand]) -> &'a str {
+    let of = stands.iter().filter(|s| !s.used().is_empty());
+    of.map(|s| s.relation.since.as_str()).max().unwrap_or("")
 }
 
 /// How a need was tested in the project `mine`: by the tests linked with it, or without any by
@@ -140,9 +164,9 @@ pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'sta
     match stands.first() {
         Some(s) if n.tests.is_empty() && (s.status == COVERED || s.status == LATER) => {
             // how a product's test went in the product says nothing about the project
-            outcome(theirs(s).iter(), |t| mine.ran_here(t))
+            outcome(theirs(s).iter(), |t| mine.ran_here(t), &s.relation.since)
         }
-        _ => verified(n.tests.iter(), mine),
+        _ => outcome(n.tests.iter(), |t| mine.results.get(t), since(stands)),
     }
 }
 
@@ -151,6 +175,8 @@ pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'sta
 pub(super) fn delta_state(n: &Ability, verified: &str) -> &'static str {
     match verified {
         "passed" => "tested",
+        // it was tested with an earlier version of the product
+        "repeat" => "implemented",
         _ if n.done => "implemented",
         _ => "open",
     }
@@ -270,6 +296,7 @@ impl World {
             caps: vec![],
             from_version: None,
             unfinished: false,
+            coming: HashSet::new(),
             need_changed: hit.is_some_and(|m| m.hash != n.hash),
             cap_changed: false,
         };
@@ -291,11 +318,15 @@ impl World {
             .iter()
             .map(|c| only_from(&to.versions, &r.version, &c.versions))
             .collect();
-        // some of what covers it is only in a later version
-        if let Some(v) = firsts.into_iter().flatten().next() {
-            out.from_version = Some(v);
+        for (c, first) in out.caps.iter().zip(&firsts) {
+            let ready = is_ready(to, c);
+            out.unfinished |= !ready;
+            if !ready || first.is_some() {
+                out.coming.insert(&c.id);
+            }
         }
-        out.unfinished = out.caps.iter().any(|c| !is_ready(to, c));
+        // some of what covers it is only in a later version
+        out.from_version = firsts.into_iter().flatten().next();
         if out.status == COVERED && (out.unfinished || out.from_version.is_some()) {
             out.status = LATER;
         }
@@ -372,6 +403,16 @@ impl World {
         })
     }
 
+    /// Mark the result in the project `id` of a test (`test_row`) that passed before `since`.
+    fn repeat(&self, row: &mut Value, id: &str, since: &str) {
+        let ran = |t: &str| self.sides.get(id)?.results.get(t);
+        let old = row["key"].as_str().and_then(ran);
+        let old = old.is_some_and(|r| passed(&r.status) && r.is_before(since));
+        if old && !row["here"].is_null() {
+            row["here"]["repeat"] = json!(true);
+        }
+    }
+
     // ------------------------------------------------------------ overview
 
     pub fn overview(&self) -> Value {
@@ -386,10 +427,10 @@ impl World {
                 let stands = self.concerned(r);
                 let used: HashSet<&str> = stands
                     .iter()
-                    .flat_map(|s| s.used().iter().map(|c| c.id.as_str()))
+                    .flat_map(|s| s.in_use().map(|c| c.id.as_str()))
                     .collect();
                 json!({
-                    "from": r.from, "to": r.to, "kind": r.kind, "version": r.version,
+                    "from": r.from, "to": r.to, "kind": r.kind, "version": r.version, "since": r.since,
                     "counts": tally(stands.iter().map(|s| s.status)),
                     "capabilities_used": used.len(),
                     "capabilities": self.offers(&r.to).len(),
@@ -507,9 +548,8 @@ impl World {
             .map(|t| t.key.as_str())
             .collect();
         let offers = self.offers(&i.id);
-        let used = offers
-            .iter()
-            .filter(|c| index.contains_key(&(i.id.as_str(), c.id.as_str())));
+        let used = |c: &&Ability| self.is_in_use(index, &i.id, c);
+        let used = offers.iter().filter(used);
         json!({
             "id": i.id, "name": i.name, "kind": i.kind, "project": i.project,
             "components": i.components, "basis": i.basis,
@@ -530,6 +570,13 @@ impl World {
             "groups": if users.is_empty() && !i.is_product() { vec![] } else { self.groups_in_short(i, index) },
             "versions": side.map(|s| s.versions.iter().map(|v| v.name.clone()).collect::<Vec<_>>()),
         })
+    }
+
+    /// Whether somebody uses a capability of `of`, in a version that has it.
+    pub(super) fn is_in_use(&self, index: &Index, of: &str, c: &Ability) -> bool {
+        let by = index.get(&(of, c.id.as_str())).into_iter().flatten();
+        let mut stands = by.map(|(r, n)| self.stand(r, n));
+        stands.any(|s| !s.coming.contains(c.id.as_str()))
     }
 
     /// Relations the links in Jira speak for, and projects with links that are not followed.
@@ -681,7 +728,7 @@ impl World {
                 let of = self.concerned(r);
                 let used: BTreeSet<&str> = of
                     .iter()
-                    .flat_map(|s| s.used().iter().map(|c| c.id.as_str()))
+                    .flat_map(|s| s.in_use().map(|c| c.id.as_str()))
                     .collect();
                 json!({
                     "id": r.to, "name": self.name(&r.to), "kind": r.kind, "version": r.version,
@@ -765,6 +812,7 @@ impl World {
                     "kind": s.hit.map(|m| m.kind.clone()).unwrap_or_default(),
                     "how": s.hit.map(|m| m.how.clone()).unwrap_or_default(),
                     "from_version": s.from_version, "used_version": s.relation.version,
+                    "coming": s.is_coming(),
                     "need_changed": s.need_changed, "cap_changed": s.cap_changed,
                     "quote": s.hit.map(|m| m.quote.clone()).unwrap_or_default(),
                     "caps": s.caps.iter().map(|c| json!({
@@ -816,10 +864,19 @@ impl World {
         }
         json!({
             "versions": versions,
-            "needs": stands.iter().filter(|s| s.status == LATER && s.from_version.is_some()).count(),
+            "needs": stands.iter()
+                .filter(|s| s.from_version.is_some() && (s.status == LATER || s.is_coming()))
+                .count(),
             "capabilities": new.iter().map(|c| json!({"key": c.key, "text": c.text})).collect::<Vec<_>>(),
             "fixes": fixes.iter().map(|(k, s)| json!({"key": k, "summary": s})).collect::<Vec<_>>(),
         })
+    }
+
+    /// The first version after the one in use that has a capability; none: it is not finished.
+    fn first_with<'a>(&'a self, r: &Relation, c: &'a Ability) -> Option<&'a str> {
+        let to = self.sides.get(&r.to)?;
+        let first = only_from(&to.versions, &r.version, &c.versions)?;
+        c.versions.iter().find(|v| **v == first).map(String::as_str)
     }
 
     /// What to test in the project: the product's tests for what it covers, tests for the
@@ -828,6 +885,8 @@ impl World {
         let (mut reuse, mut delta, mut full) = (Vec::new(), Vec::new(), Vec::new());
         let mut unclear = 0;
         let mut again: BTreeMap<&str, (&str, BTreeSet<&str>)> = BTreeMap::new();
+        // tests of what the version in use does not have yet: from which version on
+        let mut coming: BTreeMap<&str, (&str, BTreeSet<&str>, Option<&str>)> = BTreeMap::new();
         for n in self.needs(id) {
             let stands = self.stands(id, n, only);
             let whole = self.whole(id, n, &stands);
@@ -838,10 +897,25 @@ impl World {
             }
             let mut from_product: Vec<&str> = Vec::new();
             for s in stands.iter().filter(|s| rank(s.status) >= rank(PARTIAL)) {
-                for t in s.caps.iter().flat_map(|c| &c.tests) {
-                    let e = again.entry(t).or_insert((&s.relation.to, BTreeSet::new()));
-                    e.1.insert(&n.key);
-                    from_product.push(t);
+                let to = &s.relation.to;
+                for c in &s.caps {
+                    let first = match s.coming.contains(c.id.as_str()) {
+                        true => Some(self.first_with(s.relation, c)),
+                        false => None,
+                    };
+                    for t in &c.tests {
+                        match first {
+                            Some(v) => {
+                                let new = || (to.as_str(), BTreeSet::new(), v);
+                                coming.entry(t).or_insert_with(new).1.insert(&n.key);
+                            }
+                            None => {
+                                let e = again.entry(t).or_insert((to, BTreeSet::new()));
+                                e.1.insert(&n.key);
+                            }
+                        }
+                        from_product.push(t);
+                    }
                 }
             }
             let mut deltas: Vec<&str> = stands
@@ -863,7 +937,9 @@ impl World {
                 }
             }
             let alone = together.is_empty();
-            let own: Vec<Value> = n.tests.iter().map(|t| self.test_row(id, id, t)).collect();
+            let mut own: Vec<Value> = n.tests.iter().map(|t| self.test_row(id, id, t)).collect();
+            own.iter_mut()
+                .for_each(|t| self.repeat(t, id, since(&stands)));
             let row = json!({
                 "id": n.id, "key": n.key, "text": n.text, "area": n.area, "jira": n.doc.is_empty(),
                 "status": status, "delta": deltas, "together": together, "tests": own, "product_tests": from_product,
@@ -879,7 +955,19 @@ impl World {
             .iter()
             .map(|(t, (of, needs))| {
                 let mut v = self.test_row(of, id, t);
+                let mut to = self.used_by(id).filter(|r| r.to == *of);
+                self.repeat(&mut v, id, to.next().map_or("", |r| &r.since));
                 v["needs"] = json!(needs);
+                v
+            })
+            .collect();
+        // one that belongs to something in use as well is run now
+        coming.retain(|t, _| !again.contains_key(t));
+        let coming: Vec<Value> = (coming.iter())
+            .map(|(t, (of, needs, first))| {
+                let mut v = self.test_row(of, id, t);
+                v["needs"] = json!(needs);
+                v["from_version"] = json!(first);
                 v
             })
             .collect();
@@ -895,8 +983,9 @@ impl World {
             })
             .count();
         json!({
-            "tests": tests,
+            "tests": tests, "coming": coming,
             "not_run": tests.iter().filter(|t| t["here"].is_null()).count(),
+            "repeat": tests.iter().filter(|t| t["here"]["repeat"] == true).count(),
             "reuse": reuse, "reuse_untested": bare,
             "delta": delta, "delta_untested": untested(&delta),
             "full": full, "full_untested": untested(&full),
@@ -918,17 +1007,23 @@ impl World {
             .iter()
             .map(|c| {
                 let mut by: BTreeMap<&str, (&str, Vec<Value>)> = BTreeMap::new();
+                // the projects whose version has it
+                let mut there = BTreeSet::new();
                 let uses = index.get(&(id, c.id.as_str()));
                 for (r, n) in uses.into_iter().flatten().copied() {
                     let stand = self.stand(r, n);
                     let delta = stand.hit.map(|m| m.delta.clone());
+                    let coming = stand.coming.contains(c.id.as_str());
+                    if !coming {
+                        there.insert(&r.from);
+                    }
                     let status = Self::overall(&[stand]);
                     let e = by.entry(&r.from).or_insert((status, vec![]));
                     if rank(status) > rank(e.0) {
                         e.0 = status;
                     }
                     e.1.push(json!({"id": n.id, "key": n.key, "text": n.text, "status": status,
-                        "delta": delta, "jira": n.doc.is_empty()}));
+                        "delta": delta, "coming": coming, "jira": n.doc.is_empty()}));
                 }
                 let by: BTreeMap<&str, Value> = by
                     .into_iter()
@@ -939,7 +1034,7 @@ impl World {
                     "status_jira": c.status, "done": c.done, "versions": c.versions,
                     "tests": c.tests.len(), "verified": verified(c.tests.iter(), mine),
                     "issues": c.issues.iter().filter(|t| t.open).collect::<Vec<_>>(),
-                    "used": by.len(), "by": by,
+                    "used": there.len(), "coming": by.len() - there.len(), "by": by,
                 })
             })
             .collect();
@@ -1267,6 +1362,7 @@ pub(super) mod tests {
             to: to.into(),
             kind: kind.into(),
             version: version.into(),
+            ..Default::default()
         }
     }
     pub(in crate::portfolio) fn matched(rows: &[(&str, &str, &[&str])]) -> Fit {
@@ -1497,6 +1593,7 @@ pub(super) mod tests {
             status: status.into(),
             execution: "S-50".into(),
             elsewhere: true,
+            ..Default::default()
         };
         let mut how = |status: &str| {
             // both were run in the product's executions: K-10 is linked with K-2, S-10 is the
@@ -1509,6 +1606,46 @@ pub(super) mod tests {
         };
         assert_eq!(how("PASS"), ("not_run".into(), "passed".into()));
         assert_eq!(how("FAIL"), ("not_run".into(), "failed".into()));
+    }
+
+    #[test]
+    fn a_test_that_passed_with_an_earlier_version_is_to_be_repeated() {
+        let mut w = chain();
+        let ran = |day: &str| Ran {
+            status: "PASS".into(),
+            execution: "K-50".into(),
+            day: day.into(),
+            ..Default::default()
+        };
+        // K-1 is tested by the product's S-10, K-2 by its own K-10
+        let results = [("S-10", "2026-05-01"), ("K-10", "2026-05-12")];
+        let results = results.map(|(t, day)| (t.to_string(), ran(day)));
+        w.sides.get_mut("KIOSK").unwrap().results = results.into();
+        let how = |w: &World| {
+            let v = w.needs_view("KIOSK", None).unwrap();
+            let of = |i: usize| v["needs"][i]["verified"].as_str().unwrap().to_string();
+            let run = &v["scope"]["tests"][0]["here"]["repeat"];
+            (
+                of(0),
+                of(1),
+                run == true,
+                v["effort"]["rows"][0]["left"].clone(),
+            )
+        };
+        let (passed, repeat) = (|| "passed".to_string(), || "repeat".to_string());
+        assert_eq!(how(&w), (passed(), passed(), false, json!(0)));
+        // another version since then: only what was run after that counts
+        w.map.relations[1].since = "2026-05-10".into();
+        assert_eq!(how(&w), (repeat(), passed(), true, json!(1)));
+        // and what differs is no longer tested
+        w.map.relations[1].since = "2026-05-20".into();
+        let v = w.needs_view("KIOSK", None).unwrap();
+        assert_eq!(v["needs"][1]["verified"], "repeat");
+        assert_eq!(v["needs"][1]["state"], "implemented");
+        let kiosk = w.overview();
+        let kiosk = kiosk["items"].as_array().unwrap();
+        let kiosk = kiosk.iter().find(|i| i["id"] == "KIOSK").unwrap();
+        assert_eq!(kiosk["tested"]["repeat"], 2, "{kiosk}");
     }
 
     #[test]
@@ -1551,6 +1688,13 @@ pub(super) mod tests {
         assert_eq!(v["needs"][2]["verified"], "no_test");
     }
 
+    /// Of a requirement of KIOSK: its result, and whether the version in use has none of it.
+    fn v_status(w: &World, need: usize) -> (Value, Value) {
+        let v = w.needs_view("KIOSK", None).unwrap();
+        let n = &v["needs"][need];
+        (n["status"].clone(), n["by"][0]["coming"].clone())
+    }
+
     #[test]
     fn a_version_in_use_does_not_have_what_came_later() {
         let mut w = chain();
@@ -1573,6 +1717,22 @@ pub(super) mod tests {
             (&json!(["2.4"]), &json!(1))
         );
         assert_eq!(up["fixes"][0]["key"], "S-90");
+        // what the version in use does not have is neither tested now nor in use
+        let s = &v["scope"];
+        let keys = |l: &Value| -> Vec<String> {
+            let of = l.as_array().unwrap().iter();
+            of.map(|t| format!("{} {}", t["key"], t["from_version"]))
+                .collect()
+        };
+        assert_eq!(keys(&s["tests"]), Vec::<String>::new(), "{s}");
+        assert_eq!(keys(&s["coming"]), ["\"S-10\" \"2.4\""]);
+        assert_eq!(v["effort"]["rows"][0]["all"], 0);
+        let c = w.capabilities_view("SHOP").unwrap();
+        let first = &c["capabilities"][0];
+        assert_eq!((&first["used"], &first["coming"]), (&json!(0), &json!(1)));
+        assert_eq!(c["used"], 1, "S-2 is in the version in use");
+        let g = &w.groups_view("SHOP").unwrap()["products"][0]["groups"][0];
+        assert_eq!((&g["used"], &g["coming"]), (&json!(1), &json!(1)), "{g}");
         // the fix is not in the version the project has
         let v = w.impact("");
         let row = v["rows"]
@@ -1582,6 +1742,14 @@ pub(super) mod tests {
             .find(|r| r["key"] == "S-2");
         let without = &row.unwrap()["affected"][0]["without_fix"];
         assert_eq!(without[0]["key"], "S-90", "{v}");
+        // of a part that is done in several capabilities, one is there already
+        assert_eq!(v_status(&w, 1), (json!(PARTIAL), json!(false)));
+        // none of it is, once the other one is not finished either
+        w.sides.get_mut("SHOP").unwrap().abilities[1].done = false;
+        assert_eq!(v_status(&w, 1), (json!(PARTIAL), json!(true)));
+        let v = w.needs_view("KIOSK", None).unwrap();
+        assert_eq!(v["products"][0]["upgrade"]["needs"], 2);
+        w.sides.get_mut("SHOP").unwrap().abilities[1].done = true;
         // the newest version has all of it
         w.map.relations[1].version = "2.4".into();
         let v = w.needs_view("KIOSK", None).unwrap();
