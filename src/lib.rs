@@ -14,6 +14,7 @@ pub mod bug_answer;
 pub mod bugs;
 pub mod catalog;
 pub mod changes;
+pub mod choices;
 pub mod config;
 pub mod confluence;
 pub mod criteria;

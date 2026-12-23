@@ -903,7 +903,7 @@ window.I18N_TR = {
     "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons: English, Türkçe, or Other… to type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English. Release sign-off documents are written in Turkish when this is Turkish, else in English.": "Test taslaklarının, eksik senaryoların, proje özetinin ve öneri gerekçelerinin dili: English, Türkçe veya başka bir dil yazmak için Diğer…. Değiştirildiğinde bir sonraki çalıştırmada hikâyeler (yalnızca bir kez) yeniden analiz edilir, böylece taslaklar yeni dilde gelir. Boş = English. Sürüm onay belgeleri bu Türkçe ise Türkçe, değilse İngilizce yazılır.",
     // 0.45 project knowledge shared as a file
     "Assumptions the AI made in the last analysis. Select an answer or write your own: the next analysis uses it.": "Yapay zekânın son analizde yaptığı varsayımlar. Bir cevap seçin veya kendiniz yazın: bir sonraki analiz bunu kullanır.",
-    "Or write your own answer…": "Veya kendi cevabınızı yazın…", "Your answer": "Cevabınız", "Answer with this": "Bununla cevapla",
+    "Or write your own answer…": "Veya kendi cevabınızı yazın…", "Write your answer…": "Cevabınızı yazın…", "Your answer": "Cevabınız", "Answer with this": "Bununla cevapla",
     "Also post it as a comment in Jira": "Jira'ya yorum olarak da yaz", "Your answers": "Cevaplarınız", "used in every analysis": "her analizde kullanılır",
     "Knowledge shared": "Bilgi paylaşıldı", "Shared knowledge removed": "Paylaşılan bilgi kaldırıldı",
     "Knowledge sharing": "Bilgi paylaşımı", "Import knowledge file…": "Bilgi dosyasını içe aktar…", "Export knowledge file": "Bilgi dosyasını dışa aktar",

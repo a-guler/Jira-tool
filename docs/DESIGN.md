@@ -446,6 +446,9 @@ a project reset.
   order, 60 per request, at most 4 requests, 5 questions each, cached. Questions similar (Dice ≥ 0.6
   on words) to answered or dismissed ones are dropped, at most 12 stay open; id = `q` + hash of the
   normalised text. Failures only log.
+- Likely answers (`options`): `choices.rs` reads them under any name and in any form (objects, letters,
+  one text). Open questions without any go into one more request (`LIKELY_SYSTEM`, answer
+  `LikelyAnswers`), with the texts of their first two stories; cached when all of them got answers.
 - Answer with `comment`: `JiraApi::add_comment` on the question's stories (labels in Turkish when the
   output language is Turkish), skipped in dry run; Jira errors become warnings, the answer is kept.
 - Rejections: `POST /api/drafts/{id}/reject {reason, note}` (codes in `REJECT_REASONS`) stores

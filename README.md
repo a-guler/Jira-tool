@@ -886,6 +886,7 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
   guess (conflicts, missing limits, unclear terms, roles, missing rules), most important first. They
   are listed one per line (a coloured dot for how important); one is open at a time. Click a likely
   answer to save it in one click, or write your own and press Enter; the next question then opens.
+  If the AI gives no likely answers with a question, the app asks it for them once more.
   Your answer is kept and used from the next analysis on; a question you answer or mark *Not
   relevant* is not asked again. *Ask again* asks now. **Your answers** fold out below the questions,
   to edit or delete. The tab shows the number of open questions (❓).

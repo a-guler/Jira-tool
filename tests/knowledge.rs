@@ -1,10 +1,15 @@
 //! Project knowledge: the brief you correct, the glossary and rules you add and the AI's questions
 //! you answer are kept, used by the next analysis, and can be exported and imported.
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use anyhow::Result;
+use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use jira_test_assistant::ai::Ai;
+use jira_test_assistant::analyzer::Analyzer;
 use jira_test_assistant::config::Settings;
+use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
 
@@ -349,4 +354,88 @@ async fn corrected_drafts_teach_rules_too() {
         .as_str()
         .unwrap()
         .contains("one action per step"));
+}
+
+/// The demo AI, but its questions come without likely answers; asked for them, it gives them under
+/// names and in forms of its own.
+#[derive(Default)]
+struct Sparing {
+    /// What it was asked for likely answers, and whether it gives any
+    asked: Mutex<Vec<String>>,
+    silent: bool,
+}
+
+#[async_trait]
+impl Ai for Sparing {
+    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+        if system.starts_with("A test team has open questions") {
+            self.asked.lock().unwrap().push(user.to_string());
+            return Ok(match self.silent {
+                true => "I cannot say.".into(),
+                false => json!({"questions": [
+                    {"number": 1, "suggested_answers": "A) Yes B) Only on the web"},
+                    {"number": 2, "suggested_answers": [{"text": "One code"}, {"text": "Several codes"}]},
+                    {"number": 3, "suggested_answers": {"A": "Yes", "B": "No"}}]})
+                .to_string(),
+            });
+        }
+        let t = DemoAi.complete(system, user, schema).await?;
+        if !system.starts_with(jira_test_assistant::knowledge::QUESTION_SYSTEM) {
+            return Ok(t);
+        }
+        let mut v: Value = serde_json::from_str(&t)?;
+        for q in v["questions"].as_array_mut().unwrap() {
+            q.as_object_mut().unwrap().remove("options");
+        }
+        Ok(v.to_string())
+    }
+}
+
+async fn asked_by(ai: Arc<Sparing>) -> Value {
+    let s = Settings::demo();
+    let store = Arc::new(Store::open(":memory:").unwrap());
+    let app = Arc::new(App::new(s.clone(), store.clone(), None).unwrap());
+    app.set_analyzer(Analyzer {
+        s,
+        jira: Arc::new(DemoJira::default()),
+        ai,
+        store,
+        embedder: None,
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+    let c = jira_test_assistant::http::client();
+    analyse(&c, &base).await;
+    let k = format!("{base}/api/projects/SHOP/knowledge");
+    let (st, v) = send(c.post(format!("{k}/questions/ask")).json(&json!({}))).await;
+    assert_eq!(st, 200, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn questions_without_likely_answers_get_them() {
+    let ai = Arc::new(Sparing::default());
+    let v = asked_by(ai.clone()).await;
+    assert_eq!(v["questions"].as_array().unwrap().len(), 3, "{v}");
+    let options = |about: &str| question(&v, about)["options"].clone();
+    assert_eq!(options("lock-out"), json!(["Yes", "Only on the web"]));
+    assert_eq!(options("discount"), json!(["One code", "Several codes"]));
+    assert_eq!(options("guests"), json!(["Yes", "No"]));
+    // one request about all of them, with their stories; not again for the same questions
+    let asked = ai.asked.lock().unwrap();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("=== 3\nQuestion: ") && asked[0].contains("\nStory SHOP-2: "));
+}
+
+#[tokio::test]
+async fn questions_stay_when_there_are_no_likely_answers() {
+    let ai = Arc::new(Sparing {
+        silent: true,
+        ..Default::default()
+    });
+    let v = asked_by(ai).await;
+    let q = v["questions"].as_array().unwrap();
+    assert_eq!(q.len(), 3, "{v}");
+    assert!(q.iter().all(|q| q["options"] == json!([])), "{v}");
 }

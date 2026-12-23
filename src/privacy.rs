@@ -822,7 +822,7 @@ pub fn feature(answer: &str) -> String {
         "RevisedTest" | "RevisedStory" | "RevisedReport" => "Feedback on a draft",
         "Script" => AUTOMATION,
         "Lessons" => "Learning from rejected drafts",
-        "Questions" => "Questions about the project",
+        "Questions" | "LikelyAnswers" => "Questions about the project",
         "Readiness" => "Story readiness",
         "CategoryGaps" | "Naming" | "Split" => "Missing stories",
         "StoryDraft" => "Story draft",

@@ -8533,7 +8533,7 @@ function knQuestion(q, open) {
     keys.length && !open ? el("span", { class: "keys", translate: "no" }, keys.slice(0, 2).join(", ") + (keys.length > 2 ? ` +${keys.length - 2}` : "")) : null,
     el("span", { class: "chev", "aria-hidden": "true" }, "▸"));
   if (!open) return el("div", { class: "kn-q2" }, head);
-  const input = el("input", { type: "text", placeholder: "Or write your own answer…", value: ans.text, "aria-label": "Your answer",
+  const input = el("input", { type: "text", placeholder: q.options?.length ? "Or write your own answer…" : "Write your answer…", value: ans.text, "aria-label": "Your answer",
     oninput: e => { ans.text = e.target.value; }, onkeydown: e => { if (e.key === "Enter") knAnswerQ(q, ans.text); } });
   return el("div", { class: "kn-q2 open" }, head,
     el("div", { class: "kn-qbody" },

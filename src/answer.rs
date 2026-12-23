@@ -10,6 +10,7 @@ use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
+use crate::choices;
 use crate::loose_json::{self, Step};
 
 /// An answer that was read.
@@ -1081,9 +1082,18 @@ impl Fitter<'_> {
                 .is_some_and(|r| r.iter().any(|x| x == p))
         };
         let names = names(o, props, &required);
+        // likely answers have many names and forms, and a question is of little use without them
+        let likely = props
+            .contains_key("options")
+            .then(|| likely_answers(o, props, &names));
         let mut out = Map::new();
         let mut known = 0;
         for (p, ps) in props {
+            if let ("options", Some(l)) = (p.as_str(), &likely) {
+                known += usize::from(!l.is_empty());
+                out.insert(p.clone(), json!(l));
+                continue;
+            }
             let found = names
                 .get(p.as_str())
                 .filter(|v| !v.is_null() || type_of(ps) == "array" || not_null(ps).1)
@@ -1249,6 +1259,23 @@ impl Fitter<'_> {
         }
         (!out.is_empty()).then_some((json!(out), known))
     }
+}
+
+/// The answers to select from in an entry with a question.
+fn likely_answers(
+    o: &Map<String, Value>,
+    props: &Map<String, Value>,
+    names: &BTreeMap<String, &Value>,
+) -> Vec<String> {
+    let own = names.get("options").map(|v| choices::read(v));
+    let taken = |k: &str| {
+        let ours = |(p, v): (&String, &&Value)| {
+            p != "options" && o.get(k).is_some_and(|x| std::ptr::eq(x, *v))
+        };
+        names.iter().any(ours) || props.contains_key(k)
+    };
+    own.filter(|l| !l.is_empty())
+        .unwrap_or_else(|| choices::find(o, &taken))
 }
 
 /// Which field of `o` belongs to which of ours.

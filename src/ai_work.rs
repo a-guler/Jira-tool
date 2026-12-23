@@ -47,7 +47,7 @@ impl Work {
             | "Journeys" | "RuleDesign" | "RevisedTest" | "RevisedStory" | "RevisedReport"
             | "Proposal" | "Split" | "Script" | "FigureChecks" => Work::Drafts,
             "FieldReview" | "Readiness" | "Grouping" | "EpicAnswer" | "Naming" | "Questions"
-            | "Lessons" | "SeenPicture" | "Pong" | "TryOut" => Work::Checks,
+            | "LikelyAnswers" | "Lessons" | "SeenPicture" | "Pong" | "TryOut" => Work::Checks,
             _ => Work::Analysis,
         }
     }

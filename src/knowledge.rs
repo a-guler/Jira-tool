@@ -35,13 +35,14 @@ time-out or limit is missing), term (a term or abbreviation is unclear), role (w
 unclear), rule (a business rule is missing), other.
 For each: question (one clear question a product owner can answer), why (one sentence: what you had \
 to guess, and where), stories (the keys it concerns; empty when it concerns the whole project), \
-options (2-4 likely short answers; may be empty), kind, importance (high: affects many tests or a \
+options (2-4 likely answers to select from, each a complete answer of at most 12 words; never \
+empty: when you do not know, give the most plausible ones), kind, importance (high: affects many tests or a \
 risky area; medium; low).
 Do not ask what the team already answered, what a story states clearly, or what a tester does not \
 need. Most important first.";
 
 /// Bump when the prompt or the answer format changes, so cached answers are not re-used.
-const QUESTIONS_VERSION: &str = "questions-1";
+const QUESTIONS_VERSION: &str = "questions-2";
 /// Stories per question request, requests per run, questions per request and open at a time.
 const STORIES_PER_CALL: usize = 60;
 const MAX_CALLS: usize = 4;
@@ -100,6 +101,12 @@ pub const REJECT_REASONS: &[(&str, &str)] = &[
     ("other", "other"),
 ];
 
+/// Answers to show for a question.
+fn likely(options: &[String]) -> Vec<String> {
+    let l = options.iter().map(|o| clip(o.trim(), 200));
+    l.filter(|o| !o.is_empty()).take(MAX_LIKELY).collect()
+}
+
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct Lessons {
     pub lessons: Vec<Lesson>,
@@ -156,7 +163,7 @@ pub struct Question {
     pub why: String,
     #[serde(default)]
     pub stories: Vec<String>,
-    #[serde(default)]
+    /// Has to be there, so that a server that enforces the form does not let a model leave it out
     pub options: Vec<String>,
     #[serde(default)]
     #[schemars(extend("enum" = ["conflict", "limit", "term", "role", "rule", "other"]))]
@@ -165,6 +172,28 @@ pub struct Question {
     #[schemars(extend("enum" = ["high", "medium", "low"]))]
     pub importance: String,
 }
+
+/// Likely answers to questions that came without.
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct LikelyAnswers {
+    pub questions: Vec<LikelyAnswer>,
+}
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct LikelyAnswer {
+    /// The number of the question
+    pub n: u32,
+    pub options: Vec<String>,
+}
+
+const LIKELY_SYSTEM: &str = "A test team has open questions about its Jira project. For each \
+numbered question, write options: 2-4 likely answers the team can select with one click. Each is a \
+complete answer of at most 12 words, and they differ clearly from each other. You need not know \
+which one is right: take the most plausible ones from the stories and from common practice. No \
+\"other\", \"unknown\" or \"to be decided\". Answer every question; n is its number.";
+/// Bump when this prompt or its answer format changes.
+const LIKELY_VERSION: &str = "likely-1";
+/// Answers offered for a question.
+const MAX_LIKELY: usize = 4;
 
 /// The parts of the knowledge a prompt needs, read once per run.
 #[derive(Debug, Default, Clone)]
@@ -1127,7 +1156,7 @@ impl Analyzer {
             out.push(json!({
                 "id": id, "question": clip(text, 500), "why": clip(q.why.trim(), 400),
                 "stories": stories,
-                "options": q.options.iter().map(|o| clip(o.trim(), 200)).filter(|o| !o.is_empty()).take(4).collect::<Vec<_>>(),
+                "options": likely(&q.options),
                 "kind": kind, "importance": importance, "status": "open", "asked_at": at,
             }));
             open += 1;
@@ -1141,11 +1170,107 @@ impl Analyzer {
                 open += 1;
             }
         }
+        self.add_likely_answers(project, brief, reqs, &mut out)
+            .await;
         let mut v = self.knowledge_raw(project)?;
         v["questions"] = json!(out);
         v["questions_at"] = json!(today);
         self.put_knowledge(project, v)?;
         Ok(open)
+    }
+
+    /// Ask for likely answers to the open questions that have none. Without an answer of the AI
+    /// they stay as they are: the user writes the answer.
+    async fn add_likely_answers(
+        &self,
+        project: &str,
+        brief: &ProjectBrief,
+        reqs: &[Issue],
+        questions: &mut [Value],
+    ) {
+        let bare = |q: &Value| {
+            q["status"] == "open" && q["options"].as_array().is_none_or(|o| o.is_empty())
+        };
+        let open: Vec<usize> = (0..questions.len())
+            .filter(|i| bare(&questions[*i]))
+            .collect();
+        if open.is_empty() {
+            return;
+        }
+        let one_line = |t: &str, most: usize| clip(&t.replace(['\n', '\r'], " "), most);
+        let entry = |(n, i): (usize, &usize)| {
+            let q = &questions[*i];
+            let mut t = format!(
+                "=== {}\nQuestion: {}\nWhy: {}",
+                n + 1,
+                one_line(q["question"].as_str().unwrap_or(""), 500),
+                one_line(q["why"].as_str().unwrap_or(""), 400)
+            );
+            for k in q["stories"].as_array().into_iter().flatten().take(2) {
+                if let Some(r) = reqs.iter().find(|r| k == r.key.as_str()) {
+                    let text = format!("{} {}", r.description, r.acceptance_criteria);
+                    t.push_str(&format!(
+                        "\nStory {}: {}. {}",
+                        r.key,
+                        one_line(&r.summary, 200),
+                        one_line(&text, 800)
+                    ));
+                }
+            }
+            ((n + 1).to_string(), t)
+        };
+        let entries: Vec<(String, String)> = open.iter().enumerate().map(entry).collect();
+        let head = format!(
+            "Project {project}.\n{}\nModules: {}\nRoles: {}\n\nQUESTIONS",
+            brief.summary,
+            brief.modules.join(", "),
+            brief.user_roles.join(", ")
+        );
+        let system = format!("{LIKELY_SYSTEM}{}", language_rule(&self.s.output_language));
+        let question = Entries {
+            ai: self.ai.as_ref(),
+            system: &system,
+            head: &head,
+            entries,
+            learned: &Learned::default(),
+            stop: &|| false,
+        };
+        let fp = self.fingerprint(
+            Work::Checks,
+            &format!("{LIKELY_VERSION}{system}"),
+            &question.whole(),
+        );
+        let item = format!("likely-answers:{}", &fp[..16]);
+        let saved = self.store.cached_result(project, &item, &fp).ok().flatten();
+        let saved = saved.and_then(|v| serde_json::from_value::<Vec<LikelyAnswer>>(v).ok());
+        let found = match saved {
+            Some(l) => l,
+            None => {
+                let r = question
+                    .each(false, |a: LikelyAnswers| {
+                        let some = a.questions.into_iter().filter(|q| !q.options.is_empty());
+                        some.map(|q| (q.n.to_string(), q.options)).collect()
+                    })
+                    .await;
+                if let Some(e) = &r.error {
+                    tracing::warn!("no likely answers for some questions: {e:#}");
+                }
+                let numbered = |(i, options): (usize, Vec<String>)| LikelyAnswer {
+                    n: i as u32,
+                    options,
+                };
+                let l: Vec<LikelyAnswer> = r.found.into_iter().map(numbered).collect();
+                if l.len() == open.len() {
+                    let _ = self.store.put_cached_result(project, &item, &fp, &json!(l));
+                }
+                l
+            }
+        };
+        for l in found {
+            if let Some(i) = open.get(l.n as usize) {
+                questions[*i]["options"] = json!(likely(&l.options));
+            }
+        }
     }
 
     /// Ask again now, from the stories of the last analysis.

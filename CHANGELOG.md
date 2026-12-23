@@ -2,6 +2,12 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.80.1
+- Questions from the assistant: the suggested answers were missing with some AI models. The app now reads them in the forms models use, and asks for them again when a question comes without any. Click "Ask again" once under Project knowledge to get them for your open questions.
+
+### Türkçe
+- Asistanın soruları: bazı yapay zekâ modellerinde önerilen cevaplar görünmüyordu. Uygulama artık bunları modellerin kullandığı farklı biçimlerde okur ve cevap önerisi olmayan sorular için yeniden ister. Açık sorularınızda görmek için Proje bilgisi altında bir kez "Yeniden sor" düğmesine tıklayın.
+
 ## 0.80.0
 - Model per task: under Settings → AI server you can choose a model of its own for analysis, drafts and short checks, for example a large one for the analysis and a fast one for drafts.
 - Backup model: a second model answers while the usual one is not available, has used up its quota or is busy for more than a minute. The app says when this happened.
