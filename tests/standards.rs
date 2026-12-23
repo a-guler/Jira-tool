@@ -100,6 +100,11 @@ impl Up {
         r.bytes().await.unwrap().to_vec()
     }
 
+    async fn remove(&self, path: &str) -> Value {
+        let r = self.c.delete(format!("{}{path}", self.base));
+        r.send().await.unwrap().json().await.unwrap()
+    }
+
     async fn post(&self, path: &str, body: Value) -> (u16, Value) {
         let r = self
             .c
@@ -849,4 +854,83 @@ async fn a_newer_edition_is_compared_and_takes_over_the_tests() {
             .unwrap();
     assert_eq!(r.status(), 200);
     assert_eq!(up.drafts().len(), n);
+}
+
+#[tokio::test]
+async fn a_removed_standard_takes_its_drafts_with_it() {
+    let up = Up::new().await;
+    let id = sample(&up).await;
+    up.all_apply(&id).await;
+    up.design(&id, json!({"ai": false})).await;
+    let a = up.app.get();
+    let own = jira_test_assistant::models::SuggestedTest {
+        title: "Not from a standard".into(),
+        ..Default::default()
+    };
+    a.store.add_draft("SHOP", &own).unwrap();
+    let all: Vec<i64> = up.drafts().iter().map(|d| d.id).collect();
+    let n = all.len() as u64 - 1;
+    assert!(n > 5);
+    // one is approved, one is in Jira
+    a.store.set_status(all[0], "approved", None, None).unwrap();
+    a.store.mark_published(all[1], "SHOP-900").unwrap();
+    let its = up.get(&format!("/api/standards/{id}/drafts")).await;
+    assert_eq!(its, json!({"drafts": n - 1, "worked_on": 1}));
+    let left = "/api/projects/SHOP/standards/leftover-drafts";
+    assert_eq!(up.get(left).await["drafts"], 0, "its standard is there");
+
+    // removed without its drafts, as before this was asked: they are offered for deletion
+    a.store.remove_standard(&id).unwrap();
+    let v = up.get(left).await;
+    assert_eq!((&v["drafts"], &v["worked_on"]), (&json!(n - 1), &json!(1)));
+    assert_eq!(v["standards"][0]["name"], "XS-4100A");
+    // not while the project writes to Jira
+    let busy = a.store.begin_write("SHOP", "creating tests").unwrap();
+    assert_eq!(up.post(left, json!({"drafts": "untouched"})).await.0, 409);
+    drop(busy);
+    assert_eq!(
+        up.ok(left, json!({"drafts": "untouched"})).await["deleted"],
+        n - 2
+    );
+    let stay: Vec<i64> = up.drafts().iter().map(|d| d.id).collect();
+    assert_eq!(stay.len(), 3);
+    assert!(stay.contains(&all[0]) && stay.contains(&all[1]));
+    // the approved one stays on purpose: not named again
+    assert_eq!(up.get(left).await["drafts"], 0);
+
+    // another one, removed with its drafts
+    let next = jira_test_assistant::demo::NEXT_STANDARD;
+    let id = up.import(next.0, next.1, "").await;
+    up.all_apply(&id).await;
+    up.design(&id, json!({"ai": false})).await;
+    assert!(up.drafts().len() > 5);
+    let r = up.remove(&format!("/api/standards/{id}?drafts=all")).await;
+    assert!(r["deleted"].as_u64().unwrap() > 3, "{r}");
+    let titles: Vec<String> = up.drafts().iter().map(|d| d.test.title.clone()).collect();
+    assert_eq!(titles.len(), 3, "{titles:?}");
+}
+
+#[tokio::test]
+async fn tests_taken_over_by_a_newer_edition_stay_when_the_old_one_is_removed() {
+    let up = Up::new().await;
+    let old = sample(&up).await;
+    up.all_apply(&old).await;
+    up.design(&old, json!({"ai": false})).await;
+    let new = up
+        .import(
+            jira_test_assistant::demo::NEXT_STANDARD.0,
+            jira_test_assistant::demo::NEXT_STANDARD.1,
+            "",
+        )
+        .await;
+    let all = up.drafts().len();
+    let at = format!("/api/projects/SHOP/standards/{new}/takeover");
+    let r = up.ok(&at, json!({"from": old})).await;
+    let taken = r["tests"].as_u64().unwrap() as usize;
+    assert!(taken > 0 && taken < all, "{r}");
+    let r = up.remove(&format!("/api/standards/{old}?drafts=all")).await;
+    assert_eq!(r["deleted"], all - taken);
+    assert_eq!(up.drafts().len(), taken);
+    let left = "/api/projects/SHOP/standards/leftover-drafts";
+    assert_eq!(up.get(left).await["drafts"], 0);
 }

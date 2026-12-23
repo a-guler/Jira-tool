@@ -2,6 +2,14 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.80.2
+- Standards: removing a standard now also deletes its test drafts. You decide in the dialog, and drafts that were edited, approved or rejected are only deleted when you choose it. Tests in Jira are not changed.
+- Test drafts of standards you removed earlier: the Drafts tab shows how many there are, and you can delete them together or keep them.
+
+### Türkçe
+- Standartlar: bir standart kaldırıldığında test taslakları da silinir. Buna pencerede siz karar verirsiniz; düzenlenmiş, onaylanmış veya reddedilmiş taslaklar yalnızca siz seçerseniz silinir. Jira'daki testler değişmez.
+- Daha önce kaldırdığınız standartların test taslakları: Taslaklar sekmesi sayısını gösterir; hepsini birlikte silebilir veya tutabilirsiniz.
+
 ## 0.80.1
 - Questions from the assistant: the suggested answers were missing with some AI models. The app now reads them in the forms models use, and asks for them again when a question comes without any. Click "Ask again" once under Project knowledge to get them for your open questions.
 

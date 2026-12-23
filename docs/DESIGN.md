@@ -413,7 +413,8 @@ Each key is saved at once. A test waits when one of its stories could not be cre
 
 A standard is a library entry of the whole app (`standards`: metadata, chapters, notices, markings; `standard_items`: one row per clause,
 table, figure or definition). What a project uses of it is a row in `standard_use` (`Use`: ways, chapters, exceptions, designed tests, questions).
-The file is kept beside the database (`{db}-standards/{id}.pdf`), not in it.
+The file is kept beside the database (`{db}-standards/{id}.pdf`), not in it. When a standard is removed, its drafts that are not in Jira go
+with it as far as the user chooses (`leftover`); drafts a newer edition has taken over stay. Drafts whose standard is gone are named in the Drafts tab.
 
 - **Reading** (`page` → `layout` → `tables` → `read`): a PDF is read with `hayro` as words, ruled lines and drawings at their places. Repeated
   headers and footers are removed (they give name and marking), turned pages are read upright, tables are built from their lines and continued over pages, numbers are

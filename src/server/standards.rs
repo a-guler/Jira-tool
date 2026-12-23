@@ -3,6 +3,7 @@ use axum::extract::DefaultBodyLimit;
 
 use super::*;
 use crate::progress::Stage;
+use crate::standards::leftover::Going;
 use crate::standards::{Correction, Missing, Scope, Sending, Way, Wrong, MAX_UPLOAD};
 
 /// One standard is read at a time, for all projects.
@@ -24,6 +25,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/standards/progress", get(reading))
         .route("/api/standards/cancel", post(cancel_reading))
         .route("/api/standards/{id}", get(view).delete(remove))
+        .route("/api/standards/{id}/drafts", get(its_drafts))
         .route("/api/standards/{id}/reread", post(reread))
         .route("/api/standards/{id}/chapter", get(chapter))
         .route(
@@ -42,6 +44,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/standards/{id}/checked", post(checked))
         .route("/api/standards/{id}/shape", get(shape))
         .route("/api/standards/{id}/compare/{other}", get(compare))
+        .route(
+            "/api/projects/{key}/standards/leftover-drafts",
+            get(leftovers).post(clear_leftovers),
+        )
         .route("/api/projects/{key}/standards/progress", get(progress))
         .route("/api/projects/{key}/standards/cancel", post(cancel))
         .route("/api/projects/{key}/standards/{id}/scope", post(scope))
@@ -331,9 +337,69 @@ async fn view(
     ))
 }
 
-async fn remove(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    app.get().store.remove_standard(&id)?;
-    Ok(Json(json!({"ok": true})))
+/// Which drafts are deleted: "none", "untouched" (nobody has edited, approved or rejected them) or
+/// "all". Never those that are in Jira.
+#[derive(Deserialize)]
+struct Drafts {
+    #[serde(default)]
+    drafts: String,
+}
+
+impl Drafts {
+    fn going(&self) -> ApiResult<Going> {
+        let bad = || {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                "drafts: none, untouched or all".into(),
+            )
+        };
+        Going::parse(&self.drafts).ok_or_else(bad)
+    }
+}
+
+async fn remove(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<Drafts>,
+) -> ApiResult<Json<Value>> {
+    let going = q.going()?;
+    // a design that runs would go on adding tests
+    let about = |k: &str| {
+        let t = app.jobs.locked().get(k).filter(|t| t.running()).cloned();
+        t.is_some_and(|t| t.about() == id)
+    };
+    let a = app.get();
+    let projects = a.store.standard_projects(&id)?;
+    if let Some(p) = projects.iter().find(|p| about(&job(p))) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!("Tests are being designed from this standard in {p}. Stop that first, or wait until it has finished."),
+        ));
+    }
+    let n = apart(move || a.store.remove_standard_with(&id, going)).await?;
+    Ok(Json(json!({"ok": true, "deleted": n})))
+}
+
+/// The drafts of a standard that are not in Jira, before it is removed.
+async fn its_drafts(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    Ok(Json(apart(move || a.store.standard_drafts(&id)).await?))
+}
+
+/// The drafts of a project whose standard is not in the app any more.
+async fn leftovers(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    Ok(Json(apart(move || a.store.leftover_drafts(&key)).await?))
+}
+
+async fn clear_leftovers(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<Drafts>,
+) -> ApiResult<Json<Value>> {
+    let (a, going) = (app.get(), b.going()?);
+    let n = apart(move || a.store.clear_leftovers(&key, going)).await?;
+    Ok(Json(json!({"ok": true, "deleted": n})))
 }
 
 #[derive(Deserialize)]

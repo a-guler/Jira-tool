@@ -313,7 +313,7 @@
   .editor input, .editor textarea { width:100%; margin:2px 0 8px; }
   .editor textarea { min-height:52px; font:inherit; font-size:14px; }
   .editor .step-edit textarea { min-height:34px; margin:0; font-size:13px; } .editor select { margin:2px 0 8px; }
-  .dr-bar select { max-width:210px; } .dr-bar input.search { min-width:120px; width:170px; }
+  .left-drafts { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; } .left-drafts[hidden] { display:none; } .dr-bar select { max-width:210px; } .dr-bar input.search { min-width:120px; width:170px; }
   .selbar { display:flex; gap:12px; align-items:center; font-size:12px; margin:-2px 0 8px; min-height:24px; } .selbar.on { background:var(--accent-soft); border-radius:6px; padding:3px 10px; }
   .dgroup { margin:0 0 10px; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:clip; }
   .dgroup > summary { display:flex; align-items:center; gap:10px; cursor:pointer; padding:6px 14px; list-style:none; background:var(--subtle); }
@@ -1346,7 +1346,7 @@ function askForm(o, fields, read) {
       e.preventDefault(); go();
     });
     dlg.append(...[el("h2", {}, o.title), o.message ? el("p", {}, o.message) : null, ...fields,
-      el("div", { class: "ask-acts" }, el("button", { onclick: () => dlg.close() }, "Cancel"), el("button", { class: "primary", onclick: go }, o.ok || "Save"))].filter(Boolean));
+      el("div", { class: "ask-acts" }, el("button", { onclick: () => dlg.close() }, "Cancel"), el("button", { class: "primary" + (o.danger ? " destructive" : ""), onclick: go }, o.ok || "Save"))].filter(Boolean));
     document.body.append(dlg); dlg.showModal();
     dlg.querySelector(o.focus || "textarea, input, select")?.focus();
   });
@@ -6474,10 +6474,51 @@ function stdMenu(s) {
       try { const t = (await api(`/api/standards/${s.id}/shape`)).text; if (navigator.clipboard) { await navigator.clipboard.writeText(t); msg("Copied."); } else copyBox(t); } catch (e) { msg("Error: " + e.message); } } },
     s.file_here ? { label: "Read the document again", hint: "After an update of the app. Your corrections, scope and tests are kept", onclick: async () => { try { await post(`/api/standards/${s.id}/reread`, {}); watchStd(); } catch (e) { msg("Error: " + e.message); } } } : null,
     { label: "Replace the file…", hint: "Reads this standard from another file. Your corrections, scope and tests are kept", onclick: () => { const i = stdFile(f => importStd(f, s.id)); document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000); } },
-    { label: "Remove from the app", danger: true, onclick: async () => {
-      const used = (s.used_in || []).filter(k => k !== project());
-      if (!(await ask([`Remove "${s.name}" from the app?`, used.length ? `It is also used in: ${used.join(", ")}.` : null, "Tests that were designed from it stay in the drafts and in Jira."], { title: "Remove standard", ok: "Remove", danger: true }))) return;
-      try { await api(`/api/standards/${s.id}`, { method: "DELETE" }); if (stdState.id === s.id) openStd(null); loadStandards(); } catch (e) { msg("Error: " + e.message); } } }], { title: "More", aria: "More" });
+    { label: "Remove from the app…", danger: true, onclick: () => removeStd(s) }], { title: "More", aria: "More" });
+}
+async function removeStd(s) {
+  try {
+    const its = await api(`/api/standards/${s.id}/drafts`), used = (s.used_in || []).filter(k => k !== project());
+    const going = await askDrafts(its, { title: "Remove standard", ok: "Remove", also: true,
+      say: [`Remove "${s.name}" from the app?`, used.length ? `It is also used in: ${used.join(", ")}.` : null] });
+    if (!going) return;
+    const r = await api(`/api/standards/${s.id}?drafts=${going}`, { method: "DELETE" });
+    msg(r.deleted ? `Removed, with ${plural(r.deleted, "test draft")}.` : "Removed.");
+    if (stdState.id === s.id) openStd(null);
+    loadStandards(); draftsGone();
+  } catch (e) { msg("Error: " + e.message); }
+}
+// Which test drafts go with a standard: "all", "untouched" or "none"; null when cancelled.
+async function askDrafts(its, o) {
+  const tick = (label, on) => { const i = el("input", { type: "checkbox", ...(on ? { checked: "" } : {}) }); return { i, box: el("label", { class: "ask-check" }, i, el("span", {}, label)) }; };
+  const free = its.drafts - its.worked_on;
+  const a = o.also && free ? tick(`Delete its ${plural(free, "test draft")}`, true) : null;
+  const b = its.worked_on && (free || o.also) ? tick(`${free ? "Also delete" : "Delete"} drafts that were edited, approved or rejected (${its.worked_on})`, false) : null;
+  if (a && b) a.i.addEventListener("change", () => { b.i.disabled = !a.i.checked; if (!a.i.checked) b.i.checked = false; });
+  const note = el("p", { class: "muted" }, "Tests that are already in Jira are not changed.");
+  return askForm({ title: o.title, ok: o.ok, danger: true, focus: ".ask-acts button" }, [...o.say.filter(Boolean).map(t => el("p", {}, t)), a?.box, b?.box, note],
+    () => b ? b.i.checked ? "all" : !a || a.i.checked ? "untouched" : "none" : a && !a.i.checked ? "none" : "all");
+}
+// Drafts were deleted: the list and its number are read again.
+function draftsGone() { leftDrafts.project = null; draftSel.clear(); loadDrafts().catch(() => {}); }
+// The drafts of this project whose standard was removed from the app.
+const leftDrafts = { project: null, drafts: 0 };
+function leftDraftsBar() {
+  const l = leftDrafts;
+  if (l.project !== project()) {
+    Object.assign(l, { project: project(), drafts: 0 });
+    api(`/api/projects/${project()}/standards/leftover-drafts`).then(r => { if (l.project !== project()) return; Object.assign(l, r); const at = $("#left-drafts"); if (at) at.replaceWith(leftDraftsBar()); }).catch(() => {});
+  }
+  if (!l.drafts) return el("div", { id: "left-drafts", hidden: "" });
+  const done = async going => {
+    try { const r = await post(`/api/projects/${project()}/standards/leftover-drafts`, { drafts: going }); msg(r.deleted ? `${plural(r.deleted, "draft")} deleted.` : "The drafts are kept."); } catch (e) { msg("Error: " + e.message); }
+    draftFilter.std = null; draftsGone();
+  };
+  return el("div", { id: "left-drafts", class: "banner left-drafts" }, el("span", {}, `${plural(l.drafts, "test draft")} of standards that were removed from the app:`), " ",
+    l.standards.map((s, i) => [i ? ", " : null, el("button", { class: "linkish", title: "Show these drafts", onclick: () => { draftFilter = { ...draftFilter, std: { id: s.id, name: s.name }, story: "", cat: "" }; loadDrafts(); } }, el("span", { translate: "no" }, s.name), ` (${s.drafts})`)]), " ",
+    el("span", { class: "bar-r" },
+      el("button", { class: "small", onclick: async () => { const g = await askDrafts(l, { title: "Delete drafts", ok: "Delete", say: [`Delete ${plural(l.drafts - l.worked_on || l.drafts, "test draft")} of ${l.standards.map(s => s.name).join(", ")}?`, l.drafts === l.worked_on ? "They were edited, approved or rejected." : null] }); if (g) done(g); } }, "Delete drafts…"),
+      el("button", { class: "small", title: "Keeps the drafts and does not show this message again", onclick: () => done("none") }, "Keep them")));
 }
 
 // ---- one standard
@@ -9096,6 +9137,7 @@ async function loadDrafts() {
     pubRun ? el("div", { class: "card pub-run", role: "status" },
       el("b", {}, `Creating test cases in Jira: ${pubRun.done} of ${pubRun.total}`),
       el("div", { class: "bar" }, el("div", { style: `width:${Math.max(3, 100 * pubRun.done / pubRun.total)}%` }))) : null,
+    leftDraftsBar(),
     el("div", { id: "pub-panel" }),
     el("div", { id: "bulk-panel" }),
     groupsBox, groupsFoot);

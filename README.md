@@ -840,7 +840,7 @@ Project → **Standards** is for documents the product must comply with: militar
 (MIL-STD, STANAG), ISO, or the rules of your company. Import a PDF with text, Word, Excel, CSV or text file
 (up to 150 MB; a document of 1,170 pages takes a few seconds). The library is shared by all projects on the computer; the scope,
 the tests and the results belong to the project. In the demo, *Load a sample standard* imports a small made-up one, and a second
-click its next edition.
+click its next edition. *Remove from the app…* asks whether the test drafts of the standard are deleted with it; tests in Jira stay.
 
 1. **Content and scope**: chapters with their clauses, tables, figures, definitions and page numbers. Click a page number to see
    the page beside the text. Rules are underlined by obligation: mandatory (*shall*), recommended (*should*), optional (*may*).
@@ -1573,9 +1573,10 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/specs/confluence` | read a specification from Confluence: `{"page":"https://…","children":true}` |
 | GET | `/api/projects/{key}/specs/{doc}/changes` | how many of its Confluence pages changed since it was read |
 | GET / POST | `/api/standards?project=` / `?name=&project=&ways=shows,reads&sending=` | the library of standards / import one, the body is the file (`&over={id}`: read this standard from another file) |
-| GET / DELETE | `/api/standards/{id}?project=` | a standard with its chapters / remove it; also `/chapter?id=`, `/search?q=`, `/page/{n}`, `/shape`, `/compare/{other}` |
+| GET / DELETE | `/api/standards/{id}?project=` | a standard with its chapters / remove it (`?drafts=none`, `untouched` or `all`: which of its test drafts go too); also `/drafts`, `/chapter?id=`, `/search?q=`, `/page/{n}`, `/shape`, `/compare/{other}` |
 | PATCH | `/api/standards/{id}/items/{n}` | correct a clause or table; `POST …/table?name=&fill=true` takes rows from Excel or CSV |
 | POST | `/api/standards/{id}/sending` | what may be sent: `{"sending":"chapters","chapters":["5"],"on":true}`, `{"allow":true,"by":"…"}` for a marked document |
+| GET / POST | `/api/projects/{key}/standards/leftover-drafts` | drafts of standards that were removed / delete them: `{"drafts":"untouched"}`, or keep them: `none` |
 | POST | `/api/projects/{key}/standards/{id}/scope` | what applies: `{"chapters":["5"],"on":true}`, `{"ways":["shows"]}`, `{"from":"must"}` |
 | GET / POST | `/api/projects/{key}/standards/{id}/design` | what the next run would design / design tests: `{"only":[12],"ai":true}`; progress in `/standards/progress` |
 | GET | `/api/projects/{key}/standards/{id}/matrix` | clauses with tests and results; `/matrix.xlsx`, and `/cases.json` with all case tables |

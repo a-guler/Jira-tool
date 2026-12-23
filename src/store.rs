@@ -1897,6 +1897,17 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Drafts that were designed from a standard and are not in Jira, of one project or of all.
+    pub fn drafts_from_standards(&self, project: Option<&str>) -> Result<Vec<Draft>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT * FROM drafts WHERE (?1 IS NULL OR project = ?1) AND jira_key IS NULL \
+             AND status <> 'published' AND json_extract(body, '$.source.standard') IS NOT NULL ORDER BY id",
+        )?;
+        let rows = st.query_map([project], Self::row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn get_draft(&self, id: i64) -> Result<Option<Draft>> {
         Ok(self
             .db

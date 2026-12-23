@@ -17,6 +17,7 @@ pub mod cite;
 mod compare;
 pub mod design;
 pub mod layout;
+pub mod leftover;
 pub mod matrix;
 pub mod other;
 pub mod page;
