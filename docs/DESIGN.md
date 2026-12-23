@@ -566,6 +566,12 @@ NCRs linked to them, and each test's result in the other recent executions
 (`recent_runs_except`), from which `exec_row` marks new failures and fixes. `create_retest` makes a
 new execution with the chosen tests in the same fix versions (`create_execution_in`).
 
+### New Year theme
+`applyNewYear` sets `data-newyear` on the page from 15 December to 6 January (local days, checked again when the window is seen) unless `prefs.new_year` is
+false. It is a layer over the light and the dark theme: a few colours, the lights (CSS on `#page-head`), the landscape and two canvases. Small flakes are drawn
+behind the cards, because over a text they look like the dots of its letters; only a few faint crystals pass in front, below menus and dialogs. It draws 25
+times a second, wipes only the places of the flakes, and stops while the window is hidden or the system asks for less motion.
+
 ### Interface language (`static/i18n/tr.js`)
 The page is written in English. `prefs.lang` (en | tr) picks the interface language; a small
 translator in the page swaps every text node and the title / placeholder / aria-label attributes as

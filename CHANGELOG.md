@@ -2,6 +2,12 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.82.0
+- New Year theme: from 15 December to 6 January the app has falling snow, a string of lights and a small winter landscape, in the light and the dark theme. The snow stays behind the cards, so texts remain easy to read. The ❄ button beside the theme button switches it off and on, and your choice is remembered. If your system is set to reduce motion, nothing moves.
+
+### Türkçe
+- Yılbaşı teması: 15 Aralık - 6 Ocak arasında uygulamada yağan kar, ışık zinciri ve küçük bir kış manzarası bulunur; açık ve koyu temada çalışır. Kar, kartların arkasında kalır, böylece metinler rahatça okunur. Tema düğmesinin yanındaki ❄ düğmesi temayı kapatır ve açar; seçiminiz hatırlanır. Sisteminizde hareketi azaltma ayarı açıksa hiçbir şey hareket etmez.
+
 ## 0.81.1
 - Standards, test methods: when a standard describes how its own requirements are tested, for example in an annex with test procedures or an abstract test suite, these tests are now used. Each clause gets the test of the standard with its conditions, steps and assessment, and the AI starts from it.
 - Requirements written as commands ("Enforce …", "Review …"), as in catalogs of security controls, are now recognized as mandatory. Discussions, guidance and references below them are not taken for rules, and control enhancements such as AC-2(1) are clauses of their own.

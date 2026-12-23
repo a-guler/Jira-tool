@@ -159,6 +159,7 @@ window.I18N_TR = {
     "A status report for your manager or the team, as Markdown or Excel": "Yöneticiniz veya ekip için Markdown ya da Excel olarak durum raporu",
     "⚙ Settings": "⚙ Ayarlar",
     "Theme: dark": "Tema: koyu",
+    "New Year theme: on": "Yılbaşı teması: açık", "New Year theme: off": "Yılbaşı teması: kapalı",
     "Theme: light": "Tema: açık",
     "Theme: same as the system": "Tema: sistemle aynı",
     "Interface language": "Arayüz dili",
@@ -1943,6 +1944,7 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^Happy New Year (\d{4})$/, "Mutlu yıllar $1"],
     [/^NCR issue type (.+) does not exist in (\S+), so NCRs are not used\. Set the right name in Settings → Jira → NCR issue types \(this project has: (.+)\)\.$/, "$2 projesinde $1 adlı bir NCR kayıt türü yok; bu yüzden NCR'lar kullanılmıyor. Ayarlar → Jira → NCR kayıt türleri bölümünde doğru adı girin (bu projedeki türler: $3)."],
     [/^(\d+) of (\d+) acceptance criteria covered$/, "$2 kabul kriterinden $1 tanesi kapsanıyor"],
     [/^(\d+) of (\d+) stated behaviours covered$/, "Metinde belirtilen $2 davranıştan $1 tanesi kapsanıyor"],

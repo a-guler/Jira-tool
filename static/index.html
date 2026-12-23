@@ -188,7 +188,7 @@
   .proj .picker .lbl b { font-weight:600; } .split { display:flex; } .split > button { flex:1; border-radius:6px 0 0 6px; } .split .menu > button { border-radius:0 6px 6px 0; border-left-color:color-mix(in srgb, var(--on-accent) 35%, var(--accent)); padding:4px 8px; height:100%; }
   #nav-all { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
   .side-foot { margin-top:auto; padding-top:10px; display:flex; flex-direction:column; gap:2px; } #mode { display:flex; gap:4px; flex-wrap:wrap; padding:0 8px 4px; } #mode:empty { display:none; }
-  .hbtns { display:flex; gap:6px; padding:6px 8px 0; }
+  .hbtns { display:flex; gap:6px; padding:6px 8px 0; } .hbtns button { white-space:nowrap; }
   .pages { width:100%; max-width:1480px; padding:0 20px 48px; min-width:0; }
   #page-head { position:sticky; top:0; z-index:15; background:var(--bg); margin:0 -20px 12px; padding:0 20px; border-bottom:1px solid var(--line); }
   .ph { display:flex; align-items:center; gap:4px 18px; flex-wrap:wrap; min-height:44px; } .ph h1 { font-size:15px; margin:0; white-space:nowrap; }
@@ -748,12 +748,27 @@
   .su-choices { display:grid; gap:10px; margin-top:16px; } .su-choice { flex-direction:row !important; align-items:flex-start; gap:10px; } .su-choice input { margin-top:3px; }
   .su-sum { display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; margin:0; font-size:13px; } .su-sum dt { color:var(--muted); } .su-sum dd { margin:0; word-break:break-word; }
   @media (max-width:640px) { .su-opts.two { grid-template-columns:1fr; } .su-card { padding:16px; } }
+  /* around New Year (`applyNewYear`): snow, lights and a winter landscape; all below menus and dialogs, and never in the way of a click */
+  :root[data-newyear] { --bg:#eef4fb; --flake:#8db4e6; --hill-1:#dbe8f7; --hill-2:#ffffff; --tree:#c3d6ec; }
+  :root[data-newyear][data-theme=dark] { --bg:#121a26; --flake:#dbe9ff; --hill-1:#1a2636; --hill-2:#223145; --tree:#2a3c54; }
+  .ny-snow { position:fixed; inset:0; z-index:-1; width:100%; height:100%; pointer-events:none; } .ny-snow.near { z-index:14; opacity:.34; }
+  .ny-land { position:fixed; inset:auto 0 0 0; z-index:-1; width:100%; height:150px; pointer-events:none; }
+  :root[data-newyear] #page-head::before, :root[data-newyear] #page-head::after { content:""; position:absolute; inset:100% 0 auto 0; height:20px; pointer-events:none; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='184' height='20'%3E%3Cpath d='M0 .5q23 10 46 0q23 10 46 0q23 10 46 0q23 10 46 0' fill='none' stroke='%237d8fa8'/%3E%3Cpath d='M23 7.5c3.4 0 4 3 2.9 5.4c-.9 2.1-2.2 3.5-2.9 3.5s-2-1.4-2.9-3.5c-1.1-2.4-.5-5.4 2.9-5.4z' fill='%23e5484d'/%3E%3Cpath d='M69 7.5c3.4 0 4 3 2.9 5.4c-.9 2.1-2.2 3.5-2.9 3.5s-2-1.4-2.9-3.5c-1.1-2.4-.5-5.4 2.9-5.4z' fill='%23f5b83d'/%3E%3Cpath d='M115 7.5c3.4 0 4 3 2.9 5.4c-.9 2.1-2.2 3.5-2.9 3.5s-2-1.4-2.9-3.5c-1.1-2.4-.5-5.4 2.9-5.4z' fill='%2330a46c'/%3E%3Cpath d='M161 7.5c3.4 0 4 3 2.9 5.4c-.9 2.1-2.2 3.5-2.9 3.5s-2-1.4-2.9-3.5c-1.1-2.4-.5-5.4 2.9-5.4z' fill='%233e8bff'/%3E%3Crect x='21.5' y='4.5' width='3' height='3.5' rx='.8' fill='%237d8fa8'/%3E%3Crect x='67.5' y='4.5' width='3' height='3.5' rx='.8' fill='%237d8fa8'/%3E%3Crect x='113.5' y='4.5' width='3' height='3.5' rx='.8' fill='%237d8fa8'/%3E%3Crect x='159.5' y='4.5' width='3' height='3.5' rx='.8' fill='%237d8fa8'/%3E%3C/svg%3E") repeat-x; }
+  :root[data-newyear] #page-head::after { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='184' height='20'%3E%3Ccircle cx='23' cy='12' r='7' fill='%23e5484d' opacity='.35'/%3E%3Ccircle cx='69' cy='12' r='7' fill='%23f5b83d' opacity='.35'/%3E%3Ccircle cx='115' cy='12' r='7' fill='%2330a46c' opacity='.35'/%3E%3Ccircle cx='161' cy='12' r='7' fill='%233e8bff' opacity='.35'/%3E%3C/svg%3E"); animation:ny-glow 2.6s ease-in-out infinite; }
+  @keyframes ny-glow { 50% { opacity:.15; } }
+  :root[data-newyear] #page-head { margin-bottom:24px; }
+  @media (max-width:899px) { :root[data-newyear] #page-head { position:relative; } }
+  .ny-logo { position:relative; display:inline-flex; } .ny-logo svg { position:absolute; left:-5px; top:-9px; pointer-events:none; }
+  .ny-wish { color:var(--accent); font-weight:600; white-space:nowrap; }
+  #snow-btn { padding:2px 9px; font-size:12px; } #snow-btn[aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); }
+  @media (prefers-reduced-motion: reduce) { :root[data-newyear] #page-head::after { animation:none; } }
+  @media print { .ny-snow, .ny-land, .ny-logo svg, .ny-wish, #page-head::before, #page-head::after { display:none !important; } }
 </style>
 </head>
 <body>
 <div class="shell">
   <nav class="side" aria-label="Pages">
-    <div class="brand"><img src="/logo.svg" alt="" width="22" height="22"><span>Jira Test Assistant</span></div>
+    <div class="brand"><span class="ny-logo"><img src="/logo.svg" alt="" width="22" height="22"></span><span>Jira Test Assistant</span></div>
     <div id="nav-top"></div>
     <div class="proj">
       <div class="picker" id="picker">
@@ -770,7 +785,7 @@
       <div id="mode"></div>
       <div id="nav-foot"></div>
       <button type="button" class="nav" id="sign-out" title="Sign out of this server" hidden></button>
-      <div class="hbtns"><button type="button" id="lang-btn" translate="no"></button><button type="button" id="theme-btn"></button></div>
+      <div class="hbtns"><button type="button" id="lang-btn" translate="no"></button><button type="button" id="theme-btn"></button><button type="button" id="snow-btn" hidden>❄</button></div>
     </div>
   </nav>
   <main class="pages">
@@ -1490,7 +1505,7 @@ function drawHead() {
   fill($("#page-head"), el("div", { class: "ph" }, el("h1", {}, name),
       pages.length > 1 ? el("div", { class: "ptabs", role: "tablist" }, pages.filter(([p]) => p !== "links" || CFG.link_rules || p === PAGE).map(([p, l]) => el("button", { type: "button", role: "tab", class: "ptab" + (p === PAGE ? " active" : ""), "aria-selected": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) },
         el("span", {}, l), COUNTS[p] ? el("span", { class: "count" }, COUNTS[p]) : null))) : null,
-      el("div", { class: "ph-r" },
+      el("div", { class: "ph-r" }, PAGE === "overview" ? nyWish() : null,
         read ? [read.busy ? el("span", {}, "Reading Jira…") : read.at ? el("span", {}, `Read ${ago(read.at)}`) : null,
           read.again ? el("button", { type: "button", class: "icon-b", id: "read-again", title: "Read Jira again", "aria-label": "Read Jira again", ...(read.busy ? { disabled: "" } : {}), onclick: read.again }, "↻") : null] : null,
         help ? el("button", { type: "button", class: "icon-b", title: "About this page", "aria-label": "About this page", "aria-expanded": String(helpOpen), onclick: () => { helpOpen = !helpOpen; drawHead(); } }, "?") : null)),
@@ -1779,6 +1794,7 @@ async function init(page) {
   try {
     [PROJECTS, PREFS] = await Promise.all([api("/api/projects").catch(e => { failed = e; return []; }), api("/api/prefs")]);
     applyTheme(PREFS.theme);
+    applyNewYear(PREFS.new_year !== false);
     if (PREFS.lang && PREFS.lang !== LANG) setLang(PREFS.lang, { save: false });
     const known = k => k && (failed || PROJECTS.some(p => p.key === k));
     const start = known(PREFS.last) ? PREFS.last : PREFS.pinned.map(p => p.key).find(known) || PROJECTS[0]?.key || "";
@@ -1813,6 +1829,85 @@ $("#theme-btn").onclick = () => {
   api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: next }) }).then(x => PREFS = x).catch(() => {});
 };
 applyTheme("system");
+// ------------------------------------------------------------ New Year
+// From 15 December to 6 January the pages have snow and lights, in the light and the dark theme. ❄
+// switches them off and on, which is remembered. Nothing falls where the system asks for less motion.
+const NY = { on: null, frame: 0, flakes: [] };
+const nySeason = (d = new Date()) => (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 6);
+const calmMq = matchMedia("(prefers-reduced-motion: reduce)");
+const svgOf = (cls, view, body, more = "") => { const t = document.createElement("template"); t.innerHTML = `<svg class="${cls}" viewBox="${view}" aria-hidden="true" ${more}>${body}</svg>`; return t.content.firstChild; };
+
+function applyNewYear(wanted = NY.on) {
+  NY.on = wanted;
+  const season = nySeason(), on = season && wanted === true, b = $("#snow-btn");
+  b.hidden = !season || wanted === null;
+  b.setAttribute("aria-pressed", String(on));
+  const label = on ? "New Year theme: on" : "New Year theme: off";
+  b.title = `${label} (click to change)`; b.setAttribute("aria-label", label);
+  if (on === "newyear" in document.documentElement.dataset) return;
+  document.querySelectorAll(".ny-snow, .ny-land, .ny-logo svg").forEach(x => x.remove());
+  if (on) {
+    document.documentElement.dataset.newyear = "";
+    document.body.prepend(nyLand());
+    $(".ny-land").after(el("canvas", { class: "ny-snow", "aria-hidden": "true" }));
+    document.body.append(el("canvas", { class: "ny-snow near", "aria-hidden": "true" }));
+    $(".ny-logo").append(svgOf("", "0 0 24 18", '<path d="M4 14C5 6 11 1 19 5c-3 0-4 2-3 9z" fill="#d6302b"/><path d="M3 14.5h14" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M3 16.8h14" stroke="#9fb3cc" stroke-width=".7" stroke-linecap="round"/><circle cx="19.5" cy="6" r="2.6" fill="#fff" stroke="#9fb3cc" stroke-width=".6"/>', 'width="22" height="16.5"'));
+  } else delete document.documentElement.dataset.newyear;
+  drawHead(); nySnow();
+}
+function nyWish(d = new Date()) { return "newyear" in document.documentElement.dataset ? el("span", { class: "ny-wish" }, `Happy New Year ${d.getFullYear() + (d.getMonth() === 11 ? 1 : 0)}`) : null; }
+
+/* hills with a few trees, at the bottom of the window behind everything */
+function nyLand() {
+  const tree = (x, y, h) => `<path d="M${x} ${y - h}l${h * .2} ${h * .34}h-${h * .09}l${h * .17} ${h * .3}h-${h * .1}l${h * .17} ${h * .3}h-${h * .7}l${h * .17} -${h * .3}h-${h * .1}l${h * .17} -${h * .3}h-${h * .09}z"/>`;
+  const trees = [[930, 92, 34], [962, 96, 48], [1000, 95, 38], [1290, 78, 40], [1322, 78, 58], [1362, 80, 44], [1398, 82, 30], [420, 104, 30], [448, 106, 42]];
+  return svgOf("ny-land", "0 0 1440 150", `<path d="M0 118C180 78 330 84 520 106S900 62 1120 78s230 4 320 -12V150H0z" fill="var(--hill-1)"/><g fill="var(--tree)">${trees.map(t => tree(...t)).join("")}</g><path d="M0 136C220 104 420 116 640 126s420 -34 800 -20V150H0z" fill="var(--hill-2)"/>`, 'preserveAspectRatio="xMaxYMax slice"');
+}
+
+/* the snow: small flakes fall behind the cards, where they are no dots between the letters; only a
+   few large, faint crystals pass over the text. 25 times a second, while the window is seen */
+function nySnow() {
+  clearTimeout(NY.frame); NY.frame = 0;
+  const all = [...document.querySelectorAll(".ny-snow")], ink = all.map(c => c.getContext("2d"));
+  if (!all.length || document.hidden || calmMq.matches) return all.forEach(c => { c.width = 0; });
+  const some = Math.random, dpr = Math.min(devicePixelRatio || 1, 2);
+  const flake = (near, y = -12) => { const big = some();
+    return { near, y, x: some() * innerWidth, r: near ? 6 + big * 5 : 1 + big * 2.6, v: near ? 20 + big * 14 : 16 + big * 32, a: near ? 1 : .45 + big * .5, sway: 6 + some() * 16, at: some() * 6.3 }; };
+  const size = () => {
+    all.forEach(c => { c.width = innerWidth * dpr; c.height = innerHeight * dpr; });
+    const area = innerWidth * innerHeight, many = (n, near) => Array.from({ length: Math.round(n) }, () => flake(near, some() * innerHeight));
+    NY.flakes = [...many(Math.min(170, area / 8000), false), ...many(Math.min(16, area / 85000), true)];
+  };
+  // six arms with two small twigs each
+  const crystal = (g, f, x) => { for (let k = 0; k < 6; k++) {
+    const w = f.at * .2 + k * Math.PI / 3, to = (d, turn) => [x + Math.cos(w + turn) * f.r * d, f.y + Math.sin(w + turn) * f.r * d];
+    g.moveTo(x, f.y); g.lineTo(...to(1, 0)); g.moveTo(...to(.88, .32)); g.lineTo(...to(.55, 0)); g.lineTo(...to(.88, -.32)); } };
+  size();
+  let last = 0, tone, color;
+  const next = () => { NY.frame = setTimeout(() => { const own = NY.frame; requestAnimationFrame(now => { if (NY.frame === own) draw(now); }); }, 34); };
+  const draw = now => {
+    next();
+    const dt = Math.min(.1, (now - last) / 1000); last = now;
+    if (tone !== document.documentElement.dataset.theme) { tone = document.documentElement.dataset.theme; color = getComputedStyle(document.documentElement).getPropertyValue("--flake"); }
+    if (all[0].width !== Math.floor(innerWidth * dpr) || all[0].height !== Math.floor(innerHeight * dpr)) size();
+    ink.forEach(g => { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = g.strokeStyle = color; g.lineWidth = 1.2; g.lineCap = "round"; });
+    // only the places of the flakes are wiped, not two whole windows
+    for (const f of NY.flakes) if (f.px !== undefined) { const m = f.r + 3; ink[+f.near].clearRect(f.px - m, f.y - m, 2 * m, 2 * m); }
+    NY.flakes.forEach((f, i) => {
+      f.y += f.v * dt; f.at += dt;
+      if (f.y > innerHeight + 12) f = NY.flakes[i] = flake(f.near);
+      const g = ink[+f.near], x = f.px = f.x + Math.sin(f.at * .7) * f.sway; g.globalAlpha = f.a; g.beginPath();
+      if (f.near) { crystal(g, f, x); g.stroke(); } else { g.arc(x, f.y, f.r, 0, 6.3); g.fill(); }
+    });
+  };
+  next();
+}
+document.addEventListener("visibilitychange", () => { applyNewYear(); nySnow(); });
+calmMq.addEventListener("change", nySnow);
+$("#snow-btn").onclick = () => {
+  const on = !NY.on; applyNewYear(on);
+  api("/api/prefs", { method: "PUT", body: JSON.stringify({ new_year: on }) }).then(x => PREFS = x).catch(() => {});
+};
 $("#lang-btn").onclick = () => setLang(LANG === "en" ? "tr" : "en");
 { let l = null; try { l = localStorage.getItem("lang"); } catch {}
   setLang(l || ((navigator.language || "").toLowerCase().startsWith("tr") ? "tr" : "en"), { save: false }); }

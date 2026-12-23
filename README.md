@@ -1046,6 +1046,8 @@ Projects live for years, so the app remembers the ones you work on:
 - **Dark mode.** The button at the bottom of the menu switches between *same as the system*
   (the default, which follows Windows/macOS as it changes), light and dark. The choice is saved
   with your other preferences.
+- **New Year theme.** From 15 December to 6 January the app has snow, lights and a winter landscape. The ❄ button beside the
+  theme button switches it off and on.
 - **History stays small.** The app keeps a short summary of every analysis for good. It keeps the
   full reports only for the latest 20 runs of each project.
 
@@ -1488,7 +1490,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/privacy/sent/{id}` | the text of one of the last 50 requests |
 | POST | `/api/settings/models?target=chat\|embedding` | models the AI / embedding server lists (`/v1/models`) |
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
-| GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"mode":"lead"}` (`engineer`, `lead`), `{"order":["ABC","XYZ"]}`) |
+| GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"new_year":false}`, `{"mode":"lead"}` (`engineer`, `lead`), `{"order":["ABC","XYZ"]}`) |
 | GET | `/api/lead/portfolio` | Portfolio: every pinned project with its health (`level`, `reasons`), trend and what waits |
 | GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
 | GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |

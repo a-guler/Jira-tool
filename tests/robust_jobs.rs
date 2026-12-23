@@ -310,6 +310,12 @@ async fn two_preference_changes_at_once_are_both_kept() {
     }
     let bad = json!({"theme": "dark", "mode": "chief"});
     assert_eq!(up.send("PUT", "/api/prefs", bad).await.0, 400);
+    // the snow around New Year is there until it is switched off, and other changes keep that
+    assert_eq!(up.get("/api/prefs").await["new_year"], json!(true));
+    up.send("PUT", "/api/prefs", json!({"new_year": false}))
+        .await;
+    up.send("PUT", "/api/prefs", json!({"theme": "dark"})).await;
+    assert_eq!(up.get("/api/prefs").await["new_year"], json!(false));
 }
 
 #[tokio::test]

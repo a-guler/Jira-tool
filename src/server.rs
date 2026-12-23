@@ -1157,6 +1157,9 @@ pub struct Prefs {
     /// "system" (follow the OS), "light" or "dark".
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Snow and lights around New Year; the page knows the days.
+    #[serde(default = "yes")]
+    pub new_year: bool,
     /// "engineer" (one project at a time) or "lead" (all pinned projects).
     #[serde(default = "default_mode")]
     pub mode: String,
@@ -1174,6 +1177,7 @@ impl Default for Prefs {
             pinned: vec![],
             last: None,
             theme: default_theme(),
+            new_year: true,
             mode: default_mode(),
             lang: String::new(),
             setup: String::new(),
@@ -1210,6 +1214,7 @@ struct PrefsPatch {
     order: Option<Vec<String>>,
     /// "system", "light" or "dark".
     theme: Option<String>,
+    new_year: Option<bool>,
     /// "engineer" or "lead".
     mode: Option<String>,
     /// "en" or "tr".
@@ -1272,6 +1277,7 @@ async fn put_prefs(
                 .pinned
                 .sort_by_key(|x| order.iter().position(|k| *k == x.key).unwrap_or(usize::MAX));
         }
+        prefs.new_year = p.new_year.unwrap_or(prefs.new_year);
         for (new, field) in [
             (p.theme, &mut prefs.theme),
             (p.mode, &mut prefs.mode),
