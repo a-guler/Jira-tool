@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use jira_test_assistant::config::{JiraDeployment, Settings};
 use jira_test_assistant::jira::{JiraApi, JiraClient};
 use jira_test_assistant::models::{TestRun, TestStep};
-use jira_test_assistant::release::{last_runs, LastRun};
+use jira_test_assistant::release::{LastRun, RecentRuns};
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
 
@@ -57,10 +57,14 @@ fn last_run_is_the_newest_result() {
         status: s.into(),
     };
     // newest execution first; a TODO there does not hide the older FAIL
-    let l = last_runs(&[
-        ("E-3".into(), vec![run("T-1", "TODO"), run("T-2", "PASS")]),
-        ("E-2".into(), vec![run("T-1", "FAIL"), run("T-2", "FAIL")]),
-    ]);
+    let mut recent = RecentRuns {
+        runs: vec![
+            ("E-3".into(), vec![run("T-1", "TODO"), run("T-2", "PASS")]),
+            ("E-2".into(), vec![run("T-1", "FAIL"), run("T-2", "FAIL")]),
+        ],
+        ..Default::default()
+    };
+    let l = recent.last();
     assert_eq!(
         l.get("T-1"),
         Some(&LastRun {
@@ -69,8 +73,13 @@ fn last_run_is_the_newest_result() {
         })
     );
     assert_eq!(l["T-2"].status, "PASS");
-    let empty: BTreeMap<String, LastRun> = last_runs(&[]);
-    assert!(empty.is_empty());
+    // the older execution was run last
+    for (e, day) in [("E-3", "2026-11-02"), ("E-2", "2026-11-09")] {
+        let of = (e.to_string(), "T-2".to_string());
+        recent.days.insert(of, day.into());
+    }
+    assert_eq!(recent.last()["T-2"].status, "FAIL");
+    assert!(RecentRuns::default().last().is_empty());
 }
 
 #[tokio::test]

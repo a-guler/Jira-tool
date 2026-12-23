@@ -1,0 +1,264 @@
+//! What a requirement's result in the portfolio rests on: tests that are linked with it although
+//! they are in another Jira project, the last run of a test, and matches that the text of the
+//! product shows.
+use std::sync::{Arc, Mutex};
+
+use anyhow::Result;
+use async_trait::async_trait;
+use jira_test_assistant::ai::Ai;
+use jira_test_assistant::analyzer::Analyzer;
+use jira_test_assistant::config::Settings;
+use jira_test_assistant::jira::JiraApi;
+use jira_test_assistant::models::{Issue, Link, Project, TestRun, Version};
+use jira_test_assistant::portfolio::compare::Which;
+use jira_test_assistant::portfolio::proof::DOUBT_SYSTEM;
+use jira_test_assistant::portfolio::views::World;
+use jira_test_assistant::portfolio::{save_map, Followed, Item, Map, Relation};
+use jira_test_assistant::progress::Tracker;
+use jira_test_assistant::store::Store;
+use serde_json::{json, Value};
+
+/// The project MAP uses the product RAD. The tests of MAP are in the Jira project QA.
+struct Jira;
+
+fn issue(key: &str, kind: &str, summary: &str, links: &[(&str, &str)]) -> Issue {
+    Issue {
+        key: key.into(),
+        issue_type: kind.into(),
+        summary: summary.into(),
+        done: kind == "Story",
+        links: links
+            .iter()
+            .map(|(k, of)| Link {
+                key: k.to_string(),
+                issue_type: of.to_string(),
+                link_type: "Tested by".into(),
+                direction: "outward".into(),
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn all() -> Vec<Issue> {
+    let test = |k, s| issue(k, "Test", s, &[]);
+    let run = |k: &str, day: &str| Issue {
+        created: format!("2026-{day}T09:00:00.000+0000"),
+        ..issue(k, "Test Execution", "Run", &[])
+    };
+    vec![
+        issue(
+            "RAD-1",
+            "Story",
+            "Show radar tracks on the map",
+            &[("RAD-10", "Test")],
+        ),
+        issue("RAD-2", "Story", "Export the operator report", &[]),
+        Issue {
+            done: false,
+            ..issue("RAD-3", "Story", "Play an alarm sound", &[])
+        },
+        test("RAD-10", "Radar tracks are drawn"),
+        issue(
+            "MAP-1",
+            "Story",
+            "Show radar tracks on the map",
+            &[("QA-5", "Test")],
+        ),
+        issue("MAP-2", "Story", "Print the operator badge", &[]),
+        issue("MAP-3", "Story", "Hide radar tracks by speed", &[]),
+        issue("MAP-4", "Story", "Play an alarm sound", &[]),
+        run("MAP-50", "11-02"),
+        test("QA-5", "Tracks are shown"),
+        test("QA-6", "Nothing of the map"),
+        // edited last, but the older one
+        run("QA-20", "10-01"),
+        run("QA-21", "11-01"),
+    ]
+}
+
+#[async_trait]
+impl JiraApi for Jira {
+    async fn list_projects(&self) -> Result<Vec<Project>> {
+        Ok(vec![])
+    }
+    async fn search(&self, jql: &str, _: usize) -> Result<Vec<Issue>> {
+        let mut l = all();
+        match jql.strip_prefix("key in (").and_then(|r| r.split_once(')')) {
+            Some((keys, _)) => l.retain(|i| keys.split(", ").any(|k| k == i.key)),
+            None => l.retain(|i| {
+                let project = i.key.split('-').next().unwrap();
+                jql.contains(&format!("project = \"{project}\""))
+                    && jql.contains(&format!("\"{}\"", i.issue_type))
+            }),
+        }
+        Ok(l)
+    }
+    async fn issue_types(&self, _: &str) -> Result<Vec<String>> {
+        Ok(["Story", "Test", "Test Execution"].map(String::from).into())
+    }
+    async fn versions(&self, _: &str) -> Result<Vec<Version>> {
+        Ok(vec![])
+    }
+    async fn execution_runs(&self, key: &str) -> Result<Option<Vec<TestRun>>> {
+        let run = |test: &str, status: &str| TestRun {
+            test: test.into(),
+            status: status.into(),
+        };
+        Ok(Some(match key {
+            "QA-20" => vec![run("QA-5", "FAIL"), run("QA-6", "PASS")],
+            "QA-21" => vec![run("QA-5", "PASS")],
+            _ => vec![run("RAD-10", "FAIL")],
+        }))
+    }
+    async fn create_issue(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[String],
+        _: Option<&str>,
+    ) -> Result<String> {
+        unreachable!()
+    }
+    async fn link(&self, _: &str, _: &str, _: &str) -> Result<()> {
+        unreachable!()
+    }
+}
+
+/// Calls everything covered. Asked a second time, it sees that RAD-2 is something else, but
+/// insists on MAP-3 with words that nobody wrote.
+#[derive(Default)]
+struct Hasty(Mutex<Vec<String>>);
+#[async_trait]
+impl Ai for Hasty {
+    async fn complete(&self, system: &str, user: &str, _: Option<&Value>) -> Result<String> {
+        let again = system.starts_with(DOUBT_SYSTEM);
+        let mut items = vec![];
+        for (n, need) in user.split("=== Need ").skip(1).enumerate() {
+            let (cap, quote) = match need {
+                x if x.contains("[MAP-1]") => ("RAD-1", "show radar tracks on the map"),
+                x if x.contains("[MAP-2]") => ("RAD-2", ""),
+                x if x.contains("[MAP-3]") => ("RAD-1", "hides slow tracks automatically"),
+                _ => ("RAD-3", "Play an alarm sound"),
+            };
+            if again {
+                self.0.lock().unwrap().push(cap.to_string());
+            }
+            let verdict = match again && cap == "RAD-2" {
+                true => "missing",
+                false => "covered",
+            };
+            items.push(json!({"n": n + 1, "capabilities": [cap], "quote": quote,
+                "verdict": verdict, "delta": "", "kind": "none"}));
+        }
+        Ok(json!({ "items": items }).to_string())
+    }
+}
+
+fn analyzer() -> (Analyzer, Arc<Hasty>) {
+    let ai = Arc::new(Hasty::default());
+    let mut s = Settings::demo();
+    s.demo_mode = false;
+    s.requirement_types = vec!["Story".into()];
+    let a = Analyzer {
+        s,
+        jira: Arc::new(Jira),
+        ai: ai.clone(),
+        store: Arc::new(Store::open(":memory:").unwrap()),
+        embedder: None,
+    };
+    (a, ai)
+}
+
+#[tokio::test]
+async fn a_linked_test_of_another_project_counts() {
+    let (a, _) = analyzer();
+    let f = a.fetch_all("MAP").await.unwrap();
+    let keys: Vec<&str> = f.tests.iter().map(|t| t.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["QA-5"],
+        "linked by \"Tested by\"; QA-6 is not linked"
+    );
+}
+
+#[tokio::test]
+async fn the_last_run_counts_not_the_execution_that_was_edited_last() {
+    let (a, _) = analyzer();
+    let last = a.recent_execution_runs("QA", "").await.last();
+    assert_eq!(last["QA-5"].status, "PASS");
+    assert_eq!(last["QA-5"].execution, "QA-21");
+    assert_eq!(last["QA-6"].status, "PASS");
+}
+
+#[tokio::test]
+async fn a_match_counts_only_when_the_product_says_so() {
+    let (a, ai) = analyzer();
+    let followed: Vec<Followed> = vec![
+        ("MAP".into(), "Map Viewer".into()),
+        ("RAD".into(), "Radar".into()),
+    ];
+    let item = |id: &str, kind: &str| Item {
+        id: id.into(),
+        project: id.into(),
+        kind: kind.into(),
+        ..Default::default()
+    };
+    let uses = Relation {
+        from: "MAP".into(),
+        to: "RAD".into(),
+        kind: "uses".into(),
+        ..Default::default()
+    };
+    let map = Map {
+        items: vec![item("MAP", "project"), item("RAD", "product")],
+        relations: vec![uses],
+        ..Default::default()
+    };
+    save_map(&a.store, &map, &followed).unwrap();
+    let t = Tracker::new("portfolio:");
+    a.compare_portfolio(&followed, Which::default(), &t)
+        .await
+        .unwrap();
+    let mut again = ai.0.lock().unwrap().clone();
+    again.sort();
+    assert_eq!(again, ["RAD-1", "RAD-2"], "only what is doubtful");
+
+    let w = World::load(&a, &followed).unwrap();
+    let v = w.needs_view("MAP", None).unwrap();
+    let need = |key: &str| {
+        let all = v["needs"].as_array().unwrap();
+        all.iter().find(|n| n["key"] == key).unwrap().clone()
+    };
+    // shown by the text of the product, and its own test passed in the other project; that the
+    // product's test failed here is named
+    let n = need("MAP-1");
+    assert_eq!((&n["status"], &n["tests"]), (&json!("covered"), &json!(1)));
+    assert_eq!(n["by"][0]["quote"], "show radar tracks on the map");
+    assert_eq!(n["verified"], "passed");
+    assert_eq!(n["failures"][0]["key"], "RAD-10");
+    assert_eq!(n["failures"][0]["of"], "Radar");
+    // nothing to quote: something else
+    let n = need("MAP-2");
+    assert_eq!(
+        (&n["status"], n["by"][0]["caps"].as_array()),
+        (&json!("missing"), Some(&vec![]))
+    );
+    // the quote is not in the product
+    let n = need("MAP-3");
+    assert_eq!(
+        (&n["status"], &n["by"][0]["how"]),
+        (&json!("check"), &json!("unproven"))
+    );
+    assert_eq!(n["by"][0]["caps"][0]["key"], "RAD-1");
+    // the product has it, but it is not finished
+    let n = need("MAP-4");
+    assert_eq!(n["status"], "later");
+    assert_eq!(n["by"][0]["caps"][0]["ready"], false);
+
+    // nothing is left to ask, also about what could not be shown
+    let d = w.overview();
+    assert_eq!(d["relations"][0]["to_compare"], 0, "{d}");
+}

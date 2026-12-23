@@ -10,6 +10,7 @@
 //!   their tests with the last results, and the NCRs and bugs about them. ([`read`])
 //! - A relation is **compared**: every need of the one with the capabilities of the other, by the
 //!   links in Jira, the similarity of the texts and the AI. What the user decides stays. ([`compare`])
+//!   Where several products each cover a part of a need, the AI judges them together. ([`joint`])
 //! - The **views** are made from what was read and compared, without asking Jira or the AI:
 //!   needs and deltas, capabilities by project, impact, test scope. ([`views`], [`export`])
 //! - For the wider picture, the capabilities of a product are in **groups**: the components or
@@ -18,7 +19,9 @@ pub mod compare;
 pub mod export;
 pub mod family;
 pub mod groups;
+pub mod joint;
 mod picture;
+pub mod proof;
 pub mod read;
 pub mod views;
 
@@ -338,6 +341,10 @@ pub(crate) fn fit_key(r: &Relation) -> String {
 pub(crate) fn asks_key(id: &str) -> String {
     format!("portfolio:asks:{id}")
 }
+/// What the products an item uses cover together.
+pub(crate) fn joint_key(id: &str) -> String {
+    format!("portfolio:joint:{id}")
+}
 
 /// Where a need stands. The order is the one between several products: the best counts.
 pub const COVERED: &str = "covered";
@@ -347,15 +354,27 @@ pub const PARTIAL: &str = "partial";
 /// Only this project's: nothing a product would offer
 pub const OWN: &str = "own";
 pub const MISSING: &str = "missing";
+/// A product may cover it: similar wording or a link says so, but the AI has not judged it
+pub const CHECK: &str = "check";
 /// Not compared yet
 pub const OPEN: &str = "open";
-pub const STATES: [&str; 6] = [COVERED, LATER, PARTIAL, MISSING, OWN, OPEN];
+pub const STATES: [&str; 7] = [COVERED, LATER, PARTIAL, MISSING, CHECK, OWN, OPEN];
+
+/// What a delta is about.
+pub const KINDS: [&str; 5] = ["function", "limit", "interface", "data", "environment"];
+
+/// The kind of a delta as the AI or a page names it; what is not known is about the function.
+pub(crate) fn kind_of(word: &str) -> &'static str {
+    let w = word.trim().to_lowercase();
+    KINDS.iter().find(|k| **k == w).unwrap_or(&KINDS[0])
+}
 
 pub(crate) fn rank(status: &str) -> u8 {
     match status {
-        COVERED => 5,
-        LATER => 4,
-        PARTIAL => 3,
+        COVERED => 6,
+        LATER => 5,
+        PARTIAL => 4,
+        CHECK => 3,
         OWN => 2,
         MISSING => 1,
         _ => 0,
@@ -370,8 +389,8 @@ pub(crate) fn tally<'a>(states: impl Iterator<Item = &'a str>) -> Value {
         *n.entry(s).or_default() += 1;
         total += 1;
     }
-    // what only the project has and what was not compared says nothing about the product
-    let asked = total - n[OWN] - n[OPEN];
+    // what only the project has and what was not judged says nothing about the product
+    let asked = total - n[OWN] - n[OPEN] - n[CHECK];
     let pct = (asked > 0).then(|| (100.0 * n[COVERED] as f64 / asked as f64).round());
     let mut v = json!(n);
     v["total"] = json!(total);

@@ -2,7 +2,7 @@
 //!
 //! No AI: tests of the stories in the release must run; tests of other stories in the same
 //! components follow, ordered by risk (story priority, NCRs in the component, earlier problems).
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -57,6 +57,8 @@ pub fn is_result(status: &str) -> bool {
 #[derive(Default)]
 pub struct RecentRuns {
     pub runs: Vec<(String, Vec<crate::models::TestRun>)>,
+    /// The day a test was run in an execution (execution, test), for tests with different results
+    pub days: HashMap<(String, String), String>,
     /// What could not be read, for the page: results may be missing or older than they should be.
     pub note: Option<String>,
 }
@@ -77,26 +79,38 @@ pub fn failed(status: &str) -> bool {
     matches!(status, "FAIL" | "FAILED" | "BLOCKED" | "ABORTED")
 }
 
-/// Latest result per test from `executions`, newest execution first: a test keeps the result of
-/// the newest execution that ran it.
-pub fn last_runs(
-    executions: &[(String, Vec<crate::models::TestRun>)],
-) -> BTreeMap<String, LastRun> {
-    let mut out: BTreeMap<String, LastRun> = BTreeMap::new();
-    for (exec, runs) in executions {
-        for r in runs {
-            if is_result(&r.status) && !out.contains_key(&r.test) {
-                out.insert(
-                    r.test.clone(),
-                    LastRun {
-                        status: r.status.clone(),
-                        execution: exec.clone(),
-                    },
-                );
+impl RecentRuns {
+    /// Latest result per test: the one of the last day it was run, where that is known, else of
+    /// the newest execution.
+    pub fn last(&self) -> BTreeMap<String, LastRun> {
+        let day = |exec: &str, test: &str| self.days.get(&(exec.to_string(), test.to_string()));
+        let mut out: BTreeMap<String, LastRun> = BTreeMap::new();
+        for (exec, runs) in &self.runs {
+            for r in runs.iter().filter(|r| is_result(&r.status)) {
+                let after = |l: &LastRun| {
+                    let (new, old) = (day(exec, &r.test), day(&l.execution, &r.test));
+                    new.zip(old).is_some_and(|(new, old)| new > old)
+                };
+                if out.get(&r.test).is_none_or(after) {
+                    let (status, execution) = (r.status.clone(), exec.clone());
+                    out.insert(r.test.clone(), LastRun { status, execution });
+                }
             }
         }
+        out
     }
-    out
+
+    /// The executions in which a test has another result than in another one.
+    fn disagree(&self) -> BTreeSet<&str> {
+        let mut of: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+        for (exec, runs) in &self.runs {
+            for r in runs.iter().filter(|r| is_result(&r.status)) {
+                of.entry(&r.test).or_default().push((exec, &r.status));
+            }
+        }
+        let differ = of.into_values().filter(|l| l.iter().any(|x| x.1 != l[0].1));
+        differ.flatten().map(|x| x.0).collect()
+    }
 }
 
 /// Build the regression set. `in_release`: keys of the stories in the release; `reqs`: all
@@ -346,7 +360,7 @@ impl Analyzer {
             "project = \"{project}\" AND issuetype = \"{}\" ORDER BY key",
             self.s.test_issue_type
         );
-        let (in_release, reqs, tests, ncrs) = tokio::try_join!(
+        let (in_release, reqs, mut tests, ncrs) = tokio::try_join!(
             self.jira.search(&q_release, 2000),
             self.jira.search(&q_reqs, 5000),
             self.jira.search(&q_tests, 5000),
@@ -372,6 +386,7 @@ impl Analyzer {
                 reqs.push(r.clone());
             }
         }
+        self.add_linked_tests(&reqs, &mut tests).await;
         let in_release: BTreeSet<String> = in_release.into_iter().map(|r| r.key).collect();
         let stale: BTreeSet<String> = self
             .store
@@ -382,7 +397,7 @@ impl Analyzer {
             .filter_map(|s| s["test"].as_str().map(String::from))
             .collect();
         let recent = self.recent_execution_runs(project, "").await;
-        let last = last_runs(&recent.runs);
+        let last = recent.last();
         let mut set = regression_set(version, &in_release, &reqs, &tests, &ncrs, &stale, &last);
         set["results_note"] = json!(recent.note);
         // untested stories that already have test drafts waiting (to review or approved)
@@ -411,17 +426,19 @@ impl Analyzer {
         let list = match self.jira.search(&q, 16).await {
             Ok(mut l) => {
                 l.retain(|e| e.key != skip);
+                // the newest one first: an old one that was edited last is still old
+                l.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.key.cmp(&a.key)));
                 l.truncate(15);
                 l
             }
             Err(e) => {
                 tracing::warn!("reading test executions of {project} failed: {e:#}");
                 return RecentRuns {
-                    runs: vec![],
                     note: Some(
                         "The project's test executions could not be read from Jira, so test results are missing here."
                             .into(),
                     ),
+                    ..Default::default()
                 };
             }
         };
@@ -438,10 +455,25 @@ impl Analyzer {
                 }
             }
         }
-        RecentRuns {
+        let mut recent = RecentRuns {
             runs: out,
             note: unread_note(&unread),
+            ..Default::default()
+        };
+        // several results of a test: the day of each says which one is the last
+        let asked: Vec<String> = recent.disagree().into_iter().map(String::from).collect();
+        let days = futures::future::join_all(asked.iter().map(|e| self.jira.run_dates(e))).await;
+        for (exec, days) in asked.into_iter().zip(days) {
+            match days {
+                Ok(l) => recent.days.extend(
+                    l.into_iter()
+                        .flatten()
+                        .map(|(test, day)| ((exec.clone(), test), day)),
+                ),
+                Err(e) => tracing::warn!("run dates of {exec} not read: {e:#}"),
+            }
         }
+        recent
     }
 
     /// Create a test execution for `version` with `tests` in Jira.

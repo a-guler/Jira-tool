@@ -511,6 +511,10 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Reading** (`read.rs`): one search per Jira project for stories, tests, NCRs, bugs and executions, kept
   as a `Side` under `portfolio:side:<item>` with the runs and the links to other projects.
   Three projects are read side by side; `polite.rs` still limits the requests of all of them together.
+  Tests linked with a story from other Jira projects are added (`Analyzer::add_linked_tests`, also used by the
+  analysis, traceability and regression), and the last executions of up to three such projects are read for their
+  results (`Ran::elsewhere`). `World::load` leaves those out that belong to another item of the map: how a
+  product's test went there says nothing about the project.
   `Side::needs` are the stories, or the requirements of the specifications if `basis` says so or there are no
   stories; `Side::offers` are the stories.
 - **Comparison** (`compare.rs`): per relation, the candidates of a need come from the links and the
@@ -518,7 +522,20 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   texts, so a second run asks only for what changed. Relations are compared side by side, with one
   semaphore of `ai_concurrency` for all of them; every answer is cached, so a cancelled run costs nothing twice. Manual results stay until the text of the need
   changes. Kept under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`.
-  Needs that a product does not cover are grouped by similarity (`portfolio:asks:<product>`), and so are
+  A verdict quotes the words of the capability that show it (`Match::quote`). `proof.rs` checks that they are in its
+  text and that a named capability is alike or linked; what is doubtful is asked once more with the named
+  capabilities only (`DOUBT_SYSTEM`). Still without a quote it is `how: unproven`, which stands as `check` and
+  is not asked again until a text changes. Matches of versions before 0.89 have no quote and are open again.
+  A capability that is neither done nor in a released version makes covered `later` (`Stand::unfinished`).
+  Without an answer of the AI a match is `how: similarity` with the capabilities that are linked or read alike;
+  `Match::standing` makes that `check`, also for data of earlier versions, and it counts neither as covered nor as a
+  use of the capability (`Stand::used`). `Match::kind` is what a delta is about (`KINDS`).
+- **Products together** (`joint.rs`): after the relations, the needs that two or more products cover partly and none
+  covers fully are judged again with the parts of all of them (`JOINT_SYSTEM`), kept under `portfolio:joint:<item>`.
+  A verdict holds while its fingerprint does (the need, the capabilities and the deltas of each product);
+  `World::whole` puts it over the best single result. `delta_state` derives open / implemented / tested from the
+  story and the project's own tests; it is not stored.
+- **Requests** (`compare.rs`): needs that a product does not cover are grouped by similarity (`portfolio:asks:<product>`), and so are
   the stories that the first variant does not have (`portfolio:asks:~<family>`).
 - **Views** (`views.rs`, `family.rs`): `World` loads everything once and derives the pages from it, without
   Jira or the AI: overview, needs with the test scope, capabilities, families and impact. `reach` follows a
@@ -945,7 +962,9 @@ Routes: `GET /api/projects/{key}/bugs/steps?test=`, `POST …/bugs/draft`, `POST
 
 ### Regression set: last runs and test executions (`release.rs`)
 `recent_runs` reads the results of up to 15 test executions updated in the last 120 days;
-`last_runs` keeps each test's newest result (to-do runs do not hide an older one). A test that
+`RecentRuns::last` keeps each test's last result (to-do runs do not hide an older one). The executions are taken
+newest first by the day they were created. Where a test has different results in several of them, the days of its
+runs (`run_dates`) decide, read only for those executions. A test that
 failed or was blocked last time is a must. `create_execution` creates the execution (type from the
 test plan & execution settings, fix version = the release) and calls `add_tests_to_execution`: Xray on Data
 Center (`/rest/raven/1.0/api/testexec/{key}/test`), Xray Cloud, or issue links.

@@ -172,6 +172,25 @@ async fn needs_deltas_and_scope() {
     assert_eq!(later["by"][0]["from_version"], "2.4");
     let shop = with(&v["products"], "id", "SHOP");
     assert_eq!(shop["upgrade"]["needs"], 1, "{shop}");
+    // two products that each do a part cover it together, one of them in a later version; that
+    // needs a test of the project
+    let both = with(&v["needs"], "key", "KIOSK-10");
+    assert_eq!(both["status"], "later", "{both}");
+    assert_eq!(list(&both["together"]).len(), 2);
+    assert!(list(&both["by"]).iter().all(|b| b["status"] == "partial"));
+    assert_eq!(both["verified"], "no_test");
+    // how far each delta is, and what it is about
+    let delta = |k: &str| {
+        let n = with(&v["needs"], "key", k);
+        [&n["kind"], &n["state"]].map(|x| x.as_str().unwrap().to_string())
+    };
+    assert_eq!(delta("KIOSK-2"), ["interface", "tested"]);
+    assert_eq!(delta("KIOSK-7"), ["interface", "implemented"]);
+    assert_eq!(delta("KIOSK-4"), ["limit", "open"]);
+    assert_eq!(delta("KIOSK-1"), ["", ""]);
+    let all = c.get("/api/portfolio").await;
+    let n = &with(&all["items"], "id", "KIOSK")["deltas"];
+    assert_eq!((&n["tested"], &n["implemented"]), (&json!(1), &json!(1)));
     // what is project-specific is not counted
     let n = &v["counts"];
     assert_eq!(n["asked"].as_i64(), Some(n["total"].as_i64().unwrap() - 1));
@@ -180,6 +199,8 @@ async fn needs_deltas_and_scope() {
     let s = &v["scope"];
     assert!(list(&s["tests"]).iter().any(|t| t["key"] == "SHOP-104"));
     with(&s["delta"], "key", "KIOSK-4");
+    let both = with(&s["delta"], "key", "KIOSK-10");
+    assert_eq!(list(&both["together"]).len(), 2);
     let full = with(&s["full"], "key", "KIOSK-6");
     assert_eq!(list(&full["delta"]).len(), 1);
 
@@ -215,12 +236,36 @@ async fn manual_results_are_kept() {
     let n = need(&v, "KIOSK-6");
     assert_eq!(n["status"], "covered", "{n}");
     assert_eq!(n["by"][0]["how"], "manual");
+    // of products together: also that they leave something open
+    let both = json!({"from": "KIOSK", "to": "*", "needs": [need(&v, "KIOSK-10")["id"]],
+        "status": "partial", "delta": "The receipt names both.", "kind": "data"});
+    c.send("PUT", "/api/portfolio/match", both.clone()).await;
+    c.run(json!({"compare": true, "again": true})).await;
+    let w = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let n = need(&w, "KIOSK-10");
+    assert_eq!(
+        (&n["status"], &n["kind"]),
+        (&json!("partial"), &json!("data"))
+    );
+    assert_eq!(
+        (&n["joint"], &n["delta"]),
+        (&json!("manual"), &both["delta"])
+    );
+    let mut auto = both.clone();
+    auto["status"] = json!("auto");
+    c.send("PUT", "/api/portfolio/match", auto).await;
+    // only of what several products cover in parts
+    let mut one = both;
+    one["needs"] = json!([need(&w, "KIOSK-4")["id"]]);
+    let (status, _) = c.try_send("PUT", "/api/portfolio/match", one).await;
+    assert_eq!(status, 400);
     // removed: the next comparison decides
     d["status"] = json!("auto");
     c.send("PUT", "/api/portfolio/match", d).await;
     c.run(json!({"compare": true})).await;
     let v = c.get("/api/portfolio/items/KIOSK/needs").await;
     assert_eq!(need(&v, "KIOSK-6")["status"], "missing");
+    assert_eq!(need(&v, "KIOSK-10")["joint"], "ai");
 }
 
 #[tokio::test]
@@ -360,13 +405,13 @@ async fn variants_of_a_family_side_by_side() {
     assert_eq!(list(&v["suggestions"]["families"]).len(), 0);
     let f = &v["families"][0];
     assert_eq!(f["items"], json!(["KDESK", "KIOSK"]));
-    assert_eq!(f["to_compare"], 9);
+    assert_eq!(f["to_compare"], 10);
 
     // only the family: the needs of the products are left for later
     let p = c
         .run(json!({"compare": true, "family": "Store Kiosk"}))
         .await;
-    assert_eq!(p["note"], "9 stories of variants compared.");
+    assert_eq!(p["note"], "10 stories of variants compared.");
     let v = c.get("/api/portfolio").await;
     assert_eq!(v["families"][0]["to_compare"], 0);
     assert!(list(&v["relations"]).iter().all(|r| r["to_compare"] != 0));

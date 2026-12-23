@@ -302,6 +302,8 @@ impl Analyzer {
         // the fields of the stories to work on are checked; a test may belong to a finished one
         let mut issues: Vec<Issue> = fetched.reqs.clone();
         let (reqs, mut tests) = (fetched.all(), fetched.tests);
+        // those of another project have its components and labels
+        tests.retain(|t| crate::portfolio::read::project_of(&t.key) == project);
         let (ncr_types, _) = self.ncr_types_for(project).await;
         let ncr_types: Vec<String> = ncr_types
             .into_iter()

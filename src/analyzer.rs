@@ -309,13 +309,45 @@ impl Analyzer {
             self.jira.search(&reqs_jql, MAX_REQUIREMENTS),
             self.jira.search(&tests_jql, MAX_TESTS),
         );
-        let (reqs, tests) = (reqs?, tests?);
+        let (reqs, mut tests) = (reqs?, tests?);
+        self.add_linked_tests(&reqs, &mut tests).await;
         tracing::info!(
             "{project}: {} requirements, {} tests",
             reqs.len(),
             tests.len()
         );
         Ok((reqs, tests))
+    }
+
+    /// Add the tests linked with these stories that are not among those of the project: tests of
+    /// other Jira projects, and those beyond the limit. Their stories would look untested.
+    pub async fn add_linked_tests(&self, stories: &[Issue], tests: &mut Vec<Issue>) {
+        use futures::stream::{self, StreamExt};
+        let is_test = |t: &str| t.eq_ignore_ascii_case(self.s.test_issue_type.trim());
+        let have: HashSet<&str> = tests.iter().map(|t| t.key.as_str()).collect();
+        let links = stories.iter().flat_map(|s| &s.links);
+        let more: std::collections::BTreeSet<&str> = links
+            .filter(|l| is_test(&l.issue_type) && !have.contains(l.key.as_str()))
+            .map(|l| l.key.as_str())
+            .collect();
+        let more: Vec<&str> = more.into_iter().take(MAX_TESTS).collect();
+        let read = more.chunks(100).map(|some| async move {
+            let jql = format!("key in ({})", some.join(", "));
+            self.jira.search(&jql, some.len()).await
+        });
+        // a few at a time, in their order
+        let read: Vec<_> = read.collect();
+        let mut found = stream::iter(read).buffered(3);
+        let mut new = Vec::new();
+        while let Some(r) = found.next().await {
+            match r {
+                Ok(l) => new.extend(l.into_iter().filter(|t| is_test(&t.issue_type))),
+                Err(e) => tracing::warn!("linked tests of other projects not read: {e:#}"),
+            }
+        }
+        drop(found);
+        new.retain(|t| !tests.iter().any(|x| x.key == t.key));
+        tests.extend(new);
     }
 
     /// [`Analyzer::fetch`], and the stories the filter leaves out. Finished stories are not
@@ -333,7 +365,8 @@ impl Analyzer {
                 .await
         };
         let (fetched, others) = tokio::join!(self.fetch(project), others);
-        let ((reqs, tests), mut others) = (fetched?, others?);
+        let ((reqs, mut tests), mut others) = (fetched?, others?);
+        self.add_linked_tests(&others, &mut tests).await;
         let mut notes = limit_warnings(reqs.len(), tests.len());
         if others.len() >= MAX_OTHERS {
             notes.push(format!(

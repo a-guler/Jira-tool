@@ -6,9 +6,10 @@ use serde_json::{json, Value};
 
 use super::compare::{fit, state, wanted, Fit, Match};
 use super::groups::Groups;
+use super::joint::{joints, Joints, Whole};
 use super::read::{project_of, side, Ability, Side};
 use super::{asks_key, pair, rank, tally, Followed, Item, Map, Relation};
-use super::{COVERED, LATER, MISSING, OPEN, OWN, PARTIAL};
+use super::{CHECK, COVERED, LATER, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::Analyzer;
 use crate::models::Version;
 use crate::release::failed;
@@ -22,6 +23,8 @@ pub struct World {
     pub(super) asks: HashMap<String, Vec<Vec<String>>>,
     /// Of the products that have groups of their own
     pub(super) groups: HashMap<String, Groups>,
+    /// What the products an item uses cover together: by item
+    pub(super) joints: HashMap<String, Joints>,
 }
 
 /// `v` came after `used`, by release date where both have one, else by their order in Jira.
@@ -48,6 +51,16 @@ fn only_from(versions: &[Version], used: &str, with: &[String]) -> Option<String
     Some(first.unwrap_or(&with[0]).clone())
 }
 
+/// Whether the product has a capability already: its story is done, or in a version that was
+/// released. Nothing says so of a requirement in a document.
+fn is_ready(side: &Side, c: &Ability) -> bool {
+    let out = |v: &String| {
+        let of = side.versions.iter().find(|x| &x.name == v);
+        of.is_some_and(|x| x.released)
+    };
+    c.done || !c.doc.is_empty() || c.versions.iter().any(out)
+}
+
 /// The needs that each capability covers: by item and capability.
 pub(super) type Index<'a> = HashMap<(&'a str, &'a str), Vec<(&'a Relation, &'a Ability)>>;
 
@@ -59,9 +72,21 @@ pub struct Stand<'a> {
     pub caps: Vec<&'a Ability>,
     /// The version that covers it first, when an older one is used
     pub from_version: Option<String>,
+    /// A capability that covers it is not finished in the product
+    pub unfinished: bool,
     /// The need, or a capability that covers it, was changed since the comparison
     pub need_changed: bool,
     pub cap_changed: bool,
+}
+
+impl Stand<'_> {
+    /// The capabilities that count as used: not those that are still to be checked.
+    pub(super) fn used(&self) -> &[&Ability] {
+        match self.status == CHECK {
+            true => &[],
+            false => &self.caps,
+        }
+    }
 }
 
 /// How tests went in the item's own test executions: passed when every one of them has passed.
@@ -84,18 +109,16 @@ pub(super) fn verified<'a>(
     }
 }
 
-/// How a need was tested in the project `mine`: by its own tests, or by those of the product where
-/// that covers all of it. What a product does not cover, the project has to test itself. A product
-/// test that failed in the project counts in any case.
+/// How a need was tested in the project `mine`: by the tests linked with it, or without any by
+/// those of the product where that covers all of it. What no product covers alone, the project has
+/// to test itself: no product test shows that several products do it together. The tests of a
+/// product come from a match, so they never outweigh those linked with the need: a failed one is
+/// named, see `failures`.
 pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'static str {
     let theirs = |s: &Stand| -> Vec<String> {
-        let of = s.caps.iter().flat_map(|c| c.tests.clone());
+        let of = s.used().iter().flat_map(|c| c.tests.clone());
         of.collect()
     };
-    let bad = |t: &String| mine.results.get(t).is_some_and(|r| failed(&r.status));
-    if stands.iter().flat_map(theirs).any(|t| bad(&t)) {
-        return "failed";
-    }
     match stands.first() {
         Some(s) if n.tests.is_empty() && (s.status == COVERED || s.status == LATER) => {
             verified(theirs(s).iter(), mine)
@@ -104,11 +127,21 @@ pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'sta
     }
 }
 
+/// How far a delta is: tested when the project's tests for it have passed, implemented when its
+/// story is done in Jira, else open. A delta that is tested is closed.
+pub(super) fn delta_state(n: &Ability, verified: &str) -> &'static str {
+    match verified {
+        "passed" => "tested",
+        _ if n.done => "implemented",
+        _ => "open",
+    }
+}
+
 impl World {
     pub fn load(a: &Analyzer, followed: &[Followed]) -> Result<Self> {
         let map = a.portfolio_map(followed)?;
         let (mut sides, mut fits, mut asks) = (HashMap::new(), HashMap::new(), HashMap::new());
-        let mut groups = HashMap::new();
+        let (mut groups, mut joint) = (HashMap::new(), HashMap::new());
         for i in &map.items {
             let own = super::groups::groups(&a.store, &i.id)?;
             if let Some(mut s) = side(&a.store, &i.id)? {
@@ -116,9 +149,18 @@ impl World {
                 sides.insert(i.id.clone(), s);
             }
             groups.extend(own.map(|m| (i.id.clone(), m)));
+            joint.insert(i.id.clone(), joints(&a.store, &i.id)?);
             if let Some(v) = a.store.get_setting(&asks_key(&i.id))? {
                 asks.insert(i.id.clone(), serde_json::from_value(v).unwrap_or_default());
             }
+        }
+        for (id, s) in &mut sides {
+            // how a product's test went in the product says nothing about the project
+            let known = |t: &str| {
+                let p = super::read::project_of(t);
+                map.items.iter().any(|i| i.project == p && &i.id != id)
+            };
+            s.results.retain(|t, r| !r.elsewhere || !known(t));
         }
         for r in map.relations.iter().chain(&map.variants()) {
             if let Some(f) = fit(&a.store, r)? {
@@ -136,6 +178,7 @@ impl World {
             fits,
             asks,
             groups,
+            joints: joint,
         })
     }
 
@@ -148,6 +191,7 @@ impl World {
             fits: fits.into_iter().map(|(k, f)| (k.into(), f)).collect(),
             asks: HashMap::new(),
             groups: HashMap::new(),
+            joints: HashMap::new(),
         }
     }
 
@@ -178,7 +222,8 @@ impl World {
         for r in &self.map.relations {
             let Some(f) = self.fit(r) else { continue };
             for n in self.needs(&r.from) {
-                for c in f.needs.get(&n.id).into_iter().flat_map(|m| m.caps.keys()) {
+                let hit = f.needs.get(&n.id).filter(|m| m.standing() != CHECK);
+                for c in hit.into_iter().flat_map(|m| m.caps.keys()) {
                     let of = out.entry((r.to.as_str(), c.as_str())).or_default();
                     of.push((r, n));
                 }
@@ -205,6 +250,7 @@ impl World {
             hit,
             caps: vec![],
             from_version: None,
+            unfinished: false,
             need_changed: hit.is_some_and(|m| m.hash != n.hash),
             cap_changed: false,
         };
@@ -229,9 +275,10 @@ impl World {
         // some of what covers it is only in a later version
         if let Some(v) = firsts.into_iter().flatten().next() {
             out.from_version = Some(v);
-            if out.status == COVERED {
-                out.status = LATER;
-            }
+        }
+        out.unfinished = out.caps.iter().any(|c| !is_ready(to, c));
+        if out.status == COVERED && (out.unfinished || out.from_version.is_some()) {
+            out.status = LATER;
         }
         out
     }
@@ -252,18 +299,33 @@ impl World {
         v
     }
 
-    fn overall(stands: &[Stand]) -> &'static str {
+    pub(super) fn overall(stands: &[Stand]) -> &'static str {
         match stands.first().map_or(OPEN, |s| s.status) {
             COVERED => COVERED,
             LATER => LATER,
             PARTIAL => PARTIAL,
             OWN => OWN,
             MISSING => MISSING,
+            CHECK => CHECK,
             _ => OPEN,
         }
     }
 
-    fn name(&self, id: &str) -> String {
+    /// What the project has to add for a need, and what that is about.
+    fn delta<'a>(whole: &Whole<'a>, stands: &[Stand<'a>]) -> (&'a str, &'a str) {
+        if whole.status != PARTIAL && whole.status != MISSING {
+            return ("", "");
+        }
+        if let Some(j) = whole.joint {
+            return (&j.delta, &j.kind);
+        }
+        let hits = || stands.iter().filter(|s| s.status == whole.status);
+        let hits = || hits().filter_map(|s| s.hit);
+        let hit = hits().find(|m| !m.delta.is_empty()).or(hits().next());
+        hit.map_or(("", ""), |m| (&m.delta, super::kind_of(&m.kind)))
+    }
+
+    pub(super) fn name(&self, id: &str) -> String {
         self.map.item(id).map_or(id.to_string(), |i| i.name.clone())
     }
 
@@ -301,7 +363,7 @@ impl World {
                 let stands: Vec<Stand> = needs.iter().map(|n| self.stand(r, n)).collect();
                 let used: HashSet<&str> = stands
                     .iter()
-                    .flat_map(|s| s.caps.iter().map(|c| c.id.as_str()))
+                    .flat_map(|s| s.used().iter().map(|c| c.id.as_str()))
                     .collect();
                 json!({
                     "from": r.from, "to": r.to, "kind": r.kind, "version": r.version,
@@ -340,7 +402,7 @@ impl World {
             _ => return 0,
         };
         match self.fit(r) {
-            Some(f) => needs.filter(|n| f.is_open(n, &offers)).count(),
+            Some(f) => needs.filter(|n| f.is_open(r, n, &offers)).count(),
             None => needs.count(),
         }
     }
@@ -351,9 +413,10 @@ impl World {
         let users: Vec<&Relation> = self.users_of(&i.id).collect();
         let needs = self.needs(&i.id);
         let counts = (!uses.is_empty()).then(|| {
-            let of = |n| Self::overall(&self.stands(&i.id, n, None));
+            let of = |n| self.whole(&i.id, n, &self.stands(&i.id, n, None)).status;
             tally(needs.iter().map(of))
         });
+        let deltas = (!uses.is_empty()).then(|| self.deltas(i));
         let all = side.map_or(&[][..], |s| &s.abilities);
         let tested = all.iter().filter(|a| !a.tests.is_empty()).count();
         let open: BTreeSet<&str> = all
@@ -376,7 +439,7 @@ impl World {
             "requirements": side.map_or(0, |s| s.reqs.len()),
             "needs": needs.len(),
             "by_specs": side.is_some_and(|s| !s.reqs.is_empty() && std::ptr::eq(s.needs(i), &s.reqs[..])),
-            "counts": counts,
+            "counts": counts, "deltas": deltas,
             "open_issues": open.len(),
             "uses": uses.iter().map(|r| r.to.clone()).collect::<Vec<_>>(),
             "used_by": users.iter().map(|r| r.from.clone()).collect::<Vec<_>>(),
@@ -534,7 +597,7 @@ impl World {
                 let of: Vec<Stand> = self.needs(id).iter().map(|n| self.stand(r, n)).collect();
                 let used: BTreeSet<&str> = of
                     .iter()
-                    .flat_map(|s| s.caps.iter().map(|c| c.id.as_str()))
+                    .flat_map(|s| s.used().iter().map(|c| c.id.as_str()))
                     .collect();
                 json!({
                     "id": r.to, "name": self.name(&r.to), "kind": r.kind, "version": r.version,
@@ -557,13 +620,49 @@ impl World {
         }))
     }
 
+    /// The deltas of an item by their state.
+    fn deltas(&self, i: &Item) -> Value {
+        let mut n: BTreeMap<&str, usize> = ["open", "implemented", "tested"].map(|s| (s, 0)).into();
+        let none = Side::default();
+        let mine = self.sides.get(&i.id).unwrap_or(&none);
+        for x in self.needs(&i.id) {
+            let stands = self.stands(&i.id, x, None);
+            let status = self.whole(&i.id, x, &stands).status;
+            if status == PARTIAL || status == MISSING {
+                let state = delta_state(x, verified_need(x, &stands, mine));
+                *n.entry(state).or_default() += 1;
+            }
+        }
+        json!(n)
+    }
+
+    /// The tests of a need that failed in the project: its own, and those of the products.
+    fn failures(&self, mine: &Side, n: &Ability, stands: &[Stand]) -> Vec<Value> {
+        let bad = |t: &String| mine.results.get(t).filter(|r| failed(&r.status));
+        let own = n.tests.iter().filter_map(|t| Some((t, bad(t)?, None)));
+        let mut out: Vec<(&String, &super::read::Ran, Option<String>)> = own.collect();
+        for s in stands {
+            for t in s.used().iter().flat_map(|c| &c.tests) {
+                if let Some(r) = bad(t).filter(|_| !out.iter().any(|x| x.0 == t)) {
+                    out.push((t, r, Some(self.name(&s.relation.to))));
+                }
+            }
+        }
+        let row = |(t, r, of): (&String, &super::read::Ran, Option<String>)| json!({"key": t, "execution": r.execution, "of": of});
+        out.into_iter().map(row).collect()
+    }
+
     fn need_row(&self, item: &Item, mine: &Side, n: &Ability, only: Option<&str>) -> Value {
         let stands = self.stands(&item.id, n, only);
+        let whole = self.whole(&item.id, n, &stands);
+        let (delta, kind) = Self::delta(&whole, &stands);
+        let verified = verified_need(n, &stands, mine);
+        let differs = whole.status == PARTIAL || whole.status == MISSING;
         let theirs: Vec<(&str, &String)> = stands
             .iter()
             .flat_map(|s| {
                 let of = s.relation.to.as_str();
-                s.caps
+                s.used()
                     .iter()
                     .flat_map(move |c| c.tests.iter().map(move |t| (of, t)))
             })
@@ -575,11 +674,15 @@ impl World {
                     "to": s.relation.to, "name": self.name(&s.relation.to),
                     "status": s.status,
                     "delta": s.hit.map(|m| m.delta.clone()).unwrap_or_default(),
+                    "kind": s.hit.map(|m| m.kind.clone()).unwrap_or_default(),
                     "how": s.hit.map(|m| m.how.clone()).unwrap_or_default(),
                     "from_version": s.from_version, "used_version": s.relation.version,
                     "need_changed": s.need_changed, "cap_changed": s.cap_changed,
+                    "quote": s.hit.map(|m| m.quote.clone()).unwrap_or_default(),
                     "caps": s.caps.iter().map(|c| json!({
-                        "id": c.id, "key": c.key, "text": c.text, "area": c.area, "done": c.done,
+                        "id": c.id, "key": c.key, "text": c.text, "area": c.area,
+                        "status_jira": c.status,
+                        "ready": self.sides.get(&s.relation.to).is_none_or(|to| is_ready(to, c)),
                         "tests": c.tests.len(),
                         "open_issues": c.issues.iter().filter(|t| t.open).count(),
                     })).collect::<Vec<_>>(),
@@ -590,10 +693,14 @@ impl World {
             "id": n.id, "key": n.key, "text": n.text, "area": n.area, "doc": n.doc,
             "jira": n.doc.is_empty(),
             "stories": n.stories, "status_jira": n.status, "done": n.done,
-            "status": Self::overall(&stands),
+            "status": whole.status,
+            "delta": delta, "kind": kind,
+            "state": if differs { delta_state(n, verified) } else { "" },
+            "together": self.together(&stands), "joint": whole.joint.map(|j| j.how.as_str()),
             "by": by,
             "tests": n.tests.len(), "product_tests": theirs.len(),
-            "verified": verified_need(n, &stands, mine),
+            "failures": self.failures(mine, n, &stands),
+            "verified": verified,
         })
     }
 
@@ -621,7 +728,7 @@ impl World {
         }
         json!({
             "versions": versions,
-            "needs": stands.iter().filter(|s| s.status == LATER).count(),
+            "needs": stands.iter().filter(|s| s.status == LATER && s.from_version.is_some()).count(),
             "capabilities": new.iter().map(|c| json!({"key": c.key, "text": c.text})).collect::<Vec<_>>(),
             "fixes": fixes.iter().map(|(k, s)| json!({"key": k, "summary": s})).collect::<Vec<_>>(),
         })
@@ -631,11 +738,14 @@ impl World {
     /// differences, and complete tests for what only the project has.
     pub fn scope(&self, id: &str, only: Option<&str>) -> Value {
         let (mut reuse, mut delta, mut full) = (Vec::new(), Vec::new(), Vec::new());
+        let mut unclear = 0;
         let mut again: BTreeMap<&str, (&str, BTreeSet<&str>)> = BTreeMap::new();
         for n in self.needs(id) {
             let stands = self.stands(id, n, only);
-            let status = Self::overall(&stands);
-            if status == OPEN {
+            let whole = self.whole(id, n, &stands);
+            let status = whole.status;
+            if status == OPEN || status == CHECK {
+                unclear += usize::from(status == CHECK);
                 continue;
             }
             let mut from_product: Vec<&str> = Vec::new();
@@ -653,15 +763,27 @@ impl World {
                 .collect();
             // what no product has is said once, not per product
             deltas.truncate(if status == PARTIAL { deltas.len() } else { 1 });
+            // covered by several products: no single one was tested for it
+            let mut together = Vec::new();
+            if let Some(j) = whole.joint {
+                deltas = Some(j.delta.as_str())
+                    .filter(|d| !d.is_empty())
+                    .into_iter()
+                    .collect();
+                if j.status == COVERED {
+                    together = self.together(&stands);
+                }
+            }
+            let alone = together.is_empty();
             let own: Vec<Value> = n.tests.iter().map(|t| self.test_row(id, id, t)).collect();
             let row = json!({
                 "id": n.id, "key": n.key, "text": n.text, "area": n.area, "jira": n.doc.is_empty(),
-                "status": status, "delta": deltas, "tests": own, "product_tests": from_product,
+                "status": status, "delta": deltas, "together": together, "tests": own, "product_tests": from_product,
                 "from_version": stands.first().and_then(|s| s.from_version.clone()),
             });
             match status {
-                COVERED | LATER => reuse.push(row),
-                PARTIAL => delta.push(row),
+                COVERED | LATER if alone => reuse.push(row),
+                COVERED | LATER | PARTIAL => delta.push(row),
                 _ => full.push(row),
             }
         }
@@ -690,6 +812,7 @@ impl World {
             "reuse": reuse, "reuse_untested": bare,
             "delta": delta, "delta_untested": untested(&delta),
             "full": full, "full_untested": untested(&full),
+            "to_check": unclear,
         })
     }
 
@@ -754,18 +877,22 @@ impl World {
                 if s.status != MISSING && s.status != PARTIAL {
                     continue;
                 }
-                // another product the project uses does it, or more of it
-                let best = self.stands(&r.from, n, None);
-                if best
-                    .first()
-                    .is_some_and(|b| rank(b.status) > rank(s.status))
-                {
+                // another product the project uses does it, or more of it, or they do it together
+                let stands = self.stands(&r.from, n, None);
+                let whole = self.whole(&r.from, n, &stands);
+                if rank(whole.status) > rank(s.status) {
                     continue;
                 }
+                let how = self
+                    .sides
+                    .get(&r.from)
+                    .map(|m| verified_need(n, &stands, m));
                 let v = json!({
                     "item": r.from, "name": self.name(&r.from),
                     "id": n.id, "key": n.key, "text": n.text, "jira": n.doc.is_empty(),
                     "status": s.status, "delta": s.hit.map(|m| m.delta.clone()),
+                    "kind": s.hit.map(|m| super::kind_of(&m.kind)),
+                    "state": delta_state(n, how.unwrap_or("")),
                     "caps": s.caps.iter().map(|c| json!({"key": c.key, "text": c.text})).collect::<Vec<_>>(),
                 });
                 rows.push((pair(&r.from, &n.id), v));
@@ -823,6 +950,7 @@ impl World {
             // what a project built is in the product made from it
             for r in self.used_by(item).filter(|r| r.makes()) {
                 let hit = self.fit(r).and_then(|f| f.needs.get(ability));
+                let hit = hit.filter(|m| m.standing() != CHECK);
                 for id in hit.into_iter().flat_map(|m| m.caps.keys()) {
                     if let Some(c) = self.sides.get(&r.to).and_then(|s| s.ability(id)) {
                         if seen.insert((&r.to, &c.id)) {
@@ -1004,6 +1132,8 @@ mod tests {
             text: format!("Text of {id}"),
             hash: format!("h-{id}"),
             tests: tests.iter().map(|t| t.to_string()).collect(),
+            // what products have is finished
+            done: !id.starts_with("K-"),
             ..Default::default()
         }
     }
@@ -1034,6 +1164,7 @@ mod tests {
                     .collect(),
                 hash: format!("h-{need}"),
                 how: "ai".into(),
+                quote: "Text of".into(),
                 ..Default::default()
             };
             (need.to_string(), m)
@@ -1205,7 +1336,14 @@ mod tests {
             let ran = |(t, status): &(&str, &str)| {
                 let status = status.to_string();
                 let execution = "K-50".to_string();
-                (t.to_string(), Ran { status, execution })
+                (
+                    t.to_string(),
+                    Ran {
+                        status,
+                        execution,
+                        ..Default::default()
+                    },
+                )
             };
             w.sides.get_mut("KIOSK").unwrap().results = results.iter().map(ran).collect();
             let v = w.needs_view("KIOSK", None).unwrap();
@@ -1220,11 +1358,17 @@ mod tests {
         let both = [("S-10", "PASS"), ("K-10", "PASS")];
         assert_eq!(how(&both), (passed.clone(), passed.clone()));
         assert_eq!(how(&[("K-10", "PASS")]), (open.clone(), passed));
-        // a failed product test counts for the difference as well
-        let bad = "failed".to_string();
+        // K-2 has a test of its own that passed: a failed one of the product does not outweigh it
         assert_eq!(
             how(&[("S-10", "FAIL"), ("K-10", "PASS")]),
-            (bad.clone(), bad)
+            ("failed".to_string(), "passed".to_string())
+        );
+        let v = w.needs_view("KIOSK", None).unwrap();
+        let bad = &v["needs"][1]["failures"];
+        assert_eq!(bad.as_array().unwrap().len(), 1, "but it is named");
+        assert_eq!(
+            (&bad[0]["key"], &bad[0]["of"]),
+            (&json!("S-10"), &json!("SHOP name"))
         );
         let side = w.side("KIOSK").unwrap();
         let two = ["K-10".to_string(), "K-11".to_string()];
@@ -1247,6 +1391,7 @@ mod tests {
             Ran {
                 status: "FAIL".into(),
                 execution: "K-50".into(),
+                ..Default::default()
             },
         )]);
         let v = w.needs_view("KIOSK", None).unwrap();
@@ -1320,6 +1465,75 @@ mod tests {
         let n = w.needs_view("KIOSK", None).unwrap();
         assert_eq!(n["needs"][1]["by"][0]["cap_changed"], true);
         assert_eq!(n["products"][0]["to_compare"], 2, "K-2 and the new K-3");
+    }
+
+    #[test]
+    fn what_is_to_be_checked_does_not_count() {
+        let mut w = chain();
+        let f = w.fits.get_mut("KIOSK>SHOP").unwrap();
+        f.needs.get_mut("K-2").unwrap().caps.remove("S-1");
+        let m = f.needs.get_mut("K-1").unwrap();
+        // the words are alike, the AI said nothing: also in results of earlier versions
+        m.how = "similarity".into();
+        let v = w.needs_view("KIOSK", None).unwrap();
+        assert_eq!(v["needs"][0]["status"], CHECK);
+        assert_eq!(v["needs"][0]["product_tests"], 0);
+        assert_eq!(v["needs"][0]["by"][0]["caps"][0]["key"], "S-1");
+        assert_eq!(
+            (&v["counts"][CHECK], &v["counts"]["asked"]),
+            (&json!(1), &json!(1))
+        );
+        assert_eq!(v["scope"]["to_check"], 1);
+        // it is not known to use the capability, so nothing of it reaches the project
+        let v = w.capabilities_view("SHOP").unwrap();
+        assert!(v["capabilities"][0]["by"]["KIOSK"].is_null());
+        assert!(w.impact("P-90")["rows"][0]["affected"][1].is_null());
+    }
+
+    #[test]
+    fn parts_of_several_products_count_together_until_one_changes() {
+        let mut w = chain();
+        w.map.relations.push(relation("KIOSK", "PAY", "uses", ""));
+        w.fits
+            .insert("KIOSK>PAY".into(), matched(&[("K-2", PARTIAL, &["P-2"])]));
+        // K-2 is covered in parts by SHOP and PAY, nobody judged it yet
+        let status = |w: &World| {
+            let v = w.needs_view("KIOSK", None).unwrap();
+            let n = &v["needs"][1];
+            assert_eq!(n["together"].as_array().unwrap().len(), 2);
+            (
+                n["status"].clone(),
+                n["state"].clone(),
+                n["verified"].clone(),
+            )
+        };
+        assert_eq!(status(&w).0, PARTIAL);
+        let asked = |w: &World| w.asks("PAY").len();
+        assert_eq!(asked(&w), 1);
+        let of = w.print_of("KIOSK", "K-2");
+        let j = super::super::joint::Joint {
+            status: COVERED.into(),
+            how: "ai".into(),
+            of,
+            ..Default::default()
+        };
+        w.joints
+            .insert("KIOSK".into(), BTreeMap::from([("K-2".into(), j)]));
+        // covered, but only a test of the project shows that they do it together
+        assert_eq!(status(&w).0, COVERED);
+        assert_eq!(status(&w).1, "");
+        let v = w.needs_view("KIOSK", None).unwrap();
+        assert_eq!(
+            v["scope"]["delta"][0]["together"].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(asked(&w), 0, "nothing is left to ask for");
+        // with one of them only a part is covered
+        let v = w.needs_view("KIOSK", Some("PAY")).unwrap();
+        assert_eq!(v["needs"][1]["status"], PARTIAL);
+        // a product changed: judge again
+        w.sides.get_mut("PAY").unwrap().abilities[1].hash = "new".into();
+        assert_eq!(status(&w).0, PARTIAL);
     }
 
     #[test]

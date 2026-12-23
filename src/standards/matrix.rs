@@ -276,9 +276,7 @@ impl Analyzer {
             return Ok(first);
         }
         let runs = self.recent_execution_runs(project, "").await;
-        let mut out = self
-            .store
-            .matrix(project, id, &release::last_runs(&runs.runs))?;
+        let mut out = self.store.matrix(project, id, &runs.last())?;
         out["note"] = json!(runs.note);
         Ok(out)
     }

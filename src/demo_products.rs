@@ -87,8 +87,8 @@ pub fn issues() -> Vec<Issue> {
         // the project
         linked(story("KIOSK-1", "Shoppers search products on the kiosk", "Shoppers search products by name on the touch screen.",
             "- Matching products are listed\n- No results shows a message", "Sales", &[]), &[("Relates", "SHOP-6", "Story")]),
-        linked(story("KIOSK-2", "Add a product to the cart by scanning its barcode", "Shoppers scan a product and it is added to the cart.",
-            "- An unknown barcode shows an error\n- Quantity can be changed", "Sales", &["KIOSK-101"]), &[("Relates", "SHOP-3", "Story")]),
+        linked(done(story("KIOSK-2", "Add a product to the cart by scanning its barcode", "Shoppers scan a product and it is added to the cart.",
+            "- An unknown barcode shows an error\n- Quantity can be changed", "Sales", &["KIOSK-101"])), &[("Relates", "SHOP-3", "Story")]),
         story("KIOSK-3", "Apply a discount code at the kiosk checkout", "Shoppers enter a discount code before they pay.",
             "- Expired code shows error\n- One code per order", "Sales", &[]),
         linked(story("KIOSK-4", "Pay by card at the terminal", "Shoppers pay with a card at the terminal of the kiosk, with chip or contactless.",
@@ -97,12 +97,14 @@ pub fn issues() -> Vec<Issue> {
             "- Full and partial refund", "Payment", &[]),
         story("KIOSK-6", "Keep selling without a network connection", "The kiosk stores sales while the network is down and sends them later.",
             "- Up to 4 hours\n- No sale is lost or sent twice", "Operation", &[]),
-        story("KIOSK-7", "Staff sign in with their badge", "Store staff log in at the kiosk with their badge.",
-            "- An unknown badge is refused\n- Staff are logged out after 2 minutes", "Staff", &["KIOSK-102"]),
+        done(story("KIOSK-7", "Staff sign in with their badge", "Store staff log in at the kiosk with their badge.",
+            "- An unknown badge is refused\n- Staff are logged out after 2 minutes", "Staff", &["KIOSK-102"])),
         story("KIOSK-8", "Kiosks are installed in 12 stores", "The kiosks are delivered, installed and calibrated in 12 stores.",
             "- An acceptance report is signed per store", "Rollout", &[]),
         story("KIOSK-9", "Customers see and print their invoices", "Customers list their earlier invoices at the kiosk and print one.",
             "- Newest first\n- Only their own invoices", "Sales", &[]),
+        story("KIOSK-10", "Order from the web shop at the kiosk", "Shoppers collect products of the web shop in a cart and pay with their card on the payment page.",
+            "- The cart shows the total\n- A declined card shows the reason", "Sales", &[]),
         test("KIOSK-101", "Scanned product is in the cart", "1. Scan a product -> it is in the cart with quantity 1"),
         test("KIOSK-102", "Unknown badge is refused", "1. Hold an unknown badge to the reader -> 'not recognised' is shown"),
         run("KIOSK-200", "1.0 integration tests", &["KIOSK-101", "SHOP-104", "SHOP-105", "PAY-101"]),
@@ -237,6 +239,36 @@ pub fn place(user: &str) -> String {
     json!({ "items": items }).to_string()
 }
 
+/// What the delta of a demo requirement is about.
+fn kind_of(key: &str) -> &'static str {
+    match key {
+        "KIOSK-4" | "KDESK-4" => "limit",
+        "KIOSK-2" | "KIOSK-7" | "KDESK-2" | "PORTAL-3" => "interface",
+        "KIOSK-9" | "PORTAL-1" | "PORTAL-2" => "data",
+        "KIOSK-6" => "environment",
+        _ => "function",
+    }
+}
+
+/// Demo verdicts on requirements that several products cover in parts.
+pub fn joint(user: &str) -> String {
+    let items: Vec<_> = user
+        .split("=== Need ")
+        .skip(1)
+        .map(|block| {
+            let mut head = block.split_whitespace();
+            let n: u32 = head.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let key = head.next().unwrap_or("").trim_matches(['[', ']']);
+            let open = block.lines().find_map(|l| l.strip_prefix("Leaves open: "));
+            match key {
+                "KIOSK-10" => json!({"n": n, "verdict": "covered", "kind": "none"}),
+                _ => json!({"n": n, "verdict": "partial", "delta": open, "kind": kind_of(key)}),
+            }
+        })
+        .collect();
+    json!({ "items": items }).to_string()
+}
+
 /// Demo comparison of needs with capabilities, by key.
 pub fn fit(user: &str) -> String {
     // the kiosk compared with its desktop variant
@@ -262,7 +294,7 @@ pub fn fit(user: &str) -> String {
         ),
         ("KIOSK-8", "", "own", ""),
     ];
-    const RULES: [(&str, &str, &str, &str); 14] = [
+    const RULES: [(&str, &str, &str, &str); 16] = [
         ("KDESK-1", "SHOP-6", "covered", ""),
         ("KDESK-2", "SHOP-3", "partial", "Products are added with a USB scanner."),
         ("KIOSK-1", "SHOP-6", "covered", ""),
@@ -274,6 +306,8 @@ pub fn fit(user: &str) -> String {
         ("KIOSK-7", "SHOP-2", "partial", "Sign-in with a badge, and logout after 2 minutes without use."),
         ("KIOSK-8", "", "own", ""),
         ("KIOSK-9", "", "missing", "A list of the customer's earlier invoices."),
+        ("KIOSK-10", "SHOP-3", "partial", "The order is paid by card."),
+        ("KIOSK-10", "PAY-1", "partial", "Products are collected in a cart."),
         ("PORTAL-1", "", "missing", "Invoices can be listed and downloaded as PDF."),
         ("PORTAL-2", "", "missing", "Customers change their addresses."),
         ("PORTAL-3", "SHOP-2", "partial", "A second factor from an authenticator app at login, with recovery codes."),
@@ -288,22 +322,44 @@ pub fn fit(user: &str) -> String {
         let n: u32 = head.next().and_then(|n| n.parse().ok()).unwrap_or(0);
         let key = head.next().unwrap_or("").trim_matches(['[', ']']);
         let (need, caps) = block.split_once("\nCapabilities:").unwrap_or((block, ""));
+        // the title of a capability, as the words that say so
+        let quote = |cap: &str| {
+            let line = caps
+                .lines()
+                .find(|l| l.split_whitespace().nth(1) == Some(cap));
+            let text = line.unwrap_or("").split(" | ").next().unwrap_or("");
+            let text = text.trim_start_matches("- ").trim_start_matches(cap);
+            let text = text
+                .trim_start()
+                .trim_start_matches("[linked]")
+                .trim_start();
+            match text
+                .strip_prefix("(part: ")
+                .and_then(|t| t.split_once(") "))
+            {
+                Some((_, t)) => t.to_string(),
+                None => text.to_string(),
+            }
+        };
         let shown: Vec<&str> = caps
             .lines()
             .filter_map(|l| l.strip_prefix("- ")?.split_whitespace().next())
             .collect();
-        let hit = rules.iter().find(|r| r.0 == key);
+        let mine = || rules.iter().filter(|r| r.0 == key);
+        let hit = mine().find(|r| shown.contains(&r.1)).or(mine().next());
+        let kind = kind_of(key);
         items.push(match hit {
             Some((_, cap, verdict, delta)) if cap.is_empty() || shown.contains(cap) => {
                 let caps: Vec<&str> = [*cap].into_iter().filter(|c| !c.is_empty()).collect();
-                json!({"n": n, "verdict": verdict, "capabilities": caps, "delta": delta})
+                json!({"n": n, "capabilities": caps, "quote": quote(cap), "verdict": verdict,
+                    "delta": delta, "kind": kind})
             }
             Some((_, _, _, delta)) if !delta.is_empty() => {
-                json!({"n": n, "verdict": "missing", "capabilities": [], "delta": delta})
+                json!({"n": n, "verdict": "missing", "capabilities": [], "delta": delta, "kind": kind})
             }
             _ => {
                 let title = need.lines().nth(1).unwrap_or("").split(" | ").next();
-                json!({"n": n, "verdict": "missing", "capabilities": [],
+                json!({"n": n, "verdict": "missing", "capabilities": [], "kind": kind,
                     "delta": format!("The product does not offer this: {}", title.unwrap_or(""))})
             }
         });

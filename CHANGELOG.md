@@ -2,6 +2,36 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.89.0
+- Tests of other Jira projects: a test that is linked with a story, for example by "tested by", now counts wherever it is. Until now, tests were read only from the project of the story, so the story appeared to have no test. This applies to Coverage, Traceability, Regression and the Portfolio, including the results of these tests.
+- Test results: when a test was run in several executions, the result of the last run counts. Until now, it was the result of the execution that was edited last, so an old failure could reappear.
+- Portfolio, wording: the result of a requirement now reads "In the product", "Partly in the product" or "Not in the product" instead of "Covered" or "Not covered", because it says whether a product provides the requirement and not whether it is tested. Tests are shown in their own column, "Tests in this project".
+- Portfolio, tests: failed tests are listed with their execution. A failed product test no longer marks a requirement as failed when the project's own tests for it have passed.
+- Portfolio, comparison: the AI must now quote the text of the product that shows a match, and the app verifies the quotation. Doubtful matches are assessed a second time, more strictly; without evidence they are marked "To be checked". The quotation is shown with the result. "Reject the match" removes a wrong one. The first comparison after this update checks all earlier matches again.
+- Portfolio, comparison: a capability whose story in the product is neither done nor released no longer counts as provided. The requirement is marked "Not in this version yet".
+- Portfolio, comparison: a requirement for which the AI returned no result is shown as "To be checked", with the capabilities that have a similar text or a link in Jira. It no longer counts as provided. Confirm or change it, also for several requirements at once, or repeat the comparison.
+- Portfolio, comparison: when several products each provide a part of a requirement, the AI also assesses whether they provide it together. The project needs a test of its own for this combination.
+- Portfolio, deltas: each delta has a status. Open: not implemented yet. Implemented: the story of the project is done in Jira. Tested: all tests of the project for it have passed, and the delta is closed. "Open deltas" counts only those that are not closed.
+- Portfolio, deltas: each delta has a type: function, limit, interface, data or environment. The summary of a project shows the deltas by type, and the list can be filtered by type and status. The next comparison determines the types of existing deltas.
+- Portfolio, Requested by projects: shows the type of each request and whether the project has already implemented it.
+- Excel and status report: new columns for the type and status of a delta, open deltas and results to be checked.
+- Fixed: an open ⋯ menu stayed open in the wrong place when the size of the window changed.
+
+### Türkçe
+- Başka Jira projelerindeki testler: bir hikâyeye örneğin "tested by" ile bağlı bir test, artık hangi projede olursa olsun sayılır. Şimdiye kadar testler yalnızca hikâyenin projesinden okunuyor, hikâye testsiz görünüyordu. Bu, Kapsam, İzlenebilirlik, Regresyon ve Portföy için, testlerin sonuçları dahil geçerlidir.
+- Test sonuçları: bir test birden fazla koşumda çalıştırıldıysa son çalıştırmanın sonucu geçerlidir. Şimdiye kadar en son düzenlenen koşumun sonucu alınıyor, eski bir başarısızlık yeniden görünebiliyordu.
+- Portföy, ifadeler: bir gereksinimin sonucu artık "Kapsanmış" veya "Kapsanmamış" yerine "Üründe var", "Üründe kısmen var" veya "Üründe yok" olarak gösterilir; çünkü sonuç, gereksinimin test edilip edilmediğini değil, bir ürünün onu karşılayıp karşılamadığını belirtir. Testler "Bu projedeki testler" adlı ayrı bir sütundadır.
+- Portföy, testler: başarısız testler koşumlarıyla birlikte listelenir. Projenin kendi testleri başarılıysa başarısız bir ürün testi gereksinimi artık başarısız olarak işaretlemez.
+- Portföy, karşılaştırma: yapay zekâ artık eşleşmeyi gösteren ürün metnini alıntılamak zorundadır ve uygulama alıntıyı doğrular. Şüpheli eşleşmeler ikinci kez, daha sıkı değerlendirilir; kanıt yoksa "Kontrol edilmeli" olarak işaretlenir. Alıntı, sonuçla birlikte gösterilir. "Eşleşmeyi reddet" yanlış bir eşleşmeyi kaldırır. Bu güncellemeden sonraki ilk karşılaştırma önceki tüm eşleşmeleri yeniden kontrol eder.
+- Portföy, karşılaştırma: üründeki hikâyesi tamamlanmamış ve yayımlanmamış bir yetenek artık karşılanmış sayılmaz. Gereksinim "Bu sürümde henüz yok" olarak işaretlenir.
+- Portföy, karşılaştırma: yapay zekânın sonuç vermediği gereksinimler, metni benzer olan veya Jira'da bağlantısı bulunan yeteneklerle birlikte "Kontrol edilmeli" olarak gösterilir ve artık karşılanmış sayılmaz. Tek tek veya topluca onaylayabilir, değiştirebilir ya da karşılaştırmayı yineleyebilirsiniz.
+- Portföy, karşılaştırma: birden fazla ürün bir gereksinimin birer kısmını karşılıyorsa yapay zekâ, birlikte tamamını karşılayıp karşılamadıklarını da değerlendirir. Bu birleşim için projenin kendi testi gerekir.
+- Portföy, farklar: her farkın bir durumu vardır. Açık: henüz gerçekleştirilmedi. Gerçekleştirildi: projenin hikâyesi Jira'da tamamlandı. Test edildi: projenin buna ait tüm testleri geçti ve fark kapandı. "Açık farklar" yalnızca kapanmamış olanları sayar.
+- Portföy, farklar: her farkın bir türü vardır: işlev, sınır değer, arayüz, veri veya ortam. Proje özeti farkları türüne göre gösterir; liste, türe ve duruma göre filtrelenebilir. Mevcut farkların türü bir sonraki karşılaştırmada belirlenir.
+- Portföy, Projelerin talepleri: her talebin türünü ve projenin bunu daha önce gerçekleştirip gerçekleştirmediğini gösterir.
+- Excel ve durum raporu: farkın türü ve durumu, açık farklar ve kontrol edilmesi gereken sonuçlar için yeni sütunlar.
+- Düzeltildi: pencere boyutu değiştiğinde açık ⋯ menüsü yanlış yerde açık kalıyordu.
+
 ## 0.88.0
 - Portfolio: four tabs instead of six. Families is now a view of Projects, and Impact a view of Products.
 - Portfolio, Projects: one table for all projects, with status, coverage, open deltas, test results, open NCRs and bugs, and the next release. It can be filtered by status. Projects without relations to products are listed as well.

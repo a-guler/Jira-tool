@@ -10,9 +10,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
+use super::compare::Match;
 use super::read::{Ability, Side, Trouble};
 use super::views::{verified, World};
-use super::{pair, Item, Map, Relation, COVERED, LATER, OPEN, OWN, PARTIAL};
+use super::{pair, Item, Map, Relation, CHECK, COVERED, LATER, OPEN, OWN, PARTIAL};
 use crate::release::failed;
 
 /// Words that tell variants apart: names that are the same without them may be a family.
@@ -184,17 +185,20 @@ impl World {
             let known = self.fit(r);
             for n in self.offers(&r.from) {
                 let hit = known.and_then(|x| x.needs.get(&n.id));
+                let check = hit.is_some_and(|m| m.standing() == CHECK);
                 let has = |status| Has {
                     of: n,
                     status,
                     delta: hit.map_or("", |m| m.delta.as_str()),
                     manual: hit.is_some_and(|m| m.how == "manual"),
                 };
-                let caps = hit.into_iter().flat_map(|m| m.caps.keys());
+                let caps = hit.into_iter().filter(|_| !check);
+                let caps = caps.flat_map(|m| m.caps.keys());
                 let at: BTreeSet<usize> = caps
                     .filter_map(|c| place.get(c.as_str()).copied())
                     .collect();
-                let status = match hit.map(|m| m.status.as_str()) {
+                let status = match hit.map(Match::standing) {
+                    Some(CHECK) => OPEN,
                     Some(COVERED | LATER) => COVERED,
                     Some(PARTIAL) => PARTIAL,
                     Some(OWN) => OWN,

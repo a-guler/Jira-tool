@@ -13,13 +13,14 @@ use crate::analyzer::{clip, coverage_map, fingerprint, Analyzer};
 use crate::embed::issue_text;
 use crate::models::{Issue, Link, Version};
 use crate::progress::Tracker;
-use crate::release::last_runs;
 use crate::store::Store;
 
 /// Jira projects read side by side.
 const AT_ONCE: usize = 3;
 /// Bugs read of a project, the newest first.
 const MAX_BUGS: usize = 1000;
+/// Other Jira projects whose test executions are read, for tests of theirs that are linked here.
+const MOST_OTHERS: usize = 3;
 /// The text of a story or requirement that is kept to show, and the part the AI is given.
 const MAX_TEXT: usize = 400;
 const MAX_BODY: usize = 1500;
@@ -75,6 +76,8 @@ pub struct Trouble {
 pub struct Ran {
     pub status: String,
     pub execution: String,
+    /// In an execution of another Jira project, the one of the test
+    pub elsewhere: bool,
 }
 
 /// What was read of an item.
@@ -267,7 +270,7 @@ impl Analyzer {
         };
         let ncrs = or_note("NCRs", ncrs.map(|(n, _)| n));
         let mut bugs = or_note("Bugs", bugs);
-        notes.extend(runs.note);
+        notes.extend(runs.note.clone());
         let is_ncr: HashSet<&str> = ncrs.iter().map(|n| n.key.as_str()).collect();
         bugs.retain(|b| !is_ncr.contains(b.key.as_str()));
         let is_bug: HashSet<&str> = bugs.iter().map(|b| b.key.as_str()).collect();
@@ -281,15 +284,37 @@ impl Analyzer {
                 && !epics.contains_key(&s.key)
                 && !matches!(t.as_str(), "bug" | "defect" | "epic")
         });
-        let results = last_runs(&runs.runs).into_iter();
+        let ran = |runs: &crate::release::RecentRuns, elsewhere: bool| -> BTreeMap<String, Ran> {
+            let of = |r: crate::release::LastRun| Ran {
+                status: r.status,
+                execution: r.execution,
+                elsewhere,
+            };
+            let all = runs.last().into_iter();
+            all.map(|(t, r)| (t, of(r))).collect()
+        };
+        let mut results = ran(&runs, false);
+        // tests of other Jira projects are often run there
+        let mut others: BTreeMap<&str, usize> = BTreeMap::new();
+        for t in fetched.tests.iter().map(|t| t.key.as_str()) {
+            if project_of(t) != project && !results.contains_key(t) {
+                *others.entry(project_of(t)).or_default() += 1;
+            }
+        }
+        let mut others: Vec<(&str, usize)> = others.into_iter().collect();
+        others.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        others.truncate(MOST_OTHERS);
+        let there = others
+            .iter()
+            .map(|(p, _)| self.recent_execution_runs(p, ""));
+        for r in futures::future::join_all(there).await {
+            for (t, r) in ran(&r, true) {
+                results.entry(t).or_insert(r);
+            }
+        }
         Ok(Raw {
             tests: fetched.tests,
-            results: results
-                .map(|(t, r)| {
-                    let (status, execution) = (r.status, r.execution);
-                    (t, Ran { status, execution })
-                })
-                .collect(),
+            results,
             versions: versions.unwrap_or_default(),
             stories,
             ncrs,
@@ -389,7 +414,8 @@ impl Analyzer {
         let reqs = self.portfolio_reqs(item, &abilities)?;
         let mut outside: BTreeMap<String, usize> = BTreeMap::new();
         let of_item = stories.iter().copied();
-        for i in of_item.chain(&raw.tests).chain(&raw.ncrs).chain(&raw.bugs) {
+        let own = raw.tests.iter().filter(|t| !foreign(&t.key));
+        for i in of_item.chain(own).chain(&raw.ncrs).chain(&raw.bugs) {
             for l in all_links(i).filter(|l| foreign(&l.key)) {
                 *outside.entry(l.key.clone()).or_default() += 1;
             }

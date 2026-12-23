@@ -3,17 +3,38 @@ use anyhow::{anyhow, Result};
 use serde_json::Value;
 
 use super::views::World;
-use super::{COVERED, LATER, MISSING, OWN, PARTIAL};
+use super::{CHECK, COVERED, LATER, MISSING, OWN, PARTIAL};
 use crate::traceability::{sheet, text, Cell};
 
 pub fn state_words(status: &str) -> &'static str {
     match status {
-        COVERED => "Covered",
-        LATER => "In a later version",
-        PARTIAL => "Partly covered",
-        MISSING => "Not covered",
+        COVERED => "In the product",
+        LATER => "Not in this version yet",
+        PARTIAL => "Partly in the product",
+        MISSING => "Not in the product",
         OWN => "Project-specific",
+        CHECK => "To be checked",
         _ => "Not compared",
+    }
+}
+
+pub fn kind_words(kind: &str) -> &'static str {
+    match kind {
+        "function" => "Function",
+        "limit" => "Limit",
+        "interface" => "Interface",
+        "data" => "Data",
+        "environment" => "Environment",
+        _ => "",
+    }
+}
+
+fn delta_words(state: &Value) -> &'static str {
+    match state.as_str().unwrap_or("") {
+        "open" => "Open",
+        "implemented" => "Implemented",
+        "tested" => "Tested",
+        _ => "",
     }
 }
 
@@ -76,7 +97,7 @@ fn needs(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) ->
         count(words(&p["name"]), words(&p["version"]), &p["counts"]);
     }
     let mut heads: Vec<(&str, f64)> =
-        vec![("Product", 32.0), ("Version", 12.0), ("Covered %", 11.0)];
+        vec![("Product", 32.0), ("Version", 12.0), ("Provided %", 11.0)];
     heads.extend(super::STATES.iter().map(|s| (state_words(s), 15.0)));
     sheet(wb, "Summary", &heads, &summary, None)?;
 
@@ -99,22 +120,34 @@ fn needs(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) ->
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
-            list(&n["by"], |b| {
-                let from = match b["from_version"].as_str() {
-                    Some(v) => format!("From version {v}. "),
-                    None => String::new(),
-                };
-                format!("{from}{}", words(&b["delta"])).trim().to_string()
-            }),
-            text(match best["how"].as_str().unwrap_or("") {
-                "ai" => "AI",
-                "similarity" => "Similarity",
-                "manual" => "Decided manually",
-                _ => "",
-            }),
+            list(&n["by"], |b| words(&b["quote"])),
+            match n["joint"].is_null() {
+                false => text(words(&n["delta"])),
+                true => list(&n["by"], |b| {
+                    let from = match b["from_version"].as_str() {
+                        Some(v) => format!("From version {v}. "),
+                        None => String::new(),
+                    };
+                    format!("{from}{}", words(&b["delta"])).trim().to_string()
+                }),
+            },
+            text(kind_words(n["kind"].as_str().unwrap_or(""))),
+            text(delta_words(&n["state"])),
+            text(
+                match n["joint"].as_str().or(best["how"].as_str()).unwrap_or("") {
+                    "ai" => "AI",
+                    "similarity" => "Not checked by the AI",
+                    "unproven" => "AI, not shown by the product's text",
+                    "manual" => "Decided manually",
+                    _ => "",
+                },
+            ),
             number(&n["tests"]),
             number(&n["product_tests"]),
             text(verified_words(&n["verified"])),
+            list(&n["failures"], |f| {
+                format!("{} ({})", words(&f["key"]), words(&f["execution"]))
+            }),
         ]);
     }
     sheet(
@@ -127,11 +160,15 @@ fn needs(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) ->
             ("Status", 17.0),
             ("Product", 24.0),
             ("Capabilities", 48.0),
+            ("Text that shows it", 40.0),
             ("Delta", 48.0),
-            ("Decided by", 15.0),
+            ("Delta type", 13.0),
+            ("Delta status", 13.0),
+            ("Decided by", 20.0),
             ("Own tests", 10.0),
             ("Product tests", 12.0),
             ("Result in the project", 18.0),
+            ("Failed tests", 24.0),
         ],
         &rows,
         browse,
@@ -149,7 +186,16 @@ fn needs(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) ->
                 text(what),
                 key(n),
                 text(words(&n["text"])),
-                list(&n["delta"], words),
+                match rows_of(&n["together"]).count() {
+                    0 => list(&n["delta"], words),
+                    _ => text(format!(
+                        "Provided by several products together ({}): test their interaction",
+                        rows_of(&n["together"])
+                            .map(words)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )),
+                },
                 list(&n["product_tests"], words),
                 list(&n["tests"], |t| {
                     format!("{} {}", words(&t["key"]), words(&t["summary"]))
@@ -249,6 +295,8 @@ fn capabilities(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&s
                 text(words(&a["text"])),
                 text(state_words(a["status"].as_str().unwrap_or(""))),
                 text(words(&a["delta"])),
+                text(a["kind"].as_str().map_or("", kind_words)),
+                text(delta_words(&a["state"])),
             ]);
         }
     }
@@ -263,6 +311,8 @@ fn capabilities(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&s
             ("Requirement", 55.0),
             ("Status", 16.0),
             ("Delta", 48.0),
+            ("Delta type", 13.0),
+            ("Status in the project", 18.0),
         ],
         &rows,
         browse,
@@ -424,8 +474,10 @@ pub fn markdown(w: &World) -> Vec<String> {
             continue;
         };
         let n = |f: &str| v["counts"][f].as_u64().unwrap_or(0);
+        let closed = rows_of(&v["needs"]).filter(|n| n["state"] == "tested");
+        let open = (n(PARTIAL) + n(MISSING)).saturating_sub(closed.count() as u64);
         rows.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             cell(&i.name),
             used.join(", "),
             v["counts"]["pct"]
@@ -434,6 +486,8 @@ pub fn markdown(w: &World) -> Vec<String> {
             n(COVERED),
             n(PARTIAL) + n(LATER),
             n(MISSING),
+            open,
+            n(CHECK),
             n(OWN),
         ));
     }
@@ -446,9 +500,9 @@ pub fn markdown(w: &World) -> Vec<String> {
     let mut out = title();
     out.extend([
         String::new(),
-        "| Item | Built on | Requirements covered | Covered | Partly | Not covered | Project-specific |"
+        "| Item | Built on | Provided by products | In the product | Partly | Not in the product | Open deltas | To be checked | Project-specific |"
             .into(),
-        "| --- | --- | --- | --- | --- | --- | --- |".into(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
     ]);
     out.extend(rows);
     families(w, &mut out);

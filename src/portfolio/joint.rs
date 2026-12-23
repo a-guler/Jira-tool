@@ -1,0 +1,284 @@
+//! What the products a project uses cover together: one may do one part of a requirement and
+//! another one the rest.
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::sync::Semaphore;
+
+use super::compare::{in_calls, text_of, Decision, FitVerdict};
+use super::read::{Ability, Side};
+use super::views::{Stand, World};
+use super::{joint_key, kind_of, Followed, COVERED, LATER, PARTIAL};
+use crate::analyzer::{clip, fingerprint, language_rule, Analyzer};
+use crate::progress::Tracker;
+use crate::store::Store;
+
+pub const JOINT_SYSTEM: &str = "You are a systems engineer. A project uses several products, and \
+for some of its needs each of these products does only a part. You get these needs, numbered, \
+each with the capabilities of every such product and what that product alone leaves open.
+For each need answer:
+- verdict: covered (every part of the need is done by at least one of the products as they are), \
+  or partial (something of it is done by none of them).
+- capabilities: leave empty.
+- delta: for partial, what none of the products does, in one short sentence that names the \
+  behaviour, limit or condition; else empty.
+- kind: for partial, what the delta is about: limit (a number such as a capacity, range, time or \
+  accuracy), interface (a protocol, format, device or connection to another system), data (its \
+  contents, fields or units), environment (the platform, installation, power, climate or network \
+  it runs in) or function (anything else it does); else none.
+Two products that do the same part do not add up. That the products have to be used together is \
+no delta, unless the need asks for a connection between them that none of them has. Judge by \
+meaning, not by wording. Answer for every need, by its number.";
+
+/// The product of a decision about all products together.
+pub const TOGETHER: &str = "*";
+
+/// The verdict on a need that several products cover in parts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Joint {
+    /// covered or partial
+    pub status: String,
+    /// What none of the products does, and what that is about
+    pub delta: String,
+    pub kind: String,
+    /// "ai" or "manual"
+    pub how: String,
+    /// Of the need and the parts, when it was judged (`print`)
+    pub of: String,
+}
+
+/// Where a need stands with everything the item uses.
+pub struct Whole<'a> {
+    pub status: &'static str,
+    /// The verdict on the products together, where there is one
+    pub joint: Option<&'a Joint>,
+}
+
+pub(super) type Joints = BTreeMap<String, Joint>;
+
+pub(super) fn joints(store: &Store, id: &str) -> Result<Joints> {
+    let v = store.get_setting(&joint_key(id))?;
+    Ok(v.and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// The products that each do a part of a need, where there are several and none does all of it.
+fn parts<'s, 'a>(stands: &'s [Stand<'a>]) -> Vec<&'s Stand<'a>> {
+    let part = |s: &&Stand| s.status == PARTIAL && !s.relation.makes() && !s.caps.is_empty();
+    let mut v: Vec<&Stand> = stands.iter().filter(part).collect();
+    v.sort_by_key(|s| s.relation.to.as_str());
+    match stands.first() {
+        Some(s) if s.status == PARTIAL && v.len() > 1 => v,
+        _ => vec![],
+    }
+}
+
+/// Another one means that the need or what the products do of it has changed.
+fn print(n: &Ability, parts: &[&Stand]) -> String {
+    let mut of = vec![n.hash.as_str()];
+    for s in parts {
+        of.push(&s.relation.to);
+        of.extend(s.caps.iter().map(|c| c.hash.as_str()));
+        of.extend(s.hit.map(|m| m.delta.as_str()));
+    }
+    fingerprint(&of)
+}
+
+/// The needs of an item to judge, and the fingerprints of all that several products cover in parts.
+struct Asked<'a> {
+    needs: Vec<(&'a Ability, Vec<Stand<'a>>)>,
+    prints: BTreeMap<String, String>,
+}
+
+impl World {
+    /// `stands`: of the need `n` of `id`, the best first.
+    pub(super) fn whole<'a>(&'a self, id: &str, n: &Ability, stands: &[Stand]) -> Whole<'a> {
+        let mut out = Whole {
+            status: Self::overall(stands),
+            joint: None,
+        };
+        let Some(j) = self.joints.get(id).and_then(|all| all.get(&n.id)) else {
+            return out;
+        };
+        let parts = parts(stands);
+        if parts.is_empty() || j.of != print(n, &parts) {
+            return out;
+        }
+        if j.status == COVERED {
+            let later = parts
+                .iter()
+                .any(|s| s.unfinished || s.from_version.is_some());
+            out.status = if later { LATER } else { COVERED };
+        }
+        out.joint = Some(j);
+        out
+    }
+
+    /// The names of the products that each cover a part of a need, where there are several.
+    pub(super) fn together(&self, stands: &[Stand]) -> Vec<String> {
+        let parts = parts(stands);
+        parts.iter().map(|s| self.name(&s.relation.to)).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn print_of(&self, id: &str, need: &str) -> String {
+        let n = self.needs(id).iter().find(|n| n.id == need).unwrap();
+        print(n, &parts(&self.stands(id, n, None)))
+    }
+
+    fn to_judge<'a>(&'a self, id: &'a str) -> Asked<'a> {
+        let (mut needs, mut prints) = (Vec::new(), BTreeMap::new());
+        for n in self.needs(id) {
+            let stands = self.stands(id, n, None);
+            let of = match parts(&stands) {
+                p if p.is_empty() => continue,
+                p => print(n, &p),
+            };
+            prints.insert(n.id.clone(), of);
+            if self.whole(id, n, &stands).joint.is_none() {
+                needs.push((n, stands));
+            }
+        }
+        Asked { needs, prints }
+    }
+}
+
+fn verdict(v: &FitVerdict, of: &str) -> Option<Joint> {
+    let said = v.verdict.trim().to_lowercase();
+    let covered = said == COVERED;
+    if !covered && said.is_empty() {
+        return None;
+    }
+    Some(Joint {
+        status: if covered { COVERED } else { PARTIAL }.into(),
+        delta: if covered {
+            String::new()
+        } else {
+            clip(v.delta.trim(), 500)
+        },
+        kind: if covered { "" } else { kind_of(&v.kind) }.into(),
+        how: "ai".into(),
+        of: of.into(),
+    })
+}
+
+impl Analyzer {
+    /// Judge the needs of `items` that several products cover in parts. `sides`: as they were read
+    /// now, with their whole texts. Returns how many could not be judged, and why.
+    pub(super) async fn judge_together(
+        &self,
+        followed: &[Followed],
+        items: &BTreeSet<String>,
+        sides: &HashMap<String, Side>,
+        tracker: &Tracker,
+    ) -> Result<(usize, Option<anyhow::Error>)> {
+        let w = World::load(self, followed)?;
+        let asked: Vec<(&String, Asked)> = items.iter().map(|id| (id, w.to_judge(id))).collect();
+        let system = format!("{JOINT_SYSTEM}{}", language_rule(&self.s.output_language));
+        let whole = |item: &str, a: &Ability| {
+            let read = sides.get(item).and_then(|s| s.ability(&a.id));
+            text_of(read.unwrap_or(a))
+        };
+        let mut calls = Vec::new();
+        for (id, a) in &asked {
+            let entry = |k: usize, i: usize| {
+                let (n, stands) = &a.needs[i];
+                let mut t = format!("=== Need {k} [{}]\n{}", n.key, whole(id, n));
+                for s in parts(stands) {
+                    t.push_str(&format!("\n--- Product {}", w.name(&s.relation.to)));
+                    for c in &s.caps {
+                        t.push_str(&format!("\n- {} {}", c.key, whole(&s.relation.to, c)));
+                    }
+                    let open = s.hit.map_or("", |m| m.delta.as_str());
+                    if !open.is_empty() {
+                        t.push_str(&format!("\nLeaves open: {open}"));
+                    }
+                }
+                t
+            };
+            let all: Vec<usize> = (0..a.needs.len()).collect();
+            calls.push(in_calls(&all, entry));
+        }
+        let snap = tracker.snapshot();
+        tracker.set_total(snap.total + calls.iter().map(Vec::len).sum::<usize>());
+        let free = &Semaphore::new(self.s.ai_concurrency.max(1));
+        let (mut failed, mut why) = (0, None);
+        for ((id, a), calls) in asked.iter().zip(calls) {
+            let project = w.map.item(id).map_or("", |i| i.project.as_str());
+            let (said, e) = match calls.is_empty() {
+                true => (HashMap::new(), None),
+                false => {
+                    let head = format!("Project: {}.", w.name(id));
+                    self.verdicts(project, &system, &head, calls, tracker, free)
+                        .await?
+                }
+            };
+            why = why.or(e);
+            let new: Joints = said
+                .iter()
+                .filter_map(|(i, v)| {
+                    let need = &a.needs[*i].0.id;
+                    Some((need.clone(), verdict(v, &a.prints[need])?))
+                })
+                .collect();
+            failed += a.needs.len() - new.len();
+            if a.prints.is_empty() && !w.joints.contains_key(*id) {
+                continue;
+            }
+            self.store.change_setting(&joint_key(id), |now| {
+                // what was decided on the page while the comparison ran stays
+                let mut all: Joints = now
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                all.retain(|need, j| a.prints.get(need) == Some(&j.of));
+                for (need, j) in new {
+                    all.entry(need).or_insert(j);
+                }
+                Ok(json!(all))
+            })?;
+        }
+        Ok((failed, why))
+    }
+
+    /// Keep what the user decided about needs that several products cover in parts. "auto"
+    /// forgets it: the next comparison decides.
+    pub fn decide_together(&self, followed: &[Followed], d: &Decision) -> Result<()> {
+        let w = World::load(self, followed)?;
+        let mut new = Joints::new();
+        for id in &d.needs {
+            let n = w.needs(&d.from).iter().find(|n| &n.id == id);
+            let n = n.ok_or_else(|| anyhow::anyhow!("no need {id}"))?;
+            let stands = w.stands(&d.from, n, None);
+            let parts = parts(&stands);
+            if parts.is_empty() {
+                anyhow::bail!("{}: it is not covered in parts by several products", n.key);
+            }
+            let covered = d.status == COVERED;
+            let j = Joint {
+                status: if covered { COVERED } else { PARTIAL }.into(),
+                delta: match covered {
+                    true => String::new(),
+                    false => clip(d.delta.trim(), 500),
+                },
+                kind: if covered { "" } else { kind_of(&d.kind) }.into(),
+                how: "manual".into(),
+                of: print(n, &parts),
+            };
+            new.insert(id.clone(), j);
+        }
+        self.store.change_setting(&joint_key(&d.from), |now| {
+            let mut all: Joints = now
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            match d.status == "auto" {
+                true => all.retain(|need, _| !new.contains_key(need)),
+                false => all.extend(new),
+            }
+            Ok(json!(all))
+        })?;
+        Ok(())
+    }
+}

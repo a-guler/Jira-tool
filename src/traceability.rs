@@ -97,11 +97,12 @@ impl Analyzer {
             "project = \"{project}\" AND issuetype = \"{}\" ORDER BY key",
             self.s.test_issue_type
         );
-        let (reqs, tests, ncrs) = tokio::try_join!(
+        let (reqs, mut tests, ncrs) = tokio::try_join!(
             self.jira.search(&q_reqs, 5000),
             self.jira.search(&q_tests, 5000),
             self.fetch_ncrs_all(project),
         )?;
+        self.add_linked_tests(&reqs, &mut tests).await;
         let ncr_keys: BTreeSet<String> = ncrs.iter().map(|n| n.key.clone()).collect();
         let reqs: Vec<Issue> = reqs
             .into_iter()

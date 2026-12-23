@@ -26,7 +26,7 @@ A small Rust service that works through a Jira project for your QA team:
 6. **Shows what changed**: Home lists what others added or changed in Jira, with the next step for each
    (see [Home](#home-what-changed-and-what-to-do-next)).
 7. **Portfolio**: products and projects with their relations: what a project uses of a product, which
-   of its requirements the product covers, the deltas, variants of a family, the impact of an issue, and
+   of its requirements the product provides, the deltas, variants of a family, the impact of an issue, and
    the test status of all projects (see [Portfolio](#portfolio)).
 
 AI calls go to **any OpenAI-compatible server**: a local model (Ollama, LM Studio, vLLM, llama.cpp, LocalAI),
@@ -1076,52 +1076,63 @@ them at once.
 requirements of a project are its stories in Jira. A project with imported specifications can be compared by
 their requirements instead (**Requirements from** on the page of the project, or **⋯ → Compare by** under
 *Products and relations*); this is also used as long as the project has no stories. The capabilities are the
-product's stories. Links in Jira and similar texts select the candidates, the AI judges them, and without
-an AI the similarity decides. Only new and changed texts are sent. The first comparison of dozens of projects
-takes hundreds of AI requests: the app says how many before it starts, keeps each result, and continues where
+product's stories. Links in Jira and similar texts select the candidates, and the AI judges them. For every
+match it has to quote the text of the product that shows it, and the app verifies the quotation. A match
+without evidence, or with a capability that is not even similar, is judged a second time, more strictly. What
+remains without a result or evidence is *to be checked*: similar words are no proof. Where several products
+each provide a part of a requirement, the AI also judges whether they provide it together. Only new and
+changed texts are sent. The first comparison of dozens of projects takes hundreds of AI requests: the app says how many before it starts, keeps each result, and continues where
 it stopped when you cancel it. You can also compare one project at a time. Each requirement gets one result:
 
 | Result | Meaning |
 |---|---|
-| ✓ Covered | the product provides it |
-| ↑ In a later version | the product provides it, but only after the version in use |
-| ◐ Partly covered | the product provides it with a **delta**: what the project adds or changes |
-| ✕ Not covered | the project has to develop it |
+| ✓ In the product | the product provides it; whether it is tested is shown under *Tests in this project* |
+| ↑ Not in this version yet | the product provides it, but only after the version in use, or its story is neither done nor released |
+| ◐ Partly in the product | the product provides it with a **delta**: what the project adds or changes |
+| ✕ Not in the product | the project has to develop it |
+| ? To be checked | the AI returned no result, or nothing in the text of the product shows the match. Not part of the percentage |
 | ◇ Project-specific | installation, training and the like; not part of the percentage |
 | ○ Not compared | new or changed since the last comparison |
 
-A result can be set manually (**⋯** in the row, or for several selected rows). It is retained until the text
+A result can be set manually (**⋯** in the row, or for several selected rows), for a single product or for *all
+products together*; **Confirm the match** accepts the capabilities listed for what is to be checked, and
+**Reject the match** removes a wrong one. A manual result is retained until the text
 of the requirement changes.
 
 Each page starts with the general picture; single requirements and issues are one step further.
 
-- **Overview**: five figures (requirements covered by products, capabilities in use, capabilities tested
+- **Overview**: five figures (requirements provided by products, capabilities in use, capabilities tested
   successfully, products with problems that affect projects, capabilities common to all variants), the
   **key points** (which products, projects and families stand out, and why), the relations, and one table each
   for products and projects. A product shows its capability groups: the darker the box, the more of the group
   projects use; the red line is the share with open NCRs, bugs or failed tests. The relations are a map or a
   matrix; the choice is remembered.
-  - *Map*: products on the left with the number of their users, projects on the right with their coverage. The
-    width of a line is the share of the project's requirements that the product covers. Selecting an entry
+  - *Map*: products on the left with the number of their users, projects on the right with the share provided. The
+    width of a line is the share of the project's requirements that the product provides. Selecting an entry
     highlights what it is connected to, directly and through other products, and shows its key figures with
-    the coverage per product; **Only these** reduces the map to these entries. The variants of a family (or the
+    the share per product; **Only these** reduces the map to these entries. The variants of a family (or the
     projects of a customer) are kept together and can be shown as one entry, which is how a map with more
     than 24 relations starts. **⤢** shows the map in the whole window.
-  - *Matrix*: projects and products with the share of covered requirements in each cell.
+  - *Matrix*: projects and products with the share of provided requirements in each cell.
   - The search limits map, matrix and table to a name, key, customer or family.
-- **Projects**: one table with all projects: status and why, requirements covered, open deltas (partly covered
-  and not covered), share tested successfully, open NCRs and bugs, and the next release. The most urgent are
-  first; the table can be sorted otherwise, filtered by status, searched, and grouped by family or customer.
+- **Projects**: one table with all projects: status and why, requirements provided by products, open deltas, share tested
+  successfully, open NCRs and bugs, and the next release. The most urgent are first; the table can be sorted
+  otherwise, filtered by status, searched, and grouped by family or customer.
   **⋯ → Analyze with AI** starts the analysis of one project. Select a project for:
-  - *Summary*: its figures, the coverage per product and the requirements by area. Select an area for the
+  - *Summary*: its figures, the share per product and the requirements by area. Select an area for the
     requirements in it.
-  - *Requirements and deltas*: each requirement with the capabilities that cover it, the delta and the last test
-    result. For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
+  - *Requirements and deltas*: each requirement with the capabilities that provide it, the text that shows it, the
+    delta and the last test result, with the tests that failed. For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. **Create test execution** puts the product tests into a test
     execution of the project.
-  - A requirement counts as *tested successfully* when all of its tests have passed in the project: its own, and
-    those of the product where the product covers it completely. A delta requires a test of the project itself.
+  - A delta is what the project has to add or change. It is *open*, *implemented* (the story of the project is done
+    in Jira) or *tested* (all tests of the project for it have passed; the delta is closed). Its type says what it is
+    about: *function*, *limit*, *interface*, *data* or *environment*. **Open deltas** are all that are not closed.
+  - A requirement counts as *tested successfully* when all tests linked with it have passed in their last run, in
+    whatever Jira project they are. A requirement without a test of its own counts by the tests of the product
+    that provides it. A failed product test is listed but does not outweigh the project's own tests. A delta
+    requires a test of the project itself.
 - **Products**: what the products provide and which projects use it.
   - *Capability groups*: all products with their groups in rows and the projects in columns, for example
     Routing, Map layers and Offline maps of a map application. A cell shows how many capabilities of the group
@@ -1131,7 +1142,7 @@ Each page starts with the general picture; single requirements and issues are on
     **Group with AI** groups the capabilities by function. **Edit groups** renames, merges and adds groups and
     moves capabilities. Both are kept in the app only. New capabilities are assigned on request.
   - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
-    capabilities. *Requested by projects* lists what the product does not cover, grouped when several
+    capabilities. *Requested by projects* lists what the product does not provide, grouped when several
     projects need the same; a request can be added to the missing stories of the product.
 - **Projects → Families**: all families with how much their variants have in common. Select one for its summary, which
   compares the variants by area, or for *Capabilities*: those in all variants, with differences, in some or in
@@ -1582,7 +1593,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/portfolio/groups?of=`, `/api/portfolio/groups.xlsx?of=` | the capability groups of a product, or of all, and how much of each every project uses |
 | PUT | `/api/portfolio/items/{id}/groups` | `{groups: [{name, what, items}]}`: the capability groups of a product as edited; an empty list uses the components or epics again |
 | POST | `/api/portfolio/dismiss` | `{from, to}`: do not suggest this relation again (`~family` and a name for a family) |
-| GET | `/api/portfolio/items/{id}/needs?with=` | the requirements of a project, how products cover them, and the test scope |
+| GET | `/api/portfolio/items/{id}/needs?with=` | the requirements of a project, how products provide them, and the test scope |
 | GET | `/api/portfolio/items/{id}/capabilities` | the capabilities of a product, the projects that use them, and requests |
 | GET | `/api/portfolio/items/{id}/portfolio.xlsx` | both as Excel |
 | PUT | `/api/portfolio/match` | `{from, to, variant, needs, status, caps, delta}`: set a result manually; `status: "auto"` removes it |

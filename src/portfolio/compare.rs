@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
+use super::proof::{self, UNPROVEN};
 use super::read::{Ability, Side};
 use super::{asks_key, fit_key, pair, Followed, Item, Map, Relation};
-use super::{COVERED, MISSING, OPEN, OWN, PARTIAL};
+use super::{kind_of, CHECK, COVERED, MISSING, OPEN, OWN, PARTIAL};
 use crate::ai::{Entries, Learned};
 use crate::ai_work::Work;
 use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer};
@@ -22,21 +23,31 @@ use crate::stories::Vectors;
 
 pub const FIT_SYSTEM: &str = "You are a systems engineer comparing what a project needs with what \
 a product it builds on can already do. You get numbered needs of the project, each with the \
-capabilities of the product most similar to it.
+capabilities of the product most similar to it. They are only the most similar ones: often none \
+of them does what is needed.
 For each need answer:
+- capabilities: the keys of the given capabilities that do it or a part of it, only keys listed \
+  under that need, and none that is only about the same subject.
+- quote: the words of these capabilities that say so, copied exactly and not translated, at most \
+  25 words; empty when there are none.
 - verdict: covered (the given capabilities together do all of it as they are), partial (they do \
   only part of it, or with other limits, conditions, data or interfaces), missing (none of them \
   does it), or own (it is about something only this project has, such as its delivery, its \
   installation site, its training or its paperwork, which a product would not offer).
-- capabilities: the keys of the given capabilities that do it, only keys listed under that need.
 - delta: for partial and missing, what the project has to add or change, in one short sentence \
   that names the behaviour, limit or condition; else empty.
-Judge by meaning, not by wording. A capability for the same feature with another number, limit or \
-condition is partial. A capability marked [linked] was linked with the need by the team: a hint, \
+- kind: for partial and missing, what the delta is about: limit (a number such as a capacity, \
+  range, time or accuracy), interface (a protocol, format, device or connection to another \
+  system), data (its contents, fields or units), environment (the platform, installation, power, \
+  climate or network it runs in) or function (anything else it does); else none.
+Judge by meaning, not by wording. The same word, subject, screen or device is not enough: a \
+capability counts only when it does what the need asks for, to the same thing and for the same \
+purpose. Do not assume what its text does not say; without words to quote, the verdict is missing. \
+A capability for the same feature with another number, limit or condition is partial. A capability marked [linked] was linked with the need by the team: a hint, \
 not a proof. Answer for every need, by its number.";
 
 /// Bump when the prompt or the answer format changes, so cached answers are not re-used.
-const FIT_VERSION: &str = "fit-1";
+const FIT_VERSION: &str = "fit-3";
 pub const NEEDS_PER_CALL: usize = 20;
 /// Capabilities shown per need.
 const CANDIDATES: usize = 5;
@@ -49,29 +60,51 @@ pub struct FitVerdicts {
 pub struct FitVerdict {
     /// The need's number
     pub n: u32,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    /// The words of the capabilities that say so
+    #[serde(default)]
+    pub quote: String,
     #[schemars(extend("enum" = ["covered", "partial", "missing", "own"]))]
     pub verdict: String,
     #[serde(default)]
-    pub capabilities: Vec<String>,
-    #[serde(default)]
     pub delta: String,
+    #[serde(default)]
+    #[schemars(extend("enum" = ["function", "limit", "interface", "data", "environment", "none"]))]
+    pub kind: String,
 }
 
 /// What the comparison says about a need.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Match {
-    /// covered, partial, missing or own
+    /// covered, partial, missing or own; check: not judged, see `standing`
     pub status: String,
     /// The capabilities that do it, with their text's hash when it was compared
     pub caps: BTreeMap<String, String>,
     pub delta: String,
-    /// "ai", "similarity" or "manual"
+    /// What the delta is about, one of `KINDS`; empty: not said (compared by an earlier version)
+    pub kind: String,
+    /// "ai" or "manual"; "similarity": the AI did not answer, these are only the capabilities with
+    /// a similar text or a link; "unproven": the AI named them, but nothing in their text that says
+    /// so; "none": the product has nothing like it
     pub how: String,
+    /// The words of the capabilities that say so
+    pub quote: String,
     /// Of the need's text when it was compared
     pub hash: String,
     /// When the user decided it
     pub at: String,
+}
+
+impl Match {
+    /// The status that counts: what only looks alike is still to be checked.
+    pub fn standing(&self) -> &str {
+        match self.how.as_str() {
+            "similarity" | UNPROVEN => CHECK,
+            _ => &self.status,
+        }
+    }
 }
 
 /// The comparison of a relation.
@@ -87,9 +120,14 @@ pub struct Fit {
 }
 
 impl Fit {
-    /// The need has to be compared (again): it is new or changed, what covers it changed, or it
-    /// is not covered and there are new capabilities.
-    pub(crate) fn is_open(&self, need: &Ability, offers: &HashMap<&str, &Ability>) -> bool {
+    /// The need has to be compared (again): it is new or changed, what covers it changed, it is
+    /// not covered and there are new capabilities, or the AI has not said (all of) it yet.
+    pub(crate) fn is_open(
+        &self,
+        r: &Relation,
+        need: &Ability,
+        offers: &HashMap<&str, &Ability>,
+    ) -> bool {
         let Some(m) = self.needs.get(&need.id) else {
             return true;
         };
@@ -97,6 +135,10 @@ impl Fit {
             return false;
         }
         m.hash != need.hash
+            || m.how == "similarity"
+            || (m.how == "ai" && m.status == PARTIAL && m.kind.is_empty())
+            // of an earlier version, which did not ask what in the product says so
+            || (!r.is_variant() && proof::claims(m) && m.quote.is_empty())
             || m.caps
                 .iter()
                 .any(|(id, h)| offers.get(id.as_str()).is_none_or(|c| &c.hash != h))
@@ -123,11 +165,13 @@ pub struct Decision {
     pub needs: Vec<String>,
     /// covered, partial, missing or own; "auto": compare it again
     pub status: String,
+    /// Empty: those the comparison found
     pub caps: Vec<String>,
     pub delta: String,
+    pub kind: String,
 }
 
-fn text_of(a: &Ability) -> String {
+pub(super) fn text_of(a: &Ability) -> String {
     clip(format!("{}\n{}", a.text, a.body).trim(), 2000)
 }
 
@@ -146,6 +190,21 @@ pub struct Which<'a> {
     pub family: &'a str,
     /// Also what has not changed since the last comparison
     pub again: bool,
+}
+
+/// One request: the places of its entries, and what each is called (its number) and says.
+pub(super) type Call = (Vec<usize>, Vec<(String, String)>);
+
+/// Requests about the entries `ask`; `entry` writes one, given its number in the request and its
+/// place.
+pub(super) fn in_calls(ask: &[usize], entry: impl Fn(usize, usize) -> String) -> Vec<Call> {
+    ask.chunks(NEEDS_PER_CALL)
+        .map(|chunk| {
+            let of = chunk.iter().enumerate();
+            let entries = of.map(|(k, i)| ((k + 1).to_string(), entry(k + 1, *i)));
+            (chunk.to_vec(), entries.collect())
+        })
+        .collect()
 }
 
 /// The needs of one relation that are to be compared, each with its candidates.
@@ -187,6 +246,8 @@ impl Analyzer {
         }
         let there = |id: &str| relations.iter().any(|r| r.from == id || r.to == id);
         let items: Vec<Item> = map.items.iter().filter(|i| there(&i.id)).cloned().collect();
+        let uses = relations.iter().filter(|r| !r.is_variant());
+        let users: BTreeSet<String> = uses.map(|r| r.from.clone()).collect();
         let (sides, errors) = self.read_items(&items, tracker).await?;
         let mut notes: Vec<String> = errors
             .iter()
@@ -240,11 +301,22 @@ impl Analyzer {
             notes.extend(why.filter(|w| !notes.contains(w)));
         }
         drop(comparing);
+        let (apart, why) = self
+            .judge_together(followed, &users, sides, tracker)
+            .await?;
+        let why = why.filter(|_| apart > 0).map(|e| format!("Reason: {e:#}"));
+        notes.extend(why.filter(|w| !notes.contains(w)));
+        if apart > 0 {
+            notes.insert(
+                0,
+                format!("Products not assessed together: {apart}. They are shown separately."),
+            );
+        }
         if unchecked > 0 {
             notes.insert(
                 0,
                 format!(
-                    "The AI could not check {unchecked} requirement{}: rated by text similarity only.",
+                    "The AI could not check {unchecked} requirement{}: marked \"To be checked\".",
                     if unchecked == 1 { "" } else { "s" }
                 ),
             );
@@ -285,7 +357,7 @@ impl Analyzer {
         };
         let needs: Vec<&Ability> = needs
             .iter()
-            .filter(|n| !decided(n) && (again || old.is_open(n, &by_id)))
+            .filter(|n| !decided(n) && (again || old.is_open(relation, n, &by_id)))
             .collect();
         if needs.is_empty() {
             return Ok(Asked {
@@ -374,42 +446,145 @@ impl Analyzer {
         let ask: Vec<usize> = (0..a.needs.len())
             .filter(|i| !a.near[*i].is_empty())
             .collect();
-        type Call = (Vec<usize>, Vec<(String, String)>);
-        let calls: Vec<Call> = ask
-            .chunks(NEEDS_PER_CALL)
-            .map(|chunk| {
-                let entry = |(k, i): (usize, &usize)| {
-                    let n = a.needs[*i];
-                    let area = match n.area.is_empty() {
-                        true => String::new(),
-                        false => format!(" (part: {})", n.area),
-                    };
-                    let mut t = format!("=== Need {} [{}]{area}\n{}", k + 1, n.key, n.text);
-                    if !n.body.trim().is_empty() {
-                        t.push_str(" | ");
-                        t.push_str(n.body.trim());
-                    }
-                    t.push_str("\nCapabilities:");
-                    for (c, _, linked) in &a.near[*i] {
-                        let c = &a.offers[*c];
-                        let mark = if *linked { " [linked]" } else { "" };
-                        t.push_str(&format!(
-                            "\n- {}{mark} {} | {}",
-                            c.key,
-                            clip(&c.text, 200),
-                            c.body.trim()
-                        ));
-                    }
-                    ((k + 1).to_string(), t)
-                };
-                (
-                    chunk.to_vec(),
-                    chunk.iter().enumerate().map(entry).collect(),
-                )
-            })
-            .collect();
-        let (head, system, learned) = (head.as_str(), system.as_str(), &Learned::default());
+        let part = |a: &Ability| match a.area.is_empty() {
+            true => String::new(),
+            false => format!(" (part: {})", a.area),
+        };
+        // a need with those of its candidates that `shown` lets through
+        let write = |k: usize, i: usize, shown: &dyn Fn(&Ability) -> bool| {
+            let n = a.needs[i];
+            let area = part(n);
+            let mut t = format!("=== Need {k} [{}]{area}\n{}", n.key, n.text);
+            if !n.body.trim().is_empty() {
+                t.push_str(" | ");
+                t.push_str(n.body.trim());
+            }
+            t.push_str("\nCapabilities:");
+            for (c, _, linked) in &a.near[i] {
+                let c = &a.offers[*c];
+                if !shown(c) {
+                    continue;
+                }
+                let mark = if *linked { " [linked]" } else { "" };
+                t.push_str(&format!(
+                    "\n- {}{mark}{} {} | {}",
+                    c.key,
+                    part(c),
+                    clip(&c.text, 200),
+                    c.body.trim()
+                ));
+            }
+            t
+        };
+        let entry = |k: usize, i: usize| write(k, i, &|_| true);
         let project = map.item(&r.from).map_or("", |i| i.project.as_str());
+        let (said, mut why) = self
+            .verdicts(
+                project,
+                &system,
+                &head,
+                in_calls(&ask, entry),
+                tracker,
+                free,
+            )
+            .await?;
+        let mut found: HashMap<usize, Match> = said
+            .into_iter()
+            .filter_map(|(i, x)| Some((i, read_verdict(&x, a.needs[i], &a.near[i], a.offers)?)))
+            .collect();
+        let mut failed = ask.iter().filter(|i| !found.contains_key(i)).count();
+        // without an AI answer there is only what looks alike: it is to be checked
+        let (matched, _) = self.sim_thresholds();
+        let like = if a.embedded { matched } else { 0.3 };
+        // what nothing in the product shows, or what is not even alike, is looked at again
+        let mut doubtful: Vec<usize> = match r.is_variant() {
+            true => vec![],
+            false => (found.iter())
+                .filter(|(i, m)| proof::is_doubtful(m, &a.near[**i], a.offers, like))
+                .map(|(i, _)| *i)
+                .collect(),
+        };
+        doubtful.sort_unstable();
+        if !doubtful.is_empty() {
+            let named = |k: usize, i: usize| write(k, i, &|c| found[&i].caps.contains_key(&c.id));
+            let calls = in_calls(&doubtful, named);
+            tracker.set_total(tracker.snapshot().total + calls.len());
+            let system = format!(
+                "{}{}",
+                proof::DOUBT_SYSTEM,
+                language_rule(&self.s.output_language)
+            );
+            let (said, e) = self
+                .verdicts(project, &system, &head, calls, tracker, free)
+                .await?;
+            why = why.or(e);
+            for i in doubtful {
+                let again = said.get(&i);
+                let m = again.and_then(|x| read_verdict(x, a.needs[i], &a.near[i], a.offers));
+                let Some(mut m) = m else {
+                    // not answered: it stays open for the next comparison
+                    failed += 1;
+                    found.entry(i).and_modify(|m| m.how = "similarity".into());
+                    continue;
+                };
+                let of = a.offers.iter().filter(|c| m.caps.contains_key(&c.id));
+                if proof::claims(&m) && !proof::is_quoted(&m.quote, of) {
+                    m.how = UNPROVEN.into();
+                }
+                found.insert(i, m);
+            }
+        }
+        for i in 0..a.needs.len() {
+            let unsaid = || by_text(a.needs[i], &a.near[i], a.offers, like);
+            found.entry(i).or_insert_with(unsaid);
+        }
+        let (compared, stamp) = (a.needs.len(), crate::dates::stamp_exact());
+        let there: BTreeSet<&str> = sides
+            .get(&r.from)
+            .zip(map.item(&r.from))
+            .map(|(s, i)| wanted(r, i, s).iter().map(|n| n.id.as_str()).collect())
+            .unwrap_or_default();
+        let new: Vec<(String, Match)> = found
+            .into_iter()
+            .map(|(i, m)| (a.needs[i].id.clone(), m))
+            .collect();
+        let offered: BTreeSet<String> = a.offers.iter().map(|c| c.id.clone()).collect();
+        let old = a.old;
+        self.store.change_setting(&fit_key(r), |now| {
+            // what was decided on the page while the comparison ran stays
+            let mut f: Fit = now
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            for (id, m) in new {
+                let before = old.needs.get(&id);
+                let decided = f
+                    .needs
+                    .get(&id)
+                    .is_some_and(|x| x.how == "manual" && Some(x) != before);
+                if !decided {
+                    f.needs.insert(id, m);
+                }
+            }
+            f.needs.retain(|id, _| there.contains(id.as_str()));
+            f.offered = offered;
+            f.checked_at = stamp;
+            Ok(json!(f))
+        })?;
+        Ok((compared, failed, why))
+    }
+
+    /// Ask the AI for its verdicts, one request per call. Returns them by the place of the entry,
+    /// and why some have none.
+    pub(super) async fn verdicts(
+        &self,
+        project: &str,
+        system: &str,
+        head: &str,
+        calls: Vec<Call>,
+        tracker: &Tracker,
+        free: &Semaphore,
+    ) -> Result<(HashMap<usize, FitVerdict>, Option<anyhow::Error>)> {
+        let learned = &Learned::default();
         type Answered = (Vec<usize>, FitVerdicts, Option<anyhow::Error>);
         let answers: Vec<Answered> = stream::iter(calls)
             .map(|(chunk, entries)| async move {
@@ -467,65 +642,17 @@ impl Analyzer {
             return Err(crate::analyzer::Cancelled.into());
         }
 
-        let mut found: HashMap<usize, Match> = HashMap::new();
-        let mut why = None;
+        let (mut found, mut why) = (HashMap::new(), None);
         for (chunk, v, e) in answers {
             why = why.or(e);
             for x in v.items {
-                let Some(i) = (x.n as usize).checked_sub(1).and_then(|k| chunk.get(k)) else {
-                    continue;
-                };
-                if let Some(m) = read_verdict(&x, a.needs[*i], &a.near[*i], a.offers) {
-                    found.insert(*i, m);
+                let place = (x.n as usize).checked_sub(1).and_then(|k| chunk.get(k));
+                if let Some(i) = place {
+                    found.insert(*i, x);
                 }
             }
         }
-        let failed = ask.iter().filter(|i| !found.contains_key(i)).count();
-        // without an AI answer the similarity decides
-        let (matched, _) = self.sim_thresholds();
-        let (covered_at, partial_at) = if a.embedded {
-            (matched + 0.08, matched)
-        } else {
-            (0.55, 0.3)
-        };
-        for i in 0..a.needs.len() {
-            found.entry(i).or_insert_with(|| {
-                by_text(a.needs[i], &a.near[i], a.offers, covered_at, partial_at)
-            });
-        }
-        let (compared, stamp) = (a.needs.len(), crate::dates::stamp_exact());
-        let there: BTreeSet<&str> = sides
-            .get(&r.from)
-            .zip(map.item(&r.from))
-            .map(|(s, i)| wanted(r, i, s).iter().map(|n| n.id.as_str()).collect())
-            .unwrap_or_default();
-        let new: Vec<(String, Match)> = found
-            .into_iter()
-            .map(|(i, m)| (a.needs[i].id.clone(), m))
-            .collect();
-        let offered: BTreeSet<String> = a.offers.iter().map(|c| c.id.clone()).collect();
-        let old = a.old;
-        self.store.change_setting(&fit_key(r), |now| {
-            // what was decided on the page while the comparison ran stays
-            let mut f: Fit = now
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or_default();
-            for (id, m) in new {
-                let before = old.needs.get(&id);
-                let decided = f
-                    .needs
-                    .get(&id)
-                    .is_some_and(|x| x.how == "manual" && Some(x) != before);
-                if !decided {
-                    f.needs.insert(id, m);
-                }
-            }
-            f.needs.retain(|id, _| there.contains(id.as_str()));
-            f.offered = offered;
-            f.checked_at = stamp;
-            Ok(json!(f))
-        })?;
-        Ok((compared, failed, why))
+        Ok((found, why))
     }
 
     /// Which needs of different projects ask a product for the same thing.
@@ -552,7 +679,7 @@ impl Analyzer {
                 };
                 for n in side.needs(from) {
                     let open = f.needs.get(&n.id);
-                    if open.is_some_and(|m| m.status == MISSING || m.status == PARTIAL) {
+                    if open.is_some_and(|m| [MISSING, PARTIAL].contains(&m.standing())) {
                         asks.push((r.from.clone(), n.id.clone(), n.text.clone()));
                     }
                 }
@@ -606,6 +733,10 @@ impl Analyzer {
 
     /// Keep what the user decided about needs. "auto" forgets it: the next comparison decides.
     pub fn decide_match(&self, followed: &[Followed], d: &Decision) -> Result<Value> {
+        if d.to == super::joint::TOGETHER {
+            self.decide_together(followed, d)?;
+            return Ok(json!({ "ok": true }));
+        }
         let map = self.portfolio_map(followed)?;
         let all = match d.variant {
             true => map.variants(),
@@ -633,7 +764,14 @@ impl Analyzer {
             let c = c.ok_or_else(|| anyhow!("no capability {id} in {}", b.name))?;
             caps.insert(c.id.clone(), c.hash.clone());
         }
-        if matches!(d.status.as_str(), COVERED | PARTIAL) && caps.is_empty() {
+        let covers = matches!(d.status.as_str(), COVERED | PARTIAL);
+        // none named: those the comparison found are confirmed
+        let known = fit(&self.store, &relation)?.unwrap_or_default();
+        let found = |id: &str| {
+            let m = known.needs.get(id).map(|m| m.caps.clone());
+            m.filter(|c| caps.is_empty() && !c.is_empty())
+        };
+        if covers && caps.is_empty() && d.needs.iter().any(|id| found(id).is_none()) {
             bail!("select the capability that covers it");
         }
         let mut hashes = Vec::new();
@@ -655,19 +793,23 @@ impl Analyzer {
                     f.needs.remove(&id);
                     continue;
                 }
-                let covers = matches!(d.status.as_str(), COVERED | PARTIAL);
+                let differs = matches!(d.status.as_str(), PARTIAL | MISSING);
                 let m = Match {
                     status: d.status.clone(),
-                    caps: if covers {
-                        caps.clone()
-                    } else {
-                        BTreeMap::new()
+                    caps: match covers {
+                        true => found(&id).unwrap_or_else(|| caps.clone()),
+                        false => BTreeMap::new(),
                     },
-                    delta: match d.status.as_str() {
-                        PARTIAL | MISSING => clip(d.delta.trim(), 500),
-                        _ => String::new(),
+                    delta: match differs {
+                        true => clip(d.delta.trim(), 500),
+                        false => String::new(),
+                    },
+                    kind: match differs {
+                        true => kind_of(&d.kind).into(),
+                        false => String::new(),
                     },
                     how: "manual".into(),
+                    quote: String::new(),
                     hash,
                     at: at.clone(),
                 };
@@ -776,38 +918,40 @@ fn read_verdict(
         PARTIAL | MISSING => clip(v.delta.trim(), 500),
         _ => String::new(),
     };
+    let differs = matches!(status.as_str(), PARTIAL | MISSING);
     Some(Match {
+        kind: if differs { kind_of(&v.kind) } else { "" }.into(),
         status,
-        caps,
         delta,
         how: "ai".into(),
+        quote: match caps.is_empty() {
+            true => String::new(),
+            false => clip(v.quote.trim().trim_matches('"'), 300),
+        },
+        caps,
         hash: need.hash.clone(),
         at: String::new(),
     })
 }
 
-/// What the similarity of the texts and the links say about a need.
-fn by_text(
-    need: &Ability,
-    near: &[(usize, f32, bool)],
-    offers: &[Ability],
-    covered_at: f32,
-    partial_at: f32,
-) -> Match {
-    let best = near.iter().max_by(|a, b| a.1.total_cmp(&b.1));
-    let linked: Vec<usize> = near.iter().filter(|x| x.2).map(|x| x.0).collect();
-    let (status, caps) = match best {
-        Some((i, sim, _)) if *sim >= covered_at => (COVERED, vec![*i]),
-        // a link of the team says more than half-similar words
-        _ if !linked.is_empty() => (PARTIAL, linked),
-        Some((i, sim, _)) if *sim >= partial_at => (PARTIAL, vec![*i]),
-        _ => (MISSING, vec![]),
-    };
+/// A need the AI said nothing about: the capabilities that may cover it, by the links in Jira or
+/// else the most similar text (`like` or more). It is missing only where the product has nothing
+/// the AI could have been asked about.
+fn by_text(need: &Ability, near: &[(usize, f32, bool)], offers: &[Ability], like: f32) -> Match {
+    let mut caps: Vec<usize> = near.iter().filter(|x| x.2).map(|x| x.0).collect();
+    if caps.is_empty() {
+        let best = near.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        caps.extend(best.filter(|x| x.1 >= like).map(|x| x.0));
+    }
     let caps = caps.into_iter().map(|i| &offers[i]);
+    let (status, how) = match near.is_empty() {
+        true => (MISSING, "none"),
+        false => (CHECK, "similarity"),
+    };
     Match {
         status: status.into(),
         caps: caps.map(|c| (c.id.clone(), c.hash.clone())).collect(),
-        how: "similarity".into(),
+        how: how.into(),
         hash: need.hash.clone(),
         ..Default::default()
     }
@@ -828,7 +972,7 @@ pub(crate) fn groups(n: usize, like: impl Fn(usize, usize) -> bool) -> Vec<Vec<u
 /// The state of a need as it is shown: of a comparison that exists.
 pub(crate) fn state<'a>(f: Option<&'a Fit>, need: &str) -> (&'a str, Option<&'a Match>) {
     let m = f.and_then(|f| f.needs.get(need));
-    (m.map_or(OPEN, |m| m.status.as_str()), m)
+    (m.map_or(OPEN, Match::standing), m)
 }
 
 #[cfg(test)]
@@ -850,7 +994,9 @@ mod tests {
             n: 1,
             verdict: v.into(),
             capabilities: caps.iter().map(|c| c.to_string()).collect(),
+            quote: "card payment".into(),
             delta: delta.into(),
+            kind: "Limit".into(),
         }
     }
 
@@ -865,7 +1011,9 @@ mod tests {
         let read = |v: &FitVerdict| read_verdict(v, &need, &near, &offers).unwrap();
         let m = read(&verdict("Covered", &["p-1", "P-2"], "nothing"));
         assert_eq!((m.status.as_str(), m.delta.as_str()), (COVERED, ""));
+        assert_eq!(m.kind, "");
         assert_eq!(m.caps.keys().collect::<Vec<_>>(), ["P-1"]);
+        assert_eq!(m.quote, "card payment");
         // of another number: it was not shown
         assert_eq!(read(&verdict("covered", &["P-2"], "")).status, MISSING);
         let m = read(&verdict(
@@ -875,49 +1023,84 @@ mod tests {
         ));
         assert_eq!(m.status, PARTIAL);
         assert_eq!(m.delta, "Contactless is missing.");
+        assert_eq!(m.kind, "limit");
         assert!(read(&verdict("own", &["P-1"], "")).caps.is_empty());
         assert!(read_verdict(&verdict("maybe", &[], ""), &need, &near, &offers).is_none());
     }
 
     #[test]
-    fn a_link_counts_where_the_ai_says_nothing() {
+    fn what_the_ai_says_nothing_about_is_to_be_checked() {
         let need = ability("K-1", "Pay by card", "n");
         let offers = [ability("P-1", "a", "a"), ability("P-2", "b", "b")];
         let near = [(1usize, 0.1f32, true), (0, 0.4, false)];
-        let m = by_text(&need, &near, &offers, 0.55, 0.3);
-        assert_eq!(m.status, PARTIAL);
+        // a link of the team says more than a similar text
+        let m = by_text(&need, &near, &offers, 0.3);
+        assert_eq!(m.standing(), CHECK);
         assert_eq!(m.caps.keys().collect::<Vec<_>>(), ["P-2"]);
-        let m = by_text(&need, &near[1..], &offers, 0.55, 0.3);
+        let m = by_text(&need, &[(0, 0.99, false)], &offers, 0.3);
+        assert_eq!(m.standing(), CHECK, "the same words are no proof");
         assert_eq!(m.caps.keys().collect::<Vec<_>>(), ["P-1"]);
-        assert_eq!(by_text(&need, &[], &offers, 0.55, 0.3).status, MISSING);
+        let m = by_text(&need, &[(0, 0.2, false)], &offers, 0.3);
+        assert_eq!((m.standing(), m.caps.len()), (CHECK, 0));
+        assert_eq!(by_text(&need, &[], &offers, 0.3).standing(), MISSING);
+        // results of earlier versions
+        let old = Match {
+            status: COVERED.into(),
+            how: "similarity".into(),
+            ..Default::default()
+        };
+        assert_eq!(old.standing(), CHECK);
     }
 
     #[test]
     fn only_what_changed_is_compared_again() {
+        let r = Relation {
+            from: "K".into(),
+            to: "P".into(),
+            kind: "uses".into(),
+            ..Default::default()
+        };
         let need = ability("K-1", "Pay by card", "n1");
         let cap = ability("P-1", "Card payment", "c1");
         let offers = HashMap::from([("P-1", &cap)]);
         let mut f = Fit::default();
-        assert!(f.is_open(&need, &offers), "never compared");
+        assert!(f.is_open(&r, &need, &offers), "never compared");
         let m = Match {
             status: COVERED.into(),
             caps: BTreeMap::from([("P-1".into(), "c1".into())]),
             hash: "n1".into(),
             how: "ai".into(),
+            quote: "Card payment".into(),
             ..Default::default()
         };
         f.needs.insert("K-1".into(), m.clone());
         f.offered = BTreeSet::from(["P-1".to_string()]);
-        assert!(!f.is_open(&need, &offers));
+        assert!(!f.is_open(&r, &need, &offers));
+        // the AI has not judged it, or not said what the delta is about
+        let mut half = f.clone();
+        let m2 = half.needs.get_mut("K-1").unwrap();
+        m2.status = PARTIAL.into();
+        assert!(half.is_open(&r, &need, &offers));
+        half.needs.get_mut("K-1").unwrap().kind = "limit".into();
+        assert!(!half.is_open(&r, &need, &offers));
+        half.needs.get_mut("K-1").unwrap().how = "similarity".into();
+        assert!(half.is_open(&r, &need, &offers));
+        // nothing in the product shows it: asking the same again does not help
+        half.needs.get_mut("K-1").unwrap().how = UNPROVEN.into();
+        assert!(!half.is_open(&r, &need, &offers));
+        // an earlier version did not ask what shows it
+        let mut old = f.clone();
+        old.needs.get_mut("K-1").unwrap().quote.clear();
+        assert!(old.is_open(&r, &need, &offers));
         // the need, or what covers it, was changed
-        assert!(f.is_open(&ability("K-1", "Pay by card or phone", "n2"), &offers));
+        assert!(f.is_open(&r, &ability("K-1", "Pay by card or phone", "n2"), &offers));
         let changed = ability("P-1", "Card payment up to 50", "c2");
-        assert!(f.is_open(&need, &HashMap::from([("P-1", &changed)])));
+        assert!(f.is_open(&r, &need, &HashMap::from([("P-1", &changed)])));
         // missing: a new capability can cover it
         f.needs.get_mut("K-1").unwrap().status = MISSING.into();
         let new = ability("P-2", "Contactless payment", "c3");
-        assert!(!f.is_open(&need, &offers));
-        assert!(f.is_open(&need, &HashMap::from([("P-1", &cap), ("P-2", &new)])));
+        assert!(!f.is_open(&r, &need, &offers));
+        assert!(f.is_open(&r, &need, &HashMap::from([("P-1", &cap), ("P-2", &new)])));
         // what the user decided stays until the need changes
         let by_hand = Match {
             how: "manual".into(),
@@ -925,8 +1108,12 @@ mod tests {
             ..m
         };
         f.needs.insert("K-1".into(), by_hand);
-        assert!(!f.is_open(&need, &HashMap::from([("P-1", &changed), ("P-2", &new)])));
-        assert!(f.is_open(&ability("K-1", "Pay by phone", "n2"), &offers));
+        assert!(!f.is_open(
+            &r,
+            &need,
+            &HashMap::from([("P-1", &changed), ("P-2", &new)])
+        ));
+        assert!(f.is_open(&r, &ability("K-1", "Pay by phone", "n2"), &offers));
     }
 
     #[test]

@@ -320,7 +320,7 @@ impl Analyzer {
         };
         let (recent, mut bug_info) =
             tokio::join!(self.recent_execution_runs(project, ""), read_bugs);
-        let last = crate::release::last_runs(&recent.runs);
+        let last = recent.last();
         for b in &bugs {
             bug_info.insert(b.key.clone(), b.clone());
         }

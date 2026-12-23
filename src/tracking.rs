@@ -468,7 +468,7 @@ impl Analyzer {
             }
         };
         let ((tests, defect_keys, defects), recent) = tokio::join!(tests_and_defects, previous);
-        let previous = crate::release::last_runs(&recent.runs);
+        let previous = recent.last();
         // the previous results may be older than they should be
         let note = note.or(recent.note);
         let defects_of = |i: &Issue| -> Vec<Value> {
