@@ -554,7 +554,11 @@ impl World {
                         let u = by.entry(&r.from).or_default();
                         u.caps.insert(&c.id);
                         u.needs.insert(&n.id);
-                        if self.stand(r, n).status == PARTIAL {
+                        let stands = self.stands(&r.from, n, None);
+                        // what products do together leaves nothing to add
+                        if self.stand(r, n).status == PARTIAL
+                            && self.whole(&r.from, n, &stands).status == PARTIAL
+                        {
                             u.partial.insert(&c.id);
                         }
                     }

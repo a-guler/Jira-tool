@@ -11,7 +11,7 @@ use jira_test_assistant::config::Settings;
 use jira_test_assistant::jira::JiraApi;
 use jira_test_assistant::models::{Issue, Link, Project, TestRun, Version};
 use jira_test_assistant::portfolio::compare::Which;
-use jira_test_assistant::portfolio::proof::DOUBT_SYSTEM;
+use jira_test_assistant::portfolio::judge::DOUBT_SYSTEM;
 use jira_test_assistant::portfolio::views::World;
 use jira_test_assistant::portfolio::{save_map, Followed, Item, Map, Relation};
 use jira_test_assistant::progress::Tracker;
@@ -19,7 +19,11 @@ use jira_test_assistant::store::Store;
 use serde_json::{json, Value};
 
 /// The project MAP uses the product RAD. The tests of MAP are in the Jira project QA.
-struct Jira;
+#[derive(Default)]
+struct Jira {
+    /// Stories that RAD got later
+    new: Mutex<Vec<Issue>>,
+}
 
 fn issue(key: &str, kind: &str, summary: &str, links: &[(&str, &str)]) -> Issue {
     Issue {
@@ -84,6 +88,7 @@ impl JiraApi for Jira {
     }
     async fn search(&self, jql: &str, _: usize) -> Result<Vec<Issue>> {
         let mut l = all();
+        l.extend(self.new.lock().unwrap().clone());
         match jql.strip_prefix("key in (").and_then(|r| r.split_once(')')) {
             Some((keys, _)) => l.retain(|i| keys.split(", ").any(|k| k == i.key)),
             None => l.retain(|i| {
@@ -150,8 +155,8 @@ impl Ai for Hasty {
                 true => "missing",
                 false => "covered",
             };
-            items.push(json!({"n": n + 1, "capabilities": [cap], "quote": quote,
-                "verdict": verdict, "delta": "", "kind": "none"}));
+            items.push(json!({"n": n + 1, "by": [{"key": cap, "quote": quote}],
+                "delta": "", "kind": "none", "verdict": verdict}));
         }
         Ok(json!({ "items": items }).to_string())
     }
@@ -159,17 +164,47 @@ impl Ai for Hasty {
 
 fn analyzer() -> (Analyzer, Arc<Hasty>) {
     let ai = Arc::new(Hasty::default());
+    (with(ai.clone(), Arc::new(Jira::default())), ai)
+}
+
+fn with(ai: Arc<dyn Ai>, jira: Arc<Jira>) -> Analyzer {
     let mut s = Settings::demo();
     s.demo_mode = false;
     s.requirement_types = vec!["Story".into()];
-    let a = Analyzer {
+    Analyzer {
         s,
-        jira: Arc::new(Jira),
-        ai: ai.clone(),
+        jira,
+        ai,
         store: Arc::new(Store::open(":memory:").unwrap()),
         embedder: None,
+    }
+}
+
+/// MAP uses RAD.
+fn portfolio(a: &Analyzer) -> Vec<Followed> {
+    let followed: Vec<Followed> = vec![
+        ("MAP".into(), "Map Viewer".into()),
+        ("RAD".into(), "Radar".into()),
+    ];
+    let item = |id: &str, kind: &str| Item {
+        id: id.into(),
+        project: id.into(),
+        kind: kind.into(),
+        ..Default::default()
     };
-    (a, ai)
+    let uses = Relation {
+        from: "MAP".into(),
+        to: "RAD".into(),
+        kind: "uses".into(),
+        ..Default::default()
+    };
+    let map = Map {
+        items: vec![item("MAP", "project"), item("RAD", "product")],
+        relations: vec![uses],
+        ..Default::default()
+    };
+    save_map(&a.store, &map, &followed).unwrap();
+    followed
 }
 
 #[tokio::test]
@@ -196,28 +231,7 @@ async fn the_last_run_counts_not_the_execution_that_was_edited_last() {
 #[tokio::test]
 async fn a_match_counts_only_when_the_product_says_so() {
     let (a, ai) = analyzer();
-    let followed: Vec<Followed> = vec![
-        ("MAP".into(), "Map Viewer".into()),
-        ("RAD".into(), "Radar".into()),
-    ];
-    let item = |id: &str, kind: &str| Item {
-        id: id.into(),
-        project: id.into(),
-        kind: kind.into(),
-        ..Default::default()
-    };
-    let uses = Relation {
-        from: "MAP".into(),
-        to: "RAD".into(),
-        kind: "uses".into(),
-        ..Default::default()
-    };
-    let map = Map {
-        items: vec![item("MAP", "project"), item("RAD", "product")],
-        relations: vec![uses],
-        ..Default::default()
-    };
-    save_map(&a.store, &map, &followed).unwrap();
+    let followed = portfolio(&a);
     let t = Tracker::new("portfolio:");
     a.compare_portfolio(&followed, Which::default(), &t)
         .await
@@ -236,7 +250,7 @@ async fn a_match_counts_only_when_the_product_says_so() {
     // product's test failed here is named
     let n = need("MAP-1");
     assert_eq!((&n["status"], &n["tests"]), (&json!("covered"), &json!(1)));
-    assert_eq!(n["by"][0]["quote"], "show radar tracks on the map");
+    assert_eq!(n["by"][0]["quote"], "Show radar tracks on the map");
     assert_eq!(n["verified"], "passed");
     assert_eq!(n["failures"][0]["key"], "RAD-10");
     assert_eq!(n["failures"][0]["of"], "Radar");
@@ -260,5 +274,66 @@ async fn a_match_counts_only_when_the_product_says_so() {
 
     // nothing is left to ask, also about what could not be shown
     let d = w.overview();
-    assert_eq!(d["relations"][0]["to_compare"], 0, "{d}");
+    assert_eq!(d["items"][0]["to_compare"], 0, "{d}");
+}
+
+/// Finds nothing in the products, and remembers the requests.
+#[derive(Default)]
+struct Nothing(Mutex<Vec<String>>);
+#[async_trait]
+impl Ai for Nothing {
+    async fn complete(&self, _: &str, user: &str, _: Option<&Value>) -> Result<String> {
+        self.0.lock().unwrap().push(user.to_string());
+        let missing = |n| json!({"n": n, "by": [], "verdict": "missing", "delta": "All of it."});
+        let n = user.matches("=== Need ").count();
+        let items: Vec<Value> = (1..=n).map(missing).collect();
+        Ok(json!({ "items": items }).to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_new_capability_is_compared_with_what_was_missing_and_is_like_it() {
+    let (ai, jira) = (Arc::new(Nothing::default()), Arc::new(Jira::default()));
+    let a = with(ai.clone(), jira.clone());
+    let followed = portfolio(&a);
+    let compare = || async {
+        let t = Tracker::new("portfolio:");
+        a.compare_portfolio(&followed, Which::default(), &t)
+            .await
+            .unwrap();
+        std::mem::take(&mut *ai.0.lock().unwrap())
+    };
+    let first = compare().await;
+    assert_eq!(first.len(), 1, "all needs in one request: {first:?}");
+    // the same words need no AI
+    for (key, asked) in [
+        ("MAP-1", false),
+        ("MAP-2", true),
+        ("MAP-3", true),
+        ("MAP-4", false),
+    ] {
+        assert_eq!(
+            first[0].contains(&format!("[{key}]")),
+            asked,
+            "{key}: {first:?}"
+        );
+    }
+    assert!(compare().await.is_empty(), "nothing has changed");
+    let new = |key: &str, text: &str| {
+        jira.new
+            .lock()
+            .unwrap()
+            .push(issue(key, "Story", text, &[]))
+    };
+    new("RAD-4", "Print badges for visitors");
+    let again = compare().await;
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert!(again[0].contains("[MAP-2]") && again[0].contains("RAD-4"));
+    assert!(
+        !again[0].contains("[MAP-3]"),
+        "it is not about that: {again:?}"
+    );
+    // like nothing that is needed
+    new("RAD-5", "Change the password");
+    assert!(compare().await.is_empty());
 }

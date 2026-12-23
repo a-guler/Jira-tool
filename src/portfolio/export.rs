@@ -137,7 +137,8 @@ fn needs(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&str>) ->
             text(delta_words(&n["state"])),
             text(
                 match n["joint"].as_str().or(best["how"].as_str()).unwrap_or("") {
-                    "ai" => "AI",
+                    "ai" | "shared" => "AI",
+                    "same" => "Same text",
                     "similarity" => "Not checked by the AI",
                     "unproven" => "AI, not shown by the product's text",
                     "manual" => "Decided manually",

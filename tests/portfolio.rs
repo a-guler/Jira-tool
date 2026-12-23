@@ -103,7 +103,7 @@ async fn relations_are_suggested_and_kept() {
     let v = c.get("/api/portfolio").await;
     assert_eq!(list(&v["unread"]).len(), 3);
     assert_eq!(
-        v["per_request"], 20,
+        v["per_request"], 30,
         "to say how many AI requests a comparison takes"
     );
     // nothing to compare without a relation
@@ -156,7 +156,7 @@ async fn needs_deltas_and_scope() {
     let v = c.get("/api/portfolio").await;
     let kiosk = with(&v["items"], "id", "KIOSK");
     assert_eq!(kiosk["counts"]["open"], 0, "{kiosk}");
-    assert!(list(&v["relations"]).iter().all(|r| r["to_compare"] == 0));
+    assert!(list(&v["items"]).iter().all(|i| i["to_compare"] == 0));
     // the same again: nothing is sent to the AI
     let p = c.run(json!({"compare": true})).await;
     assert_eq!(p["note"], "No changes since the last comparison.");
@@ -207,7 +207,9 @@ async fn needs_deltas_and_scope() {
 
     // with one product only
     let v = c.get("/api/portfolio/items/KIOSK/needs?with=PAY").await;
-    assert_eq!(with(&v["needs"], "key", "KIOSK-1")["status"], "missing");
+    assert_eq!(with(&v["needs"], "key", "KIOSK-4")["status"], "partial");
+    let has = |k: &str| list(&v["needs"]).iter().any(|n| n["key"] == k);
+    assert!(!has("KIOSK-1"), "the shop provides it");
 
     let (status, _) = c
         .try_send("GET", "/api/portfolio/items/NOPE/needs", json!({}))

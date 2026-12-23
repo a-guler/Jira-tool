@@ -1,7 +1,9 @@
 //! Demo data of the portfolio: a product (a payment service), a project (a store kiosk) that
 //! builds on it and on the demo shop, a second variant of the kiosk for desktop computers, and
 //! the comparisons an AI would make.
-use serde_json::json;
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
 
 use crate::demo::issue;
 use crate::models::{Issue, Link, Project, Version};
@@ -282,11 +284,9 @@ pub fn clashes(user: &str) -> String {
             .next()
             .and_then(|n| n.parse().ok())
             .unwrap_or(0);
-        let today = block
-            .lines()
-            .find_map(|l| l.strip_prefix("The product today: "));
+        let today = block.lines().nth(1).and_then(|l| l.split_once(" today: "));
         let cap = today
-            .and_then(|t| t.split_whitespace().next())
+            .and_then(|t| t.1.split_whitespace().next())
             .unwrap_or("");
         items.push(match KNOWN.iter().find(|k| k.0 == cap) {
             Some((_, verdict, kind, note, of)) => {
@@ -351,47 +351,47 @@ pub fn fit(user: &str) -> String {
         let n: u32 = head.next().and_then(|n| n.parse().ok()).unwrap_or(0);
         let key = head.next().unwrap_or("").trim_matches(['[', ']']);
         let (need, caps) = block.split_once("\nCapabilities:").unwrap_or((block, ""));
-        // the title of a capability, as the words that say so
-        let quote = |cap: &str| {
-            let line = caps
-                .lines()
-                .find(|l| l.split_whitespace().nth(1) == Some(cap));
-            let text = line.unwrap_or("").split(" | ").next().unwrap_or("");
-            let text = text.trim_start_matches("- ").trim_start_matches(cap);
-            let text = text
-                .trim_start()
-                .trim_start_matches("[linked]")
-                .trim_start();
-            match text
-                .strip_prefix("(part: ")
-                .and_then(|t| t.split_once(") "))
-            {
-                Some((_, t)) => t.to_string(),
-                None => text.to_string(),
-            }
-        };
-        let shown: Vec<&str> = caps
+        // the capabilities with their titles, as the words that say so
+        let shown: HashMap<&str, &str> = caps
             .lines()
-            .filter_map(|l| l.strip_prefix("- ")?.split_whitespace().next())
+            .filter_map(|l| {
+                let (key, text) = l.strip_prefix("- ")?.split_once(": ")?;
+                let title = text.split(['|', '(', '[']).next().unwrap_or("");
+                Some((key, title.trim()))
+            })
             .collect();
         let mine = || rules.iter().filter(|r| r.0 == key);
-        let hit = mine().find(|r| shown.contains(&r.1)).or(mine().next());
-        let kind = kind_of(key);
-        items.push(match hit {
-            Some((_, cap, verdict, delta)) if cap.is_empty() || shown.contains(cap) => {
-                let caps: Vec<&str> = [*cap].into_iter().filter(|c| !c.is_empty()).collect();
-                json!({"n": n, "capabilities": caps, "quote": quote(cap), "verdict": verdict,
-                    "delta": delta, "kind": kind})
-            }
-            Some((_, _, _, delta)) if !delta.is_empty() => {
-                json!({"n": n, "verdict": "missing", "capabilities": [], "delta": delta, "kind": kind})
-            }
+        let hits: Vec<_> = mine().filter(|r| shown.contains_key(r.1)).collect();
+        let by: Vec<Value> = (hits.iter())
+            .map(|r| json!({"key": r.1, "quote": shown[r.1]}))
+            .collect();
+        let (verdict, delta) = match (hits.as_slice(), mine().next()) {
+            ([one], _) => (one.2, one.3.to_string()),
+            // one does what the other one leaves open
+            ([_, _, ..], _) => ("covered", String::new()),
+            (_, Some(r)) if r.2 == "own" => ("own", String::new()),
+            (_, Some(r)) if !r.3.is_empty() => ("missing", r.3.to_string()),
             _ => {
-                let title = need.lines().nth(1).unwrap_or("").split(" | ").next();
-                json!({"n": n, "verdict": "missing", "capabilities": [], "kind": kind,
-                    "delta": format!("The product does not offer this: {}", title.unwrap_or(""))})
+                let title = need.lines().nth(1).unwrap_or("").split(['|', '(']).next();
+                let title = title.unwrap_or("").trim();
+                let delta = format!("The product does not offer this: {title}");
+                ("missing", delta)
             }
-        });
+        };
+        let product = if verdict == "missing" {
+            "Demo Web Shop"
+        } else {
+            ""
+        };
+        let kind = if delta.is_empty() {
+            "none"
+        } else {
+            kind_of(key)
+        };
+        items.push(
+            json!({"n": n, "by": by, "delta": delta, "kind": kind, "verdict": verdict,
+            "product": product}),
+        );
     }
     json!({ "items": items }).to_string()
 }

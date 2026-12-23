@@ -3,18 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{anyhow, Result};
-use futures::stream::{self, StreamExt};
-use futures::FutureExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
 
-use super::compare::{in_calls, Numbered};
+use super::ask::{Entry, Numbered, Question};
 use super::read::{Ability, Side};
 use super::views::{Index, Stand, World};
-use super::{clash_key, kind_of, pair, rank, Followed, Item, Relation, MISSING, PARTIAL};
-use crate::analyzer::{clip, fingerprint, language_rule, Analyzer};
+use super::{
+    clash_key, kind_of, pair, rank, Followed, Item, Relation, ELSEWHERE, MISSING, PARTIAL,
+};
+use crate::analyzer::{clip, fingerprint, Analyzer};
 use crate::progress::Tracker;
 use crate::store::Store;
 
@@ -39,12 +38,17 @@ A project that needs what the product does today counts as well: a change for an
 not break it. Another wording, level of detail or part of the subject is no conflict. Judge only by \
 the texts, do not assume limits that they do not state. Answer for every group, by its number.";
 
-/// Groups in one request, needs in a group, and characters of a text in it.
-const GROUPS_PER_CALL: usize = 8;
+/// Needs in a group, and characters of a text in it.
 const MAX_NEEDS: usize = 12;
-const MAX_TEXT: usize = 700;
-/// Products judged side by side; how many requests run at once is limited apart from it.
-const PRODUCTS_AT_ONCE: usize = 16;
+const MAX_TEXT: usize = 400;
+
+const CLASH: Question = Question {
+    system: CLASH_SYSTEM,
+    version: "clash-2",
+    head: "Requests to products, each group about one subject of one product.\n",
+    entry: "Group",
+    most: 25,
+};
 
 const SAME: &str = "same";
 const STRICTEST: &str = "strictest";
@@ -62,7 +66,7 @@ pub(super) struct Judged {
 /// What is kept of the needs of all products, next to those of each: see `asks_key`.
 pub(super) const ALL: &str = "*";
 
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub(super) struct ClashVerdict {
     /// The group's number
     n: u32,
@@ -77,7 +81,16 @@ pub(super) struct ClashVerdict {
     kind: String,
 }
 
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub(super) struct RequestConflicts {
+    items: Vec<ClashVerdict>,
+}
+
 impl Numbered for ClashVerdict {
+    type All = RequestConflicts;
+    fn each(all: RequestConflicts) -> Vec<Self> {
+        all.items
+    }
     fn number(&mut self) -> &mut u32 {
         &mut self.n
     }
@@ -132,6 +145,14 @@ struct Subject<'a> {
     of: String,
 }
 
+impl Subject<'_> {
+    /// They ask for the same, word for word.
+    fn is_one_request(&self) -> bool {
+        let first = &self.asked[0].need.hash;
+        (self.asked.iter()).all(|a| a.differs() && a.need.hash == *first)
+    }
+}
+
 fn projects(asked: &[Asked]) -> usize {
     let of: BTreeSet<&str> = asked
         .iter()
@@ -163,7 +184,8 @@ impl World {
                 }
                 let (delta, kind) = Self::delta(&whole, &stands);
                 let row = self.asked_row(item, need, &stands, (whole.status, delta, kind));
-                let of = stands.iter().map(|s| s.relation.to.as_str()).collect();
+                let of = stands.iter().filter(|s| s.status != ELSEWHERE);
+                let of = of.map(|s| s.relation.to.as_str()).collect();
                 out.push(Unmet {
                     item,
                     need,
@@ -402,7 +424,6 @@ impl Analyzer {
         self.group_alike(&super::asks_key(ALL), &texts.collect::<Vec<_>>())
             .await?;
         let index = w.index();
-        let system = format!("{CLASH_SYSTEM}{}", language_rule(&self.s.output_language));
         let whole = |item: &str, a: &Ability| {
             let read = sides.get(item).and_then(|s| s.ability(&a.id));
             let a = read.unwrap_or(a);
@@ -411,26 +432,37 @@ impl Analyzer {
                 MAX_TEXT,
             )
         };
-        let mut asked = Vec::new();
+        let mut asked: Vec<(&String, Vec<Subject>, Clashes)> = Vec::new();
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut places: Vec<(usize, usize)> = Vec::new();
+        let mut sum = Judged::default();
         for id in of {
             let subjects = w.subjects(&index, id);
             let known = w.clashes.get(id);
-            let new: Vec<usize> = (0..subjects.len())
-                .filter(|i| known.is_none_or(|k| !k.contains_key(&subjects[*i].of)))
-                .collect();
             if subjects.is_empty() && known.is_none_or(|k| k.is_empty()) {
                 continue;
             }
-            let entry = |k: usize, i: usize| {
-                let s = &subjects[i];
-                let mut t = format!("=== Group {k}\nThe product today: ");
+            let mut found = Clashes::new();
+            for (i, s) in subjects.iter().enumerate() {
+                if known.is_some_and(|k| k.contains_key(&s.of)) {
+                    continue;
+                }
+                if s.is_one_request() {
+                    let same = Clash {
+                        verdict: SAME.into(),
+                        ..Default::default()
+                    };
+                    found.insert(s.of.clone(), same);
+                    continue;
+                }
+                let mut text = format!("Product {} today: ", w.name(id));
                 match s.cap {
-                    Some(c) => t.push_str(&format!("{} {}", c.key, whole(id, c))),
-                    None => t.push_str("nothing of it."),
+                    Some(c) => text.push_str(&format!("{} {}", c.key, whole(id, c))),
+                    None => text.push_str("nothing of it."),
                 }
                 for a in &s.asked {
                     let from = &a.stand.relation.from;
-                    t.push_str(&format!(
+                    text.push_str(&format!(
                         "\n- [{}] {}: {}",
                         a.need.key,
                         w.name(from),
@@ -439,68 +471,44 @@ impl Analyzer {
                     let delta = a.stand.hit.map_or("", |m| m.delta.as_str());
                     match a.differs() {
                         true if delta.is_empty() => {}
-                        true => t.push_str(&format!("\n  Differs from the product: {delta}")),
-                        false => t.push_str("\n  The product does this today."),
+                        true => text.push_str(&format!("\n  Differs from the product: {delta}")),
+                        false => text.push_str("\n  The product does this today."),
                     }
                 }
-                t
-            };
-            let calls = in_calls(&new, GROUPS_PER_CALL, entry);
-            asked.push((id, subjects, new, calls));
+                places.push((asked.len(), i));
+                entries.push(Entry {
+                    project: w.map.item(id).map_or(String::new(), |i| i.project.clone()),
+                    name: format!("clash:{id}>{}", s.asked[0].id()),
+                    key: String::new(),
+                    text,
+                });
+            }
+            asked.push((id, subjects, found));
         }
-        let snap = tracker.snapshot();
-        tracker.set_total(snap.total + asked.iter().map(|a| a.3.len()).sum::<usize>());
-        let free = &Semaphore::new(self.s.ai_concurrency.max(1));
-        let system = system.as_str();
-        // the products side by side: each has a few requests only
-        let mut work = Vec::new();
-        for (id, subjects, new, calls) in asked {
-            let one = async move {
-                let project = w.map.item(id).map_or("", |i| i.project.as_str());
-                let head = format!("Product: {}.", w.name(id));
-                let (said, e): (HashMap<usize, ClashVerdict>, _) = match calls.is_empty() {
-                    true => (HashMap::new(), None),
-                    false => {
-                        self.verdicts(project, system, &head, calls, tracker, free)
-                            .await?
-                    }
-                };
-                let found: Clashes = said
-                    .iter()
-                    .filter_map(|(i, v)| {
-                        let s = &subjects[*i];
-                        Some((s.of.clone(), verdict(v, s)?))
-                    })
-                    .collect();
-                let checked = found.len();
-                let part = Judged {
-                    checked,
-                    failed: new.len() - checked,
-                    why: e,
-                };
-                self.store.change_setting(&clash_key(id), |now| {
-                    // what was decided on the page while the comparison ran stays
-                    let mut all: Clashes = now
-                        .and_then(|v| serde_json::from_value(v).ok())
-                        .unwrap_or_default();
-                    all.retain(|of, _| subjects.iter().any(|s| &s.of == of));
-                    for (of, c) in found {
-                        all.entry(of).or_insert(c);
-                    }
-                    Ok(json!(all))
-                })?;
-                anyhow::Ok(part)
-            };
-            work.push(one.boxed());
+        let said = self
+            .ask_about::<ClashVerdict>(&CLASH, &entries, tracker)
+            .await;
+        for (k, v) in &said.about {
+            let (t, i) = places[*k];
+            let (_, subjects, found) = &mut asked[t];
+            found.extend(verdict(v, &subjects[i]).map(|c| (subjects[i].of.clone(), c)));
         }
-        let mut judging = stream::iter(work).buffer_unordered(PRODUCTS_AT_ONCE);
-        let mut sum = Judged::default();
-        while let Some(part) = judging.next().await {
-            let part = part?;
-            sum.checked += part.checked;
-            sum.failed += part.failed;
-            sum.why = sum.why.or(part.why);
+        for (id, subjects, found) in asked {
+            sum.checked += found.len();
+            self.store.change_setting(&clash_key(id), |now| {
+                // what was decided on the page while the comparison ran stays
+                let mut all: Clashes = now
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                all.retain(|of, _| subjects.iter().any(|s| &s.of == of));
+                for (of, c) in found {
+                    all.entry(of).or_insert(c);
+                }
+                Ok(json!(all))
+            })?;
         }
+        sum.failed = entries.len().saturating_sub(said.about.len());
+        sum.why = said.why;
         Ok(sum)
     }
 

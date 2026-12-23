@@ -50,6 +50,9 @@ pub struct Issue {
     pub updated: String,
     #[serde(default)]
     pub resolved: String,
+    /// How it was closed: "Done", "Won't Do", "Duplicate"; empty while it is open.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub resolution: String,
     #[serde(default)]
     pub fix_versions: Vec<String>,
     /// Affects Version/s: the releases a bug was found in; many teams also set the release

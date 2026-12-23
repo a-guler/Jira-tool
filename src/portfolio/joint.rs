@@ -3,15 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::Semaphore;
 
-use super::compare::{in_calls, text_of, Decision, FitVerdict, NEEDS_PER_CALL};
+use super::ask::{Entry, Numbered, Question};
+use super::compare::{text_of, Decision};
 use super::read::{Ability, Side};
 use super::views::{Stand, World};
 use super::{joint_key, kind_of, Followed, COVERED, LATER, PARTIAL};
-use crate::analyzer::{clip, fingerprint, language_rule, Analyzer};
+use crate::analyzer::{clip, fingerprint, Analyzer};
 use crate::progress::Tracker;
 use crate::store::Store;
 
@@ -19,18 +20,53 @@ pub const JOINT_SYSTEM: &str = "You are a systems engineer. A project uses sever
 for some of its needs each of these products does only a part. You get these needs, numbered, \
 each with the capabilities of every such product and what that product alone leaves open.
 For each need answer:
+- delta: what none of the products does, in one short sentence that names the behaviour, limit or \
+  condition; empty when nothing is left open.
+- kind: what the delta is about: limit (a number such as a capacity, range, time or accuracy), \
+  interface (a protocol, format, device or connection to another system), data (its contents, \
+  fields or units), environment (the platform, installation, power, climate or network it runs in) \
+  or function (anything else it does); none without a delta.
 - verdict: covered (every part of the need is done by at least one of the products as they are), \
   or partial (something of it is done by none of them).
-- capabilities: leave empty.
-- delta: for partial, what none of the products does, in one short sentence that names the \
-  behaviour, limit or condition; else empty.
-- kind: for partial, what the delta is about: limit (a number such as a capacity, range, time or \
-  accuracy), interface (a protocol, format, device or connection to another system), data (its \
-  contents, fields or units), environment (the platform, installation, power, climate or network \
-  it runs in) or function (anything else it does); else none.
 Two products that do the same part do not add up. That the products have to be used together is \
 no delta, unless the need asks for a connection between them that none of them has. Judge by \
 meaning, not by wording. Answer for every need, by its number.";
+
+const JOINT: Question = Question {
+    system: JOINT_SYSTEM,
+    version: "joint-1",
+    head: "Needs that several products do in parts.\n",
+    entry: "Need",
+    most: 20,
+};
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+struct JointVerdict {
+    /// The need's number
+    n: u32,
+    #[serde(default)]
+    delta: String,
+    #[serde(default)]
+    #[schemars(extend("enum" = ["function", "limit", "interface", "data", "environment", "none"]))]
+    kind: String,
+    #[schemars(extend("enum" = ["covered", "partial"]))]
+    verdict: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+struct ProductsTogether {
+    items: Vec<JointVerdict>,
+}
+
+impl Numbered for JointVerdict {
+    type All = ProductsTogether;
+    fn each(all: ProductsTogether) -> Vec<Self> {
+        all.items
+    }
+    fn number(&mut self) -> &mut u32 {
+        &mut self.n
+    }
+}
 
 /// The product of a decision about all products together.
 pub const TOGETHER: &str = "*";
@@ -146,7 +182,7 @@ impl World {
     }
 }
 
-fn verdict(v: &FitVerdict, of: &str) -> Option<Joint> {
+fn verdict(v: &JointVerdict, of: &str) -> Option<Joint> {
     let said = v.verdict.trim().to_lowercase();
     let covered = said == COVERED;
     if !covered && said.is_empty() {
@@ -167,65 +203,69 @@ fn verdict(v: &FitVerdict, of: &str) -> Option<Joint> {
 
 impl Analyzer {
     /// Judge the needs of `items` that several products cover in parts. `sides`: as they were read
-    /// now, with their whole texts. Returns how many could not be judged, and why.
+    /// now, with their whole texts; `known`: what the comparison has found out already. Returns how
+    /// many could not be judged, and why.
     pub(super) async fn judge_together(
         &self,
         followed: &[Followed],
         items: &BTreeSet<String>,
         sides: &HashMap<String, Side>,
+        mut known: HashMap<String, Joints>,
         tracker: &Tracker,
     ) -> Result<(usize, Option<anyhow::Error>)> {
         let w = World::load(self, followed)?;
-        let asked: Vec<(&String, Asked)> = items.iter().map(|id| (id, w.to_judge(id))).collect();
-        let system = format!("{JOINT_SYSTEM}{}", language_rule(&self.s.output_language));
         let whole = |item: &str, a: &Ability| {
             let read = sides.get(item).and_then(|s| s.ability(&a.id));
             text_of(read.unwrap_or(a))
         };
-        let mut calls = Vec::new();
-        for (id, a) in &asked {
-            let entry = |k: usize, i: usize| {
-                let (n, stands) = &a.needs[i];
-                let mut t = format!("=== Need {k} [{}]\n{}", n.key, whole(id, n));
+        let mut asked: Vec<(&String, Asked, Joints)> = Vec::new();
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut places: Vec<(usize, String)> = Vec::new();
+        for id in items {
+            let mut a = w.to_judge(id);
+            let mut new = known.remove(id).unwrap_or_default();
+            new.retain(|need, _| a.needs.iter().any(|(n, _)| n.id == *need));
+            new.iter_mut()
+                .for_each(|(need, j)| j.of = a.prints[need].clone());
+            a.needs.retain(|(n, _)| !new.contains_key(&n.id));
+            for (n, stands) in &a.needs {
+                let mut text = whole(id, n);
                 for s in parts(stands) {
-                    t.push_str(&format!("\n--- Product {}", w.name(&s.relation.to)));
+                    text.push_str(&format!("\n--- Product {}", w.name(&s.relation.to)));
                     for c in &s.caps {
-                        t.push_str(&format!("\n- {} {}", c.key, whole(&s.relation.to, c)));
+                        text.push_str(&format!("\n- {} {}", c.key, whole(&s.relation.to, c)));
                     }
                     let open = s.hit.map_or("", |m| m.delta.as_str());
                     if !open.is_empty() {
-                        t.push_str(&format!("\nLeaves open: {open}"));
+                        text.push_str(&format!("\nLeaves open: {open}"));
                     }
                 }
-                t
-            };
-            let all: Vec<usize> = (0..a.needs.len()).collect();
-            calls.push(in_calls(&all, NEEDS_PER_CALL, entry));
+                places.push((asked.len(), n.id.clone()));
+                entries.push(Entry {
+                    project: w.map.item(id).map_or(String::new(), |i| i.project.clone()),
+                    name: format!("joint:{id}>{}", n.id),
+                    key: n.key.clone(),
+                    text,
+                });
+            }
+            asked.push((id, a, new));
         }
-        let snap = tracker.snapshot();
-        tracker.set_total(snap.total + calls.iter().map(Vec::len).sum::<usize>());
-        let free = &Semaphore::new(self.s.ai_concurrency.max(1));
-        let (mut failed, mut why) = (0, None);
-        for ((id, a), calls) in asked.iter().zip(calls) {
-            let project = w.map.item(id).map_or("", |i| i.project.as_str());
-            let (said, e): (HashMap<usize, FitVerdict>, _) = match calls.is_empty() {
-                true => (HashMap::new(), None),
-                false => {
-                    let head = format!("Project: {}.", w.name(id));
-                    self.verdicts(project, &system, &head, calls, tracker, free)
-                        .await?
-                }
-            };
-            why = why.or(e);
-            let new: Joints = said
+        let said = self
+            .ask_about::<JointVerdict>(&JOINT, &entries, tracker)
+            .await;
+        for (k, v) in &said.about {
+            let (t, need) = &places[*k];
+            let (_, a, new) = &mut asked[*t];
+            new.extend(verdict(v, &a.prints[need]).map(|j| (need.clone(), j)));
+        }
+        let mut failed = 0;
+        for (id, a, new) in asked {
+            failed += a
+                .needs
                 .iter()
-                .filter_map(|(i, v)| {
-                    let need = &a.needs[*i].0.id;
-                    Some((need.clone(), verdict(v, &a.prints[need])?))
-                })
-                .collect();
-            failed += a.needs.len() - new.len();
-            if a.prints.is_empty() && !w.joints.contains_key(*id) {
+                .filter(|n| !new.contains_key(&n.0.id))
+                .count();
+            if a.prints.is_empty() && !w.joints.contains_key(id) {
                 continue;
             }
             self.store.change_setting(&joint_key(id), |now| {
@@ -240,7 +280,7 @@ impl Analyzer {
                 Ok(json!(all))
             })?;
         }
-        Ok((failed, why))
+        Ok((failed, said.why))
     }
 
     /// Keep what the user decided about needs that several products cover in parts. "auto"

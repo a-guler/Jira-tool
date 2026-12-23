@@ -515,23 +515,35 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   analysis, traceability and regression), and the last executions of up to three such projects are read for their
   results (`Ran::elsewhere`). `World::load` leaves those out that belong to another item of the map: how a
   product's test went there says nothing about the project.
+  Stories, NCRs and bugs that were cancelled, rejected or closed as a duplicate are left out (`is_dropped`).
   `Side::needs` are the stories, or the requirements of the specifications if `basis` says so or there are no
   stories; `Side::offers` are the stories.
-- **Comparison** (`compare.rs`): per relation, the candidates of a need come from the links and the
-  embeddings, then the AI judges batches of needs (`FIT_SYSTEM`). A `Match` keeps the hashes of both
-  texts, so a second run asks only for what changed. Relations are compared side by side, with one
-  semaphore of `ai_concurrency` for all of them; every answer is cached, so a cancelled run costs nothing twice. Manual results stay until the text of the need
-  changes. Kept under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`.
-  A verdict quotes the words of the capability that show it (`Match::quote`). `proof.rs` checks that they are in its
-  text and that a named capability is alike or linked; what is doubtful is asked once more with the named
-  capabilities only (`DOUBT_SYSTEM`). Still without a quote it is `how: unproven`, which stands as `check` and
-  is not asked again until a text changes. Matches of versions before 0.89 have no quote and are open again.
+- **Comparison** (`compare.rs`): every need is one question, whatever number of products its project uses: a
+  `Target` is an item with all products it `uses`, or with one product it `makes` or one variant. `is_open` says which
+  needs to ask about: those without a result, or whose text or matched capability has changed (by the hashes in
+  `Match`). When a product has something new (`Fit::offered` keeps the hash of every capability), a need that is not
+  provided is asked again only if the new text is among its candidates (`Open::IfNews`). Manual results stay until
+  the text of the need changes, and what one product provides is not looked for in the others. Results are kept per relation
+  under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`; a product that a need does not concern
+  has the status `elsewhere`, which no figure counts (`World::concerned`).
+- **Candidates** (`near.rs`): at most 8 capabilities of all products together, and the linked ones. The embedding
+  model and the weighted words (`Words`: rare words count more, in all their forms) take turns, as each finds what the other one
+  misses; without an embedding model the words alone do it. Sentences that many texts of a project share are left
+  out (`lean`), and of a long capability only the passages about the need are shown (`passages`).
+- **Question** (`judge.rs`): `NEED_SYSTEM` asks for the capabilities with a quote first, then the delta and its type, and the verdict last,
+  so that the model decides after it has looked. `proof.rs` checks the quotes; a match without one, or with a text that
+  is not alike, is asked once more with the named capabilities only (`DOUBT_SYSTEM`). Still without a quote it is
+  `how: unproven`, which stands as `check` and is not asked again until a text changes. The same text word for word is
+  a match without the AI (`how: same`). A need that takes several products is `partial` for each (`how: shared`), and
+  the result for all of them is kept as a `Joint`. Without an answer a match is `how: similarity`;
+  `Match::standing` makes that `check`, and it counts neither as covered nor as a use (`Stand::used`).
   A capability that is neither done nor in a released version makes covered `later` (`Stand::unfinished`).
-  Without an answer of the AI a match is `how: similarity` with the capabilities that are linked or read alike;
-  `Match::standing` makes that `check`, also for data of earlier versions, and it counts neither as covered nor as a
-  use of the capability (`Stand::used`). `Match::kind` is what a delta is about (`KINDS`).
-- **Products together** (`joint.rs`): after the relations, the needs that two or more products cover partly and none
-  covers fully are judged again with the parts of all of them (`JOINT_SYSTEM`), kept under `portfolio:joint:<item>`.
+- **Requests to the AI** (`ask.rs`): `ask_about` puts the entries of all projects into the same requests (30 needs or
+  30,000 tokens), sends `ai_concurrency` at once, asks equal texts once, and keeps each answer by itself, so a cancelled
+  run costs nothing twice. The same is used for products together and conflicts.
+- **Products together** (`joint.rs`): needs that two or more products cover partly and none covers fully, where the
+  comparison did not say so itself (results by hand, or a product that was added later), are judged with the parts of all
+  of them (`JOINT_SYSTEM`), kept under `portfolio:joint:<item>`.
   A verdict holds while its fingerprint does (the need, the capabilities and the deltas of each product);
   `World::whole` puts it over the best single result. `delta_state` derives open / implemented / tested from the
   story and the project's own tests; it is not stored.
@@ -541,7 +553,7 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Conflicts** (`requests.rs`): `World::subjects` puts together what several projects need of the same capability
   of a product, or of the same thing it lacks, when at least one of them needs it otherwise than it is. The AI judges each subject once
   (`CLASH_SYSTEM`: same, strictest or conflict); a `Clash` is kept under `portfolio:clashes:<product>` by the
-  fingerprint of the texts and deltas, so a change asks again; products are judged side by side. `settled`: the user found that it is none.
+  fingerprint of the texts and deltas, so a change asks again; equal texts are `same` without the AI. `settled`: the user found that it is none.
 - **Test effort** (`effort.rs`): derived from the test scope and the minutes per test in `portfolio:effort`.
 - **Similar projects** (`alike.rs`): two needs correspond when they use the same capability or are in the same group of `portfolio:asks:*`;
   of several, the one with the most similar text. No AI, no Jira.

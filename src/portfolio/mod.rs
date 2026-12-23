@@ -21,6 +21,7 @@
 //!   contradict each other ([`requests`]), which one resembles another ([`alike`]), and how much
 //!   testing is left in each ([`effort`]).
 pub mod alike;
+mod ask;
 pub mod baseline;
 pub mod compare;
 pub mod effort;
@@ -28,6 +29,8 @@ pub mod export;
 pub mod family;
 pub mod groups;
 pub mod joint;
+pub mod judge;
+mod near;
 mod picture;
 pub mod proof;
 pub mod read;
@@ -375,6 +378,9 @@ pub const MISSING: &str = "missing";
 pub const CHECK: &str = "check";
 /// Not compared yet
 pub const OPEN: &str = "open";
+/// It does not concern this product: another one does it, or is the one that should. Only between a
+/// need and one product; none of the states a need as a whole has
+pub const ELSEWHERE: &str = "elsewhere";
 pub const STATES: [&str; 7] = [COVERED, LATER, PARTIAL, MISSING, CHECK, OWN, OPEN];
 
 /// What a delta is about.

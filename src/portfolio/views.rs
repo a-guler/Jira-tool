@@ -4,14 +4,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
-use super::compare::{fit, state, wanted, Fit, Match};
+use super::compare::{fit, is_open, state, wanted, Fit, Known, Match, Open};
 use super::effort::{rates, Rates};
 use super::groups::Groups;
 use super::joint::{joints, Joints, Whole};
+use super::judge::How;
 use super::read::{project_of, side, Ability, Ran, Side};
 use super::requests::{clashes, Clashes, ALL};
 use super::{asks_key, pair, rank, tally, Followed, Item, Map, Relation};
-use super::{CHECK, COVERED, LATER, MISSING, OPEN, OWN, PARTIAL};
+use super::{CHECK, COVERED, ELSEWHERE, LATER, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::Analyzer;
 use crate::models::Version;
 use crate::release::{failed, passed};
@@ -72,6 +73,8 @@ pub(super) type Index<'a> = HashMap<(&'a str, &'a str), Vec<(&'a Relation, &'a A
 
 /// Where a need stands with one product.
 pub struct Stand<'a> {
+    /// The need's id
+    pub need: &'a str,
     pub relation: &'a Relation,
     pub status: &'a str,
     pub hit: Option<&'a Match>,
@@ -257,9 +260,10 @@ impl World {
     }
 
     /// Where a need stands with the product of a relation.
-    pub fn stand<'a>(&'a self, r: &'a Relation, n: &Ability) -> Stand<'a> {
+    pub fn stand<'a>(&'a self, r: &'a Relation, n: &'a Ability) -> Stand<'a> {
         let (status, hit) = state(self.fit(r), &n.id);
         let mut out = Stand {
+            need: &n.id,
             relation: r,
             status,
             hit,
@@ -302,7 +306,7 @@ impl World {
     pub(super) fn stands<'a>(
         &'a self,
         id: &'a str,
-        n: &Ability,
+        n: &'a Ability,
         only: Option<&str>,
     ) -> Vec<Stand<'a>> {
         let mut v: Vec<Stand> = self
@@ -379,8 +383,7 @@ impl World {
             .relations
             .iter()
             .map(|r| {
-                let needs = self.needs(&r.from);
-                let stands: Vec<Stand> = needs.iter().map(|n| self.stand(r, n)).collect();
+                let stands = self.concerned(r);
                 let used: HashSet<&str> = stands
                     .iter()
                     .flat_map(|s| s.used().iter().map(|c| c.id.as_str()))
@@ -391,7 +394,6 @@ impl World {
                     "capabilities_used": used.len(),
                     "capabilities": self.offers(&r.to).len(),
                     "checked_at": self.fit(r).map(|f| f.checked_at.clone()),
-                    "to_compare": self.to_compare(r),
                     "changed": stands.iter().filter(|s| s.cap_changed).count(),
                 })
             })
@@ -418,23 +420,62 @@ impl World {
 
     /// Whether a relation was compared before.
     pub fn was_compared(&self, r: &Relation) -> bool {
-        self.fit(r).is_some()
+        self.fit(r).is_some_and(|f| !f.checked_at.is_empty())
     }
 
-    /// Needs of a relation that a comparison would look at.
-    pub(super) fn to_compare(&self, r: &Relation) -> usize {
-        let offers: HashMap<&str, &Ability> = self
-            .offers(&r.to)
-            .iter()
-            .map(|c| (c.id.as_str(), c))
-            .collect();
-        let needs = match (self.map.item(&r.from), self.sides.get(&r.from)) {
-            (Some(i), Some(s)) => wanted(r, i, s).iter(),
-            _ => return 0,
+    /// Where the needs of a project stand with one product: without those that do not concern it,
+    /// as another product provides them or is the one that should.
+    fn concerned<'a>(&'a self, r: &'a Relation) -> Vec<Stand<'a>> {
+        let of = |n| {
+            let s = self.stand(r, n);
+            let elsewhere = match s.status {
+                ELSEWHERE => true,
+                MISSING | OPEN if !r.makes() => {
+                    let all = self.stands(&r.from, n, None);
+                    all.first().is_some_and(|x| rank(x.status) >= rank(PARTIAL))
+                }
+                _ => false,
+            };
+            (!elsewhere).then_some(s)
         };
-        match self.fit(r) {
-            Some(f) => needs.filter(|n| f.is_open(r, n, &offers)).count(),
-            None => needs.count(),
+        self.needs(&r.from).iter().filter_map(of).collect()
+    }
+
+    fn known<'a>(&'a self, r: &Relation) -> Known<'a> {
+        Known::new(self.fits.get(&r.id()), self.offers(&r.to))
+    }
+
+    /// Needs of an item that a comparison would look at, at most: where only the products have
+    /// something new, it first looks for what is like it.
+    pub(super) fn to_compare(&self, id: &str) -> usize {
+        let (makes, uses): (Vec<&Relation>, Vec<&Relation>) =
+            self.used_by(id).partition(|r| r.makes());
+        let known: Vec<Known> = uses.iter().map(|r| self.known(r)).collect();
+        let joints = self.joints.get(id);
+        let together = |n: &Ability| {
+            let j = joints.and_then(|j| j.get(&n.id));
+            j.is_some_and(|j| j.status == COVERED)
+        };
+        let open = |n: &&Ability| is_open(How::Uses, n, &known, together(n)) != Open::No;
+        let of_uses = match uses.is_empty() {
+            true => 0,
+            false => self.needs(id).iter().filter(open).count(),
+        };
+        let of_makes = makes.iter().map(|r| {
+            let known = [self.known(r)];
+            let open = |n: &&Ability| is_open(How::Makes, n, &known, false) != Open::No;
+            self.needs(id).iter().filter(open).count()
+        });
+        of_uses + of_makes.sum::<usize>()
+    }
+
+    /// Stories of a variant that a comparison with the other one would look at, at most.
+    pub(super) fn variants_to_compare(&self, r: &Relation) -> usize {
+        let known = [self.known(r)];
+        let open = |n: &&Ability| is_open(How::Variant, n, &known, false) != Open::No;
+        match (self.map.item(&r.from), self.sides.get(&r.from)) {
+            (Some(i), Some(s)) => wanted(r, i, s).iter().filter(open).count(),
+            _ => 0,
         }
     }
 
@@ -476,7 +517,7 @@ impl World {
             "read_at": side.map(|s| s.read_at.clone()),
             "stories": all.len(), "with_test": tested,
             "requirements": side.map_or(0, |s| s.reqs.len()),
-            "needs": needs.len(),
+            "needs": needs.len(), "to_compare": self.to_compare(&i.id),
             "by_specs": side.is_some_and(|s| !s.reqs.is_empty() && std::ptr::eq(s.needs(i), &s.reqs[..])),
             "counts": stands["counts"], "deltas": stands["deltas"],
             "minutes_left": if uses.is_empty() { None } else { self.minutes_left(&i.id) },
@@ -603,9 +644,14 @@ impl World {
             .clone();
         let empty = Side::default();
         let mine = self.sides.get(id).unwrap_or(&empty);
-        let rows: Vec<Value> = self
-            .needs(id)
-            .iter()
+        // with one product: only what concerns it
+        let of = only.and_then(|o| self.used_by(id).find(|r| r.to == o));
+        let of: Option<HashSet<&str>> = of.map(|r| {
+            let of = self.concerned(r).into_iter();
+            of.map(|s| s.need).collect()
+        });
+        let rows: Vec<Value> = (self.needs(id).iter())
+            .filter(|n| of.as_ref().is_none_or(|of| of.contains(n.id.as_str())))
             .map(|n| self.need_row(&item, mine, n, only))
             .collect();
         let states = |rows: &[&Value]| {
@@ -632,7 +678,7 @@ impl World {
         let products: Vec<Value> = self
             .used_by(id)
             .map(|r| {
-                let of: Vec<Stand> = self.needs(id).iter().map(|n| self.stand(r, n)).collect();
+                let of = self.concerned(r);
                 let used: BTreeSet<&str> = of
                     .iter()
                     .flat_map(|s| s.used().iter().map(|c| c.id.as_str()))
@@ -643,7 +689,6 @@ impl World {
                     "capabilities": self.offers(&r.to).len(), "capabilities_used": used.len(),
                     "groups": self.groups_used(r, &used),
                     "checked_at": self.fit(r).map(|f| f.checked_at.clone()),
-                    "to_compare": self.to_compare(r),
                     "upgrade": self.upgrade(r, &of),
                 })
             })
@@ -1555,7 +1600,7 @@ pub(super) mod tests {
         assert_eq!(v["rows"][0]["changed"], true);
         let n = w.needs_view("KIOSK", None).unwrap();
         assert_eq!(n["needs"][1]["by"][0]["cap_changed"], true);
-        assert_eq!(n["products"][0]["to_compare"], 2, "K-2 and the new K-3");
+        assert_eq!(w.to_compare("KIOSK"), 2, "K-2 and the new K-3");
     }
 
     #[test]
@@ -1621,7 +1666,8 @@ pub(super) mod tests {
         assert_eq!(asked(&w), 0, "nothing is left to ask for");
         // with one of them only a part is covered
         let v = w.needs_view("KIOSK", Some("PAY")).unwrap();
-        assert_eq!(v["needs"][1]["status"], PARTIAL);
+        assert_eq!(v["needs"][0]["key"], "K-2", "K-1 is another product's");
+        assert_eq!(v["needs"][0]["status"], PARTIAL);
         // a product changed: judge again
         w.sides.get_mut("PAY").unwrap().abilities[1].hash = "new".into();
         assert_eq!(status(&w).0, PARTIAL);
@@ -1757,7 +1803,9 @@ pub(super) mod tests {
         let mut w = family();
         w.fits.remove("TAB>~DESK");
         let web = w.fits.get_mut("WEB>~DESK").unwrap();
-        web.offered = ["D-1", "D-2"].map(String::from).into();
+        web.offered = ["D-1", "D-2"]
+            .map(|id| (id.to_string(), String::new()))
+            .into();
         let v = w.family_view("Kiosk").unwrap();
         // D-1 is known in two of three, D-2 in none
         assert_eq!(v["rows"][0]["state"], "some");

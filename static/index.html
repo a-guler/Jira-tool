@@ -1562,7 +1562,7 @@ const HELP = {
     "Arrows on the map lead from a product to the project that uses it. Project requirements are the stories of the project; on the project's page, its imported specifications can be chosen instead. Product capabilities are taken from the stories. Classifications, relations and results are stored in this app only; Jira remains unchanged."],
   "lead-needs": ["All projects with their status, the share of their requirements that products provide, open deltas, test results, open NCRs and bugs, and the next release. Select a project for its summary by product and area.",
     "The status is derived from the data read from Jira and does not require an AI analysis. A requirement counts as tested successfully when the latest results of all tests linked with it have passed, also of tests in other Jira projects. Product tests count for requirements without a test of their own that the product provides; a delta requires a test of the project.", "Requirements and deltas lists each requirement of the project with the product capabilities that provide it and the delta, which is what the project has to add or change. The result says whether a product provides the requirement; whether it is tested is shown under Tests in this project. A delta is open, implemented (the story of the project is done in Jira) or tested (all tests of the project for it have passed). Open deltas are all that are not tested yet.",
-    "Requirements are matched using Jira links, text similarity and the AI. For every match the AI has to quote the text of the product that shows it, and the app verifies the quotation; doubtful matches are assessed a second time. Without a result or a valid quotation, the requirement is marked To be checked and does not count as provided. A capability whose story is neither done nor released does not count yet. Several products that each provide a part of a requirement are also assessed together. Results can be set manually and are retained until the text of the requirement changes. Project-specific requirements, such as installation or training, are excluded from the percentage.",
+    "Each requirement is assessed by the AI once, together with the most similar capabilities of all products the project uses; Jira links are taken into account. For every match the AI has to quote the text of the product that shows it, and the app verifies the quotation; doubtful matches are assessed a second time. Without a result or a valid quotation, the requirement is marked To be checked and does not count as provided. A requirement that one product provides is not counted for the other products. Several products that each provide a part of a requirement are assessed together. A capability whose story is neither done nor released does not count yet; cancelled, rejected and duplicate stories are ignored. Results can be set manually and are retained until the text of the requirement changes. Project-specific requirements, such as installation or training, are excluded from the percentage.",
     "The test scope is derived from the deltas: product tests for what the product provides, additional tests for deltas, and complete tests for functions the product does not provide."],
   "lead-caps": ["Shows the capability groups of each product and the share of every group that each project uses. Select a group to list its capabilities, or a cell to list those used by one project.",
     "The groups are the components or epics of the stories in Jira. Where these do not provide a meaningful structure, the AI can group the capabilities by function. The groups can be edited and are stored in this app only.",
@@ -2559,22 +2559,28 @@ async function watchPf(started) {
   if (running) { if (PF_PAGES[PAGE]) PF.timer = setTimeout(() => watchPf(true), 1000); return; }
   if (started) { PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = PF.reqs = PF.alike = PF.alikeOf = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
 }
+// Requests to the AI that a comparison sends at most: the requirements of all projects share them.
+function aiCalls({ items = [], family = "", again = false } = {}) {
+  const d = PF.data, per = d.per_request || 20, mine = d.items.filter(i => !items.length || items.includes(i.id));
+  const needs = family ? 0 : again ? mine.filter(i => d.relations.some(r => r.from === i.id)).reduce((n, i) => n + i.needs, 0) : toCompare(items);
+  const stories = items.length ? 0 : again ? d.families.filter(f => !family || f.name === family).reduce((n, f) => n + f.counts.total, 0) : variantsToCompare(family);
+  return Math.ceil(needs / per) + Math.ceil(stories / per);
+}
 async function comparePf(body = {}) {
-  const d = PF.data, per = d.per_request || 20, all = c => FIT_ORDER.reduce((n, s) => n + (c?.[s] || 0), 0);
-  const rels = body.family ? [] : d.relations.filter(r => !body.items?.length || body.items.includes(r.from)), fams = body.items?.length ? [] : d.families.filter(f => !body.family || f.name === body.family);
-  const n = [...rels.map(r => body.again ? all(r.counts) : r.to_compare), ...fams.map(f => body.again ? f.counts.total : f.to_compare)].reduce((a, x) => a + Math.ceil((x || 0) / per), 0);
+  const n = aiCalls(body);
   if (n >= 50 && !await ask([`This comparison sends about ${n} requests to the AI and can take a long time. You can continue working in the meantime.`, "Results are kept as they arrive. A cancelled comparison continues where it stopped.", "To compare a single project, open it under Projects and select Compare there."], { title: "Start the comparison?", ok: "Compare" })) return;
   return runPf({ ...body, compare: true });
 }
 // How much a comparison would look at: needs of all or of some items, stories of the variants.
-const toCompare = ids => PF.data.relations.filter(r => !ids?.length || ids.includes(r.from)).reduce((n, r) => n + r.to_compare, 0);
+const toCompare = ids => PF.data.items.filter(i => !ids?.length || ids.includes(i.id)).reduce((n, i) => n + i.to_compare, 0);
 const variantsToCompare = name => PF.data.families.filter(f => !name || f.name === name).reduce((n, f) => n + f.to_compare, 0);
 function compareBtn({ items = [], family = "" } = {}) {
   const needs = family ? 0 : toCompare(items), stories = items.length ? 0 : variantsToCompare(family), n = needs + stories, cls = n ? "primary" : "";
+  const calls = again => `Up to about ${plural(aiCalls({ items, family, again }), "AI request")}.`;
   const label = !n ? "Compare" : !stories ? `Compare ${plural(n, "requirement")}` : !needs ? `Compare ${plural(n, "story", "stories")}` : `Compare ${n} entries`;
   return el("div", { class: "split" }, el("button", { type: "button", class: cls, title: family ? "Compares the stories of the variants. Only new and changed stories are sent to the AI." : "Compares project requirements with the capabilities of the products in use. Only new and changed requirements are sent to the AI.", onclick: () => comparePf({ items, family }) }, label),
-    menuBtn("▾", [{ label: "Compare new and changed entries", hint: "Unchanged entries retain their result.", onclick: () => comparePf({ items, family }) },
-      { label: "Repeat the full comparison", hint: "Manual results are retained.", onclick: () => comparePf({ items, family, again: true }) }], { cls, title: "More ways to compare", aria: "More ways to compare" }));
+    menuBtn("▾", [{ label: "Compare new and changed entries", hint: "Unchanged entries retain their result. " + calls(false), onclick: () => comparePf({ items, family }) },
+      { label: "Repeat the full comparison", hint: "Manual results are retained. " + calls(true), onclick: () => comparePf({ items, family, again: true }) }], { cls, title: "More ways to compare", aria: "More ways to compare" }));
 }
 
 // ---- overview
@@ -2647,9 +2653,9 @@ function pfTiles(d) {
 function pfPoints(d) {
   const out = [], top = (l, f) => l.map(x => [x, f(x)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const add = (sev, label, list, action) => { if (list.length) out.push({ sev, label, list, action }); };
-  const unset = d.items.filter(i => !i.kind), open = d.relations.filter(r => r.to_compare), n = toCompare();
+  const unset = d.items.filter(i => !i.kind), open = d.items.filter(i => i.to_compare), n = toCompare();
   add(1, "Not classified as a product or project", unset.map(i => [i.name, "", () => editPf(i.id)]), ["Set", () => editPf(unset[0].id)]);
-  add(1, "New or changed since the last comparison", top([...new Set(open.map(r => r.from))].map(pfItem), i => toCompare([i.id])).map(([i, c]) => [i.name, plural(c, "requirement"), () => openNeeds(i.id)]), n ? ["Compare", () => comparePf({ items: [...new Set(open.map(r => r.from))] })] : null);
+  add(1, "New or changed since the last comparison", top(open, i => i.to_compare).map(([i, c]) => [i.name, plural(c, "requirement"), () => openNeeds(i.id)]), n ? ["Compare", () => comparePf({ items: open.map(i => i.id) })] : null);
   add(2, "Results to be checked", top(d.items, i => i.counts?.check).map(([i, c]) => [i.name, plural(c, "requirement"), () => openNeeds(i.id, "", "check")]));
   add(d.reach.some(r => r.ncrs || r.failed) ? 3 : 2, "Open problems with the widest effect", d.reach.map(r => [r.name, howMany(Object.keys(r.projects)), () => openReach(r.item)]));
   const clash = new Map(); for (const c of d.conflicts) if (c.verdict === "conflict") clash.set(c.product, (clash.get(c.product) || 0) + 1);

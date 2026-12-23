@@ -336,16 +336,18 @@ impl Vectors {
     }
 }
 
+/// Words that say nothing about what a text is about.
+pub(crate) const FILLERS: &[&str] = &[
+    "the", "and", "for", "with", "that", "this", "from", "are", "can", "into", "when", "then",
+    "given", "should", "shows", "show", "user", "users", "test", "verify", "check", "after",
+    "before", "page", "click", "open", "ile", "için", "bir", "olarak", "veya",
+];
+
 /// Lower-case words of 3+ letters, without the most common filler words.
 pub fn words(text: &str) -> BTreeSet<String> {
-    const STOP: &[&str] = &[
-        "the", "and", "for", "with", "that", "this", "from", "are", "can", "into", "when", "then",
-        "given", "should", "shows", "show", "user", "users", "test", "verify", "check", "after",
-        "before", "page", "click", "open", "ile", "için", "bir", "olarak", "veya",
-    ];
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.chars().count() >= 3 && !STOP.contains(w))
+        .filter(|w| w.chars().count() >= 3 && !FILLERS.contains(w))
         .map(String::from)
         .collect()
 }

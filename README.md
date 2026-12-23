@@ -1099,13 +1099,23 @@ them at once.
 requirements of a project are its stories in Jira. A project with imported specifications can be compared by
 their requirements instead (**Requirements from** on the page of the project, or **⋯ → Compare by** under
 *Products and relations*); this is also used as long as the project has no stories. The capabilities are the
-product's stories. Links in Jira and similar texts select the candidates, and the AI judges them. For every
-match it has to quote the text of the product that shows it, and the app verifies the quotation. A match
-without evidence, or with a capability that is not even similar, is judged a second time, more strictly. What
-remains without a result or evidence is *to be checked*: similar words are no proof. Where several products
-each provide a part of a requirement, the AI also judges whether they provide it together. Only new and
-changed texts are sent. The first comparison of dozens of projects takes hundreds of AI requests: the app says how many before it starts, keeps each result, and continues where
-it stopped when you cancel it. You can also compare one project at a time. Each requirement gets one result:
+product's stories. Stories that were cancelled, rejected or closed as a duplicate are ignored.
+
+1. **Candidates.** For each requirement the app selects up to eight capabilities of all products in use together: those linked
+   in Jira and those with the most similar text, by the words and, if one is set up, by the embedding model. This
+   takes no request to the AI model.
+2. **Assessment.** The AI receives the requirement with these candidates, about 30 requirements per request. For every match it has to
+   quote the text of the product that shows it, and the app verifies the quotation. It names what is left
+   open (the delta), and for a missing requirement the product it belongs to. Identical texts match without the AI.
+3. **Second check.** A match without evidence, or with a capability that is not even similar, is assessed again, more
+   strictly. What remains without a result or evidence is *to be checked*: similar words are no proof.
+4. **Several products.** Where several products each provide a part of a requirement, the result applies to them together.
+   A requirement that one product provides is not counted as missing for the others.
+
+Only new and changed requirements are assessed again, and what is new in a product only against the requirements it resembles.
+As a guide, a first comparison of 34 projects with 14 products took about 200 AI requests in a test, and an update after a few changed
+stories fewer than ten. The menu of **Compare** shows about how many it takes. Each result is kept, so a cancelled comparison continues where
+it stopped. You can also compare one project at a time. Each requirement gets one result:
 
 | Result | Meaning |
 |---|---|

@@ -81,7 +81,7 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let w = world(&app)?;
     let mut v = w.overview();
     // so that the page can say how many requests to the AI a comparison takes
-    v["per_request"] = json!(crate::portfolio::compare::NEEDS_PER_CALL);
+    v["per_request"] = json!(crate::portfolio::judge::NEEDS_PER_CALL);
     let hit = w.impact("");
     v["impact"] = json!(hit["rows"].as_array().map_or(0, Vec::len));
     v["reach"] = hit["products"].clone();

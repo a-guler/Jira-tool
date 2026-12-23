@@ -2736,8 +2736,8 @@ impl Ai for DemoAi {
         if system.starts_with(crate::specs::SPEC_SYSTEM) {
             return Ok(demo_spec(user));
         }
-        if system.starts_with(crate::portfolio::compare::FIT_SYSTEM)
-            || system.starts_with(crate::portfolio::proof::DOUBT_SYSTEM)
+        if system.starts_with(crate::portfolio::judge::NEED_SYSTEM)
+            || system.starts_with(crate::portfolio::judge::DOUBT_SYSTEM)
         {
             return Ok(crate::demo_products::fit(user));
         }

@@ -2,6 +2,22 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.93.0
+- Portfolio, comparison: far fewer requests to the AI. Each requirement is now assessed once with the best candidates of all products in use, instead of once per product, and the requirements of all projects share the requests. In a test with 14 products and 34 projects, a first comparison took 202 instead of 902 requests, with a quarter of the text.
+- Portfolio, updates: a new or changed product story is compared only with the requirements it resembles. Previously, every requirement without a match was sent again. A product story that was changed and now provides a missing requirement is also noticed.
+- Portfolio, more accurate matches: the AI has to quote the text of the product before it gives a result, the best candidates are found also without an embedding model, and a better limit than required no longer counts as a delta. Standard sentences that appear in many stories are ignored.
+- Portfolio, figures per product: a requirement that one product provides is no longer counted as missing for the other products. A requirement that no product provides is counted for the product it belongs to.
+- Portfolio, cancelled stories: stories, NCRs and bugs that were cancelled, rejected or closed as a duplicate in Jira are ignored.
+- Portfolio, Compare: the menu shows about how many AI requests a comparison takes. Existing results are kept; to renew them, select Repeat the full comparison once.
+
+### Türkçe
+- Portföy, karşılaştırma: yapay zekâya çok daha az istek gönderilir. Her gereksinim artık her ürün için ayrı ayrı değil, kullanılan tüm ürünlerin en iyi adaylarıyla birlikte tek seferde değerlendirilir; tüm projelerin gereksinimleri istekleri paylaşır. 14 ürün ve 34 projeyle yapılan bir testte ilk karşılaştırma 902 yerine 202 istek aldı ve gönderilen metin dörtte birine indi.
+- Portföy, güncellemeler: yeni veya değişen bir ürün hikâyesi yalnızca benzediği gereksinimlerle karşılaştırılır. Önceden eşleşmesi olmayan her gereksinim yeniden gönderiliyordu. Değiştirilen ve artık eksik bir gereksinimi karşılayan ürün hikâyeleri de fark edilir.
+- Portföy, daha doğru eşleşmeler: yapay zekâ sonuç vermeden önce ürünün metnini alıntılamak zorundadır, en iyi adaylar gömme modeli olmadan da bulunur ve istenenden daha iyi bir sınır değer artık fark sayılmaz. Birçok hikâyede geçen standart cümleler dikkate alınmaz.
+- Portföy, ürün bazındaki sayılar: bir ürünün karşıladığı gereksinim artık diğer ürünlerde eksik sayılmaz. Hiçbir ürünün karşılamadığı gereksinim, ait olduğu ürün için sayılır.
+- Portföy, iptal edilen hikâyeler: Jira'da iptal edilen, reddedilen veya mükerrer olarak kapatılan hikâyeler, NCR'ler ve hatalar dikkate alınmaz.
+- Portföy, Karşılaştır: menü, bir karşılaştırmanın yaklaşık kaç yapay zekâ isteği gerektirdiğini gösterir. Mevcut sonuçlar korunur; yenilemek için bir kez Karşılaştırmanın tamamını yinele seçeneğini kullanın.
+
 ## 0.92.0
 - Portfolio, conflicting requests: Products → Project requests shows where projects request different things of the same capability of a product, for example two different limits. The app states whether one solution that meets the strictest request is sufficient, or whether the product needs a setting or a variant. If a result is wrong, select No conflict. Run Compare once after the update.
 - Portfolio, developed in several projects: the same page lists requirements that two or more projects develop separately because no product provides them. They can be added to the missing stories of a product. Both lists are also available as Excel.

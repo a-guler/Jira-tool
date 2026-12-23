@@ -372,7 +372,7 @@ impl World {
             .collect();
         Ok(json!({
             "name": f.name, "variants": variants, "rows": out, "counts": counts, "tests": summaries,
-            "to_compare": relations.iter().map(|r| self.to_compare(r)).sum::<usize>(),
+            "to_compare": relations.iter().map(|r| self.variants_to_compare(r)).sum::<usize>(),
             "checked_at": relations.iter().filter_map(|r| self.fit(r)).map(|x| x.checked_at.clone()).min(),
         }))
     }
