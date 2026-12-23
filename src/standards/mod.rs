@@ -23,6 +23,7 @@ pub mod other;
 pub mod page;
 pub mod read;
 pub mod tables;
+pub mod whole;
 pub mod work;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -139,6 +140,9 @@ pub struct Standard {
     /// Of each kind and content, for the list: {"rules": 28, "codes": 13, "must": 81}
     #[serde(default)]
     pub counts: BTreeMap<String, usize>,
+    /// Only words in capitals are binding (`read::in_capitals`)
+    #[serde(default)]
+    pub capitals: bool,
 }
 
 impl Standard {
@@ -388,9 +392,12 @@ impl Store {
         let reading = match crate::specread::kind_of(file) {
             Some("pdf") => {
                 let file_name = file.rsplit_once('.').map_or(file, |x| x.0);
-                let pages = File::open(bytes.clone())
-                    .map_err(|e| wrong(sentence(&e)))?
-                    .pages();
+                let pdf = File::open(bytes.clone()).map_err(|e| wrong(sentence(&e)))?;
+                let pages = pdf.pages();
+                let about = read::About {
+                    title: pdf.title(),
+                    marks: pdf.marks(),
+                };
                 tracker.set_total(pages);
                 let read = page::read(bytes.clone(), |n| {
                     tracker.set_done(n);
@@ -399,7 +406,7 @@ impl Store {
                 if tracker.cancelled() {
                     return Err(anyhow!(crate::analyzer::Cancelled));
                 }
-                read::standard(read.map_err(|e| wrong(sentence(&e)))?, file_name)
+                read::standard(read.map_err(|e| wrong(sentence(&e)))?, file_name, &about)
             }
             Some(_) => other::standard(file, &bytes).map_err(|e| wrong(sentence(&e)))?,
             None => return Err(wrong(
@@ -425,6 +432,7 @@ impl Store {
             mut notices,
             markings,
             turned,
+            capitals,
         } = reading;
         let locked = markings.iter().any(|m| m.locks);
         let old = old.unwrap_or_default();
@@ -476,6 +484,7 @@ impl Store {
             corrected,
             lost,
             chapters,
+            capitals,
         };
         let rows = items.iter().map(row_of).collect::<Result<Vec<_>>>()?;
         if !old.file.is_empty() {
@@ -706,7 +715,7 @@ impl Store {
         }
         if let Some(t) = c.text {
             i.text = t.trim().into();
-            i.rules = read::rules_of(&i.text);
+            i.rules = read::rules_of(&i.text, s.capitals);
             if c.content.is_none() && i.kind == Kind::Clause {
                 i.content = read::content_of(&i.text, &i.rules);
             }
@@ -1139,6 +1148,9 @@ pub struct Use {
     pub also: BTreeMap<u32, BTreeSet<String>>,
     #[serde(default)]
     pub questions: Vec<Question>,
+    /// What the standard is about as a whole, for this product
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overview: Option<whole::Overview>,
 }
 
 fn should() -> Strength {
@@ -1298,7 +1310,7 @@ impl Store {
             None => true,
             Some(of) => self
                 .the_standard(&of.standard)
-                .is_ok_and(|s| s.may_send(&of.chapter)),
+                .is_ok_and(|s| s.may_send(&of.chapter) && of.also.iter().all(|c| s.may_send(c))),
         }
     }
 

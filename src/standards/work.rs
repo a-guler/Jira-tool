@@ -1,8 +1,9 @@
 //! Design the tests of a standard for a project: tables, limits and procedures by fixed rules
 //! (`design`), written rules by the AI when their chapter may be sent, else from a template. The
 //! tests go to the project's test drafts, where they are reviewed like all others.
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use anyhow::Result;
 use schemars::JsonSchema;
@@ -11,9 +12,9 @@ use serde_json::{json, Value};
 
 use super::design::{self, Design, Designed};
 use super::read::{Item, Kind, Strength};
-use super::{missing, wrong, Made, Question, Standard, Use, Way};
+use super::{missing, whole, wrong, Made, Question, Standard, Use, Way};
 use crate::ai::{complete_pictures, Learned, Picture};
-use crate::analyzer::{clip, fingerprint, language_rule, Analyzer};
+use crate::analyzer::{clip, fingerprint, language_rule, wait_cancelled, Analyzer, Cancelled};
 use crate::models::{Cases, SuggestedTest};
 use crate::privacy::{self, About};
 use crate::progress::{Stage, Tracker};
@@ -23,7 +24,10 @@ use crate::store::Store;
 
 /// Clauses in one request, and figures the AI looks at in one run.
 const CLAUSES_PER_CALL: usize = 4;
+const ASPECTS_PER_CALL: usize = 2;
 const FIGURES: usize = 40;
+/// Rules in one part of a long clause: with more of them the answer leaves some out.
+const RULES: usize = 14;
 /// Open questions kept for a standard.
 const QUESTIONS: usize = 60;
 
@@ -43,6 +47,9 @@ follows its rules:
 - When the same steps are carried out with several values, write one test with a table: \
   case_columns: the names of its columns, the last one is the expected result. cases: one line for \
   each case, the cells separated by \" | \". Else leave both empty.
+- What the request says about the standard, about the clause above and about clauses that are \
+  mentioned helps to understand a rule and to choose realistic states and data. It gets no tests of \
+  its own.
 - questions: what the standard leaves open and the test needs to know, as short questions to the \
   team. Do not invent an answer. Usually none.
 - A clause without anything a product can do or show gets no tests.
@@ -108,7 +115,7 @@ pub fn said(i: &Item) -> String {
 }
 
 /// The table of cases as the AI wrote it.
-fn cases_of(columns: &[String], rows: &[String]) -> Option<Cases> {
+pub(super) fn cases_of(columns: &[String], rows: &[String]) -> Option<Cases> {
     let columns: Vec<String> = match columns {
         [one] if one.contains('|') => one.split('|').map(|c| c.trim().to_string()).collect(),
         c => c.iter().map(|c| c.trim().to_string()).collect(),
@@ -138,18 +145,30 @@ fn cases_of(columns: &[String], rows: &[String]) -> Option<Cases> {
 }
 
 /// Everything the design of a standard needs.
-struct Plan {
-    std: Standard,
-    used: Use,
-    marks: BTreeMap<u32, String>,
-    items: Vec<Item>,
+pub struct Plan {
+    pub(super) std: Standard,
+    pub(super) used: Use,
+    pub(super) marks: BTreeMap<u32, String>,
+    /// All items of the standard
+    pub(super) all: Vec<Item>,
+    /// Those that apply
+    pub(super) items: Vec<Item>,
     /// Definitions that may be sent
     terms: Vec<(String, String)>,
-    lang: Lang,
+    pub(super) lang: Lang,
+}
+
+/// The rules of a clause that go into one entry of a request: all, or some of a long one.
+struct Clause<'a> {
+    item: &'a Item,
+    /// Their places in [`Design::rules`]
+    rules: Vec<usize>,
+    /// The start of the keys of its tests
+    key: String,
 }
 
 impl Plan {
-    fn design(&self) -> Design<'_> {
+    pub(super) fn design(&self) -> Design<'_> {
         Design {
             std: &self.std,
             ways: &self.used.ways,
@@ -165,44 +184,135 @@ impl Plan {
         }
     }
 
-    fn mark(&self, i: &Item) -> &str {
+    pub(super) fn mark(&self, i: &Item) -> &str {
         self.marks.get(&i.id).map_or("", String::as_str)
     }
 
-    /// Whether the tests for the written rules of an item are there.
-    fn has_rules(&self, i: &Item) -> bool {
+    /// The rules of an item that need tests from the AI or a template and have none: what fixed
+    /// rules cannot work out.
+    fn clauses<'a>(&self, i: &'a Item) -> Vec<Clause<'a>> {
+        let open: Vec<usize> = self.design().open(i).iter().map(|r| r.0).collect();
+        if open.is_empty() {
+            return vec![];
+        }
         let start = format!("{}|", self.mark(i));
-        self.used.tests.keys().any(|k| {
-            let of = k.strip_prefix(&start);
-            of.is_some_and(|k| {
-                ["rule|", "conditions|", "ai|"]
-                    .iter()
-                    .any(|p| k.starts_with(p))
-            })
-        })
+        let keys = self
+            .used
+            .tests
+            .keys()
+            .filter_map(|k| k.strip_prefix(&start));
+        let keys: Vec<&str> = keys.collect();
+        let whole = |k: &&str| {
+            let of = k.strip_prefix("ai|");
+            k.starts_with("rule|")
+                || k.starts_with("conditions|")
+                || of.is_some_and(|k| k.starts_with(|c: char| c.is_ascii_digit()))
+        };
+        if keys.iter().any(whole) {
+            return vec![];
+        }
+        let long = open.len() > RULES;
+        let parts = open.chunks(RULES).enumerate().map(|(n, rules)| Clause {
+            item: i,
+            rules: rules.to_vec(),
+            key: match long {
+                true => format!("ai|p{}", n + 1),
+                false => "ai".into(),
+            },
+        });
+        let there = |c: &Clause| {
+            let start = format!("{}|", c.key);
+            keys.iter().any(|k| k.starts_with(&start))
+        };
+        parts.filter(|c| !there(c)).collect()
     }
 
-    /// The items whose written rules need tests from the AI or a template: what fixed rules
-    /// cannot work out.
+    /// The items with written rules that have no tests.
     fn written(&self) -> Vec<&Item> {
-        let d = self.design();
-        let its = self
-            .items
-            .iter()
-            .filter(|i| i.table.is_none() && !d.rules(i).is_empty());
-        let its = its.filter(|i| i.content != super::Content::Info);
-        let left = its.filter(|i| !self.has_rules(i));
-        left.filter(|i| {
-            d.tests(i, false)
-                .iter()
-                .all(|t| t.key.ends_with("|picture"))
-        })
-        .collect()
+        let open = |i: &&Item| !self.clauses(i).is_empty();
+        self.items.iter().filter(open).collect()
     }
 }
 
+/// Finds clauses by their number, for texts that refer to each other.
+struct Clauses<'a> {
+    by: HashMap<String, &'a Item>,
+}
+
+impl<'a> Clauses<'a> {
+    fn of(plan: &'a Plan) -> Self {
+        let mut by = HashMap::new();
+        for i in plan.all.iter().filter(|i| i.kind != Kind::Definition) {
+            let n = i.number.trim().to_lowercase();
+            if !n.is_empty() && plan.std.may_send(&i.chapter) {
+                by.entry(n).or_insert(i);
+            }
+        }
+        Self { by }
+    }
+
+    /// The clause a clause is part of, when it says something.
+    fn above(&self, i: &Item) -> Option<&'a Item> {
+        let mut n = i.number.as_str();
+        while let Some((up, _)) = n.rsplit_once('.') {
+            n = up;
+            let of = self.by.get(&up.to_lowercase());
+            if let Some(a) = of.filter(|a| a.id != i.id && a.text.len() >= 40) {
+                return Some(a);
+            }
+        }
+        None
+    }
+
+    /// The clauses and tables a text refers to.
+    fn mentioned(&self, i: &Item) -> Vec<&'a Item> {
+        static NAMED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"(?i)\b(?:(section|clause|paragraph|para|annex|appendix|chapter|table|figure|madde|bölüm|tablo|şekil|ek)s?\.?\s+|(?:see|in|of|to|with|per|and|or|by)\s+)?((?:[A-Z]{1,3}[-.])?(?:\d+|[IVX]+)(?:[.-][0-9A-Z]+)*)\b")
+                .expect("a valid pattern")
+        });
+        let mut out: Vec<&Item> = vec![];
+        for c in NAMED.captures_iter(&i.text) {
+            let n = c[2].to_lowercase();
+            // "within 2.5 seconds" is no clause
+            let sure = c.get(1).is_some() || n.matches('.').count() > 1;
+            let of = c
+                .get(1)
+                .map(|w| format!("{} {n}", w.as_str().to_lowercase()));
+            let of = of.and_then(|n| self.by.get(&n));
+            let of = of.or_else(|| self.by.get(&n).filter(|_| sure));
+            if let Some(x) = of.filter(|x| x.id != i.id && !out.iter().any(|o| o.id == x.id)) {
+                out.push(x);
+            }
+        }
+        out.truncate(3);
+        out
+    }
+}
+
+/// The first rows of a table, for the AI ("": it is none).
+pub(super) fn table_text(i: &Item, rows: usize) -> String {
+    let Some(t) = &i.table else {
+        return String::new();
+    };
+    let head: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
+    let mut out = format!("\n| {} |", head.join(" | "));
+    for r in t.rows.iter().take(rows) {
+        let cells: Vec<String> = r
+            .cells
+            .iter()
+            .map(|c| clip(&design::line(c), 120))
+            .collect();
+        out.push_str(&format!("\n| {} |", cells.join(" | ")));
+    }
+    if t.rows.len() > rows {
+        out.push_str(&format!("\n({} more rows)", t.rows.len() - rows));
+    }
+    out
+}
+
 /// A clause as the AI gets it.
-fn clause_text(plan: &Plan, i: &Item, name: &str) -> String {
+fn clause_text(plan: &Plan, all: &Clauses, c: &Clause, name: &str) -> String {
+    let i = c.item;
     let d = plan.design();
     let mut t = format!("=== {name}: {}", plan.std.number_of(i));
     if !i.title.is_empty() {
@@ -210,7 +320,8 @@ fn clause_text(plan: &Plan, i: &Item, name: &str) -> String {
     }
     t.push_str("\nRules:");
     let mut told = 0;
-    for (n, r) in d.rules(i).iter().enumerate() {
+    let rules = d.rules(i);
+    for (n, r) in rules.iter().enumerate().filter(|r| c.rules.contains(&r.0)) {
         let how = match r.strength {
             Strength::Must => "mandatory",
             Strength::Should => "recommended",
@@ -232,6 +343,23 @@ fn clause_text(plan: &Plan, i: &Item, name: &str) -> String {
         .collect();
     if !terms.is_empty() {
         t.push_str(&format!("\nTerms:\n{}", terms.join("\n")));
+    }
+    let brief = |x: &Item| {
+        let head = format!("{} {}", plan.std.number_of(x), x.title);
+        format!(
+            "{}: {}{}",
+            head.trim(),
+            clip(&x.text, 500),
+            table_text(x, 8)
+        )
+    };
+    if let Some(a) = all.above(i) {
+        t.push_str(&format!("\nThe clause above it:\n{}", brief(a)));
+    }
+    let others = all.mentioned(i);
+    if !others.is_empty() {
+        let others: Vec<String> = others.into_iter().map(brief).collect();
+        t.push_str(&format!("\nMentioned in it:\n{}", others.join("\n")));
     }
     t
 }
@@ -398,6 +526,99 @@ impl Store {
     }
 }
 
+/// The tests the AI wrote for the rules of a clause, and the rules they check.
+fn rule_tests(d: &Design, c: &Clause, tests: Vec<RuleTest>) -> (Vec<Designed>, BTreeSet<usize>) {
+    let its = d.rules(c.item);
+    let mut checked = BTreeSet::new();
+    let mut out: Vec<Designed> = vec![];
+    for (n, t) in tests.into_iter().enumerate() {
+        let steps = steps_of(t.steps);
+        if t.title.trim().is_empty() || steps.is_empty() {
+            continue;
+        }
+        let named = t.rules.iter().flat_map(|r| crate::specplan::numbers(r));
+        let named: BTreeSet<usize> = named.filter_map(|n| n.checked_sub(1)).collect();
+        let mut rules: Vec<usize> = c.rules.clone();
+        // a test that names none is about the whole clause
+        if rules.iter().any(|r| named.contains(r)) {
+            rules.retain(|r| named.contains(r));
+        }
+        checked.extend(rules.iter().copied());
+        let strongest = rules.iter().map(|r| its[*r].strength).max();
+        let said: Vec<&str> = rules.iter().map(|r| its[*r].text.as_str()).collect();
+        out.push(d.written(
+            c.item,
+            &format!("{}|{n}", c.key),
+            SuggestedTest {
+                title: t.title.trim().to_string(),
+                scenario: clip(&said.join(" / "), 600),
+                test_type: or(&t.test_type, "functional").to_lowercase(),
+                priority: design::priority(strongest.unwrap_or(Strength::Should)).into(),
+                preconditions: t.preconditions.trim().to_string(),
+                cases: cases_of(&t.case_columns, &t.cases),
+                steps,
+                ..Default::default()
+            },
+        ));
+    }
+    (out, checked)
+}
+
+/// The questions of an answer.
+fn asked_by(plan: &Plan, i: Option<&Item>, questions: &[String]) -> Vec<Question> {
+    let its = questions.iter().map(|q| q.trim()).filter(|q| !q.is_empty());
+    its.map(|q| Question {
+        id: fingerprint(&[q])[..10].to_string(),
+        item: i.map_or(0, |i| i.id),
+        at: i.map_or(String::new(), |i| plan.std.number_of(i)),
+        text: clip(q, 400),
+        answer: String::new(),
+    })
+    .collect()
+}
+
+/// Says which mandatory rules still have no test.
+fn not_checked(plan: &Plan, left: &[Clause]) -> Option<String> {
+    if left.is_empty() {
+        return None;
+    }
+    let n: usize = left.iter().map(|c| c.rules.len()).sum();
+    let mut at: Vec<String> = left.iter().map(|c| plan.std.number_of(c.item)).collect();
+    at.dedup();
+    let more = match at.len() {
+        0..=12 => "",
+        _ => " …",
+    };
+    at.truncate(12);
+    Some(format!(
+        "{} without a test of their own, check them by hand: {}{more}",
+        several(n, "mandatory rule is", "mandatory rules are"),
+        at.join(", ")
+    ))
+}
+
+/// Which tests a run designs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Wanted<'a> {
+    /// Design the tests of these items again; their drafts that nobody has changed are replaced
+    pub only: &'a [u32],
+    /// The AI writes the tests for written rules (false: templates)
+    pub ai: bool,
+    pub whole: Whole,
+}
+
+/// The tests for the standard as a whole.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Whole {
+    /// Those that are not there yet
+    #[default]
+    Missing,
+    /// All of them again, and nothing else
+    Again,
+    Not,
+}
+
 impl Analyzer {
     fn standard_plan(&self, project: &str, id: &str) -> Result<Plan> {
         let std = self.store.the_standard(id)?;
@@ -414,13 +635,15 @@ impl Analyzer {
             .map(|(t, m)| (t.to_string(), m.to_string()))
             .collect();
         let items = all
-            .into_iter()
+            .iter()
             .filter(|i| used.has(i) && i.kind != Kind::Definition)
+            .cloned()
             .collect();
         Ok(Plan {
             std,
             used,
             marks,
+            all,
             items,
             terms,
             lang: Lang::of(&self.s.output_language),
@@ -431,83 +654,183 @@ impl Analyzer {
     pub fn standard_design_preview(&self, project: &str, id: &str) -> Result<Value> {
         let plan = self.standard_plan(project, id)?;
         let d = plan.design();
-        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
-        let mut new = 0;
-        for i in &plan.items {
-            for t in d.tests(i, false) {
-                if !plan.used.tests.contains_key(&t.key) {
-                    new += 1;
-                    let kind = t.key.rsplit('|').find(|k| {
-                        !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-                    });
-                    *kinds
-                        .entry(
-                            kind_name(&t.key)
-                                .unwrap_or(kind.unwrap_or("other"))
-                                .to_string(),
-                        )
-                        .or_default() += 1;
-                }
+        let count = |tests: &[Designed]| {
+            let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+            for t in tests
+                .iter()
+                .filter(|t| !plan.used.tests.contains_key(&t.key))
+            {
+                *kinds
+                    .entry(kind_name(&t.key).unwrap_or("other"))
+                    .or_default() += 1;
             }
-        }
+            kinds
+        };
+        let made: Vec<Designed> = plan.items.iter().flat_map(|i| d.tests(i, false)).collect();
+        let kinds = count(&made);
         let written = plan.written();
         let (sent, kept): (Vec<&Item>, Vec<&Item>) =
             written.iter().partition(|i| plan.std.may_send(&i.chapter));
-        let rules = |of: &[&Item]| of.iter().map(|i| d.rules(i).len()).sum::<usize>();
+        let rules = |of: &[&Item]| {
+            let open = of.iter().flat_map(|i| plan.clauses(i));
+            open.map(|c| c.rules.len()).sum::<usize>()
+        };
         let masks = privacy::Masks::of(&self.s);
         let mut masks = masks.session();
-        let text: Vec<Value> = sent
-            .iter()
-            .take(200)
-            .map(|i| {
-                let t = clause_text(&plan, i, "C");
+        let all = Clauses::of(&plan);
+        let clauses = sent.iter().flat_map(|i| plan.clauses(i)).take(200);
+        let text: Vec<Value> = clauses
+            .map(|c| {
+                let t = clause_text(&plan, &all, &c, "C");
                 let t = t.trim_start_matches("=== C: ").to_string();
-                json!({"clause": plan.std.number_of(i), "page": i.page, "text": masks.mask(&t)})
+                json!({"clause": plan.std.number_of(c.item), "page": c.item.page, "text": masks.mask(&t)})
             })
             .collect();
+        // the standard as a whole
+        let told = whole::told(&plan);
+        let fixed = count(&whole::fixed(&plan, told.is_none()));
+        let alone = count(&whole::fixed(&plan, true));
+        let due = told.is_some() && whole::is_due(&plan);
+        let waiting = whole::waiting(&plan);
+        let texts = told.iter().filter(|_| due).flat_map(|t| &t.texts);
+        let mut texts: Vec<Value> = texts
+            .map(|(at, page, t)| json!({"clause": at, "page": page, "text": masks.mask(t)}))
+            .collect();
+        for a in &waiting {
+            let (t, its) = whole::aspect_text(&plan, a, "A");
+            let t = t.trim_start_matches("=== A: ").to_string();
+            texts.push(json!({"clause": a.title, "page": its.first().map(|i| i.page), "text": masks.mask(&t)}));
+        }
+        let applies = plan
+            .items
+            .iter()
+            .filter(|i| i.content != super::Content::Info);
+        let applies = applies.count();
         Ok(json!({
-            "applies": plan.items.iter().filter(|i| i.content != super::Content::Info).count(),
+            "applies": applies,
             "have": plan.used.tests.len(),
-            "new": new,
+            "new": kinds.values().sum::<usize>(),
             "kinds": kinds,
             "written": { "clauses": written.len(), "rules": rules(&written) },
             "sent": { "clauses": sent.len(), "rules": rules(&sent), "texts": text },
             "kept": { "clauses": kept.len(), "rules": rules(&kept) },
+            "whole": {
+                "new": if applies == 0 { 0 } else { fixed.values().sum::<usize>() }, "kinds": fixed,
+                "alone": if applies == 0 { json!({}) } else { json!(alone) },
+                "ask": due, "aspects": waiting.len(), "sendable": told.is_some(), "texts": texts,
+                "have": plan.used.tests.keys().filter(|k| k.starts_with(whole::ALL)).count(),
+            },
             "locked": plan.std.is_locked(),
             "ways": plan.used.ways,
         }))
     }
 
-    /// Design the tests that are not there yet. `only`: design the tests of these items again;
-    /// their drafts that nobody has changed are replaced. `ai`: the AI writes the tests for
-    /// written rules (false: templates).
+    /// Design the tests that are not there yet. Returns the note to show.
     pub async fn design_standard(
         &self,
         project: &str,
         id: &str,
-        only: &[u32],
-        ai: bool,
+        what: Wanted<'_>,
         tracker: &Tracker,
     ) -> Result<String> {
+        let Wanted { only, ai, whole } = what;
         if !only.is_empty() {
             self.store.drop_designed(project, id, only)?;
         }
-        let mut plan = self.standard_plan(project, id)?;
-        if !only.is_empty() {
-            plan.items.retain(|i| only.contains(&i.id));
+        if whole == Whole::Again {
+            self.store.drop_whole(project, id)?;
         }
+        let mut plan = self.standard_plan(project, id)?;
         if plan.items.is_empty() {
             return Err(wrong(
                 "Choose first which chapters of the standard apply to the product.",
             ));
         }
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
+        let mut notes: Vec<String> = vec![];
+        let mut made = 0;
+        if whole != Whole::Again {
+            if !only.is_empty() {
+                plan.items.retain(|i| only.contains(&i.id));
+            }
+            made += self
+                .design_fixed(project, &plan, ai, &mut notes, tracker)
+                .await?;
+        }
+        // first what the standard is about: the tests of its clauses are written with it
+        let mut across = 0;
+        if only.is_empty() && whole != Whole::Not {
+            let told = if ai { whole::told(&plan) } else { None };
+            let fixed = whole::fixed(&plan, told.is_none());
+            across += self.store.keep_designed(project, &plan, fixed)?;
+            if let Some(told) = told.filter(|_| whole::is_due(&plan)) {
+                tracker.stage(Stage::StandardWhole);
+                match self.overview_of(project, &plan, told, tracker).await {
+                    Ok(o) => {
+                        self.store.change_use(project, id, |u| {
+                            u.overview = Some(o.clone());
+                            Ok(())
+                        })?;
+                        plan.used.overview = Some(o);
+                    }
+                    Err(e) => {
+                        self.go_on(tracker)?;
+                        notes.push(format!("The overview of the standard could not be written, so tests across its clauses are missing. Run the design again to add them. Reason: {e:#}"));
+                    }
+                }
+            }
+            self.go_on(tracker)?;
+        }
+        if whole != Whole::Again {
+            made += self
+                .design_written(project, &plan, (ai, !only.is_empty()), &mut notes, tracker)
+                .await?;
+        }
+        if ai && only.is_empty() && whole != Whole::Not {
+            // the aspects of an overview that could not be written come with it the next time
+            let ask = match plan.used.overview.is_some() {
+                true => whole::waiting(&plan),
+                false => vec![],
+            };
+            if !ask.is_empty() {
+                self.go_on(tracker)?;
+                tracker.stage(Stage::StandardAspects);
+                let (n, said) = self.design_aspects(project, &plan, &ask, tracker).await?;
+                across += n;
+                notes.extend(said);
+            }
+        }
+        self.go_on(tracker)?;
+        self.remember_pace(tracker);
+        let mut note = match (made + across, across) {
+            (0, _) => "No new tests: everything that applies has its tests.".to_string(),
+            (n, 0) => format!("{} added to the test drafts.", several(n, "test", "tests")),
+            (n, x) => format!(
+                "{} added to the test drafts, {x} of them for the standard as a whole.",
+                several(n, "test", "tests")
+            ),
+        };
+        for n in notes {
+            note.push_str(&format!("\n{n}"));
+        }
+        Ok(note)
+    }
+
+    /// Tests from tables, limits, procedures and figures.
+    async fn design_fixed(
+        &self,
+        project: &str,
+        plan: &Plan,
+        ai: bool,
+        notes: &mut Vec<String>,
+        tracker: &Tracker,
+    ) -> Result<usize> {
         tracker.stage(Stage::StandardRules);
         let d = plan.design();
         let mut tests: Vec<Designed> = plan.items.iter().flat_map(|i| d.tests(i, false)).collect();
         let questions = plan.items.iter().flat_map(|i| d.questions(i)).collect();
-        self.store.keep_questions(project, id, questions)?;
-        let mut notes: Vec<String> = vec![];
+        self.store
+            .keep_questions(project, &plan.std.id, questions)?;
         let new = |t: &Designed| !plan.used.tests.contains_key(&t.key);
         if ai {
             let mut figures: Vec<&mut Designed> = tests
@@ -515,19 +838,31 @@ impl Analyzer {
                 .filter(|t| t.key.ends_with("|picture") && new(t))
                 .collect();
             notes.extend(
-                self.look_at_figures(project, &plan, &mut figures, tracker)
+                self.look_at_figures(project, plan, &mut figures, tracker)
                     .await?,
             );
         }
-        let mut made = self.store.keep_designed(project, &plan, tests)?;
+        let made = self.store.keep_designed(project, plan, tests)?;
         self.go_on(tracker)?;
+        Ok(made)
+    }
 
-        let written = plan.written();
-        let (ask, kept): (Vec<&Item>, Vec<&Item>) = written
+    /// Tests for written rules: from the AI, or as templates.
+    async fn design_written(
+        &self,
+        project: &str,
+        plan: &Plan,
+        (ai, fresh): (bool, bool),
+        notes: &mut Vec<String>,
+        tracker: &Tracker,
+    ) -> Result<usize> {
+        let d = plan.design();
+        let (ask, kept): (Vec<&Item>, Vec<&Item>) = plan
+            .written()
             .into_iter()
             .partition(|i| ai && plan.std.may_send(&i.chapter));
         let templates: Vec<Designed> = kept.iter().flat_map(|i| d.tests(i, true)).collect();
-        made += self.store.keep_designed(project, &plan, templates)?;
+        let mut made = self.store.keep_designed(project, plan, templates)?;
         if ai && !kept.is_empty() {
             notes.push(format!(
                 "{} got templates instead of concrete steps, as their text may not be sent to the AI server.",
@@ -536,50 +871,23 @@ impl Analyzer {
         }
         if !ask.is_empty() {
             tracker.stage(Stage::StandardAi);
+            let ask = ask.iter().flat_map(|i| plan.clauses(i)).collect();
             let (n, said) = self
-                .design_rules(project, &plan, &ask, !only.is_empty(), tracker)
+                .design_rules(project, plan, ask, fresh, tracker)
                 .await?;
             made += n;
             notes.extend(said);
         }
-        self.go_on(tracker)?;
-        self.remember_pace(tracker);
-        let mut note = match made {
-            0 => "No new tests: everything that applies has its tests.".to_string(),
-            n => format!("{} added to the test drafts.", several(n, "test", "tests")),
-        };
-        for n in notes {
-            note.push_str(&format!("\n{n}"));
-        }
-        Ok(note)
+        Ok(made)
     }
 
-    /// Tests for written rules, from the AI.
-    async fn design_rules(
-        &self,
-        project: &str,
-        plan: &Plan,
-        ask: &[&Item],
-        fresh: bool,
-        tracker: &Tracker,
-    ) -> Result<(usize, Vec<String>)> {
-        let mut system = format!(
-            "{RULES_SYSTEM}{}{}",
-            self.house_style().await,
-            language_rule(&self.s.output_language)
-        );
-        let told: String = ask
-            .iter()
-            .map(|i| format!("{} {} ", i.title, clip(&i.text, 400)))
-            .collect();
-        let mut known = self.knowledge(project);
-        // the clauses themselves are in the request
-        known.clauses = Default::default();
-        system.push_str(&known.text_for(&told));
+    /// What the AI is told before the clauses: the standard, the product, answers of the team.
+    fn standard_head(&self, plan: &Plan) -> String {
         let mut head = format!(
-            "Standard: {} {}\n{}",
+            "Standard: {} {} {}\n{}",
             plan.std.name,
             plan.std.title,
+            plan.std.edition,
             ways_text(&plan.used.ways)
         );
         let answered = plan.used.questions.iter().filter(|q| !q.answer.is_empty());
@@ -592,13 +900,152 @@ impl Analyzer {
                 answered.join("\n")
             ));
         }
-        head.push_str("\nCLAUSES");
-        let entry = |(n, i): (usize, &&Item)| {
-            let name = format!("C{}", n + 1);
-            let text = clause_text(plan, i, &name);
-            (name, text)
+        head
+    }
+
+    /// The instructions with the style of the project's tests and what is known about it.
+    async fn standard_system(&self, project: &str, system: &str, told: &str) -> String {
+        let mut system = format!(
+            "{system}{}{}",
+            self.house_style().await,
+            language_rule(&self.s.output_language)
+        );
+        let mut known = self.knowledge(project);
+        // the clauses themselves are in the request
+        known.clauses = Default::default();
+        system.push_str(&known.text_for(told));
+        system
+    }
+
+    /// What the standard is about, from its outline and its general chapters.
+    async fn overview_of(
+        &self,
+        project: &str,
+        plan: &Plan,
+        told: whole::Told,
+        tracker: &Tracker,
+    ) -> Result<whole::Overview> {
+        let system = format!(
+            "{}{}",
+            whole::OVERVIEW_SYSTEM,
+            language_rule(&self.s.output_language)
+        );
+        let mut user = self.standard_head(plan);
+        let there = plan.used.overview.iter().flat_map(|o| &o.aspects);
+        let there: Vec<String> = there.map(|a| format!("- {}", a.title)).collect();
+        if !there.is_empty() {
+            user.push_str(&format!(
+                "These aspects are covered already, add only others:\n{}\n",
+                there.join("\n")
+            ));
+        }
+        user.push_str(&format!("\n{}", told.text));
+        let about = About {
+            project: project.into(),
+            source: format!("{} · overview", plan.std.name),
         };
-        let entries: Vec<(String, String)> = ask.iter().enumerate().map(entry).collect();
+        tracker.set_total(1);
+        let ask = crate::ai::complete_json(self.ai.as_ref(), &system, &user);
+        let r: whole::StandardOverview = tokio::select! {
+            r = privacy::about(about, ask) => r?,
+            _ = wait_cancelled(tracker) => return Err(Cancelled.into()),
+        };
+        tracker.batch_done(1, 0);
+        Ok(whole::overview(plan, r, &told.marks))
+    }
+
+    /// Tests that go across the clauses of a standard, from the AI.
+    async fn design_aspects(
+        &self,
+        project: &str,
+        plan: &Plan,
+        ask: &[whole::Aspect],
+        tracker: &Tracker,
+    ) -> Result<(usize, Vec<String>)> {
+        let said: String = ask
+            .iter()
+            .map(|a| format!("{} {} ", a.title, a.why))
+            .collect();
+        let system = self
+            .standard_system(project, whole::ASPECTS_SYSTEM, &said)
+            .await;
+        let mut head = self.standard_head(plan);
+        if let Some(o) = &plan.used.overview {
+            head.push_str(&whole::context(o));
+        }
+        head.push_str("\nASPECTS");
+        let mut entries = vec![];
+        let mut its = vec![];
+        for (n, a) in ask.iter().enumerate() {
+            let name = format!("A{}", n + 1);
+            let (text, items) = whole::aspect_text(plan, a, &name);
+            entries.push((name, text));
+            its.push(items);
+        }
+        let learned = Learned::default();
+        let q = Ask {
+            project,
+            system: &system,
+            head: &head,
+            fresh: false,
+            learned: &learned,
+            tracker,
+        };
+        let split = |r: whole::AspectDesign| {
+            let its = r.aspects.into_iter();
+            its.map(|a| (a.aspect.clone(), a)).collect::<Vec<_>>()
+        };
+        let made = AtomicUsize::new(0);
+        let id = &plan.std.id;
+        let keep = |at: usize, r: whole::AspectTests| -> Result<()> {
+            let first = its[at].first().copied();
+            self.store
+                .keep_questions(project, id, asked_by(plan, first, &r.questions))?;
+            let tests = whole::designed(plan, &ask[at], &its[at], r.tests);
+            let n = self.store.keep_designed(project, plan, tests)?;
+            made.fetch_add(n, Ordering::Relaxed);
+            self.store.aspect_asked(project, id, &ask[at])
+        };
+        let n = entries.len();
+        let about = About {
+            project: project.into(),
+            source: format!("{} · {}", plan.std.name, several(n, "aspect", "aspects")),
+        };
+        let work = self.ask_entries(&q, entries, ASPECTS_PER_CALL, split, keep);
+        let (missing, why) = privacy::about(about, work).await?;
+        self.go_on(tracker)?;
+        Ok((
+            made.load(Ordering::Relaxed),
+            left_out(
+                missing,
+                "aspect of the whole standard has no tests",
+                "aspects of the whole standard have no tests",
+                why,
+            ),
+        ))
+    }
+
+    /// Tests for written rules, from the AI. Mandatory rules that no test checks are asked for
+    /// once more.
+    async fn design_rules(
+        &self,
+        project: &str,
+        plan: &Plan,
+        ask: Vec<Clause<'_>>,
+        fresh: bool,
+        tracker: &Tracker,
+    ) -> Result<(usize, Vec<String>)> {
+        let told: String = ask
+            .iter()
+            .map(|c| format!("{} {} ", c.item.title, clip(&c.item.text, 400)))
+            .collect();
+        let system = self.standard_system(project, RULES_SYSTEM, &told).await;
+        let mut head = self.standard_head(plan);
+        if let Some(o) = &plan.used.overview {
+            head.push_str(&whole::context(o));
+        }
+        head.push_str("\nCLAUSES");
+        let all = Clauses::of(plan);
         let learned = Learned::default();
         let q = Ask {
             project,
@@ -616,87 +1063,75 @@ impl Analyzer {
         };
         let made = AtomicUsize::new(0);
         let d = plan.design();
-        let keep = |at: usize, c: ClauseTests| -> Result<()> {
-            let i = ask[at];
-            let its = d.rules(i);
-            let mut out: Vec<Designed> = vec![];
-            for (n, t) in c.tests.into_iter().enumerate() {
-                let steps = steps_of(t.steps);
-                if t.title.trim().is_empty() || steps.is_empty() {
-                    continue;
+        let mut ask = ask;
+        let mut notes = vec![];
+        for again in [false, true] {
+            let left: Mutex<Vec<Clause>> = Mutex::new(vec![]);
+            let keep = |at: usize, r: ClauseTests| -> Result<()> {
+                let c = &ask[at];
+                let i = c.item;
+                let (tests, checked) = rule_tests(&d, c, r.tests);
+                let its = d.rules(i);
+                let open = c.rules.iter().copied();
+                let open: Vec<usize> = open
+                    .filter(|n| its[*n].strength == Strength::Must && !checked.contains(n))
+                    .collect();
+                // a clause without any test has nothing a product can show
+                if !tests.is_empty() && !open.is_empty() {
+                    left.lock().unwrap().push(Clause {
+                        item: i,
+                        rules: open,
+                        key: format!("{}|more", c.key),
+                    });
                 }
-                let named: BTreeSet<usize> = t
-                    .rules
-                    .iter()
-                    .flat_map(|r| crate::specplan::numbers(r))
-                    .collect();
-                let rules: Vec<_> = its
-                    .iter()
-                    .enumerate()
-                    .filter(|(n, _)| named.contains(&(n + 1)))
-                    .map(|x| x.1)
-                    .collect();
-                let rules = if rules.is_empty() {
-                    its.iter().collect()
-                } else {
-                    rules
-                };
-                let strongest = rules
-                    .iter()
-                    .map(|r| r.strength)
-                    .max()
-                    .unwrap_or(Strength::Should);
-                let said: Vec<&str> = rules.iter().map(|r| r.text.as_str()).collect();
-                out.push(d.written(
-                    i,
-                    &format!("ai|{n}"),
-                    SuggestedTest {
-                        title: t.title.trim().to_string(),
-                        scenario: clip(&said.join(" / "), 600),
-                        test_type: or(&t.test_type, "functional").to_lowercase(),
-                        priority: design::priority(strongest).into(),
-                        preconditions: t.preconditions.trim().to_string(),
-                        cases: cases_of(&t.case_columns, &t.cases),
-                        steps,
-                        ..Default::default()
-                    },
+                let questions = asked_by(plan, Some(i), &r.questions);
+                self.store
+                    .keep_questions(project, &plan.std.id, questions)?;
+                made.fetch_add(
+                    self.store.keep_designed(project, plan, tests)?,
+                    Ordering::Relaxed,
+                );
+                Ok(())
+            };
+            let entry = |(n, c): (usize, &Clause)| {
+                let name = format!("C{}", n + 1);
+                let mut text = clause_text(plan, &all, c, &name);
+                if again {
+                    text.push_str("\nThe other rules of this clause have tests already. Design tests for the rules listed above only.");
+                }
+                (name, text)
+            };
+            let entries: Vec<(String, String)> = ask.iter().enumerate().map(entry).collect();
+            let n = entries.len();
+            let about = About {
+                project: project.into(),
+                source: format!("{} · {}", plan.std.name, several(n, "clause", "clauses")),
+            };
+            let work = self.ask_entries(&q, entries, CLAUSES_PER_CALL, split, keep);
+            let (missing, why) = privacy::about(about, work).await?;
+            self.go_on(tracker)?;
+            if missing == n && !again {
+                return Err(no_answers("clauses", n, why));
+            }
+            if !again {
+                notes.extend(left_out(
+                    missing,
+                    "clause has no tests",
+                    "clauses have no tests",
+                    why,
                 ));
             }
-            let questions = c
-                .questions
-                .iter()
-                .map(|q| q.trim())
-                .filter(|q| !q.is_empty());
-            let questions = questions.map(|q| Question {
-                id: fingerprint(&[q])[..10].to_string(),
-                item: i.id,
-                at: plan.std.number_of(i),
-                text: clip(q, 400),
-                answer: String::new(),
-            });
-            self.store
-                .keep_questions(project, &plan.std.id, questions.collect())?;
-            made.fetch_add(
-                self.store.keep_designed(project, plan, out)?,
-                Ordering::Relaxed,
-            );
-            Ok(())
-        };
-        let n = entries.len();
-        let about = About {
-            project: project.into(),
-            source: format!("{} · {}", plan.std.name, several(n, "clause", "clauses")),
-        };
-        let work = self.ask_entries(&q, entries, CLAUSES_PER_CALL, split, keep);
-        let (missing, why) = privacy::about(about, work).await?;
-        self.go_on(tracker)?;
-        if missing == n {
-            return Err(no_answers("clauses", n, why));
+            let mut left = left.into_inner().unwrap();
+            left.sort_by_key(|c| c.item.id);
+            if again {
+                notes.extend(not_checked(plan, &left));
+            }
+            ask = left;
+            if ask.is_empty() {
+                break;
+            }
         }
-        Ok((
-            made.load(Ordering::Relaxed),
-            left_out(missing, "clause has no tests", "clauses have no tests", why),
-        ))
+        Ok((made.load(Ordering::Relaxed), notes))
     }
 
     /// What to compare in each figure, from a model that reads pictures.
@@ -823,15 +1258,23 @@ impl Analyzer {
 
 impl Store {
     /// Forget the tests of some items, with their drafts that nobody has changed or approved.
+    /// Tests across several clauses stay.
     pub fn drop_designed(&self, project: &str, id: &str, items: &[u32]) -> Result<()> {
+        self.drop_tests(project, id, |k, m| {
+            !k.starts_with(whole::ALL) && m.items.iter().any(|i| items.contains(i))
+        })
+    }
+
+    pub(super) fn drop_tests(
+        &self,
+        project: &str,
+        id: &str,
+        which: impl Fn(&str, &Made) -> bool,
+    ) -> Result<()> {
         let u = self.the_use(project, id)?;
         let mut gone = vec![];
         let mut drafts = vec![];
-        for (k, m) in u
-            .tests
-            .iter()
-            .filter(|(_, m)| m.items.iter().any(|i| items.contains(i)))
-        {
+        for (k, m) in u.tests.iter().filter(|(k, m)| which(k, m)) {
             match self.get_draft(m.draft)? {
                 Some(d) if d.status == "draft" && d.created_at == d.updated_at => {
                     drafts.push(d.id);
@@ -851,7 +1294,13 @@ impl Store {
 
 /// The kind of a designed test, from its key.
 pub fn kind_name(key: &str) -> Option<&'static str> {
-    const KINDS: [&str; 14] = [
+    const KINDS: [&str; 20] = [
+        "aspect",
+        "scope",
+        "levels",
+        "together",
+        "general",
+        "throughout",
         "values",
         "not-listed",
         "pictures",

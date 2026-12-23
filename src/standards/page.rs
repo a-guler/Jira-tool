@@ -1,6 +1,6 @@
 //! The pages of a PDF: words, ruled lines and drawings at their places, and a page as a picture.
 //! Everything is measured in points from the top left corner of the page as it is seen.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use hayro::hayro_interpret::{
     interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image,
     ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask,
 };
-use hayro::hayro_syntax::object::{Dict, Name};
+use hayro::hayro_syntax::object::{Array, Dict, Name, ObjRef, ObjectIdentifier, String as Text};
 use hayro::hayro_syntax::page::Page as PdfPage;
 use hayro::hayro_syntax::Pdf;
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
@@ -85,6 +85,8 @@ pub struct Word {
     pub turn: Turn,
     /// Nothing between it and the word before
     pub glued: bool,
+    /// Narrow gaps in it that may be spaces: after how many bytes, and from where to where
+    gaps: Vec<(usize, f32, f32)>,
 }
 
 impl Word {
@@ -103,8 +105,48 @@ impl Word {
             bold: false,
             turn: Turn::No,
             glued: false,
+            gaps: vec![],
         }
     }
+
+    /// Its parts, if narrow spaces were taken for the gaps between letters.
+    fn parted(self) -> Vec<Word> {
+        let mut out = vec![];
+        let mut rest = self;
+        for (at, end, start) in std::mem::take(&mut rest.gaps).into_iter().rev() {
+            let mut last = rest.clone();
+            last.text = rest.text.split_off(at);
+            last.at.x0 = start;
+            last.glued = false;
+            rest.at.x1 = end;
+            out.push(last);
+        }
+        out.push(rest);
+        out.reverse();
+        out
+    }
+}
+
+/// Lines that were set tight have spaces hardly wider than the gaps between letters. They are
+/// seen where a "word" is much too long, or stands in a line with such a word.
+fn part_tight(words: Vec<Word>) -> Vec<Word> {
+    let real = |w: &Word| {
+        let n = w.text.chars().count();
+        w.turn == Turn::No && !w.gaps.is_empty() && w.gaps.len() * 3 <= n
+    };
+    let long = |w: &&Word| real(w) && w.text.chars().filter(|c| c.is_alphabetic()).count() > 17;
+    let line = |w: &Word| (w.base * 2.0).round() as i32;
+    let tight: HashSet<i32> = words.iter().filter(long).map(line).collect();
+    let mut out = Vec::with_capacity(words.len());
+    for mut w in words {
+        if tight.contains(&line(&w)) && real(&w) {
+            out.extend(w.parted());
+        } else {
+            w.gaps = vec![];
+            out.push(w);
+        }
+    }
+    out
 }
 
 /// A ruled line: `at` its height (or place from the left), from `a` to `b`.
@@ -355,16 +397,21 @@ impl Reader {
         };
         let same = |w: &Word| w.turn == turn && (w.base - base).abs() < 0.3 * size.max(w.size);
         let (mut goes_on, mut glued) = (false, false);
+        let mut narrow = None;
         if let (Some(w), Some((end, space))) = (self.page.words.last(), self.last) {
             if same(w) {
                 let gap = x - end;
                 glued = !space && gap < 0.18 * size && gap > -0.6 * size;
+                narrow = (gap > 0.1 * size).then_some(end);
                 // small letters above or below the line are words of their own
                 goes_on = glued && (w.size / size).clamp(0.0, 9.0) > 0.7 && size / w.size > 0.7;
             }
         }
         match self.page.words.last_mut() {
             Some(w) if goes_on => {
+                if let Some(end) = narrow {
+                    w.gaps.push((w.text.len(), end, x));
+                }
                 w.text.push_str(&t);
                 w.at = w.at.with(&at);
                 w.bold &= bold;
@@ -377,6 +424,7 @@ impl Reader {
                 bold,
                 turn,
                 glued,
+                gaps: vec![],
             }),
         }
         self.last = Some((x + wide, false));
@@ -486,6 +534,54 @@ impl<'a> Device<'a> for Reader {
     }
 }
 
+/// A bookmark of a document: a chapter as its authors see it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Mark {
+    /// From 1
+    pub level: u8,
+    pub title: String,
+    /// From 1, 0: it leads nowhere
+    pub page: u32,
+}
+
+/// Bookmarks of one document, and how deep they go.
+const MARKS: usize = 20_000;
+const DEEP: usize = 12;
+
+/// A text of the document itself: UTF-16, UTF-8, or the letters of PDF, nearly Latin-1.
+fn told(b: &[u8]) -> String {
+    let wide = |b: &[u8], one: fn([u8; 2]) -> u16| {
+        let all: Vec<u16> = b.chunks_exact(2).map(|c| one([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&all)
+    };
+    let t = match b {
+        [0xfe, 0xff, rest @ ..] => wide(rest, u16::from_be_bytes),
+        [0xff, 0xfe, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        b => match std::str::from_utf8(b) {
+            Ok(t) => t.to_string(),
+            Err(_) => {
+                let one = |c: &u8| match c {
+                    0x80 => '•',
+                    0x84 => '—',
+                    0x85 => '–',
+                    0x8d => '“',
+                    0x8e => '”',
+                    0x8f => '‘',
+                    0x90 => '’',
+                    0x93 => 'ﬁ',
+                    0x94 => 'ﬂ',
+                    c => *c as char,
+                };
+                b.iter().map(one).collect()
+            }
+        },
+    };
+    let mut out = String::new();
+    t.chars().for_each(|c| plain(c, &mut out));
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub struct File {
     pdf: Pdf,
 }
@@ -516,6 +612,121 @@ impl File {
         self.pdf.pages().len()
     }
 
+    /// The title the document gives itself ("": none).
+    pub fn title(&self) -> String {
+        let t = self.pdf.metadata().title.as_deref();
+        t.map(told).unwrap_or_default()
+    }
+
+    /// The bookmarks, from the first to the last.
+    pub fn marks(&self) -> Vec<Mark> {
+        catch_unwind(AssertUnwindSafe(|| self.bookmarks())).unwrap_or_default()
+    }
+
+    fn bookmarks(&self) -> Vec<Mark> {
+        let xref = self.pdf.xref();
+        let Some(root) = xref.get::<Dict>(xref.root_id()) else {
+            return vec![];
+        };
+        let outlines = root.get::<Dict>(b"Outlines".as_ref());
+        let Some(first) = outlines.and_then(|o| o.get::<Dict>(b"First".as_ref())) else {
+            return vec![];
+        };
+        let pages: HashMap<ObjectIdentifier, u32> = (self.pdf.pages().iter().enumerate())
+            .filter_map(|(i, p)| Some((p.raw().obj_id()?, i as u32 + 1)))
+            .collect();
+        let of_array = |a: &Array| {
+            let page: Option<ObjRef> = a.raw_iter().next().and_then(|p| p.as_obj_ref());
+            page.and_then(|p| pages.get(&p.into())).copied()
+        };
+        // places that have a name
+        let mut named: HashMap<Vec<u8>, u32> = HashMap::new();
+        let place = |d: Option<Dict>, a: Option<Array>| {
+            of_array(&a.or_else(|| d?.get::<Array>(b"D".as_ref()))?)
+        };
+        if let Some(all) = root.get::<Dict>(b"Dests".as_ref()) {
+            for k in all.keys() {
+                let to = place(all.get(k.as_ref()), all.get(k.as_ref()));
+                to.map(|p| named.insert(k.as_ref().to_vec(), p));
+            }
+        }
+        let tree = root.get::<Dict>(b"Names".as_ref());
+        let mut open: Vec<(Dict, usize)> = tree
+            .and_then(|n| n.get::<Dict>(b"Dests".as_ref()))
+            .map(|d| (d, 0))
+            .into_iter()
+            .collect();
+        while let Some((d, deep)) = open.pop() {
+            if let Some(kids) = d.get::<Array>(b"Kids".as_ref()).filter(|_| deep < DEEP) {
+                open.extend(kids.iter::<Dict>().map(|k| (k, deep + 1)));
+            }
+            let Some(names) = d.get::<Array>(b"Names".as_ref()) else {
+                continue;
+            };
+            let mut all = names.flex_iter();
+            while let Some(k) = all.next::<Text>() {
+                // (a place is an array, or a dictionary that has one)
+                let to = match all.next::<hayro::hayro_syntax::object::Object>() {
+                    Some(o) => match (o.clone().into_array(), o.into_dict()) {
+                        (None, None) => None,
+                        (a, d) => place(d, a),
+                    },
+                    None => break,
+                };
+                to.map(|p| named.insert(k.as_bytes().to_vec(), p));
+                if named.len() > 10 * MARKS {
+                    return vec![];
+                }
+            }
+        }
+        let leads = |d: &Dict| -> Option<u32> {
+            let act = d.get::<Dict>(b"A".as_ref());
+            let (at, key) = match &act {
+                Some(a) if !d.contains_key(b"Dest") => (a, b"D".as_ref()),
+                _ => (d, b"Dest".as_ref()),
+            };
+            if let Some(a) = at.get::<Array>(key) {
+                return of_array(&a);
+            }
+            let name = at.get::<Text>(key).map(|t| t.as_bytes().to_vec());
+            let name = name.or_else(|| at.get::<Name>(key).map(|n| n.as_ref().to_vec()));
+            named.get(&name?).copied()
+        };
+        let mut out: Vec<Mark> = vec![];
+        let mut seen: HashSet<ObjectIdentifier> = HashSet::new();
+        let mut above: Vec<Dict> = vec![];
+        let mut now = Some(first);
+        while let Some(d) = now {
+            // a circle in the file
+            if d.obj_id().is_some_and(|i| !seen.insert(i)) || out.len() >= MARKS {
+                break;
+            }
+            let title = d.get::<Text>(b"Title".as_ref());
+            out.push(Mark {
+                level: above.len() as u8 + 1,
+                title: title.map(|t| told(t.as_bytes())).unwrap_or_default(),
+                page: leads(&d).unwrap_or_default(),
+            });
+            let below = d.get::<Dict>(b"First".as_ref());
+            now = match below.filter(|_| above.len() < DEEP) {
+                Some(b) => {
+                    above.push(d);
+                    Some(b)
+                }
+                None => {
+                    let mut next = d.get::<Dict>(b"Next".as_ref());
+                    while next.is_none() {
+                        let Some(up) = above.pop() else { break };
+                        next = up.get::<Dict>(b"Next".as_ref());
+                    }
+                    next
+                }
+            };
+        }
+        out.retain(|m| !m.title.is_empty());
+        out
+    }
+
     /// Read pages `from..to` (from 0). A page that cannot be read is empty. `on`: called after
     /// each page; false stops.
     pub fn read(&self, from: usize, to: usize, mut on: impl FnMut() -> bool) -> Vec<Page> {
@@ -533,6 +744,7 @@ impl File {
                 r.bold = bold_fonts(page, &fonts, &settings);
                 let mut c = Context::new(m, whole, &cache, page.xref(), settings);
                 interpret_page(page, &mut c, &mut r);
+                r.page.words = part_tight(std::mem::take(&mut r.page.words));
                 r.page
             }));
             out.push(read.unwrap_or_else(|_| {

@@ -837,8 +837,8 @@ of its specifications the stories describe.
 ## Standards: clauses → tests → conformance
 
 Project → **Standards** is for documents the product must comply with: military and NATO standards
-(MIL-STD, STANAG), ISO, or the rules of your company. Import a PDF with text, Word, Excel, CSV or text file
-(up to 150 MB; a document of 1,170 pages takes a few seconds). The library is shared by all projects on the computer; the scope,
+(MIL-STD, STANAG), ISO, NIST, W3C, RFC, industry standards, or the rules of your company. Import a PDF with text, a Word, Excel,
+CSV, HTML, Markdown or text file (up to 150 MB; a document of 1,170 pages takes a few seconds). The library is shared by all projects on the computer; the scope,
 the tests and the results belong to the project. In the demo, *Load a sample standard* imports a small made-up one, and a second
 click its next edition. *Remove from the app…* asks whether the test drafts of the standard are deleted with it; tests in Jira stay.
 
@@ -853,7 +853,10 @@ click its next edition. *Remove from the app…* asks whether the test drafts of
    are not listed, minimum and maximum lengths, boundary values, combinations of values (pairwise), steps left out or swapped, comparison
    with pictures. Similar checks are one test with a table of cases. Written rules get concrete steps from the AI, or a
    template if their text may not be sent. What the standard leaves open is listed as a question; answers are used in the next design.
-3. **Conformance**: every clause with its tests and their latest results in Jira, also as Excel. An existing test can be
+   *Tests for the standard as a whole* go across the clauses: the AI reads the scope, the general chapters and the outline, says what the
+   standard is about (*About this standard*), and designs tests of what no single clause shows, for example general rules, end-to-end use, consistency
+   and errors. Without AI there are fixed ones: every part is implemented, the claimed level is met, an item keeps its content on its whole way.
+3. **Conformance**: every clause and the standard as a whole with their tests and latest results in Jira, also as Excel. An existing test can be
    assigned to a clause, and *Test cases for automation (JSON)* exports all case tables.
 4. **Data sent to the AI**: the entire text, only released chapters, or nothing. The default is in Settings → Privacy. If the document
    has a marking such as RESTRICTED, nothing is sent until someone permits it by name.

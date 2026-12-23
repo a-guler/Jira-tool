@@ -2,6 +2,7 @@
 //! headings, paragraphs and tables [`crate::specs`] looks for requirements in. Nothing is ever
 //! written to Confluence.
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -420,11 +421,31 @@ pub fn blocks(pages: &[Page]) -> Vec<Block> {
 
 /// The headings, paragraphs, list items and tables of a page.
 pub fn html_blocks(html: &str) -> Vec<Block> {
+    read_html(html, false)
+}
+
+/// A web page with the levels of its headings and with whole tables. Its title comes first.
+pub fn html_outline(html: &str) -> Vec<Block> {
+    let title = Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap();
+    let title = title.captures(html).map(|c| {
+        let t = html_escape::decode_html_entities(&c[1]).into_owned();
+        t.split_whitespace().collect::<Vec<_>>().join(" ")
+    });
+    let mut out: Vec<Block> = vec![];
+    out.extend(title.filter(|t| !t.is_empty()).map(|t| Block::Level(0, t)));
+    out.extend(read_html(html, true));
+    out
+}
+
+fn read_html(html: &str, whole: bool) -> Vec<Block> {
     let token = Regex::new(
         r#"(?s)<!--.*?-->|<!\[CDATA\[(?P<data>.*?)\]\]>|<(?P<end>/?)(?P<name>[a-zA-Z][\w:-]*)(?P<attrs>(?:[^>"']|"[^"]*"|'[^']*')*)>"#,
     )
     .unwrap();
-    let mut b = Builder::default();
+    let mut b = Builder {
+        whole,
+        ..Default::default()
+    };
     let mut at = 0;
     for t in token.captures_iter(html) {
         let all = t.get(0).expect("the match");
@@ -465,6 +486,12 @@ struct Builder {
     rows: Vec<Vec<String>>,
     /// The next text is the start of a list item
     item: bool,
+    /// Headings with their level, and whole tables
+    whole: bool,
+    /// The first row of the table has cells that are names of columns
+    head: bool,
+    /// The term whose explanation comes next
+    term: Option<String>,
 }
 
 impl Builder {
@@ -497,6 +524,14 @@ impl Builder {
         }
         let t = self.take();
         if !t.is_empty() {
+            if let Some(term) = self.term.take() {
+                self.out.push(Block::Row {
+                    id: None,
+                    section: Some(term),
+                    text: t,
+                });
+                return;
+            }
             self.out.push(match std::mem::take(&mut self.item) {
                 true => Block::Item(t),
                 false => Block::Para(t),
@@ -512,7 +547,20 @@ impl Builder {
         const LEFT_OUT: [&str; 5] = ["script", "style", "ac:parameter", "ac:placeholder", "svg"];
         // a table of contents repeats the headings, and would count as numbered items
         let contents = attrs.contains("toc-macro") || attrs.contains("ac:name=\"toc\"");
-        if LEFT_OUT.contains(&name) || contents {
+        static LIST: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r#"(?i)(?:id|class|role)\s*=\s*["']?(?:[\w -]*\s)?(?:toc|doc-toc|table-of-contents|contents)["'\s>]"#,
+            )
+            .expect("a valid pattern")
+        });
+        let around = [
+            "nav", "head", "noscript", "template", "button", "select", "footer",
+        ];
+        let page = self.whole
+            && (around.contains(&name)
+                || matches!(name, "div" | "ul" | "ol" | "section" | "details")
+                    && LIST.is_match(&format!("{attrs} ")));
+        if LEFT_OUT.contains(&name) || contents || page {
             self.skip = Some((name.into(), 1));
             return;
         }
@@ -520,13 +568,17 @@ impl Builder {
             match name {
                 "table" => self.tables += 1,
                 "tr" if self.tables == 1 => self.rows.push(vec![]),
-                "td" | "th" if self.tables == 1 => drop(self.take()),
+                "td" | "th" if self.tables == 1 => {
+                    self.head |= name == "th" && self.rows.len() == 1;
+                    drop(self.take());
+                }
                 _ => self.text.push(' '),
             }
         } else if name == "table" {
             self.flush();
             self.tables = 1;
             self.rows.clear();
+            self.head = false;
         } else if name == "br" {
             self.text.push(LINE);
         } else if ends_paragraph(name) {
@@ -553,21 +605,41 @@ impl Builder {
                         r.push(t);
                     }
                 }
+                // (its caption, before the first row)
+                "caption" if self.tables == 1 => {
+                    let t = self.take();
+                    if self.whole && !t.is_empty() {
+                        self.out.push(Block::Para(t));
+                    }
+                }
                 "table" => {
                     self.tables -= 1;
                     if self.tables == 0 {
                         self.text.clear();
                         let rows = std::mem::take(&mut self.rows);
-                        self.out.extend(table_blocks(&rows));
+                        match self.whole {
+                            true => self.out.push(Block::Table {
+                                rows,
+                                head: self.head.then_some(true),
+                            }),
+                            false => self.out.extend(table_blocks(&rows)),
+                        }
                     }
                 }
                 _ => {}
             }
         } else if name.len() == 2 && name.starts_with('h') && name != "hr" {
             let t = self.take();
+            let level = name[1..].parse().ok().filter(|_| self.whole);
             if !t.is_empty() {
-                self.out.push(Block::Heading(t));
+                self.out.push(match level {
+                    Some(n) => Block::Level(n, t),
+                    None => Block::Heading(t),
+                });
             }
+        } else if name == "dt" && self.whole {
+            let t = self.take();
+            self.term = Some(t).filter(|t| !t.is_empty());
         } else if ends_paragraph(name) {
             self.flush();
         }

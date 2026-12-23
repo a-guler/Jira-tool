@@ -4,6 +4,7 @@ use axum::extract::DefaultBodyLimit;
 use super::*;
 use crate::progress::Stage;
 use crate::standards::leftover::Going;
+use crate::standards::work::{Wanted, Whole};
 use crate::standards::{Correction, Missing, Scope, Sending, Way, Wrong, MAX_UPLOAD};
 
 /// One standard is read at a time, for all projects.
@@ -650,6 +651,9 @@ struct DesignBody {
     /// Written rules: by the AI, or as templates
     #[serde(default)]
     ai: bool,
+    /// The tests for the standard as a whole
+    #[serde(default)]
+    whole: Whole,
 }
 
 /// Design tests in the background (202), or 409 if it is running in the project.
@@ -669,7 +673,14 @@ async fn design(
     run_background(
         t.clone(),
         format!("tests of {name} for {key}"),
-        async move { a.design_standard(&key, &id, &b.only, b.ai, &job).await },
+        async move {
+            let what = Wanted {
+                only: &b.only,
+                ai: b.ai,
+                whole: b.whole,
+            };
+            a.design_standard(&key, &id, what, &job).await
+        },
     );
     Ok(started(&t))
 }

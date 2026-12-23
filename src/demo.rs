@@ -1859,6 +1859,100 @@ fn demo_rules(user: &str) -> String {
     json!({ "clauses": out }).to_string()
 }
 
+/// What the sample standard is about as a whole. For another one: its first general part.
+fn demo_overview(user: &str) -> String {
+    let marks: Vec<(&str, &str)> = user
+        .lines()
+        .filter_map(|l| l.trim_start_matches(['=', ' ']).split_once([' ', ':']))
+        .filter(|(m, _)| {
+            m.len() > 1 && m.starts_with(['H', 'T']) && m[1..].chars().all(|c| c.is_ascii_digit())
+        })
+        .collect();
+    let of = |names: &[&str]| -> Vec<&str> {
+        let has = |t: &str| {
+            let t = t.to_lowercase();
+            names.iter().any(|n| t.contains(&n.to_lowercase()))
+        };
+        marks.iter().filter(|(_, t)| has(t)).map(|x| x.0).collect()
+    };
+    if !user.contains("XS-4100") {
+        let parts: Vec<&str> = marks.iter().map(|x| x.0).take(3).collect();
+        return json!({"purpose": "Says how products of its field work.", "applies_to": "Products that follow it.", "conformance": "", "principles": [],
+            "aspects": [{"title": "The general rules hold in all parts of the product", "kind": "general rules", "why": "A single clause is tested in one place only.", "parts": parts}]})
+        .to_string();
+    }
+    json!({
+        "purpose": "Systems of different companies show and exchange the status of an order in the same way.",
+        "applies_to": "Systems that show orders, and systems that send or receive order messages.",
+        "conformance": "",
+        "principles": ["Codes are never translated, only their texts.", "Status sign and order number are always shown together.", "An order without a status is new."],
+        "aspects": [
+            {"title": "The status of an order stays the same from sending to display", "kind": "end-to-end", "why": "Message, code and sign are tested apart: only the whole way shows whether they belong to the same status.",
+             "parts": of(&["Status codes", "Status signs", "Order message", "Sending an order"])},
+            {"title": "Codes, texts and signs are the same in every view and language", "kind": "consistency", "why": "The general rules on display and language apply to every place that shows an order.",
+             "parts": of(&["Display", "Language", "Status signs", "Printing"])},
+            {"title": "Refused messages leave both systems in the same state", "kind": "errors", "why": "The check of the message, the reason codes and the list of orders are described in different chapters.",
+             "parts": of(&["Order message", "Sending an order", "REASON CODES", "General"])},
+        ],
+    })
+    .to_string()
+}
+
+/// Tests across the clauses of the sample standard.
+fn demo_aspects(user: &str) -> String {
+    type Known = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static [(&'static str, &'static str)],
+    );
+    const KNOWN: &[Known] = &[
+        ("The status of an order stays the same", "Order keeps its status from the sending system to the display", "functional", &[
+            ("Send one order message for each code of TABLE I.", "Every message is confirmed."),
+            ("Open each order in the receiving system.", "Its status has the code that was sent."),
+            ("Compare the sign beside each order with TABLE II.", "The sign belongs to the group of its status."),
+        ]),
+        ("Codes, texts and signs are the same", "Status looks the same in list, details and printout in two languages", "functional", &[
+            ("Open the order list in the first language and note code, text and sign of five orders.", "Every order shows sign and order number together."),
+            ("Switch to the second language and open the same orders in the list, the details and the printout.", "The texts are translated. Codes and signs are the same everywhere."),
+        ]),
+        ("Refused messages leave both systems", "Refused message is not shown and can be sent again", "negative", &[
+            ("Send an order message without a customer name.", "The answer is a reason code of TABLE A-I."),
+            ("Open the order list of the receiving system.", "The order is not in it."),
+            ("Send the message again with a customer name.", "It is confirmed, and the order is shown once."),
+        ]),
+    ];
+    let mut out = vec![];
+    for part in user.split("=== ").skip(1) {
+        let (name, rest) = part.split_once(": ").unwrap_or((part, ""));
+        let title = rest.lines().next().unwrap_or_default();
+        let clauses = rest.lines().filter_map(|l| l.split(' ').next());
+        let clauses: Vec<&str> = clauses
+            .filter(|w| {
+                w.len() > 1 && w.starts_with('C') && w[1..].chars().all(|c| c.is_ascii_digit())
+            })
+            .collect();
+        let known = KNOWN.iter().find(|k| title.starts_with(k.0));
+        let step = |(a, e): &(&str, &str)| json!({"action": a, "data": "", "expected": e});
+        let tests: Vec<serde_json::Value> = match known {
+            Some((_, title, kind, steps)) => {
+                vec![
+                    json!({"title": title, "clauses": clauses, "technique": "use case", "type": kind,
+                    "preconditions": "Two systems that follow the standard are connected.", "steps": steps.iter().map(step).collect::<Vec<_>>()}),
+                ]
+            }
+            // what is only described has nothing to test in the demo
+            None if rest.contains("without an explicit rule") => vec![],
+            None => vec![
+                json!({"title": title, "clauses": clauses, "technique": "use case", "type": "functional", "preconditions": "",
+                "steps": [step(&("Use the functions of the product that the clauses are about.", "Each of them follows the same rules."))]}),
+            ],
+        };
+        out.push(json!({"aspect": name, "tests": tests, "questions": []}));
+    }
+    json!({ "aspects": out }).to_string()
+}
+
 /// A made-up standard (`scripts/sample-standard.py`), and its next edition.
 pub const SAMPLE_STANDARD: (&str, &[u8]) = (
     "XS-4100A.pdf",
@@ -2643,6 +2737,12 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::standards::work::RULES_SYSTEM) {
             return Ok(demo_rules(user));
+        }
+        if system.starts_with(crate::standards::whole::OVERVIEW_SYSTEM) {
+            return Ok(demo_overview(user));
+        }
+        if system.starts_with(crate::standards::whole::ASPECTS_SYSTEM) {
+            return Ok(demo_aspects(user));
         }
         if system.starts_with(crate::specplan::TESTS_SYSTEM) {
             return Ok(demo_design(user));

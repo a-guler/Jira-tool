@@ -527,7 +527,13 @@ fn grid(
         }
         // a drawing is larger than the line under a word, and a filled box is only the ground of
         // a text
-        let ground = *what == Drawn::Box && words.contains_key(&cell);
+        let mine = words.get(&cell);
+        // (also one around a single word, as code is often printed)
+        let around = |w: &Word| {
+            let (x, y) = w.at.mid();
+            x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && b.high() < 1.8 * w.size
+        };
+        let ground = mine.is_some_and(|w| *what == Drawn::Box || w.iter().any(around));
         if b.wide() > 4.0 && b.high() > 4.0 && !ground {
             let e = pictures.entry(cell).or_insert(*b);
             *e = e.with(b);
@@ -599,7 +605,19 @@ pub fn edges(pages: &mut [Vec<Line>], highs: &[f32]) -> Vec<Vec<(f32, String)>> 
             t.replace("##", "#").replace("##", "#")
         }
     };
-    let edge = |l: &Line, high: f32| l.at.y1 < 0.14 * high || l.at.y0 > 0.88 * high;
+    let size = {
+        let mut by: HashMap<i32, usize> = HashMap::new();
+        for l in pages.iter().flatten() {
+            *by.entry((l.size * 2.0).round() as i32).or_default() += l.words.len();
+        }
+        by.into_iter()
+            .max_by_key(|x| (x.1, x.0))
+            .map_or(10.0, |x| x.0 as f32 / 2.0)
+    };
+    // (the title of a chapter that starts a page is much larger than the text)
+    let edge = |l: &Line, high: f32| {
+        (l.at.y1 < 0.14 * high || l.at.y0 > 0.88 * high) && l.size < 1.5 * size
+    };
     let mut on: HashMap<(i32, String), HashSet<usize>> = HashMap::new();
     for (i, p) in pages.iter().enumerate() {
         for l in p.iter().filter(|l| edge(l, highs[i])) {

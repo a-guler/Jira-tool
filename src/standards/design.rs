@@ -42,6 +42,8 @@ macro_rules! say {
     };
 }
 
+pub(super) use say;
+
 /// A test with what it is made from.
 #[derive(Debug, Clone)]
 pub struct Designed {
@@ -95,7 +97,7 @@ impl Default for Said {
     }
 }
 
-fn step(action: String, expected: String) -> TestStep {
+pub(super) fn step(action: String, expected: String) -> TestStep {
     TestStep {
         action,
         expected,
@@ -112,7 +114,7 @@ pub(super) fn clip(t: &str, most: usize) -> String {
 }
 
 /// The text on one line.
-fn line(t: &str) -> String {
+pub(super) fn line(t: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -213,6 +215,7 @@ impl Design<'_> {
                     standard: self.std.id.clone(),
                     name: self.std.name.clone(),
                     chapter: i.chapter.clone(),
+                    also: vec![],
                     clause: self.std.number_of(i),
                     page: i.page,
                     pictures: vec![],
@@ -244,6 +247,9 @@ impl Design<'_> {
                 Content::Procedure => out.extend(self.rows(i, t)),
                 Content::Info => {}
             }
+            if rules {
+                out.extend(self.table_rules(i, &self.open(i)));
+            }
             return out;
         }
         if i.content == Content::Info {
@@ -254,18 +260,86 @@ impl Design<'_> {
         }
         let its = self.rules(i);
         // limits and steps in the text are worked out from the text
-        let limited = self.limits(i, &its);
-        let ordered = self.procedure(i);
-        let known = !limited.is_empty() || !ordered.is_empty();
-        out.extend(limited);
-        out.extend(ordered);
-        if rules && !known {
+        out.extend(self.limits(i, &its));
+        out.extend(self.procedure(i));
+        if rules {
+            let open = self.open(i);
             match i.content {
-                Content::Conditions => out.extend(self.conditions(i, &its)),
-                _ => out.extend(self.templates(i, &its)),
+                Content::Conditions => out.extend(self.conditions(i, &open)),
+                _ => out.extend(self.templates(i, &open)),
             }
         }
         out
+    }
+
+    /// The rules of an item that no fixed rule makes a test of, with their place in
+    /// [`Design::rules`]: they need the AI, or a template.
+    pub fn open<'i>(&self, i: &'i Item) -> Vec<(usize, &'i Rule)> {
+        let its = self.rules(i);
+        if i.content == Content::Info || its.is_empty() {
+            return vec![];
+        }
+        if i.table.is_some() {
+            // the rows of the others are cases of a test already
+            let coded = matches!(i.content, Content::Codes | Content::Fields);
+            return its.into_iter().enumerate().filter(|_| coded).collect();
+        }
+        if !self.procedure(i).is_empty() {
+            return vec![];
+        }
+        let limited = !self.limits(i, &its).is_empty();
+        let all = its.into_iter().enumerate();
+        all.filter(|(_, r)| !limited || limits_of(&r.text).is_empty())
+            .collect()
+    }
+
+    /// A test across several clauses, with all of them as its source.
+    pub fn across(&self, key: String, items: &[&Item], t: SuggestedTest) -> Designed {
+        let mut clauses: Vec<String> = vec![];
+        let mut chapters: Vec<String> = vec![];
+        for i in items {
+            let n = self.std.number_of(i);
+            if !n.is_empty() && !clauses.contains(&n) {
+                clauses.push(n);
+            }
+            if !chapters.contains(&i.chapter) {
+                chapters.push(i.chapter.clone());
+            }
+        }
+        let more = clauses.len() > 5;
+        clauses.truncate(5);
+        let mut clause = clauses.join(", ");
+        if more {
+            clause.push_str(" …");
+        }
+        let chapter = match chapters.is_empty() {
+            true => String::new(),
+            false => chapters.remove(0),
+        };
+        Designed {
+            key,
+            items: items.iter().map(|i| i.id).collect(),
+            by_ai: true,
+            test: SuggestedTest {
+                title: clip(&format!("{}: {}", self.std.name, line(&t.title)), 200),
+                labels: vec![self
+                    .std
+                    .name
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join("-")],
+                source: Some(StandardSource {
+                    standard: self.std.id.clone(),
+                    name: self.std.name.clone(),
+                    chapter,
+                    also: chapters,
+                    clause,
+                    page: items.iter().map(|i| i.page).find(|p| *p > 0).unwrap_or(0),
+                    pictures: vec![],
+                }),
+                ..t
+            },
+        }
     }
 
     /// The rules of an item that get tests, the binding ones first.
@@ -1164,10 +1238,10 @@ impl Design<'_> {
     }
 
     /// Rules with conditions: every way they can hold together.
-    fn conditions(&self, i: &Item, rules: &[&Rule]) -> Vec<Designed> {
+    fn conditions(&self, i: &Item, rules: &[(usize, &Rule)]) -> Vec<Designed> {
         let l = self.lang;
         let mut out = vec![];
-        for (n, r) in rules.iter().enumerate() {
+        for (n, r) in rules.iter().copied() {
             let ifs = conditions_in(&r.text);
             if ifs.is_empty() {
                 out.extend(self.template(i, r, n));
@@ -1287,12 +1361,64 @@ impl Design<'_> {
         )
     }
 
-    fn templates(&self, i: &Item, rules: &[&Rule]) -> Vec<Designed> {
-        rules
-            .iter()
-            .enumerate()
-            .flat_map(|(n, r)| self.template(i, r, n))
-            .collect()
+    fn templates(&self, i: &Item, rules: &[(usize, &Rule)]) -> Vec<Designed> {
+        let one = |(n, r): &(usize, &Rule)| self.template(i, r, *n);
+        rules.iter().flat_map(one).collect()
+    }
+
+    /// The rules in the cells of a table, as the cases of one test.
+    fn table_rules(&self, i: &Item, rules: &[(usize, &Rule)]) -> Vec<Designed> {
+        let l = self.lang;
+        let mut out = vec![];
+        for (n, its) in rules.chunks(VALUES).enumerate() {
+            let title = say!(
+                l,
+                "rules stated in \"{}\" are met",
+                "\"{}\" içindeki kurallara uyuluyor",
+                self.name(i)
+            );
+            let rows = its
+                .iter()
+                .map(|(_, r)| vec![line(&r.text), self.force(r.strength)]);
+            out.push(self.make(
+                i,
+                &match n {
+                    0 => "rule|table".to_string(),
+                    n => format!("rule|table|{}", n + 1),
+                },
+                Said {
+                    title: parted(title, n, rules.len() > VALUES),
+                    scenario: say!(l, "Rules in the descriptions of the table", "Tablodaki açıklamalarda yer alan kurallar"),
+                    priority: priority(its.iter().map(|r| r.1.strength).max().unwrap_or(Strength::Should)),
+                    steps: vec![
+                        step(
+                            say!(l, "For each case, prepare data for the element that the rule names, once as the rule says and once against it.", "Her durum için kuralın adını verdiği öğeye ait veriyi hazırlayın: bir kez kurala uygun, bir kez aykırı."),
+                            say!(l, "Both data sets exist.", "İki veri kümesi de hazırdır."),
+                        ),
+                        step(
+                            say!(l, "Process both with the product.", "İkisini de ürünle işleyin."),
+                            say!(l, "The data that follows the rule is accepted, the other is rejected or reported.", "Kurala uygun veri kabul edilir, diğeri reddedilir veya bildirilir."),
+                        ),
+                    ],
+                    cases: Some(Cases {
+                        columns: vec![say!(l, "Rule", "Kural"), say!(l, "Strength", "Bağlayıcılık")],
+                        rows: rows.collect(),
+                    }),
+                    ..Default::default()
+                },
+            ));
+        }
+        out
+    }
+
+    /// How binding a rule is, in words.
+    pub fn force(&self, s: Strength) -> String {
+        let l = self.lang;
+        match s {
+            Strength::Must => say!(l, "Mandatory", "Zorunlu"),
+            Strength::Should => say!(l, "Recommended", "Tavsiye"),
+            Strength::May => say!(l, "Optional", "İsteğe bağlı"),
+        }
     }
 
     /// A rule that is met and not broken. The concrete steps are for the reviewer to add.

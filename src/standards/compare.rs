@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::read::{Content, Item, Kind};
 use super::tables::{self, Table};
-use super::{design, key_of, plain, work, Standard};
+use super::{design, key_of, plain, whole, work, Standard};
 use crate::analyzer::{clip, fingerprint};
 use crate::knowledge::similar;
 use crate::store::Store;
@@ -311,6 +311,22 @@ impl Store {
                         && olds[i].table.is_some() == news[j].table.is_some()
                 })
             };
+            if k.starts_with(whole::ALL) {
+                // the parts of the new edition are listed anew
+                let parts = k.strip_prefix(whole::ALL) == Some("scope");
+                let Some(its) = its.filter(same).filter(|_| !parts) else {
+                    left += 1;
+                    continue;
+                };
+                taken.insert(
+                    k.clone(),
+                    super::Made {
+                        items: its,
+                        ..m.clone()
+                    },
+                );
+                continue;
+            }
             let of = m
                 .items
                 .first()
@@ -346,6 +362,17 @@ impl Store {
                 .iter()
                 .filter_map(|(i, k)| Some((*to.get(i)?, k.clone())))
                 .collect();
+            // the aspects whose tests are taken over stay; what else the new edition is about
+            // is read when its tests are designed
+            w.overview = u.overview.clone().map(|mut o| {
+                o.of = String::new();
+                o.aspects.retain_mut(|a| {
+                    a.items = a.items.iter().filter_map(|i| to.get(i).copied()).collect();
+                    let start = format!("{}aspect|{}|", whole::ALL, a.id);
+                    taken.keys().any(|k| k.starts_with(&start))
+                });
+                o
+            });
             for (k, m) in taken {
                 w.tests.entry(k).or_insert(m);
             }
@@ -380,6 +407,9 @@ impl Store {
                     .collect();
                 for m in u.tests.values_mut() {
                     m.items = m.items.iter().filter_map(|i| to.get(i).copied()).collect();
+                }
+                for a in u.overview.iter_mut().flat_map(|o| &mut o.aspects) {
+                    a.items = a.items.iter().filter_map(|i| to.get(i).copied()).collect();
                 }
                 for q in &mut u.questions {
                     q.item = to.get(&q.item).copied().unwrap_or(0);

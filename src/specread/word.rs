@@ -15,7 +15,8 @@ struct Style {
     name: String,
     based_on: String,
     list: (Option<String>, Option<usize>),
-    outline: bool,
+    /// Its level as a heading, from 1
+    outline: Option<u8>,
 }
 
 #[derive(Default, Clone)]
@@ -53,6 +54,11 @@ fn attr(e: &BytesStart, name: &str) -> Option<String> {
     Some(v.to_string())
 }
 
+/// "0" is the first level of headings, "9" is text.
+fn level_of(val: &str) -> Option<u8> {
+    val.parse().ok().filter(|n| *n < 9).map(|n: u8| n + 1)
+}
+
 fn styles(xml: &str) -> HashMap<String, Style> {
     let mut out = HashMap::new();
     let mut cur: Option<(String, Style)> = None;
@@ -73,7 +79,7 @@ fn styles(xml: &str) -> HashMap<String, Style> {
                     "basedOn" => s.based_on = val,
                     "numId" => s.list.0 = Some(val),
                     "ilvl" => s.list.1 = val.parse().ok(),
-                    "outlineLvl" => s.outline = val != "9",
+                    "outlineLvl" => s.outline = level_of(&val),
                     _ => {}
                 }
             }
@@ -244,7 +250,7 @@ struct Para {
     text: String,
     style: String,
     list: (Option<String>, Option<usize>),
-    outline: bool,
+    outline: Option<u8>,
 }
 
 #[derive(Default)]
@@ -258,19 +264,31 @@ struct Table {
     rows: Vec<Vec<Cell>>,
     /// The row that is read was deleted
     gone: bool,
+    /// Its first row names the columns
+    head: bool,
 }
 
 fn text_of(b: &Block) -> &str {
     match b {
         Block::Heading(t) | Block::Para(t) | Block::Item(t) | Block::Left(t, _) => t,
+        Block::Level(_, t) => t,
         Block::Row { text, .. } => text,
+        // (a table in a cell is read as its rows)
+        Block::Table { .. } => "",
     }
 }
 
 impl Table {
-    fn blocks(self) -> Vec<Block> {
+    /// `whole`: as one table.
+    fn blocks(self, whole: bool) -> Vec<Block> {
         // a frame around text, not a table
-        if self.rows.iter().all(|r| r.len() < 2) {
+        pattern!(
+            FRAMED,
+            r"(?i)^(requirement|recommendation|permission)s?\b.{0,40}$"
+        );
+        let first = self.rows.first().and_then(|r| r.first()?.blocks.first());
+        let framed = whole && first.is_some_and(|b| FRAMED.is_match(text_of(b)));
+        if !framed && self.rows.iter().all(|r| r.len() < 2) {
             let cells = self.rows.into_iter().flatten();
             return cells.flat_map(|c| c.blocks).collect();
         }
@@ -293,7 +311,14 @@ impl Table {
             }
             out
         };
-        table_blocks(&self.rows.iter().map(row).collect::<Vec<_>>())
+        let rows = self.rows.iter().map(row).collect::<Vec<_>>();
+        match whole {
+            true => vec![Block::Table {
+                rows,
+                head: self.head.then_some(true),
+            }],
+            false => table_blocks(&rows),
+        }
     }
 }
 
@@ -304,9 +329,22 @@ struct Document {
     tables: Vec<Table>,
     /// Open paragraphs: one in a text box is inside another
     paras: Vec<Para>,
+    /// Headings with their level, and whole tables
+    whole: bool,
 }
 
 impl Document {
+    fn new(whole: bool) -> Self {
+        Document {
+            styles: HashMap::new(),
+            lists: Lists::default(),
+            out: vec![],
+            tables: vec![],
+            paras: vec![],
+            whole,
+        }
+    }
+
     /// The style of a paragraph with what it takes from the ones below it.
     fn style(&self, id: &str) -> Style {
         let mut out = self.styles.get(id).cloned().unwrap_or_default();
@@ -318,7 +356,7 @@ impl Document {
             if !named_heading(&out.name) && (named_heading(&s.name) || is_contents(&s.name)) {
                 out.name.clone_from(&s.name);
             }
-            out.outline |= s.outline;
+            out.outline = out.outline.or(s.outline);
             out.list.0 = out.list.0.or(s.list.0.clone());
             out.list.1 = out.list.1.or(s.list.1);
             below.clone_from(&s.based_on);
@@ -351,14 +389,19 @@ impl Document {
         let list = p.list.0.or(style.list.0).filter(|n| n != "0");
         let level = p.list.1.or(style.list.1).unwrap_or(0).min(8);
         let mark = list.map_or(Mark::None, |id| self.lists.next(&id, level));
-        let heading = named_heading(&style.name) || style.outline || p.outline;
+        let heading = named_heading(&style.name) || style.outline.is_some() || p.outline.is_some();
+        let level = heading_level(&style.name).or(p.outline).or(style.outline);
+        let head = |t: String| match self.whole {
+            true => Block::Level(level.unwrap_or(1), t),
+            false => Block::Heading(t),
+        };
         let b = match (mark, heading) {
             (Mark::Label(l) | Mark::Item(l), true)
                 if l.starts_with(|c: char| c.is_alphanumeric()) =>
             {
-                Block::Heading(format!("{l} {text}"))
+                head(format!("{l} {text}"))
             }
-            (_, true) => Block::Heading(text),
+            (_, true) => head(text),
             (Mark::Label(l), false) => Block::Para(format!("{l} {text}")),
             (Mark::Item(_), false) => Block::Item(text),
             // lines of their own: each can be a requirement
@@ -435,6 +478,16 @@ impl Document {
                                 c.span = val().parse().unwrap_or(1).min(60);
                             }
                         }
+                        // (a table is told to look so, or its first row is repeated on each page)
+                        "tblHeader" | "tblLook" => {
+                            let first = attr(&e, "firstRow")
+                                .is_some_and(|v| v == "1" || v == "true")
+                                || u32::from_str_radix(&val(), 16).is_ok_and(|v| v & 0x20 > 0);
+                            if let Some(t) = self.tables.last_mut() {
+                                t.head |= name == "tblLook" && first
+                                    || name == "tblHeader" && t.rows.len() == 1;
+                            }
+                        }
                         "t" => in_text = !empty,
                         _ => {
                             let Some(p) = self.paras.last_mut() else {
@@ -444,7 +497,7 @@ impl Document {
                                 "pStyle" => p.style = val(),
                                 "numId" => p.list.0 = Some(val()),
                                 "ilvl" => p.list.1 = val().parse().ok(),
-                                "outlineLvl" => p.outline = val() != "9",
+                                "outlineLvl" => p.outline = level_of(&val()),
                                 // with a position it is a tab stop, not text
                                 "tab" if attr(&e, "pos").is_none() => p.text.push('\t'),
                                 "br" | "cr" => p.text.push('\n'),
@@ -479,7 +532,9 @@ impl Document {
                             }
                         }
                         "tbl" => {
-                            for b in self.tables.pop().map(Table::blocks).unwrap_or_default() {
+                            let t = self.tables.pop().unwrap_or_default();
+                            let whole = self.whole && self.tables.is_empty();
+                            for b in t.blocks(whole) {
                                 self.put(b);
                             }
                         }
@@ -501,11 +556,56 @@ fn named_heading(name: &str) -> bool {
     HEADING.is_match(name)
 }
 
+/// The level a style of a heading names: "heading 2", "title".
+fn heading_level(name: &str) -> Option<u8> {
+    match name {
+        "title" => Some(0),
+        "subtitle" => None,
+        _ if named_heading(name) => name.chars().find_map(|c| c.to_digit(10)).map(|n| n as u8),
+        _ => None,
+    }
+}
+
+/// The texts of the heads and feet of the pages, where a document says how it is classified.
+pub(super) fn margins(bytes: &[u8]) -> Vec<String> {
+    let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return vec![];
+    };
+    pattern!(PART, r"^word/(header|footer)\d*\.xml$");
+    let names: Vec<String> = (0..zip.len())
+        .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.to_string()))
+        .filter(|n| PART.is_match(n))
+        .collect();
+    let mut out = vec![];
+    for n in names.iter().take(30) {
+        let mut b = vec![];
+        if zip
+            .by_name(n)
+            .is_ok_and(|mut f| f.read_to_end(&mut b).is_ok())
+        {
+            let mut doc = Document::new(false);
+            if doc.read(&decoded(&b)).is_ok() {
+                out.extend(doc.out.iter().map(|b| text_of(b).to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// The text with the levels of its headings and with whole tables.
+pub(super) fn outline(bytes: &[u8]) -> Result<Vec<Block>> {
+    read(bytes, true)
+}
+
 fn is_contents(name: &str) -> bool {
     name.starts_with("toc ") || name == "table of figures" || name == "table of authorities"
 }
 
 pub(super) fn blocks(bytes: &[u8]) -> Result<Vec<Block>> {
+    read(bytes, false)
+}
+
+fn read(bytes: &[u8], whole: bool) -> Result<Vec<Block>> {
     let not = || anyhow!("this is not a Word (.docx) file");
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| not())?;
     let mut part = |name: &str| -> Option<String> {
@@ -534,10 +634,18 @@ pub(super) fn blocks(bytes: &[u8]) -> Result<Vec<Block>> {
         lists: part("word/numbering.xml")
             .map(|x| lists(&x))
             .unwrap_or_default(),
-        out: vec![],
-        tables: vec![],
-        paras: vec![],
+        ..Document::new(whole)
     };
     doc.read(&xml)?;
+    if whole {
+        // the title in the properties of the file
+        pattern!(OWN, r"(?s)<dc:title[^>]*>(.*?)</dc:title>");
+        let own = part("docProps/core.xml").and_then(|x| Some(OWN.captures(&x)?[1].to_string()));
+        let own = own.map(|t| squash(&html_escape::decode_html_entities(&t)));
+        let titled = doc.out.iter().any(|b| matches!(b, Block::Level(0, _)));
+        if let Some(t) = own.filter(|t| t.contains(' ') && !titled) {
+            doc.out.insert(0, Block::Level(0, t));
+        }
+    }
     Ok(doc.out)
 }

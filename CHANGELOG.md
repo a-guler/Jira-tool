@@ -2,6 +2,26 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.81.0
+- Standards, tests for the standard as a whole: test design no longer looks at single clauses only. The app reads the purpose, scope, general rules and conformance of a standard and adds tests that go across its clauses, for example end-to-end use, consistency and error handling. "Tests for the standard as a whole" in Test design switches them on or off.
+- About this standard: Test design shows what the standard is for, whom it applies to, which rules hold everywhere, and which aspects are tested across clauses. "Read and design again…" repeats only this part.
+- Without AI you get tests that every part that applies is implemented, that the general rules hold in every part, that an item keeps its content on its whole way, that values of one message work together, and that all requirements of a claimed level are met.
+- More complete tests for clauses: the AI now gets the clause above, the clauses and tables it refers to, and the general rules of the standard. Rules beside a limit or inside a table get tests too. Mandatory rules without a test are asked for once more, and what is still missing is named at the end.
+- Clauses that only describe something, without "shall" or "should", are no longer skipped.
+- Conformance: a new group "The standard as a whole" with its tests and results, also in the Excel file.
+- Reading documents: bookmarks of a PDF are used for chapters, watermarks and running heads are removed, requirements in frames and conformance levels (A, AA, Level 2) are recognized, and binding words in capitals (MUST, SHOULD) are respected.
+- More file types: web pages (.html), Markdown and plain text, internet standards (RFC) as text, and requirement lists in Excel or CSV. Tried with 19 published standards from different fields.
+
+### Türkçe
+- Standartlar, standardın bütünü için testler: test tasarımı artık yalnızca tek tek maddelere bakmaz. Uygulama standardın amacını, kapsamını, genel kurallarını ve uygunluk koşullarını okur; uçtan uca kullanım, tutarlılık ve hata durumları gibi maddeler arası testler ekler. Test tasarımındaki "Standardın bütünü için testler" seçeneğiyle açıp kapatabilirsiniz.
+- Bu standart hakkında: Test tasarımı, standardın amacını, neleri kapsadığını, her yerde geçerli kuralları ve maddeler arasında test edilen konuları gösterir. "Yeniden oku ve tasarla…" yalnızca bu bölümü yineler.
+- Yapay zekâ olmadan da testler oluşur: geçerli her bölümün karşılandığı, genel kuralların her bölümde geçerli olduğu, bir öğenin tüm yol boyunca içeriğini koruduğu, bir mesajın değerlerinin birlikte çalıştığı ve beyan edilen seviyenin tüm gereksinimlerinin karşılandığı denetlenir.
+- Maddeler için daha eksiksiz testler: yapay zekâ artık üst maddeyi, atıf yapılan maddeleri ve tabloları, ayrıca standardın genel kurallarını da görür. Bir sınırın yanındaki veya tablo içindeki kurallar için de test oluşur. Testi olmayan zorunlu kurallar bir kez daha istenir; hâlâ eksik kalanlar sonunda belirtilir.
+- Yalnızca açıklama içeren, "shall" veya "should" geçmeyen maddeler artık atlanmaz.
+- Uygunluk: testleri ve sonuçlarıyla birlikte yeni "Standardın bütünü" grubu; Excel dosyasında da yer alır.
+- Belge okuma: bölümler için PDF yer imleri kullanılır, filigranlar ve sayfa başlıkları ayıklanır, çerçeveli gereksinimler ve uygunluk seviyeleri (A, AA, Level 2) tanınır, büyük harfle yazılan bağlayıcı sözcükler (MUST, SHOULD) dikkate alınır.
+- Daha fazla dosya türü: web sayfaları (.html), Markdown ve düz metin, metin biçimindeki internet standartları (RFC) ve Excel veya CSV gereksinim listeleri. Farklı alanlardan yayımlanmış 19 standartla denendi.
+
 ## 0.80.2
 - Standards: removing a standard now also deletes its test drafts. You decide in the dialog, and drafts that were edited, approved or rejected are only deleted when you choose it. Tests in Jira are not changed.
 - Test drafts of standards you removed earlier: the Drafts tab shows how many there are, and you can delete them together or keep them.

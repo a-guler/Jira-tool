@@ -534,6 +534,160 @@ async fn tests_are_designed_for_what_applies_and_cite_their_clause() {
 }
 
 #[tokio::test]
+async fn tests_across_clauses_show_the_standard_as_a_whole() {
+    let up = Up::new().await;
+    let id = sample(&up).await;
+    let at = format!("/api/projects/SHOP/standards/{id}");
+    up.all_apply(&id).await;
+    let v = up.get(&format!("{at}/design")).await;
+    assert_eq!(v["whole"]["ask"], true, "{}", v["whole"]);
+    // which parts there are
+    assert_eq!(v["whole"]["kinds"], json!({"scope": 1}));
+    let scope = v["whole"]["texts"].to_string();
+    assert!(scope.contains("show and exchange the status"), "{scope}");
+
+    let p = up.design(&id, json!({"ai": true})).await;
+    assert!(
+        p.to_string()
+            .contains("4 of them for the standard as a whole"),
+        "{p}"
+    );
+    let asked = up.asked.lock().unwrap().clone();
+    let first = &asked[0];
+    assert!(
+        first.contains("OUTLINE")
+            && first.contains("H1 1 SCOPE")
+            && first.contains("5.3 Order message *"),
+        "{first}"
+    );
+    // the tests of the clauses are written with what is known about the whole
+    let clauses = asked.iter().find(|a| a.contains("\nCLAUSES")).unwrap();
+    assert!(clauses.contains("Codes are never translated"), "{clauses}");
+    assert!(clauses.contains("Mentioned in it:\nTABLE I Status codes"));
+
+    let drafts = up.drafts();
+    let by = |what: &str| {
+        let d = drafts.iter().find(|d| d.test.title.contains(what));
+        d.unwrap_or_else(|| panic!("no {what}")).clone()
+    };
+    let way = by("Order keeps its status from the sending system");
+    let of = way.test.source.clone().unwrap();
+    assert!(
+        of.clause.contains("5.1") && of.clause.contains("5.3"),
+        "{of:?}"
+    );
+    assert!(!of.also.is_empty() && way.test.labels == ["XS-4100A"]);
+    let parts = by("every part of the standard").test.cases.unwrap();
+    assert!(
+        parts.rows.iter().any(|r| r[0] == "5.5 Sending an order"),
+        "{:?}",
+        parts.rows
+    );
+
+    // the page says what the standard is about; the matrix shows these tests on their own
+    let v = up.get(&format!("/api/standards/{id}?project=SHOP")).await;
+    let o = &v["use"]["overview"];
+    assert!(o["purpose"]
+        .as_str()
+        .unwrap()
+        .starts_with("Systems of different"));
+    assert_eq!(o["aspects"].as_array().unwrap().len(), 3, "{o}");
+    let m = up.get(&format!("{at}/matrix")).await;
+    let whole = m["whole"].as_array().unwrap();
+    assert_eq!(whole.len(), 4, "{whole:?}");
+    // a clause is not tested by a test that only touches it
+    assert!(!m["rows"]
+        .to_string()
+        .contains("Order keeps its status from"));
+    let sheets = up.bytes(&format!("{at}/matrix.xlsx")).await;
+    use calamine::Reader;
+    let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(sheets)).unwrap();
+    let all: Vec<_> = wb.worksheets().into_iter().map(|(_, r)| r).collect();
+    let said = |t: &str| {
+        all.iter()
+            .any(|r| r.cells().any(|c| c.2.to_string().contains(t)))
+    };
+    assert!(said("The whole standard") && said("Order keeps its status from"));
+    assert!(
+        whole
+            .iter()
+            .all(|r| r["state"] == "drafts" && r["changed"] == false),
+        "{whole:?}"
+    );
+
+    // nothing is asked twice, and tests of a single clause made again leave these alone
+    let n = up.asked.lock().unwrap().len();
+    up.design(&id, json!({"ai": true})).await;
+    assert_eq!(
+        (up.asked.lock().unwrap().len(), up.drafts().len()),
+        (n, drafts.len())
+    );
+    let c = up.chapter(&id, "5.1").await;
+    up.design(&id, json!({"ai": true, "only": [c["items"][0]["id"]]}))
+        .await;
+    assert!(up.drafts().iter().any(|d| d.id == way.id));
+
+    // made again: only these; what was edited or approved stays
+    up.app
+        .get()
+        .store
+        .set_status(way.id, "approved", None, None)
+        .unwrap();
+    let single = by("5.1: An order without a status").test.title;
+    up.design(&id, json!({"ai": true, "whole": "again"})).await;
+    let again = up.drafts();
+    assert_eq!(again.len(), drafts.len());
+    assert!(again.iter().any(|d| d.id == way.id) && again.iter().any(|d| d.test.title == single));
+    assert!(!again
+        .iter()
+        .any(|d| d.id == by("every part of the standard").id));
+
+    // without them
+    let up = Up::new().await;
+    let id = sample(&up).await;
+    up.all_apply(&id).await;
+    up.design(&id, json!({"ai": true, "whole": "not"})).await;
+    assert!(!up
+        .drafts()
+        .iter()
+        .any(|d| d.test.title.contains("every part")));
+    assert!(!up
+        .asked
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|a| a.contains("OUTLINE")));
+}
+
+#[tokio::test]
+async fn the_general_rules_of_a_standard_get_tests_without_the_ai() {
+    let up = Up::new().await;
+    let id = sample(&up).await;
+    up.all_apply(&id).await;
+    up.ok(
+        &format!("/api/standards/{id}/sending"),
+        json!({"sending": "none"}),
+    )
+    .await;
+    up.design(&id, json!({"ai": true})).await;
+    assert!(up.asked.lock().unwrap().is_empty());
+    let drafts = up.drafts();
+    let by = |what: &str| {
+        let d = drafts.iter().find(|d| d.test.title.contains(what));
+        d.unwrap_or_else(|| panic!("no {what}")).test.clone()
+    };
+    let general = by("general rules hold in every part").cases.unwrap();
+    let said: Vec<&str> = general.rows.iter().map(|r| r[1].as_str()).collect();
+    assert_eq!(said, ["4.1", "4.1", "4.2"]);
+    // no field uses two of its tables: nothing to combine
+    assert!(!drafts
+        .iter()
+        .any(|d| d.test.title.contains("keep their meaning")));
+    let way = by("an item keeps its content on its whole way");
+    assert_eq!(way.steps.len(), 3, "read, shown, compared: {:?}", way.steps);
+}
+
+#[tokio::test]
 async fn nothing_is_sent_of_a_document_with_a_marking() {
     let up = Up::new().await;
     let id = up

@@ -48,7 +48,9 @@ pub enum Stage {
     StandardRead,
     StandardRules,
     StandardFigures,
+    StandardWhole,
     StandardAi,
+    StandardAspects,
     Create,
     Finished,
 }
@@ -74,7 +76,9 @@ impl Stage {
             Stage::StandardRead => "Reading the standard",
             Stage::StandardRules => "Designing tests from tables and limits",
             Stage::StandardFigures => "Reading the figures",
+            Stage::StandardWhole => "Reading what the standard is about",
             Stage::StandardAi => "Designing tests from the written rules",
+            Stage::StandardAspects => "Designing tests for the standard as a whole",
             Stage::Create => "Creating in Jira",
             Stage::Finished => "Finished",
         }

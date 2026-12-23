@@ -832,6 +832,8 @@ pub fn feature(answer: &str) -> String {
         "StoryPlan" => "Stories from a specification",
         "StoryTexts" => "Story drafts",
         "TestDesign" => "Test design",
+        "RuleDesign" | "AspectDesign" => "Tests from a standard",
+        "StandardOverview" => "Overview of a standard",
         "Journeys" => "End-to-end tests",
         "Pong" | "TryOut" | "SeenPicture" => "Connection test",
         "" => "Other",

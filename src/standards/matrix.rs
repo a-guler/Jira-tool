@@ -6,7 +6,7 @@ use rust_xlsxwriter::Workbook;
 use serde_json::{json, Value};
 
 use super::read::{Content, Item, Kind};
-use super::{missing, work, wrong, Standard, Use};
+use super::{missing, whole, work, wrong, Made, Standard, Use};
 use crate::analyzer::{clip, Analyzer};
 use crate::release::{self, LastRun};
 use crate::store::{Draft, Store};
@@ -33,30 +33,110 @@ fn needs(i: &Item, u: &Use) -> bool {
     i.kind != Kind::Definition && i.content != Content::Info && ruled
 }
 
+/// The drafts and Jira tests of a project with their last results.
+struct Known<'a> {
+    drafts: HashMap<i64, &'a Draft>,
+    last: &'a BTreeMap<String, LastRun>,
+}
+
+impl Known<'_> {
+    /// A designed test with its result. None: its draft was deleted or rejected.
+    fn test(&self, k: &str, m: &Made) -> Option<Value> {
+        let d = self
+            .drafts
+            .get(&m.draft)
+            .filter(|d| d.status != "rejected")?;
+        let run = d.jira_key.as_ref().and_then(|k| self.last.get(k));
+        Some(
+            json!({"draft": d.id, "title": d.test.title, "status": d.status, "key": d.jira_key,
+            "kind": work::kind_name(k), "by_ai": m.by_ai, "result": run.map(|r| &r.status), "execution": run.map(|r| &r.execution)}),
+        )
+    }
+}
+
+/// How the tests of something went, all together.
+fn state(tests: &[Value]) -> &'static str {
+    let results: Vec<Option<&str>> = tests.iter().map(|t| t["result"].as_str()).collect();
+    if tests.is_empty() {
+        NONE
+    } else if results.iter().flatten().any(|r| release::failed(r)) {
+        FAILED
+    } else if results.iter().all(Option::is_some) {
+        PASSED
+    } else if results.iter().any(Option::is_some) {
+        PARTLY
+    } else if tests.iter().any(|t| t["key"].is_string()) {
+        NOT_RUN
+    } else {
+        DRAFTS
+    }
+}
+
+/// What the tests across clauses show, each with its tests.
+fn whole_rows(s: &Standard, u: &Use, items: &[Item], known: &Known) -> Vec<Value> {
+    let now: HashMap<u32, (String, String)> = items
+        .iter()
+        .map(|i| (i.id, (work::said(i), s.number_of(i))))
+        .collect();
+    let same = |m: &Made| {
+        let of = m.items.iter().filter_map(|i| now.get(i));
+        of.map(|x| x.0.as_str()).collect::<Vec<_>>().join(" ") == m.of
+    };
+    let row = |start: &str, title: &str, kind: &str, why: &str, its: &[u32]| {
+        let made = u.tests.iter().filter(|(k, _)| k.starts_with(start));
+        let made: Vec<(Value, bool)> = made
+            .filter_map(|(k, m)| Some((known.test(k, m)?, same(m))))
+            .collect();
+        let changed = made.iter().any(|t| !t.1);
+        let tests: Vec<Value> = made.into_iter().map(|t| t.0).collect();
+        let mut at: Vec<&str> = its
+            .iter()
+            .filter_map(|i| now.get(i))
+            .map(|x| x.1.as_str())
+            .collect();
+        at.dedup();
+        json!({"title": title, "kind": kind, "text": why, "clauses": at, "state": state(&tests), "tests": tests, "changed": changed})
+    };
+    let mut out = vec![];
+    for (kind, title) in whole::FIXED {
+        let start = format!("{}{kind}", whole::ALL);
+        let r = row(&start, title, kind, "", &[]);
+        if r["state"] != NONE {
+            out.push(r);
+        }
+    }
+    for a in u.overview.iter().flat_map(|o| &o.aspects) {
+        let r = row(
+            &format!("{}aspect|{}|", whole::ALL, a.id),
+            &a.title,
+            &a.kind,
+            &a.why,
+            &a.items,
+        );
+        // the AI was asked, and there is nothing to test
+        if r["state"] != NONE || !a.asked {
+            out.push(r);
+        }
+    }
+    out
+}
+
 /// A clause with its tests. `last`: the last result of each test in Jira.
-fn row(
-    s: &Standard,
-    u: &Use,
-    i: &Item,
-    drafts: &HashMap<i64, &Draft>,
-    last: &BTreeMap<String, LastRun>,
-) -> Value {
+fn row(s: &Standard, u: &Use, i: &Item, known: &Known) -> Value {
+    let last = known.last;
     let now = work::said(i);
     let mut tests: Vec<Value> = vec![];
     let mut changed = false;
     let mut seen: HashSet<String> = HashSet::new();
-    for (k, m) in u.tests.iter().filter(|(_, m)| m.items.contains(&i.id)) {
-        let Some(d) = drafts.get(&m.draft) else {
+    // a test across clauses touches this one, and does not check what it says
+    let own = u.tests.iter().filter(|(k, _)| !k.starts_with(whole::ALL));
+    for (k, m) in own.filter(|(_, m)| m.items.contains(&i.id)) {
+        let Some(t) = known.test(k, m) else {
             continue;
         };
-        if d.status == "rejected" {
-            continue;
-        }
-        let run = d.jira_key.as_ref().and_then(|k| last.get(k));
         changed |= !m.of.split(' ').any(|of| of == now);
-        seen.extend(d.jira_key.clone());
-        tests.push(json!({"draft": d.id, "title": d.test.title, "status": d.status, "key": d.jira_key,
-            "kind": work::kind_name(k), "by_ai": m.by_ai, "result": run.map(|r| &r.status), "execution": run.map(|r| &r.execution)}));
+        seen.extend(t["key"].as_str().map(String::from));
+        tests.push(t);
     }
     for k in u
         .also
@@ -68,21 +148,7 @@ fn row(
         let run = last.get(k);
         tests.push(json!({"title": "", "status": "linked", "key": k, "result": run.map(|r| &r.status), "execution": run.map(|r| &r.execution)}));
     }
-    let results: Vec<Option<&str>> = tests.iter().map(|t| t["result"].as_str()).collect();
-    let in_jira = tests.iter().filter(|t| t["key"].is_string()).count();
-    let state = if tests.is_empty() {
-        NONE
-    } else if results.iter().flatten().any(|r| release::failed(r)) {
-        FAILED
-    } else if results.iter().all(Option::is_some) {
-        PASSED
-    } else if results.iter().any(Option::is_some) {
-        PARTLY
-    } else if in_jira > 0 {
-        NOT_RUN
-    } else {
-        DRAFTS
-    };
+    let state = state(&tests);
     let strongest = i.rules.iter().map(|r| r.strength).max();
     json!({
         "item": i.id, "chapter": i.chapter, "clause": s.number_of(i), "kind": i.kind, "content": i.content,
@@ -97,12 +163,15 @@ impl Store {
         let s = self.the_standard(id)?;
         let u = self.the_use(project, id)?;
         let all = self.list_drafts(project, None)?;
-        let drafts: HashMap<i64, &Draft> = all.iter().map(|d| (d.id, d)).collect();
+        let known = Known {
+            drafts: all.iter().map(|d| (d.id, d)).collect(),
+            last,
+        };
         let items = self.items_of(id, None)?;
         let rows: Vec<Value> = items
             .iter()
             .filter(|i| u.has(i) && needs(i, &u))
-            .map(|i| row(&s, &u, i, &drafts, last))
+            .map(|i| row(&s, &u, i, &known))
             .collect();
         let mut totals: BTreeMap<&str, usize> = BTreeMap::new();
         for r in &rows {
@@ -113,7 +182,7 @@ impl Store {
         let open = u.questions.iter().filter(|q| q.answer.is_empty()).count();
         Ok(json!({
             "standard": {"id": s.id, "name": s.name, "title": s.title, "edition": s.edition},
-            "rows": rows, "totals": totals, "changed": rows.iter().filter(|r| r["changed"] == true).count(),
+            "rows": rows, "whole": whole_rows(&s, &u, &items, &known), "totals": totals, "changed": rows.iter().filter(|r| r["changed"] == true).count(),
             "questions": u.questions, "open_questions": open, "link": u.link, "from": u.from,
         }))
     }
@@ -195,7 +264,10 @@ impl Analyzer {
     pub async fn standard_matrix(&self, project: &str, id: &str) -> Result<Value> {
         let first = self.store.matrix(project, id, &BTreeMap::new())?;
         // without a test in Jira there is no result to look for
-        let list = first["rows"].as_array().into_iter().flatten();
+        let list = ["rows", "whole"]
+            .into_iter()
+            .filter_map(|k| first[k].as_array());
+        let list = list.flatten();
         let any = list
             .flat_map(|r| r["tests"].as_array())
             .flatten()
@@ -224,7 +296,20 @@ impl Analyzer {
         let t = |v: &Value| text(clip(v.as_str().unwrap_or_default(), CELL));
         let n = |v: &Value| v.as_f64().map_or_else(|| text(""), Cell::Num);
         let key = |v: &Value| v.as_str().map_or_else(|| text(""), |k| Cell::Key(k.into()));
-        let rows: Vec<&Value> = m["rows"].as_array().into_iter().flatten().collect();
+        let whole = m["whole"].as_array().into_iter().flatten();
+        let mut rows: Vec<&Value> = whole.collect();
+        rows.extend(m["rows"].as_array().into_iter().flatten());
+        // what goes across clauses names all of them
+        let at = |r: &Value| match r["clauses"].as_array() {
+            None => t(&r["clause"]),
+            Some(all) => {
+                let all: Vec<&str> = all.iter().filter_map(Value::as_str).collect();
+                text(match all.is_empty() {
+                    true => "The whole standard".to_string(),
+                    false => all.join(", "),
+                })
+            }
+        };
         let mut wb = Workbook::new();
         let clauses: Vec<Vec<Cell>> = rows
             .iter()
@@ -232,7 +317,7 @@ impl Analyzer {
                 let tests: Vec<&Value> = r["tests"].as_array().into_iter().flatten().collect();
                 let keys: Vec<&str> = tests.iter().filter_map(|t| t["key"].as_str()).collect();
                 vec![
-                    t(&r["clause"]),
+                    at(r),
                     t(&r["title"]),
                     n(&r["page"]),
                     text(strength_name(&r["strength"])),
@@ -266,7 +351,7 @@ impl Analyzer {
             for x in r["tests"].as_array().into_iter().flatten() {
                 let status = x["status"].as_str().unwrap_or_default();
                 tests.push(vec![
-                    t(&r["clause"]),
+                    at(r),
                     t(&x["title"]),
                     text(status),
                     key(&x["key"]),

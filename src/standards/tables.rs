@@ -10,8 +10,9 @@ use super::layout::{self, Grid, Line};
 use super::read::Content;
 
 macro_rules! pattern {
-    ($name:ident, $re:expr) => {
-        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($re).expect("a valid pattern"));
+    ($vis:vis $name:ident, $re:expr) => {
+        $vis static $name: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new($re).expect("a valid pattern"));
     };
 }
 
@@ -533,7 +534,8 @@ impl Table {
             let pictures = self
                 .rows
                 .iter()
-                .filter(|r| r.pictures.iter().any(|p| p.0 == c))
+                // (a small drawing in a long text does not make it a picture)
+                .filter(|r| r.pictures.iter().any(|p| p.0 == c) && r.cells[c].len() < 60)
                 .count();
             let role_of = named(&self.columns[c].name);
             *role = match pictures * 2 >= rows
@@ -727,6 +729,232 @@ impl Table {
             .or_else(|| of(Role::Description))
             .unwrap_or_default()
     }
+}
+
+/// A requirement in a frame of its own.
+pub struct Framed {
+    /// "Requirement 4"
+    pub number: String,
+    pub title: String,
+    pub text: String,
+}
+
+/// A row of a frame as a line of text, and whether it starts one: "A. The response SHALL …",
+/// "Target type: Web API".
+pub fn frame_line(row: &[String]) -> Option<(String, bool)> {
+    let cells: Vec<String> = row.iter().map(|c| flat(c)).collect();
+    let named = cells.first().is_some_and(|c| !c.is_empty());
+    let mut its = cells.into_iter().filter(|c| !c.is_empty());
+    let first = its.next()?;
+    let rest = its.collect::<Vec<_>>().join(" ");
+    Some(match (rest.is_empty(), first.chars().count() < 3) {
+        (true, _) => (first, named),
+        (_, true) => (
+            format!("{}. {rest}", first.trim_end_matches(['.', ')'])),
+            named,
+        ),
+        _ => (format!("{}: {rest}", first.trim_end_matches(':')), named),
+    })
+}
+
+/// "Requirement 4 | /req/search/response" with the parts of the requirement in the rows below.
+pub fn framed(rows: &[Vec<String>]) -> Option<Framed> {
+    pattern!(
+        HEAD,
+        r"(?i)^(requirements? class|conformance class|abstract test|requirement|recommendation|permission|req\.?|gereksinim sınıfı|gereksinim|öneri|izin)(?:[\s:.]+(\d[\w.-]*|[a-z]{1,4}-?\d[\w.-]*|[a-z]\.\d[\w.-]*))?[\s:.]*(/\S+|https?:\S+)?\s*(.*)$"
+    );
+    let head = rows
+        .iter()
+        .position(|r| r.iter().any(|c| !c.trim().is_empty()))?;
+    let its: Vec<String> = rows[head]
+        .iter()
+        .map(|c| flat(c))
+        .filter(|c| !c.is_empty())
+        .collect();
+    let c = HEAD.captures(its.first()?)?;
+    let at = |i: usize| c.get(i).map_or("", |m| m.as_str());
+    let named = |t: &str| t.starts_with('/') || t.starts_with("http");
+    let second = its.get(1).map_or("", String::as_str);
+    // "Requirement | Description" names the columns of a list
+    let class = at(1).to_lowercase().contains("class");
+    let one = !at(2).is_empty() || !at(3).is_empty() || named(second) || class && its.len() == 1;
+    // a list with a requirement in each row
+    let more = rows[head + 1..].iter().filter(|r| {
+        let first = r.first().map(|c| flat(c)).unwrap_or_default();
+        HEAD.captures(&first).is_some_and(|c| c.get(2).is_some())
+    });
+    if !one || its.len() > 2 || rows.len() > 40 || more.count() > 0 {
+        return None;
+    }
+    let mut lines: Vec<String> = vec![];
+    let mut title = at(3).to_string();
+    for t in [at(4), second] {
+        // the text itself can stand next to the number
+        match title.is_empty() && t.chars().count() < 100 {
+            true => title = t.to_string(),
+            false if !t.is_empty() => lines.push(t.to_string()),
+            false => {}
+        }
+    }
+    lines.extend(
+        rows[head + 1..]
+            .iter()
+            .filter_map(|r| frame_line(r))
+            .map(|l| l.0),
+    );
+    if lines.is_empty() {
+        lines.push(std::mem::take(&mut title));
+    }
+    let word = at(1).trim_end_matches('.');
+    Some(Framed {
+        number: format!("{word} {}", at(2)).trim().to_string(),
+        title,
+        text: lines.join("\n"),
+    })
+}
+
+// the columns of a list of requirements
+pattern!(
+    pub(super) NUMBERS,
+    r"(?i)^(#|№|no\.?|nr\.?|num(ber)?|id|identifier|ref(erence)?\.?|req(uirement)?[. _-]*(id|no|number|#)\.?|control[ _-]?(id|no|number)|sıra( no)?|gereksinim (no|id))$"
+);
+pattern!(
+    pub(super) TEXTS,
+    r"(?i)^((the )?(description|requirements?|control|statement|text|provision|shall statement|açıklama|gereksinim|şart|metin)|(req|requirement|control|verification)[ _-](description|text|requirement|statement))$"
+);
+pattern!(
+    pub(super) LEVELS,
+    r"(?i)^(l|lvl|level|conformance( level)?|class|L\d|(AL|SL|SIL|EAL)[ -]?\d|ASIL|SIL|CWE|NIST( ?§)?|priority|seviye|düzey|sınıf)$"
+);
+
+/// The mark in a column of levels in words: "L1" for a tick below "L1", "Level 2" for a 2.
+pub(super) fn level_said(name: &str, mark: &str) -> Option<String> {
+    let (name, mark) = (name.trim(), mark.trim());
+    if mark.is_empty() || matches!(mark, "-" | "–") {
+        return None;
+    }
+    // references to other lists
+    if name.to_uppercase().starts_with("CWE") || name.to_uppercase().starts_with("NIST") {
+        return None;
+    }
+    let ticked = matches!(mark, "✓" | "✔" | "●" | "•" | "■" | "x" | "X" | "√" | "☑");
+    Some(match (ticked, name) {
+        (true, _) => name.to_string(),
+        (_, "L" | "l") => format!("Level {mark}"),
+        _ if mark.chars().all(|c| c.is_ascii_digit()) || mark.len() < 4 => {
+            format!("{} {mark}", name.trim_end_matches(" level"))
+        }
+        _ => mark.to_string(),
+    })
+}
+
+/// A row of a list of requirements.
+pub struct Listed {
+    pub number: String,
+    pub title: String,
+    pub text: String,
+    pub level: String,
+    pub page: u32,
+    /// The chapters it is in, when columns name them: number and title
+    pub above: Vec<(String, String)>,
+}
+
+/// The rows of a table as clauses, when each of them is a requirement with a number.
+pub fn requirements(t: &Table, capitals: bool) -> Option<Vec<Listed>> {
+    pattern!(
+        LIKE_ID,
+        r"^[\[(]?(?:[A-Za-z]{0,12}[-_. ]?)*\d+(?:[.\-_/]\d+)*[a-z]?[\])]?$"
+    );
+    pattern!(
+        TITLES,
+        r"(?i)^(title|name|short name|topic|subject|area|heading|başlık|ad|konu)$"
+    );
+    let rows = t.rows.len();
+    if rows < 2 || t.columns.len() < 2 {
+        return None;
+    }
+    let names: Vec<String> = t.columns.iter().map(|c| c.name.replace('_', " ")).collect();
+    let cell = |r: &Row, c: usize| flat(&bare(&r.cells[c]));
+    let long = |c: usize| t.rows.iter().map(|r| r.cells[c].len()).sum::<usize>() / rows;
+    let text = (0..names.len()).max_by_key(|c| (long(*c), usize::MAX - c))?;
+    let asks = (t.rows.iter())
+        .filter(|r| super::read::strength_in(&cell(r, text), capitals).is_some())
+        .count();
+    let called = TEXTS.is_match(names[text].trim());
+    // "Description" alone can be a list of codes with their meaning
+    let sure = called
+        && !names[text].to_lowercase().contains("desc")
+        && !names[text].to_lowercase().contains("açıklama");
+    if long(text) < 25
+        || asks * 10 < rows * if called { 4 } else { 6 } && !(sure && long(text) > 40)
+    {
+        return None;
+    }
+    let ids = |c: usize| {
+        let its: Vec<String> = t.rows.iter().map(|r| cell(r, c)).collect();
+        let own: HashSet<&String> = its.iter().filter(|x| !x.is_empty()).collect();
+        let like = its
+            .iter()
+            .filter(|x| x.len() < 40 && LIKE_ID.is_match(x))
+            .count();
+        own.len() * 10 >= rows * 9 && like * 10 >= rows * 8
+    };
+    let id = (0..names.len())
+        .filter(|c| *c != text && ids(*c))
+        .max_by_key(|c| (NUMBERS.is_match(names[*c].trim()), usize::MAX - c))?;
+    // the fields of a message have a type or a length, and their numbers are places
+    let typed = |c: &Column| matches!(c.role, Role::Type | Role::Length | Role::Min | Role::Max);
+    if t.columns.iter().any(typed) && !sure {
+        return None;
+    }
+    pattern!(
+        ABOVE,
+        r"(?i)^(chapter|section|category|family|group|domain|bölüm|kategori|grup)(?: ?(id|no|number|name|title|adı|başlığı))?$"
+    );
+    let mut above: Vec<(String, Option<usize>, Option<usize>)> = vec![];
+    for (c, n) in names
+        .iter()
+        .enumerate()
+        .filter(|(c, _)| *c != id && *c != text)
+    {
+        let Some(m) = ABOVE.captures(n.trim()) else {
+            continue;
+        };
+        let word = m[1].to_lowercase();
+        let numbered = m
+            .get(2)
+            .is_some_and(|m| ["id", "no", "number"].contains(&m.as_str().to_lowercase().as_str()));
+        let k = above.iter().position(|a| a.0 == word).unwrap_or_else(|| {
+            above.push((word, None, None));
+            above.len() - 1
+        });
+        match numbered {
+            true => above[k].1 = Some(c),
+            false => above[k].2 = Some(c),
+        }
+    }
+    let title =
+        (0..names.len()).find(|c| *c != id && *c != text && TITLES.is_match(names[*c].trim()));
+    let out = t.rows.iter().map(|r| {
+        let level = (0..names.len())
+            .filter(|c| *c != id && *c != text && LEVELS.is_match(names[*c].trim()))
+            .filter_map(|c| level_said(&names[c], &cell(r, c)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let of = |c: Option<usize>| c.map(|c| cell(r, c)).unwrap_or_default();
+        Listed {
+            number: cell(r, id),
+            title: match title {
+                Some(c) => cell(r, c),
+                None => r.group.clone(),
+            },
+            text: cell(r, text),
+            level,
+            page: r.page,
+            above: above.iter().map(|a| (of(a.1), of(a.2))).collect(),
+        }
+    });
+    Some(out.filter(|l| !l.text.is_empty()).collect())
 }
 
 /// A code as it is written into a system: without the spaces and line breaks of the table.

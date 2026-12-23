@@ -14,6 +14,9 @@ mod pdf;
 mod table;
 mod word;
 
+mod outline;
+pub use outline::{margins, outline};
+
 pub use table::table_blocks;
 
 /// A piece of a document.
@@ -31,6 +34,14 @@ pub enum Block {
     },
     /// Read, but not a requirement
     Left(String, Why),
+    /// A heading with its level, 0 = the title of the document. Only from [`outline`]
+    Level(u8, String),
+    /// A whole table. Only from [`outline`]
+    Table {
+        rows: Vec<Vec<String>>,
+        /// Whether its first row names the columns (None: the file does not say)
+        head: Option<bool>,
+    },
 }
 
 /// Why a piece of a document is not a requirement.
@@ -184,12 +195,13 @@ pub fn kind_of(name: &str) -> Option<&'static str> {
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => "excel",
         "csv" | "tsv" => "csv",
         "txt" | "md" | "text" => "text",
+        "html" | "htm" | "xhtml" => "html",
         _ => return None,
     })
 }
 
 pub const KINDS: &str =
-    "use a PDF, Word (.docx), Excel (.xlsx, .xls, .ods), CSV or text (.txt, .md) file";
+    "use a PDF, Word (.docx), Excel (.xlsx, .xls, .ods), CSV, HTML or text (.txt, .md) file";
 
 /// Read a document into blocks.
 pub fn extract(name: &str, bytes: &[u8]) -> Result<Vec<Block>> {
@@ -202,6 +214,7 @@ pub fn extract(name: &str, bytes: &[u8]) -> Result<Vec<Block>> {
             Ok(table::sheets(vec![(String::new(), rows)]))
         }
         Some("text") => Ok(text_blocks(&decoded(bytes))),
+        Some("html") => Ok(crate::confluence::html_blocks(&decoded(bytes))),
         _ => bail!(KINDS),
     }
 }
@@ -693,7 +706,12 @@ pub fn requirements(blocks: &[Block]) -> Reading {
     let (mut contents, mut edges) = (0, HashSet::new());
     for b in blocks {
         match b {
-            Block::Heading(h) => c.heading(h),
+            Block::Heading(h) | Block::Level(_, h) => c.heading(h),
+            Block::Table { rows, .. } => {
+                for r in rows {
+                    c.leave(&r.join(" | "), Why::OtherTable);
+                }
+            }
             Block::Item(t) => c.item(t),
             Block::Para(p) => c.para(p),
             Block::Row { id, section, text } => {

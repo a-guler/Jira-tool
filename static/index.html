@@ -508,7 +508,7 @@
   .std-hit { padding:8px 14px; border-top:1px solid var(--line); font-size:13px; } .std-small { font-size:12px; color:var(--muted); margin-top:2px; } .std-clamp { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; } .std-test { font-size:12px; margin:0 0 3px; min-width:200px; }
   .std-cases { margin-top:8px; font-size:13px; } .std-cases > summary { cursor:pointer; font-weight:600; } .std-src { margin-top:8px; font-size:13px; } .std-pics { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; align-items:center; } .std-pics img { max-width:180px; max-height:110px; background:#fff; border:1px solid var(--line); border-radius:4px; display:block; }
   .std-ai { display:inline-flex !important; gap:6px; align-items:center; margin-left:10px; vertical-align:middle; }
-  .std-plan { border:none; } .std-plan td { vertical-align:top; border:none; padding:3px 12px 3px 0; } .std-plan td:first-child { text-align:right; width:44px; font-size:15px; } .std-kinds { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; } .std-sent { max-height:260px; overflow:auto; font-size:12px; white-space:pre-line; } .std-sent > div { padding:4px 0; border-bottom:1px solid var(--line); }
+  .std-plan { border:none; } .std-plan td { vertical-align:top; border:none; padding:3px 12px 3px 0; } .std-plan td:first-child { text-align:right; width:44px; font-size:15px; } .std-plan .std-whole { margin-left:0; } .std-about > .fold-b { padding-top:10px; } .std-about .std-head { margin:0; } .std-about .std-head h3 { flex:1; } .std-about p { margin:4px 0; } .std-about ul { margin:0; padding-left:18px; } .std-about .std-hit { padding:6px 0; } .std-kinds { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; } .std-sent { max-height:260px; overflow:auto; font-size:12px; white-space:pre-line; } .std-sent > div { padding:4px 0; border-bottom:1px solid var(--line); }
   .std-q { padding:8px 0; border-top:1px solid var(--line); font-size:13px; } .std-q .toolbar { margin:4px 0 0; } .std-q input { flex:1; } .std-rel { display:flex; padding:2px 0; } .std-rel.l2 { padding-left:22px; } .std-cols { display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; }
   .std-ba { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:4px; font-size:12px; } .std-ba del { background:var(--bad-soft); color:var(--bad-ink); text-decoration:none; } .std-ba ins { background:var(--ok-soft); color:var(--ok-ink); text-decoration:none; } .std-mx .std-clamp { -webkit-line-clamp:2; }
   .sp-zone .toolbar { justify-content:center; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
@@ -702,7 +702,7 @@
   .bar > div { height:100%; background:var(--accent); transition:width .3s; }
   .job { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 14px; margin-bottom:10px; }
   .job .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  .job .grow { flex:1; min-width:0; } .job .grow > * { margin:0; } .job .grow > .bar { margin:4px 0; } .job-more { display:none; margin-top:4px; font-size:12px; } .job.open .job-more { display:block; }
+  .job .grow { flex:1 1 200px; min-width:0; } .job .grow > * { margin:0; } .job .grow > .bar { margin:4px 0; } .job-more { display:none; margin-top:4px; font-size:12px; } .job.open .job-more { display:block; }
   .job .busy { margin-top:6px; font-size:13px; padding:6px 10px; border-radius:6px; background:var(--warn-soft); color:var(--warn-ink); border:1px solid var(--warn-line); } .job .bar { max-width:none; height:10px; }
   .job .steps { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; font-size:12px; }
   .job .steps span { padding:2px 8px; border-radius:10px; background:var(--neutral-soft); color:var(--muted); }
@@ -6246,7 +6246,7 @@ const pageNews = c => { const n = c ? c.changed + c.added + c.removed : 0;
   return n ? el("div", { class: "banner" }, `${plural(n, "page")} changed in Confluence since this was read. Select Read again to apply the changes.`) : null; };
 function renderSpecs() {
   const box = $("#specs"), docs = spState.data?.docs || [], key = project(), doc = specDoc();
-  const input = el("input", { type: "file", multiple: "", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.txt,.md", hidden: "", onchange: e => uploadSpecs([...e.target.files]) });
+  const input = el("input", { type: "file", multiple: "", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.html,.htm,.txt,.md", hidden: "", onchange: e => uploadSpecs([...e.target.files]) });
   const drop = { ondragover: e => { e.preventDefault(); e.currentTarget.classList.add("sp-drop"); },
     ondragleave: e => e.currentTarget.classList.remove("sp-drop"),
     ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("sp-drop"); uploadSpecs([...e.dataTransfer.files]); } };
@@ -6256,7 +6256,7 @@ function renderSpecs() {
       el("p", {}, "Upload a specification to take it through the complete test process: requirements, stories, tests, end-to-end tests and groups."),
       el("div", { class: "toolbar" }, el("button", { class: "primary", ...off, onclick: () => input.click() }, "Upload a specification"), el("button", { ...off, onclick: pageDialog }, "Read from Confluence…"),
         CFG.demo_mode ? el("button", { onclick: sampleSpec }, "Load a sample specification") : null, busy),
-      el("p", { class: "muted" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods), CSV or text — or drop the file here"))
+      el("p", { class: "muted" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods), CSV, HTML or text (.txt, .md) — or drop the file here"))
     : null;
   if (!doc) return fill(box, upload, el("div", { id: "specs-job" }));
   const c = doc.counts, reqs = doc.requirements || [];
@@ -6308,7 +6308,7 @@ function renderSpecs() {
             judged ? [" · ", el("b", { class: scoreClass(100 * c.covered / judged) }, `${Math.round(100 * c.covered / judged)}%`), " ", el("span", {}, "described by stories")] : null] : null),
         busy,
         el("button", { class: "find-btn" + (some ? "" : " primary"), onclick: () => planRun(doc, { steps: doc.checked_at ? PL_ALL.slice(1) : PL_ALL }), title: "Runs all steps in sequence: check against the stories, draft stories, tests and end-to-end tests, and group them. You review the drafts afterwards" }, some ? "Draft what is missing" : "Draft everything with AI"),
-        menuBtn("Add a specification ▾", [{ label: "Upload a specification", hint: "PDF, Word (.docx), Excel, CSV or text. A new version of a document replaces the old one and shows what changed", ...(spState.busy ? { disabled: true } : {}), onclick: () => input.click() },
+        menuBtn("Add a specification ▾", [{ label: "Upload a specification", hint: "PDF, Word (.docx), Excel, CSV, HTML or text. A new version of a document replaces the old one and shows what changed", ...(spState.busy ? { disabled: true } : {}), onclick: () => input.click() },
           { label: "Read from Confluence…", ...(spState.busy ? { disabled: true } : {}), onclick: pageDialog }, CFG.demo_mode ? { label: "Load a sample specification", onclick: sampleSpec } : null]),
         menuBtn("⋯", [
           docs.some(x => x.checked_at) ? { label: "Coverage matrix (Excel)", hint: "Requirement → stories → tests, for every document, for reviews and audits", href: `/api/projects/${key}/specs.xlsx` } : null,
@@ -6341,7 +6341,10 @@ const STD_SEND = [["all", "The entire text"], ["chapters", "Only released chapte
 const STD_TYPE = [["info", "Not tested"], ["rules", "Rules"], ["limits", "Limits"], ["conditions", "Conditions"], ["procedure", "Procedure"], ["codes", "Codes or values"], ["fields", "Fields"], ["pictures", "Pictures"], ["values", "Other table"]];
 const STD_ROLE = [["code", "Code"], ["name", "Name"], ["description", "Description"], ["picture", "Picture"], ["type", "Data type"], ["length", "Length"], ["min", "Minimum"], ["max", "Maximum"], ["required", "Required or optional"], ["unit", "Unit"], ["other", "Shown with the case"], ["skip", "Not used"]];
 const STD_KIND = { values: "Allowed values", "not-listed": "Values not listed", pictures: "Comparison with pictures", picture: "Comparison with figures", fields: "Field formats", "fields-wrong": "Invalid field values", order: "Order of fields",
-  rows: "Table rows", combined: "Combinations", limits: "Limits", steps: "Procedures", "steps-wrong": "Procedures with errors", conditions: "Conditions", rule: "Written rules" };
+  rows: "Table rows", combined: "Combinations", limits: "Limits", steps: "Procedures", "steps-wrong": "Procedures with errors", conditions: "Conditions", rule: "Written rules",
+  scope: "Completeness", levels: "Conformance level", together: "Values together", general: "General rules", throughout: "From creation to display", aspect: "Across clauses" };
+// What an aspect of the whole standard is about, as the AI names it.
+const STD_ASPECT = { "general rules": "General rules", "end-to-end": "End-to-end", interoperability: "Interoperability", consistency: "Consistency", errors: "Errors", compatibility: "Compatibility", conformance: "Conformance", security: "Security", safety: "Safety", performance: "Performance", usability: "Usability", documentation: "Documentation", described: "Described without a rule" };
 const STD_STATE = { failed: ["Failed", "bad"], partly: ["Partly tested", "mid"], none: ["No test", "mid"], drafts: ["Drafted", ""], not_run: ["Not run", ""], passed: ["Passed", "ok"] };
 const STD_FORCE = { must: ["Mandatory", "bad"], should: ["Recommended", "mid"], may: ["Optional", ""] };
 const STD_NOTICE = { no_text: "This page is a picture without text: nothing was read from it.", signs: "Some characters on this page could not be read.", gap: "A clause number seems to be missing before this page.",
@@ -6441,7 +6444,7 @@ function stdDrop(input) {
   return { ondragover: e => { e.preventDefault(); e.currentTarget.classList.add("sp-drop"); }, ondragleave: e => e.currentTarget.classList.remove("sp-drop"),
     ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("sp-drop"); importStd(e.dataTransfer.files[0]); } };
 }
-const stdFile = on => el("input", { type: "file", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.csv,.tsv", hidden: "", onchange: e => { on(e.target.files[0]); e.target.value = ""; } });
+const stdFile = on => el("input", { type: "file", accept: ".pdf,.docx,.docm,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.html,.htm,.txt,.md", hidden: "", onchange: e => { on(e.target.files[0]); e.target.value = ""; } });
 // What may be sent of a standard, as a chip.
 function stdSendChip(s) {
   if (s.marked && !s.allowed) return el("span", { class: "bchip bad", title: (s.markings || []).map(m => m.text).join(", ") }, "Locked by its marking");
@@ -6452,7 +6455,7 @@ function stdLibrary(box) {
   if (!list.length) return fill(box, el("div", { class: "empty sp-zone", ...drop }, input,
     el("p", {}, "Import a standard that the product must comply with. Select the chapters that apply, design tests for them and track conformance clause by clause."),
     el("div", { class: "toolbar" }, el("button", { class: "primary imp-btn", onclick: () => input.click() }, "Import a standard"), CFG.demo_mode ? el("button", { class: "imp-btn", onclick: sampleStd }, "Load a sample standard") : null),
-    el("p", { class: "muted" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods) or CSV — or drop the file here")), el("div", { id: "std-jobs" }));
+    el("p", { class: "muted" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods), CSV, HTML or text (.txt, .md) — or drop the file here")), el("div", { id: "std-jobs" }));
   fill(box, el("div", { class: "toolbar" }, input, el("span", { class: "muted" }, "The library is shared by all projects on this computer; scope, tests and results belong to the project."), el("span", { class: "bar-r" },
       CFG.demo_mode ? el("button", { class: "imp-btn", onclick: sampleStd }, "Load a sample standard") : null, el("button", { class: "primary imp-btn", onclick: () => input.click() }, "Import a standard"))),
     el("div", { id: "std-jobs" }),
@@ -6680,8 +6683,8 @@ async function editStdRow(d, i, k, row) {
 }
 
 // ---- test design
-async function designStd(only = [], ai = stdState.ai !== false) {
-  try { await post(stdUse("/design"), { only, ai }); stdState.view = "tests"; renderStandards(); } catch (e) { msg("Error: " + e.message); }
+async function designStd(only = [], ai = stdState.ai !== false, whole = stdState.whole === false ? "not" : "missing") {
+  try { await post(stdUse("/design"), { only, ai, whole }); stdState.view = "tests"; renderStandards(); } catch (e) { msg("Error: " + e.message); }
 }
 function stdTests(d) {
   const u = d.use, p = stdState.prev, set = b => stdDo(() => post(stdUse("/scope"), b));
@@ -6690,7 +6693,11 @@ function stdTests(d) {
   const link = el("input", { type: "text", value: u.link, placeholder: "e.g. SHOP-12", style: "width:140px", onchange: e => set({ link: e.target.value }) });
   const made = Object.entries(u.tests), open = u.questions.filter(q => !q.answer), done = u.questions.filter(q => q.answer);
   const ai = el("input", { type: "checkbox", ...(stdState.ai === false ? {} : { checked: "" }), onchange: e => { stdState.ai = e.target.checked; renderStandards(); } });
-  const kinds = p ? Object.entries(p.kinds).filter(([k]) => k !== "rule") : [];
+  const kinds = p ? Object.entries(p.kinds).filter(([k]) => k !== "rule") : [], chips = of => el("div", { class: "std-kinds" }, of.map(([k, n]) => el("span", { class: "bchip" }, el("span", {}, STD_KIND[k] || k), ` ${n}`)));
+  // the standard as a whole: tests by fixed rules, and what the AI finds across the clauses
+  const w = p?.whole, asks = w && ai.checked && w.sendable && (w.ask || w.aspects > 0), fixed = w ? Object.entries(asks || (ai.checked && w.sendable) ? w.kinds : w.alone) : [], nFixed = fixed.reduce((n, [, k]) => n + k, 0);
+  const on = el("input", { type: "checkbox", ...(stdState.whole === false ? {} : { checked: "" }), onchange: e => { stdState.whole = e.target.checked; renderStandards(); } });
+  const todo = p ? p.new + p.written.clauses + (on.checked ? nFixed + (asks ? 1 : 0) : 0) : 0, sentText = its => el("details", {}, el("summary", {}, "Text that will be sent"), el("div", { class: "std-sent", translate: "no" }, its.map(t => el("div", {}, el("b", {}, t.clause), " ", t.text))));
   const question = q => { const a = el("input", { type: "text", value: q.answer, placeholder: "Answer", "aria-label": "Answer" }), save = () => a.value.trim() === q.answer || stdDo(() => post(stdUse("/answer"), { question: q.id, answer: a.value.trim() }), "Answer saved. It is used the next time the tests are designed.");
     return el("div", { class: "std-q" }, el("div", {}, el("button", { class: "linkish", translate: "no", title: tr1("Show in the standard"), onclick: () => stdGo(q.item) }, q.at), " ", el("span", { translate: "no" }, q.text)),
       el("div", { class: "toolbar" }, a, el("button", { onclick: save }, "Save"), q.answer ? el("button", { class: "find-btn", onclick: () => designStd([q.item]) }, "Design its tests again") : null)); };
@@ -6701,22 +6708,47 @@ function stdTests(d) {
           el("h3", { title: "Optional. New tests are linked to this issue when they are created in Jira" }, "Link new tests to the issue"), link))),
     !p ? el("p", { class: "muted" }, "Loading…") : !p.applies ? el("div", { class: "empty" }, el("p", {}, "Select the chapters that apply to the product first."), el("button", { class: "primary", onclick: () => stdView("contents") }, "Go to content and scope")) :
       el("div", { class: "card" }, el("h3", {}, "Next design run"),
-        p.new + p.written.clauses ? null : el("p", { class: "s-ok" }, "All items that apply have tests."),
+        todo || !on.checked ? null : el("p", { class: "s-ok" }, "All items that apply have tests."),
         el("table", { class: "std-plan" }, el("tbody", {},
-          !p.new ? null : el("tr", {}, el("td", {}, el("b", {}, p.new)), el("td", {}, el("span", {}, "new tests from tables, limits, conditions, procedures and figures, by fixed rules without AI"), kinds.length ? el("div", { class: "std-kinds" }, kinds.map(([k, n]) => el("span", { class: "bchip" }, el("span", {}, STD_KIND[k] || k), ` ${n}`))) : null)),
+          !nFixed && !asks ? null : el("tr", {}, el("td", {}, el("b", {}, nFixed || "+")), el("td", {}, el("label", { class: "check std-ai std-whole" }, on, el("span", {}, "Tests for the standard as a whole")),
+            !on.checked ? null : [el("div", { class: "muted" }, asks ? w.ask ? "Reads the scope, the general chapters and the outline with AI, and designs tests of what no single clause shows: general rules, end-to-end use, conformance." : `${plural(w.aspects, "aspect")} across clauses without tests, designed with AI.` : "Designed by fixed rules, without AI."),
+              fixed.length ? chips(fixed) : null, asks && w.texts.length ? sentText(w.texts) : null])),
+          !p.new ? null : el("tr", {}, el("td", {}, el("b", {}, p.new)), el("td", {}, el("span", {}, "new tests from tables, limits, conditions, procedures and figures, by fixed rules without AI"), kinds.length ? chips(kinds) : null)),
           !p.written.clauses ? null : el("tr", {}, el("td", {}, el("b", {}, p.written.clauses)), el("td", {}, el("span", {}, "clauses with written rules"), " ", el("label", { class: "check std-ai" }, ai, el("span", {}, "Write their tests with AI")),
             ai.checked && p.kept.clauses ? el("div", { class: "s-mid" }, `The text of ${plural(p.kept.clauses, "clause")} may not be sent to the AI server: they get templates to complete by hand.`) : null,
             !ai.checked ? el("div", { class: "muted" }, "Each rule gets a template with one test that meets it and one that violates it, to complete by hand.") : null,
-            ai.checked && p.sent.clauses ? el("details", {}, el("summary", {}, "Text that will be sent"), el("div", { class: "std-sent", translate: "no" }, p.sent.texts.map(t => el("div", {}, el("b", {}, t.clause), " ", t.text)))) : null)))),
-        el("div", { class: "toolbar", style: "margin:10px 0 0" }, p.new + p.written.clauses ? [el("button", { class: "primary find-btn", onclick: () => designStd() }, made.length ? "Design missing tests" : "Design tests"),
+            ai.checked && p.sent.clauses ? sentText(p.sent.texts) : null)))),
+        el("div", { class: "toolbar", style: "margin:10px 0 0" }, todo ? [el("button", { class: "primary find-btn", onclick: () => designStd() }, made.length ? "Design missing tests" : "Design tests"),
           el("span", { class: "muted" }, "The tests are added to the drafts for review. Nothing is created in Jira.")] : null, made.length ? el("span", { class: "bar-r" }, el("button", { onclick: () => openStdDrafts(d) }, `Review ${plural(made.length, "test")} ›`)) : null)),
+    u.overview ? stdAbout(u, w) : null,
     open.length ? el("div", { class: "card" }, el("h3", {}, `Open questions (${open.length})`), el("p", { class: "muted" }, "The standard does not specify this. Answers are included when the tests are designed again."), open.map(question)) : null,
     done.length ? folds(foldRow("std-answered", "Answered questions", done.length, null, done.map(question))) : null];
+}
+// What the standard is about, as the AI read it: the ground of the tests across clauses.
+function stdAbout(u, w) {
+  const o = u.overview, line = (l, t) => t ? el("p", {}, el("span", { class: "muted" }, l), " ", el("span", { translate: "no" }, t)) : null;
+  const tests = a => Object.keys(u.tests).filter(k => k.startsWith(`all|aspect|${a.id}|`)).length;
+  const again = async () => { if (await ask(["Read the standard again and design its tests across clauses again?", "Their drafts that nobody has edited or approved are replaced. Tests of single clauses stay."], { title: "Design the tests of the whole standard again", ok: "Design again" })) designStd([], true, "again"); };
+  return el("div", { class: "card folds std-about" }, el("div", { class: "fold-b" }, el("div", { class: "std-head" }, el("h3", {}, "About this standard"), w?.sendable ? el("span", { class: "bar-r" }, menuBtn("⋯", [{ label: "Read and design again…", hint: "Replaces its drafts across clauses that nobody has edited or approved", onclick: again }], { title: "More", aria: "More" })) : null),
+      line("Purpose:", o.purpose), line("Applies to:", o.applies_to), line("Conformance:", o.conformance)),
+    o.principles.length ? foldRow("std-principles", "Rules that hold everywhere", o.principles.length, "Included when the tests of the clauses are written.", el("ul", { translate: "no" }, o.principles.map(p => el("li", {}, p)))) : null,
+    o.aspects.length ? foldRow("std-aspects", "Aspects tested across clauses", o.aspects.length, null, o.aspects.map(a => el("div", { class: "std-hit" }, el("b", { translate: "no" }, a.title), " ", el("span", { class: "bchip" }, STD_ASPECT[a.kind] || a.kind), " ",
+      el("span", { class: "muted" }, tests(a) ? plural(tests(a), "test") : a.asked ? "Nothing to test" : "No tests yet"), a.why ? el("div", { class: "std-small", translate: "no" }, a.why) : null))) : null);
 }
 const stdGo = async item => { try { const i = await api(stdPath(`/items/${item}`)); goItem(i.chapter, item); } catch (e) { msg(e.message); } };
 function openStdDrafts(d) { draftFilter = { cat: "", story: "", std: { id: d.id, name: d.name }, view: draftFilter.view, status: "all" }; showTab("drafts"); }
 
 // ---- conformance
+const stdTestList = (r, more) => r.tests.map(t => el("div", { class: "std-test" }, t.key ? jk(t.key) : null, t.result ? [" ", el("span", { class: "bchip " + (/pass/i.test(t.result) ? "ok" : /fail/i.test(t.result) ? "bad" : "") }, t.result)] : null, t.title ? [" ", el("span", { translate: "no" }, t.title)] : null, more?.(t)));
+// The tests across clauses with their results.
+function stdWholeRows(rows) {
+  if (!rows.length) return null;
+  const ok = rows.filter(r => r.state === "passed").length, bad = rows.filter(r => r.state === "failed").length;
+  return folds(foldRow("std-whole", "The standard as a whole", rows.length, bad ? `${bad} failed` : `${ok} of ${rows.length} passed`, el("table", { class: "sp-table std-mx" }, el("tbody", {}, rows.map(r => { const [l, c] = STD_STATE[r.state], own = STD_KIND[r.kind];
+    return el("tr", {}, el("td", { class: "sp-text" }, el("b", own ? {} : { translate: "no" }, r.title), " ", own ? null : el("span", { class: "bchip" }, STD_ASPECT[r.kind] || r.kind), r.text ? el("div", { class: "std-small", translate: "no" }, r.text) : null,
+        r.clauses.length ? el("div", { class: "std-small" }, el("span", {}, "Clauses:"), " ", el("span", { translate: "no" }, r.clauses.slice(0, 12).join(", ") + (r.clauses.length > 12 ? " …" : ""))) : null, r.changed ? el("div", { class: "s-mid std-small" }, "A clause was changed after these tests were designed") : null),
+      el("td", {}, el("span", { class: "bchip " + c }, l)), el("td", {}, stdTestList(r))); }))), bad > 0));
+}
 function stdMatrix(d) {
   const m = stdState.mx;
   if (!m) { const id = d.id; api(stdUse("/matrix")).then(v => { stdState.mx = v; if (stdState.view === "matrix" && stdState.id === id) renderStandards(); }).catch(e => msg(e.message)); return el("p", { class: "muted" }, "Loading…"); }
@@ -6728,15 +6760,14 @@ function stdMatrix(d) {
       el("td", { class: "sp-text" }, el("b", { translate: "no" }, r.title), r.rows ? el("span", { class: "muted" }, " ", el("span", {}, plural(r.rows, "row"))) : null, r.text ? el("div", { class: "std-small std-clamp", translate: "no", title: r.text }, r.text) : null,
         r.changed ? el("div", { class: "s-mid std-small" }, "The clause was changed after its tests were designed") : null),
       el("td", {}, s ? el("span", { class: "bchip " + s[1] }, s[0]) : null), el("td", {}, el("span", { class: "bchip " + c }, l)),
-      el("td", {}, r.tests.map(t => el("div", { class: "std-test" }, t.key ? jk(t.key) : null, t.result ? [" ", el("span", { class: "bchip " + (/pass/i.test(t.result) ? "ok" : /fail/i.test(t.result) ? "bad" : "") }, t.result)] : null, t.title ? [" ", el("span", { translate: "no" }, t.title)] : null,
-        t.status === "linked" ? [" ", el("button", { class: "linkish", title: "Removes the assignment in this app only. Jira is not changed", onclick: () => stdDo(() => post(stdUse("/link"), { item: r.item, key: t.key, on: false })) }, "Remove")] : null))),
+      el("td", {}, stdTestList(r, t => t.status === "linked" ? [" ", el("button", { class: "linkish", title: "Removes the assignment in this app only. Jira is not changed", onclick: () => stdDo(() => post(stdUse("/link"), { item: r.item, key: t.key, on: false })) }, "Remove")] : null)),
       el("td", { class: "sp-acts" }, menuBtn("⋯", [{ label: "Assign an existing test…", hint: "Uses the results of a test that is already in Jira. Jira is not changed", onclick: async () => { const k = await askText("Key of the test in Jira that verifies this clause:", "", { title: "Assign an existing test", ok: "Assign", input: { required: true, placeholder: "e.g. SHOP-12" } }); if (k) stdDo(() => post(stdUse("/link"), { item: r.item, key: k, on: true })); } },
         { label: r.tests.length ? "Design its tests again" : "Design its tests", hint: r.tests.length ? "Replaces its drafts that nobody has edited or approved" : null, onclick: () => designStd([r.item]) },
         { label: "Does not apply", onclick: () => stdDo(() => post(stdUse("/scope"), { items: [r.item], on: false })) }], { title: "More", aria: "More" }))); }, { page: 60 });
   return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All", n), Object.entries(STD_STATE).filter(([k]) => m.totals[k]).map(([k, [l]]) => seg(k, l, m.totals[k])), m.changed ? seg("changed", "Changed", m.changed) : null),
       must.length ? el("span", { class: "muted" }, `${ok} of ${must.length} mandatory clauses passed`) : null,
       el("span", { class: "bar-r" }, el("a", { href: stdUse("/matrix.xlsx"), download: "" }, el("button", { tabindex: "-1" }, "Excel")))),
-    m.note ? el("p", { class: "s-mid" }, m.note) : null,
+    m.note ? el("p", { class: "s-mid" }, m.note) : null, stdWholeRows(m.whole || []),
     el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table std-mx" }, el("thead", {}, el("tr", {}, ["Clause", "Requirement", "Obligation", "Status", "Tests", ""].map(h => el("th", {}, h)))), body), foot)];
 }
 

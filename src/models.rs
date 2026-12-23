@@ -308,6 +308,9 @@ pub struct StandardSource {
     /// The chapter it is in: whether its text may be sent is decided for each chapter
     #[serde(default)]
     pub chapter: String,
+    /// Further chapters of a test that goes across several
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
     /// "5.3.4.10", "TABLE A-III"
     pub clause: String,
     #[serde(default)]

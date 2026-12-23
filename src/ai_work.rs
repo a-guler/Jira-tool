@@ -44,8 +44,8 @@ impl Work {
     pub fn of(answer: &str) -> Work {
         match answer {
             "BugAnswer" | "BugDraft" | "StoryDraft" | "StoryPlan" | "StoryTexts" | "TestDesign"
-            | "Journeys" | "RuleDesign" | "RevisedTest" | "RevisedStory" | "RevisedReport"
-            | "Proposal" | "Split" | "Script" | "FigureChecks" => Work::Drafts,
+            | "Journeys" | "RuleDesign" | "AspectDesign" | "RevisedTest" | "RevisedStory"
+            | "RevisedReport" | "Proposal" | "Split" | "Script" | "FigureChecks" => Work::Drafts,
             "FieldReview" | "Readiness" | "Grouping" | "EpicAnswer" | "Naming" | "Questions"
             | "LikelyAnswers" | "Lessons" | "SeenPicture" | "Pong" | "TryOut" => Work::Checks,
             _ => Work::Analysis,
