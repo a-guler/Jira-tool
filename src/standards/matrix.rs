@@ -61,7 +61,7 @@ fn state(tests: &[Value]) -> &'static str {
         NONE
     } else if results.iter().flatten().any(|r| release::failed(r)) {
         FAILED
-    } else if results.iter().all(Option::is_some) {
+    } else if results.iter().all(|r| r.is_some_and(release::passed)) {
         PASSED
     } else if results.iter().any(Option::is_some) {
         PARTLY
@@ -268,16 +268,17 @@ impl Analyzer {
             .into_iter()
             .filter_map(|k| first[k].as_array());
         let list = list.flatten();
-        let any = list
+        let keys: Vec<String> = list
             .flat_map(|r| r["tests"].as_array())
             .flatten()
-            .any(|t| t["key"].is_string());
-        if !any {
+            .filter_map(|t| t["key"].as_str().map(String::from))
+            .collect();
+        if keys.is_empty() {
             return Ok(first);
         }
-        let runs = self.recent_execution_runs(project, "").await;
-        let mut out = self.store.matrix(project, id, &runs.last())?;
-        out["note"] = json!(runs.note);
+        let (last, note) = self.last_results(project, &keys).await;
+        let mut out = self.store.matrix(project, id, &last)?;
+        out["note"] = json!(note);
         Ok(out)
     }
 
@@ -401,5 +402,23 @@ impl Analyzer {
             browse,
         )?;
         Ok(wb.save_to_buffer()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clause_is_passed_when_every_test_of_it_passed() {
+        let of = |results: &[Value]| {
+            let test = |r: &Value| json!({"key": "T-1", "result": r});
+            state(&results.iter().map(test).collect::<Vec<_>>())
+        };
+        assert_eq!(of(&[json!("PASS"), json!("PASSED")]), PASSED);
+        assert_eq!(of(&[json!("PASS"), json!("BLOCKED")]), PARTLY);
+        assert_eq!(of(&[json!("PASS"), json!("FAIL")]), FAILED);
+        assert_eq!(of(&[json!("PASS"), Value::Null]), PARTLY);
+        assert_eq!(of(&[Value::Null]), NOT_RUN);
     }
 }

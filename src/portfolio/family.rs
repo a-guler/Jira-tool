@@ -300,7 +300,7 @@ impl World {
                 let here: Vec<&String> = others
                     .iter()
                     .copied()
-                    .filter(|t| sides[k].results.contains_key(*t))
+                    .filter(|t| sides[k].ran_here(t).is_some())
                     .collect();
                 let take: Vec<&String> = match tests[k].is_empty() && here.is_empty() {
                     true => others.iter().copied().collect(),

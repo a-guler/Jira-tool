@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
 use crate::models::{Issue, TestRun};
+use crate::release::RecentRuns;
 use crate::types::{jql_list, match_types};
 
 /// A project analysed longer ago than this is "stale".
@@ -30,6 +31,8 @@ pub const FAILED_RISK: f64 = 10.0;
 pub const FAILED_WATCH: f64 = 5.0;
 /// Open NCRs from which a project is to be watched: nearly every project has a few.
 pub const NCRS_WATCH: usize = 5;
+/// At most this many issues of a release are read.
+pub const MAX_RELEASE_ISSUES: usize = 3000;
 /// Releases this close (days) with untested stories or open bugs are a risk.
 pub const RELEASE_RISK_DAYS: i64 = 7;
 /// Releases this close without a test execution are worth a look.
@@ -221,6 +224,12 @@ fn is_type(i: &Issue, types: &[String]) -> bool {
     types.iter().any(|t| norm(t) == norm(&i.issue_type))
 }
 
+/// Does a story have a test: linked in Jira now, or by the category of the latest analysis. A test
+/// linked since that analysis counts.
+pub fn has_test(linked: bool, category: &str) -> bool {
+    linked || !matches!(category, "" | "not_analysed" | "no_tests" | "unlinked")
+}
+
 /// Readiness of one release: its stories, how many have tests, open NCRs and bugs, test executions.
 /// `rows` are the requirement rows of the project's latest analysis (key -> row), if any.
 pub fn release_status(
@@ -271,11 +280,7 @@ pub fn release_status(
         let row = rows.and_then(|r| r.get(&s.key));
         let cat = row.and_then(|r| r["category"].as_str()).unwrap_or("");
         let linked = s.links.iter().any(|l| norm(&l.issue_type) == test_n);
-        let has = match cat {
-            "" | "not_analysed" => linked,
-            c => c != "no_tests" && c != "unlinked",
-        };
-        if has {
+        if has_test(linked, cat) {
             with_tests += 1;
         } else {
             without.push(json!({"key": s.key, "summary": s.summary, "status": s.status}));
@@ -351,13 +356,7 @@ pub fn release_status(
 
 /// The kind of a run status: pass, fail, todo, executing or other.
 pub fn run_kind(status: &str) -> &'static str {
-    match status {
-        "PASS" | "PASSED" => "pass",
-        "FAIL" | "FAILED" => "fail",
-        "TODO" | "TO DO" | "NOT_EXECUTED" | "UNEXECUTED" => "todo",
-        "EXECUTING" | "IN_PROGRESS" => "executing",
-        _ => "other",
-    }
+    crate::run_status::kind(status)
 }
 
 /// Counts of run statuses (pass, fail, todo, executing, other, total) and the failed tests.
@@ -382,38 +381,29 @@ pub fn run_counts(runs: &[TestRun]) -> Value {
     v
 }
 
-/// Add the test runs of a release's executions (`runs`: execution key → [`run_counts`]): each
-/// execution gets its counts, the release their sum (`runs`, null when none could be read). Failed
-/// runs are a reason to watch, and a risk when the release is close; runs not done yet when it is
-/// close are worth a look.
-pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
-    let mut sum = BTreeMap::from([
-        ("pass", 0u64),
-        ("fail", 0),
-        ("todo", 0),
-        ("executing", 0),
-        ("other", 0),
-        ("total", 0),
-    ]);
+/// Add the results of a release: each execution gets the counts of its runs, the release those of
+/// its tests (`runs`, null when none could be read). A test counts once, with its last result: a
+/// failure that passed its retest is none. Failed tests are a reason to watch, and a risk when the
+/// release is close; tests not run yet when it is close are worth a look.
+pub fn with_runs(release: &mut Value, recent: &RecentRuns, planned: &[String]) {
     let mut read = false;
     for e in release["executions"].as_array_mut().into_iter().flatten() {
-        let Some(r) = e["key"].as_str().and_then(|k| runs.get(k)) else {
+        let Some(r) = recent.runs.iter().find(|r| e["key"] == *r.0) else {
             continue;
         };
         read = true;
-        for (k, n) in sum.iter_mut() {
-            *n += r[*k].as_u64().unwrap_or(0);
-        }
-        e["runs"] = r.clone();
+        e["runs"] = run_counts(&r.1);
     }
+    let sum = crate::release::count_tests(&recent.tests(planned));
     if !read || sum["total"] == 0 {
         release["runs"] = Value::Null;
         return;
     }
+    let n = |k: &str| sum[k].as_u64().unwrap_or(0);
     let close = release["days_left"]
         .as_i64()
         .is_some_and(|d| d <= RELEASE_RISK_DAYS);
-    let (total, fail, open) = (sum["total"], sum["fail"], sum["todo"] + sum["executing"]);
+    let (total, fail, open) = (n("total"), n("fail"), n("todo") + n("executing"));
     let mut risk = release["level"] == "risk";
     let mut watch = release["level"] == "watch";
     let mut more = Vec::new();
@@ -421,13 +411,13 @@ pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
         risk |= close;
         watch |= 100.0 * fail as f64 / total as f64 >= FAILED_WATCH;
         more.push(format!(
-            "{fail} of {total} test run{} failed",
+            "{fail} of {total} test{} failed",
             if total == 1 { "" } else { "s" }
         ));
     }
     if close && open > 0 {
         watch = true;
-        more.push(format!("{open} of {total} test runs not run yet"));
+        more.push(format!("{open} of {total} tests not run yet"));
     }
     if !release["reasons"].is_array() {
         release["reasons"] = json!([]);
@@ -435,7 +425,7 @@ pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
     if let Some(list) = release["reasons"].as_array_mut() {
         list.extend(more.into_iter().map(Value::from));
     }
-    release["runs"] = json!(sum);
+    release["runs"] = sum;
     release["level"] = json!(level_of(risk, watch));
 }
 
@@ -465,9 +455,12 @@ pub fn with_unread(release: &mut Value, unread: &BTreeSet<String>) {
 }
 
 impl Analyzer {
-    /// The run counts of executions, a few read at a time, and those whose results could not
-    /// be read (executions without a test tool are in neither).
-    async fn counts_of(&self, keys: Vec<String>) -> (BTreeMap<String, Value>, BTreeSet<String>) {
+    /// The runs of executions, a few read at a time, and those whose results could not be read
+    /// (executions without a test tool are in neither).
+    async fn runs_of(
+        &self,
+        keys: Vec<String>,
+    ) -> (BTreeMap<String, Vec<TestRun>>, BTreeSet<String>) {
         let read: Vec<(String, Result<Option<Vec<TestRun>>>)> = stream::iter(keys)
             .map(|k| async move {
                 let r = self.jira.execution_runs(&k).await;
@@ -480,7 +473,7 @@ impl Analyzer {
         for (k, r) in read {
             match r {
                 Ok(Some(r)) => {
-                    runs.insert(k, run_counts(&r));
+                    runs.insert(k, r);
                 }
                 Ok(None) => {}
                 Err(e) => {
@@ -546,15 +539,19 @@ impl Analyzer {
         let mine = plan_dates(&self.store);
         let mut out = Vec::new();
         let mut undated = 0;
+        let mut planned: Vec<Vec<String>> = Vec::new();
         for v in versions.iter().filter(|v| !v.released) {
             match days_until(&v.release_date, today) {
                 Some(d) if d > days => continue,
                 None if undated >= 3 => continue,
                 _ => {}
             }
-            let issues = self
+            let mut issues = self
                 .jira
-                .search(&crate::models::release_jql(project, &v.name), 1000)
+                .search(
+                    &crate::models::release_jql(project, &v.name),
+                    MAX_RELEASE_ISSUES,
+                )
                 .await?;
             if v.release_date.is_empty() {
                 if issues.is_empty() {
@@ -562,8 +559,16 @@ impl Analyzer {
                 }
                 undated += 1;
             }
-            let mut r = release_status(project, v, &issues, &kinds, rows.as_ref(), today);
+            // what the release's test plans hold, and their executions without a version
             let is_exec = |i: &Issue| is_type(i, &kinds.executions);
+            let mut execs: Vec<Issue> = issues.iter().filter(|i| is_exec(i)).cloned().collect();
+            let plans: Vec<&Issue> = issues.iter().filter(|i| is_type(i, &kinds.plans)).collect();
+            planned.push(self.planned(&plans, &v.name, &mut execs).await);
+            // the newest execution first: where the day of a run is not known, it is the last one
+            execs.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.key.cmp(&a.key)));
+            issues.retain(|i| !is_exec(i));
+            issues.extend(execs);
+            let mut r = release_status(project, v, &issues, &kinds, rows.as_ref(), today);
             let late: Vec<String> = issues
                 .iter()
                 .filter(|i| is_exec(i) && !i.done)
@@ -584,12 +589,49 @@ impl Analyzer {
             .filter_map(|e| e["key"].as_str().map(String::from))
             .take(60)
             .collect();
-        let (runs, unread) = self.counts_of(keys).await;
-        for r in &mut out {
-            with_runs(r, &runs);
+        let (runs, unread) = self.runs_of(keys).await;
+        for (r, planned) in out.iter_mut().zip(&planned) {
+            let of = r["executions"].as_array().into_iter().flatten();
+            let of = of.filter_map(|e| e["key"].as_str());
+            let of = of.filter_map(|k| Some((k.to_string(), runs.get(k)?.clone())));
+            let recent = RecentRuns {
+                runs: of.collect(),
+                ..Default::default()
+            };
+            with_runs(r, &self.with_days(recent).await, planned);
             with_unread(r, &unread);
         }
         Ok(out)
+    }
+
+    /// The run counts of these executions. A failed test that passed in a later run is not among
+    /// the failing ones any more (`failed_tests`); the counts stay those of the execution.
+    async fn without_retested(
+        &self,
+        issues: &[Issue],
+        runs: BTreeMap<String, Vec<TestRun>>,
+    ) -> BTreeMap<String, Value> {
+        let mut newest: Vec<&Issue> = issues.iter().collect();
+        newest.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.key.cmp(&a.key)));
+        let of = newest.iter().map(|i| &i.key);
+        let of = of.filter_map(|k| Some((k.clone(), runs.get(k)?.clone())));
+        let recent = RecentRuns {
+            runs: of.collect(),
+            ..Default::default()
+        };
+        let last = self.with_days(recent).await.last();
+        let still = |t: &Value| {
+            let l = t.as_str().and_then(|t| last.get(t));
+            l.is_none_or(|l| !crate::release::passed(&l.status))
+        };
+        let counts = |(k, r): (String, Vec<TestRun>)| {
+            let mut c = run_counts(&r);
+            if let Some(l) = c["failed_tests"].as_array_mut() {
+                l.retain(still);
+            }
+            (k, c)
+        };
+        runs.into_iter().map(counts).collect()
     }
 
     /// Open test plans and executions of the project, and those updated in the last 30 days.
@@ -629,7 +671,8 @@ impl Analyzer {
             .take(60)
             .map(|i| i.key.clone())
             .collect();
-        let (runs, unread) = self.counts_of(keys).await;
+        let (runs, unread) = self.runs_of(keys).await;
+        let runs = self.without_retested(&issues, runs).await;
         let mut items: Vec<Value> = issues
             .iter()
             .map(|i| {
@@ -1674,36 +1717,58 @@ mod tests {
             json!({"days_left": days, "level": "good", "reasons": [],
                    "executions": [{"key": "A-9"}, {"key": "A-10"}]})
         };
-        let runs = BTreeMap::from([(
-            "A-9".to_string(),
-            json!({"pass": 2, "fail": 1, "todo": 1, "executing": 0, "other": 0, "total": 4}),
-        )]);
-        // far away: a failed run is worth a look
+        let of = |exec: &str, runs: &[(&str, &str)]| {
+            let run = |(test, status): &(&str, &str)| TestRun {
+                test: test.to_string(),
+                status: status.to_string(),
+            };
+            (exec.to_string(), runs.iter().map(run).collect::<Vec<_>>())
+        };
+        let read = |runs: Vec<(String, Vec<TestRun>)>| RecentRuns {
+            runs,
+            ..Default::default()
+        };
+        let first = [("T-1", "PASS"), ("T-2", "PASS"), ("T-3", "FAIL")];
+        let runs = read(vec![of("A-9", &first)]);
+        // T-4 is in the release's test plan and in no execution
+        let planned = ["T-3".to_string(), "T-4".to_string()];
+        // far away: a failed test is worth a look
         let mut r = release(30);
-        with_runs(&mut r, &runs);
+        with_runs(&mut r, &runs, &planned);
         assert_eq!(r["runs"]["total"], 4);
         assert_eq!(r["executions"][0]["runs"]["fail"], 1);
         assert!(r["executions"][1]["runs"].is_null());
         assert_eq!(r["level"], "watch");
-        assert_eq!(r["reasons"], json!(["1 of 4 test runs failed"]));
+        assert_eq!(r["reasons"], json!(["1 of 4 tests failed"]));
         assert_eq!(release_runs_words(&r), "3 of 4 run, 1 failed");
-        // a few failed ones are told, but do not change the status yet
-        let few = json!({"pass": 97, "fail": 3, "total": 100});
+        // it passed its retest: each test counts once, with its last result
         let mut r = release(30);
-        with_runs(&mut r, &BTreeMap::from([("A-9".to_string(), few)]));
+        let retest = of("A-10", &[("T-3", "PASS"), ("T-1", "TODO")]);
+        with_runs(&mut r, &read(vec![retest, of("A-9", &first)]), &[]);
+        assert_eq!(r["reasons"], json!([]));
+        assert_eq!(r["runs"]["pass"], 3);
+        assert_eq!(r["runs"]["total"], 3);
+        assert_eq!(r["executions"][0]["runs"]["fail"], 1);
+        // a few failed ones are told, but do not change the status yet
+        let names: Vec<String> = (0..100).map(|n| format!("T-{n}")).collect();
+        let status = |n: usize| if n < 3 { "FAIL" } else { "PASS" };
+        let few = names.iter().enumerate();
+        let few: Vec<(&str, &str)> = few.map(|(n, t)| (t.as_str(), status(n))).collect();
+        let mut r = release(30);
+        with_runs(&mut r, &read(vec![of("A-9", &few)]), &[]);
         assert_eq!(r["level"], "good");
-        assert_eq!(r["reasons"], json!(["3 of 100 test runs failed"]));
-        // close: a risk, and the runs not done yet are named
+        assert_eq!(r["reasons"], json!(["3 of 100 tests failed"]));
+        // close: a risk, and the tests not run yet are named
         let mut r = release(3);
-        with_runs(&mut r, &runs);
+        with_runs(&mut r, &runs, &planned);
         assert_eq!(r["level"], "risk");
         assert_eq!(
             r["reasons"],
-            json!(["1 of 4 test runs failed", "1 of 4 test runs not run yet"])
+            json!(["1 of 4 tests failed", "1 of 4 tests not run yet"])
         );
         // no results read: nothing changes
         let mut r = release(3);
-        with_runs(&mut r, &BTreeMap::new());
+        with_runs(&mut r, &RecentRuns::default(), &planned);
         assert!(r["runs"].is_null());
         assert_eq!(r["level"], "good");
         assert_eq!(release_runs_words(&r), "2 executions, no results read");
@@ -1720,7 +1785,7 @@ mod tests {
              "facts": null}]});
         let releases = json!({"releases": [
             {"project": "A", "version": "1.0", "release_date": "2026-01-05", "days_left": 4,
-             "level": "risk", "reasons": ["1 of 4 test runs failed"], "stories": 4, "done": 1,
+             "level": "risk", "reasons": ["1 of 4 tests failed"], "stories": 4, "done": 1,
              "with_tests": 2, "open_bugs": [], "executions": [{"key": "A-9"}],
              "runs": {"pass": 2, "fail": 1, "todo": 1, "executing": 0, "total": 4}}]});
         let plans = json!({"items": [
@@ -1740,7 +1805,7 @@ mod tests {
             "- Test runs in open executions: 3 of 4 run, 1 failed.",
             "- Overdue test plans and executions: 1.",
             "- Open NCRs: 2.",
-            "- Alpha 1.0 release on 2026-01-05 (in 4 days): 1 of 4 test runs failed",
+            "- Alpha 1.0 release on 2026-01-05 (in 4 days): 1 of 4 tests failed",
             "- A-9 1.0 regression: 2 days overdue (unassigned)",
             "- A-9 1.0 regression: 1 of 4 test runs failed",
             "- Alpha: 1 resolved NCR recurred",

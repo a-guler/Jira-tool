@@ -16,8 +16,9 @@ use crate::analyzer::{clip, coverage_map, fingerprint, language_rule, Analyzer};
 use crate::answer::{self, End, Read, Unread};
 use crate::bugs::steps_from_description;
 use crate::fit;
+use crate::last_results::xray_statuses;
 use crate::models::{Issue, TestRun, TestStep};
-use crate::release::{failed, is_result};
+use crate::release::{failed, is_result, passed};
 
 /// Steps are read from the test tool for at most this many tests with no description.
 pub const MAX_STEP_READS: usize = 150;
@@ -25,6 +26,8 @@ pub const MAX_STEP_READS: usize = 150;
 const MAX_ITEMS: usize = 200;
 /// At most this many automation candidates are listed.
 const MAX_CANDIDATES: usize = 50;
+/// Tests without a recent result that Xray is asked about.
+const MAX_ASKED: usize = 1000;
 /// The flaky check looks at this many latest results.
 const FLAKY_WINDOW: usize = 6;
 
@@ -47,13 +50,15 @@ pub fn histories(execs: &[(String, Vec<TestRun>)]) -> BTreeMap<String, History> 
     out
 }
 
+/// The latest results that passed or failed (true: failed); a blocked run says neither.
+fn outcomes(h: &History) -> impl Iterator<Item = bool> + '_ {
+    let clear = h.iter().filter(|(_, s)| failed(s) || passed(s));
+    clear.map(|(_, s)| failed(s)).take(FLAKY_WINDOW)
+}
+
 /// How often the result went from passed to failed or back in the latest results.
 pub fn flips(h: &History) -> usize {
-    let outcomes: Vec<bool> = h
-        .iter()
-        .take(FLAKY_WINDOW)
-        .map(|(_, s)| failed(s))
-        .collect();
+    let outcomes: Vec<bool> = outcomes(h).collect();
     outcomes.windows(2).filter(|w| w[0] != w[1]).count()
 }
 
@@ -406,12 +411,25 @@ impl Analyzer {
         // not run lately (tests made in the last week are new, not forgotten)
         let mut v = vec![];
         if !execs.is_empty() {
-            for i in info.iter().filter(|i| i.history.is_empty()) {
-                let created = crate::dates::day(&i.t.created);
-                if created.is_some_and(|c| crate::dates::days_between(c, today) < 7) {
-                    continue;
-                }
-                v.push(item(i.t, String::new()));
+            let fresh = |t: &Issue| {
+                let created = crate::dates::day(&t.created);
+                created.is_some_and(|c| crate::dates::days_between(c, today) < 7)
+            };
+            let old = info.iter().filter(|i| i.history.is_empty() && !fresh(i.t));
+            let old: Vec<&Issue> = old.map(|i| i.t).collect();
+            // run earlier, or in an execution that is not among the recent ones
+            let keys: Vec<String> = old.iter().take(MAX_ASKED).map(|t| t.key.clone()).collect();
+            let known = xray_statuses(self.jira.as_ref(), &keys).await;
+            for t in old {
+                let last = known.as_ref().and_then(|k| k.get(&t.key));
+                let note = match last.map(|s| (s, crate::run_status::kind(s))) {
+                    Some((_, "pass")) => "Last result in Xray: passed".to_string(),
+                    Some((_, "fail")) => "Last result in Xray: failed".to_string(),
+                    Some((s, _)) if is_result(s) => format!("Last result in Xray: {s}"),
+                    Some(_) => "Never run".to_string(),
+                    None => String::new(),
+                };
+                v.push(item(t, note));
             }
         }
         checks.push(("not_run", v));
@@ -434,11 +452,8 @@ impl Analyzer {
         let mut v = vec![];
         for i in &info {
             if flips(&i.history) >= 2 {
-                let seq: Vec<&str> = i
-                    .history
-                    .iter()
-                    .take(FLAKY_WINDOW)
-                    .map(|(_, s)| if failed(s) { "✗" } else { "✓" })
+                let seq: Vec<&str> = outcomes(&i.history)
+                    .map(|failed| if failed { "✗" } else { "✓" })
                     .collect();
                 v.push(item(
                     i.t,
@@ -863,6 +878,9 @@ mod tests {
         assert_eq!(failing_again(&hs["T-2"]), 2);
         assert_eq!(hs["T-2"][0].0, "E-3", "newest first");
         assert_eq!(flips(&h(&["PASS", "PASS", "FAIL", "FAIL"])), 1);
+        // a blocked run neither passed nor failed
+        let blocked = h(&["PASS", "BLOCKED", "PASS", "BLOCKED"]);
+        assert_eq!((flips(&blocked), failing_again(&blocked)), (0, 0));
         // only the latest results count
         assert_eq!(
             flips(&h(&[

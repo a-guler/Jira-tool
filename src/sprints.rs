@@ -271,12 +271,10 @@ impl Analyzer {
             (sprint, l)
         };
         let test_type = self.s.test_issue_type.to_lowercase();
-        let bug_like = |t: &str| {
-            let t = t.to_lowercase();
-            t.contains("bug") || t.contains("defect") || t == "hata"
-        };
         let (ncr_types, _) = self.ncr_types_for(project).await;
-        let is_bug = |t: &str| bug_like(t) || ncr_types.iter().any(|n| n.eq_ignore_ascii_case(t));
+        let is_bug = |t: &str| {
+            crate::bugs::is_bug_name(t) || ncr_types.iter().any(|n| n.eq_ignore_ascii_case(t))
+        };
         let (mut stories, mut bugs, mut other) = (vec![], vec![], 0usize);
         for i in issues {
             // a bug in the sprint is to be re-tested, even where bugs are analysed like stories
@@ -318,9 +316,14 @@ impl Analyzer {
             }
             bug_info
         };
-        let (recent, mut bug_info) =
-            tokio::join!(self.recent_execution_runs(project, ""), read_bugs);
-        let last = recent.last();
+        let tests: Vec<String> = stories
+            .iter()
+            .flat_map(|s| &s.links)
+            .filter(|l| l.issue_type.to_lowercase() == test_type)
+            .map(|l| l.key.clone())
+            .collect();
+        let ((last, results_note), mut bug_info) =
+            tokio::join!(self.last_results(project, &tests), read_bugs);
         for b in &bugs {
             bug_info.insert(b.key.clone(), b.clone());
         }
@@ -343,12 +346,10 @@ impl Analyzer {
             for t in &tests {
                 match last.get(t) {
                     Some(r) => {
-                        let ok = matches!(r.status.as_str(), "PASS" | "PASSED");
-                        let bad =
-                            matches!(r.status.as_str(), "FAIL" | "FAILED" | "BLOCKED" | "ABORTED");
-                        pass += ok as usize;
-                        fail += bad as usize;
-                        runs.push(json!({"test": t, "status": r.status, "execution": r.execution}));
+                        let kind = crate::run_status::kind(&r.status);
+                        pass += (kind == "pass") as usize;
+                        fail += (kind == "fail") as usize;
+                        runs.push(json!({"test": t, "status": r.status, "result": kind, "execution": r.execution}));
                     }
                     None => runs.push(json!({"test": t, "status": "", "execution": ""})),
                 }
@@ -429,7 +430,7 @@ impl Analyzer {
                 "open_bugs": open_bugs,
             },
             "results": !last.is_empty(),
-            "results_note": recent.note,
+            "results_note": results_note,
             "analysed": !rows.is_empty(),
         }))
     }

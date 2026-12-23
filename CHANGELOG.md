@@ -2,6 +2,34 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.90.0
+- Test results: every page now uses the last result of a test, wherever it was run. The app compares its own reading with the status that Xray shows, so results from older executions and from other Jira projects are included. Requires Xray on Data Center or Server.
+- Test results: your own result statuses in Xray, such as "PASSED WITH REMARKS", now count as passed or failed, as they are mapped in the Xray settings. Until now, they counted as neither. Blocked and aborted runs no longer count as failed on some pages.
+- Releases and Release sign-off: each test counts once, with its last result. Until now, a test that passed its retest still counted as failed in Releases, and Release sign-off used the newest execution instead of the last run.
+- Releases and Release sign-off: the tests of the release's test plans are included. Plan tests that are in no execution are listed as not run, and executions of these plans without a version count as well.
+- Releases and Release sign-off: a story with a test that was linked after the last analysis no longer appears as a story without tests. Up to 3000 issues of a release are read instead of 1000, with a note if there are more.
+- Release sign-off: open critical NCRs are included in the tile for critical bugs, as in the exit criteria.
+- Portfolio: a test that is linked with a requirement counts wherever it was run, also in an execution of the product. For projects that are one part of a Jira project, the test figures include only their own tests.
+- Sprint: tests of other Jira projects now have a result.
+- NCR verification: shows the last result of each verification test. When checking whether a problem was reported again, all bugs of the project are considered, whatever their issue type is called.
+- Conformance matrix: a clause is shown as passed only when all of its tests have passed. Until now, a blocked test was sufficient.
+- Health checks: blocked runs no longer make a test "Flaky" or "Repeatedly failing". For tests that were not run recently, the last result known to Xray is shown.
+- Test runs: the pass rate is calculated in the same way on all pages: passed tests of all tests that have a result. A failed test that has passed a later run is no longer listed as failing.
+
+### Türkçe
+- Test sonuçları: her sayfa artık bir testin nerede çalıştırıldığına bakmadan son sonucunu kullanır. Uygulama kendi okuduğunu Xray'in gösterdiği durumla karşılaştırır; böylece eski koşumlardaki ve başka Jira projelerindeki sonuçlar da dahil edilir. Xray Data Center veya Server gerekir.
+- Test sonuçları: Xray'de tanımladığınız "PASSED WITH REMARKS" gibi kendi sonuç durumlarınız artık Xray ayarlarındaki eşlemeye göre başarılı veya başarısız sayılır. Şimdiye kadar ikisi de sayılmıyordu. Engellenen ve durdurulan koşumlar artık bazı sayfalarda başarısız sayılmaz.
+- Sürümler ve Sürüm onayı: her test bir kez, son sonucuyla sayılır. Şimdiye kadar tekrar testini geçen bir test Sürümler sayfasında hâlâ başarısız sayılıyor, Sürüm onayı ise son çalıştırma yerine en yeni koşumu kullanıyordu.
+- Sürümler ve Sürüm onayı: sürümün test planlarındaki testler dahil edilir. Hiçbir koşumda bulunmayan plan testleri koşulmamış olarak listelenir; bu planların sürüm bilgisi olmayan koşumları da sayılır.
+- Sürümler ve Sürüm onayı: son analizden sonra testi bağlanan bir hikâye artık testsiz hikâye olarak görünmez. Bir sürümün 1000 yerine 3000 kaydına kadar okunur; daha fazlası varsa belirtilir.
+- Sürüm onayı: açık kritik NCR'ler, çıkış kriterlerinde olduğu gibi kritik hatalar kutusuna da dahildir.
+- Portföy: bir gereksinime bağlı test, nerede çalıştırıldığına bakılmaksızın sayılır; ürünün koşumlarındaki sonuçlar da buna dahildir. Bir Jira projesinin yalnızca bir parçası olan projelerde test rakamları yalnızca kendi testlerini içerir.
+- Sprint: başka Jira projelerindeki testlerin de artık sonucu vardır.
+- NCR doğrulama: her doğrulama testinin son sonucunu gösterir. Bir sorunun yeniden bildirilip bildirilmediği kontrol edilirken, kayıt türünün adı ne olursa olsun projenin tüm hataları dikkate alınır.
+- Uygunluk matrisi: bir madde ancak tüm testleri geçtiğinde başarılı gösterilir. Şimdiye kadar engellenmiş bir test yeterli oluyordu.
+- Sağlık kontrolleri: engellenen koşumlar artık bir testi "Kararsız" veya "Sürekli başarısız" yapmaz. Yakın zamanda koşulmayan testlerde Xray'in bildiği son sonuç gösterilir.
+- Test koşumları: başarı oranı tüm sayfalarda aynı şekilde hesaplanır: sonucu olan tüm testler içinde başarılı olanlar. Sonraki bir koşumda geçen başarısız bir test artık başarısız olarak listelenmez.
+
 ## 0.89.0
 - Tests of other Jira projects: a test that is linked with a story, for example by "tested by", now counts wherever it is. Until now, tests were read only from the project of the story, so the story appeared to have no test. This applies to Coverage, Traceability, Regression and the Portfolio, including the results of these tests.
 - Test results: when a test was run in several executions, the result of the last run counts. Until now, it was the result of the execution that was edited last, so an old failure could reappear.

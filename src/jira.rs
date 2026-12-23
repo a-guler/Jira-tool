@@ -17,6 +17,7 @@ use crate::models::{
     RunDetail, RunStatuses, RunStep, RunUpdate, Sprint, TestRun, TestStep, Version,
 };
 use crate::polite::{Gate, SendVia};
+use crate::release::LastRun;
 use crate::sync::Locked;
 use crate::trouble::{self, json_of, Reached, Refused};
 
@@ -179,6 +180,19 @@ pub trait JiraApi: Send + Sync {
     /// When each test of an execution was run: (test, day YYYY-MM-DD) for the runs that have a
     /// result. None: the test tool does not say.
     async fn run_dates(&self, _execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
+        Ok(None)
+    }
+    /// The status the test tool itself shows for each of these tests: of its last run, wherever
+    /// that was. None: it does not tell.
+    async fn test_statuses(&self, _tests: &[String]) -> Result<Option<HashMap<String, String>>> {
+        Ok(None)
+    }
+    /// All runs of a test, in every execution. None: the test tool does not tell.
+    async fn runs_of_test(&self, _test: &str) -> Result<Option<Vec<LastRun>>> {
+        Ok(None)
+    }
+    /// The test executions of a test plan. None: the test tool does not tell.
+    async fn plan_executions(&self, _plan: &str) -> Result<Option<Vec<String>>> {
         Ok(None)
     }
     /// Add the bug `defect` to the run of `test` in `execution` (Xray Server / Data Center).
@@ -1304,7 +1318,11 @@ impl JiraClient {
                     .reached("Jira")
                     .context("asking for Xray")?;
                 let here = match r.status() {
-                    c if c.is_success() => true,
+                    c if c.is_success() => {
+                        // what the team's own results mean
+                        crate::run_status::learn(&r.json().await.unwrap_or_default());
+                        true
+                    }
                     // it is there, this account may not read its settings
                     StatusCode::FORBIDDEN => true,
                     StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => false,
@@ -1967,6 +1985,15 @@ pub fn run_day(when: &str) -> Option<String> {
         .map(|d| d.to_string())
 }
 
+/// The day a test run of Xray was finished.
+pub(crate) fn finished(run: &Value) -> Option<String> {
+    let when = ["finishedOnIso", "finishedOn", "executedOn"]
+        .iter()
+        .map(|f| str_at(run, &[f]))
+        .find(|s| !s.is_empty())?;
+    run_day(when)
+}
+
 #[async_trait]
 impl JiraApi for JiraClient {
     fn forget(&self) {
@@ -2585,7 +2612,10 @@ impl JiraApi for JiraClient {
             }
             return Ok(None);
         };
-        self.xray_here.set(true);
+        // asked once, for what the team's own results mean; Xray is there either way
+        if self.xray_here().await.is_err() {
+            self.xray_here.set(true);
+        }
         Ok(Some(
             runs.iter()
                 .map(|r| TestRun {
@@ -2611,13 +2641,19 @@ impl JiraApi for JiraClient {
         };
         let dated = |r: &Value| {
             let test = str_at(r, &["testKey"]);
-            let when = ["finishedOnIso", "finishedOn", "executedOn"]
-                .iter()
-                .map(|f| str_at(r, &[f]))
-                .find(|s| !s.is_empty())?;
-            Some((test.to_string(), run_day(when)?)).filter(|(t, _)| !t.is_empty())
+            Some((test.to_string(), finished(r)?)).filter(|(t, _)| !t.is_empty())
         };
         Ok(Some(runs.iter().filter_map(dated).collect()))
+    }
+
+    async fn test_statuses(&self, tests: &[String]) -> Result<Option<HashMap<String, String>>> {
+        self.read_test_statuses(tests).await
+    }
+    async fn runs_of_test(&self, test: &str) -> Result<Option<Vec<LastRun>>> {
+        self.read_runs_of_test(test).await
+    }
+    async fn plan_executions(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        self.read_plan_executions(plan).await
     }
 
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {

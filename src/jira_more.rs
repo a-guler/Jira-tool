@@ -14,6 +14,7 @@ use super::{
 use crate::config::JiraDeployment;
 use crate::models::{IssueComment, TestStep};
 use crate::polite::SendVia;
+use crate::release::LastRun;
 use crate::trouble::Reached;
 
 /// The field of a test execution that names its test plans.
@@ -367,6 +368,75 @@ impl JiraClient {
             }
         }
         Ok(Some(keys))
+    }
+
+    /// This Jira has an Xray of its own.
+    async fn own_xray(&self) -> Result<bool> {
+        let server = self.xray.is_none() && self.s.jira_deployment == JiraDeployment::Server;
+        Ok(server && self.xray_here().await?)
+    }
+
+    /// Xray's list at `path`. None: this Jira has no Xray of its own, or not this list.
+    async fn xray_list(&self, path: &str) -> Result<Option<Vec<Value>>> {
+        if !self.own_xray().await? {
+            return Ok(None);
+        }
+        let r = self
+            .req(Method::GET, path)
+            .send_via(&self.gate)
+            .await
+            .reached("Jira")?;
+        if r.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let v = json_of("Jira", r).await.context("reading from Xray")?;
+        Ok(v.as_array().cloned())
+    }
+
+    /// See [`crate::jira::JiraApi::test_statuses`].
+    pub(super) async fn read_test_statuses(
+        &self,
+        tests: &[String],
+    ) -> Result<Option<HashMap<String, String>>> {
+        let path = format!("/rest/raven/1.0/api/test?keys={}", tests.join(";"));
+        let list = self.xray_list(&path).await?;
+        let of = |t: &Value| {
+            let status = str_at(t, &["status"]).to_uppercase();
+            Some((str_at(t, &["key"]).to_string(), status))
+                .filter(|(k, s)| !(k.is_empty() || s.is_empty()))
+        };
+        Ok(list.map(|l| l.iter().filter_map(of).collect()))
+    }
+
+    /// See [`crate::jira::JiraApi::runs_of_test`].
+    pub(super) async fn read_runs_of_test(&self, test: &str) -> Result<Option<Vec<LastRun>>> {
+        let path = format!("/rest/raven/1.0/api/test/{test}/testruns");
+        let list = self.xray_list(&path).await?;
+        let of = |r: &Value| {
+            let names = ["testExecKey", "testExecIssueKey", "testExecutionKey"];
+            LastRun {
+                status: str_at(r, &["status"]).to_uppercase(),
+                execution: names
+                    .iter()
+                    .map(|f| str_at(r, &[f]))
+                    .find(|k| !k.is_empty())
+                    .unwrap_or_default()
+                    .to_string(),
+                day: crate::jira::finished(r).unwrap_or_default(),
+            }
+        };
+        Ok(list.map(|l| l.iter().map(of).collect()))
+    }
+
+    /// See [`crate::jira::JiraApi::plan_executions`].
+    pub(super) async fn read_plan_executions(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        if !self.own_xray().await? {
+            return Ok(None);
+        }
+        let path = format!("/rest/raven/1.0/api/testplan/{plan}/testexecution");
+        let list = self.xray_pages(&path, "key").await?;
+        let key = |e: &Value| str_at(e, &["key"]).to_string();
+        Ok(list.map(|l| l.iter().map(key).filter(|k| !k.is_empty()).collect()))
     }
 
     pub(super) async fn fill_plan(&self, plan: &str, tests: &[String]) -> Result<()> {

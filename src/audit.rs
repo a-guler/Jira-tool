@@ -20,6 +20,7 @@ use crate::models::{
     TestRun, TestStep, Version,
 };
 use crate::privacy::check_whole;
+use crate::release::LastRun;
 use crate::store::Store;
 
 /// Issues the app created more than once (e.g. a double click before 0.38): the same type and
@@ -722,6 +723,15 @@ impl JiraApi for Audited {
     }
     async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
         self.inner.run_dates(execution_key).await
+    }
+    async fn test_statuses(&self, tests: &[String]) -> Result<Option<HashMap<String, String>>> {
+        self.inner.test_statuses(tests).await
+    }
+    async fn runs_of_test(&self, test: &str) -> Result<Option<Vec<LastRun>>> {
+        self.inner.runs_of_test(test).await
+    }
+    async fn plan_executions(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        self.inner.plan_executions(plan).await
     }
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         self.inner.test_steps(key).await

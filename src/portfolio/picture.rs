@@ -50,7 +50,14 @@ impl World {
             let of = all.chain(&side.loose).filter(|t| t.open && t.kind == kind);
             of.map(|t| &t.key).collect::<BTreeSet<_>>().len()
         };
-        let bad = |r: &&super::read::Ran| failed(&r.status);
+        // the executions of a Jira project hold the tests of all its parts: only those of this one
+        let part = self.map.item(id).is_some_and(|i| !i.components.is_empty());
+        let mine: BTreeSet<&String> = side.abilities.iter().flat_map(|a| &a.tests).collect();
+        let ran = side
+            .results
+            .iter()
+            .filter(|(t, _)| !part || mine.contains(t));
+        let ran: Vec<_> = ran.map(|(_, r)| r).collect();
         Some(Facts {
             stories: side.abilities.len(),
             with_test: side
@@ -58,8 +65,8 @@ impl World {
                 .iter()
                 .filter(|a| !a.tests.is_empty())
                 .count(),
-            ran: side.results.len(),
-            failed: side.results.values().filter(bad).count(),
+            ran: ran.len(),
+            failed: ran.iter().filter(|r| failed(&r.status)).count(),
             open_ncrs: open("ncr"),
             open_bugs: open("bug"),
             read_at: side.read_at.clone(),

@@ -64,15 +64,15 @@ async fn a_release_is_signed_off_from_its_report() {
         ["SHOP-3", "SHOP-4"]
     );
     // the newest result of each test: SHOP-101/102 passed and SHOP-103 failed in SHOP-401,
-    // SHOP-104 waits in SHOP-402
-    assert_eq!(r["tests"]["total"], 4);
+    // SHOP-104 waits in SHOP-402; SHOP-105 is in the test plan, but in no execution
+    assert_eq!(r["tests"]["total"], 5);
     assert_eq!(r["tests"]["passed"], 2);
     assert_eq!(r["tests"]["failed"], 1);
-    assert_eq!(r["tests"]["not_run"], 1);
+    assert_eq!(r["tests"]["not_run"], 2);
     assert_eq!(r["tests"]["pass_rate"], 66.7);
     assert_eq!(keys(&r["failing"], "test"), ["SHOP-103"]);
     assert_eq!(r["failing"][0]["execution"], "SHOP-401");
-    assert_eq!(keys(&r["not_run"], "test"), ["SHOP-104"]);
+    assert_eq!(keys(&r["not_run"], "test"), ["SHOP-104", "SHOP-105"]);
     // SHOP-402 has 2.4 in Affects Version/s only, and is found all the same
     assert_eq!(keys(&r["executions"], "key"), ["SHOP-402", "SHOP-401"]);
     assert_eq!(keys(&r["plans"], "key"), ["SHOP-400"]);
@@ -83,7 +83,7 @@ async fn a_release_is_signed_off_from_its_report() {
     );
     assert_eq!(
         criterion(&r, "executed")["text"],
-        "1 of 4 tests has not run yet"
+        "2 of 5 tests have not run yet"
     );
     assert_eq!(
         criterion(&r, "pass_rate")["text"],
@@ -334,11 +334,11 @@ async fn the_sign_off_document_follows_the_output_language() {
         "**Önerilen karar: Yayına çıkamaz** (henüz onaylanmadı)",
         "## Çıkış kriterleri",
         "| ❌ | 3 hikâyeden 2 tanesinin testi yok |",
-        "| ❌ | 4 testten 1 tanesi henüz koşulmadı |",
+        "| ❌ | 5 testten 2 tanesi henüz koşulmadı |",
         "| ❌ | Başarı oranı %67 (hedef %95) |",
-        "| ❌ | 1 açık kritik hata |",
+        "| ❌ | 1 açık kritik hata veya NCR |",
         "| ❌ | 3 hikâye henüz bitmedi (tavsiye niteliğinde) |",
-        "- Testler: 2 test koşumunda 4 test: 2 başarılı, 1 başarısız, 1 koşulmadı (başarı oranı %67)",
+        "- Testler: 5 (2 test koşumu): 2 başarılı, 1 başarısız, 2 koşulmadı (başarı oranı %67)",
         "## Başarısız testler (1)",
         "| Test | Özet | Koşum | Hatalar |",
         "## Testi olmayan hikâyeler (2)",
@@ -434,11 +434,11 @@ async fn releases_can_be_compared_in_numbers() {
     assert_eq!(n["coverage_score"], Value::Null);
     assert_eq!(
         (&n["tests"], &n["tests_run"], &n["failed"]),
-        (&json!(4), &json!(3), &json!(1))
+        (&json!(5), &json!(3), &json!(1))
     );
     assert_eq!(
         (&n["tests_run_pct"], &n["pass_rate"]),
-        (&json!(75.0), &json!(66.7))
+        (&json!(60.0), &json!(66.7))
     );
     assert_eq!(
         (&n["suggested"], &n["signed"]),

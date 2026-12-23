@@ -1544,7 +1544,7 @@ const HELP = {
   tracking: ["All test executions with their results. Open an execution to view its tests, record results and report bugs."],
   release: ["Existing tests recommended for a release: tests of its stories (must), tests of other stories in the same components, ranked by priority and NCR history (should and could), and regression tests for NCRs in those components. No data is sent to the AI."],
   signoff: ["Release readiness. Stories are assigned by Fix Version; test executions, test plans and bugs by Fix Version or Affects Version.",
-    "Suggested decision: No go if a critical bug is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks."],
+    "Suggested decision: No go if a critical bug or NCR is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks."],
   compare: ["▲ and ▼ show the difference from the release to the left; percentages in points. Tests count with their latest result, stories with their current status in Jira."],
   ncrs: ["Resolved NCRs whose fix is not yet verified, and NCRs that are still open."],
   ncr: ["For every closed NCR, the app checks that a verification test exists, the root cause is clear, the corrective action is specific, no later NCR or bug reports the same problem, and a fix is linked.", "A verification test is drafted for NCRs without one."],
@@ -3229,7 +3229,7 @@ function needsList(v) {
           b.quote ? el("div", { class: "pf-sub muted pf-quote", title: "Text of the product that shows the match" }, el("q", { translate: "no" }, b.quote)) : null,
           b.from_version ? el("div", { class: "pf-sub f-latx" }, `from version ${b.from_version}, in use: ${b.used_version}`) : null, b.cap_changed ? el("div", { class: "pf-sub s-mid" }, "capability changed since the comparison") : null, b.need_changed ? el("div", { class: "pf-sub s-mid" }, "requirement changed since the comparison") : null)), by.length ? null : el("span", { class: "muted" }, "–")),
       el("td", { class: "pf-delta" }, delta ? el("div", { translate: "no" }, delta) : el("span", { class: "muted" }, "–"), deltaTags(x)),
-      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified !== "no_test" ? x.verified : whole ? "no_joint" : "no_delta", tr1("Latest result in the test executions of this project")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)])), failedRuns(x)] : verChip("no_test")),
+      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified !== "no_test" ? x.verified : whole ? "no_joint" : "no_delta", tr1("Last result of its tests")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)])), failedRuns(x)] : verChip("no_test")),
       el("td", { class: "pt-go" }, menuBtn("⋯", [likely(x) ? { label: "Confirm the match", hint: "By the capabilities listed", onclick: () => confirmFit([x.id]) } : null, { label: "Set the result…", hint: "In the product, partly, not in the product or project-specific", onclick: () => decideFit([x.id]) }, matched(x) ? { label: "Reject the match", hint: "The product does not provide it", onclick: () => rejectFit([x.id]) } : null, byHand ? { label: "Remove the manual result", hint: "The next comparison decides.", onclick: () => putFit({ from: v.id, to: byHand, needs: [x.id], status: "auto" }) } : null,
         x.jira ? { label: "Open the project's test drafts", onclick: () => openProject(v.project, "drafts") } : null], { cls: "small", title: "Actions", aria: "Actions" })));
   };
@@ -3258,7 +3258,7 @@ async function rejectFit(ids) {
 }
 // Which tests failed, and where: a product's test that failed does not outweigh the project's own.
 function failedRuns(x) {
-  const line = f => el("div", { class: "pf-sub " + (f.of ? "s-mid" : "s-bad") }, f.of ? el("span", { class: "muted", translate: "no" }, f.of + ": ") : null, jk(f.key), " ", el("span", {}, "failed in"), " ", jk(f.execution));
+  const line = f => el("div", { class: "pf-sub " + (f.of ? "s-mid" : "s-bad") }, f.of ? el("span", { class: "muted", translate: "no" }, f.of + ": ") : null, jk(f.key), " ", f.execution ? [el("span", {}, "failed in"), " ", jk(f.execution)] : el("span", {}, "failed"));
   return x.failures.length ? [x.failures.slice(0, 3).map(line), x.failures.length > 3 ? el("div", { class: "muted pf-sub", title: x.failures.slice(3).map(f => f.key).join(", ") }, `+${x.failures.length - 3}`) : null] : null;
 }
 // The capabilities found by their text or a link do provide the requirements.
@@ -3714,7 +3714,7 @@ function openProjects(level = "") { Object.assign(PF, { item: "", only: "", need
 function renderStatus() {
   const p = LEAD.portfolio, r = LEAD.releases, t = LEAD.plans, box = $("#lead-status"), made = p.projects.filter(x => x.kind === "product"), own = p.projects.filter(x => x.kind !== "product");
   const sum = (l, k) => l.reduce((a, x) => a + (x.facts?.[k] || 0), 0), stories = sum(p.projects, "stories"), tested = sum(p.projects, "with_test"), known = p.projects.some(x => x.facts);
-  const execs = (t?.items || []).filter(i => !i.done && i.kind === "execution"), rs = runSum(execs), passRate = rs.pass + rs.fail ? Math.round(100 * rs.pass / (rs.pass + rs.fail)) : null, ran = rs.total - rs.todo - rs.executing;
+  const execs = (t?.items || []).filter(i => !i.done && i.kind === "execution"), rs = runSum(execs), ran = rs.total - rs.todo - rs.executing, passRate = ran ? Math.round(100 * rs.pass / ran) : null;
   const ncrs = sum(p.projects, "open_ncrs"), recurred = p.projects.reduce((a, x) => a + (x.ncrs_recurred || 0), 0), withNcrs = p.projects.filter(x => x.facts?.open_ncrs).length;
   const loadingJira = !r && !LEAD.jiraError;
   setRead("lead-status", r?.read_at, () => loadStatus(true), loadingJira);
@@ -3771,7 +3771,7 @@ function renderReleases() {
   const issue = (i, ...extra) => el("li", {}, jk(i.key), " ", el("span", { translate: "no" }, i.summary || ""), extra.filter(Boolean).map(x => [" ", x]));
   const share = (a, b) => el("td", { title: tr1(`${a} of ${b}`) }, b ? el("div", { class: "pf-fig2" }, el("b", {}, `${Math.round(100 * a / b)}%`), shareBar(a, b)) : el("span", { class: "muted" }, "–"));
   const details = x => el("tr", { class: "rel-det" }, el("td", { colspan: 8 },
-    x.reasons.length ? el("ul", { class: "rel-whys" }, x.reasons.map(t => el("li", {}, t))) : el("p", { class: "s-ok" }, "✓ Every story has a test, no open NCRs or bugs, no failed test runs"),
+    x.reasons.length ? el("ul", { class: "rel-whys" }, x.reasons.map(t => el("li", {}, t))) : el("p", { class: "s-ok" }, "✓ Every story has a test, no open NCRs or bugs, no failed tests"),
     x.analysed || !x.stories ? null : el("p", { class: "muted pf-sub" }, "Whether a story has a test is taken from the links in Jira: the project has not been analysed with AI."),
     el("div", { class: "rel-lists" },
       list("Stories without a test", x.without_tests, i => issue(i, i.status ? el("span", { class: "muted" }, i.status) : null)),
@@ -4369,7 +4369,7 @@ async function loadVerify() {
             n.verdict && !(n.flags || []).some(f => f.kind === "weak_action") ? el("li", { class: "muted" }, n.verdict.reason) : null)
           : el("span", { class: "muted" }, n.verdict === null ? "Not checked by the AI (failed or over budget)" : "–"),
           keyList(n.recurrences, "Reported again in:")),
-        el("td", {}, (n.tests || []).length ? n.tests.join(", ") : el("span", { class: "s-bad" }, "none"),
+        el("td", {}, (n.tests || []).length ? n.tests.map(t => { const r = n.results?.[t]; return el("div", {}, jk(t), " ", r ? el("span", { title: [r.execution, r.day].filter(Boolean).join(" · ") }, runPill(r.status, r.result)) : n.results ? el("span", { class: "muted" }, "not run") : null); }) : el("span", { class: "s-bad" }, "none"),
           n.possible_tests?.length ? el("div", {}, el("span", { class: "muted" }, "Possibly tested by (not linked):"),
             n.possible_tests.map(x => el("div", { class: "maybe-row" }, el("span", { title: x.summary || "" }, jk(x.key || x)),
               el("button", { class: "small", title: `Link ${x.key || x} to ${n.key} in Jira`, onclick: e => linkTest(e.target, { key: x.key || x, summary: x.summary || "" }, n) }, "Link")))) : null,
@@ -4432,7 +4432,7 @@ function renderRelease(busy) {
         trkKpi(s.stories.length, `Stories in ${s.version}`),
         ...["must", "should", "could"].map(k => el("div", { class: "kpi" }, el("div", { class: "v" }, s.counts[k]), el("div", { class: "l" }, { must: "Must run", should: "Should run", could: "Could run" }[k]))),
         el("div", { class: "kpi" }, el("div", { class: `v ${s.untested_stories.length ? "s-bad" : ""}` }, s.untested_stories.length), el("div", { class: "l" }, "Stories in the release without tests")),
-        s.runs_read ? el("div", { class: "kpi" }, el("div", { class: `v ${s.failed_last_time ? "s-bad" : ""}` }, s.failed_last_time), el("div", { class: "l" }, "Failed in their last run")) : null),
+        s.runs_read ? el("div", { class: "kpi" }, el("div", { class: `v ${s.failed_last_time ? "s-bad" : ""}` }, s.failed_last_time), el("div", { class: "l" }, "Not passed in their last run")) : null),
       s.runs_read || s.results_note ? null : el("p", { class: "muted" }, "Last run results not available (they come from Xray: on Jira Cloud add the Xray API key in Settings → Jira)."),
       s.tests.length ? execCard(key, s) : null,
       s.untested_stories.length ? (() => {
@@ -4450,10 +4450,10 @@ function renderRelease(busy) {
           el("td", {}, el("span", { class: "tier " + x.tier }, x.tier)),
           el("td", {}, jk(x.key), el("div", {}, x.summary), x.needs_update ? el("div", { class: "s-mid", style: "font-size:12px" }, "⚠ may need updating first (its story changed)") : null),
           el("td", {}, el("ul", { class: "flags" }, x.reasons.map(r => el("li", {}, r)))),
-          el("td", { style: "white-space:nowrap" }, x.last_run ? [el("span", { class: "run " + runClass(x.last_run.status) }, runLabel(x.last_run.status)), el("div", { class: "muted", style: "font-size:12px" }, x.last_run.execution)] : el("span", { class: "muted" }, "–")),
+          el("td", { style: "white-space:nowrap" }, x.last_run ? [el("span", { class: "run " + runClass(x.last_run) }, runLabel(x.last_run.status)), el("div", { class: "muted", style: "font-size:12px" }, x.last_run.execution)] : el("span", { class: "muted" }, "–")),
           el("td", { style: "white-space:nowrap" }, x.stories.join(", ")))))) : el("div", { class: "empty" }, "No existing tests are linked to these stories or components.")));
 }
-const runClass = st => /^(PASS|PASSED)$/.test(st) ? "pass" : /^(FAIL|FAILED|BLOCKED|ABORTED)$/.test(st) ? "fail" : "todo";
+const runClass = r => r.result === "pass" || r.result === "fail" ? r.result : "todo"; // result: what the status means (a team can have its own)
 const runLabel = st => ({ PASS: "Passed", PASSED: "Passed", FAIL: "Failed", FAILED: "Failed", BLOCKED: "Blocked", ABORTED: "Aborted", TODO: "To do", EXECUTING: "Running" }[st] || st);
 // "Create test execution": the chosen tiers' tests become a Test Execution for the release in Jira.
 function execCard(key, s) {
@@ -4819,7 +4819,7 @@ function renderSignoff(busy) {
   if (!vers.length) return fill(box, bar, el("div", { class: "empty" }, "This project has no versions (releases) in Jira. A sign-off is for one release."));
   if (!d) return fill(box, bar);
   const t = d.tests, st = d.stories, without = st.without_tests || [];
-  const critical = d.bugs.filter(b => b.critical && !b.ncr).length, ncrs = d.bugs.filter(b => b.ncr).length;
+  const critical = d.bugs.filter(b => b.critical).length, ncrs = d.bugs.filter(b => b.ncr).length;
   const ran = t.total - t.not_run;
   const crit = el("div", { class: "card sgn-crit" }, el("h3", {}, "Exit criteria"),
     el("ul", {}, d.criteria.map(c => el("li", { class: c.ok ? "ok" : c.advisory ? "adv" : "bad" },
@@ -4835,7 +4835,7 @@ function renderSignoff(busy) {
       trkKpi(`${st.total - without.length} of ${st.total}`, "Stories with tests", without.length ? "s-bad" : st.total ? "s-ok" : ""),
       trkKpi(`${ran} of ${t.total}`, "Tests run", t.not_run ? "s-mid" : t.total ? "s-ok" : ""),
       trkKpi(t.pass_rate == null ? "–" : Math.round(t.pass_rate) + "%", "Pass rate (goal 95%)", rateCls(t.pass_rate), `${t.passed} passed, ${t.failed} failed${t.other ? `, ${t.other} blocked or other` : ""}`),
-      trkKpi(critical, "Open critical bugs", critical ? "s-bad" : "s-ok"),
+      trkKpi(critical, "Open critical bugs and NCRs", critical ? "s-bad" : "s-ok"),
       trkKpi(ncrs, "Open NCRs", ncrs ? "s-mid" : "")),
     el("div", { class: "sgn-grid" }, crit,
       burnChart(d.burndown, "Burndown: test runs still to do, per day", "Still to do", { extra: "Every test of every execution in the release counts, so a test in two executions counts twice; an execution counts from the day it was created." })
@@ -4948,14 +4948,14 @@ function sgnLists(d) {
   const without = d.stories.without_tests || [];
   return folds(
     fold("Failing tests", d.failing.length, true, tbl(["Test", "Result", "Execution", "Bugs"], d.failing.map(f => el("tr", {},
-      el("td", {}, jk(f.test), el("div", {}, f.summary)), el("td", {}, runPill(f.status, runClass(f.status) === "pass" ? "pass" : runClass(f.status) === "fail" ? "fail" : "other")),
-      el("td", {}, jk(f.execution)),
+      el("td", {}, jk(f.test), el("div", {}, f.summary)), el("td", {}, runPill(f.status, "fail")),
+      el("td", {}, f.execution ? jk(f.execution) : "–"),
       el("td", {}, f.bugs.length ? f.bugs.map(b => el("div", {}, jk(b.key), " ", el("span", { class: "muted" }, b.status))) : el("span", { class: "muted" }, "none linked")))))),
     fold("Open bugs and NCRs", d.bugs.length, true, tbl(["Issue", "Type", "Status", "Severity · priority"], d.bugs.map(b => el("tr", {},
       el("td", {}, jk(b.key), b.critical ? el("span", { class: "tier must", style: "margin-left:6px" }, "critical") : null, el("div", {}, b.summary)),
       el("td", {}, b.type), el("td", {}, b.status), el("td", {}, sev(b)))))),
     fold("Not run yet", d.not_run.length, d.not_run.length <= 10, tbl(["Test", "Execution"], d.not_run.map(r => el("tr", {},
-      el("td", {}, jk(r.test), el("div", {}, r.summary)), el("td", {}, jk(r.execution)))))),
+      el("td", {}, jk(r.test), el("div", {}, r.summary)), el("td", {}, r.execution ? jk(r.execution) : el("span", { class: "s-mid" }, "in the test plan only")))))),
     fold("Stories without tests", without.length, without.length <= 10, tbl(["Story", "Status", ""], without.map(s => el("tr", {},
       el("td", {}, jk(s.key), el("div", {}, s.summary)), el("td", {}, s.status),
       el("td", { class: "sui-act" }, el("button", { class: "small", onclick: () => openDrafts(s.key), title: "The test case drafts for this story" }, "Test drafts")))))),
@@ -5090,7 +5090,7 @@ function execList(d, execs) {
   // the shown executions' runs added up
   const sum = { pass: 0, fail: 0, todo: 0, executing: 0, other: 0, total: 0 };
   shown.forEach(i => i.runs && Object.keys(sum).forEach(k => sum[k] += i.runs[k] || 0));
-  const passRate = sum.pass + sum.fail ? Math.round(100 * sum.pass / (sum.pass + sum.fail)) : null;
+  const done = sum.total - sum.todo - sum.executing, passRate = done ? Math.round(100 * sum.pass / done) : null;
   const shownKeys = new Set(shown.map(i => i.key));
   const failing = x.failing.map(f => ({ ...f, executions: f.executions.filter(e => shownKeys.has(e)) })).filter(f => f.executions.length);
   const byKey = el("form", { class: "exec-open", onsubmit: e => { e.preventDefault(); openExecution(e.target.elements.k.value); } },
@@ -5740,7 +5740,7 @@ const SUITE_CHECKS = {
   stale: ["Story changed since", "The story changed after the test was last edited: verify that the test still matches it.", "mid"],
   duplicates: ["Possible duplicates", "Identical titles, or tests of one story with nearly the same content: merge them or make the difference clear.", "mid"],
   titles: ["Unclear titles", "A title should state what is verified, so the test can be found and understood in a test run.", "mid"],
-  not_run: ["Not run recently", "No result in the test executions of the last 120 days: still needed, or obsolete?", ""],
+  not_run: ["Not run recently", "No result in the recent test executions of the project: still needed, or obsolete?", ""],
 };
 const suiteFw = () => { try { return localStorage.getItem("automation-fw") || "playwright-ts"; } catch { return "playwright-ts"; } };
 

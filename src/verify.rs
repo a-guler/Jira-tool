@@ -209,19 +209,23 @@ impl Analyzer {
     pub async fn verify_ncrs(&self, project: &str, tracker: &Tracker) -> Result<Value> {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
-        let (fetched, ncrs) = tokio::join!(self.fetch_all(project), self.fetch_ncrs_noted(project));
+        // bugs of every type and status, also where they are not analysed like stories
+        let (fetched, ncrs, bugs) = tokio::join!(
+            self.fetch_all(project),
+            self.fetch_ncrs_noted(project),
+            self.bugs_of(project),
+        );
         let (fetched, (ncrs, type_note)) = (fetched?, ncrs?);
-        // a bug fixed since counts as well
-        let (reqs, tests) = (fetched.all(), fetched.tests);
+        let bugs = bugs.unwrap_or_else(|e| {
+            tracing::warn!("{project}: bugs not read: {e:#}");
+            let of = fetched.all().into_iter();
+            of.filter(|r| crate::bugs::is_bug_name(&r.issue_type))
+                .collect()
+        });
+        let tests = fetched.tests;
         let resolved: Vec<&Issue> = ncrs.iter().filter(|n| n.done).collect();
         // what can show a problem came back: NCRs and bugs
-        let later: Vec<&Issue> = ncrs
-            .iter()
-            .chain(
-                reqs.iter()
-                    .filter(|r| r.issue_type.to_lowercase().contains("bug")),
-            )
-            .collect();
+        let later: Vec<&Issue> = ncrs.iter().chain(&bugs).collect();
 
         let mut rows: Vec<Value> = Vec::new();
         let mut blocks: Vec<(String, String, String)> = Vec::new(); // key, block, fingerprint
@@ -280,6 +284,23 @@ impl Analyzer {
                 "details": n.details.iter().map(|(l, v)| json!({"label": l, "value": v})).collect::<Vec<_>>(),
                 "tests": linked, "possible_tests": possible, "recurrences": recurrences, "flags": flags,
             }));
+        }
+        // how the linked tests went the last time, wherever they were run
+        let of = |r: &Value| r["tests"].as_array().cloned().unwrap_or_default();
+        let linked = rows.iter().flat_map(of);
+        let linked: Vec<String> = linked.filter_map(|t| Some(t.as_str()?.into())).collect();
+        if !linked.is_empty() {
+            let (last, _) = self.last_results(project, &linked).await;
+            for r in &mut rows {
+                let ran = of(r).into_iter().filter_map(|t| {
+                    let t = t.as_str()?;
+                    let l = last.get(t)?;
+                    let kind = crate::run_status::kind(&l.status);
+                    let run = json!({"status": l.status, "result": kind, "execution": l.execution, "day": l.day});
+                    Some((t.to_string(), run))
+                });
+                r["results"] = Value::Object(ran.collect());
+            }
         }
         tracker.set_total(resolved.len());
         tracker.reused(resolved.len() - blocks.len());

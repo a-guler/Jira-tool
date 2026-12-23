@@ -69,7 +69,8 @@ fn last_run_is_the_newest_result() {
         l.get("T-1"),
         Some(&LastRun {
             status: "FAIL".into(),
-            execution: "E-2".into()
+            execution: "E-2".into(),
+            ..Default::default()
         })
     );
     assert_eq!(l["T-2"].status, "PASS");

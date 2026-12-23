@@ -29,6 +29,7 @@ use crate::models::{
     Issue, IssueComment, IssueNews, JiraUser, LinkKind, NewFile, Project, RunDetail, RunStatuses,
     RunUpdate, Sprint, TestRun, TestStep, Version,
 };
+use crate::release::LastRun;
 use crate::sync::Locked;
 
 /// How long what rarely changes is kept.
@@ -267,6 +268,22 @@ impl JiraApi for Cached {
         )
         .await
     }
+    async fn test_statuses(&self, tests: &[String]) -> Result<Option<HashMap<String, String>>> {
+        let all: Vec<&str> = tests.iter().map(String::as_str).collect();
+        let name = format!("test-statuses:{}", crate::analyzer::fingerprint(&all));
+        self.get(name, READ_TTL, self.inner.test_statuses(tests))
+            .await
+    }
+    async fn runs_of_test(&self, test: &str) -> Result<Option<Vec<LastRun>>> {
+        let name = format!("test-runs:{test}");
+        self.get(name, READ_TTL, self.inner.runs_of_test(test))
+            .await
+    }
+    async fn plan_executions(&self, plan: &str) -> Result<Option<Vec<String>>> {
+        let name = format!("plan-executions:{plan}");
+        self.get(name, READ_TTL, self.inner.plan_executions(plan))
+            .await
+    }
     async fn add_run_defect(&self, execution: &str, test: &str, defect: &str) -> Result<bool> {
         let r = self.inner.add_run_defect(execution, test, defect).await;
         self.changed();
@@ -469,7 +486,8 @@ impl JiraApi for Cached {
         r
     }
     async fn plan_tests(&self, plan: &str) -> Result<Option<Vec<String>>> {
-        self.inner.plan_tests(plan).await
+        let name = format!("plan-tests:{plan}");
+        self.get(name, READ_TTL, self.inner.plan_tests(plan)).await
     }
     async fn add_tests_to_plan(&self, plan: &str, tests: &[String]) -> Result<()> {
         let r = self.inner.add_tests_to_plan(plan, tests).await;

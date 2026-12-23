@@ -844,7 +844,7 @@ newest first; each test keeps its newest result, an older one when the newer run
 Open bugs are those in the release plus those linked to its stories and failing tests; critical is a
 severity in the top two of `severity_scale` or a priority of Highest / Blocker / Critical / Urgent / 1.
 `criteria` gives seven exit criteria (`done` and `stale` advisory) and `decide` the suggestion:
-`no_go` with an open critical bug, no execution or a pass rate under 80% (`PASS_RATE_FLOOR`), `go`
+`no_go` with an open critical bug or NCR, no execution or a pass rate under 80% (`PASS_RATE_FLOOR`), `go`
 when every non-advisory criterion is met (pass rate goal `PASS_RATE_GOAL` 95%), else `go_with_risks`.
 `sign_off` stores the decision, notes, signer and a copy of the report in `signoffs`; `render`
 writes it as Markdown or Jira wiki text, which `post_signoff` adds as a comment (write guard, dry run).
@@ -960,12 +960,31 @@ exists, else the test link type) and calls `add_run_defect` (Xray Server / DC: t
 else `PUT …/testrun/{id}` with `defects.add`). Steps after creating the issue only add warnings.
 Routes: `GET /api/projects/{key}/bugs/steps?test=`, `POST …/bugs/draft`, `POST …/bugs`.
 
+### The last result of a test (`last_results.rs`, `run_status.rs`)
+`Analyzer::last_results(project, wanted)` is what every page uses that shows how a test went (regression
+set, sprint, portfolio, conformance matrix, NCR verification). It starts from the project's recent
+executions (`recent_execution_runs`), then asks Xray for its own status of the wanted tests
+(`JiraApi::test_statuses`: `GET /rest/raven/1.0/api/test?keys=`, 50 per request). Where a test has no
+result here, or one of another kind, that status counts; for failed ones the runs are read as well
+(`runs_of_test`: `…/api/test/{key}/testruns`, at most 60 tests), to name the execution. A test of another
+project keeps the result it had in this project. Without these endpoints (Cloud, other tools) the executions of up to three other projects
+are read instead.
+
+`run_status::kind` says what a status means (pass, fail, todo, executing, other). The names every Xray
+has are fixed; the team's own are learned from `…/api/settings/teststatuses`
+(`requirementStatusName`: OK, NOK, NOTRUN, UNKNOWN), which `xray_here` asks for once anyway. The
+portfolio stores `run_status::plain`, as the meanings are not known after a restart.
+
+Releases (sign-off and the page of releases) use the release's executions instead of the recent ones, plus
+those of its test plans that carry no version (`planned`, `plan_executions`). `RecentRuns::tests` gives each
+test once, `count_tests` its figures; the counts of a single execution stay those of its runs.
+
 ### Regression set: last runs and test executions (`release.rs`)
 `recent_runs` reads the results of up to 15 test executions updated in the last 120 days;
 `RecentRuns::last` keeps each test's last result (to-do runs do not hide an older one). The executions are taken
 newest first by the day they were created. Where a test has different results in several of them, the days of its
 runs (`run_dates`) decide, read only for those executions. A test that
-failed or was blocked last time is a must. `create_execution` creates the execution (type from the
+did not pass last time is a must. `create_execution` creates the execution (type from the
 test plan & execution settings, fix version = the release) and calls `add_tests_to_execution`: Xray on Data
 Center (`/rest/raven/1.0/api/testexec/{key}/test`), Xray Cloud, or issue links.
 

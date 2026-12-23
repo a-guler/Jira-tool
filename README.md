@@ -412,13 +412,13 @@ last 120 days (at most 15), and list the tests that need attention:
 | Check | What it finds |
 |---|---|
 | Not linked to a story | tests that count for no requirement; where the last analysis found a matching story, **Link to …** links it in Jira |
-| Repeatedly failing | the last two or more results failed or were blocked |
+| Repeatedly failing | the last two or more results failed (a blocked run counts neither as passed nor as failed) |
 | Flaky | passed and failed in turn (two or more changes in the last six results) |
 | Empty | no steps (in the test tool or the description) and next to no description |
 | Story changed since | the story changed after the test was last edited (as in the coverage report) |
 | Possible duplicates | the same title, or tests of one story that say much the same (embeddings, else word overlap) |
 | Unclear titles | *CLONE - …*, *Test 1*, *deneme*, fewer than three words |
-| Not run recently | no result in those executions (tests created in the last week are not counted) |
+| Not run recently | no result in those executions (tests created in the last week are not counted); with Xray on Data Center / Server the last result it knows is shown |
 
 The figures say how many tests have no problem at all. Each check lists its tests with the reason;
 **Copy keys** copies them for a Jira search or bulk change. Steps are read from the test tool for at
@@ -435,6 +435,23 @@ expected results as assertions, `BASE_URL` and credentials from environment vari
 selectors it cannot know marked `TODO`. Copy or download it; the draft for a test and framework is
 kept until the test changes.
 
+## Which result counts
+
+Every page uses the same rules for test results:
+
+- A test counts **once, with the result of its last run**: by the day of the run, not by the day its
+  execution was created or edited. A failure that passed its retest is no longer a failure. An
+  execution where the test is still to do does not hide an earlier result.
+- **Wherever it was run**: also in an execution of another Jira project, or in an older one. With Xray
+  on Data Center / Server the app compares its own reading with the status Xray shows for the test; where
+  the two differ, Xray's status counts.
+- **What a result means** comes from Xray: a status of your own ("PASSED WITH REMARKS") counts as passed
+  or failed according to the requirement status it is mapped to in Xray's settings. BLOCKED and other results that
+  are neither are shown as such and count neither as passed nor as failed.
+- **The tests of a release** are those of its test executions and of its test plans. Executions of these
+  plans without a version count as well; plan tests that are in no execution count as not run.
+- **Pass rate**: passed tests of all tests that have a result.
+
 ## Release regression set
 
 **Sprint & release → Regression set**: select a fix version. No AI is used.
@@ -445,8 +462,8 @@ kept until the test changes.
 - **Could**: the other tests of stories in those components.
 
 Each test shows why it was picked, whether it may need updating first, and its **last run**
-(passed / failed, and in which execution) from the project's test executions of the last 120 days.
-A test that **failed or was blocked in its last run is a must**, whatever it covers.
+(passed / failed, and in which execution), wherever it was run (see *Which result counts*).
+A test that **did not pass in its last run is a must**, whatever it covers.
 
 **Create test execution**: tick the tiers (must, should, could), name it and click
 *Create test execution with N tests*. The app creates a Test Execution issue with the release as
@@ -464,14 +481,15 @@ list as CSV. Stories in the release without any test are listed separately.
 open bugs from Jira (no AI) and shows the result below. What belongs to the release: stories with
 the version in **Fix Version/s**; test executions, test plans and bugs with it in **Fix Version/s or
 Affects Version/s** (many teams record the release under test, or the release a bug was found in,
-in Affects Version/s). The tests are those of these executions. The Portfolio's releases and the
+in Affects Version/s). The tests are those of these executions and of
+the release's test plans, each with its last result (see *Which result counts*). The Portfolio's releases and the
 execution lists' version filter count executions the same way.
 
 - **Exit criteria**, each met (✓) or not (✗): every story has tests; every test has run; the pass
-  rate reaches 95%; no open critical bug (severity in the top two of your scale, or priority
+  rate reaches 95%; no open critical bug or NCR (severity in the top two of your scale, or priority
   Highest / Blocker / Critical); no open NCR in the release (its stories, failed tests and test executions). Two more are advisory (!):
   all stories done, and no test waiting for a check after its story changed.
-- **Suggested decision**: *No go* while a critical bug is open, nothing ran or under 80% of the run
+- **Suggested decision**: *No go* while a critical bug or NCR is open, nothing ran or under 80% of the run
   tests pass; *Go* when every criterion that is not advisory is met; otherwise *Go with known risks*.
 - Stories done, stories with tests, tests run, pass rate, open critical bugs and NCRs.
 - **Burndown**: test runs still to do per day, from the first execution of the release to its

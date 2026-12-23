@@ -70,7 +70,7 @@ pub fn execution_stats(items: &[Value]) -> Value {
             }
         }
     }
-    let (pass, fail, total) = (totals["pass"], totals["fail"], totals["total"]);
+    let (pass, total) = (totals["pass"], totals["total"]);
     let not_run = totals["todo"] + totals["executing"];
     let open = execs.iter().filter(|e| e["done"] != true).count();
     json!({
@@ -82,7 +82,7 @@ pub fn execution_stats(items: &[Value]) -> Value {
         "with_runs": with_runs,
         "runs": totals,
         // of the tests that ran, how many passed
-        "pass_rate": pct(pass, pass + fail),
+        "pass_rate": pct(pass, total - not_run),
         // of all runs, how many have a result
         "executed_pct": pct(total - not_run, total),
         "failing": failing
@@ -417,11 +417,8 @@ impl Analyzer {
 
         // defects and NCRs are found by these types
         let (ncr_types, _) = self.ncr_types_for(project).await;
-        let is_defect = |t: &str| {
-            let t = norm(t);
-            ncr_types.iter().any(|n| norm(n) == t)
-                || ["bug", "defect", "hata"].contains(&t.as_str())
-        };
+        let is_defect =
+            |t: &str| ncr_types.iter().any(|n| norm(n) == norm(t)) || crate::bugs::is_bug_name(t);
         // the tests with their defects, and the earlier executions' results: read side by side
         let tests_and_defects = async {
             // the tests themselves, 100 at a time
@@ -534,9 +531,8 @@ impl Analyzer {
             .find(|(k, _)| k == &exec.key)
             .map_or(0, |(_, n)| n);
         let counts = run_counts(&runs);
-        let (pass, fail, total) = (
+        let (pass, total) = (
             counts["pass"].as_u64().unwrap_or(0),
-            counts["fail"].as_u64().unwrap_or(0),
             counts["total"].as_u64().unwrap_or(0),
         );
         let not_run =
@@ -568,7 +564,7 @@ impl Analyzer {
             "unsent": unsent,
             "note": note,
             "runs": counts,
-            "pass_rate": pct(pass, pass + fail),
+            "pass_rate": pct(pass, total - not_run),
             "executed_pct": pct(total - not_run, total),
             "new_failures": rows.iter().filter(|r| r["change"] == "new_failure").count(),
             "fixed": rows.iter().filter(|r| r["change"] == "fixed").count(),
@@ -636,6 +632,7 @@ mod tests {
         let last = |s: &str| LastRun {
             status: s.into(),
             execution: "E-0".into(),
+            ..Default::default()
         };
         assert_eq!(
             exec_row(&run("FAIL"), None, Some(&last("PASS")))["change"],

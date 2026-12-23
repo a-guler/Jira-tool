@@ -1,6 +1,6 @@
 //! What is read of a product or project: its stories and requirements, their tests with the last
 //! results, and the NCRs and bugs about them.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use futures::stream::{self, StreamExt};
@@ -17,10 +17,6 @@ use crate::store::Store;
 
 /// Jira projects read side by side.
 const AT_ONCE: usize = 3;
-/// Bugs read of a project, the newest first.
-const MAX_BUGS: usize = 1000;
-/// Other Jira projects whose test executions are read, for tests of theirs that are linked here.
-const MOST_OTHERS: usize = 3;
 /// The text of a story or requirement that is kept to show, and the part the AI is given.
 const MAX_TEXT: usize = 400;
 const MAX_BODY: usize = 1500;
@@ -127,6 +123,11 @@ impl Side {
         }
     }
 
+    /// The result of a test in this item's own executions.
+    pub fn ran_here(&self, test: &str) -> Option<&Ran> {
+        self.results.get(test).filter(|r| !r.elsewhere)
+    }
+
     pub fn ability(&self, id: &str) -> Option<&Ability> {
         let mut all = self.abilities.iter().chain(&self.reqs);
         all.find(|a| a.id == id)
@@ -155,10 +156,7 @@ fn all_links(i: &Issue) -> impl Iterator<Item = &Link> {
     i.links.iter().chain(&i.other_links)
 }
 
-/// The project a key belongs to.
-pub(crate) fn project_of(key: &str) -> &str {
-    key.rsplit_once('-').map_or(key, |(p, _)| p)
-}
+pub(crate) use crate::last_results::project_of;
 
 /// Whether the stories are better told apart by their component or by their epic: the one more
 /// of them have.
@@ -237,24 +235,11 @@ impl Raw {
 impl Analyzer {
     /// The issues of a Jira project that the portfolio needs.
     pub(crate) async fn portfolio_raw(&self, project: &str) -> Result<Raw> {
-        let known = self.issue_type_names(project).await;
-        let bug_types = crate::bugs::bug_types(&known);
-        let bugs = async {
-            if bug_types.is_empty() {
-                return Ok(vec![]);
-            }
-            let jql = format!(
-                "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
-                crate::types::jql_list(&bug_types)
-            );
-            self.jira.search(&jql, MAX_BUGS).await
-        };
-        let (fetched, ncrs, bugs, epics, runs, versions) = tokio::join!(
+        let (fetched, ncrs, bugs, epics, versions) = tokio::join!(
             self.fetch_all(project),
             self.fetch_ncrs_noted(project),
-            bugs,
+            self.bugs_of(project),
             self.epics_of(project),
-            self.recent_execution_runs(project, ""),
             self.jira.versions(project),
         );
         let fetched = fetched.with_context(|| format!("{project} could not be read"))?;
@@ -270,7 +255,6 @@ impl Analyzer {
         };
         let ncrs = or_note("NCRs", ncrs.map(|(n, _)| n));
         let mut bugs = or_note("Bugs", bugs);
-        notes.extend(runs.note.clone());
         let is_ncr: HashSet<&str> = ncrs.iter().map(|n| n.key.as_str()).collect();
         bugs.retain(|b| !is_ncr.contains(b.key.as_str()));
         let is_bug: HashSet<&str> = bugs.iter().map(|b| b.key.as_str()).collect();
@@ -284,34 +268,23 @@ impl Analyzer {
                 && !epics.contains_key(&s.key)
                 && !matches!(t.as_str(), "bug" | "defect" | "epic")
         });
-        let ran = |runs: &crate::release::RecentRuns, elsewhere: bool| -> BTreeMap<String, Ran> {
-            let of = |r: crate::release::LastRun| Ran {
-                status: r.status,
+        // the tests linked with a story, wherever they are and were run
+        let linked: BTreeSet<String> = coverage_map(&stories, &fetched.tests)
+            .into_values()
+            .flat_map(|tests| tests.into_iter().map(|t| t.key))
+            .collect();
+        let linked: Vec<String> = linked.into_iter().collect();
+        let (last, note) = self.last_results(project, &linked).await;
+        notes.extend(note);
+        let results = last.into_iter().map(|(t, r)| {
+            let ran = Ran {
+                status: crate::run_status::plain(&r.status),
+                elsewhere: project_of(&r.execution) != project,
                 execution: r.execution,
-                elsewhere,
             };
-            let all = runs.last().into_iter();
-            all.map(|(t, r)| (t, of(r))).collect()
-        };
-        let mut results = ran(&runs, false);
-        // tests of other Jira projects are often run there
-        let mut others: BTreeMap<&str, usize> = BTreeMap::new();
-        for t in fetched.tests.iter().map(|t| t.key.as_str()) {
-            if project_of(t) != project && !results.contains_key(t) {
-                *others.entry(project_of(t)).or_default() += 1;
-            }
-        }
-        let mut others: Vec<(&str, usize)> = others.into_iter().collect();
-        others.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-        others.truncate(MOST_OTHERS);
-        let there = others
-            .iter()
-            .map(|(p, _)| self.recent_execution_runs(p, ""));
-        for r in futures::future::join_all(there).await {
-            for (t, r) in ran(&r, true) {
-                results.entry(t).or_insert(r);
-            }
-        }
+            (t, ran)
+        });
+        let results = results.collect();
         Ok(Raw {
             tests: fetched.tests,
             results,

@@ -107,14 +107,14 @@ async fn lead_view() {
     assert_eq!(rels[0]["executions"].as_array().unwrap().len(), 2);
     assert_eq!(rels[0]["plans"].as_array().unwrap().len(), 1);
     assert_eq!(rels[0]["level"], "risk");
-    // the test runs of its two executions: 3 of 6 run, 1 failed
-    assert_eq!(rels[0]["runs"]["total"], 6, "{}", rels[0]);
+    // its tests, each once: 3 of 5 run, 1 failed; one is in the test plan only
+    assert_eq!(rels[0]["runs"]["total"], 5, "{}", rels[0]);
     assert_eq!(rels[0]["runs"]["fail"], 1);
     assert!(rels[0]["reasons"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|r| r == "1 of 6 test runs failed"));
+        .any(|r| r == "1 of 5 tests failed"));
     let portal = &rels[1];
     assert_eq!(portal["version"], "1.0");
     assert_eq!(portal["open_bugs"].as_array().unwrap().len(), 1);

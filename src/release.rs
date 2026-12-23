@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 
 use crate::analyzer::{coverage_map, Analyzer};
 use crate::jira::NewIssue;
-use crate::models::Issue;
+use crate::lead::run_kind;
+use crate::models::{Issue, TestRun};
 
 fn priority_weight(p: &str) -> u32 {
     match p.to_lowercase().as_str() {
@@ -38,23 +39,20 @@ struct Pick {
     stories: BTreeSet<String>,
 }
 
-/// A test's latest result in a recent test execution.
-#[derive(Clone, Debug, PartialEq)]
+/// A test's latest result.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LastRun {
     pub status: String,
+    /// Empty: only the result itself is known (see [`Analyzer::last_results`])
     pub execution: String,
+    /// The day it was run (YYYY-MM-DD), where that was read
+    pub day: String,
 }
 
-/// A status that is a result (not "to do" or "executing").
-pub fn is_result(status: &str) -> bool {
-    !matches!(
-        status,
-        "TODO" | "EXECUTING" | "" | "NOT_EXECUTED" | "UNEXECUTED"
-    )
-}
+pub use crate::run_status::is_result;
 
 /// The results of the project's recent test executions, newest first.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct RecentRuns {
     pub runs: Vec<(String, Vec<crate::models::TestRun>)>,
     /// The day a test was run in an execution (execution, test), for tests with different results
@@ -75,8 +73,14 @@ pub fn unread_note(keys: &[String]) -> Option<String> {
     ))
 }
 
+/// The test showed a failure. A blocked or aborted run shows nothing: it is no failure, and it has
+/// not passed either.
 pub fn failed(status: &str) -> bool {
-    matches!(status, "FAIL" | "FAILED" | "BLOCKED" | "ABORTED")
+    run_kind(status) == "fail"
+}
+
+pub fn passed(status: &str) -> bool {
+    run_kind(status) == "pass"
 }
 
 impl RecentRuns {
@@ -92,10 +96,36 @@ impl RecentRuns {
                     new.zip(old).is_some_and(|(new, old)| new > old)
                 };
                 if out.get(&r.test).is_none_or(after) {
-                    let (status, execution) = (r.status.clone(), exec.clone());
-                    out.insert(r.test.clone(), LastRun { status, execution });
+                    let l = LastRun {
+                        status: r.status.clone(),
+                        execution: exec.clone(),
+                        day: day(exec, &r.test).cloned().unwrap_or_default(),
+                    };
+                    out.insert(r.test.clone(), l);
                 }
             }
+        }
+        out
+    }
+
+    /// Every test of these executions and of `planned` (the tests of a test plan) once: with its
+    /// last result, else as it waits in its newest execution, else in none ("").
+    pub fn tests(&self, planned: &[String]) -> BTreeMap<String, LastRun> {
+        let mut out = self.last();
+        for (exec, runs) in &self.runs {
+            for r in runs.iter().filter(|r| !is_result(&r.status)) {
+                out.entry(r.test.clone()).or_insert_with(|| LastRun {
+                    status: r.status.clone(),
+                    execution: exec.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+        for t in planned {
+            out.entry(t.clone()).or_insert_with(|| LastRun {
+                status: "TODO".into(),
+                ..Default::default()
+            });
         }
         out
     }
@@ -111,6 +141,15 @@ impl RecentRuns {
         let differ = of.into_values().filter(|l| l.iter().any(|x| x.1 != l[0].1));
         differ.flatten().map(|x| x.0).collect()
     }
+}
+
+/// How many of these tests passed, failed and so on, as [`crate::lead::run_counts`] counts runs.
+pub fn count_tests(tests: &BTreeMap<String, LastRun>) -> Value {
+    let run = |(t, l): (&String, &LastRun)| TestRun {
+        test: t.clone(),
+        status: l.status.clone(),
+    };
+    crate::lead::run_counts(&tests.iter().map(run).collect::<Vec<_>>())
 }
 
 /// Build the regression set. `in_release`: keys of the stories in the release; `reqs`: all
@@ -222,22 +261,17 @@ pub fn regression_set(
 
     // tests that failed in their last run must run again, whatever they cover
     for t in tests {
-        if let Some(l) = last.get(&t.key).filter(|l| failed(&l.status)) {
-            add(
-                &t.key,
-                0,
-                150,
-                format!(
-                    "{} in its last run ({})",
-                    if l.status == "BLOCKED" {
-                        "Blocked"
-                    } else {
-                        "Failed"
-                    },
-                    l.execution
-                ),
-                None,
-            );
+        if let Some(l) = last.get(&t.key).filter(|l| !passed(&l.status)) {
+            let how = match l.status.as_str() {
+                s if failed(s) => "Failed",
+                "BLOCKED" => "Blocked",
+                _ => "Not passed",
+            };
+            let why = match l.execution.as_str() {
+                "" => format!("{how} in its last run"),
+                e => format!("{how} in its last run ({e})"),
+            };
+            add(&t.key, 0, 150, why, None);
         }
     }
 
@@ -257,7 +291,7 @@ pub fn regression_set(
                 "tier": tier,
                 "reasons": p.reasons, "stories": p.stories,
                 "needs_update": stale.contains(&k),
-                "last_run": last.get(&k).map(|l| json!({"status": l.status, "execution": l.execution})),
+                "last_run": last.get(&k).map(|l| json!({"status": l.status, "result": run_kind(&l.status), "execution": l.execution})),
             });
             (p.tier, p.score, row)
         })
@@ -299,7 +333,7 @@ pub fn regression_set(
         "jql_must_should": jql(keys(&["must", "should"])),
         "jql_all": jql(keys(&["must", "should", "could"])),
         "untested_stories": untested,
-        "failed_last_time": rows.iter().filter(|r| r["last_run"]["status"].as_str().is_some_and(failed)).count(),
+        "failed_last_time": rows.iter().filter(|r| r["last_run"]["status"].as_str().is_some_and(|s| !passed(s))).count(),
         "runs_read": !last.is_empty(),
         "tests": rows,
     })
@@ -338,6 +372,7 @@ pub fn to_csv(set: &Value) -> String {
                     r["last_run"]["status"].as_str(),
                     r["last_run"]["execution"].as_str(),
                 ) {
+                    (Some(s), None | Some("")) => s.to_string(),
                     (Some(s), Some(e)) => format!("{s} ({e})"),
                     _ => String::new(),
                 }),
@@ -396,10 +431,15 @@ impl Analyzer {
             .flatten()
             .filter_map(|s| s["test"].as_str().map(String::from))
             .collect();
-        let recent = self.recent_execution_runs(project, "").await;
-        let last = recent.last();
+        let wanted: BTreeSet<String> = coverage_map(&reqs, &tests)
+            .into_iter()
+            .filter(|(story, _)| in_release.contains(story))
+            .flat_map(|(_, t)| t.into_iter().map(|t| t.key))
+            .collect();
+        let wanted: Vec<String> = wanted.into_iter().collect();
+        let (last, note) = self.last_results(project, &wanted).await;
         let mut set = regression_set(version, &in_release, &reqs, &tests, &ncrs, &stale, &last);
-        set["results_note"] = json!(recent.note);
+        set["results_note"] = json!(note);
         // untested stories that already have test drafts waiting (to review or approved)
         let drafts = self.store.list_drafts(project, None)?;
         for u in set["untested_stories"].as_array_mut().into_iter().flatten() {
@@ -455,12 +495,17 @@ impl Analyzer {
                 }
             }
         }
-        let mut recent = RecentRuns {
+        let recent = RecentRuns {
             runs: out,
             note: unread_note(&unread),
             ..Default::default()
         };
-        // several results of a test: the day of each says which one is the last
+        self.with_days(recent).await
+    }
+
+    /// Read the days of the runs where a test has several results: the day of each says which
+    /// one is the last.
+    pub async fn with_days(&self, mut recent: RecentRuns) -> RecentRuns {
         let asked: Vec<String> = recent.disagree().into_iter().map(String::from).collect();
         let days = futures::future::join_all(asked.iter().map(|e| self.jira.run_dates(e))).await;
         for (exec, days) in asked.into_iter().zip(days) {

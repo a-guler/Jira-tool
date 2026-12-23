@@ -291,18 +291,21 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
             k.critical == 0,
             false,
             if k.critical == 0 {
-                lang.pick("No open critical bugs", "Açık kritik hata yok")
-                    .into()
+                lang.pick(
+                    "No open critical bugs or NCRs",
+                    "Açık kritik hata veya NCR yok",
+                )
+                .into()
             } else if tr {
-                format!("{} açık kritik hata", k.critical)
+                format!("{} açık kritik hata veya NCR", k.critical)
             } else {
                 format!(
                     "{} open {}",
                     k.critical,
                     if k.critical == 1 {
-                        "critical bug"
+                        "critical bug or NCR"
                     } else {
-                        "critical bugs"
+                        "critical bugs or NCRs"
                     }
                 )
             },
@@ -362,7 +365,7 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
     out
 }
 
-/// The suggested decision: no go with open critical bugs, without results (or when an execution's
+/// The suggested decision: no go with open critical bugs or NCRs, without results (or when an execution's
 /// results could not be read) or below the floor;
 /// go when every (not advisory) criterion is met; else go with known risks.
 pub fn decide(criteria: &[Value], passed: usize, ran: usize, executions: usize) -> &'static str {
@@ -566,9 +569,9 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
     let rate = ts["pass_rate"].as_f64().map(|p| p.round());
     out.push_str(&if tr {
         format!(
-            "- Testler: {} test koşumunda {} test: {} başarılı, {} başarısız, {} koşulmadı{}\n",
-            execs.len(),
+            "- Testler: {} ({} test koşumu): {} başarılı, {} başarısız, {} koşulmadı{}\n",
             n(&ts["total"]),
+            execs.len(),
             n(&ts["passed"]),
             n(&ts["failed"]),
             n(&ts["not_run"]),
@@ -577,7 +580,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
         )
     } else {
         format!(
-            "- Tests: {} in {} {}: {} passed, {} failed, {} not run{}\n",
+            "- Tests: {} ({} {}): {} passed, {} failed, {} not run{}\n",
             n(&ts["total"]),
             execs.len(),
             if execs.len() == 1 {
@@ -818,6 +821,44 @@ pub fn in_numbers(r: &Value) -> Value {
 
 impl Analyzer {
     /// An execution's progress: run dates from the test tool, else the days this app recorded.
+    /// The tests of these test plans. The executions of the plans that carry no version are added
+    /// to `execs`: they are of the release as its plan is.
+    pub async fn planned(
+        &self,
+        plans: &[&Issue],
+        version: &str,
+        execs: &mut Vec<Issue>,
+    ) -> Vec<String> {
+        let (mut tests, mut more) = (vec![], BTreeSet::new());
+        for p in plans {
+            let (of, runs) = tokio::join!(
+                self.jira.plan_tests(&p.key),
+                self.jira.plan_executions(&p.key)
+            );
+            match of {
+                Ok(l) => tests.extend(l.into_iter().flatten()),
+                Err(e) => tracing::warn!("tests of plan {} not read: {e:#}", p.key),
+            }
+            match runs {
+                Ok(l) => more.extend(l.into_iter().flatten()),
+                Err(e) => tracing::warn!("executions of plan {} not read: {e:#}", p.key),
+            }
+        }
+        more.retain(|k| !execs.iter().any(|e| &e.key == k));
+        let more: Vec<String> = more.into_iter().take(200).collect();
+        for some in more.chunks(100) {
+            let jql = format!("key in ({})", some.join(", "));
+            match self.jira.search(&jql, some.len()).await {
+                Ok(l) => execs.extend(l.into_iter().filter(|e| {
+                    let of = e.release_versions();
+                    of.is_empty() || of.iter().any(|v| v == version)
+                })),
+                Err(e) => tracing::warn!("executions of the plans not read: {e:#}"),
+            }
+        }
+        tests
+    }
+
     async fn exec_progress(&self, project: &str, exec: &Issue, runs: &[TestRun]) -> ExecProgress {
         let today = crate::dates::today();
         let todo_now = runs.iter().filter(|r| !is_result(&r.status)).count();
@@ -912,7 +953,10 @@ impl Analyzer {
         // executions and plans often carry the release in Affects Version/s, bugs too
         let issues = self
             .jira
-            .search(&crate::models::release_jql(project, version), 1000)
+            .search(
+                &crate::models::release_jql(project, version),
+                crate::lead::MAX_RELEASE_ISSUES,
+            )
             .await?;
         let req_types = self.requirement_types_for(project).await;
         let (plan_types, exec_types) = self.plan_types_for(project).await;
@@ -921,17 +965,15 @@ impl Analyzer {
             !match_types(std::slice::from_ref(&t.to_string()), types).is_empty()
         };
         let is_ncr = |t: &str| ncr_types.iter().any(|n| n.eq_ignore_ascii_case(t));
-        let is_bug = |t: &str| {
-            let l = t.to_lowercase();
-            l.contains("bug") || l.contains("defect") || l == "hata" || is_ncr(t)
-        };
+        let is_bug = |t: &str| crate::bugs::is_bug_name(t) || is_ncr(t);
         let test_type = self.s.test_issue_type.to_lowercase();
-        let (mut stories, mut bugs, mut plans, mut execs) = (vec![], vec![], vec![], vec![]);
+        let (mut stories, mut bugs, mut plans) = (vec![], vec![], vec![]);
+        let mut execs: Vec<Issue> = vec![];
         for i in &issues {
             if is_bug(&i.issue_type) {
                 bugs.push(i.clone());
             } else if is(&i.issue_type, &exec_types) {
-                execs.push(i);
+                execs.push(i.clone());
             } else if is(&i.issue_type, &plan_types) {
                 plans.push(i);
             } else if i.issue_type.to_lowercase() != test_type
@@ -942,6 +984,9 @@ impl Analyzer {
                 stories.push(i);
             }
         }
+        // the tests of the release's test plans, and the executions of the plans that carry no
+        // version of their own
+        let planned = self.planned(&plans, version, &mut execs).await;
         // newest execution first: a test's result is its newest one
         execs.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.key.cmp(&a.key)));
 
@@ -965,11 +1010,7 @@ impl Analyzer {
                 .links
                 .iter()
                 .any(|l| l.issue_type.to_lowercase() == test_type);
-            let has = match cat {
-                "" | "not_analysed" => linked,
-                c => c != "no_tests" && c != "unlinked",
-            };
-            if !has {
+            if !crate::lead::has_test(linked, cat) {
                 without.push(json!({"key": s.key, "summary": s.summary, "status": s.status}));
             }
         }
@@ -983,7 +1024,7 @@ impl Analyzer {
 
         // the executions' runs: each test's newest result
         let mut exec_rows = vec![];
-        let mut latest: BTreeMap<String, (String, String)> = BTreeMap::new();
+        let mut recent = crate::release::RecentRuns::default();
         let mut progress = vec![];
         let mut results = true;
         let mut unread: Vec<String> = vec![];
@@ -1029,17 +1070,26 @@ impl Analyzer {
                 "total": runs.len(), "pass": k("pass"), "fail": k("fail"),
                 "todo": k("todo") + k("executing"), "other": k("other"),
             }));
-            for r in &runs {
-                let entry = latest
-                    .entry(r.test.clone())
-                    .or_insert_with(|| (r.status.clone(), e.key.clone()));
-                // an older execution's result counts while the newer one has not run it
-                if !is_result(&entry.0) && is_result(&r.status) {
-                    *entry = (r.status.clone(), e.key.clone());
-                }
-            }
-            progress.push(self.exec_progress(project, e, &runs).await);
+            recent.runs.push((e.key.clone(), runs));
         }
+        // each test counts once, with the result of its last run: its retest, not the first try
+        let (recent, days) = tokio::join!(self.with_days(recent.clone()), async {
+            let of = |(key, runs): &(String, Vec<TestRun>)| {
+                let exec = execs.iter().find(|e| &e.key == key).cloned();
+                let runs = runs.clone();
+                async move { Some(self.exec_progress(project, &exec?, &runs).await) }
+            };
+            let of: Vec<_> = recent.runs.iter().map(of).collect();
+            use futures::StreamExt;
+            let read = futures::stream::iter(of).buffered(6);
+            read.collect::<Vec<_>>().await
+        });
+        progress.extend(days.into_iter().flatten());
+        let latest: BTreeMap<String, (String, String)> = recent
+            .tests(&planned)
+            .into_iter()
+            .map(|(t, l)| (t, (l.status, l.execution)))
+            .collect();
         let (mut passed, mut failed, mut other, mut not_run) = (0, 0, 0, 0);
         for (status, _) in latest.values() {
             match run_kind(status) {
@@ -1204,6 +1254,12 @@ impl Analyzer {
         }
         if !results && !execs.is_empty() {
             notes.push("Results are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira): without them every test counts as not run.".to_string());
+        }
+        if issues.len() >= crate::lead::MAX_RELEASE_ISSUES {
+            notes.push(format!(
+                "Only the first {} issues of the release were read.",
+                crate::lead::MAX_RELEASE_ISSUES
+            ));
         }
         if report.is_none() {
             notes.push(
@@ -1384,7 +1440,7 @@ mod tests {
         // open critical bugs, no executions or a low pass rate: no go
         let crit = criteria(3, 0, 0, 1, 10, 0, 10, 10, 1, 0, 0);
         assert_eq!(decide(&crit, 10, 10, 1), "no_go");
-        assert_eq!(crit[3]["text"], "1 open critical bug");
+        assert_eq!(crit[3]["text"], "1 open critical bug or NCR");
         assert_eq!(
             decide(&criteria(3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, 0, 0),
             "no_go"
@@ -1425,7 +1481,7 @@ mod tests {
         assert!(wiki.contains("h2. Known issues and accepted risks\nSHOP-4 is tested by hand."));
         assert!(wiki.contains("Signed off by Ayşe on 2026-12-18 11:30: Go with known risks"));
         assert!(
-            md.contains("- Tests: 3 in 1 test execution: 2 passed"),
+            md.contains("- Tests: 3 (1 test execution): 2 passed"),
             "one execution"
         );
         assert_eq!(json!(criteria_in(Lang::En, &Counts::of(&r))), r["criteria"]);
@@ -1504,7 +1560,7 @@ mod tests {
                 "1 hikâyeden 1 tanesinin testi yok",
                 "1 testten 1 tanesi henüz koşulmadı",
                 "Henüz test sonucu yok",
-                "1 açık kritik hata",
+                "1 açık kritik hata veya NCR",
                 "Sürümde 1 açık NCR",
                 "Tüm hikâyeler bitti",
                 "Kontrol edilecek 1 test: hikâyesi değişti",

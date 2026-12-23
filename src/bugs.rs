@@ -279,16 +279,33 @@ pub fn bug_description(d: &BugDraft, test: &str, execution: &str) -> String {
     l.join("\n")
 }
 
+impl Analyzer {
+    /// The bugs of a project, open or not, the newest first.
+    pub async fn bugs_of(&self, project: &str) -> Result<Vec<Issue>> {
+        let types = bug_types(&self.issue_type_names(project).await);
+        if types.is_empty() {
+            return Ok(vec![]);
+        }
+        let jql = format!(
+            "project = \"{project}\" AND issuetype in ({}) ORDER BY created DESC",
+            crate::types::jql_list(&types)
+        );
+        self.jira.search(&jql, MAX_BUGS).await
+    }
+}
+
+/// The name of this issue type is that of a bug: Bug, Defect, Hata, Software Bug …
+pub fn is_bug_name(issue_type: &str) -> bool {
+    let t = issue_type.to_lowercase();
+    ["bug", "defect", "hata"].iter().any(|w| t.contains(w))
+}
+
+/// Bugs read of a project, the newest first.
+const MAX_BUGS: usize = 1000;
+
 /// The bug issue types of a project (Bug, Defect, Hata …), the first one being the default.
 pub fn bug_types(types: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = types
-        .iter()
-        .filter(|t| {
-            let t = t.to_lowercase();
-            t == "bug" || t.contains("defect") || t == "hata" || t.contains("bug")
-        })
-        .cloned()
-        .collect();
+    let mut out: Vec<String> = types.iter().filter(|t| is_bug_name(t)).cloned().collect();
     out.sort_by_key(|t| (t.to_lowercase() != "bug", t.len()));
     out
 }

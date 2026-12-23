@@ -7,12 +7,12 @@ use serde_json::{json, Value};
 use super::compare::{fit, state, wanted, Fit, Match};
 use super::groups::Groups;
 use super::joint::{joints, Joints, Whole};
-use super::read::{project_of, side, Ability, Side};
+use super::read::{project_of, side, Ability, Ran, Side};
 use super::{asks_key, pair, rank, tally, Followed, Item, Map, Relation};
 use super::{CHECK, COVERED, LATER, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::Analyzer;
 use crate::models::Version;
-use crate::release::failed;
+use crate::release::{failed, passed};
 
 /// Everything that is known, loaded once for a page.
 pub struct World {
@@ -89,17 +89,26 @@ impl Stand<'_> {
     }
 }
 
-/// How tests went in the item's own test executions: passed when every one of them has passed.
+/// How the tests linked with a requirement went, wherever they were run: passed when every one of
+/// them has passed.
 pub(super) fn verified<'a>(
     tests: impl Iterator<Item = &'a String>,
-    results: &Side,
+    results: &'a Side,
+) -> &'static str {
+    outcome(tests, |t| results.results.get(t))
+}
+
+/// How tests went by the results `of` gives: passed when every one of them has passed.
+fn outcome<'a>(
+    tests: impl Iterator<Item = &'a String>,
+    of: impl Fn(&str) -> Option<&'a Ran>,
 ) -> &'static str {
     let (mut any, mut all, mut bad) = (false, true, false);
     for t in tests {
         any = true;
-        let r = results.results.get(t).map_or("", |r| r.status.as_str());
+        let r = of(t).map_or("", |r| r.status.as_str());
         bad |= failed(r);
-        all &= r == "PASS" || r == "PASSED";
+        all &= passed(r);
     }
     match (any, bad, all) {
         (false, ..) => "no_test",
@@ -121,7 +130,8 @@ pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'sta
     };
     match stands.first() {
         Some(s) if n.tests.is_empty() && (s.status == COVERED || s.status == LATER) => {
-            verified(theirs(s).iter(), mine)
+            // how a product's test went in the product says nothing about the project
+            outcome(theirs(s).iter(), |t| mine.ran_here(t))
         }
         _ => verified(n.tests.iter(), mine),
     }
@@ -153,14 +163,6 @@ impl World {
             if let Some(v) = a.store.get_setting(&asks_key(&i.id))? {
                 asks.insert(i.id.clone(), serde_json::from_value(v).unwrap_or_default());
             }
-        }
-        for (id, s) in &mut sides {
-            // how a product's test went in the product says nothing about the project
-            let known = |t: &str| {
-                let p = super::read::project_of(t);
-                map.items.iter().any(|i| i.project == p && &i.id != id)
-            };
-            s.results.retain(|t, r| !r.elsewhere || !known(t));
         }
         for r in map.relations.iter().chain(&map.variants()) {
             if let Some(f) = fit(&a.store, r)? {
@@ -330,10 +332,14 @@ impl World {
     }
 
     fn ran(&self, id: &str, test: &str) -> Value {
-        match self.sides.get(id).and_then(|s| s.results.get(test)) {
-            Some(r) => json!({"status": r.status, "execution": r.execution}),
-            None => Value::Null,
-        }
+        Self::result(self.sides.get(id).and_then(|s| s.results.get(test)))
+    }
+
+    fn result(r: Option<&Ran>) -> Value {
+        r.map_or(
+            Value::Null,
+            |r| json!({"status": r.status, "execution": r.execution}),
+        )
     }
 
     fn test_row(&self, of: &str, project: &str, key: &str) -> Value {
@@ -344,7 +350,8 @@ impl World {
         json!({
             "key": key, "summary": summary, "of": of,
             // its last result where it belongs, and in the project
-            "result": self.ran(of, key), "here": self.ran(project, key),
+            "result": self.ran(of, key),
+            "here": if of == project { self.ran(of, key) } else { Self::result(self.sides.get(project).and_then(|s| s.ran_here(key))) },
         })
     }
 
@@ -535,10 +542,8 @@ impl World {
             let (Some(x), Some(y)) = (self.sides.get(x), self.sides.get(y)) else {
                 return 0;
             };
-            x.results
-                .keys()
-                .filter(|t| y.tests.contains_key(*t))
-                .count()
+            let theirs = y.tests.keys();
+            theirs.filter(|t| x.ran_here(t).is_some()).count()
         };
         let unfinished = |id: &str| {
             let all = self.sides.get(id).map_or(&[][..], |s| &s.abilities);
@@ -638,17 +643,20 @@ impl World {
 
     /// The tests of a need that failed in the project: its own, and those of the products.
     fn failures(&self, mine: &Side, n: &Ability, stands: &[Stand]) -> Vec<Value> {
-        let bad = |t: &String| mine.results.get(t).filter(|r| failed(&r.status));
-        let own = n.tests.iter().filter_map(|t| Some((t, bad(t)?, None)));
-        let mut out: Vec<(&String, &super::read::Ran, Option<String>)> = own.collect();
+        fn bad(r: Option<&Ran>) -> Option<&Ran> {
+            r.filter(|r| failed(&r.status))
+        }
+        let own = n.tests.iter();
+        let own = own.filter_map(|t| Some((t, bad(mine.results.get(t))?, None)));
+        let mut out: Vec<(&String, &Ran, Option<String>)> = own.collect();
         for s in stands {
             for t in s.used().iter().flat_map(|c| &c.tests) {
-                if let Some(r) = bad(t).filter(|_| !out.iter().any(|x| x.0 == t)) {
+                if let Some(r) = bad(mine.ran_here(t)).filter(|_| !out.iter().any(|x| x.0 == t)) {
                     out.push((t, r, Some(self.name(&s.relation.to))));
                 }
             }
         }
-        let row = |(t, r, of): (&String, &super::read::Ran, Option<String>)| json!({"key": t, "execution": r.execution, "of": of});
+        let row = |(t, r, of): (&String, &Ran, Option<String>)| json!({"key": t, "execution": r.execution, "of": of});
         out.into_iter().map(row).collect()
     }
 
@@ -1122,7 +1130,7 @@ impl World {
 
 #[cfg(test)]
 mod tests {
-    use super::super::read::{Ran, Trouble};
+    use super::super::read::Trouble;
     use super::*;
 
     fn ability(id: &str, tests: &[&str]) -> Ability {
@@ -1373,6 +1381,27 @@ mod tests {
         let side = w.side("KIOSK").unwrap();
         let two = ["K-10".to_string(), "K-11".to_string()];
         assert_eq!(verified(two.iter(), side), "not_run");
+    }
+
+    #[test]
+    fn a_linked_test_counts_wherever_it_was_run() {
+        let mut w = chain();
+        let ran = |status: &str| Ran {
+            status: status.into(),
+            execution: "S-50".into(),
+            elsewhere: true,
+        };
+        let mut how = |status: &str| {
+            // both were run in the product's executions: K-10 is linked with K-2, S-10 is the
+            // product's own
+            let results = ["K-10", "S-10"].map(|t| (t.to_string(), ran(status)));
+            w.sides.get_mut("KIOSK").unwrap().results = results.into();
+            let v = w.needs_view("KIOSK", None).unwrap();
+            let of = |i: usize| v["needs"][i]["verified"].as_str().unwrap().to_string();
+            (of(0), of(1))
+        };
+        assert_eq!(how("PASS"), ("not_run".into(), "passed".into()));
+        assert_eq!(how("FAIL"), ("not_run".into(), "failed".into()));
     }
 
     #[test]
