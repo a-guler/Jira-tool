@@ -3,9 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::http::StatusCode;
+use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use jira_test_assistant::config::Settings;
+use jira_test_assistant::config::{JiraDeployment, Settings};
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
 
@@ -13,17 +15,22 @@ struct Client(reqwest::Client, String);
 
 impl Client {
     async fn start() -> Client {
+        let demo = [
+            ("SHOP", "Demo Web Shop"),
+            ("PAY", "Demo Payment Service"),
+            ("KIOSK", "Demo Store Kiosk"),
+        ];
+        Client::with(Settings::demo(), &demo).await
+    }
+    /// The app with these settings, following these projects.
+    async fn with(settings: Settings, follow: &[(&str, &str)]) -> Client {
         let store = Arc::new(Store::open(":memory:").unwrap());
-        let app = Arc::new(App::new(Settings::demo(), store, None).unwrap());
+        let app = Arc::new(App::new(settings, store, None).unwrap());
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
         let c = Client(jira_test_assistant::http::client(), base);
-        for (key, name) in [
-            ("SHOP", "Demo Web Shop"),
-            ("PAY", "Demo Payment Service"),
-            ("KIOSK", "Demo Store Kiosk"),
-        ] {
+        for (key, name) in follow {
             let pin = json!({"pin": {"key": key, "name": name, "pinned": true}});
             c.send("PUT", "/api/prefs", pin).await;
         }
@@ -94,6 +101,10 @@ async fn relations_are_suggested_and_kept() {
     let c = Client::start().await;
     let v = c.get("/api/portfolio").await;
     assert_eq!(list(&v["unread"]).len(), 3);
+    assert_eq!(
+        v["per_request"], 20,
+        "to say how many AI requests a comparison takes"
+    );
     // nothing to compare without a relation
     let (status, _) = c
         .try_send("POST", "/api/portfolio/run", json!({"compare": true}))
@@ -385,4 +396,64 @@ async fn variants_of_a_family_side_by_side() {
     assert!(r.bytes().await.unwrap().starts_with(b"PK"));
     let r = c.0.get(format!("{}/api/portfolio/family?name=none", c.1));
     assert_eq!(r.send().await.unwrap().status(), 404);
+}
+
+/// A Jira with one story in every project but GONE, which it does not know.
+async fn small_jira(req: axum::extract::Request) -> (StatusCode, Json<Value>) {
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    let body = axum::body::to_bytes(req.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let asked = query + &String::from_utf8_lossy(&body);
+    if !path.ends_with("/search") {
+        let none = if path.ends_with("/field") {
+            json!([])
+        } else {
+            json!({})
+        };
+        return (StatusCode::OK, Json(none));
+    }
+    if asked.contains("GONE") {
+        let why = "The value 'GONE' does not exist for the field 'project'.";
+        let answer = json!({"errorMessages": [why], "errors": {}});
+        return (StatusCode::BAD_REQUEST, Json(answer));
+    }
+    if !asked.contains("Story") {
+        let none = json!({"startAt": 0, "maxResults": 100, "total": 0, "issues": []});
+        return (StatusCode::OK, Json(none));
+    }
+    let of = ["AAA", "BBB", "CCC", "DDD"];
+    let key = of.iter().find(|k| asked.contains(*k)).unwrap();
+    let fields = json!({"summary": "Print the receipt", "issuetype": {"name": "Story"},
+        "status": {"name": "Open", "statusCategory": {"key": "new"}}, "project": {"key": key}});
+    let story = json!({"id": "1", "key": format!("{key}-1"), "fields": fields});
+    let answer = json!({"startAt": 0, "maxResults": 100, "total": 1, "issues": [story]});
+    (StatusCode::OK, Json(answer))
+}
+
+/// Projects are read side by side: one that cannot be read does not keep the others from it.
+#[tokio::test]
+async fn one_unreadable_project_does_not_stop_the_reading() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut s = Settings::demo();
+    s.demo_mode = false;
+    s.jira_base_url = format!("http://{}", l.local_addr().unwrap());
+    s.jira_deployment = JiraDeployment::Server;
+    s.jira_api_token = "t".into();
+    let jira = Router::new().fallback(small_jira);
+    tokio::spawn(async move { axum::serve(l, jira).await.unwrap() });
+    let keys = ["AAA", "BBB", "GONE", "CCC", "DDD"];
+    let c = Client::with(s, &keys.map(|k| (k, k))).await;
+
+    let p = c.run(json!({})).await;
+    assert_eq!((&p["done"], &p["total"]), (&json!(5), &json!(5)), "{p}");
+    let note = p["note"].as_str().unwrap();
+    assert!(note.starts_with("GONE could not be read: "), "{note}");
+    assert_eq!(note.lines().count(), 1, "{note}");
+    let v = c.get("/api/portfolio").await;
+    assert_eq!(v["unread"], json!(["GONE"]));
+    for i in list(&v["items"]).iter().filter(|i| i["id"] != "GONE") {
+        assert_eq!(i["stories"], 1, "{i}");
+    }
 }

@@ -3,9 +3,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{anyhow, bail, Result};
 use futures::stream::{self, StreamExt};
+use futures::FutureExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 
 use super::read::{Ability, Side};
 use super::{asks_key, fit_key, pair, Followed, Item, Map, Relation};
@@ -35,7 +37,7 @@ not a proof. Answer for every need, by its number.";
 
 /// Bump when the prompt or the answer format changes, so cached answers are not re-used.
 const FIT_VERSION: &str = "fit-1";
-const NEEDS_PER_CALL: usize = 20;
+pub const NEEDS_PER_CALL: usize = 20;
 /// Capabilities shown per need.
 const CANDIDATES: usize = 5;
 
@@ -185,7 +187,7 @@ impl Analyzer {
         }
         let there = |id: &str| relations.iter().any(|r| r.from == id || r.to == id);
         let items: Vec<Item> = map.items.iter().filter(|i| there(&i.id)).cloned().collect();
-        let (sides, errors) = self.read_items(&items).await?;
+        let (sides, errors) = self.read_items(&items, tracker).await?;
         let mut notes: Vec<String> = errors
             .iter()
             .map(|e| {
@@ -216,18 +218,28 @@ impl Analyzer {
             .iter()
             .map(|a| a.needs.len().div_ceil(NEEDS_PER_CALL))
             .sum();
+        tracker.set_done(0);
         tracker.set_total(calls);
         tracker.stage(Stage::Compare);
         let (mut compared, mut stories, mut unchecked) = (0, 0, 0);
+        // relations side by side, so that small ones do not leave the AI idle
+        let at_once = self.s.ai_concurrency.max(1);
+        let (free, map, sides) = (&Semaphore::new(at_once), &map, &sides);
+        let mut work = Vec::new();
         for a in asked {
             let variant = a.relation.is_variant();
-            let (n, failed, why) = self.compare(&map, &sides, a, tracker).await?;
+            let done = self.compare(map, sides, a, tracker, free);
+            work.push(done.map(move |r| (variant, r)).boxed());
+        }
+        let mut comparing = stream::iter(work).buffer_unordered(at_once);
+        while let Some((variant, done)) = comparing.next().await {
+            let (n, failed, why) = done?;
             *(if variant { &mut stories } else { &mut compared }) += n;
             unchecked += failed;
-            if let Some(e) = why.filter(|_| failed > 0) {
-                notes.push(format!("Reason: {e:#}"));
-            }
+            let why = why.filter(|_| failed > 0).map(|e| format!("Reason: {e:#}"));
+            notes.extend(why.filter(|w| !notes.contains(w)));
         }
+        drop(comparing);
         if unchecked > 0 {
             notes.insert(
                 0,
@@ -237,8 +249,8 @@ impl Analyzer {
                 ),
             );
         }
-        self.group_asks(&map, &sides).await?;
-        self.group_variants(&map).await?;
+        self.group_asks(map, sides).await?;
+        self.group_variants(map).await?;
         let needs = match compared {
             1 => "1 requirement compared.".to_string(),
             n => format!("{n} requirements compared."),
@@ -326,6 +338,7 @@ impl Analyzer {
         sides: &HashMap<String, Side>,
         a: Asked<'_>,
         tracker: &Tracker,
+        free: &Semaphore,
     ) -> Result<(usize, usize, Option<anyhow::Error>)> {
         let r = a.relation;
         let name = |id: &str| {
@@ -420,6 +433,10 @@ impl Analyzer {
                 if let Some(v) = saved.and_then(|v| serde_json::from_value(v).ok()) {
                     tracker.batch_done(1, 0);
                     return (chunk, v, None);
+                }
+                let _turn = free.acquire().await;
+                if stop() {
+                    return (chunk, nothing(), None);
                 }
                 let call = question.each(false, |r: FitVerdicts| {
                     let named = |v: FitVerdict| (v.n.to_string(), v);

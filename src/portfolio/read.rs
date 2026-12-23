@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{Context, Result};
+use futures::stream::{self, StreamExt};
+use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -10,9 +12,12 @@ use super::{side_key, Item};
 use crate::analyzer::{clip, coverage_map, fingerprint, Analyzer};
 use crate::embed::issue_text;
 use crate::models::{Issue, Link, Version};
+use crate::progress::Tracker;
 use crate::release::last_runs;
 use crate::store::Store;
 
+/// Jira projects read side by side.
+const AT_ONCE: usize = 3;
 /// Bugs read of a project, the newest first.
 const MAX_BUGS: usize = 1000;
 /// The text of a story or requirement that is kept to show, and the part the AI is given.
@@ -470,17 +475,27 @@ impl Analyzer {
     pub(crate) async fn read_items(
         &self,
         items: &[Item],
+        tracker: &Tracker,
     ) -> Result<(HashMap<String, Side>, Vec<Value>)> {
         let mut projects: Vec<&str> = items.iter().map(|i| i.project.as_str()).collect();
         projects.sort_unstable();
         projects.dedup();
-        let mut raws: HashMap<&str, Raw> = HashMap::new();
+        tracker.set_total(projects.len());
+        let read = |p| {
+            async move {
+                let sides = crate::progress::or_cancelled(self.project_sides(p, items)).await;
+                tracker.batch_done(1, 0);
+                (p, sides)
+            }
+            .boxed()
+        };
+        let work: Vec<_> = projects.into_iter().map(read).collect();
+        let mut reading = stream::iter(work).buffer_unordered(AT_ONCE);
         let mut errors = Vec::new();
-        for p in projects {
-            match crate::progress::or_cancelled(self.portfolio_raw(p)).await {
-                Ok(r) => {
-                    raws.insert(p, r);
-                }
+        let mut out = HashMap::new();
+        while let Some((p, sides)) = reading.next().await {
+            match sides {
+                Ok(l) => out.extend(l),
                 Err(e) if e.is::<crate::progress::Cancelled>() => return Err(e),
                 Err(e) => {
                     tracing::warn!("{p} not read for the portfolio: {e:#}");
@@ -488,15 +503,19 @@ impl Analyzer {
                 }
             }
         }
-        let mut out = HashMap::new();
-        for i in items {
-            let Some(raw) = raws.get(i.project.as_str()) else {
-                continue;
-            };
-            let side = self.portfolio_side(i, raw).await?;
-            self.store.put_setting(&side_key(&i.id), &json!(side))?;
-            out.insert(i.id.clone(), side);
-        }
+        errors.sort_by_key(|e| e["project"].as_str().map(String::from));
         Ok((out, errors))
+    }
+
+    /// The items of one Jira project, read and kept.
+    async fn project_sides(&self, project: &str, items: &[Item]) -> Result<Vec<(String, Side)>> {
+        let raw = self.portfolio_raw(project).await?;
+        let mut out = Vec::new();
+        for i in items.iter().filter(|i| i.project == project) {
+            let side = self.portfolio_side(i, &raw).await?;
+            self.store.put_setting(&side_key(&i.id), &json!(side))?;
+            out.push((i.id.clone(), side));
+        }
+        Ok(out)
     }
 }

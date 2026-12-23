@@ -509,10 +509,12 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   kind `variant` from it: each member to the first one by id. They are not stored.
 - **Reading** (`read.rs`): one search per Jira project for stories, tests, NCRs, bugs and executions, kept
   as a `Side` under `portfolio:side:<item>` with the runs and the links to other projects.
+  Three projects are read side by side; `polite.rs` still limits the requests of all of them together.
   `Side::needs` are the requirements of the specifications (or the stories), `Side::offers` the stories.
 - **Comparison** (`compare.rs`): per relation, the candidates of a need come from the links and the
   embeddings, then the AI judges batches of needs (`FIT_SYSTEM`). A `Match` keeps the hashes of both
-  texts, so a second run asks only for what changed. Manual results stay until the text of the need
+  texts, so a second run asks only for what changed. Relations are compared side by side, with one
+  semaphore of `ai_concurrency` for all of them; every answer is cached, so a cancelled run costs nothing twice. Manual results stay until the text of the need
   changes. Kept under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`.
   Needs that a product does not cover are grouped by similarity (`portfolio:asks:<product>`), and so are
   the stories that the first variant does not have (`portfolio:asks:~<family>`).
@@ -520,6 +522,9 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   Jira or the AI: overview, needs with the test scope, capabilities, families and impact. `reach` follows a
   capability through products that use other products. `export.rs` writes the Excel files and the section
   of the status report.
+- **Pages with many items** (`pfMany`: over 14 items or 20 relations): the Overview draws `relationMatrix`
+  in place of `relationMap` (which stops at `MAP_MOST` relations), and long lists are drawn a page at a time.
+  `comparePf` asks before 50 or more AI requests (`per_request` in the overview).
 - **Routes** (`server/portfolio.rs`): one background job at a time (`portfolio:`). The only write to Jira
   is a test execution (`create_execution_in`), which the page asks to confirm and dry run respects.
 

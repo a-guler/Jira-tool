@@ -58,6 +58,8 @@ fn wrong(e: anyhow::Error) -> ApiError {
 async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let w = world(&app)?;
     let mut v = w.overview();
+    // so that the page can say how many requests to the AI a comparison takes
+    v["per_request"] = json!(crate::portfolio::compare::NEEDS_PER_CALL);
     let hit = w.impact("");
     v["impact"] = json!(hit["rows"].as_array().map_or(0, Vec::len));
     // the most urgent ones, for the overview page
@@ -140,7 +142,7 @@ async fn run(State(app): State<AppState>, Json(b): Json<RunBody>) -> ApiResult<R
             .into_iter()
             .filter(|i| b.items.is_empty() || b.items.contains(&i.id))
             .collect();
-        let (_, errors) = a.read_items(&items).await?;
+        let (_, errors) = a.read_items(&items, &job).await?;
         let lines = errors.iter().map(|e| {
             let of = |f: &str| e[f].as_str().unwrap_or("").to_string();
             format!("{} could not be read: {}", of("project"), of("error"))

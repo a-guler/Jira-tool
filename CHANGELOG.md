@@ -2,6 +2,22 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.84.0
+- Portfolio, dozens of products and projects: the pages are now designed for large numbers. The Overview shows a matrix of projects and products with the share of covered requirements in each cell, sorted by name or by lowest coverage. The map remains available for a selection, and a search by name, key, customer or family limits matrix, map and table together. Long lists show the most important entries first.
+- Portfolio, Products and relations: search and filter the list, and set the type, customer, family or a used product for all rows shown at once. The products in use, with their versions, are now entered directly in the row of the project. Suggested relations can be added all at once.
+- Portfolio, Impact: filters by reason (NCR, bug, failed test, change, fix not in use), product and project. Capabilities used by many projects show the first projects and the rest on request.
+- Portfolio, Capabilities: with many projects, the names of the projects and capabilities stay visible while you scroll.
+- Portfolio, speed: several projects are read from Jira at the same time, and several relations are compared at the same time. Before a large comparison, the app says how many requests it sends to the AI. A cancelled comparison continues where it stopped.
+- Choose projects: tick any number of projects, or all that match a search; the page is updated once, when you select Done.
+
+### Türkçe
+- Portföy, onlarca ürün ve proje: sayfalar artık büyük sayılar için tasarlandı. Genel bakış, projeleri ve ürünleri her hücrede kapsanan gereksinimlerin oranıyla gösteren bir matris içerir; ada veya en düşük kapsamaya göre sıralanır. Harita bir seçim için kullanılmaya devam eder; ad, anahtar, müşteri veya aile araması matrisi, haritayı ve tabloyu birlikte daraltır. Uzun listeler önce en önemli kayıtları gösterir.
+- Portföy, Ürünler ve ilişkiler: listede arama ve filtreleme yapın; türü, müşteriyi, aileyi veya kullanılan bir ürünü gösterilen tüm satırlar için tek seferde belirleyin. Kullanılan ürünler ve sürümleri artık doğrudan projenin satırında girilir. Önerilen ilişkiler tek seferde eklenebilir.
+- Portföy, Etki: nedene (NCR, hata, başarısız test, değişiklik, kullanılmayan düzeltme), ürüne ve projeye göre filtreler. Birçok projenin kullandığı yetenekler önce ilk projeleri, istendiğinde kalanları gösterir.
+- Portföy, Yetenekler: çok sayıda projede, kaydırırken proje ve yetenek adları görünür kalır.
+- Portföy, hız: birkaç proje Jira'dan aynı anda okunur, birkaç ilişki aynı anda karşılaştırılır. Büyük bir karşılaştırmadan önce uygulama, yapay zekâya kaç istek göndereceğini belirtir. İptal edilen bir karşılaştırma kaldığı yerden devam eder.
+- Projeleri seçin: istediğiniz sayıda projeyi veya bir aramayla eşleşenlerin tümünü işaretleyin; sayfa, Bitti'yi seçtiğinizde bir kez güncellenir.
+
 ## 0.83.0
 - Portfolio, new structure: the portfolio now focuses on products and projects instead of due dates. Products are developed in-house for reuse, projects are delivered to customers. The Overview shows a map of what is based on what, how far the products cover the requirements of the projects, and what to review.
 - Portfolio, Products and relations: classify each Jira project, enter the customer, and specify which project uses which product in which version. Relations are suggested from the links in Jira, and one Jira project can be divided by components.

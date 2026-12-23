@@ -1941,6 +1941,16 @@ window.I18N_TR = {
     "this entry is not there any more": "bu madde artık mevcut değil",
     "this question is not there any more": "bu soru artık mevcut değil",
     "this standard is not there any more": "bu standart artık mevcut değil",
+    // dozens of products and projects (0.84)
+    "Products": "Ürünler", "Map": "Harita", "Matrix": "Matris", "Map or matrix": "Harita veya matris",
+    "All products": "Tüm ürünler", "Failed test": "Başarısız test", "Uses the product": "Kullandığı ürün", "Builds the product": "Geliştirdiği ürün",
+    "Uses the project": "Kullandığı proje", "builds": "geliştirir:", "Add a product": "Ürün ekle", "No relations match the search.": "Aramayla eşleşen ilişki yok.",
+    "Search name, key, customer or family…": "Ad, anahtar, müşteri veya aile ara…", "Requirements covered:": "Kapsanan gereksinimler:", "Sort by family and name": "Aileye ve ada göre sırala", "Lowest coverage first": "En düşük kapsama önce",
+    "Add the suggested relations at once and correct individual ones afterwards.": "Önerilen ilişkileri tek seferde ekleyin, gerekirse sonradan tek tek düzeltin.", "Adds these relations. Items that are not classified yet become products or projects accordingly.": "Bu ilişkileri ekler. Henüz sınıflandırılmamış kayıtlar buna göre ürün veya proje olarak işaretlenir.", "No products or projects match the search.": "Aramayla eşleşen ürün veya proje yok.", "No entries match the filter.": "Filtreyle eşleşen kayıt yok.",
+    "Results are kept as they arrive. A cancelled comparison continues where it stopped.": "Sonuçlar geldikçe saklanır. İptal edilen bir karşılaştırma kaldığı yerden devam eder.", "To compare a single project, open it under Requirements and deltas and select Compare there.": "Tek bir projeyi karşılaştırmak için projeyi Gereksinimler ve farklar sayfasında açıp oradaki Karşılaştır düğmesini kullanın.", "Start the comparison?": "Karşılaştırma başlatılsın mı?", "Fix not in use": "Düzeltme kullanılmıyor",
+    "Without relations": "İlişkisi olmayan", "Type of all rows shown": "Gösterilen tüm satırların türü", "Customer…": "Müşteri…", "Family…": "Aile…",
+    "Uses a product…": "Ürün kullanımı…", "Uses a product": "Ürün kullanımı", "Adds the same product to all rows shown": "Gösterilen tüm satırlara aynı ürünü ekler", "Divide by component…": "Bileşene göre böl…",
+    "compared by stories": "hikâyelere göre karşılaştırılır", "compared by specifications": "şartnamelere göre karşılaştırılır",
     // products and projects (0.83)
     "project": "proje",
     "projects": "proje",
@@ -2183,6 +2193,14 @@ window.I18N_TR = {
     [/^No requirements were found in (.+)\. The only text with shall, must or should is in a table of revisions or terms, or is marked as deleted or as information\.$/, "$1 içinde gereksinim bulunamadı. -malıdır, -melidir, shall, must veya should geçen tek metin bir revizyon veya terim tablosunda ya da silinmiş veya bilgi olarak işaretli."],
     [/^could not read this file: it is encrypted, by a password or a sensitivity label\. Save a copy without protection and use that$/, "Dosya okunamadı: parola veya gizlilik etiketiyle şifrelenmiş. Korumasız bir kopyasını kaydedip onu kullanın"],
     [/^could not read the sheet (.+) of this spreadsheet: (.+)$/, "Bu çalışma kitabının $1 sayfası okunamadı: $2"],
+    // dozens of products and projects (0.84)
+    [/^The map shows up to (\d+) relations; (\d+) are selected\. Search for a product, project, customer or family to limit them\.$/, "Harita en fazla $1 ilişki gösterir; şu anda $2 ilişki seçili. Seçimi daraltmak için bir ürün, proje, müşteri veya aile arayın."],
+    [/^Show all \((\d+)\)$/, "Tümünü göster ($1)"], [/^All (\d+) product issues ›$/, "Tüm ürün sorunları ($1) ›"], [/^Add (\d+) relations$/, "$1 ilişki ekle"], [/^Add all (\d+)$/, "Tümünü ekle ($1)"],
+    [/^(\d+) of (\d+) projects( · .+)?$/, (m, a, b, c) => `${b} projeden ${a} tanesi okundu${c || ""}`],
+    [/^This comparison sends about (\d+) requests to the AI and can take a long time\. You can continue working in the meantime\.$/, "Bu karşılaştırma yapay zekâya yaklaşık $1 istek gönderir ve uzun sürebilir. Bu sırada çalışmaya devam edebilirsiniz."],
+    [/^(\d+) more projects$/, "$1 proje daha"], [/^(\d+) of (\d+) capabilit(?:y|ies) to review$/, "incelenecek $2 yetenekten $1 tanesi"], [/^Select all (\d+) shown$/, "Gösterilen $1 projeyi seç"],
+    [/^Set for (\d+) rows? shown ▾$/, "Gösterilen $1 satıra uygula ▾"], [/^Adds the product to the (\d+) rows? shown\.$/, "Ürünü gösterilen $1 satıra ekler."],
+    [/^Applies to the (\d+) rows? shown\. Leave it empty to remove the entry\.$/, "Gösterilen $1 satıra uygulanır. Kaydı kaldırmak için boş bırakın."],
     // products and projects (0.83)
     [/^(\d+) of (\d+) tests? selected$/, "$2 testten $1 tanesi seçili"],
     [/^(.+) \((.+)\): affects (.+)$/, (m, a, why, who) => `${a} (${why.replace(/(\S+) failed/g, "$1 başarısız").replace(/changed$/, "değişti").replace("fixed in a later version", "sonraki bir sürümde düzeltildi")}): etkilenen: ${who}`],

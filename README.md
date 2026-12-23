@@ -1065,14 +1065,18 @@ execution, and only after you confirm it.
 
 **Set up** (Overview → **Products and relations**): choose for each Jira project whether it is a product or
 a project, optionally with its customer and its family, and which project uses which product in which
-version. **Divide…** makes several items of one Jira project by its components. The app suggests relations
+version. **⋯ → Divide by component…** makes several items of one Jira project. The app suggests relations
 from the links between the projects in Jira, and families from names that differ only in the variant.
-A project can also *build* a product, and a product can use another product.
+A project can also *build* a product, and a product can use another product. With many projects, search or
+filter the list and use **Set for … rows shown** to enter the type, customer, family or a product for all of
+them at once.
 
 **Compare** matches the requirements of each project with the capabilities of the products it uses. The
 requirements are those of the project's imported specifications, or its stories; the capabilities are the
 product's stories. Links in Jira and similar texts select the candidates, the AI judges them, and without
-an AI the similarity decides. Only new and changed texts are sent. Each requirement gets one result:
+an AI the similarity decides. Only new and changed texts are sent. The first comparison of dozens of projects
+takes hundreds of AI requests: the app says how many before it starts, keeps each result, and continues where
+it stopped when you cancel it. You can also compare one project at a time. Each requirement gets one result:
 
 | Result | Meaning |
 |---|---|
@@ -1086,9 +1090,11 @@ an AI the similarity decides. Only new and changed texts are sent. Each requirem
 A result can be set manually (**⋯** in the row, or for several selected rows). It is retained until the text
 of the requirement changes.
 
-- **Overview**: how far the products cover the projects, a map of the relations, the families, what to
-  review (failed tests, NCRs, bugs and changed texts in capabilities that are in use), and a table of all
-  products and projects.
+- **Overview**: how far the products cover the projects, the relations, the families, what to review (failed
+  tests, NCRs, bugs and changed texts in capabilities that are in use), and a table of all products and
+  projects. The relations are a map, or a matrix of projects and products with the share of covered
+  requirements in each cell; with more than 14 products and projects or 20 relations the matrix comes first.
+  The search limits map, matrix and table to a name, key, customer or family.
 - **Requirements and deltas**: one project against its products.
   - *Requirements*: each requirement with the capabilities that cover it, the delta and the last test result.
     For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
@@ -1104,7 +1110,8 @@ of the requirement changes.
   variants.
 - **Impact**: enter a story, test, NCR or bug of a product to see which requirements, projects, customers and
   variants it affects, also through other products, and which tests to repeat. Without a key, the page lists
-  all capabilities in use that have an open issue, a failed test or a changed text.
+  all capabilities in use that have an open issue, a failed test or a changed text, with filters for the
+  reason, the product and the project.
 - **Excel** on these pages exports what they show. The status report has a section *Products and projects*.
 
 **Test status** has the pages below: the projects, Team & test runs, Releases and the status report.
