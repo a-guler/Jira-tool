@@ -271,6 +271,52 @@ pub fn joint(user: &str) -> String {
     json!({ "items": items }).to_string()
 }
 
+/// Demo tests for what the projects add to the products.
+pub fn delta_tests(user: &str) -> String {
+    let step = |action: &str, data: &str, expected: &str| json!({"action": action, "data": data, "expected": expected});
+    let items: Vec<_> = user
+        .split("=== Requirement ")
+        .skip(1)
+        .map(|block| {
+            let mut head = block.split_whitespace();
+            let n: u32 = head.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let key = head.next().unwrap_or("").trim_matches(['[', ']']);
+            let delta = block.lines().find_map(|l| l.strip_prefix("Delta")?.split_once(": "));
+            let title = block.lines().nth(1).unwrap_or("").split(" | ").next().unwrap_or("");
+            let about = delta.map_or(title, |d| d.1).trim_end_matches('.');
+            let tests = match key {
+                // the last one is about where the kiosks are installed
+                _ if block.contains("tests already:") || key == "KIOSK-8" => json!([]),
+                "KIOSK-4" => json!([
+                    {"title": "Contactless payment of exactly 50 EUR without a PIN", "type": "edge", "priority": "High",
+                     "preconditions": "The cart holds products for 50.00 EUR. The card terminal is connected.",
+                     "steps": [step("Select Pay by card", "", "The terminal shows 50.00 EUR and asks for the card"),
+                               step("Hold a contactless card to the terminal", "Test card with sufficient funds", "The payment is approved without a PIN, and the receipt is printed")]},
+                    {"title": "Contactless payment of more than 50 EUR asks for the PIN", "type": "edge", "priority": "High",
+                     "preconditions": "The cart holds products for 50.01 EUR. The card terminal is connected.",
+                     "steps": [step("Select Pay by card", "", "The terminal shows 50.01 EUR"),
+                               step("Hold a contactless card to the terminal", "Test card with sufficient funds", "The terminal asks for the PIN"),
+                               step("Enter the PIN", "Correct PIN of the test card", "The payment is approved, and the receipt is printed")]}
+                ]),
+                "KIOSK-7" => json!([
+                    {"title": "Automatic logout after 2 minutes without use", "type": "edge", "priority": "High",
+                     "preconditions": "An employee is signed in with a badge.",
+                     "steps": [step("Leave the kiosk unused", "1 min 55 s", "The employee is still signed in"),
+                               step("Continue to leave it unused", "until 2 min 5 s", "The kiosk shows the sign-in page")]},
+                    {"title": "Sign-in with a blocked badge is refused", "type": "negative", "priority": "High",
+                     "preconditions": "A badge is blocked in the user administration.",
+                     "steps": [step("Hold the badge to the reader", "Blocked badge", "The kiosk refuses the sign-in and stays on the sign-in page")]}
+                ]),
+                _ => json!([{"title": format!("Check: {about}"), "type": "functional", "priority": "Medium",
+                    "preconditions": "The application is started with its test data.",
+                    "steps": [step("Carry out what the requirement describes", "", &format!("{about}."))]}]),
+            };
+            json!({"requirement": n, "tests": tests})
+        })
+        .collect();
+    json!({ "requirements": items }).to_string()
+}
+
 /// Demo verdicts on what several projects ask of a product.
 pub fn clashes(user: &str) -> String {
     const KNOWN: [(&str, &str, &str, &str, &[&str]); 2] = [

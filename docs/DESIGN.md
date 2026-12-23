@@ -550,6 +550,16 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Requests** (`compare.rs`): needs that a product does not cover are grouped by similarity (`portfolio:asks:<product>`), and so are
   the stories that the first variant does not have (`portfolio:asks:~<family>`). `requests.rs` groups what no product of an
   item provides over all products as well (`portfolio:asks:*`): `World::repeated` lists the groups of two or more items.
+- **The same requirement in several projects** (`Analyzer::group_alike`): titles are the same when their weighted words are (`near::SAME`), or, with
+  an embedding model, above the threshold for duplicates, or halfway to it with at least `near::HALF_SAME` words in common. A group holds only
+  titles that are all like each other, so chains of similar titles do not grow together. The weights come from the titles of all items.
+- **One requirement** (`requirement.rs`): `World::requirement` puts together all there is about one need: per product the `Match` it is based on
+  (how, quote, date), the capabilities, the tests with their results and which of them decide, the NCRs and bugs, the drafts and
+  `also`, needs of other items with the same text or capability. No AI, no Jira.
+- **Test drafts for deltas** (`delta_tests.rs`): `POST /api/portfolio/items/{id}/tests` runs as a Portfolio job. A question per need holds its text, what the
+  products provide, the delta, tests of the products (two with steps) and the tests and drafts the project has; `Test:` says what is to be
+  tested. Asked through `ask_about` like the comparison, six needs per request, with the project's knowledge and house style. The drafts are
+  linked with the story of the need, so a requirement of a document needs one.
 - **Conflicts** (`requests.rs`): `World::subjects` puts together what several projects need of the same capability
   of a product, or of the same thing it lacks, when at least one of them needs it otherwise than it is. The AI judges each subject once
   (`CLASH_SYSTEM`: same, strictest or conflict); a `Clash` is kept under `portfolio:clashes:<product>` by the

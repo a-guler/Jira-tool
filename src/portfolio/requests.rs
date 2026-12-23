@@ -421,7 +421,11 @@ impl Analyzer {
             let (item, need) = (&u.item.id, u.need);
             (item.clone(), need.id.clone(), need.text.clone())
         });
-        self.group_alike(&super::asks_key(ALL), &texts.collect::<Vec<_>>())
+        let all = sides
+            .values()
+            .flat_map(|s| s.abilities.iter().chain(&s.reqs));
+        let known: Vec<&str> = all.map(|a| a.text.as_str()).collect();
+        self.group_alike(&super::asks_key(ALL), &texts.collect::<Vec<_>>(), &known)
             .await?;
         let index = w.index();
         let whole = |item: &str, a: &Ability| {

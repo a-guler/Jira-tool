@@ -310,6 +310,16 @@ pub struct FieldSuggestion {
     pub note: Option<String>,
 }
 
+/// A test draft that is not in Jira yet.
+pub struct WaitingDraft {
+    pub id: i64,
+    pub project: String,
+    /// The key of the story
+    pub covers: String,
+    pub title: String,
+    pub status: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Draft {
     pub id: i64,
@@ -1518,6 +1528,25 @@ impl Store {
             db.prepare("SELECT project, MAX(created_at) FROM report_history GROUP BY project")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// The test drafts of all projects that are not in Jira yet, without their texts.
+    pub fn waiting_drafts(&self) -> Result<Vec<WaitingDraft>> {
+        let db = self.db.locked();
+        let mut st = db.prepare(
+            "SELECT id, project, covers, title, status FROM drafts \
+             WHERE status IN ('draft', 'approved', 'failed') ORDER BY id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(WaitingDraft {
+                id: r.get(0)?,
+                project: r.get(1)?,
+                covers: r.get(2)?,
+                title: r.get(3)?,
+                status: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Number of drafts per status for a project.

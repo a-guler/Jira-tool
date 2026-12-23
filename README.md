@@ -1156,12 +1156,17 @@ Each page starts with the general picture; single requirements and issues are on
     requirements in it.
   - *Requirements and deltas*: each requirement with the capabilities that provide it, the text that shows it, the
     delta and the last test result, with the tests that failed. For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
+    Select a requirement for its own page: the reason for its result with the text of the product, the capabilities, all tests with
+    their results, NCRs and bugs, test drafts, and similar requirements of other projects.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. Tests of functions that the version in use does not have yet are listed under
     *After a product update* and are not part of the scope. **Create test execution** puts the product tests into a test
     execution of the project; those that have not been run or are *to be repeated* are selected. **Test effort left** estimates the work: product tests and own tests that have not
     passed in the project, and tests to write for deltas and requirements without one, by minutes per test
     (15, 60 and 120 unless changed there; the values apply to all projects).
+  - **Draft tests** (test scope, a requirement or several selected ones): the AI designs tests for what the products' tests do
+    not show. For a delta it tests only the delta, starting from the steps of the product's tests. The drafts wait under Tests → Drafts of the project;
+    nothing is created in Jira. Up to six requirements share one AI request; requested again, only what is missing is added.
   - *Similar projects*: other projects with corresponding requirements, which use the same capabilities or develop
     the same requirement themselves, with the share in common. Select one to see the requirements side by side with its
     solutions and tests, and to put these tests into a test execution of this project.

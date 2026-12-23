@@ -32,7 +32,11 @@ pub struct World {
     pub(super) clashes: HashMap<String, Clashes>,
     /// Minutes per test
     pub(super) rates: Rates,
+    /// Test drafts that are not in Jira yet (id, title, status), by Jira project and story
+    pub(super) drafts: Drafts,
 }
+
+type Drafts = HashMap<(String, String), Vec<(i64, String, String)>>;
 
 /// `v` came after `used`, by release date where both have one, else by their order in Jira.
 fn later(versions: &[Version], used: &str, v: &str) -> bool {
@@ -60,7 +64,7 @@ fn only_from(versions: &[Version], used: &str, with: &[String]) -> Option<String
 
 /// Whether the product has a capability already: its story is done, or in a version that was
 /// released. Nothing says so of a requirement in a document.
-fn is_ready(side: &Side, c: &Ability) -> bool {
+pub(super) fn is_ready(side: &Side, c: &Ability) -> bool {
     let out = |v: &String| {
         let of = side.versions.iter().find(|x| &x.name == v);
         of.is_some_and(|x| x.released)
@@ -146,7 +150,7 @@ fn outcome<'a>(
 }
 
 /// Since when the versions in use are those of now, of the products that have something for a need.
-fn since<'a>(stands: &'a [Stand]) -> &'a str {
+pub(super) fn since<'a>(stands: &'a [Stand]) -> &'a str {
     let of = stands.iter().filter(|s| !s.used().is_empty());
     of.map(|s| s.relation.since.as_str()).max().unwrap_or("")
 }
@@ -212,6 +216,11 @@ impl World {
                 asks.insert(key, serde_json::from_value(v).unwrap_or_default());
             }
         }
+        let mut drafts = Drafts::new();
+        for d in a.store.waiting_drafts()? {
+            let of = drafts.entry((d.project, d.covers)).or_default();
+            of.push((d.id, d.title, d.status));
+        }
         Ok(World {
             map,
             sides,
@@ -221,6 +230,7 @@ impl World {
             joints: joint,
             clashes: clash,
             rates: rates(&a.store)?,
+            drafts,
         })
     }
 
@@ -236,6 +246,7 @@ impl World {
             joints: HashMap::new(),
             clashes: HashMap::new(),
             rates: Rates::default(),
+            drafts: Drafts::new(),
         }
     }
 
@@ -252,6 +263,13 @@ impl World {
             (Some(i), Some(s)) => s.needs(i),
             _ => &[],
         }
+    }
+
+    /// The Jira project of an item.
+    fn project_of(&self, id: &str) -> String {
+        self.map
+            .item(id)
+            .map_or(String::new(), |i| i.project.clone())
     }
 
     pub(super) fn offers(&self, id: &str) -> &[Ability] {
@@ -404,7 +422,7 @@ impl World {
     }
 
     /// Mark the result in the project `id` of a test (`test_row`) that passed before `since`.
-    fn repeat(&self, row: &mut Value, id: &str, since: &str) {
+    pub(super) fn repeat(&self, row: &mut Value, id: &str, since: &str) {
         let ran = |t: &str| self.sides.get(id)?.results.get(t);
         let old = row["key"].as_str().and_then(ran);
         let old = old.is_some_and(|r| passed(&r.status) && r.is_before(since));
@@ -787,7 +805,13 @@ impl World {
         out.into_iter().map(row).collect()
     }
 
-    fn need_row(&self, item: &Item, mine: &Side, n: &Ability, only: Option<&str>) -> Value {
+    pub(super) fn need_row(
+        &self,
+        item: &Item,
+        mine: &Side,
+        n: &Ability,
+        only: Option<&str>,
+    ) -> Value {
         let stands = self.stands(&item.id, n, only);
         let whole = self.whole(&item.id, n, &stands);
         let (delta, kind) = Self::delta(&whole, &stands);
@@ -837,6 +861,9 @@ impl World {
             "tests": n.tests.len(), "product_tests": theirs.len(),
             "failures": self.failures(mine, n, &stands),
             "verified": verified,
+            "drafts": self.drafts_of(&item.project, &item.id, n).len(),
+            // the story that a test of it is linked with
+            "story": self.story_of(&item.id, &n.id),
         })
     }
 
@@ -873,7 +900,7 @@ impl World {
     }
 
     /// The first version after the one in use that has a capability; none: it is not finished.
-    fn first_with<'a>(&'a self, r: &Relation, c: &'a Ability) -> Option<&'a str> {
+    pub(super) fn first_with<'a>(&'a self, r: &Relation, c: &'a Ability) -> Option<&'a str> {
         let to = self.sides.get(&r.to)?;
         let first = only_from(&to.versions, &r.version, &c.versions)?;
         c.versions.iter().find(|v| **v == first).map(String::as_str)
@@ -944,6 +971,7 @@ impl World {
                 "id": n.id, "key": n.key, "text": n.text, "area": n.area, "jira": n.doc.is_empty(),
                 "status": status, "delta": deltas, "together": together, "tests": own, "product_tests": from_product,
                 "from_version": stands.first().and_then(|s| s.from_version.clone()),
+                "drafts": self.drafts_of(&self.project_of(id), id, n).len(), "story": self.story_of(id, &n.id),
             });
             match status {
                 COVERED | LATER if alone => reuse.push(row),

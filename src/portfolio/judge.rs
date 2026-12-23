@@ -94,7 +94,7 @@ impl How {
         }
     }
 
-    pub fn question(self) -> Question {
+    pub fn question(self) -> Question<'static> {
         Question {
             system: NEED_SYSTEM,
             version: VERSION,
@@ -118,7 +118,7 @@ impl How {
         }
     }
 
-    pub fn doubt(self) -> Question {
+    pub fn doubt(self) -> Question<'static> {
         Question {
             system: DOUBT_SYSTEM,
             ..self.question()

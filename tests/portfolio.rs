@@ -54,7 +54,11 @@ impl Client {
         v
     }
     async fn run(&self, body: Value) -> Value {
-        self.send("POST", "/api/portfolio/run", body).await;
+        self.job("/api/portfolio/run", body).await
+    }
+    /// Start a job of the Portfolio and wait for its end.
+    async fn job(&self, path: &str, body: Value) -> Value {
+        self.send("POST", path, body).await;
         for _ in 0..400 {
             let p = self.get("/api/portfolio/progress").await;
             if p["state"] != "running" {
@@ -63,7 +67,7 @@ impl Client {
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        panic!("the comparison did not finish");
+        panic!("the job did not finish");
     }
     /// KIOSK uses SHOP 2.3 and PAY 2.0, compared.
     async fn compared() -> Client {
@@ -1035,4 +1039,67 @@ async fn the_limits_for_the_status_can_be_changed() {
     l["coverage_risk"] = json!(90);
     let (status, e) = c.try_send("PUT", "/api/portfolio/limits", l).await;
     assert_eq!(status, 400, "{e}");
+}
+
+#[tokio::test]
+async fn tests_are_drafted_for_deltas() {
+    let c = Client::compared().await;
+    let needs = "/api/portfolio/items/KIOSK/needs";
+    let tests = "/api/portfolio/items/KIOSK/tests";
+    let id = |v: &Value, key: &str| with(&v["needs"], "key", key)["id"].clone();
+    let v = c.get(needs).await;
+    let payment = id(&v, "KIOSK-4");
+    let p = c.job(tests, json!({"needs": [payment]})).await;
+    assert_eq!(p["note"], "2 test drafts created.", "{p}");
+    assert_eq!(p["tokens"]["requests"], 1, "{p}");
+    // they wait in the project, linked with the story, and nothing is in Jira yet
+    let drafts = c.get("/api/projects/KIOSK/drafts").await;
+    let of: Vec<&Value> = list(&drafts)
+        .iter()
+        .filter(|d| d["covers"] == "KIOSK-4")
+        .collect();
+    assert_eq!(of.len(), 2, "{drafts}");
+    let d = of[0];
+    assert_eq!(d["status"], "draft");
+    assert!(
+        d["test"]["scenario"]
+            .as_str()
+            .unwrap()
+            .starts_with("Delta: "),
+        "{d}"
+    );
+    assert!(d["test"]["steps"].as_array().unwrap().len() > 1, "{d}");
+    // the pages say so
+    let v = c.get(needs).await;
+    assert_eq!(with(&v["needs"], "key", "KIOSK-4")["drafts"], 2);
+    assert_eq!(with(&v["scope"]["delta"], "key", "KIOSK-4")["drafts"], 2);
+    // asked again, there is nothing to add
+    let p = c.job(tests, json!({"needs": [payment]})).await;
+    let note = p["note"].as_str().unwrap();
+    assert!(note.ends_with("No tests drafted for: KIOSK-4."), "{note}");
+    let (status, e) = c.try_send("POST", tests, json!({"needs": ["none"]})).await;
+    assert_eq!(status, 400, "{e}");
+    let path = "/api/portfolio/items/NONE/tests";
+    assert_eq!(c.try_send("POST", path, json!({"needs": []})).await.0, 404);
+}
+
+#[tokio::test]
+async fn all_about_one_requirement() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let row = with(&v["needs"], "key", "KIOSK-4");
+    let need = row["id"].as_str().unwrap();
+    let path = format!("/api/portfolio/items/KIOSK/requirement?need={need}");
+    let one = c.get(&path).await;
+    assert_eq!(&one["need"], row, "the same as in the list");
+    let pay = with(&one["products"], "to", "PAY");
+    assert_eq!(pay["status"], "partial");
+    assert_eq!(pay["how"], "ai");
+    assert_ne!(pay["quote"], "");
+    assert_eq!(pay["caps"][0]["key"], "PAY-1");
+    let tests = pay["caps"][0]["tests"].as_array().unwrap();
+    assert!(!tests.is_empty() && !tests[0]["summary"].is_null(), "{pay}");
+    let none = "/api/portfolio/items/KIOSK/requirement?need=none";
+    let (status, _) = c.try_send("GET", none, json!(null)).await;
+    assert!((400..500).contains(&status), "{status}");
 }

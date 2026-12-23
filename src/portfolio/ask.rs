@@ -22,8 +22,8 @@ pub(super) trait Numbered: Sized {
 }
 
 /// A kind of question.
-pub(super) struct Question {
-    pub system: &'static str,
+pub(super) struct Question<'a> {
+    pub system: &'a str,
     /// Another one when the form of the entries changes, so that kept answers are not used again
     pub version: &'static str,
     /// What comes before the entries
@@ -63,7 +63,7 @@ impl Analyzer {
     /// returned.
     pub(super) async fn ask_about<T>(
         &self,
-        q: &Question,
+        q: &Question<'_>,
         entries: &[Entry],
         tracker: &Tracker,
     ) -> Said<T>

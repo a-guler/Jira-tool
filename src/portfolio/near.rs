@@ -20,6 +20,10 @@ const CLOSE: f32 = 0.7;
 const LINKED: usize = 6;
 /// Less alike than this, by the weighted words of [`Words`], makes a match doubtful.
 const LIKE: f32 = 0.2;
+/// Titles that are so much alike, by the weighted words, say the same.
+pub(super) const SAME: f32 = 0.65;
+/// The same where the embedding model finds them alike as well.
+pub(super) const HALF_SAME: f32 = 0.5;
 
 /// A sentence is a standard one when so many texts have it, and this share of them.
 const SHARED: usize = 8;
@@ -462,5 +466,26 @@ mod tests {
         assert_eq!(shown(&[9]), None);
         assert!(pick(&[], None, &[]).is_empty());
         assert!(pick(&[0.0; 6], None, &none).is_empty());
+    }
+
+    #[test]
+    fn the_same_title_in_other_words() {
+        let titles = [
+            "Customer can see their invoices",
+            "Customers see their invoices",
+            "Customer can update their address",
+            "Customer can delete their account",
+            "Import waypoints from a CSV file",
+            "Send an alarm by email",
+            "Send an alarm by SMS",
+            "Waypoints are imported from CSV",
+            "Harita çevrimdışı kullanılır",
+            "Çevrimdışı harita kullanımı",
+        ];
+        let w = Words::of(&titles.map(|t| (t, "")));
+        let same = |a: usize, b: usize| w.sim(a, b) >= SAME;
+        assert!(same(0, 1) && same(4, 7) && same(8, 9));
+        // the same user or the same verb is not enough
+        assert!(!same(0, 2) && !same(0, 3) && !same(2, 3) && !same(5, 6));
     }
 }

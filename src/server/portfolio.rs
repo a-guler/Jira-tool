@@ -20,6 +20,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/portfolio/progress", get(progress))
         .route("/api/portfolio/cancel", post(cancel))
         .route("/api/portfolio/items/{id}/needs", get(needs))
+        .route("/api/portfolio/items/{id}/requirement", get(requirement))
+        .route("/api/portfolio/items/{id}/tests", post(draft_tests))
         .route("/api/portfolio/items/{id}/capabilities", get(capabilities))
         .route("/api/portfolio/items/{id}/portfolio.xlsx", get(xlsx))
         .route("/api/portfolio/items/{id}/execution", post(execution))
@@ -397,6 +399,57 @@ async fn needs(
     let only = (!q.with.is_empty()).then_some(q.with.as_str());
     let v = world(&app)?.needs_view(&id, only);
     Ok(Json(v.map_err(wrong)?))
+}
+
+#[derive(Deserialize)]
+struct OneNeed {
+    need: String,
+}
+
+/// All there is about one requirement: `?need=` its id.
+async fn requirement(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<OneNeed>,
+) -> ApiResult<Json<Value>> {
+    let v = world(&app)?.requirement(&id, &q.need);
+    Ok(Json(v.map_err(wrong)?))
+}
+
+#[derive(Deserialize)]
+struct NeedList {
+    needs: Vec<String>,
+}
+
+/// Draft tests for requirements of an item in the background (202), or 409 if a job runs. The
+/// drafts are kept in the app; nothing is created in Jira.
+async fn draft_tests(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<NeedList>,
+) -> ApiResult<Response> {
+    let w = world(&app)?;
+    if w.map.item(&id).is_none() {
+        return Err(ApiError(StatusCode::NOT_FOUND, format!("no item {id}")));
+    }
+    if !b.needs.iter().any(|n| w.story_of(&id, n).is_some()) {
+        let why = "no story in Jira describes these requirements: create it first";
+        return Err(ApiError(StatusCode::BAD_REQUEST, why.into()));
+    }
+    let (a, followed) = (app.get(), followed(&app));
+    let t = match app.new_job(JOB) {
+        Ok(t) => t,
+        Err(running) => {
+            return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
+        }
+    };
+    t.set_about("tests");
+    let job = t.clone();
+    let what = "drafting tests for requirements".to_string();
+    run_background(t.clone(), what, async move {
+        a.draft_delta_tests(&followed, &id, &b.needs, &job).await
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!(t.snapshot()))).into_response())
 }
 
 async fn capabilities(

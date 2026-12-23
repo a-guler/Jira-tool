@@ -378,8 +378,13 @@ impl Analyzer {
                 ),
             );
         }
-        self.group_asks(map, sides).await?;
-        self.group_variants(map).await?;
+        // how rare a word is, is told by the texts of all
+        let all = sides
+            .values()
+            .flat_map(|s| s.abilities.iter().chain(&s.reqs));
+        let texts: Vec<&str> = all.map(|a| a.text.as_str()).collect();
+        self.group_asks(map, sides, &texts).await?;
+        self.group_variants(map, &texts).await?;
         let of = asked_of.iter().map(|r| r.to.clone()).collect();
         let judged = self.judge_requests(followed, &of, sides, tracker).await?;
         if tracker.cancelled() {
@@ -678,7 +683,12 @@ impl Analyzer {
     }
 
     /// Which needs of different projects ask a product for the same thing.
-    async fn group_asks(&self, map: &Map, sides: &HashMap<String, Side>) -> Result<()> {
+    async fn group_asks(
+        &self,
+        map: &Map,
+        sides: &HashMap<String, Side>,
+        texts: &[&str],
+    ) -> Result<()> {
         for product in &map.items {
             let mut asks: Vec<(String, String, String)> = Vec::new();
             for r in map.relations.iter().filter(|r| r.to == product.id) {
@@ -706,13 +716,14 @@ impl Analyzer {
                     }
                 }
             }
-            self.group_alike(&asks_key(&product.id), &asks).await?;
+            self.group_alike(&asks_key(&product.id), &asks, texts)
+                .await?;
         }
         Ok(())
     }
 
     /// Which stories of different variants are the same, of those the first one does not have.
-    async fn group_variants(&self, map: &Map) -> Result<()> {
+    async fn group_variants(&self, map: &Map, texts: &[&str]) -> Result<()> {
         for f in map.families() {
             let mut rest: Vec<(String, String, String)> = Vec::new();
             for r in f.relations() {
@@ -728,30 +739,40 @@ impl Analyzer {
                     }
                 }
             }
-            self.group_alike(&asks_key(&f.key()), &rest).await?;
+            self.group_alike(&asks_key(&f.key()), &rest, texts).await?;
         }
         Ok(())
     }
 
-    /// Keep which of `all` (item, id, text) say the same.
+    /// Keep which of `all` (item, id, text) say the same. `texts`: those of all items, which tell
+    /// how much a word says.
     pub(super) async fn group_alike(
         &self,
         key: &str,
         all: &[(String, String, String)],
+        texts: &[&str],
     ) -> Result<()> {
-        let texts: Vec<String> = all.iter().map(|a| a.2.clone()).collect();
-        let v = match all.len() {
-            0 | 1 => Vectors::of_words(&texts),
-            _ => self.vectors(&texts).await,
+        let mine: Vec<String> = all.iter().map(|a| a.2.clone()).collect();
+        // the vectors of the demo are only words
+        let v = match all.len() < 2 || self.s.demo_mode {
+            true => Vectors::of_words(&[]),
+            false => self.vectors(&mine).await,
         };
-        let at = if v.embedded() {
-            self.sim_thresholds().0
-        } else {
-            0.5
+        let titles = mine.iter().map(String::as_str).chain(texts.iter().copied());
+        let words = near::Words::of(&titles.map(|t| (t, "")).collect::<Vec<_>>());
+        let (from, sure) = self.sim_thresholds();
+        let same = move |a: usize, b: usize| match v.embedded() {
+            false => words.sim(a, b) >= near::SAME,
+            // opposites such as import and export are alike to a model, so the words count too
+            true => {
+                let sim = v.sim(a, b);
+                sim >= sure || (sim >= (from + sure) / 2.0 && words.sim(a, b) >= near::HALF_SAME)
+            }
         };
         // of dozens of projects, this takes seconds
         let n = all.len();
-        let same = tokio::task::spawn_blocking(move || groups(n, |a, b| v.sim(a, b) >= at)).await?;
+        let same = tokio::task::spawn_blocking(move || groups(n, same));
+        let same = same.await?;
         let named: Vec<Vec<String>> = same
             .iter()
             .filter(|g| g.len() > 1)
@@ -914,11 +935,11 @@ impl Analyzer {
     }
 }
 
-/// Groups of `n` things, each like the first of its group.
+/// Groups of `n` things, each like all others of its group.
 pub(crate) fn groups(n: usize, like: impl Fn(usize, usize) -> bool) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
-        match out.iter_mut().find(|g| like(g[0], i)) {
+        match out.iter_mut().find(|g| g.iter().all(|k| like(*k, i))) {
             Some(g) => g.push(i),
             None => out.push(vec![i]),
         }
@@ -1081,8 +1102,9 @@ mod tests {
     }
 
     #[test]
-    fn like_things_are_grouped_around_the_first() {
-        let v = [1, 10, 2, 11, 30];
+    fn everything_in_a_group_is_alike() {
+        // 4 is like 2, not like 1
+        let v = [2, 10, 1, 11, 4];
         let g = groups(v.len(), |a, b| i32::abs(v[a] - v[b]) < 3);
         assert_eq!(g, vec![vec![0, 2], vec![1, 3], vec![4]]);
     }

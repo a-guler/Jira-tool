@@ -2744,6 +2744,9 @@ impl Ai for DemoAi {
         if system.starts_with(crate::portfolio::joint::JOINT_SYSTEM) {
             return Ok(crate::demo_products::joint(user));
         }
+        if system.starts_with(crate::portfolio::delta_tests::DELTA_TESTS_SYSTEM) {
+            return Ok(crate::demo_products::delta_tests(user));
+        }
         if system.starts_with(crate::portfolio::requests::CLASH_SYSTEM) {
             return Ok(crate::demo_products::clashes(user));
         }

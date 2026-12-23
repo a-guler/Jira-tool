@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.94.0
+- Portfolio, page per requirement: select a requirement to see why it has its result, with the text of the product that shows it, the capabilities, all tests with their results, NCRs and bugs, and similar requirements of other projects.
+- Portfolio, Draft tests: creates test drafts for deltas and for requirements without a test. The AI uses the requirement, the delta and the steps of the product's tests, and tests only what the products do not show. The drafts are saved under Tests → Drafts; nothing is created in Jira.
+- Portfolio, similar requirements: Developed in several projects and Similar projects no longer group requirements that only share common words, for example Customer can see their invoices and Customer can update their address.
+
+### Türkçe
+- Portföy, gereksinim sayfası: bir gereksinimi seçtiğinizde sonucunun nedenini, bunu gösteren ürün metnini, yetenekleri, sonuçlarıyla tüm testleri, NCR'leri ve hataları ve diğer projelerdeki benzer gereksinimleri görürsünüz.
+- Portföy, Test taslağı oluştur: farklar ve testi olmayan gereksinimler için test taslakları hazırlar. Yapay zekâ gereksinimi, farkı ve ürün testlerinin adımlarını kullanır ve yalnızca ürünlerin göstermediği kısmı test eder. Taslaklar Testler → Taslaklar altına kaydedilir; Jira'da hiçbir şey oluşturulmaz.
+- Portföy, benzer gereksinimler: Birden fazla projede geliştirilenler ve Benzer projeler, yalnızca ortak sözcükler içeren gereksinimleri artık gruplamaz; örneğin müşterinin faturalarını görmesi ile adresini değiştirmesi.
+
 ## 0.93.0
 - Portfolio, comparison: far fewer requests to the AI. Each requirement is now assessed once with the best candidates of all products in use, instead of once per product, and the requirements of all projects share the requests. In a test with 14 products and 34 projects, a first comparison took 202 instead of 902 requests, with a quarter of the text.
 - Portfolio, updates: a new or changed product story is compared only with the requirements it resembles. Previously, every requirement without a match was sent again. A product story that was changed and now provides a missing requirement is also noticed.

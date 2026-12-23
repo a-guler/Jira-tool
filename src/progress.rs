@@ -55,6 +55,8 @@ pub enum Stage {
     Compare,
     /// Portfolio: the capability groups of products.
     Groups,
+    /// Portfolio: tests for the deltas of a project.
+    DeltaTests,
     Create,
     Finished,
 }
@@ -85,6 +87,7 @@ impl Stage {
             Stage::StandardAspects => "Designing tests for the standard as a whole",
             Stage::Compare => "Comparing requirements with capabilities",
             Stage::Groups => "Grouping capabilities",
+            Stage::DeltaTests => "Designing tests for the requirements",
             Stage::Create => "Creating in Jira",
             Stage::Finished => "Finished",
         }

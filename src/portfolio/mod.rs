@@ -12,7 +12,10 @@
 //!   links in Jira, the similarity of the texts and the AI. What the user decides stays. ([`compare`])
 //!   Where several products each cover a part of a need, the AI judges them together. ([`joint`])
 //! - The **views** are made from what was read and compared, without asking Jira or the AI:
-//!   needs and deltas, capabilities by project, impact, test scope. ([`views`], [`export`])
+//!   needs and deltas, capabilities by project, impact, test scope. ([`views`], [`export`]) All about
+//!   one need is in [`requirement`].
+//! - For what the products leave open, the AI drafts tests from the delta and the tests of the
+//!   products. ([`delta_tests`])
 //! - For the wider picture, the capabilities of a product are in **groups**: the components or
 //!   epics of Jira, or groups found by the AI. ([`groups`])
 //! - The figures of each day are kept, to tell what changed since last month ([`trend`]); how a
@@ -24,6 +27,7 @@ pub mod alike;
 mod ask;
 pub mod baseline;
 pub mod compare;
+pub mod delta_tests;
 pub mod effort;
 pub mod export;
 pub mod family;
@@ -35,6 +39,7 @@ mod picture;
 pub mod proof;
 pub mod read;
 pub mod requests;
+pub mod requirement;
 pub mod scope;
 pub mod trend;
 pub mod views;
