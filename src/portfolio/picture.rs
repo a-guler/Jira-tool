@@ -4,8 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
-use super::views::{verified, Index, World};
+use super::views::{verified, verified_need, Index, World};
 use super::Item;
+use crate::lead::Facts;
+use crate::release::failed;
 
 fn list(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
@@ -31,17 +33,37 @@ impl World {
             self.offers(&i.id)
         };
         for a in all {
-            let stands = match needs {
-                true => self.stands(&i.id, a, None),
-                false => vec![],
+            let how = match needs {
+                true => verified_need(a, &self.stands(&i.id, a, None), side),
+                false => verified(a.tests.iter(), side),
             };
-            let theirs = stands
-                .iter()
-                .flat_map(|s| s.caps.iter().flat_map(|c| &c.tests));
-            *n.entry(verified(a.tests.iter().chain(theirs), side))
-                .or_default() += 1;
+            *n.entry(how).or_default() += 1;
         }
         json!(n)
+    }
+
+    /// What was read of an item that says how it stands; none before it was read.
+    pub fn facts(&self, id: &str) -> Option<Facts> {
+        let side = self.side(id)?;
+        let open = |kind: &str| {
+            let all = side.abilities.iter().flat_map(|a| &a.issues);
+            let of = all.chain(&side.loose).filter(|t| t.open && t.kind == kind);
+            of.map(|t| &t.key).collect::<BTreeSet<_>>().len()
+        };
+        let bad = |r: &&super::read::Ran| failed(&r.status);
+        Some(Facts {
+            stories: side.abilities.len(),
+            with_test: side
+                .abilities
+                .iter()
+                .filter(|a| !a.tests.is_empty())
+                .count(),
+            ran: side.results.len(),
+            failed: side.results.values().filter(bad).count(),
+            open_ncrs: open("ncr"),
+            open_bugs: open("bug"),
+            read_at: side.read_at.clone(),
+        })
     }
 
     /// The capability groups of an item that others use, with the number of projects per group.

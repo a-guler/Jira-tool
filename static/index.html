@@ -402,7 +402,7 @@
   #exec-tests tr.res-fail td:first-child { box-shadow:inset 3px 0 var(--bad); } #exec-tests tr.res-other td:first-child { box-shadow:inset 3px 0 var(--warn); }
   span.run { display:inline-block; } .run.other { color:var(--warn-ink); background:var(--warn-soft); } .run.executing { color:var(--accent); background:var(--accent-soft); }
   .chg { font-size:11px; font-weight:600; margin-top:3px; } .chg.bad { color:var(--bad); } .chg.ok { color:var(--ok); }
-  .runs .other { background:var(--warn) !important; }
+  .runs .other, .runs .watch { background:var(--warn) !important; }
   .trk-more > summary { cursor:pointer; font-weight:600; }
   .rk-other { background:var(--warn) !important; }
   .dash-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
@@ -425,7 +425,9 @@
   .wchips { display:flex; flex-wrap:wrap; gap:4px; max-width:260px; } .wchip { font-size:12px; white-space:nowrap; padding:1px 8px; border-radius:10px; border:none; background:var(--neutral-soft); color:inherit; cursor:pointer; }
   .wchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .wchip:hover { box-shadow:0 0 0 1px var(--accent); }
   .chooser .pick-list { margin-top:8px; } .dash-legend { font-size:12px; color:var(--muted); margin:10px 0; } .dash-legend > summary { cursor:pointer; } .dash-legend p { margin:6px 0 0; }
-  .pviews { padding:0 0 8px; }
+  .pviews { padding:4px 0 8px; } .pf-cut { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pg .pf-cut { max-width:none; }
+  table.pf-stand .pf-total > * { border-bottom:1px solid var(--line); } table.pf-stand .pf-who { max-width:235px; } table.pf-stand .pf-cut { max-width:220px; } table.pf-stand td, table.pf-stand th, table.pf-rels td, table.pf-rels th { padding-left:8px; padding-right:8px; }
+  .pg-name { display:flex; gap:6px; } .pg-name > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } table.pf-stand .pt-why, table.pf-rels .pt-why { margin-top:2px; max-width:210px; display:flex; gap:5px; } .pt-why > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pt-why > b { font-weight:500; } .rel-name { display:flex; align-items:baseline; gap:2px; } .pf-rels .rel-runs { min-width:120px; } .pf-rels .pf-fig2 { min-width:90px; }
   /* products and projects: where a need stands. Colours checked for colour vision deficiency; always with a sign or words */
   .f-cov { --f:var(--f-cov); } .f-lat { --f:var(--f-lat); } .f-par { --f:var(--f-par); } .f-mis { --f:var(--f-mis); } .f-own { --f:var(--cross); } .f-one { --f:var(--f-one); } .f-opn { --f:var(--track); }
   .fit { display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; } .fit i { font-style:normal; font-weight:700; font-size:11px; width:17px; height:17px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:color-mix(in srgb, var(--f) 18%, var(--card)); box-shadow:inset 0 0 0 1.5px var(--f); color:var(--ink); }
@@ -491,27 +493,13 @@
   .att-main { flex:1; min-width:0; } .att-label { font-weight:600; font-size:13px; }
   .att-what { font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .att-what b { color:var(--text); }
   button.linkish { border:none; background:none; color:var(--accent); padding:4px 0; font-size:13px; cursor:pointer; }
-  .relrow { display:grid; grid-template-columns:90px minmax(0,1fr) auto; gap:16px; align-items:start; border-left:3px solid var(--line); }
-  .relrow.lvl-risk { border-left-color:var(--bad); } .relrow.lvl-watch { border-left-color:var(--warn); } .relrow.lvl-good { border-left-color:var(--ok); }
-  .relrow.focus { box-shadow:0 0 0 2px var(--accent-line); }
-  .rel-date { text-align:center; } .rd-day { font-size:20px; font-weight:600; line-height:1.1; } .rd-mon { text-transform:uppercase; font-size:12px; color:var(--muted); }
-  .rd-left { font-size:12px; color:var(--muted); margin-top:4px; } .rel-date.late .rd-left, .rel-date.late .rd-day { color:var(--bad); }
-  .rel-head { display:flex; align-items:center; gap:10px; } .rel-head h3 { margin:0; font-size:14px; }
-  .rel-bars { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px 24px; margin:10px 0 8px; }
-  .rel-bar-l { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); } .rel-bar-l b { color:var(--text); font-weight:600; }
-  .bchip { font-size:12px; padding:2px 8px; border-radius:10px; background:var(--neutral-soft); }
-  .bchip.bad { background:var(--bad-soft); color:var(--bad-ink); } .bchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .bchip.ok { background:var(--ok-soft); color:var(--ok-ink); }
-  .rel-why { font-size:13px; margin-top:4px; } .rel-why .sep { color:var(--muted); }
+  .rel-det > td { background:var(--bg); } .rel-whys { margin:2px 0 8px; padding-left:18px; } .rel-when { white-space:nowrap; } tr.focus > td { background:var(--accent-soft); }
   .rel-runs { display:flex; align-items:center; gap:8px; font-size:12px; white-space:nowrap; } .rel-runs .runs { flex:1; max-width:none; height:8px; }
-  .rel-more { margin-top:4px; font-size:13px; } .rel-more > summary { cursor:pointer; font-size:12px; color:var(--accent); } .rel-more > summary .muted { color:var(--muted); }
   .rel-lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:10px 24px; margin-top:8px; }
   .rel-list h4 { display:flex; align-items:center; gap:6px; margin:0 0 4px; font-size:13px; } .rel-list ul { margin:0; padding-left:16px; } .rel-list li { margin:3px 0; }
   .rel-exec > div[title] { margin-top:2px; }
-  .rel-acts { display:flex; flex-direction:column; gap:6px; }
-  .rel-bar .meter .track { max-width:none; height:8px; } .rel-bar .meter span { min-width:36px; text-align:right; font-size:12px; }
   table.pg { table-layout:fixed; width:100%; } table.pg th:nth-child(1) { width:120px; } table.pg th:nth-child(3) { width:120px; } table.pg th:nth-child(4) { width:150px; }
   table.pg th:nth-child(5) { width:90px; } table.pg th:nth-child(6) { width:190px; } table.pg th:nth-child(7) { width:86px; } table.pg td button { white-space:nowrap; }
-  @media (max-width:800px) { .relrow { grid-template-columns:70px 1fr; } .rel-acts { grid-column:2; flex-direction:row; } }
   .people { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; margin-bottom:16px; }
   .person { margin:0; text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:6px; cursor:pointer; }
   .person:hover { border-color:var(--accent); } .person.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
@@ -1194,7 +1182,12 @@ function trMd(md) {
     if ((m = l.match(/^(#+ )(.*)$/))) return m[1] + tr1(m[2]);
     if (/^\|[-| ]+\|$/.test(l)) return l;
     if (l.startsWith("|")) return "| " + l.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => tr1(c.trim())).join(" | ") + " |";
-    if ((m = l.match(/^- (.*)$/))) return "- " + tr1(m[1]);
+    if ((m = l.match(/^- (.*)$/))) {
+      // "<name>: reason; reason"
+      const p = m[1].split("; "), h = p[0].match(/^(.+?): (.+)$/);
+      if (h && tr1(p[0]) === p[0] && tr1(h[2]) !== h[2]) return `- ${h[1]}: ` + [h[2], ...p.slice(1)].map(tr1).join("; ");
+      return "- " + tr1(m[1]);
+    }
     return tr1(l);
   }).join("\n");
 }
@@ -1508,12 +1501,14 @@ const NAV = [
   ["release", "Sprint & release", "project", [["sprint", "Sprint"], ["tracking", "Test executions"], ["release", "Regression set"], ["signoff", "Sign-off"], ["compare", "Compare releases"]]],
   ["ncrs", "NCRs", "project", [["ncrs", "To verify & open"], ["ncr", "Check resolved"]]],
   ["knowledge", "Project knowledge", "project", [["knowledge"]]],
-  ["portfolio", "Portfolio", "all", [["lead-portfolio", "Overview"], ["lead-caps", "Products"], ["lead-needs", "Projects"], ["lead-family", "Families"], ["lead-impact", "Impact"], ["lead-status", "Test status"],
-    // views of "Test status"
-    ["lead-plans", "Team & test runs", "lead-status"], ["lead-releases", "Releases", "lead-status"], ["lead-report", "Status report", "lead-status"]]],
+  ["portfolio", "Portfolio", "all", [["lead-portfolio", "Overview"], ["lead-caps", "Products"], ["lead-needs", "Projects"], ["lead-status", "Test status"],
+    // views of "Products", "Projects" and "Test status"
+    ["lead-impact", "Impact", "lead-caps"], ["lead-family", "Families", "lead-needs"], ["lead-plans", "Team & test runs", "lead-status"], ["lead-releases", "Releases", "lead-status"], ["lead-report", "Status report", "lead-status"]]],
   ["jlog", "Jira changes", "foot", [["jlog"]]],
   ["settings", "Settings", "foot", [["settings"]]],
 ];
+// what a page with views is called among them
+const FIRST_VIEW = { "lead-caps": "Products", "lead-needs": "Projects", "lead-status": "Summary" };
 const navOf = page => NAV.find(n => n[3].some(([p]) => p === page)) || NAV[0];
 // pages that are a view of another page's section
 const SECTION = { epics: "stories", automation: "suite", compare: "signoff", ncrs: "tracking" };
@@ -1558,7 +1553,8 @@ const HELP = {
   jlog: ["All changes this app made in Jira, newest first: created tests, links, fields, comments, test sets and test executions. The list is kept when a project is reset. Links, fields, epics, assignees and test set changes can be undone here."],
   "lead-portfolio": ["Products are developed in-house for reuse in projects and other products. Projects are delivered to customers.", "Shows the overall state: how far products cover the project requirements, how much of the products is in use and tested, and which products have problems that affect projects. Select an entry for its summary; single requirements and issues are listed under its details.",
     "Arrows on the map lead from a product to the project that uses it. Project requirements are taken from the imported specifications or, if there are none, from the stories. Product capabilities are taken from the stories. Classifications, relations and results are stored in this app only; Jira remains unchanged."],
-  "lead-needs": ["Compares the projects: how far products cover their requirements, how large the delta is, and how the tests went. Select a project for its summary by product and area.", "Requirements and deltas lists each requirement of the project with the product capabilities that cover it and the delta, which is what the project has to add or change.",
+  "lead-needs": ["All projects with their status, the share of their requirements that products cover, open deltas, test results, open NCRs and bugs, and the next release. Select a project for its summary by product and area.",
+    "The status is derived from the data read from Jira and does not require an AI analysis. A requirement counts as tested successfully when all of its tests have passed; a delta requires a test of the project.", "Requirements and deltas lists each requirement of the project with the product capabilities that cover it and the delta, which is what the project has to add or change.",
     "Requirements are matched using Jira links, text similarity and the AI. Results can be set manually and are retained until the text of the requirement changes. Project-specific requirements, such as installation or training, are excluded from the percentage.",
     "The test scope is derived from the deltas: product tests for covered requirements, additional tests for deltas, and complete tests for functions the product does not provide."],
   "lead-caps": ["Shows the capability groups of each product and the share of every group that each project uses. Select a group to list its capabilities, or a cell to list those used by one project.",
@@ -1568,8 +1564,8 @@ const HELP = {
   "lead-family": ["A family groups the variants of a product or project, such as web and desktop editions. The summary shows per area what the variants have in common; Capabilities compares them one by one.",
     "Reusable tests cover a shared capability in one variant that is untested in another. Open NCRs, bugs and failed tests of a shared capability should also be verified in the other variants."],
   "lead-impact": ["Shows which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and which projects are affected, including those affected indirectly through other products. Details lists the capabilities with their issues.", "Enter an issue key to determine the impact of a story, test, NCR or bug, and create a test execution for the required retests."],
-  "lead-status": ["Test coverage, test runs, open NCRs and pending work of all selected projects."],
-  "lead-releases": ["Upcoming releases of all projects and their test progress."],
+  "lead-status": ["Status of all products and projects, test coverage, open test runs, open NCRs and pending work. The projects are listed one by one under Projects."],
+  "lead-releases": ["Upcoming and overdue releases with their test progress. Select a release for the stories without a test, open NCRs and bugs, and test executions."],
   "lead-plans": ["Assignment of test plans and executions, overdue items and test run progress."],
   "lead-report": ["For management and team reporting: copy the report into an email, Confluence or Teams, or send the Excel file."],
 };
@@ -1619,7 +1615,7 @@ function drawHead() {
         read ? [read.busy ? el("span", {}, "Reading Jira…") : read.at ? el("span", {}, `Read ${ago(read.at)}`) : null,
           read.again ? el("button", { type: "button", class: "icon-b", id: "read-again", title: "Read Jira again", "aria-label": "Read Jira again", ...(read.busy ? { disabled: "" } : {}), onclick: read.again }, "↻") : null] : null,
         help ? el("button", { type: "button", class: "icon-b", title: "About this page", "aria-label": "About this page", "aria-expanded": String(helpOpen), onclick: () => { helpOpen = !helpOpen; drawHead(); } }, "?") : null)),
-    views.length ? el("div", { class: "pviews" }, el("div", { class: "modes", role: "group", "aria-label": "View" }, [[tab, "Projects"], ...views].map(([p, l]) => el("button", { type: "button", class: p === PAGE ? "on" : "", "aria-pressed": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) }, l)))) : null,
+    views.length ? el("div", { class: "pviews" }, el("div", { class: "modes", role: "group", "aria-label": "View" }, [[tab, FIRST_VIEW[tab]], ...views].map(([p, l]) => el("button", { type: "button", class: p === PAGE ? "on" : "", "aria-pressed": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) }, l)))) : null,
     helpOpen && help ? el("div", { class: "page-help" }, help.map(t => el("p", {}, t))) : null);
 }
 // The number of open items of a page, on its tab and its menu entry.
@@ -2289,8 +2285,11 @@ function homeProjects(o) {
 
 // ------------------------------------------------------------ test lead view
 // All pinned projects at once: health, releases coming up, test plans and runs, a status report.
-const LEAD = { portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true, order: "new" }, report: null };
+const LEAD = { planShown: {}, portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true, order: "new" }, report: null };
 const LVL = { risk: "At risk", watch: "Watch", good: "On track", unknown: "Not analysed" };
+// The status of every product and project, by item.
+async function loadStanding() { const p = LEAD.portfolio = await api("/api/lead/portfolio"); LEAD.by = new Map(p.projects.map(x => [x.id, x])); }
+const leadName = key => LEAD.by?.get(key)?.name || key;
 const lvl = l => el("span", { class: "lvl " + (l || "unknown") }, LVL[l] || LVL.unknown);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 // One project's page.
@@ -2339,7 +2338,7 @@ function dateBlock(i, project, rerender, compact) {
   if (!i.due_date) return fill(box, canSetDate(i) ? el("button", { class: "small", type: "button", title: "Set your own date (kept in this app, Jira is not changed)", onclick: e => { e.stopPropagation(); edit(); } }, "Set date") : el("span", { class: "muted" }, "–"));
   const when = i.done ? "done" : dueText(i.days_to_due);
   return compact ? fill(box, el("span", {}, fmtDay(i.due_date)), " · ", el("span", {}, when), " · ", el("span", { class: "muted" }, dueSource(i)), pen, lateForRelease(i))
-    : fill(box, fmtDay(i.due_date), pen, el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px" }, when), el("div", { class: "muted src", style: "font-size:11px" }, dueSource(i)), lateForRelease(i));
+    : fill(box, fmtDay(i.due_date), pen, el("div", { class: i.overdue ? "s-bad" : "muted", style: "font-size:12px", title: dueSource(i) }, when), lateForRelease(i));
 }
 
 // "created 7 Dec" (with the year when it is not this year)
@@ -2478,7 +2477,7 @@ const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["p
 // Which project builds on which product, how much of its needs that covers, and what differs.
 // Everything is drawn from what the server read and compared before; Jira is read on the first
 // opening and with ↻, the AI compares only when asked.
-const PF = { data: null, family: "", fam: null, famShow: "", famMode: "sum", famArea: null, item: "", only: "", mode: "sum", area: null, projBy: "none", projSort: "cover", impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, state: "", needs: null, cap: "", caps: null, groups: null, capMode: "groups", capShow: "", capArea: null, capUser: "", groupShow: "", groupShut: new Set(), capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
+const PF = { data: null, family: "", fam: null, famShow: "", famMode: "sum", famArea: null, item: "", only: "", mode: "sum", area: null, projBy: "none", projSort: "status", projLevel: "", impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, state: "", needs: null, cap: "", caps: null, groups: null, capMode: "groups", capShow: "", capArea: null, capUser: "", groupShow: "", groupShut: new Set(), capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
 const PF_JOB = el("div", {});
 // Where a need stands: [words, sign, CSS class].
 const FIT = { covered: ["Covered", "✓", "f-cov"], later: ["In a later version", "↑", "f-lat"], partial: ["Partly covered", "◐", "f-par"], missing: ["Not covered", "✕", "f-mis"], own: ["Project-specific", "◇", "f-own"], open: ["Not compared", "○", "f-opn"] };
@@ -2491,7 +2490,7 @@ function fitBar(c, big) {
   if (!parts.length) return el("span", { class: "muted" }, "–");
   return el("div", { class: "fitbar" + (big ? " big" : ""), role: "img", "aria-label": parts.map(s => `${tr1(FIT[s][0])}: ${c[s]}`).join(", ") }, parts.map(s => el("div", { class: FIT[s][2], style: `flex:${c[s]}`, title: `${tr1(FIT[s][0])}: ${c[s]}` })));
 }
-const VERIFIED = { passed: ["Passed", "run pass"], failed: ["Failed", "run fail"], not_run: ["Not run", "run todo"], no_test: ["No test", "muted"] };
+const VERIFIED = { passed: ["Passed", "run pass"], failed: ["Failed", "run fail"], not_run: ["Not fully run", "run todo"], no_delta: ["No test for the delta", "s-mid"], no_test: ["No test", "muted"] };
 const verChip = (v, title) => el("span", { class: VERIFIED[v][1], title: title || null }, VERIFIED[v][0]);
 const pfItem = id => PF.data?.items.find(i => i.id === id);
 const pfName = id => pfItem(id)?.name || id;
@@ -2500,24 +2499,29 @@ const kindTag = k => el("span", { class: "kind-tag k-" + (k || "none") }, KIND[k
 const pfUses = id => PF.data.relations.filter(r => r.from === id);
 const pfUsers = id => PF.data.relations.filter(r => r.to === id);
 const pfKey = x => x.jira ? jk(x.key) : el("b", { class: "jkey", translate: "no" }, x.key);
-const PF_PAGES = { "lead-portfolio": () => renderPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-impact": () => loadImpact() };
+const PF_PAGES = { "lead-portfolio": () => renderPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus() };
 
 async function loadPf() {
   if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
   PF.data = await api("/api/portfolio");
 }
+// What was never read is read now, and all of it once a day: Jira only, no AI.
+function readPf() {
+  const d = PF.data, old = d.read_at && Date.now() - Date.parse(d.read_at) > 864e5;
+  if ((d.unread.length || old) && PF.tried !== d.unread.join() + d.read_at) { PF.tried = d.unread.join() + d.read_at; runPf({ items: old ? [] : d.unread }); }
+}
 // One page of the portfolio: its data first, then `draw`.
+const loadingBox = () => el("div", { class: "empty" }, "Loading…");
 async function pfPage(name, draw) {
   const box = $("#" + name);
   if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "Select the products and projects to include. The selection is shared with the pinned projects on Home."), projectChooser(true));
+  if (!box.childElementCount) fill(box, loadingBox());
   try { await loadPf(); } catch (e) { return fill(box, errorBox(e.message)); }
   if (!onPage(name)) return;
   pfRead();
   draw(box);
   watchPf();
-  // what was never read is read now, and all of it once a day: Jira only, no AI
-  const d = PF.data, old = d.read_at && Date.now() - Date.parse(d.read_at) > 864e5;
-  if ((d.unread.length || old) && PF.tried !== d.unread.join() + d.read_at) { PF.tried = d.unread.join() + d.read_at; runPf({ items: old ? [] : d.unread }); }
+  readPf();
 }
 const pfRead = busy => { for (const p of Object.keys(PF_PAGES)) READS[p] = { at: PF.data?.read_at, again: () => runPf({}), busy }; if (PF_PAGES[PAGE]) drawHead(); };
 async function runPf(body) {
@@ -2585,7 +2589,7 @@ function renderPortfolio() {
 }
 // ---- the general picture: figures and bars per product, project, family and capability group.
 // Single issues are one step further, on the "Details" of each page.
-const TST = { passed: ["Passed", "pass"], failed: ["Failed", "fail"], not_run: ["Not run", "wait"], no_test: ["No test", "none"] };
+const TST = { passed: ["Passed", "pass"], failed: ["Failed", "fail"], not_run: ["Not fully run", "wait"], no_test: ["No test", "none"] };
 const sumTests = l => { const s = { passed: 0, failed: 0, not_run: 0, no_test: 0 }; for (const t of l) for (const k in s) s[k] += t?.[k] || 0; return s; };
 const testCount = t => t ? t.passed + t.failed + t.not_run + t.no_test : 0;
 const testPct = t => testCount(t) ? Math.round(100 * t.passed / testCount(t)) + "%" : "–";
@@ -2606,7 +2610,7 @@ const numCell = (n, cls = "") => el("td", { class: "num" }, n ? el("span", { cla
 const someNames = (l, most = 2) => l.length ? el("span", { translate: "no", title: l.length > most ? l.join("\n") : null }, l.slice(0, most).join(", ") + (l.length > most ? ` +${l.length - most}` : "")) : el("span", { class: "muted" }, "–");
 const pfMenu = i => menuBtn("⋯", [i.used_by.length || i.kind === "product" ? { label: "Capabilities", onclick: () => openCaps(i.id, "matrix") } : null, i.counts ? { label: "Requirements and deltas", onclick: () => openNeeds(i.id, "", "", "needs") } : null,
   i.counts ? { label: "Test scope", hint: "Applicable product tests and the additional tests the project requires", onclick: () => openNeeds(i.id, "", "", "scope") } : null, i.family ? { label: "Variants", onclick: () => openFamily(i.family) } : null,
-  { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" });
+  { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", LEAD.by?.get(i.id) ? { label: "Analyze with AI", hint: LEAD.by.get(i.id).last_analysed ? `Last analysed ${ago(LEAD.by.get(i.id).last_analysed)}` : "Never analysed", disabled: !!LEAD.by.get(i.id).running, onclick: () => analyzeNow(i.project) } : null, { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" });
 const kpiTile = (v, label, { sub, cls, go, bar } = {}) => el(go ? "button" : "div", { type: go ? "button" : null, class: "kpi dk" + (go ? " go" : ""), onclick: go || null },
   el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), bar || null, sub ? el("div", { class: "sub" }, sub) : null);
 const shareBar = (n, all) => all ? el("div", { class: "fitbar", role: "img", "aria-label": `${n} of ${all}` }, n ? el("div", { class: "f-lat", style: `flex:${n}` }) : null, all > n ? el("div", { class: "f-opn", style: `flex:${all - n}` }) : null) : null;
@@ -2662,9 +2666,9 @@ function productRow(i) {
     el("td", {}, i.read_at ? groupTiles(i) : el("span", { class: "muted" }, "…")), el("td", {}, testCell(i.tested)),
     el("td", {}, hit.length ? el("button", { type: "button", class: "linkish s-mid", title: hit.map(pfName).join("\n"), onclick: () => openReach(i.id) }, howMany(hit)) : el("span", { class: "muted" }, "none")), el("td", { class: "pt-go" }, pfMenu(i)));
 }
-const projectRow = full => i => el("tr", { "data-project": i.id }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => i.counts ? openNeeds(i.id) : openProject(i.project) }, i.name), i.kind === "project" ? null : [" ", kindTag(i.kind)], i.customer ? el("div", { class: "muted pf-sub", translate: "no" }, i.customer) : null),
+const projectRow = i => el("tr", { "data-project": i.id }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => i.counts ? openNeeds(i.id) : openProject(i.project) }, i.name), i.kind === "project" ? null : [" ", kindTag(i.kind)], i.customer ? el("div", { class: "muted pf-sub", translate: "no" }, i.customer) : null),
   el("td", {}, someNames(i.uses.map(pfName))), el("td", {}, !i.read_at ? el("span", { class: "muted" }, "…") : i.counts ? coverCell(i.counts) : el("span", { class: "muted" }, "uses no product")),
-  full ? [numCell(i.counts?.partial), numCell(i.counts?.missing), numCell(i.counts?.later)] : null, el("td", {}, testCell(i.tested)),
+  el("td", {}, testCell(i.tested)),
   el("td", { class: "num" }, i.open_issues ? el("button", { type: "button", class: "linkish s-mid", title: "Open the project", onclick: () => openProject(i.project, "ncrs") }, i.open_issues) : el("span", { class: "muted" }, i.read_at ? "0" : "…")), el("td", { class: "pt-go" }, pfMenu(i)));
 // The products and the projects of the overview: all of a few, the most important ones of many.
 function pfLists(d) {
@@ -2674,7 +2678,7 @@ function pfLists(d) {
     sumTable(heads, el("tbody", {}, cut(l).map(row)), cls)) : null;
   const rel = d.relations.length;
   return [card("Products", products, ["Product", "Capability groups in use", "Tested successfully", "Problems affect", ""], productRow, "pf-land", "All products ›", rel ? () => openCaps("") : null, "used most"),
-    card(rel ? "Projects" : "Selected projects", projects, ["Project", "Products in use", "Requirements covered", "Tested successfully", ["Open NCRs and bugs"], ""], projectRow(false), "", "All projects ›", rel ? () => openNeeds("") : null, "lowest coverage first"),
+    card(rel ? "Projects" : "Selected projects", projects, ["Project", "Products in use", "Requirements covered", "Tested successfully", ["Open NCRs and bugs"], ""], projectRow, "", "All projects ›", rel ? () => openNeeds("") : null, "lowest coverage first"),
     products.length + projects.length ? el("div", { class: "pf-keys" }, products.some(i => i.groups.some(g => g.name)) ? el("div", { class: "fit-key" }, el("span", {}, el("span", {}, "Share of the capabilities in use:"), " 0% ", el("i", { class: "pf-ramp", "aria-hidden": "true" }), " 100%"), el("span", {}, el("i", { class: "pf-line", "aria-hidden": "true" }), el("span", {}, "Share with open NCRs, bugs or failed tests"))) : null, testLegend()) : el("div", { class: "empty" }, "No products or projects match the search.")];
 }
 // ---- many products and projects: a search for all of the page, a matrix in place of the map, short lists
@@ -2974,7 +2978,7 @@ function editPf(focus) {
       r.kind === "uses" ? trkSel(r.version, [["", "current version"], ...[...new Set([...(vers[r.to] || []), r.version].filter(Boolean))].map(v => [v, v])], v => { r.version = v; }, "Version in use") : null,
       el("button", { type: "button", title: "Remove", "aria-label": "Remove", onclick: () => { m.relations = m.relations.filter(x => x !== r); draw(); } }, "×"))),
     el("select", { "aria-label": tr1("Add a product"), translate: "no", class: "pf-add", onchange: e => { const [k, ...id] = e.target.value.split(":"); if (k) { relate(i, id.join(":"), k); draw(); } } }, el("option", { value: "" }, "＋ " + tr1("Product")), choices(i)));
-  const basis = { "": "Automatic", stories: "Stories", specs: "Specifications" };
+  const basis = { "": "Stories in Jira", specs: "Specifications" };
   const itemRow = i => {
     const whole = !i.components.length && !String(i.id).startsWith("new-") && i.id === i.project;
     if (!whole && !comps[i.project]) comp(i).then(draw);
@@ -2987,7 +2991,7 @@ function editPf(focus) {
       el("td", {}, el("input", { value: i.kind === "product" ? "" : i.customer, maxlength: 100, disabled: i.kind === "product" ? "" : null, "aria-label": tr1("Customer"), translate: "no", oninput: e => { i.customer = e.target.value; } })),
       el("td", {}, el("input", { value: i.family, maxlength: 100, list: "pf-fam-names", "aria-label": tr1("Family"), translate: "no", oninput: e => { i.family = e.target.value; }, onchange: names })),
       el("td", {}, usesCell(i)),
-      el("td", { class: "pt-go" }, menuBtn("⋯", [...Object.entries(basis).map(([v, l]) => ({ label: (i.basis === v ? "✓ " : "") + tr1("Compare by") + ": " + tr1(l), onclick: () => { i.basis = v; draw(); } })), "-",
+      el("td", { class: "pt-go" }, menuBtn("⋯", [...Object.entries(basis).map(([v, l]) => ({ label: ((i.basis === "specs" ? "specs" : "") === v ? "✓ " : "") + tr1("Compare by") + ": " + tr1(l), onclick: () => { i.basis = v; draw(); } })), "-",
         whole ? { label: "Divide by component…", hint: "Divides a Jira project that contains several products or projects by component", onclick: () => part(i) } : { label: "Remove", danger: true, onclick: () => remove(i) }], { cls: "small", title: "Actions", aria: "Actions" })));
   };
   // many: a search, a filter, and one step for all rows shown
@@ -3028,38 +3032,119 @@ function editPf(focus) {
   }).then(v => v ? savePf(v) : null);
 }
 
-// ---- projects: all of them with their figures, then one project
+// ---- projects: all of them with their status and figures, then one project
 async function loadNeeds() {
+  const standing = PREFS.pinned.length ? loadStanding().then(() => null, e => e) : null;
   return pfPage("lead-needs", async box => {
     const list = PF.data.items.filter(i => i.uses.length);
-    if (!list.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No project uses a product yet. Define the relations first.", " ", el("button", { onclick: () => showTab("lead-portfolio") }, "Overview")));
-    if (list.length === 1) PF.item = list[0].id;
-    if (!list.some(i => i.id === PF.item)) { Object.assign(PF, { item: "", only: "", needs: null }); return renderProjects(); }
+    if (list.length === 1 && !PF.data.items.some(i => isProject(i) && i !== list[0])) PF.item = list[0].id;
+    if (!list.some(i => i.id === PF.item)) {
+      Object.assign(PF, { item: "", only: "", needs: null });
+      const e = await standing;
+      if (!onPage("lead-needs")) return;
+      if (e) return fill(box, PF_JOB, errorBox(e.message));
+      renderProjects(); followRuns(() => loadNeeds());
+      // the releases need Jira: read in the background
+      if (!LEAD.releases) { try { LEAD.releases = await api("/api/lead/releases"); LEAD.jiraError = null; } catch (e) { LEAD.jiraError = e.message; } if (onPage("lead-needs") && !PF.item) renderProjects(); }
+      return;
+    }
     if (PF.only && !pfItem(PF.item).uses.includes(PF.only)) PF.only = "";
     if (!PF.needs) { try { PF.needs = await api(`/api/portfolio/items/${encodeURIComponent(PF.item)}/needs${PF.only ? `?with=${encodeURIComponent(PF.only)}` : ""}`); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); } }
     if (onPage("lead-needs")) renderNeeds();
   });
 }
+// While a project is analysed, the page is drawn again with the progress.
+function followRuns(again) {
+  clearTimeout(LEAD.follow);
+  const page = PAGE;
+  if (LEAD.portfolio.projects.some(x => x.running)) LEAD.follow = setTimeout(() => { if (PAGE === page) again(); }, 3000);
+}
+async function analyzeNow(key) {
+  try { await api(`/api/projects/${key}/analyze`, { method: "POST", body: "{}" }); msg("The analysis has started. Only new and changed stories are sent to the AI."); } catch (e) { return msg("Error: " + e.message); }
+  setTimeout(() => PF_PAGES[PAGE]?.(), 800);
+}
+// ---- the status of a product or project
+const LEVELS = { risk: 0, watch: 1, unknown: 2, good: 3 };
+const levelOf = id => LEAD.by?.get(id)?.health.level || "unknown";
+// The first reason in one line; all of them in the title.
+const whyLine = l => l.length ? el("div", { class: "pt-why", title: l.map(tr1).join("\n") }, el("span", {}, l[0]), l.length > 1 ? el("b", {}, `+${l.length - 1}`) : null) : null;
+function statusCell(id) {
+  const x = LEAD.by?.get(id), why = x?.health.reasons || [];
+  if (!x) return el("span", { class: "muted" }, "…");
+  return [lvl(x.health.level), x.running ? el("div", { class: "pt-why" }, `Analysing… ${x.running.done}/${x.running.total}`)
+    : whyLine(why)];
+}
+// How many of these are at risk and so on: a part per level that occurs.
+const levelWords = ids => { const n = l => ids.filter(id => levelOf(id) === l).length, parts = [["risk", "at risk", "s-bad"], ["watch", "to watch", "s-mid"], ["good", "on track", "s-ok"], ["unknown", "not read", "muted"]].filter(([l]) => n(l)); return parts.map(([l, w, c], k) => [k ? el("span", { class: "muted" }, " · ") : "", el("span", { class: c }, `${n(l)} ${w}`)]); };
+function statusRule() {
+  const t = LEAD.portfolio.thresholds, auto = LEAD.portfolio.auto_analyze_hours;
+  return el("details", { class: "dash-legend" }, el("summary", {}, "How the status is decided"),
+    el("p", {}, `At risk: fewer than ${t.coverage_risk}% of the stories have a test, at least ${t.failed_risk}% of the tests failed, or a resolved NCR recurred.`),
+    el("p", {}, `Watch: fewer than ${t.coverage_watch}% of the stories have a test, at least ${t.failed_watch}% of the tests failed, at least ${t.ncrs_watch} NCRs are open, coverage decreased, or the data is older than ${t.stale_days} days.`),
+    el("p", {}, "These figures are read from Jira. Recurring NCRs and decreasing coverage are only known for projects that were analysed with AI."),
+    auto ? el("p", {}, `Projects are re-analysed automatically every ${auto} h.`) : null);
+}
+// The next release of a Jira project: the first one ahead, else the last one whose date has passed.
+const nextRelease = key => { const l = (LEAD.releases?.releases || []).filter(r => r.project === key); return l.find(r => !(r.days_left < 0)) || l[l.length - 1]; };
+function openRelease(r) { LEAD.relFocus = `${r.project} ${r.version}`; Object.assign(LEAD.relFilter || {}, { project: "", level: "" }); showTab("lead-releases"); }
+function releaseCell(key) {
+  if (!LEAD.releases) return el("span", { class: "muted" }, LEAD.jiraError ? "–" : "…");
+  const r = nextRelease(key);
+  if (!r) return el("span", { class: "muted" }, "–");
+  return el("button", { type: "button", class: "linkish pt-rel", title: [tr1(LVL[r.level]), ...r.reasons.map(tr1)].join("\n"), onclick: () => openRelease(r) }, el("b", { translate: "no" }, r.version),
+    el("span", { class: "pt-sub " + (r.level === "risk" ? "s-bad" : "muted") }, el("span", {}, r.release_date ? fmtDay(r.release_date) : "no release date"), r.level === "risk" ? [" · ", el("span", {}, "at risk")] : null));
+}
 const again = patch => { Object.assign(PF, patch, { needs: null, picked: new Set(), tests: null }); loadNeeds(); };
 function itemSel(value, list, on, label) { const s = trkSel(value, list.map(i => [i.id, i.name]), on, label); s.setAttribute("translate", "no"); return s; }
 const projectSel = value => itemSel(value, [{ id: "", name: tr1("All projects") }, ...PF.data.items.filter(i => i.uses.length)], id => again({ item: id, only: "", state: "", area: null, mode: "sum" }), "Project");
-// Every project that uses products, on request by family or customer with the figures of each.
+// Deltas and requirements that no product covers.
+const openDeltas = c => (c?.partial || 0) + (c?.missing || 0);
+const deltaTitle = c => ["partial", "missing", "later"].filter(s => c?.[s]).map(s => `${tr1(FIT[s][0])}: ${c[s]}`).join("\n");
+// One row per project: how it stands, how far products cover it, its tests, problems and release.
+function standingRow(rel) {
+  return i => {
+    const f = LEAD.by?.get(i.id)?.facts, uses = i.uses.map(pfName), sub = [i.customer, uses.slice(0, 2).join(", ") + (uses.length > 2 ? ` +${uses.length - 2}` : "")].filter(Boolean).join(" · ");
+    return el("tr", { "data-project": i.id, class: "lvl-" + levelOf(i.id) },
+      el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => i.uses.length ? openNeeds(i.id) : openProject(i.project) }, i.name), i.kind ? null : [" ", kindTag(i.kind)], sub ? el("div", { class: "muted pf-sub pf-cut", translate: "no", title: [i.customer, ...uses].filter(Boolean).join("\n") }, sub) : null),
+      el("td", {}, statusCell(i.id)),
+      rel ? [el("td", {}, i.counts ? coverCell(i.counts) : el("span", { class: "muted" }, i.read_at ? "uses no product" : "…")),
+        el("td", { class: "num" }, openDeltas(i.counts) ? el("button", { type: "button", class: "linkish", title: deltaTitle(i.counts), onclick: () => openNeeds(i.id, "", "", "needs") }, openDeltas(i.counts)) : el("span", { class: "muted" }, i.counts ? "0" : "–"))] : null,
+      el("td", {}, testCell(i.tested)),
+      el("td", { class: "num" }, i.open_issues ? el("button", { type: "button", class: "linkish s-mid", title: f ? [plural(f.open_ncrs, "open NCR"), plural(f.open_bugs, "open bug")].map(tr1).join("\n") : null, onclick: () => openProject(i.project, "ncrs") }, i.open_issues) : el("span", { class: "muted" }, i.read_at ? "0" : "…")),
+      el("td", {}, releaseCell(i.project)), el("td", { class: "pt-go" }, pfMenu(i)));
+  };
+}
+// Every project, on request by family or customer with the figures of each.
 function renderProjects() {
-  const d = PF.data, list = d.items.filter(i => i.uses.length), body = el("div"), by = { none: () => "", family: i => i.family, customer: i => i.customer };
+  const d = PF.data, list = d.items.filter(isProject), rel = list.some(i => i.uses.length), body = el("div"), chips = el("div", { class: "fitfs", role: "group", "aria-label": "Status" }), by = { none: () => "", family: i => i.family, customer: i => i.customer };
+  if (!list.length) return fill($("#lead-needs"), PF_JOB, el("div", { class: "empty" }, "No projects defined. All selected Jira projects are classified as products.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
   const twice = f => { const l = list.map(f).filter(Boolean); return new Set(l).size < l.length; }, groups = [["none", "Not grouped"], ["family", "By family"], ["customer", "By customer"]].filter(([k]) => k === "none" || twice(by[k]));
   if (!groups.some(g => g[0] === PF.projBy)) PF.projBy = "none";
-  const total = (name, l, cls) => { const c = sumFit(l.map(i => i.counts).filter(Boolean)); return el("tr", { class: cls }, el("th", { scope: "row", class: "pf-who" }, name, " ", el("small", { class: "muted" }, plural(l.length, "project"))), el("td"), el("td", {}, coverCell(c)), numCell(c?.partial), numCell(c?.missing), numCell(c?.later), el("td", {}, testCell(sumTests(l.map(i => i.tested)))), numCell(l.reduce((n, i) => n + i.open_issues, 0)), el("td")); };
+  const total = (name, l, cls) => { const c = sumFit(l.map(i => i.counts).filter(Boolean)); return el("tr", { class: cls }, el("th", { scope: "row", class: "pf-who" }, name, " ", el("small", { class: "muted" }, plural(l.length, "project"))), el("td", { class: "pf-sub" }, levelWords(l.map(i => i.id))),
+    rel ? [el("td", {}, coverCell(c)), el("td", { class: "num", title: deltaTitle(c) || null }, openDeltas(c))] : null, el("td", {}, testCell(sumTests(l.map(i => i.tested)))), numCell(l.reduce((n, i) => n + i.open_issues, 0)), el("td"), el("td")); };
+  const low = i => i.counts?.pct ?? 101, urgent = (a, b) => LEVELS[levelOf(a.id)] - LEVELS[levelOf(b.id)], order = { status: (a, b) => urgent(a, b) || low(a) - low(b), cover: (a, b) => low(a) - low(b), issues: (a, b) => b.open_issues - a.open_issues, name: () => 0 };
   const draw = () => {
-    const w = searchWords("pf-proj-q"), order = { cover: (a, b) => (a.counts.pct ?? 101) - (b.counts.pct ?? 101), name: () => 0, issues: (a, b) => b.open_issues - a.open_issues }[PF.projSort];
-    const shown = list.filter(i => w.every(x => [pfText(i), ...i.uses.map(pfName)].join(" ").toLowerCase().includes(x))).sort((a, b) => order(a, b) || a.name.localeCompare(b.name));
+    const w = searchWords("pf-proj-q"), found = list.filter(i => w.every(x => [pfText(i), ...i.uses.map(pfName)].join(" ").toLowerCase().includes(x)));
+    const shown = found.filter(i => !PF.projLevel || levelOf(i.id) === PF.projLevel).sort((a, b) => (order[PF.projSort] || order.status)(a, b) || a.name.localeCompare(b.name));
+    const chip = (l, label) => { const n = l ? found.filter(i => levelOf(i.id) === l).length : found.length; return l && !n && PF.projLevel !== l ? null : el("button", { type: "button", class: "fitf" + ((PF.projLevel || "") === l ? " on" : ""), "aria-pressed": String((PF.projLevel || "") === l), onclick: () => { PF.projLevel = l; draw(); } }, el("span", {}, label), " ", el("b", {}, n)); };
+    fill(chips, list.length > 3 ? [chip("", "All"), chip("risk", "At risk"), chip("watch", "Watch"), chip("good", "On track"), chip("unknown", "Not read")] : null);
     const parts = [...new Set(shown.map(by[PF.projBy]))].sort((a, b) => !a - !b || a.localeCompare(b)).map(k => [k, shown.filter(i => by[PF.projBy](i) === k)]);
-    fill(body, shown.length ? el("div", { class: "card pt-card" }, sumTable(["Project", "Products in use", "Requirements covered", ["Delta"], ["Not covered"], ["In a later version"], "Tested successfully", ["Open NCRs and bugs"], ""],
-      [shown.length > 1 ? el("tbody", {}, total(el("b", {}, w.length ? "Found projects" : "All projects"), shown, "pf-total")) : null, parts.map(([name, l]) => el("tbody", {}, PF.projBy === "none" ? null : total(name ? el("b", { translate: "no" }, name) : el("b", {}, PF.projBy === "family" ? "No family" : "No customer"), l, "pf-total pf-part"), l.map(projectRow(true))))])) : el("div", { class: "empty" }, "No projects match the search."),
-      el("div", { class: "pf-keys" }, fitLegend(), testLegend()));
+    fill(body, shown.length ? el("div", { class: "card pt-card" }, sumTable(["Project", "Status", ...(rel ? ["Requirements covered", ["Open deltas"]] : []), "Tested successfully", ["NCRs, bugs"], "Next release", ""],
+      [shown.length > 1 ? el("tbody", {}, total(el("b", {}, shown.length < list.length ? "Found projects" : "All projects"), shown, "pf-total")) : null, parts.map(([name, l]) => el("tbody", {}, PF.projBy === "none" ? null : total(name ? el("b", { translate: "no" }, name) : el("b", {}, PF.projBy === "family" ? "No family" : "No customer"), l, "pf-total pf-part"), l.map(standingRow(rel))))], "pf-stand")) : el("div", { class: "empty" }, "No projects match the filter."),
+      el("div", { class: "pf-keys" }, rel ? fitLegend() : null, testLegend()), statusRule());
   };
   draw();
-  fill($("#lead-needs"), PF_JOB, el("div", { class: "toolbar" }, projectSel(""), list.length > 3 ? trkSel(PF.projSort, [["cover", "Lowest coverage first"], ["issues", "Most open NCRs and bugs first"], ["name", "By name"]], v => { PF.projSort = v; draw(); }, "Order") : null,
-    groups.length > 1 ? trkSel(PF.projBy, groups, v => { PF.projBy = v; draw(); }, "Group the entries") : null, list.length > 6 ? dataSearch("pf-proj-q", "Search name, key, customer or family…", draw) : null, el("span", { class: "grow" }), compareBtn({ items: list.map(i => i.id) })), body);
+  fill($("#lead-needs"), PF_JOB, LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : null, el("div", { class: "toolbar" }, rel ? projectSel("") : null, list.length > 3 ? trkSel(PF.projSort, [["status", "Most urgent first"], ["cover", "Lowest coverage first"], ["issues", "Most open NCRs and bugs first"], ["name", "By name"]].filter(([k]) => rel || k !== "cover"), v => { PF.projSort = v; draw(); }, "Order") : null,
+    groups.length > 1 ? trkSel(PF.projBy, groups, v => { PF.projBy = v; draw(); }, "Group the entries") : null, list.length > 6 ? dataSearch("pf-proj-q", "Search name, key, customer or family…", draw) : null, el("span", { class: "grow" }), rel ? compareBtn({ items: list.map(i => i.id) }) : el("button", { onclick: () => editPf() }, "Products and relations")),
+    list.length > 3 ? el("div", { class: "toolbar pf-fil" }, chips) : null, body);
+}
+// What the requirements of a project are: its stories, or those of its specifications.
+function basisNote(v) {
+  const i = pfItem(v.id);
+  if (!i?.requirements) return null;
+  const set = basis => { const m = pfMap(); m.items.find(x => x.id === v.id).basis = basis; savePf(m); };
+  return el("p", { class: "muted pf-about" }, el("span", {}, "Requirements from:"), " ", trkSel(v.by_specs ? "specs" : "stories", [["stories", `Stories in Jira (${i.stories})`], ["specs", `Specifications (${i.requirements})`]], set, "Requirements from"),
+    v.by_specs ? [" ", el("span", {}, i.stories ? "Requirements of the imported specifications, including those without a story in Jira." : "The project has no stories in Jira yet, so the requirements of its specifications are shown.")] : null);
 }
 function renderNeeds() {
   const v = PF.needs, box = $("#lead-needs"), open = toCompare([v.id]);
@@ -3073,7 +3158,7 @@ function renderNeeds() {
     el("div", { class: "toolbar" }, projectSel(v.id),
       el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope")),
       el("span", { class: "grow" }), el("a", { class: "button", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx`, download: "" }, "Excel"), compareBtn({ items: [v.id] })),
-    pfNotes({ notes: open && v.counts.open === v.counts.total ? ["These requirements have not been compared with the products yet. Select Compare to start the analysis."] : [] }),
+    basisNote(v), pfNotes({ notes: open && v.counts.open === v.counts.total ? ["These requirements have not been compared with the products yet. Select Compare to start the analysis."] : [] }),
     PF.mode === "sum" ? needsSummary(v) : null, PF.mode === "needs" ? null : el("div", { class: "pf-prods" }, v.products.map(product)),
     PF.mode === "scope" ? scopeView(v) : PF.mode === "needs" ? needsList(v) : needsAreas(v));
 }
@@ -3123,7 +3208,7 @@ function needsList(v) {
       el("td", {}, by.map(b => el("div", { class: "pf-by" }, v.products.length > 1 ? el("span", { class: "muted", translate: "no" }, b.name + ": ") : null, b.caps.map(c => el("div", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text), c.open_issues ? [" ", el("button", { type: "button", class: "wchip mid", onclick: () => openImpact(c.key) }, plural(c.open_issues, "open issue"))] : null)),
           b.from_version ? el("div", { class: "pf-sub f-latx" }, `from version ${b.from_version}, in use: ${b.used_version}`) : null, b.cap_changed ? el("div", { class: "pf-sub s-mid" }, "capability changed since the comparison") : null, b.need_changed ? el("div", { class: "pf-sub s-mid" }, "requirement changed since the comparison") : null)), by.length ? null : el("span", { class: "muted" }, "–")),
       el("td", { translate: "no", class: "pf-delta" }, delta || el("span", { class: "muted" }, "–")),
-      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified, tr1("Latest result in the test executions of this project")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)]))] : verChip("no_test")),
+      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified === "no_test" ? "no_delta" : x.verified, tr1("Latest result in the test executions of this project")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)]))] : verChip("no_test")),
       el("td", { class: "pt-go" }, menuBtn("⋯", [{ label: "Set the result…", hint: "Covered, partly covered, not covered or project-specific", onclick: () => decideFit([x.id]) }, x.by.some(b => b.how === "manual") ? { label: "Remove the manual result", hint: "The next comparison decides.", onclick: () => putFit({ from: v.id, to: x.by.find(b => b.how === "manual").to, needs: [x.id], status: "auto" }) } : null,
         x.jira ? { label: "Open the project's test drafts", onclick: () => openProject(v.project, "drafts") } : null], { cls: "small", title: "Actions", aria: "Actions" })));
   };
@@ -3546,12 +3631,13 @@ const foldsLoose = l => folds(foldRow("pf-loose", "Open NCRs and bugs without a 
 // ---------------------------------------------------------------- test status
 async function loadStatus(fresh) {
   const box = $("#lead-status");
-  try { LEAD.portfolio = await api("/api/lead/portfolio"); } catch (e) { return fill(box, errorBox(e.message)); }
-  const p = LEAD.portfolio;
-  if (!p.projects.length) return fill(box, el("div", { class: "empty" }, "No projects selected. ", el("button", { onclick: () => showTab("lead-portfolio") }, "Choose projects")));
+  if (!PREFS.pinned.length) return fill(box, el("div", { class: "empty" }, "No projects selected. ", el("button", { onclick: () => showTab("lead-portfolio") }, "Choose projects")));
+  if (!box.childElementCount) fill(box, loadingBox());
+  try { await Promise.all([loadPf(), loadStanding()]); } catch (e) { return fill(box, errorBox(e.message)); }
+  if (!onPage("lead-status")) return;
   if (fresh) { LEAD.releases = null; LEAD.plans = null; }
-  renderStatus();
-  if (p.projects.some(x => x.running)) { clearTimeout(loadStatus.t); loadStatus.t = setTimeout(() => { if (onPage("lead-status")) loadStatus(); }, 3000); }
+  renderStatus(); followRuns(() => loadStatus());
+  if (fresh) runPf({}); else { watchPf(); readPf(); }
   // releases and test runs need Jira: read in the background
   const q = fresh ? "?fresh=1" : "";
   try {
@@ -3566,98 +3652,49 @@ function needsAttention(p, r, t) {
   const out = [], add = (sev, label, list, action) => { if (list.length) out.push({ sev, label, list, action }); };
   const runs = (t?.items || []).filter(i => !i.done && i.kind === "execution" && i.runs?.fail), of = new Map();
   for (const i of runs) of.set(i.project, [...(of.get(i.project) || []), i]);
-  const most = (l, f) => [...l].sort((a, b) => f(b) - f(a));
-  add(3, "Recurring NCRs", most(p.projects.filter(x => x.ncrs_recurred), x => x.ncrs_recurred).map(x => [x.key, x.ncrs_recurred, x.name, () => openProject(x.key, "ncr")]));
-  add(3, "Failed tests in open test executions", most([...of], ([, l]) => runSum(l).fail).map(([key, l]) => { const s = runSum(l); return [key, s.fail, tr1(`${s.fail} of ${s.total} failed`), () => l.length === 1 ? openExec(key, l[0].key) : openProject(key, "tracking")]; }), ["Test runs", () => showTab("lead-plans")]);
-  add(2, "Releases at risk", (r?.releases || []).filter(x => x.level === "risk").map(x => [`${x.project} ${x.version}`, "", x.reasons.map(tr1).join("; "), () => { LEAD.relFocus = `${x.project} ${x.version}`; showTab("lead-releases"); }]), ["Releases", () => showTab("lead-releases")]);
-  add(2, "Projects at risk", p.projects.filter(x => x.health.level === "risk").map(x => [x.key, "", [x.name, ...(x.health.reasons || []).map(tr1)].join("\n"), () => openProject(x.key)]));
+  // the analysis is about a Jira project, also where only parts of it are in the Portfolio
+  const jira = [...new Map(p.projects.map(x => [x.key, x])).values()], why = x => (x.health.reasons || []).map(tr1).join("\n");
+  const most = (f, tab, title) => jira.map(x => [x, f(x) || 0]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(([x, n]) => [leadName(x.key), n, title ? tr1(title) : null, () => openProject(x.key, tab)]);
+  const risk = made => p.projects.filter(x => x.health.level === "risk" && (x.kind === "product") === made);
+  add(3, "Recurring NCRs", most(x => x.ncrs_recurred, "ncr"));
+  add(3, "Failed tests in open test executions", [...of].map(([key, l]) => [key, l, runSum(l)]).sort((a, b) => b[2].fail - a[2].fail).map(([key, l, s]) => [leadName(key), s.fail, tr1(`${s.fail} of ${s.total} failed`), () => l.length === 1 ? openExec(key, l[0].key) : openProject(key, "tracking")]), ["Test runs", () => showTab("lead-plans")]);
+  add(2, "Projects at risk", risk(false).map(x => [x.name, "", why(x), () => x.uses.length ? openNeeds(x.id) : openProject(x.key)]), ["Projects", () => openProjects("risk")]);
+  add(2, "Products at risk", risk(true).map(x => [x.name, "", why(x), () => openCaps(x.id)]), ["Products", () => openCaps("")]);
+  add(2, "Releases at risk", (r?.releases || []).filter(x => x.level === "risk").map(x => [`${leadName(x.project)} ${x.version}`, "", x.reasons.map(tr1).join("\n"), () => openRelease(x)]), ["Releases", () => showTab("lead-releases")]);
+  add(1, "Test drafts to review", most(x => x.drafts_pending, "drafts"));
+  add(1, "Tests to update", most(x => x.attention?.tests_to_update, "report", "Tests whose story changed after they were written"));
+  add(1, "Possible missing stories", most(x => (x.story_gaps?.open || 0) + (x.story_gaps?.drafted || 0), "stories", "Possible missing stories to review"));
+  add(1, "Requirements without a story", most(x => x.story_gaps?.spec?.missing, "specs", "Requirements of the specification that no story describes"));
   return out;
 }
-
-// One row per project: status, coverage, next release, test runs and the work waiting in it.
-function projectsTable(p, r, t) {
-  const open = (t?.items || []).filter(i => !i.done);
-  const order = { risk: 0, watch: 1, unknown: 2, good: 3 };
-  const ps = [...p.projects].sort((a, b) => (order[a.health.level] ?? 2) - (order[b.health.level] ?? 2) || a.key.localeCompare(b.key));
-  const analyze = async (x, ev) => { ev.target.disabled = true; try { await api(`/api/projects/${x.key}/analyze`, { method: "POST", body: "{}" }); } catch (e) { msg("Error: " + e.message); } setTimeout(loadStatus, 800); };
-  const waiting = x => {
-    const a = x.attention || {}, g = x.story_gaps, missing = g ? g.open + g.drafted : 0, spec = g?.spec?.missing || 0;
-    const w = [
-      [a.open_ncrs, plural(a.open_ncrs, "open NCR"), "report", "mid", "Open NCRs of the project"],
-      [x.drafts_pending, plural(x.drafts_pending, "test draft") + " to review", "drafts", "", "Test drafts awaiting review"],
-      [a.tests_to_update, plural(a.tests_to_update, "test") + " to update", "report", "mid", "Tests whose story changed after they were written"],
-      [missing, plural(missing, "missing story", "missing stories"), "stories", "", "Possible missing stories to review"],
-      [spec, plural(spec, "requirement") + " not described", "specs", "mid", "Requirements of the specification that no story describes"],
-    ].filter(v => v[0]);
-    return w.length ? el("div", { class: "wchips" }, w.map(([, text, tab, cls, title]) => el("button", { type: "button", class: "wchip " + cls, title, onclick: () => openProject(x.key, tab) }, text)))
-      : el("span", { class: "muted" }, "nothing");
-  };
-  const row = x => {
-    const tt = x.latest?.totals, pt = x.previous?.totals, h = x.health;
-    const d = tt && pt ? Math.round(tt.coverage_pct - pt.coverage_pct) : 0;
-    const rel = (r?.releases || []).find(v => v.project === x.key);
-    const execs = open.filter(i => i.project === x.key && i.kind === "execution"), runs = execs.length ? runSum(execs) : null;
-    const stale = !x.last_analysed || x.age_days > p.thresholds.stale_days;
-    return el("tr", { class: "lvl-" + (h.level || "unknown") },
-      el("td", { class: "pname" }, el("b", { translate: "no" }, x.key), el("span", { translate: "no", title: x.name }, x.name)),
-      el("td", {}, lvl(h.level), h.reasons?.length ? el("div", { class: "pt-why", title: h.reasons.join("; ") }, h.reasons[0], h.reasons.length > 1 ? el("span", { class: "muted" }, ` +${h.reasons.length - 1}`) : null) : null),
-      el("td", {}, tt ? [el("div", { class: "pt-cov" }, el("b", { class: scoreClass(tt.coverage_pct) }, `${Math.round(tt.coverage_pct)}%`), x.trend?.length > 1 ? sparkline(x.trend) : null),
-          el("div", { class: "muted pt-sub" }, `${tt.covered} of ${tt.requirements}`, d ? el("span", { class: d > 0 ? "s-ok" : "s-bad" }, ` · ${d > 0 ? "▲" : "▼"} ${Math.abs(d)} pts`) : null)]
-        : el("span", { class: "muted" }, "Not analysed yet")),
-      el("td", {}, !r ? el("span", { class: "muted" }, "…") : rel ? el("button", { type: "button", class: "linkish pt-rel", title: "See the release", onclick: () => { LEAD.relFocus = `${rel.project} ${rel.version}`; showTab("lead-releases"); } },
-          el("span", {}, el("b", { translate: "no" }, rel.version), " ", lvl(rel.level)),
-          el("span", { class: "muted pt-sub" }, rel.release_date ? fmtDay(rel.release_date) : "no release date"))
-        : el("span", { class: "muted" }, "–")),
-      el("td", {}, !t ? el("span", { class: "muted" }, "…") : runs?.total ? runsBar(runs) : el("span", { class: "muted" }, execs.length ? "no results read" : "no open execution")),
-      el("td", {}, waiting(x)),
-      el("td", { class: "pt-an" }, x.running ? el("span", { class: "muted" }, `Analysing… ${x.running.done}/${x.running.total}`)
-        : [el("div", { class: stale ? "s-mid" : "muted" }, x.last_analysed ? ago(x.last_analysed) : "Never analysed"),
-           el("button", { class: "small", title: "Analyse this project now (only new or changed stories are sent to the AI)", onclick: ev => analyze(x, ev) }, "Analyze")]),
-      el("td", { class: "pt-go" }, el("button", { class: "small primary", onclick: () => openProject(x.key) }, "Open ›")));
-  };
-  return el("div", { class: "card pt-card" },
-    el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable" },
-      el("thead", {}, el("tr", {}, ["Project", "Status", "Stories with a test", "Next release", "Test runs", "Waiting", "Analysed", ""].map(h => el("th", {}, h)))),
-      el("tbody", {}, ps.map(row)))));
-}
+function openProjects(level = "") { Object.assign(PF, { item: "", only: "", needs: null, projLevel: level }); delete searches["pf-proj-q"]; showTab("lead-needs"); }
 
 function renderStatus() {
-  const p = LEAD.portfolio, r = LEAD.releases, t = LEAD.plans, box = $("#lead-status");
-  const ps = p.projects, sum = f => ps.reduce((a, x) => a + (f(x) || 0), 0);
-  const reqs = sum(x => x.latest?.totals?.requirements), covered = sum(x => x.latest?.totals?.covered);
-  const count = l => ps.filter(x => x.health.level === l).length;
-  const execs = (t?.items || []).filter(i => !i.done && i.kind === "execution");
-  const rs = runSum(execs), passRate = rs.pass + rs.fail ? Math.round(100 * rs.pass / (rs.pass + rs.fail)) : null;
-  const ran = rs.total - rs.todo - rs.executing;
-  const ncrs = sum(x => x.attention?.open_ncrs), recurred = sum(x => x.ncrs_recurred), ncrKnown = ps.some(x => x.latest), ncrProjects = ps.filter(x => x.attention?.open_ncrs);
-  const toProjects = () => $("#dash-projects")?.scrollIntoView({ behavior: "smooth" });
-  const tile = (v, label, sub, cls, go, title) => el("button", { type: "button", class: "kpi dk go", onclick: go, title: title || null },
-    el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), sub ? el("div", { class: "sub" }, sub) : null);
+  const p = LEAD.portfolio, r = LEAD.releases, t = LEAD.plans, box = $("#lead-status"), made = p.projects.filter(x => x.kind === "product"), own = p.projects.filter(x => x.kind !== "product");
+  const sum = (l, k) => l.reduce((a, x) => a + (x.facts?.[k] || 0), 0), stories = sum(p.projects, "stories"), tested = sum(p.projects, "with_test"), known = p.projects.some(x => x.facts);
+  const execs = (t?.items || []).filter(i => !i.done && i.kind === "execution"), rs = runSum(execs), passRate = rs.pass + rs.fail ? Math.round(100 * rs.pass / (rs.pass + rs.fail)) : null, ran = rs.total - rs.todo - rs.executing;
+  const ncrs = sum(p.projects, "open_ncrs"), recurred = p.projects.reduce((a, x) => a + (x.ncrs_recurred || 0), 0), withNcrs = p.projects.filter(x => x.facts?.open_ncrs).length;
   const loadingJira = !r && !LEAD.jiraError;
   setRead("lead-status", r?.read_at, () => loadStatus(true), loadingJira);
+  // how many are on track, with a bar of all levels
+  const standing = (l, label, go) => { const n = k => l.filter(x => x.health.level === k).length, good = n("good"); return kpiTile(`${good} of ${l.length}`, label, { cls: n("risk") ? "s-bad" : n("watch") ? "s-mid" : good ? "s-ok" : "", sub: good === l.length ? "all on track" : levelWords(l.filter(x => x.health.level !== "good").map(x => x.id)),
+    bar: el("div", { class: "runs", role: "img", "aria-label": `${good} of ${l.length}` }, [["good", "pass"], ["watch", "watch"], ["risk", "fail"], ["unknown", "todo"]].filter(([k]) => n(k)).map(([k, c]) => el("div", { class: c, style: `flex:${n(k)}`, title: `${tr1(LVL[k])}: ${n(k)}` }))), go }); };
   const att = needsAttention(p, r, t);
-  fill(box,
+  fill(box, PF_JOB,
     LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : leadProblems(() => loadStatus(true), r, t),
     el("div", { class: "kpis dash-kpis" },
-      tile(`${count("good")} of ${ps.length}`, "projects on track", [count("risk") ? el("span", { class: "s-bad" }, `${count("risk")} at risk`) : null, count("risk") && count("watch") ? " · " : null, count("watch") ? `${count("watch")} to watch` : null, count("good") === ps.length ? "all on track" : null, count("good") + count("risk") + count("watch") < ps.length ? [count("risk") || count("watch") ? " · " : null, el("span", {}, `${ps.length - count("good") - count("risk") - count("watch")} not analysed`)] : null],
-        count("risk") ? "s-bad" : count("watch") ? "s-mid" : count("good") ? "s-ok" : "", toProjects, "See the projects"),
-      tile(reqs ? Math.round(100 * covered / reqs) + "%" : "–", "stories with a test", reqs ? `${covered} of ${reqs}` : "no analysis yet", reqs ? scoreClass(100 * covered / reqs) : "", toProjects, "See the projects"),
-      tile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", rs.total ? [`${ran} of ${rs.total} run`, rs.fail ? [" · ", el("span", { class: "s-bad" }, `${rs.fail} failed`)] : null] : execs.length ? "no results read" : "no open test executions", passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", () => showTab("lead-plans"), "See the test runs"),
-      tile(ncrKnown ? ncrs : "–", "open NCRs", !ncrKnown ? "no analysis yet" : recurred ? el("span", { class: "s-bad" }, `${recurred} recurred`) : ncrProjects.length ? (ncrProjects.length === 1 ? `in ${ncrProjects[0].key}` : `in ${ncrProjects.length} projects`) : "", ncrs ? "s-mid" : "",
-        ncrProjects.length === 1 ? () => openProject(ncrProjects[0].key, "report") : toProjects, ncrProjects.length === 1 ? `Open ${ncrProjects[0].key}` : "See the projects")),
+      own.length ? standing(own, "projects on track", () => openProjects()) : null, made.length ? standing(made, "products on track", () => openCaps("")) : null,
+      kpiTile(stories ? Math.round(100 * tested / stories) + "%" : "–", "stories with a test", { cls: stories ? scoreClass(100 * tested / stories) : "", bar: shareBar(tested, stories), sub: stories ? `${tested} of ${stories}` : known ? null : "not read yet", go: () => openProjects() }),
+      kpiTile(loadingJira ? "…" : passRate == null ? "–" : passRate + "%", "pass rate in open test runs", { cls: passRate == null ? "" : passRate < 80 ? "s-bad" : passRate < 95 ? "s-mid" : "s-ok", sub: rs.total ? [`${ran} of ${rs.total} run`, rs.fail ? [" · ", el("span", { class: "s-bad" }, `${rs.fail} failed`)] : null] : execs.length ? "no results read" : "no open test executions", go: () => showTab("lead-plans") }),
+      kpiTile(known ? ncrs : "–", "open NCRs", { cls: ncrs ? "s-mid" : "", sub: !known ? "not read yet" : [withNcrs ? el("span", {}, `in ${withNcrs} of ${p.projects.length}`) : null, recurred ? [withNcrs ? " · " : "", el("span", { class: "s-bad" }, `${recurred} recurred`)] : null], go: () => { PF.projSort = "issues"; openProjects(); } })),
     el("div", { class: "card" },
       el("h3", { class: "dash-h" }, "Needs your attention"),
       att.length ? el("ul", { class: "att pf-pts" }, att.map(a => el("li", { class: "sev" + a.sev },
-          el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "wchips pf-wide" }, a.list.slice(0, 12).map(([key, n, title, go]) => el("button", { type: "button", class: "wchip", translate: "no", title, onclick: go }, el("span", {}, key), n ? [" ", el("b", {}, n)] : null)), a.list.length > 12 ? el("span", { class: "muted pf-sub", translate: "no", title: a.list.slice(12).map(x => x[0]).join("\n") }, `+${a.list.length - 12}`) : null)),
+          el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label, " ", el("span", { class: "seg-n" }, a.list.length)), el("div", { class: "wchips pf-wide" }, a.list.slice(0, 6).map(([name, n, title, go]) => el("button", { type: "button", class: "wchip", translate: "no", title, onclick: go }, el("span", {}, name), n ? [" ", el("b", {}, n)] : null)), a.list.length > 6 ? el("span", { class: "muted pf-sub", translate: "no", title: a.list.slice(6).map(x => x[0]).join("\n") }, `+${a.list.length - 6}`) : null)),
           a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
         : el("p", { class: "muted" }, loadingJira ? "Reading releases and test runs from Jira…" : "✓ No urgent items: releases, test runs and projects are on track.")),
-    el("h2", { class: "trk-h", id: "dash-projects" }, "Projects"),
-    projectsTable(p, r, t),
-    el("details", { class: "dash-legend" }, el("summary", {}, "How the status is decided"),
-      el("p", {}, `Status: at risk when fewer than ${p.thresholds.coverage_risk}% of stories have a test or a resolved NCR recurred; watch when under ${p.thresholds.coverage_watch}%, coverage fell, NCRs are open, tests may need updating or the last analysis is older than ${p.thresholds.stale_days} days.`),
-      el("p", {}, p.auto_analyze_hours ? `Projects are re-analysed automatically every ${p.auto_analyze_hours} h.` : el("span", {}, "Tip: turn on ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "automatic analysis"), " so this page stays current."))));
+    statusRule());
 }
-
 // ---------------------------------------------------------------- releases
 async function loadReleases(fresh) {
   const box = $("#lead-releases");
@@ -3666,6 +3703,7 @@ async function loadReleases(fresh) {
     fill(box, el("div", { class: "empty" }, "Reading releases from Jira…"));
     try { LEAD.releases = await api("/api/lead/releases" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, errorBox(e.message)); }
   }
+  if (!LEAD.by) await loadStanding().catch(() => {});
   renderReleases();
 }
 // Test runs as one bar (passed, failed, running, not run), with the failures named.
@@ -3677,63 +3715,62 @@ function runsLine(r) {
     el("div", { class: "runs" }, parts.map(k => el("div", { class: k, style: `flex:${r[k]}` }))),
     el("span", { class: r.fail ? "s-bad" : "muted" }, `${r.fail} failed`));
 }
+// One line per release, by date; its stories, bugs and test executions are listed below it on request.
+const REL_PAGE = 20;
 function renderReleases() {
-  const r = LEAD.releases, f = LEAD.relFilter || (LEAD.relFilter = { project: "", level: "" }), box = $("#lead-releases");
-  const projects = [...new Set(r.releases.map(x => x.project))];
+  const r = LEAD.releases, f = LEAD.relFilter || (LEAD.relFilter = { project: "", level: "" }), box = $("#lead-releases"), open = LEAD.relOpen || (LEAD.relOpen = new Set()), idOf = x => `${x.project} ${x.version}`;
+  const projects = [...new Set(r.releases.map(x => x.project))], n = l => r.releases.filter(x => x.level === l).length;
   const shown = r.releases.filter(x => (!f.project || x.project === f.project) && (!f.level || x.level === f.level));
-  const n = l => r.releases.filter(x => x.level === l).length;
-  const bar = (label, a, b) => el("div", { class: "rel-bar" }, el("div", { class: "rel-bar-l" }, el("span", {}, label), el("b", {}, `${a} of ${b}`)), meter(b ? 100 * a / b : 0, b ? Math.round(100 * a / b) + "%" : "–"));
+  const focus = LEAD.relFocus; LEAD.relFocus = null;
+  if (focus) open.add(focus);
   const list = (title, items, item, cap = 10) => items.length ? el("div", { class: "rel-list" },
     el("h4", {}, el("span", {}, title), el("span", { class: "seg-n" }, items.length)),
     el("ul", {}, items.slice(0, cap).map(item), items.length > cap ? el("li", { class: "muted" }, `and ${items.length - cap} more`) : null)) : null;
   const issue = (i, ...extra) => el("li", {}, jk(i.key), " ", el("span", { translate: "no" }, i.summary || ""), extra.filter(Boolean).map(x => [" ", x]));
+  const share = (a, b) => el("td", { title: tr1(`${a} of ${b}`) }, b ? el("div", { class: "pf-fig2" }, el("b", {}, `${Math.round(100 * a / b)}%`), shareBar(a, b)) : el("span", { class: "muted" }, "–"));
+  const details = x => el("tr", { class: "rel-det" }, el("td", { colspan: 8 },
+    x.reasons.length ? el("ul", { class: "rel-whys" }, x.reasons.map(t => el("li", {}, t))) : el("p", { class: "s-ok" }, "✓ Every story has a test, no open NCRs or bugs, no failed test runs"),
+    x.analysed || !x.stories ? null : el("p", { class: "muted pf-sub" }, "Whether a story has a test is taken from the links in Jira: the project has not been analysed with AI."),
+    el("div", { class: "rel-lists" },
+      list("Stories without a test", x.without_tests, i => issue(i, i.status ? el("span", { class: "muted" }, i.status) : null)),
+      list("Weakly covered", x.weak, i => issue(i, i.coverage_score != null ? el("span", { class: "muted" }, `score ${i.coverage_score}`) : null)),
+      list("Open NCRs and bugs", [...x.open_ncrs, ...x.open_bugs], i => issue(i, i.priority ? el("span", { class: "muted" }, i.priority) : null, el("span", { class: "status" }, i.status))),
+      list("Test executions", x.executions, e => el("li", { class: "rel-exec" },
+        el("a", { href: "#", title: "Open the execution", onclick: ev => { ev.preventDefault(); openExec(x.project, e.key); } }, e.key), " ",
+        el("span", { translate: "no" }, e.summary || ""), " ", el("span", { class: "status" }, e.status), e.runs_error ? notRead() : e.runs?.total ? runsBar(e.runs) : null)),
+      list("Test plans", x.plans, i => issue(i, el("span", { class: "status" }, i.status))))));
+  // that the date has passed is said in the column before
+  const whys = x => { const l = x.reasons.filter(t => !/^Release date passed/.test(t)); return l.length ? l : x.reasons; };
   const row = x => {
-    const d = x.release_date ? new Date(x.release_date + "T00:00:00") : null;
-    const focus = LEAD.relFocus === `${x.project} ${x.version}`;
-    const ran = x.runs ? x.runs.total - x.runs.todo - x.runs.executing : 0;
-    const counts = [
-      x.without_tests.length ? plural(x.without_tests.length, "story", "stories") + " without a test" : null,
-      x.weak.length ? plural(x.weak.length, "weakly covered story", "weakly covered stories") : null,
-      x.open_bugs.length ? plural(x.open_bugs.length, "open bug") : null,
-      x.executions.length ? plural(x.executions.length, "test execution") : null,
-      x.plans.length ? plural(x.plans.length, "test plan") : null,
-    ].filter(Boolean);
-    return el("div", { class: "card relrow lvl-" + x.level + (focus ? " focus" : ""), id: `rel-${x.project}-${x.version}`.replace(/[^\w-]/g, "_") },
-      el("div", { class: "rel-date" + (x.days_left < 0 ? " late" : "") },
-        d ? [el("div", { class: "rd-day" }, d.getDate()), el("div", { class: "rd-mon" }, d.toLocaleDateString(LOC(), { month: "short" })), el("div", { class: "rd-left" }, dueText(x.days_left))] : el("div", { class: "rd-left" }, "No release date")),
-      el("div", { class: "rel-main" },
-        el("div", { class: "rel-head" }, el("h3", { translate: "no" }, `${x.project} ${x.version}`), lvl(x.level)),
-        x.reasons.length ? el("div", { class: "rel-why " + (x.level === "risk" ? "s-bad" : x.level === "watch" ? "s-mid" : "muted") }, x.reasons.map((t, k) => [k ? el("span", { class: "sep" }, " · ") : null, el("span", {}, t)]))
-          : el("div", { class: "rel-why s-ok" }, "✓ Every story has a test, no open bugs, no failed test runs"),
-        el("div", { class: "rel-bars" }, bar("Stories done", x.done, x.stories), bar("Stories with a test", x.with_tests, x.stories),
-          el("div", { class: "rel-bar" }, el("div", { class: "rel-bar-l" }, el("span", {}, "Test runs"), x.runs ? el("b", {}, `${ran} of ${x.runs.total} run`) : null),
-            x.runs ? runsLine(x.runs) : el("div", { class: "muted", style: "font-size:12px" }, x.runs_error ? "Results could not be read" : x.executions.length ? "No results read from the test tool" : "No test execution yet"))),
-        counts.length ? el("details", { class: "rel-more", ...(focus ? { open: "" } : {}) },
-          el("summary", {}, el("span", {}, "Details"), " ", el("span", { class: "muted" }, counts.join(" · "))),
-          el("div", { class: "rel-lists" },
-            list("Stories without a test", x.without_tests, i => issue(i, i.status ? el("span", { class: "muted" }, i.status) : null)),
-            list("Weakly covered", x.weak, i => issue(i, i.coverage_score != null ? el("span", { class: "muted" }, `score ${i.coverage_score}`) : null)),
-            list("Open bugs", x.open_bugs, i => issue(i, i.priority ? el("span", { class: "muted" }, i.priority) : null, el("span", { class: "status" }, i.status))),
-            list("Test executions", x.executions, e => el("li", { class: "rel-exec" },
-              el("a", { href: "#", title: "Open the execution", onclick: ev => { ev.preventDefault(); openExec(x.project, e.key); } }, e.key), " ",
-              el("span", { translate: "no" }, e.summary || ""), " ", el("span", { class: "status" }, e.status), e.runs_error ? notRead() : e.runs?.total ? runsBar(e.runs) : null)),
-            list("Test plans", x.plans, i => issue(i, el("span", { class: "status" }, i.status))))) : null),
-      el("div", { class: "rel-acts" },
-        el("button", { class: "small", title: "Exit criteria, what is still open, and a sign-off decision for this release", onclick: () => { Object.assign(sgnState, { project: x.project, versions: null, version: x.version, data: null, error: "" }); openProject(x.project, "signoff"); } }, "Sign-off"),
-        el("button", { class: "small", title: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } }, "Regression set"),
-        el("button", { class: "small", title: "The project's coverage report", onclick: () => openProject(x.project) }, "Coverage report")));
+    const id = idOf(x), on = open.has(id), toggle = () => { on ? open.delete(id) : open.add(id); renderReleases(); };
+    return [el("tr", { class: "lvl-" + x.level + (focus === id ? " focus" : ""), id: `rel-${x.project}-${x.version}`.replace(/[^\w-]/g, "_"), "data-release": id },
+      el("td", { class: "pf-who" }, el("div", { class: "rel-name" }, el("button", { type: "button", class: "pf-caret", "aria-expanded": String(on), "aria-label": tr1("Details"), translate: "no", onclick: toggle }, on ? "▾" : "▸"), el("button", { type: "button", class: "linkish", translate: "no", title: x.project, onclick: toggle }, `${leadName(x.project)} ${x.version}`))),
+      el("td", { class: "rel-when" }, x.release_date ? [el("div", {}, fmtDay(x.release_date)), el("div", { class: "pf-sub " + (x.days_left < 0 ? "s-bad" : "muted") }, dueText(x.days_left))] : el("span", { class: "muted" }, "No release date")),
+      el("td", {}, lvl(x.level), on ? null : whyLine(whys(x))),
+      share(x.done, x.stories), share(x.with_tests, x.stories),
+      el("td", {}, x.runs ? runsLine(x.runs) : el("span", { class: "muted pf-sub" }, x.runs_error ? "Results could not be read" : x.executions.length ? "no results read" : "No test execution yet")),
+      numCell(x.open_ncrs.length + x.open_bugs.length, "s-mid"),
+      el("td", { class: "pt-go" }, menuBtn("⋯", [
+        { label: "Sign-off", hint: "Exit criteria, what is still open, and a sign-off decision for this release", onclick: () => { Object.assign(sgnState, { project: x.project, versions: null, version: x.version, data: null, error: "" }); openProject(x.project, "signoff"); } },
+        { label: "Regression set", hint: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } },
+        { label: "Coverage report", hint: "The project's coverage report", onclick: () => openProject(x.project) }], { cls: "small", title: "Actions", aria: "Actions" }))), on ? details(x) : null];
   };
-  const seg = (v, label, c) => el("button", { type: "button", class: f.level === v ? "on" : "", "aria-pressed": f.level === v, onclick: () => { f.level = v; renderReleases(); } }, label, c != null ? el("span", { class: "seg-n" }, c) : null);
+  const groups = [["Overdue", x => x.days_left < 0], ["Next 14 days", x => x.days_left >= 0 && x.days_left <= 14], ["Later", x => x.days_left > 14], ["No release date", x => x.days_left == null]].map(([l, test]) => [l, shown.filter(x => (x.days_left == null) === (l === "No release date") && test(x))]).filter(g => g[1].length);
+  const at = focus ? shown.findIndex(x => idOf(x) === focus) : -1, most = LEAD.relShown = Math.max(LEAD.relShown || REL_PAGE, at + 1);
+  let left = most;
+  const part = ([label, l]) => { const some = l.slice(0, left); left -= some.length; return some.length ? el("tbody", {}, groups.length > 1 ? el("tr", { class: "pf-area" }, el("th", { colspan: 8 }, el("div", {}, el("b", { class: label === "Overdue" ? "s-bad" : null }, label), el("span", { class: "muted" }, l.length)))) : null, some.map(row)) : null; };
+  const seg = (v, label, c) => el("button", { type: "button", class: f.level === v ? "on" : "", "aria-pressed": f.level === v, onclick: () => { f.level = v; LEAD.relShown = REL_PAGE; renderReleases(); } }, label, c != null ? el("span", { class: "seg-n" }, c) : null);
+  const projectSelect = () => { const s = trkSel(f.project, [["", tr1("All projects")], ...projects.map(p => [p, leadName(p)]).sort((a, b) => a[1].localeCompare(b[1]))], v => { f.project = v; LEAD.relShown = REL_PAGE; renderReleases(); }, "Project"); s.setAttribute("translate", "no"); return s; };
   setRead("lead-releases", r.read_at, () => loadReleases(true));
   fill(box,
     el("div", { class: "toolbar" },
       el("div", { class: "modes" }, seg("", "All", r.releases.length), seg("risk", "At risk", n("risk")), seg("watch", "Watch", n("watch")), seg("good", "On track", n("good"))),
-      projects.length > 1 ? trkSel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderReleases(); }, "Project") : null,
-      el("span", { class: "grow" }),
-      el("span", { class: "muted" }, `Due within ${r.days} days`)),
+      projects.length > 1 ? projectSelect() : null, el("span", { class: "grow" }), el("span", { class: "muted" }, `Due within ${r.days} days`)),
     leadProblems(() => loadReleases(true), r),
-    shown.length ? shown.map(row) : el("div", { class: "empty" }, r.releases.length ? "No releases match." : `No unreleased versions with a release date in the next ${r.days} days. Releases come from the projects' versions in Jira (with release dates).`));
-  if (LEAD.relFocus) { const id = `rel-${LEAD.relFocus.replace(" ", "-")}`.replace(/[^\w-]/g, "_"); setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "center" })); LEAD.relFocus = null; }
+    shown.length ? el("div", { class: "card pt-card" }, sumTable(["Release", "Date", "Status", "Stories done", "Stories with a test", "Test runs", ["NCRs, bugs"], ""], groups.map(part), "pf-rels"))
+      : el("div", { class: "empty" }, r.releases.length ? "No releases match." : `No unreleased versions with a release date in the next ${r.days} days. Releases come from the projects' versions in Jira (with release dates).`),
+    shown.length > most ? el("div", { class: "more-rows" }, el("span", { class: "muted" }, `Showing ${most} of ${shown.length}`), el("button", { onclick: () => { LEAD.relShown = most + REL_PAGE; renderReleases(); } }, `Show ${Math.min(REL_PAGE, shown.length - most)} more`), el("button", { class: "linkish", onclick: () => { LEAD.relShown = shown.length; renderReleases(); } }, `Show all ${shown.length}`)) : null);
+  if (focus) { const id = `rel-${focus.replace(" ", "-")}`.replace(/[^\w-]/g, "_"); setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "center" })); }
 }
 
 // ---------------------------------------------------------------- team & test runs
@@ -3744,6 +3781,7 @@ async function loadPlans(fresh) {
     fill(box, el("div", { class: "empty" }, "Reading test plans and executions from Jira…"));
     try { LEAD.plans = await api("/api/lead/plans" + (fresh ? "?fresh=1" : "")); } catch (e) { return fill(box, errorBox(e.message)); }
   }
+  if (!LEAD.by) await loadStanding().catch(() => {});
   renderPlans();
 }
 
@@ -3808,6 +3846,7 @@ function assigneeCell(i) {
   return box;
 }
 
+const PEOPLE = 9;
 function renderPlans() {
   const r = LEAD.plans, f = LEAD.planFilter, box = $("#lead-plans"), team = LEAD.team || [];
   if (!r) return;
@@ -3847,25 +3886,40 @@ function renderPlans() {
   const others = [...new Set(open.filter(i => i.assignee && !team.some(m => isMine(m, i))).map(i => i.assignee))]
     .map(n => card(n, el("span", { translate: "no" }, n), team.length ? "not in your team" : "", open.filter(i => i.assignee === n), !team.length));
   const unassigned = open.filter(i => !i.assignee);
-  const people = [...members, ...others, unassigned.length ? card("", el("span", { class: "s-mid" }, "Unassigned"), "", unassigned, false) : null].filter(Boolean);
-  const rowOf = i => el("tr", { "data-text": [i.key, i.summary, i.status, i.assignee, i.type, i.project, ...(i.fix_versions || [])].join(" ").toLowerCase() },
+  const team1 = [...members, ...others, unassigned.length ? card("", el("span", { class: "s-mid" }, "Unassigned"), "", unassigned, false) : null].filter(Boolean);
+  const people = LEAD.allPeople || team1.length <= PEOPLE + 1 ? team1 : team1.slice(0, PEOPLE);
+  const rowOf = i => el("tr", { "data-plan": i.key },
     el("td", { class: "num" }, dateBlock(i, i.project, renderPlans)),
-    el("td", {}, el("span", { class: "kind-tag" }, i.kind === "plan" ? "Plan" : "Execution"), " ", jk(i.key), i.created ? el("span", { class: "muted", style: "font-size:12px; margin-left:6px; white-space:nowrap" }, createdText(i.created)) : null, el("div", { translate: "no" }, i.summary)),
+    el("td", {}, el("div", { class: "pg-name" }, jk(i.key), " ", el("span", { translate: "no", title: i.summary }, i.summary)), el("div", { class: "muted pf-sub pf-cut" }, el("span", {}, i.kind === "plan" ? "Plan" : "Execution"), " · ", el("span", { translate: "no" }, leadName(i.project)), i.created ? [" · ", el("span", {}, createdText(i.created))] : null)),
     el("td", {}, el("span", { class: "status" + (i.done ? " published" : "") }, i.status)),
     el("td", {}, assigneeCell(i)),
     el("td", { translate: "no" }, (i.fix_versions || []).join(", ") || el("span", { class: "muted" }, "–")),
     el("td", {}, i.runs_error ? notRead() : i.runs?.total ? runsBar(i.runs) : el("span", { class: "muted", style: "font-size:12px" }, plural(i.tests, "test"))),
     el("td", {}, i.kind === "execution" ? el("button", { class: "small", onclick: () => openExec(i.project, i.key) }, "Open ›") : null));
-  const anyRuns = r.items.some(i => i.runs);
+  const anyRuns = r.items.some(i => i.runs), lists = el("div"), hits = el("span", { class: "muted" });
+  // the plans and executions, a page of each group at a time
+  const text = i => [i.key, i.summary, i.status, i.assignee, i.type, i.project, leadName(i.project), ...(i.fix_versions || [])].join(" ").toLowerCase();
+  const draw = () => {
+    const w = searchWords("plans-search"), found = shown.filter(i => w.every(x => text(i).includes(x)));
+    fill(hits, w.length ? `${found.length} of ${shown.length} match` : null);
+    fill(lists, groups.map(([label, test, open]) => {
+      const list = found.filter(test), rows = el("tbody");
+      if (!list.length) return null;
+      const foot = pagedList(rows, list, rowOf, { page: 20, shown: LEAD.planShown[label] || (LEAD.planShown[label] = {}) });
+      return el("details", { class: "card pgroup" + (label === "Overdue" ? " late" : ""), ...(open ? { open: "" } : {}) },
+        el("summary", {}, el("span", {}, label), el("span", { class: "seg-n" }, list.length)),
+        el("div", { class: "pg-wrap" }, el("table", { class: "pf pg" }, el("thead", {}, el("tr", {}, ["Due", "Plan / execution", "Status", "Assignee", "Release", anyRuns ? "Runs" : "Tests", ""].map(h => el("th", {}, h)))), rows)), foot);
+    }), found.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The issue types are defined in Settings → Test plans & executions (default: \"Test Plan\" and \"Test Execution\"; types with similar names are also recognised)."));
+  };
+  draw();
+  const projectSelect = () => { const s = trkSel(f.project, [["", tr1("All projects")], ...projects.map(p => [p, leadName(p)]).sort((a, b) => a[1].localeCompare(b[1]))], v => { f.project = v; LEAD.planShown = {}; renderPlans(); }, "Project"); s.setAttribute("translate", "no"); return s; };
   fill(box,
     el("div", { class: "toolbar" },
-      projects.length > 1 ? trkSel(f.project, [["", "All projects"], ...projects.map(p => [p, p])], v => { f.project = v; renderPlans(); }, "Project") : null,
+      projects.length > 1 ? projectSelect() : null,
       trkSel(f.kind, [["", "Plans and executions"], ["plan", "Test plans"], ["execution", "Test executions"]], v => { f.kind = v; renderPlans(); }, "Kind"),
       el("div", { class: "modes", role: "group", "aria-label": "Order" }, [["new", "Newest first"], ["due", "By due date"]].map(([v, l]) =>
         el("button", { type: "button", class: f.order === v ? "on" : "", "aria-pressed": f.order === v, onclick: () => { f.order = v; renderPlans(); } }, l))),
-      searchBox("plans-search", "Search plans and runs…", "#lead-plans tbody tr", "#plans-hits"),
-      el("span", { id: "plans-hits", class: "muted" }),
-      ),
+      dataSearch("plans-search", "Search plans and runs…", () => { LEAD.planShown = {}; draw(); }), hits),
     leadProblems(() => loadPlans(true), r),
     (() => { // where the dates come from, when Jira has few of them
       const open = r.items.filter(i => !i.done), none = open.filter(i => !i.due_date).length, fromJira = open.filter(i => i.due_source === "jira" || i.due_source === "end").length;
@@ -3878,19 +3932,12 @@ function renderPlans() {
     LEAD.teamEdit ? teamPanel() : null,
     el("h3", { class: "dash-h" }, team.length ? "Your team" : "Workload",
       f.who != null ? el("button", { class: "linkish", onclick: () => { f.who = null; renderPlans(); } }, "Show everyone")
-        : people.length > 1 ? el("span", { class: "muted dash-hint" }, "Select a person to see only their work") : null,
+        : team1.length > 1 ? el("span", { class: "muted dash-hint" }, "Select a person to see only their work") : null,
       el("span", { class: "grow" }),
       LEAD.teamEdit ? null : el("button", { class: "small", onclick: () => { LEAD.teamEdit = true; renderPlans(); } }, team.length ? "Manage team" : "＋ Add your team")),
     people.length ? el("div", { class: "people" }, people) : el("p", { class: "muted" }, "No open items."),
-    groups.map(([label, test, open]) => {
-      const list = shown.filter(test);
-      if (!list.length) return null;
-      return el("details", { class: "card pgroup" + (label === "Overdue" ? " late" : ""), ...(open ? { open: "" } : {}) },
-        el("summary", {}, el("span", {}, label), el("span", { class: "seg-n" }, list.length)),
-        el("div", { class: "pg-wrap" }, el("table", { class: "pf pg" }, el("thead", {}, el("tr", {}, ["Due", "Plan / execution", "Status", "Assignee", "Release", anyRuns ? "Runs" : "Tests", ""].map(h => el("th", {}, h)))),
-          el("tbody", {}, list.map(rowOf)))));
-    }),
-    shown.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The issue types are defined in Settings → Test plans & executions (default: \"Test Plan\" and \"Test Execution\"; types with similar names are also recognised)."),
+    people.length < team1.length ? el("div", { class: "more-rows" }, el("button", { class: "linkish", onclick: () => { LEAD.allPeople = true; renderPlans(); } }, `Show all ${team1.length} people`)) : null,
+    lists,
     anyRuns ? null : el("p", { class: "muted", style: "font-size:12px" }, "Run results (pass / fail per execution) are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira)."));
 }
 

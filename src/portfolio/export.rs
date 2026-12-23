@@ -21,7 +21,7 @@ fn verified_words(v: &Value) -> &'static str {
     match v.as_str().unwrap_or("") {
         "passed" => "Passed",
         "failed" => "Failed",
-        "not_run" => "Not run",
+        "not_run" => "Not fully run",
         _ => "No test",
     }
 }

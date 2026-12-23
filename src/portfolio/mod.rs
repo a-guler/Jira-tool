@@ -52,7 +52,7 @@ pub struct Item {
     /// Only the issues with one of these components; empty: all
     pub components: Vec<String>,
     /// What is compared: "stories" or "specs" (the requirements of its specifications); empty:
-    /// the specifications of a project that has some, else the stories
+    /// the stories, or the specifications of a project without stories
     pub basis: String,
     /// Who a project is made for
     pub customer: String,

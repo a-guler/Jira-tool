@@ -511,7 +511,8 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Reading** (`read.rs`): one search per Jira project for stories, tests, NCRs, bugs and executions, kept
   as a `Side` under `portfolio:side:<item>` with the runs and the links to other projects.
   Three projects are read side by side; `polite.rs` still limits the requests of all of them together.
-  `Side::needs` are the requirements of the specifications (or the stories), `Side::offers` the stories.
+  `Side::needs` are the stories, or the requirements of the specifications if `basis` says so or there are no
+  stories; `Side::offers` are the stories.
 - **Comparison** (`compare.rs`): per relation, the candidates of a need come from the links and the
   embeddings, then the AI judges batches of needs (`FIT_SYSTEM`). A `Match` keeps the hashes of both
   texts, so a second run asks only for what changed. Relations are compared side by side, with one
@@ -551,20 +552,24 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 
 ### Test status (`lead.rs`)
 Pages over the pinned projects, under Portfolio → Test status.
-- **Health** reads only the store: the history summaries (latest, previous, trend), what waits
-  (`needs_work`), the last NCR verification and draft counts. `project_health` turns these into
-  risk / watch / good / unknown with the reasons, using fixed thresholds (`STALE_DAYS`, `COVERAGE_*`).
+- **Status** reads only the store, one row per item of the Portfolio: its `Facts` (`World::facts`: stories,
+  tests, results, open NCRs and bugs of its `Side`; else those of the latest analysis), the history summaries
+  (latest, previous, trend), what waits (`needs_work`), the last NCR verification and draft counts.
+  `project_health` turns these into risk / watch / good / unknown with fixed thresholds (`COVERAGE_*`,
+  `FAILED_*`, `NCRS_WATCH`, `STALE_DAYS`). Its reasons are ordered: what decides the level first, then what is only
+  worth knowing (a few open NCRs or failed tests), so that not every project is one to watch.
 - **Releases**: for each pinned project, its unreleased versions due within `lead_release_days` (or
   overdue, or undated with work in them), one `fixVersion = …` search each. `release_status` splits the
   issues into stories, tests, plans, executions and sets, and judges coverage from the latest report's
-  rows (falling back to test links when there is no report). The runs of its executions are then read
+  rows (falling back to test links when there is no report; `analysed` says which). `Kinds` says what the issue
+  types are: NCRs, bugs, epics and sub-tasks are not stories. The runs of its executions are then read
   (`execution_runs`, 6 at a time, at most 60, through the Jira read cache so the test plans re-use them)
   and added by `with_runs`: each execution gets its counts, the release their sum (`runs`), failed runs
   become a reason (a risk within `RELEASE_RISK_DAYS`), and runs not done yet within those days too.
-- **Projects** (page only): five figures (all buttons), *Needs your attention* (recurring NCRs, failed
-  runs, releases and projects at risk; most urgent first), and a projects table built from the three lead
-  endpoints (next release from `releases`, open runs from `plans`, the waiting work from `attention`,
-  `drafts_pending` and `story_gaps`).
+- **Summary** (page only): five figures (all buttons) and *Needs your attention* (`needsAttention`; most urgent
+  first). The table of the projects is on the Projects page (`renderProjects`): the figures of the comparison from
+  `/api/portfolio`, the status from `/api/lead/portfolio` and the next release from `/api/lead/releases`, which is
+  read in the background.
 - **Status report** (`status_markdown`): *Summary* and *Needs attention* first, then Projects,
   Releases coming up (with `release_runs_words`), Test plans and executions, and Workload as a table.
   The page shows status cells (`🔴 At risk` …) as the app's status chips; the copied Markdown keeps the

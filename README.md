@@ -154,7 +154,7 @@ The menu on the left has one entry per kind of work; its pages are tabs at the t
 | **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
 | **NCRs** | To verify & open · Check resolved |
 | **Project knowledge** | what the AI knows about the project |
-| **Portfolio** | Overview · Products · Projects · Families · Impact · Test status |
+| **Portfolio** | Overview · Products (with Impact) · Projects (with Families) · Test status (with Team & test runs, Releases, Status report) |
 | **Jira changes**, **Settings** | at the bottom, with the language and light / dark |
 
 The project is chosen above its pages, with **Analyze project** below it (▾: analyze every story again).
@@ -1073,7 +1073,9 @@ filter the list and use **Set for … rows shown** to enter the type, customer, 
 them at once.
 
 **Compare** matches the requirements of each project with the capabilities of the products it uses. The
-requirements are those of the project's imported specifications, or its stories; the capabilities are the
+requirements of a project are its stories in Jira. A project with imported specifications can be compared by
+their requirements instead (**Requirements from** on the page of the project, or **⋯ → Compare by** under
+*Products and relations*); this is also used as long as the project has no stories. The capabilities are the
 product's stories. Links in Jira and similar texts select the candidates, the AI judges them, and without
 an AI the similarity decides. Only new and changed texts are sent. The first comparison of dozens of projects
 takes hundreds of AI requests: the app says how many before it starts, keeps each result, and continues where
@@ -1107,8 +1109,10 @@ Each page starts with the general picture; single requirements and issues are on
     than 24 relations starts. **⤢** shows the map in the whole window.
   - *Matrix*: projects and products with the share of covered requirements in each cell.
   - The search limits map, matrix and table to a name, key, customer or family.
-- **Projects**: all projects with their coverage, delta, open requirements, test results and open NCRs and
-  bugs, sorted as needed or grouped by family or customer. Select a project for:
+- **Projects**: one table with all projects: status and why, requirements covered, open deltas (partly covered
+  and not covered), share tested successfully, open NCRs and bugs, and the next release. The most urgent are
+  first; the table can be sorted otherwise, filtered by status, searched, and grouped by family or customer.
+  **⋯ → Analyze with AI** starts the analysis of one project. Select a project for:
   - *Summary*: its figures, the coverage per product and the requirements by area. Select an area for the
     requirements in it.
   - *Requirements and deltas*: each requirement with the capabilities that cover it, the delta and the last test
@@ -1116,6 +1120,8 @@ Each page starts with the general picture; single requirements and issues are on
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. **Create test execution** puts the product tests into a test
     execution of the project.
+  - A requirement counts as *tested successfully* when all of its tests have passed in the project: its own, and
+    those of the product where the product covers it completely. A delta requires a test of the project itself.
 - **Products**: what the products provide and which projects use it.
   - *Capability groups*: all products with their groups in rows and the projects in columns, for example
     Routing, Map layers and Offline maps of a map application. A cell shows how many capabilities of the group
@@ -1127,46 +1133,45 @@ Each page starts with the general picture; single requirements and issues are on
   - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
     capabilities. *Requested by projects* lists what the product does not cover, grouped when several
     projects need the same; a request can be added to the missing stories of the product.
-- **Families**: all families with how much their variants have in common. Select one for its summary, which
+- **Projects → Families**: all families with how much their variants have in common. Select one for its summary, which
   compares the variants by area, or for *Capabilities*: those in all variants, with differences, in some or in
   one variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
   can be put into a test execution of that variant. Issues of a shared capability are marked for the other
   variants.
-- **Impact**: which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and
+- **Products → Impact**: which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and
   which projects they affect, *by product* or *by project*. *Details* lists the capabilities with their issues,
   with filters for the reason, the product and the project. Enter a story, test, NCR or bug of a product to see
   which requirements, projects, customers and variants it affects, also through other products, and which tests
   to repeat.
 - **Excel** on these pages exports what they show. The status report has a section *Products and projects*.
 
-**Test status** has the pages below: the projects, Team & test runs, Releases and the status report.
+**Test status** has the pages below: Summary, Team & test runs, Releases and the status report.
 
-- **Test status**: the test work of all projects.
-  - Four figures: projects on track, stories with a test, the pass rate of open test runs (how many have
-    run and how many failed), and open NCRs. Each is a button: it goes to its tab, or down to the projects.
-  - **Needs your attention**, most urgent first: recurring NCRs, failed tests in open executions, releases
-    at risk and projects at risk, each in one line with the projects concerned and a button that takes you
-    there. Work waiting inside a project is in the projects table.
-  - **Projects**: one row per project, those at risk first: its status and why, the share of stories
-    with a test (with the change since the analysis before, and the trend), its next release, how far
-    its open test runs are, what waits in it (open NCRs, test drafts to review, tests to update,
-    missing stories, requirements no story describes; each opens the tab where it is handled), when it
-    was analysed, and **Analyze** / **Open ›**. The table scrolls sideways on a narrow window.
-  Status, from the stored analyses (also under *How the status is decided*):
-  - *At risk*: fewer than 60% of stories have a test, or a resolved NCR recurred.
-  - *Watch*: under 80%, coverage fell by 5 points or more since the run before, NCRs are open, tests
-    may need updating, or the last analysis is more than 7 days old.
-  - *On track*: none of these. *Not analysed*: no analysis yet.
+- **Summary**: the test work of all products and projects.
+  - The figures: projects and products on track (with a bar of all levels), stories with a test, the pass rate
+    of open test runs, and open NCRs. Each is a button that opens the page behind it.
+  - **Needs your attention**, most urgent first: recurring NCRs, failed tests in open executions, projects,
+    products and releases at risk, test drafts to review, tests to update, possible missing stories and
+    requirements without a story. Each is one line with the names concerned.
+
+  The status is derived from what was read from Jira and needs no AI analysis (also under *How the status is
+  decided*):
+  - *At risk*: fewer than 60% of the stories have a test, at least 10% of the tests failed, or a resolved NCR
+    recurred.
+  - *Watch*: fewer than 80% have a test, at least 5% of the tests failed, 5 or more NCRs are open, coverage fell
+    by 5 points or more since the analysis before, or the data is older than 7 days.
+  - *On track*: none of these; a few open NCRs or failed tests are still mentioned. *Not read*: not read from
+    Jira yet.
 - **Releases**: unreleased versions due within 60 days (`LEAD_RELEASE_DAYS`) and overdue ones, by date.
-  Each shows the date and days left, one line saying why it has its status, and three bars: stories
-  done, stories with a test, and **test runs** (passed, failed and not run, from the release's test
-  executions). **Details** (folded; its title counts what is inside) lists the stories without a test,
-  weakly covered stories, open bugs, test executions (with their runs; click one to open it) and test
-  plans, with their summaries. Filter by status (At risk, Watch, On track) and project. *At risk* when
-  it is overdue, more than 30% of its stories have no test, or it is a week away with untested
-  stories, open bugs or failed test runs; failed runs further away, or runs not done a week before,
-  are worth a look (*Watch*). **Sign-off** opens the release sign-off of that version,
-  **Regression set** its regression set, **Coverage report** the project's report.
+  One line per release, grouped into *Overdue*, *Next 14 days*, *Later* and *No release date*: date, status and
+  why, stories done, stories with a test, **test runs** (from the release's test executions), and open NCRs and
+  bugs. Select a release for all reasons, the stories without a test, weakly covered stories, open NCRs and bugs,
+  test executions (click one to open it) and test plans. Filter by status and project. Only story issue types
+  (Settings) count as stories, never NCRs, bugs, epics or sub-tasks. *At risk* when it is overdue, more than 30% of
+  its stories have no test, or it is a week away with untested stories, open NCRs or bugs, or failed test runs.
+  *Watch* when more than 10% have no test, stories are weakly covered, 5 or more NCRs or bugs are open, 5% of the
+  test runs failed, or, a week before, test runs are missing. **⋯** opens the **Sign-off** of that version, its
+  **Regression set**, or the **Coverage report** of the project.
 - **Team & test runs**: **＋ Add your team** (later **Manage team**): find people by name or email in
   Jira and add them, with an optional role. The team is kept in the app;
   removing someone changes nothing in Jira. *Your team* then shows a card per member, also those with
@@ -1175,29 +1180,29 @@ Each page starts with the general picture; single requirements and issues are on
   first, changes the assignee in Jira (not in dry run) and is listed under Jira changes. Without a
   team: *Who has what*: a card per person with their open, overdue and due-this-week
   plans and executions and how far their runs are; select one to see only theirs. Below, the plans and
-  executions, **Newest first** by created date (done ones folded at the end), or **By due date** grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
+  executions (20 per group, then **Show more**), **Newest first** by created date (done ones folded at the end), or **By due date** grouped as **Overdue**, **Due this week**, **Later**, **No due date** and **Done** (last 30
   days, folded), with status, assignee, release and run results. **Open ›** opens an execution with
   every test's result. Run results come from Xray (Data Center / Server, or Cloud with its API key).
 - **Dates of plans and executions**: many teams leave Jira's due date empty, so each plan and
   execution goes by the first date it has: Jira's **due date**, a **planned end** field (Xray's "End
   Date", "Planned End Date", Advanced Roadmaps' "Target end"), **your date**, else the **release date**
-  of its fix version. The source is shown under the date. Where Jira has no date, **Set date** (or ✎)
+  of its fix version. The source is shown when you point at the days left. Where Jira has no date, **Set date** (or ✎)
   sets your own: it is kept in this app and Jira is not changed. Overdue, due this week and the report
   all use these dates. Also under Sprint & release → Test executions.
   **⚠ N days after release …** marks a plan or execution that ends later than the release it is
   for (its first unreleased fix or affects version with a date): under its date, in **Needs attention**,
   among the reasons of the release, and in the report.
-- **Status report**: for your manager or the team. It starts with a **Summary** (projects on track,
+- **Status report**: for your manager or the team. It starts with a **Summary** (projects and products on track,
   stories with a test, releases in the next 14 days, test runs, overdue work, open NCRs) and **Needs
   attention** (releases at risk and why, overdue and failing test executions, projects at risk), then
-  tables of the projects, the releases (with their test runs), the open test plans and executions, and
+  tables of the projects, the products, the releases (with their test runs), the open test plans and executions, and
   the workload per person. The page shows the *Summary* form, which counts test plans and executions per
   project; *With test executions* lists them. **Copy (Markdown)** for email, Confluence or Teams, or
-  **Download Excel** (sheets Projects, Releases with run counts, Test plans).
+  **Download Excel** (sheets for products and projects, Releases with run counts, Test plans).
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
-once); the project figures come from the stored analyses and cost no Jira or AI calls. Keep them current
-with automatic analysis (Settings → Automatic analysis).
+once). The figures of products and projects are read once a day when you open the Portfolio, or with the button
+beside *Read … ago*.
 
 **Reading Jira once for several pages.** Pages ask Jira for the same things again and again: the
 project's issue types, versions, components and priorities, and the last test executions' results
@@ -1586,7 +1591,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/portfolio/items/{id}/reviewed` | a changed capability was reviewed |
 | GET | `/api/portfolio/family?name=` | the variants of a family side by side; `/api/portfolio/family.xlsx?name=` as Excel |
 | GET | `/api/portfolio/impact?of=KEY` | what an issue affects; without a key, all capabilities in use with an issue or a change |
-| GET | `/api/lead/portfolio` | Portfolio: every pinned project with its health (`level`, `reasons`), trend and what waits |
+| GET | `/api/lead/portfolio` | Portfolio: every product and project with its status (`health`: `level`, `reasons`), what was read of it (`facts`), trend and what waits |
 | GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
 | GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |
 | GET | `/api/lead/report?format=md\|xlsx&brief=1` | Portfolio: the status report as Markdown or Excel; `brief=1`: Markdown without the lists of test plans and executions |

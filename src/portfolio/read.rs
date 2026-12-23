@@ -99,12 +99,14 @@ pub struct Side {
 }
 
 impl Side {
-    /// What the item needs, compared with the products it uses.
+    /// What the item needs, compared with the products it uses: its stories. The requirements of
+    /// its specifications only where that was chosen, or while there are no stories yet: many of
+    /// them are not in Jira.
     pub fn needs(&self, item: &Item) -> &[Ability] {
         let specs = match item.basis.as_str() {
             "specs" => true,
             "stories" => false,
-            _ => !item.is_product(),
+            _ => !item.is_product() && self.abilities.is_empty(),
         };
         if specs && !self.reqs.is_empty() {
             &self.reqs
@@ -517,5 +519,33 @@ impl Analyzer {
             out.push((i.id.clone(), side));
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stories_are_compared_unless_specifications_were_chosen() {
+        let one = |id: &str| Ability {
+            id: id.into(),
+            ..Default::default()
+        };
+        let mut side = Side {
+            abilities: vec![one("K-1")],
+            reqs: vec![one("doc/R-1")],
+            ..Default::default()
+        };
+        let mut item = Item::default();
+        assert_eq!(side.needs(&item)[0].id, "K-1");
+        item.basis = "specs".into();
+        assert_eq!(side.needs(&item)[0].id, "doc/R-1");
+        // nothing in Jira yet: what the specifications say
+        item.basis = String::new();
+        side.abilities.clear();
+        assert_eq!(side.needs(&item)[0].id, "doc/R-1");
+        item.basis = "stories".into();
+        assert!(side.needs(&item).is_empty());
     }
 }

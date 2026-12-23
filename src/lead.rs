@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::dates::{days_between, Day};
 use anyhow::Result;
 use futures::{stream, StreamExt};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
@@ -24,6 +25,11 @@ pub const COVERAGE_RISK: f64 = 60.0;
 pub const COVERAGE_WATCH: f64 = 80.0;
 /// A drop of this many percentage points since the previous analysis is worth a look.
 pub const COVERAGE_DROP: f64 = 5.0;
+/// Share of the tests run last that failed: from here on = risk, below it = watch.
+pub const FAILED_RISK: f64 = 10.0;
+pub const FAILED_WATCH: f64 = 5.0;
+/// Open NCRs from which a project is to be watched: nearly every project has a few.
+pub const NCRS_WATCH: usize = 5;
 /// Releases this close (days) with untested stories or open bugs are a risk.
 pub const RELEASE_RISK_DAYS: i64 = 7;
 /// Releases this close without a test execution are worth a look.
@@ -69,75 +75,117 @@ pub fn detect_execution_types(known: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn level_of(risk: bool, reasons: &[String]) -> &'static str {
-    if risk {
-        "risk"
-    } else if reasons.is_empty() {
-        "good"
-    } else {
-        "watch"
+fn level_of(risk: bool, watch: bool) -> &'static str {
+    match (risk, watch) {
+        (true, _) => "risk",
+        (_, true) => "watch",
+        _ => "good",
     }
 }
 
-/// Health of a project from its latest analysis summary (`latest`, from the history), the one
-/// before (`previous`), what waits in it (`attention`, see the overview), how many resolved NCRs
-/// recurred (`recurred`) and how many days ago it was analysed.
+/// What was read of a product or project from Jira that says how it stands. No analysis with the AI
+/// is needed for it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Facts {
+    pub stories: usize,
+    pub with_test: usize,
+    /// Tests with a result, and those whose last result is a failure
+    pub ran: usize,
+    pub failed: usize,
+    pub open_ncrs: usize,
+    pub open_bugs: usize,
+    pub read_at: String,
+}
+
+impl Facts {
+    /// Of the latest analysis, for a project that was not read for the Portfolio yet.
+    pub fn of_analysis(
+        latest: Option<&Value>,
+        attention: &Value,
+        analysed_at: &str,
+    ) -> Option<Self> {
+        let t = &latest?["totals"];
+        let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+        Some(Facts {
+            stories: n(&t["requirements"]),
+            with_test: n(&t["covered"]),
+            open_ncrs: n(&attention["open_ncrs"]),
+            read_at: analysed_at.to_string(),
+            ..Default::default()
+        })
+    }
+}
+
+/// How a product or project stands: from what was read of it (`facts`), and where it was analysed
+/// also from the latest analysis summary and the one before (`latest`, `previous`, from the
+/// history), what waits in it (`attention`, see the overview) and how many resolved NCRs recurred.
 pub fn project_health(
+    facts: Option<&Facts>,
     latest: Option<&Value>,
     previous: Option<&Value>,
     attention: &Value,
     recurred: u64,
-    age_days: Option<i64>,
 ) -> Value {
-    let Some(latest) = latest else {
-        return json!({"level": "unknown", "reasons": ["Not analysed yet"]});
+    let Some(f) = facts else {
+        return json!({"level": "unknown", "reasons": ["Not read yet"]});
     };
-    let mut reasons = Vec::new();
-    let mut risk = false;
-    let t = &latest["totals"];
-    let pct = t["coverage_pct"].as_f64().unwrap_or(0.0);
-    let reqs = t["requirements"].as_u64().unwrap_or(0);
-    let uncovered = t["uncovered"].as_u64().unwrap_or(0);
-    if reqs > 0 && pct < COVERAGE_RISK {
-        risk = true;
-        reasons.push(format!(
-            "Only {pct:.0}% of stories have a test ({uncovered} without)"
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    // what decides the level comes first, then what is only worth knowing
+    let (mut risk, mut watch, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+    let (pct, without) = (
+        100.0 * f.with_test as f64 / f.stories.max(1) as f64,
+        f.stories - f.with_test.min(f.stories),
+    );
+    if f.stories > 0 && pct < COVERAGE_RISK {
+        risk.push(format!(
+            "Only {pct:.0}% of stories have a test ({without} without)"
         ));
-    } else if reqs > 0 && pct < COVERAGE_WATCH {
-        reasons.push(format!(
-            "{pct:.0}% of stories have a test ({uncovered} without)"
+    } else if f.stories > 0 && pct < COVERAGE_WATCH {
+        watch.push(format!(
+            "{pct:.0}% of stories have a test ({without} without)"
         ));
-    }
-    if let Some(before) = previous.and_then(|p| p["totals"]["coverage_pct"].as_f64()) {
-        if before - pct >= COVERAGE_DROP {
-            reasons.push(format!("Coverage dropped from {before:.0}% to {pct:.0}%"));
-        }
     }
     if recurred > 0 {
-        risk = true;
-        reasons.push(format!(
-            "{recurred} resolved NCR{} recurred",
-            if recurred == 1 { "" } else { "s" }
-        ));
+        let n = s(recurred as usize);
+        risk.push(format!("{recurred} resolved NCR{n} recurred"));
     }
-    let open_ncrs = attention["open_ncrs"].as_u64().unwrap_or(0);
-    if open_ncrs > 0 {
-        reasons.push(format!(
-            "{open_ncrs} open NCR{}",
-            if open_ncrs == 1 { "" } else { "s" }
-        ));
+    if f.failed > 0 {
+        let share = 100.0 * f.failed as f64 / f.ran.max(1) as f64;
+        let to = if share >= FAILED_RISK {
+            &mut risk
+        } else if share >= FAILED_WATCH {
+            &mut watch
+        } else {
+            &mut notes
+        };
+        to.push(format!("{} of {} tests failed", f.failed, f.ran));
+    }
+    if f.open_ncrs > 0 {
+        let to = if f.open_ncrs >= NCRS_WATCH {
+            &mut watch
+        } else {
+            &mut notes
+        };
+        to.push(format!("{} open NCR{}", f.open_ncrs, s(f.open_ncrs)));
+    }
+    let before = |v: Option<&Value>| v.and_then(|p| p["totals"]["coverage_pct"].as_f64());
+    if let (Some(before), Some(now)) = (before(previous), before(latest)) {
+        if before - now >= COVERAGE_DROP {
+            watch.push(format!("Coverage dropped from {before:.0}% to {now:.0}%"));
+        }
+    }
+    let age = crate::dates::time(&f.read_at).map(|d| crate::dates::since(d).as_hours() / 24);
+    if let Some(d) = age.filter(|d| *d > STALE_DAYS) {
+        watch.push(format!("Last read {d} days ago"));
     }
     let stale = attention["tests_to_update"].as_u64().unwrap_or(0);
     if stale > 0 {
-        reasons.push(format!(
-            "{stale} test{} may need updating",
-            if stale == 1 { "" } else { "s" }
-        ));
+        let n = s(stale as usize);
+        notes.push(format!("{stale} test{n} may need updating"));
     }
-    if let Some(d) = age_days.filter(|d| *d > STALE_DAYS) {
-        reasons.push(format!("Last analysed {d} days ago"));
-    }
-    json!({"level": level_of(risk, &reasons), "reasons": reasons})
+    let level = level_of(!risk.is_empty(), !watch.is_empty());
+    let reasons = [risk, watch, notes].concat();
+    json!({"level": level, "reasons": reasons})
 }
 
 /// Days from `today` to a Jira date (YYYY-MM-DD, or a timestamp starting with one).
@@ -150,46 +198,70 @@ fn brief(i: &Issue) -> Value {
            "assignee": i.assignee, "due_date": i.due_date, "type": i.issue_type})
 }
 
-/// Readiness of one release: its stories, how many have tests, open bugs, test executions.
+/// What the issue types of a project are.
+#[derive(Clone, Debug, Default)]
+pub struct Kinds {
+    pub test: String,
+    /// The types that count as stories; empty: all that are nothing else
+    pub stories: Vec<String>,
+    pub plans: Vec<String>,
+    pub executions: Vec<String>,
+    pub set: String,
+    pub bugs: Vec<String>,
+    pub ncrs: Vec<String>,
+}
+
+/// The open NCRs and bugs of a release.
+fn open_troubles(r: &Value) -> usize {
+    let n = |k: &str| r[k].as_array().map_or(0, Vec::len);
+    n("open_ncrs") + n("open_bugs")
+}
+
+fn is_type(i: &Issue, types: &[String]) -> bool {
+    types.iter().any(|t| norm(t) == norm(&i.issue_type))
+}
+
+/// Readiness of one release: its stories, how many have tests, open NCRs and bugs, test executions.
 /// `rows` are the requirement rows of the project's latest analysis (key -> row), if any.
-#[allow(clippy::too_many_arguments)]
 pub fn release_status(
     project: &str,
     version: &crate::models::Version,
     issues: &[Issue],
-    test_type: &str,
-    plan_types: &[String],
-    exec_types: &[String],
-    set_type: &str,
+    kinds: &Kinds,
     rows: Option<&BTreeMap<String, Value>>,
     today: Day,
 ) -> Value {
-    let is = |i: &Issue, types: &[String]| types.iter().any(|t| norm(t) == norm(&i.issue_type));
-    let test_n = norm(test_type);
+    let test_n = norm(&kinds.test);
     let mut stories = Vec::new();
     let (mut tests, mut plans, mut execs) = (0usize, vec![], vec![]);
-    let is_bug = |i: &Issue| ["bug", "defect", "hata"].contains(&norm(&i.issue_type).as_str());
-    let mut found = vec![];
+    let (mut open_bugs, mut open_ncrs) = (vec![], vec![]);
     for i in issues {
         let n = norm(&i.issue_type);
+        let trouble = || {
+            json!({"key": i.key, "summary": i.summary, "status": i.status,
+                   "priority": i.priority})
+        };
         if n == test_n {
             tests += 1;
-        } else if is(i, plan_types) {
+        } else if is_type(i, &kinds.plans) {
             plans.push(brief(i));
-        } else if is(i, exec_types) {
+        } else if is_type(i, &kinds.executions) {
             execs.push(brief(i));
-        } else if !set_type.is_empty() && n == norm(set_type) {
+        } else if !kinds.set.is_empty() && n == norm(&kinds.set) {
             // test sets are not work to test
-        } else if !i.affects_only(&version.name) {
+        } else if is_type(i, &kinds.ncrs) {
+            // in the release, or found in it (Affects Version/s) and not fixed yet
+            open_ncrs.extend((!i.done).then(trouble));
+        } else if is_type(i, &kinds.bugs) || ["bug", "defect", "hata"].contains(&n.as_str()) {
+            open_bugs.extend((!i.done).then(trouble));
+        } else if (kinds.stories.is_empty() || is_type(i, &kinds.stories))
+            && !i.affects_only(&version.name)
+        {
             stories.push(i);
-        } else if is_bug(i) && !i.done {
-            // found in the release (Affects Version/s), fixed in a later one or not yet planned
-            found.push(i);
         }
     }
     let mut without = vec![];
     let mut weak = vec![];
-    let mut open_bugs = vec![];
     let mut with_tests = 0;
     let mut done = 0;
     for s in &stories {
@@ -212,22 +284,11 @@ pub fn release_status(
             weak.push(json!({"key": s.key, "summary": s.summary,
                              "coverage_score": row.map(|r| r["coverage_score"].clone())}));
         }
-        if is_bug(s) && !s.done {
-            open_bugs.push(
-                json!({"key": s.key, "summary": s.summary, "status": s.status,
-                                  "priority": s.priority}),
-            );
-        }
-    }
-    for b in found {
-        open_bugs.push(
-            json!({"key": b.key, "summary": b.summary, "status": b.status,
-                              "priority": b.priority}),
-        );
     }
     let days_left = days_until(&version.release_date, today);
+    // everything still open is told; long before the release only a lot of it decides the level
     let mut reasons = Vec::new();
-    let mut risk = false;
+    let (mut risk, mut watch) = (false, false);
     if let Some(d) = days_left.filter(|d| *d < 0) {
         risk = true;
         reasons.push(format!(
@@ -239,9 +300,8 @@ pub fn release_status(
     let close = days_left.is_some_and(|d| d <= RELEASE_RISK_DAYS);
     if !without.is_empty() {
         let share = without.len() as f64 / stories.len().max(1) as f64;
-        if close || share > 0.3 {
-            risk = true;
-        }
+        risk |= close || share > 0.3;
+        watch |= share > 0.1;
         reasons.push(format!(
             "{} of {} stories have no test",
             without.len(),
@@ -249,26 +309,23 @@ pub fn release_status(
         ));
     }
     if !weak.is_empty() {
+        watch = true;
         reasons.push(format!("{} covered weakly", weak.len()));
     }
-    if !open_bugs.is_empty() {
-        if close {
-            risk = true;
+    for (l, what) in [(&open_ncrs, "NCR"), (&open_bugs, "bug")] {
+        if !l.is_empty() {
+            risk |= close;
+            watch |= l.len() >= NCRS_WATCH;
+            let s = if l.len() == 1 { "" } else { "s" };
+            reasons.push(format!("{} open {what}{s}", l.len()));
         }
-        reasons.push(format!(
-            "{} open bug{}",
-            open_bugs.len(),
-            if open_bugs.len() == 1 { "" } else { "s" }
-        ));
     }
-    if !exec_types.is_empty()
+    if !kinds.executions.is_empty()
         && execs.is_empty()
         && days_left.is_some_and(|d| d <= RELEASE_EXEC_DAYS)
     {
+        watch = true;
         reasons.push("No test execution for it yet".into());
-    }
-    if rows.is_none() {
-        reasons.push("Project not analysed: test coverage from links only".into());
     }
     json!({
         "project": project,
@@ -281,10 +338,13 @@ pub fn release_status(
         "without_tests": without,
         "weak": weak,
         "open_bugs": open_bugs,
+        "open_ncrs": open_ncrs,
+        // else only the links in Jira say which stories have a test
+        "analysed": rows.is_some(),
         "tests": tests,
         "plans": plans,
         "executions": execs,
-        "level": level_of(risk, &reasons),
+        "level": level_of(risk, watch),
         "reasons": reasons,
     })
 }
@@ -355,15 +415,18 @@ pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
         .is_some_and(|d| d <= RELEASE_RISK_DAYS);
     let (total, fail, open) = (sum["total"], sum["fail"], sum["todo"] + sum["executing"]);
     let mut risk = release["level"] == "risk";
+    let mut watch = release["level"] == "watch";
     let mut more = Vec::new();
     if fail > 0 {
         risk |= close;
+        watch |= 100.0 * fail as f64 / total as f64 >= FAILED_WATCH;
         more.push(format!(
             "{fail} of {total} test run{} failed",
             if total == 1 { "" } else { "s" }
         ));
     }
     if close && open > 0 {
+        watch = true;
         more.push(format!("{open} of {total} test runs not run yet"));
     }
     if !release["reasons"].is_array() {
@@ -373,14 +436,7 @@ pub fn with_runs(release: &mut Value, runs: &BTreeMap<String, Value>) {
         list.extend(more.into_iter().map(Value::from));
     }
     release["runs"] = json!(sum);
-    let has_reasons = release["reasons"].as_array().is_some_and(|r| !r.is_empty());
-    release["level"] = json!(if risk {
-        "risk"
-    } else if has_reasons {
-        "watch"
-    } else {
-        "good"
-    });
+    release["level"] = json!(level_of(risk, watch));
 }
 
 /// Executions of a release whose results could not be read: each is marked (`runs_error`), and
@@ -477,9 +533,16 @@ impl Analyzer {
                 .filter_map(|x| Some((x["key"].as_str()?.to_string(), x.clone())))
                 .collect()
         });
-        let (plan_types, exec_types) = self.plan_types_for(project).await;
-        let (set_type, _) = self.test_set_type_for(project).await;
-        let set_type = set_type.unwrap_or_default();
+        let (plans, executions) = self.plan_types_for(project).await;
+        let kinds = Kinds {
+            test: self.s.test_issue_type.clone(),
+            stories: self.requirement_types_for(project).await,
+            plans,
+            executions,
+            set: (self.test_set_type_for(project).await.0).unwrap_or_default(),
+            bugs: crate::bugs::bug_types(&self.issue_type_names(project).await),
+            ncrs: self.ncr_types_for(project).await.0,
+        };
         let mine = plan_dates(&self.store);
         let mut out = Vec::new();
         let mut undated = 0;
@@ -499,18 +562,8 @@ impl Analyzer {
                 }
                 undated += 1;
             }
-            let mut r = release_status(
-                project,
-                v,
-                &issues,
-                &self.s.test_issue_type,
-                &plan_types,
-                &exec_types,
-                &set_type,
-                rows.as_ref(),
-                today,
-            );
-            let is_exec = |i: &Issue| exec_types.iter().any(|t| norm(t) == norm(&i.issue_type));
+            let mut r = release_status(project, v, &issues, &kinds, rows.as_ref(), today);
+            let is_exec = |i: &Issue| is_type(i, &kinds.executions);
             let late: Vec<String> = issues
                 .iter()
                 .filter(|i| is_exec(i) && !i.done)
@@ -784,7 +837,7 @@ fn level_word(l: &Value) -> &'static str {
         "risk" => "🔴 At risk",
         "watch" => "🟠 Watch",
         "good" => "🟢 On track",
-        _ => "⚪ Unknown",
+        _ => "⚪ Not read",
     }
 }
 
@@ -833,12 +886,12 @@ pub fn release_runs_words(r: &Value) -> String {
     }
 }
 
-/// So many releases at risk are named in the short status report.
+/// So many releases at risk, and projects per line, are named in the short status report.
 const MOST_IN_BRIEF: usize = 8;
 
 /// How many of the open test executions each project has: "SHOP 2, PAY 1"; with `runs`, how many
 /// of their test runs: "SHOP 1 of 4".
-fn per_project(of: &[&Value], runs: Option<&str>) -> String {
+fn per_project(of: &[&Value], runs: Option<&str>, name: &dyn Fn(&Value) -> String) -> String {
     let mut by: Vec<(&str, u64, u64)> = Vec::new();
     for i in of {
         let p = i["project"].as_str().unwrap_or("");
@@ -850,11 +903,15 @@ fn per_project(of: &[&Value], runs: Option<&str>) -> String {
         }
     }
     by.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0));
-    let word = |(p, a, b): &(&str, u64, u64)| match runs {
-        Some(_) => format!("{p} {a} of {b}"),
-        None => format!("{p} {a}"),
+    let word = |(p, a, b): &(&str, u64, u64)| match (name(&json!(p)), runs) {
+        (p, Some(_)) => format!("{p} {a} of {b}"),
+        (p, None) => format!("{p} {a}"),
     };
-    by.iter().map(word).collect::<Vec<_>>().join(", ")
+    let mut out: Vec<String> = by.iter().take(MOST_IN_BRIEF).map(word).collect();
+    if by.len() > MOST_IN_BRIEF {
+        out.push(format!("and {} more", by.len() - MOST_IN_BRIEF));
+    }
+    out.join(", ")
 }
 
 /// The status report as Markdown (for email, Confluence or Teams): a summary and what needs
@@ -871,41 +928,46 @@ pub fn status_markdown(
 ) -> String {
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let mut out = vec![format!("# Test status — {}", today), String::new()];
-    let projects = portfolio["projects"]
+    let all = portfolio["projects"]
         .as_array()
         .cloned()
         .unwrap_or_default();
+    let (made, projects): (Vec<Value>, Vec<Value>) =
+        all.iter().cloned().partition(|p| p["kind"] == "product");
+    let named = |key: &Value| {
+        let item = all.iter().find(|p| p["key"] == *key);
+        item.map_or_else(|| s(key), |p| s(&p["name"]))
+    };
     let rels = releases["releases"].as_array().cloned().unwrap_or_default();
     let items = plans["items"].as_array().cloned().unwrap_or_default();
     let open: Vec<&Value> = items.iter().filter(|i| i["done"] != true).collect();
-    let count = |l: &str| {
-        projects
-            .iter()
-            .filter(|p| p["health"]["level"] == l)
-            .count()
+    let standing = |of: &[Value], what: &str| {
+        let count = |l: &str| of.iter().filter(|p| p["health"]["level"] == l).count();
+        format!(
+            "- {} {what}{}: {} on track, {} to watch, {} at risk{}.",
+            of.len(),
+            if of.len() == 1 { "" } else { "s" },
+            count("good"),
+            count("watch"),
+            count("risk"),
+            match count("unknown") {
+                0 => String::new(),
+                n => format!(", {n} not read"),
+            }
+        )
     };
 
     // ---- summary
     out.push("## Summary".into());
-    out.push(format!(
-        "- {} project{}: {} on track, {} to watch, {} at risk{}.",
-        projects.len(),
-        if projects.len() == 1 { "" } else { "s" },
-        count("good"),
-        count("watch"),
-        count("risk"),
-        match count("unknown") {
-            0 => String::new(),
-            n => format!(", {n} not analysed"),
-        }
-    ));
+    out.push(standing(&projects, "project"));
+    if !made.is_empty() {
+        out.push(standing(&made, "product"));
+    }
     let total = |k: &str| -> u64 {
-        projects
-            .iter()
-            .map(|p| p["latest"]["totals"][k].as_u64().unwrap_or(0))
-            .sum()
+        let of = all.iter().map(|p| p["facts"][k].as_u64().unwrap_or(0));
+        of.sum()
     };
-    let (reqs, covered) = (total("requirements"), total("covered"));
+    let (reqs, covered) = (total("stories"), total("with_test"));
     if reqs > 0 {
         out.push(format!(
             "- Stories with a test: {:.0}% ({covered} of {reqs}).",
@@ -954,10 +1016,7 @@ pub fn status_markdown(
             overdue.len()
         ));
     }
-    let ncrs: u64 = projects
-        .iter()
-        .map(|p| p["attention"]["open_ncrs"].as_u64().unwrap_or(0))
-        .sum();
+    let ncrs = total("open_ncrs");
     if ncrs > 0 {
         out.push(format!("- Open NCRs: {ncrs}."));
     }
@@ -971,7 +1030,7 @@ pub fn status_markdown(
     for r in risky.iter().take(shown) {
         att.push(format!(
             "- {} {} release on {} ({}): {}",
-            s(&r["project"]),
+            named(&r["project"]),
             s(&r["version"]),
             s(&r["release_date"]),
             when_words(r["days_left"].as_i64().unwrap_or(0)),
@@ -992,7 +1051,7 @@ pub fn status_markdown(
             ("Failed test runs", &bad, Some("fail")),
         ] {
             if !of.is_empty() {
-                att.push(format!("- {what}: {}", per_project(of, n)));
+                att.push(format!("- {what}: {}", per_project(of, n, &named)));
             }
         }
     } else {
@@ -1032,10 +1091,11 @@ pub fn status_markdown(
             ));
         }
     }
-    for p in projects.iter().filter(|p| p["health"]["level"] == "risk") {
+    let at_risk = |p: &&Value| p["health"]["level"] == "risk";
+    for p in projects.iter().chain(&made).filter(at_risk) {
         att.push(format!(
             "- {}: {}",
-            s(&p["key"]),
+            md_cell(&s(&p["name"])),
             joined(&p["health"]["reasons"])
         ));
     }
@@ -1047,24 +1107,37 @@ pub fn status_markdown(
 
     // ---- projects
     out.extend_from_slice(products);
-    out.push(String::new());
-    out.push("## Projects".into());
-    out.push("| Project | Status | Stories with a test | Open NCRs | Notes |".into());
-    out.push("|---|---|---|---|---|".into());
-    for p in &projects {
-        let t = &p["latest"]["totals"];
-        out.push(format!(
-            "| {} {} | {} | {} | {} | {} |",
-            s(&p["key"]),
-            md_cell(&s(&p["name"])),
-            level_word(&p["health"]["level"]),
-            t["coverage_pct"]
-                .as_f64()
-                .map(|x| format!("{x:.0}% ({} of {})", t["covered"], t["requirements"]))
-                .unwrap_or("–".into()),
-            p["attention"]["open_ncrs"].as_u64().unwrap_or(0),
-            md_cell(&joined(&p["health"]["reasons"])),
-        ));
+    for (title, head, of) in [
+        ("## Projects", "Project", &projects),
+        ("## Products", "Product", &made),
+    ] {
+        if of.is_empty() {
+            continue;
+        }
+        out.extend([
+            String::new(),
+            title.into(),
+            format!("| {head} | Status | Stories with a test | Open NCRs | Notes |"),
+            "|---|---|---|---|---|".into(),
+        ]);
+        for p in of {
+            let n = |k: &str| p["facts"][k].as_u64().unwrap_or(0);
+            let (stories, tested) = (n("stories"), n("with_test"));
+            out.push(format!(
+                "| {} | {} | {} | {} | {} |",
+                md_cell(&s(&p["name"])),
+                level_word(&p["health"]["level"]),
+                match stories {
+                    0 => "–".into(),
+                    _ => format!(
+                        "{:.0}% ({tested} of {stories})",
+                        100.0 * tested as f64 / stories as f64
+                    ),
+                },
+                n("open_ncrs"),
+                md_cell(&joined(&p["health"]["reasons"])),
+            ));
+        }
     }
 
     // ---- releases
@@ -1073,7 +1146,7 @@ pub fn status_markdown(
     if rels.is_empty() {
         out.push("No unreleased versions due in this period.".into());
     } else {
-        out.push("| Release | Date | Status | Stories done | With a test | Test runs | Open bugs | Notes |".into());
+        out.push("| Release | Date | Status | Stories done | With a test | Test runs | Open NCRs and bugs | Notes |".into());
         out.push("|---|---|---|---|---|---|---|---|".into());
         for r in &rels {
             let when = match r["days_left"].as_i64() {
@@ -1083,7 +1156,7 @@ pub fn status_markdown(
             };
             out.push(format!(
                 "| {} {} | {} | {} | {} / {} | {} / {} | {} | {} | {} |",
-                s(&r["project"]),
+                md_cell(&named(&r["project"])),
                 md_cell(&s(&r["version"])),
                 when,
                 level_word(&r["level"]),
@@ -1092,7 +1165,7 @@ pub fn status_markdown(
                 r["with_tests"],
                 r["stories"],
                 release_runs_words(r),
-                r["open_bugs"].as_array().map_or(0, Vec::len),
+                open_troubles(r),
                 md_cell(&joined(&r["reasons"])),
             ));
         }
@@ -1219,16 +1292,26 @@ pub fn status_xlsx(
         .into_iter()
         .flatten()
         .map(|p| {
-            let t = &p["latest"]["totals"];
+            let f = &p["facts"];
+            let stories = f["stories"].as_f64().filter(|n| *n > 0.0);
+            let share = stories.zip(f["with_test"].as_f64()).map(|(all, n)| n / all);
             vec![
-                s(&p["key"]),
                 s(&p["name"]),
+                text(match p["kind"].as_str() {
+                    Some("product") => "Product",
+                    _ => "Project",
+                }),
+                s(&p["customer"]),
+                s(&p["family"]),
+                s(&p["key"]),
                 s(&p["health"]["level"]),
-                n(&t["requirements"]),
-                n(&t["covered"]),
-                n(&t["coverage_pct"]),
-                n(&t["avg_coverage_score"]),
-                n(&p["attention"]["open_ncrs"]),
+                n(&f["stories"]),
+                n(&f["with_test"]),
+                share.map_or(text(""), |x| Cell::Num((100.0 * x).round())),
+                n(&f["ran"]),
+                n(&f["failed"]),
+                n(&f["open_ncrs"]),
+                n(&f["open_bugs"]),
                 n(&p["drafts_pending"]),
                 n(&p["attention"]["tests_to_update"]),
                 s(&p["last_analysed"]),
@@ -1240,14 +1323,19 @@ pub fn status_xlsx(
         &mut wb,
         "Projects",
         &[
-            ("Project", 10.0),
             ("Name", 28.0),
+            ("Type", 10.0),
+            ("Customer", 20.0),
+            ("Family", 20.0),
+            ("Jira project", 12.0),
             ("Status", 10.0),
             ("Stories", 9.0),
             ("With a test", 11.0),
             ("With a test %", 12.0),
-            ("Avg. score", 10.0),
+            ("Tests run", 10.0),
+            ("Failed", 9.0),
             ("Open NCRs", 10.0),
+            ("Open bugs", 10.0),
             ("Drafts to review", 14.0),
             ("Tests to update", 14.0),
             ("Last analysed", 20.0),
@@ -1270,7 +1358,7 @@ pub fn status_xlsx(
                 n(&r["stories"]),
                 n(&r["done"]),
                 n(&r["with_tests"]),
-                Cell::Num(r["open_bugs"].as_array().map_or(0, Vec::len) as f64),
+                Cell::Num(open_troubles(r) as f64),
                 Cell::Num(r["executions"].as_array().map_or(0, Vec::len) as f64),
                 n(&r["runs"]["total"]),
                 n(&r["runs"]["pass"]),
@@ -1299,7 +1387,7 @@ pub fn status_xlsx(
             ("Stories", 9.0),
             ("Done", 8.0),
             ("With a test", 11.0),
-            ("Open bugs", 10.0),
+            ("Open NCRs and bugs", 12.0),
             ("Executions", 11.0),
             ("Test runs", 10.0),
             ("Passed", 8.0),
@@ -1377,31 +1465,73 @@ mod tests {
     }
 
     #[test]
-    fn health_levels() {
-        let att = json!({"open_ncrs": 0, "tests_to_update": 0});
-        assert_eq!(
-            project_health(None, None, &att, 0, None)["level"],
-            "unknown"
-        );
-        let good = json!({"totals": {"coverage_pct": 90.0, "requirements": 10, "uncovered": 1}});
-        assert_eq!(
-            project_health(Some(&good), None, &att, 0, Some(1))["level"],
-            "good"
-        );
-        // stale, and coverage fell from 90 to 82
-        let later = json!({"totals": {"coverage_pct": 82.0, "requirements": 10, "uncovered": 2}});
-        let h = project_health(Some(&later), Some(&good), &att, 0, Some(9));
-        assert_eq!(h["level"], "watch");
-        assert_eq!(h["reasons"].as_array().unwrap().len(), 2, "{h}");
-        let low = json!({"totals": {"coverage_pct": 40.0, "requirements": 10, "uncovered": 6}});
-        assert_eq!(
-            project_health(Some(&low), None, &att, 0, Some(0))["level"],
-            "risk"
-        );
-        assert_eq!(
-            project_health(Some(&good), None, &att, 1, Some(0))["level"],
-            "risk"
-        );
+    fn a_line_of_the_short_report_names_only_the_first_projects() {
+        let runs = |p: String, n: u64| json!({"project": p, "runs": {"fail": n, "total": 20}});
+        let of: Vec<Value> = (1..=10).map(|n| runs(format!("P{n}"), n)).collect();
+        let of: Vec<&Value> = of.iter().collect();
+        let name = |v: &Value| format!("{} X", v.as_str().unwrap_or(""));
+        let line = per_project(&of, Some("fail"), &name);
+        assert!(line.starts_with("P10 X 10 of 20, P9 X 9 of 20, "), "{line}");
+        assert!(line.ends_with(", P3 X 3 of 20, and 2 more"), "{line}");
+        assert_eq!(per_project(&of[..1], None, &name), "P1 X 1");
+    }
+
+    #[test]
+    fn a_status_needs_no_analysis() {
+        let att = json!({"tests_to_update": 0});
+        let level = |f: &Facts, recurred| {
+            let h = project_health(Some(f), None, None, &att, recurred);
+            let reasons = h["reasons"].as_array().unwrap().len();
+            (h["level"].as_str().unwrap().to_string(), reasons)
+        };
+        let nothing = project_health(None, None, None, &att, 0);
+        assert_eq!(nothing["level"], "unknown");
+        let good = Facts {
+            stories: 10,
+            with_test: 9,
+            ran: 40,
+            ..Default::default()
+        };
+        assert_eq!(level(&good, 0), ("good".into(), 0));
+        // a recurred NCR, too few tests or many failed ones are a risk
+        assert_eq!(level(&good, 1), ("risk".into(), 1));
+        let few = Facts {
+            with_test: 4,
+            ..good.clone()
+        };
+        assert_eq!(level(&few, 0), ("risk".into(), 1));
+        let failed = |failed| Facts {
+            failed,
+            ..good.clone()
+        };
+        assert_eq!(level(&failed(4), 0), ("risk".into(), 1));
+        assert_eq!(level(&failed(3), 0), ("watch".into(), 1));
+        // a few failed tests and open NCRs are told, but every project has some
+        assert_eq!(level(&failed(2), 0), ("watch".into(), 1));
+        assert_eq!(level(&failed(1), 0), ("good".into(), 1));
+        let ncrs = |open_ncrs| Facts {
+            open_ncrs,
+            ..good.clone()
+        };
+        assert_eq!(level(&ncrs(4), 0), ("good".into(), 1));
+        assert_eq!(level(&ncrs(5), 0), ("watch".into(), 1));
+        // read long ago; what decides the level comes first
+        let old = Facts {
+            open_ncrs: 1,
+            read_at: "2020-01-01T00:00:00Z".into(),
+            ..good.clone()
+        };
+        assert_eq!(level(&old, 0), ("watch".into(), 2));
+        let h = project_health(Some(&old), None, None, &att, 0);
+        assert_eq!(h["reasons"][1], "1 open NCR");
+        // the analyses tell that the coverage fell
+        let of =
+            |pct: f64| json!({"totals": {"coverage_pct": pct, "requirements": 10, "covered": 9}});
+        let h = project_health(Some(&good), Some(&of(82.0)), Some(&of(90.0)), &att, 0);
+        assert_eq!(h["reasons"], json!(["Coverage dropped from 90% to 82%"]));
+        // not read for the Portfolio yet: the figures of the analysis
+        let f = Facts::of_analysis(Some(&of(90.0)), &json!({"open_ncrs": 2}), "").unwrap();
+        assert_eq!((f.stories, f.with_test, f.open_ncrs), (10, 9, 2));
     }
 
     #[test]
@@ -1438,10 +1568,22 @@ mod tests {
             story("A-1", true),
             story("A-2", false),
             story("A-4", true),
+            story("A-7", true),
             Issue {
                 key: "A-3".into(),
                 issue_type: "Bug".into(),
                 links: story("x", true).links,
+                ..Default::default()
+            },
+            // neither is a story without a test
+            Issue {
+                key: "A-5".into(),
+                issue_type: "NCR".into(),
+                ..Default::default()
+            },
+            Issue {
+                key: "A-6".into(),
+                issue_type: "Epic".into(),
                 ..Default::default()
             },
             Issue {
@@ -1455,50 +1597,27 @@ mod tests {
             released: false,
             release_date: "2026-01-10".into(),
         };
-        let plans: Vec<String> = vec!["Test Plan".into()];
-        let execs: Vec<String> = vec!["Test Execution".into()];
+        let kinds = Kinds {
+            test: "Test".into(),
+            stories: vec!["Story".into(), "Bug".into()],
+            plans: vec!["Test Plan".into()],
+            executions: vec!["Test Execution".into()],
+            ncrs: vec!["NCR".into()],
+            ..Default::default()
+        };
         // far away: an untested story is something to watch
-        let r = release_status(
-            "A",
-            &v,
-            &issues,
-            "Test",
-            &plans,
-            &execs,
-            "",
-            None,
-            day("2025-12-01"),
-        );
+        let r = release_status("A", &v, &issues, &kinds, None, day("2025-12-01"));
         assert_eq!(r["stories"], 4);
         assert_eq!(r["with_tests"], 3);
         assert_eq!(r["open_bugs"].as_array().unwrap().len(), 1);
+        assert_eq!(r["open_ncrs"].as_array().unwrap().len(), 1);
         assert_eq!(r["executions"].as_array().unwrap().len(), 1);
         assert_eq!(r["level"], "watch", "{r}");
         // five days before: the untested story and the open bug are a risk
-        let r = release_status(
-            "A",
-            &v,
-            &issues,
-            "Test",
-            &plans,
-            &execs,
-            "",
-            None,
-            day("2026-01-05"),
-        );
+        let r = release_status("A", &v, &issues, &kinds, None, day("2026-01-05"));
         assert_eq!(r["level"], "risk");
         // overdue
-        let r = release_status(
-            "A",
-            &v,
-            &issues,
-            "Test",
-            &plans,
-            &execs,
-            "",
-            None,
-            day("2026-01-12"),
-        );
+        let r = release_status("A", &v, &issues, &kinds, None, day("2026-01-12"));
         assert_eq!(r["days_left"], -2);
         assert!(r["reasons"][0]
             .as_str()
@@ -1512,19 +1631,12 @@ mod tests {
             ),
             ("A-2".to_string(), json!({"category": "good"})),
         ]);
-        let r = release_status(
-            "A",
-            &v,
-            &issues,
-            "Test",
-            &plans,
-            &execs,
-            "",
-            Some(&rows),
-            day("2025-12-01"),
-        );
+        let r = release_status("A", &v, &issues, &kinds, Some(&rows), day("2025-12-01"));
         assert_eq!(r["with_tests"], 4);
         assert_eq!(r["weak"].as_array().unwrap().len(), 1);
+        // every story has a test, nothing is open: on track, analysed or not
+        let r = release_status("A", &v, &issues[..1], &kinds, None, day("2025-12-01"));
+        assert_eq!(r["level"], "good", "{r}");
     }
 
     #[test]
@@ -1575,6 +1687,12 @@ mod tests {
         assert_eq!(r["level"], "watch");
         assert_eq!(r["reasons"], json!(["1 of 4 test runs failed"]));
         assert_eq!(release_runs_words(&r), "3 of 4 run, 1 failed");
+        // a few failed ones are told, but do not change the status yet
+        let few = json!({"pass": 97, "fail": 3, "total": 100});
+        let mut r = release(30);
+        with_runs(&mut r, &BTreeMap::from([("A-9".to_string(), few)]));
+        assert_eq!(r["level"], "good");
+        assert_eq!(r["reasons"], json!(["3 of 100 test runs failed"]));
         // close: a risk, and the runs not done yet are named
         let mut r = release(3);
         with_runs(&mut r, &runs);
@@ -1595,11 +1713,11 @@ mod tests {
     fn status_report_starts_with_a_summary() {
         let portfolio = json!({"projects": [
             {"key": "A", "name": "Alpha", "health": {"level": "risk", "reasons": ["1 resolved NCR recurred"]},
-             "latest": {"totals": {"coverage_pct": 50.0, "covered": 2, "requirements": 4}},
-             "attention": {"open_ncrs": 2}},
+             "facts": {"stories": 4, "with_test": 2, "open_ncrs": 2}},
             {"key": "B", "name": "Beta", "health": {"level": "good", "reasons": []},
-             "latest": {"totals": {"coverage_pct": 100.0, "covered": 6, "requirements": 6}},
-             "attention": {"open_ncrs": 0}}]});
+             "facts": {"stories": 6, "with_test": 6, "open_ncrs": 0}},
+            {"key": "C", "name": "Core", "kind": "product", "health": {"level": "unknown", "reasons": ["Not read yet"]},
+             "facts": null}]});
         let releases = json!({"releases": [
             {"project": "A", "version": "1.0", "release_date": "2026-01-05", "days_left": 4,
              "level": "risk", "reasons": ["1 of 4 test runs failed"], "stories": 4, "done": 1,
@@ -1616,17 +1734,20 @@ mod tests {
         assert!(summary < attention && attention < md.find("## Projects").unwrap());
         for line in [
             "- 2 projects: 1 on track, 0 to watch, 1 at risk.",
+            "- 1 product: 0 on track, 0 to watch, 0 at risk, 1 not read.",
             "- Stories with a test: 80% (8 of 10).",
             "- Releases in the next 14 days: 1, 1 at risk.",
             "- Test runs in open executions: 3 of 4 run, 1 failed.",
             "- Overdue test plans and executions: 1.",
             "- Open NCRs: 2.",
-            "- A 1.0 release on 2026-01-05 (in 4 days): 1 of 4 test runs failed",
+            "- Alpha 1.0 release on 2026-01-05 (in 4 days): 1 of 4 test runs failed",
             "- A-9 1.0 regression: 2 days overdue (unassigned)",
             "- A-9 1.0 regression: 1 of 4 test runs failed",
-            "- A: 1 resolved NCR recurred",
+            "- Alpha: 1 resolved NCR recurred",
+            "| Alpha | 🔴 At risk | 50% (2 of 4) | 2 | 1 resolved NCR recurred |",
+            "| Core | ⚪ Not read | – | 0 | Not read yet |",
             "| Project | Status | Stories with a test | Open NCRs | Notes |",
-            "| A 1.0 | 2026-01-05 (in 4 d) | 🔴 At risk | 1 / 4 | 2 / 4 | 3 of 4 run, 1 failed | 0 |",
+            "| Alpha 1.0 | 2026-01-05 (in 4 d) | 🔴 At risk | 1 / 4 | 2 / 4 | 3 of 4 run, 1 failed | 0 |",
             "| Unassigned | 1 | 1 | 0 |",
         ] {
             assert!(md.contains(line), "{line}\n{md}");
@@ -1635,8 +1756,8 @@ mod tests {
         let md = status_markdown(&portfolio, &releases, &plans, &[], day("2026-01-01"), true);
         for line in [
             "- 2 projects: 1 on track, 0 to watch, 1 at risk.",
-            "- Overdue test plans and executions: A 1",
-            "- Failed test runs: A 1 of 4",
+            "- Overdue test plans and executions: Alpha 1",
+            "- Failed test runs: Alpha 1 of 4",
             "| Unassigned | 1 | 1 | 0 |",
         ] {
             assert!(md.contains(line), "{line}\n{md}");
@@ -1692,10 +1813,12 @@ mod tests {
             "A",
             &v,
             &issues,
-            "Test",
-            &["Test Plan".into()],
-            &["Test Execution".into()],
-            "",
+            &Kinds {
+                test: "Test".into(),
+                plans: vec!["Test Plan".into()],
+                executions: vec!["Test Execution".into()],
+                ..Default::default()
+            },
             None,
             day("2025-12-01"),
         );

@@ -64,24 +64,43 @@ pub struct Stand<'a> {
     pub cap_changed: bool,
 }
 
-/// How the tests of a need went in the project's own test executions.
+/// How tests went in the item's own test executions: passed when every one of them has passed.
 pub(super) fn verified<'a>(
     tests: impl Iterator<Item = &'a String>,
     results: &Side,
 ) -> &'static str {
-    let (mut any, mut passed, mut bad) = (false, false, false);
+    let (mut any, mut all, mut bad) = (false, true, false);
     for t in tests {
         any = true;
-        if let Some(r) = results.results.get(t) {
-            bad |= failed(&r.status);
-            passed |= r.status == "PASS" || r.status == "PASSED";
-        }
+        let r = results.results.get(t).map_or("", |r| r.status.as_str());
+        bad |= failed(r);
+        all &= r == "PASS" || r == "PASSED";
     }
-    match (any, bad, passed) {
+    match (any, bad, all) {
         (false, ..) => "no_test",
         (_, true, _) => "failed",
         (_, _, true) => "passed",
         _ => "not_run",
+    }
+}
+
+/// How a need was tested in the project `mine`: by its own tests, or by those of the product where
+/// that covers all of it. What a product does not cover, the project has to test itself. A product
+/// test that failed in the project counts in any case.
+pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'static str {
+    let theirs = |s: &Stand| -> Vec<String> {
+        let of = s.caps.iter().flat_map(|c| c.tests.clone());
+        of.collect()
+    };
+    let bad = |t: &String| mine.results.get(t).is_some_and(|r| failed(&r.status));
+    if stands.iter().flat_map(theirs).any(|t| bad(&t)) {
+        return "failed";
+    }
+    match stands.first() {
+        Some(s) if n.tests.is_empty() && (s.status == COVERED || s.status == LATER) => {
+            verified(theirs(s).iter(), mine)
+        }
+        _ => verified(n.tests.iter(), mine),
     }
 }
 
@@ -549,7 +568,6 @@ impl World {
                     .flat_map(move |c| c.tests.iter().map(move |t| (of, t)))
             })
             .collect();
-        let tests = n.tests.iter().chain(theirs.iter().map(|(_, t)| *t));
         let by: Vec<Value> = stands
             .iter()
             .map(|s| {
@@ -575,7 +593,7 @@ impl World {
             "status": Self::overall(&stands),
             "by": by,
             "tests": n.tests.len(), "product_tests": theirs.len(),
-            "verified": verified(tests, mine),
+            "verified": verified_need(n, &stands, mine),
         })
     }
 
@@ -1178,6 +1196,39 @@ mod tests {
         // PAY need not do what SHOP does already
         assert!(w.asks("PAY").is_empty());
         assert!(w.needs_view("NONE", None).is_err());
+    }
+
+    #[test]
+    fn a_need_is_tested_when_all_its_tests_have_passed() {
+        let mut w = chain();
+        let mut how = |results: &[(&str, &str)]| {
+            let ran = |(t, status): &(&str, &str)| {
+                let status = status.to_string();
+                let execution = "K-50".to_string();
+                (t.to_string(), Ran { status, execution })
+            };
+            w.sides.get_mut("KIOSK").unwrap().results = results.iter().map(ran).collect();
+            let v = w.needs_view("KIOSK", None).unwrap();
+            let of = |i: usize| v["needs"][i]["verified"].as_str().unwrap().to_string();
+            assert_eq!(v["needs"].as_array().unwrap().len(), 3);
+            (of(0), of(1))
+        };
+        // K-1 is covered: the product's test S-10 is enough. K-2 differs from the product: its own
+        // test K-10 has to pass
+        let (passed, open) = ("passed".to_string(), "not_run".to_string());
+        assert_eq!(how(&[("S-10", "PASS")]), (passed.clone(), open.clone()));
+        let both = [("S-10", "PASS"), ("K-10", "PASS")];
+        assert_eq!(how(&both), (passed.clone(), passed.clone()));
+        assert_eq!(how(&[("K-10", "PASS")]), (open.clone(), passed));
+        // a failed product test counts for the difference as well
+        let bad = "failed".to_string();
+        assert_eq!(
+            how(&[("S-10", "FAIL"), ("K-10", "PASS")]),
+            (bad.clone(), bad)
+        );
+        let side = w.side("KIOSK").unwrap();
+        let two = ["K-10".to_string(), "K-11".to_string()];
+        assert_eq!(verified(two.iter(), side), "not_run");
     }
 
     #[test]

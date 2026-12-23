@@ -1616,18 +1616,20 @@ async fn set_plan_date(
 
 // ---------------------------------------------------------------- lead view
 
-/// Every pinned project with its health, from the stored analyses (nothing is fetched).
+/// Every product and project of the Portfolio with its status, from what was read and analysed
+/// before (nothing is fetched).
 fn portfolio(app: &App) -> anyhow::Result<Value> {
-    let prefs = app.prefs();
+    let world = portfolio::world(app)?;
     let a = app.get();
     let mut out = Vec::new();
-    for p in &prefs.pinned {
-        let hist = app.store.history(&p.key, 12)?;
+    for p in &world.map.items {
+        let key = &p.project;
+        let hist = app.store.history(key, 12)?;
         let latest = hist.last().cloned();
         let previous = (hist.len() >= 2).then(|| hist[hist.len() - 2].clone());
-        let attention = needs_work(app, &p.key)?;
+        let attention = needs_work(app, key)?;
         let recurred = a
-            .last_verification(&p.key)?
+            .last_verification(key)?
             .and_then(|r| r["counts"]["recurred"].as_u64())
             .unwrap_or(0);
         let last = latest
@@ -1637,16 +1639,38 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
             .as_deref()
             .and_then(crate::dates::time)
             .map(|d| crate::dates::since(d).as_hours() / 24);
-        let drafts = app.store.draft_counts(&p.key)?;
+        let drafts = app.store.draft_counts(key)?;
         let running = app
             .jobs
             .locked()
-            .get(&p.key)
+            .get(key)
             .filter(|t| t.running())
             .map(|t| json!(t.snapshot()));
+        // without a reading for the Portfolio, the last analysis says how the project stands
+        let facts = world.facts(&p.id);
+        let read = facts.is_some();
+        let facts = facts.or_else(|| {
+            let at = last.as_deref().unwrap_or_default();
+            crate::lead::Facts::of_analysis(latest.as_ref(), &attention, at)
+        });
+        let health = crate::lead::project_health(
+            facts.as_ref(),
+            latest.as_ref(),
+            previous.as_ref(),
+            &attention,
+            recurred,
+        );
+        let uses = world.map.relations.iter().filter(|r| r.from == p.id);
         out.push(json!({
-            "key": p.key,
+            "id": p.id,
+            "key": key,
             "name": p.name,
+            "kind": p.kind,
+            "customer": p.customer,
+            "family": p.family,
+            "uses": uses.map(|r| r.to.clone()).collect::<Vec<_>>(),
+            "facts": facts,
+            "read": read,
             "latest": latest,
             "previous": previous,
             "trend": hist.iter().map(|h| h["totals"]["coverage_pct"].clone()).collect::<Vec<_>>(),
@@ -1656,8 +1680,8 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
             "ncrs_recurred": recurred,
             "drafts_pending": drafts.get("draft").copied().unwrap_or(0),
             "drafts_approved": drafts.get("approved").copied().unwrap_or(0),
-            "story_gaps": a.story_gap_summary(&p.key)?,
-            "health": crate::lead::project_health(latest.as_ref(), previous.as_ref(), &attention, recurred, age),
+            "story_gaps": a.story_gap_summary(key)?,
+            "health": health,
             "running": running,
         }));
     }
@@ -1665,7 +1689,8 @@ fn portfolio(app: &App) -> anyhow::Result<Value> {
         "projects": out,
         "thresholds": {
             "stale_days": crate::lead::STALE_DAYS, "coverage_risk": crate::lead::COVERAGE_RISK,
-            "coverage_watch": crate::lead::COVERAGE_WATCH, "release_risk_days": crate::lead::RELEASE_RISK_DAYS,
+            "coverage_watch": crate::lead::COVERAGE_WATCH, "failed_risk": crate::lead::FAILED_RISK, "failed_watch": crate::lead::FAILED_WATCH, "ncrs_watch": crate::lead::NCRS_WATCH,
+            "release_risk_days": crate::lead::RELEASE_RISK_DAYS,
         },
         "auto_analyze_hours": a.s.auto_analyze_hours,
     }))

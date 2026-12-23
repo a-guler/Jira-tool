@@ -118,11 +118,7 @@ async fn lead_view() {
     let portal = &rels[1];
     assert_eq!(portal["version"], "1.0");
     assert_eq!(portal["open_bugs"].as_array().unwrap().len(), 1);
-    assert!(portal["reasons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r.as_str().unwrap().contains("not analysed")));
+    assert_eq!(portal["analysed"], false);
 
     // test plans and executions with run counts and workload
     let v = get(&c, format!("{base}/api/lead/plans")).await;
@@ -152,15 +148,15 @@ async fn lead_view() {
         .await
         .unwrap();
     assert!(md.starts_with("# Test status"), "{md}");
-    assert!(md.contains("| SHOP Demo Web Shop | 🔴 At risk"));
-    assert!(md.contains("SHOP 2.4"));
+    assert!(md.contains("| Demo Web Shop | 🔴 At risk"));
+    assert!(md.contains("Demo Web Shop 2.4 release on"));
     assert!(md.contains("SHOP-401"));
     assert!(md.contains("| Ayşe Demir | 2 |"), "{md}");
     assert!(md.contains("## Needs attention"));
-    assert!(md.contains("| SHOP 2.4 |"));
+    assert!(md.contains("| Demo Web Shop 2.4 |"));
     let brief = c.get(format!("{base}/api/lead/report?brief=1")).send();
     let brief = brief.await.unwrap().text().await.unwrap();
-    assert!(brief.contains("| SHOP Demo Web Shop | 🔴 At risk"));
+    assert!(brief.contains("| Demo Web Shop | 🔴 At risk"));
     assert!(!brief.contains("## Test plans and executions"), "{brief}");
     assert!(brief.len() < md.len());
     let x = c

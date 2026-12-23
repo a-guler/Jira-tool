@@ -2,6 +2,30 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.88.0
+- Portfolio: four tabs instead of six. Families is now a view of Projects, and Impact a view of Products.
+- Portfolio, Projects: one table for all projects, with status, coverage, open deltas, test results, open NCRs and bugs, and the next release. It can be filtered by status. Projects without relations to products are listed as well.
+- Portfolio, status: the status no longer requires an AI analysis. It is derived from the stories, tests, test runs and NCRs in Jira. A few open NCRs or failed tests are mentioned, but no longer put every project on "Watch".
+- Portfolio, Test status: the summary counts products and projects separately and shows names instead of project keys.
+- Portfolio, requirements of a project: these are now the stories in Jira by default. Requirements of imported specifications are used only if you select them on the page of the project, or as long as the project has no stories.
+- Portfolio, tests: a requirement or capability counts as tested successfully only when all of its tests have passed. A delta requires a test of the project itself.
+- Portfolio, Releases: one line per release, grouped by date, with the details on request.
+- Releases: NCRs, bugs, epics and sub-tasks are no longer counted as stories without a test. Open NCRs of a release are shown together with its open bugs.
+- Portfolio, Team & test runs: more compact, with 20 entries per group and the rest on request.
+- Status report: products and projects are listed separately and by name.
+
+### Türkçe
+- Portföy: altı yerine dört sekme. Aileler artık Projeler sekmesinin, Etki ise Ürünler sekmesinin bir görünümü.
+- Portföy, Projeler: tüm projeler için tek tablo: durum, kapsam, açık farklar, test sonuçları, açık NCR ve hatalar ve bir sonraki sürüm. Duruma göre filtrelenebilir. Ürünlerle ilişkisi olmayan projeler de listelenir.
+- Portföy, durum: durum için artık yapay zekâ analizi gerekmez. Jira'daki hikâyelerden, testlerden, test koşumlarından ve NCR'lerden belirlenir. Birkaç açık NCR veya başarısız test belirtilir, ancak artık her projeyi "İzlenmeli" durumuna getirmez.
+- Portföy, Test durumu: özet, ürünleri ve projeleri ayrı sayar ve proje anahtarları yerine adları gösterir.
+- Portföy, projenin gereksinimleri: varsayılan olarak artık Jira'daki hikâyelerdir. İçe aktarılan şartnamelerin gereksinimleri yalnızca projenin sayfasında seçerseniz veya projenin henüz hikâyesi yoksa kullanılır.
+- Portföy, testler: bir gereksinim veya yetenek, ancak tüm testleri geçtiğinde başarıyla test edilmiş sayılır. Bir fark için projenin kendi testi gerekir.
+- Portföy, Sürümler: sürüm başına bir satır, tarihe göre gruplanmış; ayrıntılar istendiğinde açılır.
+- Sürümler: NCR'ler, hatalar, epic'ler ve alt görevler artık testi olmayan hikâye sayılmaz. Bir sürümün açık NCR'leri açık hatalarıyla birlikte gösterilir.
+- Portföy, Ekip ve test koşumları: daha derli toplu; grup başına 20 kayıt gösterilir, kalanı istendiğinde açılır.
+- Durum raporu: ürünler ve projeler ayrı ayrı ve adlarıyla listelenir.
+
 ## 0.87.0
 - Portfolio, Overview: shows the general picture first: five figures, the key points by product, project and family, the map, and one table each for products and projects. Single issues are no longer listed there.
 - Portfolio, products: each product shows its capability groups with how much of them projects use, how far they are tested, and how many projects its open problems affect.

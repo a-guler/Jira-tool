@@ -36,7 +36,7 @@ pub(super) fn followed(app: &App) -> Vec<Followed> {
     pinned.map(|p| (p.key, p.name)).collect()
 }
 
-fn world(app: &App) -> anyhow::Result<World> {
+pub(super) fn world(app: &App) -> anyhow::Result<World> {
     World::load(&app.get(), &followed(app))
 }
 
