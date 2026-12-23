@@ -1092,9 +1092,15 @@ of the requirement changes.
 
 - **Overview**: how far the products cover the projects, the relations, the families, what to review (failed
   tests, NCRs, bugs and changed texts in capabilities that are in use), and a table of all products and
-  projects. The relations are a map, or a matrix of projects and products with the share of covered
-  requirements in each cell; with more than 14 products and projects or 20 relations the matrix comes first.
-  The search limits map, matrix and table to a name, key, customer or family.
+  projects. The relations are a map or a matrix; the choice is remembered.
+  - *Map*: products on the left with the number of their users, projects on the right with their coverage. The
+    width of a line is the share of the project's requirements that the product covers. Selecting an entry
+    highlights what it is connected to, directly and through other products, and shows its key figures with
+    the coverage per product; **Only these** reduces the map to these entries. The variants of a family (or the
+    projects of a customer) are kept together and can be shown as one entry, which is how a map with more
+    than 24 relations starts. **⤢** shows the map in the whole window.
+  - *Matrix*: projects and products with the share of covered requirements in each cell.
+  - The search limits map, matrix and table to a name, key, customer or family.
 - **Requirements and deltas**: one project against its products.
   - *Requirements*: each requirement with the capabilities that cover it, the delta and the last test result.
     For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.

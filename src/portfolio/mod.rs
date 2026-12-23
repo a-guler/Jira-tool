@@ -121,6 +121,8 @@ impl Map {
     pub fn of(&self, followed: &[Followed]) -> Map {
         let mut items = Vec::new();
         for (key, name) in followed {
+            // a project whose name is not known (yet) goes by its key
+            let name = if name.trim().is_empty() { key } else { name };
             let mine: Vec<&Item> = self.items.iter().filter(|i| &i.project == key).collect();
             if mine.is_empty() {
                 items.push(Item {
@@ -194,7 +196,7 @@ impl Map {
             }
             items.push(Item {
                 id,
-                name: match whole && name == *jira_name {
+                name: match whole && (name == *jira_name || name == project) {
                     true => String::new(),
                     false => name,
                 },
@@ -422,6 +424,15 @@ mod tests {
             ("SHOP", "Web Shop")
         );
         assert_eq!(m.items[0].kind, "");
+    }
+
+    #[test]
+    fn a_project_without_a_known_name_goes_by_its_key() {
+        let shown = Map::default().of(&[("SHOP".into(), " ".into())]);
+        assert_eq!(shown.items[0].name, "SHOP");
+        // the key is no name of its own: once Jira tells the name, that one is shown
+        let kept = Map::default().changed(&shown, &[("SHOP".into(), String::new())]);
+        assert_eq!(kept.unwrap().of(&followed()).items[0].name, "Web Shop");
     }
 
     #[test]

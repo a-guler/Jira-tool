@@ -522,8 +522,14 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   Jira or the AI: overview, needs with the test scope, capabilities, families and impact. `reach` follows a
   capability through products that use other products. `export.rs` writes the Excel files and the section
   of the status report.
-- **Pages with many items** (`pfMany`: over 14 items or 20 relations): the Overview draws `relationMatrix`
-  in place of `relationMap` (which stops at `MAP_MOST` relations), and long lists are drawn a page at a time.
+- **Map** (`mapModel`, `relationMap`): two columns, products and what uses them; relations within a column are
+  arcs at its outer side. `mapModel` puts families or customers together (as one entry from `MAP_FOLD`
+  relations on), merges the relations of a folded entry (`sumFit`), orders each side in turn by the mean place of
+  its neighbours and keeps the order with the fewest crossings. The longer side is stacked, the other one is
+  placed as near to its lines as its order allows. Heights are known before drawing; widths follow a
+  `ResizeObserver`. The entries are buttons, the lines an SVG behind them. `reach` walks the relations of an
+  entry in both directions; `MAP.only` keeps the relations it found.
+- **Pages with many items** (`pfMany`: over 14 items or 20 relations): long lists are drawn a page at a time.
   `comparePf` asks before 50 or more AI requests (`per_request` in the overview).
 - **Capability groups** (`groups.rs`): the group of a capability is its `area`: the component or epic of the
   story, or, when the product has groups of its own (`portfolio:groups:<item>`: names, descriptions and the

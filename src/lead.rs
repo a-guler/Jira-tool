@@ -862,8 +862,9 @@ pub fn status_markdown(
     // ---- summary
     out.push("## Summary".into());
     out.push(format!(
-        "- {} projects: {} on track, {} to watch, {} at risk{}.",
+        "- {} project{}: {} on track, {} to watch, {} at risk{}.",
         projects.len(),
+        if projects.len() == 1 { "" } else { "s" },
         count("good"),
         count("watch"),
         count("risk"),

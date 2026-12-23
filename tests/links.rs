@@ -259,3 +259,29 @@ async fn a_link_turned_round_is_put_back_when_jira_refuses_the_new_one() {
     assert_eq!(r["failed"], json!([]));
     assert_eq!(links().await, ["outward"]);
 }
+
+#[tokio::test]
+async fn what_does_not_exist_is_no_failure_of_the_app() {
+    let (at, c) = up().await;
+    let shop = format!("{at}/api/projects/SHOP");
+    let of = |m: &'static str, url: String, b: Value| call(&c, m, url, b);
+    let run = format!("{shop}/executions/SHOP-401/run/NOPE-1");
+    for (code, (got, v)) in [
+        (
+            404,
+            of("POST", format!("{at}/api/suggestions/99/apply"), json!({})).await,
+        ),
+        (
+            404,
+            of("POST", format!("{shop}/readiness/NOPE-1"), json!({})).await,
+        ),
+        (404, of("GET", run, Value::Null).await),
+        (
+            400,
+            of("POST", format!("{shop}/link-rules/check"), json!([])).await,
+        ),
+    ] {
+        assert_eq!(got, code, "{v}");
+        assert!(!v["detail"].as_str().unwrap().is_empty());
+    }
+}

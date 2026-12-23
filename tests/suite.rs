@@ -135,7 +135,7 @@ async fn the_test_suite_from_a_testers_side() {
     for (body, test, want) in [
         (json!({"framework": "cobol"}), "SHOP-101", 400),
         (json!({"framework": "robot"}), "PORTAL-101", 400),
-        (json!({"framework": "robot"}), "SHOP-9999", 500),
+        (json!({"framework": "robot"}), "SHOP-9999", 404),
     ] {
         let r = c
             .post(format!("{base}/api/projects/SHOP/automation/{test}"))

@@ -28,5 +28,11 @@ async fn change(
     Path(key): Path<String>,
     Json(changes): Json<Vec<LinkChange>>,
 ) -> ApiResult<Json<Value>> {
+    if changes.is_empty() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "no link was selected".into(),
+        ));
+    }
     Ok(Json(app.get().change_links(&key, &changes).await?))
 }

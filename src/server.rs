@@ -345,10 +345,19 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
             return b;
         }
         tracing::error!("{e:#}");
-        // Jira's fault is not one of this app
-        let status = match crate::trouble::of(&e).is_some() || crate::ai::from_ai(&e) {
-            true => StatusCode::BAD_GATEWAY,
-            false => StatusCode::INTERNAL_SERVER_ERROR,
+        // Jira's fault is not one of this app, and neither is an issue that does not exist
+        let what = e.root_cause().to_string();
+        let status = if crate::trouble::of(&e).is_some() || crate::ai::from_ai(&e) {
+            StatusCode::BAD_GATEWAY
+        } else if e.is::<crate::progress::Cancelled>() {
+            StatusCode::CONFLICT
+        } else if what.ends_with(" was not found in Jira")
+            || what.ends_with(" not found")
+            || what.starts_with("Xray returned no test run")
+        {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
         };
         ApiError(status, crate::trouble::text(&e))
     }

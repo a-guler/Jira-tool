@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.86.0
+- Portfolio, map of products and projects: redesigned, also for dozens of products and projects. Products are on the left, projects on the right, and the width of a line shows how much of the project the product covers.
+- Portfolio, map, selection: select a product or project to highlight everything it is connected to, also through other products, with the coverage per product and the key figures. "Only these" reduces the map to these entries.
+- Portfolio, map, grouping: the variants of a family or the projects of a customer are kept together and can be shown as one entry. The map can be shown in the whole window, and the choice between map and matrix is remembered.
+- Projects: if you chose another project while Coverage, Drafts or Project knowledge was still loading, the page could show the data of the previous project. This no longer happens.
+- Error messages: a page that cannot be loaded, for example Drafts or Settings, now says why and offers another try. It remained empty before.
+- Portfolio: in a small window, the list "To review" was wider than the window. A project whose name is not known is now shown with its key.
+- Turkish interface: the remaining test runs per person and the notes about the test set issue type were not translated.
+
+### Türkçe
+- Portföy, ürün ve proje haritası: onlarca ürün ve proje için de uygun olacak şekilde yeniden tasarlandı. Ürünler solda, projeler sağdadır; çizginin kalınlığı, ürünün projenin ne kadarını kapsadığını gösterir.
+- Portföy, harita, seçim: bir ürün veya proje seçtiğinizde, diğer ürünler üzerinden olanlar dahil tüm bağlantıları, ürün bazında kapsama ve temel sayılarla birlikte vurgulanır. "Yalnızca bunlar" haritayı bu öğelere indirger.
+- Portföy, harita, gruplama: bir ailenin varyantları veya bir müşterinin projeleri bir arada tutulur ve tek öğe olarak gösterilebilir. Harita tüm pencerede gösterilebilir; harita veya matris seçimi hatırlanır.
+- Projeler: Kapsam, Taslaklar veya Proje bilgisi yüklenirken başka bir proje seçerseniz sayfa önceki projenin verilerini gösterebiliyordu. Bu artık olmuyor.
+- Hata mesajları: yüklenemeyen bir sayfa, örneğin Taslaklar veya Ayarlar, artık nedenini belirtir ve yeniden deneme olanağı sunar. Önceden boş kalıyordu.
+- Portföy: küçük bir pencerede "İncelenecek" listesi pencereden genişti. Adı bilinmeyen bir proje artık anahtarıyla gösterilir.
+- Türkçe arayüz: kişi başına kalan test koşumları ve test seti kayıt türüyle ilgili notlar çevrilmemişti.
+
 ## 0.85.0
 - Portfolio, Capability groups: the page "Capabilities" shows the capability groups of all products, for example Routing, Map layers and Offline maps of a map application, against the projects that use them. Each cell shows how many capabilities of a group a project uses; select it to list them. Each group also shows its tests, failed tests and open NCRs and bugs.
 - Portfolio, Group with AI: the groups are the components or epics in Jira. Where these do not provide a meaningful structure, the AI groups the capabilities of a product by function. You can rename, merge and add groups and move capabilities. The groups are stored in the app only; Jira remains unchanged.
