@@ -525,6 +525,14 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Pages with many items** (`pfMany`: over 14 items or 20 relations): the Overview draws `relationMatrix`
   in place of `relationMap` (which stops at `MAP_MOST` relations), and long lists are drawn a page at a time.
   `comparePf` asks before 50 or more AI requests (`per_request` in the overview).
+- **Capability groups** (`groups.rs`): the group of a capability is its `area`: the component or epic of the
+  story, or, when the product has groups of its own (`portfolio:groups:<item>`: names, descriptions and the
+  group of each capability by id), that one. `World::load` puts it in, so every page and export uses the same.
+  The AI is asked in two steps: 3 to 12 groups from up to 400 capabilities spread over the product, then the
+  group of each capability, 40 per request. Answers are cached, so a cancelled run continues. Products with
+  groups get only new capabilities assigned, unless they are grouped again; what was edited in the meantime
+  stays. `groups_view` calls a product `weak` when Jira gives it fewer than 2 or more than 20 parts, or leaves
+  more than a third of the capabilities without one; the page then offers the grouping.
 - **Routes** (`server/portfolio.rs`): one background job at a time (`portfolio:`). The only write to Jira
   is a test execution (`create_execution_in`), which the page asks to confirm and dry run respects.
 

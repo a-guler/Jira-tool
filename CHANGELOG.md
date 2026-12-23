@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.85.0
+- Portfolio, Capability groups: the page "Capabilities" shows the capability groups of all products, for example Routing, Map layers and Offline maps of a map application, against the projects that use them. Each cell shows how many capabilities of a group a project uses; select it to list them. Each group also shows its tests, failed tests and open NCRs and bugs.
+- Portfolio, Group with AI: the groups are the components or epics in Jira. Where these do not provide a meaningful structure, the AI groups the capabilities of a product by function. You can rename, merge and add groups and move capabilities. The groups are stored in the app only; Jira remains unchanged.
+- Portfolio, Requirements and deltas: the card of each product shows which of its capability groups the project uses.
+- Portfolio, Excel: the capability groups and the projects that use them can be exported.
+- Turkish interface: some progress texts, such as "Reading stories and tests from Jira", were translated only partly.
+
+### Türkçe
+- Portföy, Yetenek grupları: "Yetenekler" sayfası, tüm ürünlerin yetenek gruplarını (örneğin bir harita uygulamasının Rota, Harita katmanları ve Çevrimdışı haritalar gruplarını) bunları kullanan projelerle karşılaştırmalı gösterir. Her hücre, bir projenin gruptaki kaç yeteneği kullandığını gösterir; listelemek için hücreyi seçin. Her grup için testler, başarısız testler, açık NCR'ler ve hatalar da gösterilir.
+- Portföy, Yapay zekâ ile grupla: gruplar Jira'daki bileşenler veya epic'lerdir. Bunlar anlamlı bir yapı oluşturmuyorsa yapay zekâ bir ürünün yeteneklerini işlevlerine göre gruplar. Grupları yeniden adlandırabilir, birleştirebilir, ekleyebilir ve yetenekleri taşıyabilirsiniz. Gruplar yalnızca uygulamada saklanır; Jira değişmez.
+- Portföy, Gereksinimler ve farklar: her ürünün kartı, projenin ürünün hangi yetenek gruplarını kullandığını gösterir.
+- Portföy, Excel: yetenek grupları ve bunları kullanan projeler dışa aktarılabilir.
+- Türkçe arayüz: "Hikâyeler ve testler Jira'dan okunuyor" gibi bazı ilerleme metinleri yalnızca kısmen çevriliyordu.
+
 ## 0.84.0
 - Portfolio, dozens of products and projects: the pages are now designed for large numbers. The Overview shows a matrix of projects and products with the share of covered requirements in each cell, sorted by name or by lowest coverage. The map remains available for a selection, and a search by name, key, customer or family limits matrix, map and table together. Long lists show the most important entries first.
 - Portfolio, Products and relations: search and filter the list, and set the type, customer, family or a used product for all rows shown at once. The products in use, with their versions, are now entered directly in the row of the project. Suggested relations can be added all at once.

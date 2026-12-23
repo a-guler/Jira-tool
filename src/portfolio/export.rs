@@ -332,6 +332,43 @@ pub fn family(w: &World, name: &str, browse: Option<&str>) -> Result<Vec<u8>> {
     Ok(wb.save_to_buffer()?)
 }
 
+/// Which project uses how much of each group, of one product or (`id` empty) of all.
+pub fn groups(w: &World, id: &str) -> Result<Vec<u8>> {
+    let v = w.groups_view(id)?;
+    let users: Vec<(String, String)> = rows_of(&v["users"])
+        .map(|u| (words(&u["id"]), words(&u["name"])))
+        .collect();
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for p in rows_of(&v["products"]) {
+        for m in rows_of(&p["groups"]) {
+            let name = match m["name"].as_str() {
+                None | Some("") => "Not assigned".to_string(),
+                Some(name) => name.to_string(),
+            };
+            let mut row = vec![text(words(&p["name"])), text(name), text(words(&m["what"]))];
+            row.extend(["total", "used", "tested", "failed", "open"].map(|f| number(&m[f])));
+            row.push(Cell::Num(m["by"].as_object().map_or(0, |b| b.len()) as f64));
+            row.extend(users.iter().map(|(id, _)| number(&m["by"][id]["used"])));
+            rows.push(row);
+        }
+    }
+    let mut heads: Vec<(&str, f64)> = vec![
+        ("Product", 28.0),
+        ("Capability group", 28.0),
+        ("Description", 50.0),
+        ("Capabilities", 12.0),
+        ("In use", 9.0),
+        ("With a test", 11.0),
+        ("Failed tests", 11.0),
+        ("Open NCRs and bugs", 18.0),
+        ("Projects", 9.0),
+    ];
+    heads.extend(users.iter().map(|(_, name)| (name.as_str(), 14.0)));
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    sheet(&mut wb, "Capability groups", &heads, &rows, None)?;
+    Ok(wb.save_to_buffer()?)
+}
+
 /// The families in the status report.
 fn families(w: &World, out: &mut Vec<String>) {
     let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");

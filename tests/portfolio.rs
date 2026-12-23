@@ -457,3 +457,98 @@ async fn one_unreadable_project_does_not_stop_the_reading() {
         assert_eq!(i["stories"], 1, "{i}");
     }
 }
+
+#[tokio::test]
+async fn groups_show_which_project_uses_which_part() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/groups").await;
+    let users: Vec<&str> = list(&v["users"])
+        .iter()
+        .map(|u| u["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(users, ["KIOSK"]);
+    // the components of Jira
+    let shop = with(&v["products"], "id", "SHOP");
+    assert_eq!(shop["own"], false);
+    let accounts = with(&shop["groups"], "name", "Accounts");
+    assert_eq!(accounts["total"], 2);
+    assert_eq!(accounts["by"]["KIOSK"]["used"], 1);
+    // every capability is in one group, and counted as often as in the capabilities
+    let caps = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    let caps = list(&caps["capabilities"]).clone();
+    let sum = |p: &Value, f: &str| -> u64 {
+        let all = list(&p["groups"]).iter();
+        all.map(|m| m[f].as_u64().unwrap()).sum()
+    };
+    assert_eq!(sum(shop, "total"), caps.len() as u64);
+    let used = caps.iter().filter(|c| c["used"] != 0).count();
+    assert_eq!(sum(shop, "used"), used as u64);
+
+    // recognized by the AI, for one product only
+    c.run(json!({"items": ["SHOP"], "groups": true})).await;
+    let v = c.get("/api/portfolio/groups").await;
+    assert_eq!(with(&v["products"], "id", "PAY")["own"], false);
+    let shop = with(&v["products"], "id", "SHOP");
+    assert_eq!((&shop["own"], &shop["new"]), (&json!(true), &json!(0)));
+    assert_eq!(sum(shop, "total"), caps.len() as u64);
+    assert_eq!(sum(shop, "used"), used as u64);
+    let security = with(&shop["groups"], "name", "Security and accounts");
+    assert_eq!(security["total"], 2);
+    assert_ne!(security["what"], "");
+    // the other pages use them as well
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let card = with(&v["products"], "id", "SHOP");
+    let chip = with(&card["groups"], "name", "Security and accounts");
+    assert_eq!((&chip["used"], &chip["total"]), (&json!(1), &json!(2)));
+    let x = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    let login = with(&x["capabilities"], "key", "SHOP-2");
+    assert_eq!(login["area"], "Security and accounts");
+    for of in ["", "SHOP"] {
+        let url = format!("{}/api/portfolio/groups.xlsx?of={of}", c.1);
+        let r = c.0.get(url).send().await.unwrap();
+        assert!(r.bytes().await.unwrap().starts_with(b"PK"));
+    }
+}
+
+#[tokio::test]
+async fn edited_groups_are_kept() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    let id = |k: &str| with(&v["capabilities"], "key", k)["id"].clone();
+    let path = "/api/portfolio/items/SHOP/groups";
+    for wrong in [
+        json!([{"name": " ", "items": []}]),
+        json!([{"name": "Search", "items": []}, {"name": "search ", "items": []}]),
+    ] {
+        let (status, _) = c.try_send("PUT", path, json!({"groups": wrong})).await;
+        assert_eq!(status, 400);
+    }
+    let own = json!([{"name": "Find", "what": "Search", "items": [id("SHOP-6"), "SHOP-999"]}]);
+    let v = c.send("PUT", path, json!({"groups": own})).await;
+    let shop = &v["products"][0];
+    assert_eq!(with(&shop["groups"], "name", "Find")["total"], 1);
+    // the rest was left without a group on purpose: it is not new
+    assert_ne!(with(&shop["groups"], "name", "")["total"], 0);
+    assert_eq!(shop["new"], 0);
+    // reading again and finding groups leave them alone, unless they are found again
+    c.run(json!({"items": ["SHOP"]})).await;
+    c.run(json!({"items": ["SHOP"], "groups": true})).await;
+    let v = c.get("/api/portfolio/groups?of=SHOP").await;
+    assert_eq!(v["products"][0], *shop);
+    c.run(json!({"items": ["SHOP"], "groups": true, "again": true}))
+        .await;
+    let v = c.get("/api/portfolio/groups?of=SHOP").await;
+    let names = |v: &Value| list(&v["products"][0]["groups"]).len();
+    assert!(names(&v) > 2, "{v}");
+    // no groups: the components of Jira
+    let v = c.send("PUT", path, json!({"groups": []})).await;
+    assert_eq!(v["products"][0]["own"], false);
+    assert_eq!(
+        with(&v["products"][0]["groups"], "name", "Accounts")["total"],
+        2
+    );
+    let (status, _) = c
+        .try_send("PUT", "/api/portfolio/items/NONE/groups", json!({}))
+        .await;
+    assert_eq!(status, 404);
+}

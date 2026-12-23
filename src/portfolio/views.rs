@@ -5,6 +5,7 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use super::compare::{fit, state, wanted, Fit, Match};
+use super::groups::Groups;
 use super::read::{project_of, side, Ability, Side};
 use super::{asks_key, pair, rank, tally, Followed, Item, Map, Relation};
 use super::{COVERED, LATER, MISSING, OPEN, OWN, PARTIAL};
@@ -19,6 +20,8 @@ pub struct World {
     fits: HashMap<String, Fit>,
     /// Needs, or stories of variants, that ask for the same: by product or family
     pub(super) asks: HashMap<String, Vec<Vec<String>>>,
+    /// Of the products that have groups of their own
+    pub(super) groups: HashMap<String, Groups>,
 }
 
 /// `v` came after `used`, by release date where both have one, else by their order in Jira.
@@ -46,7 +49,7 @@ fn only_from(versions: &[Version], used: &str, with: &[String]) -> Option<String
 }
 
 /// The needs that each capability covers: by item and capability.
-type Index<'a> = HashMap<(&'a str, &'a str), Vec<(&'a Relation, &'a Ability)>>;
+pub(super) type Index<'a> = HashMap<(&'a str, &'a str), Vec<(&'a Relation, &'a Ability)>>;
 
 /// Where a need stands with one product.
 pub struct Stand<'a> {
@@ -86,10 +89,14 @@ impl World {
     pub fn load(a: &Analyzer, followed: &[Followed]) -> Result<Self> {
         let map = a.portfolio_map(followed)?;
         let (mut sides, mut fits, mut asks) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let mut groups = HashMap::new();
         for i in &map.items {
-            if let Some(s) = side(&a.store, &i.id)? {
+            let own = super::groups::groups(&a.store, &i.id)?;
+            if let Some(mut s) = side(&a.store, &i.id)? {
+                own.iter().for_each(|m| m.mark(&mut s));
                 sides.insert(i.id.clone(), s);
             }
+            groups.extend(own.map(|m| (i.id.clone(), m)));
             if let Some(v) = a.store.get_setting(&asks_key(&i.id))? {
                 asks.insert(i.id.clone(), serde_json::from_value(v).unwrap_or_default());
             }
@@ -109,6 +116,7 @@ impl World {
             sides,
             fits,
             asks,
+            groups,
         })
     }
 
@@ -120,6 +128,7 @@ impl World {
             sides: sides.into_iter().map(|(k, s)| (k.into(), s)).collect(),
             fits: fits.into_iter().map(|(k, f)| (k.into(), f)).collect(),
             asks: HashMap::new(),
+            groups: HashMap::new(),
         }
     }
 
@@ -145,7 +154,7 @@ impl World {
         }
     }
 
-    fn index(&self) -> Index<'_> {
+    pub(super) fn index(&self) -> Index<'_> {
         let mut out: Index = HashMap::new();
         for r in &self.map.relations {
             let Some(f) = self.fit(r) else { continue };
@@ -501,16 +510,11 @@ impl World {
                     .iter()
                     .flat_map(|s| s.caps.iter().map(|c| c.id.as_str()))
                     .collect();
-                let parts: BTreeSet<&str> = of
-                    .iter()
-                    .flat_map(|s| s.caps.iter().map(|c| c.area.as_str()))
-                    .filter(|a| !a.is_empty())
-                    .collect();
                 json!({
                     "id": r.to, "name": self.name(&r.to), "kind": r.kind, "version": r.version,
                     "counts": tally(of.iter().map(|s| s.status)),
                     "capabilities": self.offers(&r.to).len(), "capabilities_used": used.len(),
-                    "parts": parts,
+                    "groups": self.groups_used(r, &used),
                     "checked_at": self.fit(r).map(|f| f.checked_at.clone()),
                     "to_compare": self.to_compare(r),
                     "upgrade": self.upgrade(r, &of),

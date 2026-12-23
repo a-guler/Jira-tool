@@ -2739,6 +2739,12 @@ impl Ai for DemoAi {
         if system.starts_with(crate::portfolio::compare::FIT_SYSTEM) {
             return Ok(crate::demo_products::fit(user));
         }
+        if system.starts_with(crate::portfolio::groups::GROUPS_SYSTEM) {
+            return Ok(crate::demo_products::groups(user));
+        }
+        if system.starts_with(crate::portfolio::groups::PLACE_SYSTEM) {
+            return Ok(crate::demo_products::place(user));
+        }
         if system.starts_with(crate::feedback::FEEDBACK_SYSTEM) {
             return Ok(demo_feedback(user));
         }

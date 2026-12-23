@@ -2,6 +2,7 @@
 //! (`crate::portfolio`).
 use super::*;
 use crate::portfolio::compare::{Decision, Which};
+use crate::portfolio::groups::Wanted;
 use crate::portfolio::views::World;
 use crate::portfolio::{dismiss, save_map, Followed, Map};
 
@@ -21,6 +22,9 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/portfolio/items/{id}/execution", post(execution))
         .route("/api/portfolio/items/{id}/request", post(request))
         .route("/api/portfolio/items/{id}/reviewed", post(reviewed))
+        .route("/api/portfolio/items/{id}/groups", put(save_groups))
+        .route("/api/portfolio/groups", get(groups))
+        .route("/api/portfolio/groups.xlsx", get(groups_xlsx))
         .route("/api/portfolio/family", get(family))
         .route("/api/portfolio/family.xlsx", get(family_xlsx))
         .route("/api/portfolio/match", put(decide))
@@ -93,7 +97,9 @@ struct RunBody {
     family: String,
     /// Compare them with what they use; else they are only read from Jira
     compare: bool,
-    /// Compare also what has not changed
+    /// Put the capabilities of these items (none: of all products) into groups
+    groups: bool,
+    /// Compare also what has not changed, or find the groups again
     again: bool,
 }
 
@@ -125,10 +131,17 @@ async fn run(State(app): State<AppState>, Json(b): Json<RunBody>) -> ApiResult<R
             return Ok((StatusCode::CONFLICT, Json(json!(running.snapshot()))).into_response())
         }
     };
-    t.set_about(if b.compare { "compare" } else { "read" });
+    t.set_about(match (b.groups, b.compare) {
+        (true, _) => "groups",
+        (_, true) => "compare",
+        _ => "read",
+    });
     let job = t.clone();
     let what = "comparing products and projects".to_string();
     run_background(t.clone(), what, async move {
+        if b.groups {
+            return a.find_groups(&followed, &b.items, b.again, &job).await;
+        }
         if b.compare {
             let which = Which {
                 ids: &b.items,
@@ -210,6 +223,28 @@ async fn family_xlsx(State(app): State<AppState>, Query(q): Query<Named>) -> Api
     let bytes = crate::portfolio::export::family(&world(&app)?, &q.name, browse(&app).as_deref())
         .map_err(wrong)?;
     Ok(workbook("family", &q.name, bytes))
+}
+
+/// The groups of a product (`of`; empty: of all products) by project.
+async fn groups(State(app): State<AppState>, Query(q): Query<Only>) -> ApiResult<Json<Value>> {
+    let v = world(&app)?.groups_view(&q.of);
+    Ok(Json(v.map_err(wrong)?))
+}
+
+async fn groups_xlsx(State(app): State<AppState>, Query(q): Query<Only>) -> ApiResult<Response> {
+    let bytes = crate::portfolio::export::groups(&world(&app)?, &q.of).map_err(wrong)?;
+    Ok(workbook("capability-groups", &q.of, bytes))
+}
+
+/// Keep the groups of a product as the user wants them; none: those of Jira.
+async fn save_groups(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<Wanted>,
+) -> ApiResult<Json<Value>> {
+    let map = app.get().portfolio_map(&followed(&app))?;
+    crate::portfolio::groups::save_groups(&app.store, &map, &id, &b).map_err(wrong)?;
+    Ok(Json(world(&app)?.groups_view(&id).map_err(wrong)?))
 }
 
 async fn impact(State(app): State<AppState>, Query(q): Query<Only>) -> ApiResult<Json<Value>> {

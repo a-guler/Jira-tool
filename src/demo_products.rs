@@ -169,6 +169,74 @@ pub fn runs(execution: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// The groups of a demo product: the refunds are a part of the payments, and what has no
+/// component is told by its words.
+const GROUPS: [(&str, &str, &[&str]); 6] = [
+    (
+        "Payments and refunds",
+        "Taking payments, instalments and paying money back.",
+        &["[payment", "[refund", "[checkout", "pay", "invoice"],
+    ),
+    (
+        "Security and accounts",
+        "Signing in, permissions and the protection of data.",
+        &["[security", "[account", "[staff", "log in", "password"],
+    ),
+    (
+        "Catalogue and cart",
+        "Finding products and collecting them for an order.",
+        &["[catalog", "[cart", "[sales", "search", "cart", "product"],
+    ),
+    (
+        "Orders and delivery",
+        "Placing orders and following them.",
+        &["[order", "[deliver", "order", "deliver"],
+    ),
+    (
+        "Reports",
+        "Figures and lists for the operator.",
+        &["[report", "report", "export"],
+    ),
+    (
+        "Operation",
+        "Running the system, also without a network.",
+        &["[operation", "[platform", "offline", "network"],
+    ),
+];
+
+fn group_of(line: &str) -> Option<&'static str> {
+    let l = line.to_lowercase();
+    let fits = |w: &&str| l.contains(*w);
+    let of_part = GROUPS
+        .iter()
+        .find(|m| m.2.iter().filter(|w| w.starts_with('[')).any(&fits));
+    let found = of_part.or_else(|| GROUPS.iter().find(|m| m.2.iter().any(&fits)));
+    found.map(|m| m.0)
+}
+
+pub fn groups(user: &str) -> String {
+    let lines = user.lines().filter(|l| l.starts_with("- "));
+    let there: Vec<&str> = lines.filter_map(group_of).collect();
+    let of = GROUPS.iter().filter(|m| there.contains(&m.0));
+    let list: Vec<_> = of.map(|m| json!({"name": m.0, "what": m.1})).collect();
+    json!({ "groups": list }).to_string()
+}
+
+pub fn place(user: &str) -> String {
+    let (head, entries) = user.split_once("CAPABILITIES:").unwrap_or_default();
+    let numbered = entries.lines().filter_map(|l| {
+        let (n, text) = l.split_once(". ")?;
+        Some((n.trim().parse::<u32>().ok()?, text))
+    });
+    let items: Vec<_> = numbered
+        .map(|(n, text)| {
+            let m = group_of(text).filter(|m| head.contains(&format!("- {m}")));
+            json!({"n": n, "group": m.unwrap_or("")})
+        })
+        .collect();
+    json!({ "items": items }).to_string()
+}
+
 /// Demo comparison of needs with capabilities, by key.
 pub fn fit(user: &str) -> String {
     // the kiosk compared with its desktop variant

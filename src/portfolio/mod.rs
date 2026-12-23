@@ -12,9 +12,12 @@
 //!   links in Jira, the similarity of the texts and the AI. What the user decides stays. ([`compare`])
 //! - The **views** are made from what was read and compared, without asking Jira or the AI:
 //!   needs and deltas, capabilities by project, impact, test scope. ([`views`], [`export`])
+//! - For the wider picture, the capabilities of a product are in **groups**: the components or
+//!   epics of Jira, or groups found by the AI. ([`groups`])
 pub mod compare;
 pub mod export;
 pub mod family;
+pub mod groups;
 pub mod read;
 pub mod views;
 
@@ -318,6 +321,10 @@ pub fn dismiss(store: &Store, from: &str, to: &str) -> Result<()> {
 /// What was read of an item: "portfolio:side:<id>".
 pub(crate) fn side_key(id: &str) -> String {
     format!("portfolio:side:{id}")
+}
+/// The groups of a product, where they are not those of Jira.
+pub(crate) fn groups_key(id: &str) -> String {
+    format!("portfolio:groups:{id}")
 }
 /// The comparison of a relation: "portfolio:fit:<from>><to>".
 pub(crate) fn fit_key(r: &Relation) -> String {

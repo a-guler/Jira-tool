@@ -1101,9 +1101,17 @@ of the requirement changes.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. **Create test execution** puts the product tests into a test
     execution of the project.
-- **Capabilities**: one product against its projects, as a matrix, with filters for unused and untested
-  capabilities. *Requested by projects* lists what the product does not cover, grouped when several
-  projects need the same; a request can be added to the missing stories of the product.
+- **Capabilities**: what the products provide and which projects use it.
+  - *Capability groups*: all products with their groups in rows and the projects in columns, for example
+    Routing, Map layers and Offline maps of a map application. A cell shows how many capabilities of the group
+    the project uses ("5/12"), and each group shows its tests, failed tests and open NCRs and bugs. Select a
+    group, or a cell, for the capabilities behind it. The search takes a group, product, project or customer.
+  - The groups are the components or epics of the stories. Where these do not provide a meaningful structure,
+    **Group with AI** groups the capabilities by function. **Edit groups** renames, merges and adds groups and
+    moves capabilities. Both are kept in the app only. New capabilities are assigned on request.
+  - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
+    capabilities. *Requested by projects* lists what the product does not cover, grouped when several
+    projects need the same; a request can be added to the missing stories of the product.
 - **Families**: the variants side by side: capabilities in all variants, with differences, in some or in one
   variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
   can be put into a test execution of that variant. Issues of a shared capability are marked for the other
@@ -1548,7 +1556,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects` | list projects (with `pinned` and `last_analysed`) |
 | GET / PUT | `/api/prefs` | pinned projects and the last one used (`{"pin":{"key":"ABC","name":"…","pinned":true}}`, `{"last":"ABC"}`, `{"theme":"dark"}` (`system`, `light`, `dark`), `{"new_year":false}`, `{"mode":"lead"}` (`engineer`, `lead`), `{"order":["ABC","XYZ"]}`) |
 | GET / PUT | `/api/portfolio` | products, projects, families and relations with their figures; PUT saves the items and relations (`{items, relations, dismissed}`) |
-| POST | `/api/portfolio/run` | `{items, family, compare, again}`: read from Jira and compare in the background; `GET …/progress`, `POST …/cancel` |
+| POST | `/api/portfolio/run` | `{items, family, compare, groups, again}`: read from Jira, and compare or group capabilities, in the background; `GET …/progress`, `POST …/cancel` |
+| GET | `/api/portfolio/groups?of=`, `/api/portfolio/groups.xlsx?of=` | the capability groups of a product, or of all, and how much of each every project uses |
+| PUT | `/api/portfolio/items/{id}/groups` | `{groups: [{name, what, items}]}`: the capability groups of a product as edited; an empty list uses the components or epics again |
 | POST | `/api/portfolio/dismiss` | `{from, to}`: do not suggest this relation again (`~family` and a name for a family) |
 | GET | `/api/portfolio/items/{id}/needs?with=` | the requirements of a project, how products cover them, and the test scope |
 | GET | `/api/portfolio/items/{id}/capabilities` | the capabilities of a product, the projects that use them, and requests |
