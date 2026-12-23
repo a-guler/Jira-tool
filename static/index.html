@@ -511,7 +511,7 @@
   .std-plan { border:none; } .std-plan td { vertical-align:top; border:none; padding:3px 12px 3px 0; } .std-plan td:first-child { text-align:right; width:44px; font-size:15px; } .std-plan .std-whole { margin-left:0; } .std-about > .fold-b { padding-top:10px; } .std-about .std-head { margin:0; } .std-about .std-head h3 { flex:1; } .std-about p { margin:4px 0; } .std-about ul { margin:0; padding-left:18px; } .std-about .std-hit { padding:6px 0; } .std-kinds { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; } .std-sent { max-height:260px; overflow:auto; font-size:12px; white-space:pre-line; } .std-sent > div { padding:4px 0; border-bottom:1px solid var(--line); }
   .std-q { padding:8px 0; border-top:1px solid var(--line); font-size:13px; } .std-q .toolbar { margin:4px 0 0; } .std-q input { flex:1; } .std-rel { display:flex; padding:2px 0; } .std-rel.l2 { padding-left:22px; } .std-cols { display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; }
   .std-ba { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:4px; font-size:12px; } .std-ba del { background:var(--bad-soft); color:var(--bad-ink); text-decoration:none; } .std-ba ins { background:var(--ok-soft); color:var(--ok-ink); text-decoration:none; } .std-mx .std-clamp { -webkit-line-clamp:2; }
-  .sp-zone .toolbar { justify-content:center; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
+  .sp-failed { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; } .sp-zone .toolbar { justify-content:center; } .sp-drop { outline:2px dashed var(--accent); outline-offset:4px; }
   .gap-quote { margin:6px 0; padding:6px 12px; border-left:3px solid var(--accent); color:var(--muted); font-style:italic; }
   .gap-ev summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:4px; } .gap-ev ul { margin:6px 0 0; padding-left:18px; font-size:13px; } .gap-ev li { margin:2px 0; }
   .gap-done { margin-top:8px; font-size:14px; }
@@ -5690,7 +5690,7 @@ const spState = { changes: {}, data: null, project: null, timer: null, shown: {}
   plan: null, step: "reqs", edit: null };
 const SPEC_STATUS = { covered: ["Covered", "ok"], partial: ["Partly covered", "mid"], missing: ["Not covered", "bad"], not_requirement: ["Not a requirement", ""], unchecked: ["Not checked", ""], ignored: ["Ignored", ""] };
 const SPEC_KIND = { pdf: "PDF", word: "Word", excel: "Excel", csv: "CSV", text: "Text", confluence: "Confluence" };
-const LEFT_WHY = { no_word: "No requirement wording", note: "Note or introduction", info: "Marked as information", deleted: "Marked as deleted", other_table: "Other table", repeated: "Duplicate text", short: "Too short", page_edge: "Page header or footer", contents: "Table of contents" };
+const LEFT_WHY = { no_word: "No requirement wording", note: "Note or introduction", info: "Marked as information", deleted: "Marked as deleted", other_table: "Other table", repeated: "Duplicate text", short: "Too short", page_edge: "Page header or footer", contents: "Table of contents", unread: "Sheet could not be read" };
 const STORY_REQS = 20; // requirements one story can be drafted from
 const reqStatus = r => r.ignored ? "ignored" : (r.status || "unchecked");
 const specDoc = () => (spState.data?.docs || []).find(x => x.id === spState.doc) || spState.data?.docs?.[0];
@@ -5703,7 +5703,7 @@ const storyList = key => specStories[key] ||= api(`/api/projects/${key}/specs/st
 async function loadSpecs() {
   const key = project();
   if (!key) return fill($("#specs"), el("div", { class: "empty" }, "Select a project first."));
-  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, changes: {}, plan: null, version: undefined, ...SP_FRESH() });
+  if (spState.project !== key) Object.assign(spState, { project: key, data: null, doc: null, changes: {}, plan: null, version: undefined, failed: [], ...SP_FRESH() });
   if (!spState.data) {
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch (e) { msg(e.message); }
     if (key !== project()) return;
@@ -5722,6 +5722,7 @@ function putDoc(d) {
 // same requirements: the user says what it is.
 async function uploadSpecs(files) {
   const key = project();
+  spState.failed = [];
   for (const f of files) {
     spState.busy = `Reading ${f.name}…`; renderSpecs();
     const put = to => api(`/api/projects/${key}/specs?name=${encodeURIComponent(f.name)}&${to}`, { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
@@ -5742,7 +5743,7 @@ async function uploadSpecs(files) {
         d = !a ? null : await send(a === "other" ? "as=new" : `replaces=${encodeURIComponent(s.id)}`);
       }
       if (d) openDoc(d, `${plural(d.counts.requirements, "requirement")} found in ${f.name}.`);
-    } catch (e) { msg(`Error: ${e.message}`); }
+    } catch (e) { spState.failed.push(e.message); }
   }
   spState.busy = null; renderSpecs();
 }
@@ -6353,7 +6354,9 @@ function renderSpecs() {
         CFG.demo_mode ? el("button", { onclick: sampleSpec }, "Load a sample specification") : null, busy),
       el("p", { class: "muted" }, "PDF, Word (.docx), Excel (.xlsx, .xls, .ods), CSV, HTML or text (.txt, .md) — or drop the file here"))
     : null;
-  if (!doc) return fill(box, upload, el("div", { id: "specs-job" }));
+  // stays until it is closed or another file is read: too long for a message that goes away
+  const failed = (spState.failed || []).map(t => el("div", { class: "banner sp-failed", role: "alert" }, el("span", {}, t), el("button", { class: "small", onclick: () => { spState.failed = spState.failed.filter(x => x !== t); renderSpecs(); } }, "Close")));
+  if (!doc) return fill(box, failed, upload, el("div", { id: "specs-job" }));
   const c = doc.counts, reqs = doc.requirements || [];
   if (!spState.filter) spState.filter = doc.checked_at ? (c.missing + c.partial ? "todo" : "all") : "all";
   spState.drawn ||= {};
@@ -6394,7 +6397,7 @@ function renderSpecs() {
   const PL_VIEW = { stories: planStories, tests: planTests, e2e: planJourneys, groups: planGroups, create: planReady };
   // the fields of an open draft are kept, with the cursor in them
   const at = document.activeElement, job = $("#specs-job") || el("div", { id: "specs-job" });
-  fill(box,
+  fill(box, failed,
     el("div", { class: "card", ...drop }, input,
       el("div", { class: "gap-head" },
         docs.length > 1 ? trkSel(doc.id, docs.map(x => [x.id, x.name]), pickDoc, "Document") : el("b", { translate: "no" }, doc.source?.url ? el("a", { href: doc.source.url, target: "_blank", rel: "noopener", title: "Open the page in Confluence" }, doc.name) : doc.name), el("span", { class: "bchip" }, SPEC_KIND[doc.kind] || doc.kind),

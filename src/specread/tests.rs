@@ -262,6 +262,122 @@ fn a_csv_file_with_either_separator() {
     }
 }
 
+/// A sheet with this header, and rows made from sentences that ask for something.
+fn sheet(head: &str, row: impl Fn(usize, &str) -> String) -> Reading {
+    let asks = [
+        "The system shall start within 5 seconds.",
+        "The operator shall be able to stop the pump.",
+        "The display shall show the pressure in bar.",
+        "The unit shall log every alarm with its time.",
+    ];
+    let rows: Vec<String> = asks.iter().enumerate().map(|(i, t)| row(i, t)).collect();
+    read(
+        "a.csv",
+        format!("sep=;\n{head}\n{}", rows.join("\n")).as_bytes(),
+    )
+}
+
+#[test]
+fn rows_that_ask_for_something_are_found_whatever_the_columns_say() {
+    type Row = fn(usize, &str) -> String;
+    let sheets: [(&str, Row); 14] = [
+        // looks like a list of revisions or of terms
+        ("No;Description;Version", |i, t| format!("{i};{t};1.0")),
+        ("Description;Author;Date", |_, t| {
+            format!("{t};A. B.;2024-01-01")
+        }),
+        ("Item;Text;Rev", |i, t| format!("{i};{t};A")),
+        ("No;Description;Issue", |i, t| format!("{i};{t};2")),
+        ("Term;Definition", |i, t| format!("Part {i};{t}")),
+        // a type or a status that says the same of every row
+        ("ID;Type;Requirement", |i, t| format!("REQ-{i};Text;{t}")),
+        ("ID;Type;Description", |i, t| {
+            format!("REQ-{i};Description;{t}")
+        }),
+        ("ID;Requirement;Status", |i, t| format!("REQ-{i};{t};N/A")),
+        // the text is in another column than the header suggests
+        ("Req ID;Description;Shall statement", |i, t| {
+            format!("REQ-{i};;{t}")
+        }),
+        ("Req ID;Description;Requested behaviour", |i, t| {
+            format!("REQ-{i};Pump;{t}")
+        }),
+        ("Req ID;Definition;Test requirement", |i, t| {
+            format!("REQ-{i};;{t}")
+        }),
+        ("ID;Name;Verification requirement", |i, t| {
+            format!("REQ-{i};Pump {i};{t}")
+        }),
+        ("Customer requirement;Response", |_, t| format!("Pump;{t}")),
+        // a legend above the table
+        (
+            "Requirement ID;Description;;\nunique number;what it is;;\nNo;;Requirement ID;Requirement",
+            |i, t| format!("{i};;REQ-{i};{t}"),
+        ),
+    ];
+    for (head, row) in sheets {
+        let r = sheet(head, row);
+        let texts: Vec<&str> = r.reqs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(texts.len(), 4, "{head}: {texts:?}");
+        assert!(texts.iter().all(|t| asks(t)), "{head}: {texts:?}");
+        if row(0, "").contains("REQ-0") {
+            assert_eq!(r.reqs[0].id, "REQ-0", "{head}");
+        }
+    }
+}
+
+#[test]
+fn what_a_table_says_about_its_rows_still_counts() {
+    // information between requirements
+    let r = sheet("ID;Type;Text", |i, t| {
+        format!(
+            "REQ-{i};{};{t}",
+            if i < 2 { "Requirement" } else { "Information" }
+        )
+    });
+    assert_eq!(r.reqs.len(), 2);
+    // how a requirement is verified is not the requirement
+    let r = sheet("ID;Requirement;Verification method", |i, t| {
+        format!("REQ-{i};Max. {i}0 dB;{t}")
+    });
+    let texts: Vec<&str> = r.reqs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["Max. 00 dB", "Max. 10 dB", "Max. 20 dB", "Max. 30 dB"]
+    );
+    // a list of revisions next to the requirements
+    let r = requirements(&table::sheets(vec![
+        (
+            "History".into(),
+            vec![
+                vec!["Rev".into(), "Date".into(), "Description".into()],
+                vec!["A".into(), "2024".into(), "First issue".into()],
+                vec![
+                    "B".into(),
+                    "2025".into(),
+                    "Chapter 3 shall be read again".into(),
+                ],
+            ],
+        ),
+        (
+            "Pump".into(),
+            vec![
+                vec!["ID".into(), "Requirement".into()],
+                vec!["P-1".into(), "The pump shall stop.".into()],
+            ],
+        ),
+    ]));
+    assert_eq!(rows(&r), ["P-1 | Pump | The pump shall stop."]);
+}
+
+#[test]
+fn an_encrypted_file_is_named_as_such() {
+    let mut bytes = vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+    bytes.extend("EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes));
+    let e = extract("a.xlsx", &bytes).unwrap_err().to_string();
+    assert!(e.contains("encrypted"), "{e}");
+}
+
 #[test]
 fn the_same_text_twice_is_named_and_not_lost_silently() {
     let r = text("The door shall close.\nThe door shall close.\nA-1 The door shall close.\nA-2 The door shall close.");

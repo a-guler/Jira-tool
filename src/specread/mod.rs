@@ -66,6 +66,8 @@ pub enum Why {
     PageEdge,
     /// The table of contents
     Contents,
+    /// A sheet that could not be read
+    Unread,
 }
 
 /// Where the id of a requirement comes from.
@@ -205,6 +207,9 @@ pub const KINDS: &str =
 
 /// Read a document into blocks.
 pub fn extract(name: &str, bytes: &[u8]) -> Result<Vec<Block>> {
+    if encrypted(bytes) {
+        bail!("could not read this file: it is encrypted, by a password or a sensitivity label. Save a copy without protection and use that");
+    }
     match kind_of(name) {
         Some("pdf") => pdf::blocks(bytes),
         Some("word") => word::blocks(bytes),
@@ -223,28 +228,52 @@ pub fn extract(name: &str, bytes: &[u8]) -> Result<Vec<Block>> {
 pub(crate) fn rows_of(name: &str, bytes: &[u8]) -> Result<Vec<(String, Vec<Vec<String>>)>> {
     match kind_of(name) {
         Some("csv") => Ok(vec![(String::new(), table::csv(&decoded(bytes)))]),
-        Some("excel") => workbook(bytes),
+        Some("excel") => Ok(workbook(bytes)?.0),
         _ => bail!("use an Excel (.xlsx, .xls, .ods) or CSV file"),
     }
 }
 
 fn sheets(bytes: &[u8]) -> Result<Vec<Block>> {
-    Ok(table::sheets(workbook(bytes)?))
+    let (sheets, bad) = workbook(bytes)?;
+    let mut out = table::sheets(sheets);
+    let unread = |(name, e)| Block::Left(format!("{name}: {e}"), Why::Unread);
+    out.extend(bad.into_iter().map(unread));
+    Ok(out)
 }
 
-fn workbook(bytes: &[u8]) -> Result<Vec<(String, Vec<Vec<String>>)>> {
+/// A file of Office that is encrypted, by a password or a label of the company, is not a zip file
+/// but has the encrypted one in it.
+fn encrypted(bytes: &[u8]) -> bool {
+    let name: Vec<u8> = "EncryptedPackage"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) && bytes.windows(name.len()).any(|w| w == name)
+}
+
+type Sheets = Vec<(String, Vec<Vec<String>>)>;
+
+/// The sheets of a workbook, and the ones that cannot be read with the reason.
+fn workbook(bytes: &[u8]) -> Result<(Sheets, Vec<(String, String)>)> {
     use calamine::Reader;
     let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes.to_vec()))
         .map_err(|e| anyhow!("could not read this spreadsheet: {e}"))?;
-    let mut all = vec![];
+    let (mut all, mut bad) = (vec![], vec![]);
+    // a line break in a cell can be written like this
+    let text = |c: &calamine::Data| squash(&c.to_string().replace("_x000D_", " "));
     for name in wb.sheet_names() {
-        let Ok(range) = wb.worksheet_range(&name) else {
-            continue;
-        };
-        let row = |r: &[calamine::Data]| r.iter().map(|c| squash(&c.to_string())).collect();
-        all.push((name, range.rows().map(row).collect()));
+        match wb.worksheet_range(&name) {
+            Ok(range) => {
+                let row = |r: &[calamine::Data]| r.iter().map(text).collect();
+                all.push((name, range.rows().map(row).collect()));
+            }
+            Err(e) => bad.push((name, e.to_string())),
+        }
     }
-    Ok(all)
+    if let (true, Some((name, e))) = (all.is_empty(), bad.first()) {
+        bail!("could not read the sheet {name} of this spreadsheet: {e}");
+    }
+    Ok((all, bad))
 }
 
 /// The text of a file: UTF-8, UTF-16 with its mark, else the Turkish Windows encoding (the same as
@@ -504,6 +533,30 @@ impl Collector {
         Some(place)
     }
 
+    /// A document without requirements: what was left out although it asks for something is taken
+    /// after all, whatever the tables say about it.
+    fn nothing_found(&mut self) {
+        if !self.out.reqs.is_empty() {
+            return;
+        }
+        let tables = [Why::OtherTable, Why::Info, Why::Deleted];
+        let rows = self.out.left.iter().filter(|l| tables.contains(&l.why));
+        let (asked, of) = (rows.clone().filter(|l| asks(&l.text)).count(), rows.count());
+        if !table::most_ask(asked, of) {
+            return;
+        }
+        for l in std::mem::take(&mut self.out.left) {
+            if !(asks(&l.text) && tables.contains(&l.why)) {
+                self.out.left.push(l);
+                continue;
+            }
+            match id_of(&l.text).filter(|(_, body)| !body.is_empty()) {
+                Some((id, body)) => self.take(Some((id, Named::Id)), &l.section, body),
+                None => self.take(None, &l.section, &l.text),
+            };
+        }
+    }
+
     fn add_to(&mut self, at: usize, more: &str) {
         let r = &mut self.out.reqs[at];
         r.text = clip(&format!("{} {}", r.text, more.trim()), LONGEST);
@@ -738,6 +791,7 @@ pub fn requirements(blocks: &[Block]) -> Reading {
         }
     }
     c.settle();
+    c.nothing_found();
     if contents > 0 {
         c.section.clear();
         let lines = if contents == 1 { "line" } else { "lines" };

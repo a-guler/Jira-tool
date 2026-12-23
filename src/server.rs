@@ -4141,7 +4141,7 @@ fn spec_error(e: anyhow::Error) -> ApiError {
         "use a PDF",
         "is empty",
         "too large",
-        "no requirements found",
+        "No requirements were found",
         "could not read",
         "not a Word",
         "has no text",

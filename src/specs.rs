@@ -173,6 +173,26 @@ fn recount(doc: &mut Value) {
     });
 }
 
+/// Why a document has no requirements, in words the user can act on.
+fn nothing_found(read: &Read) -> String {
+    let texts = read.blocks.iter().filter(|b| match b {
+        Block::Heading(t) | Block::Level(_, t) => !t.is_empty(),
+        _ => true,
+    });
+    let (name, n) = (read.name, texts.count());
+    let sheet = matches!(read.kind, "excel" | "csv");
+    let asks = |b: &Block| matches!(b, Block::Left(t, _) if crate::specread::asks(t));
+    if read.blocks.iter().any(asks) {
+        return format!("No requirements were found in {name}. The only text with shall, must or should is in a table of revisions or terms, or is marked as deleted or as information.");
+    }
+    match (n, sheet) {
+        (0, true) => format!("No requirements were found in {name}: its sheets are empty."),
+        (0, false) => format!("No requirements were found in {name}: it has no text. A scanned document has to go through text recognition (OCR) first."),
+        (_, true) => format!("No requirements were found in {name}. It was read, but no row contains shall, must or should, and no column is named Requirement. Rename the column that contains the requirements to Requirement and upload the file again."),
+        (_, false) => format!("No requirements were found in {name}. It was read, but no sentence contains shall, must or should, and no item has a requirement ID such as REQ-012."),
+    }
+}
+
 impl Analyzer {
     pub(crate) fn spec_docs(&self, project: &str) -> Result<Vec<Value>> {
         Ok(self
@@ -367,7 +387,7 @@ impl Analyzer {
         let mut reqs = reading.reqs;
         let mut notes: Vec<String> = Vec::new();
         if reqs.is_empty() {
-            bail!("no requirements found in this document: requirements are sentences with \"shall\", \"must\" or \"should\" (\"-malıdır\", \"-melidir\"), numbered or ID'd items (REQ-012), or the rows of a requirements table");
+            bail!(nothing_found(&read));
         }
         if reqs.len() > MAX_REQS {
             notes.push(format!(

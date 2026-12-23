@@ -1303,6 +1303,7 @@ window.I18N_TR = {
     "Too short": "Çok kısa",
     "Page header or footer": "Sayfa üst veya alt bilgisi",
     "Table of contents": "İçindekiler",
+    "Sheet could not be read": "Sayfa okunamadı",
     "New version": "Yeni sürüm",
     "Stop and read": "Durdur ve oku",
     "Is this a new version?": "Bu yeni bir sürüm mü?",
@@ -1944,6 +1945,13 @@ window.I18N_TR = {
 
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    [/^No requirements were found in (.+): its sheets are empty\.$/, "$1 içinde gereksinim bulunamadı: sayfaları boş."],
+    [/^No requirements were found in (.+): it has no text\. A scanned document has to go through text recognition \(OCR\) first\.$/, "$1 içinde gereksinim bulunamadı: metin içermiyor. Taranmış belgeler önce metin tanımadan (OCR) geçirilmelidir."],
+    [/^No requirements were found in (.+)\. It was read, but no row contains shall, must or should, and no column is named Requirement\. Rename the column that contains the requirements to Requirement and upload the file again\.$/, "$1 içinde gereksinim bulunamadı. Dosya okundu, ancak hiçbir satırda -malıdır, -melidir, shall, must veya should geçmiyor ve Gereksinim adlı bir sütun yok. Gereksinimleri içeren sütunun adını Gereksinim olarak değiştirip dosyayı yeniden yükleyin."],
+    [/^No requirements were found in (.+)\. It was read, but no sentence contains shall, must or should, and no item has a requirement ID such as REQ-012\.$/, "$1 içinde gereksinim bulunamadı. Belge okundu, ancak hiçbir cümlede -malıdır, -melidir, shall, must veya should geçmiyor ve REQ-012 gibi bir gereksinim numarası yok."],
+    [/^No requirements were found in (.+)\. The only text with shall, must or should is in a table of revisions or terms, or is marked as deleted or as information\.$/, "$1 içinde gereksinim bulunamadı. -malıdır, -melidir, shall, must veya should geçen tek metin bir revizyon veya terim tablosunda ya da silinmiş veya bilgi olarak işaretli."],
+    [/^could not read this file: it is encrypted, by a password or a sensitivity label\. Save a copy without protection and use that$/, "Dosya okunamadı: parola veya gizlilik etiketiyle şifrelenmiş. Korumasız bir kopyasını kaydedip onu kullanın"],
+    [/^could not read the sheet (.+) of this spreadsheet: (.+)$/, "Bu çalışma kitabının $1 sayfası okunamadı: $2"],
     [/^Happy New Year (\d{4})$/, "Mutlu yıllar $1"],
     [/^NCR issue type (.+) does not exist in (\S+), so NCRs are not used\. Set the right name in Settings → Jira → NCR issue types \(this project has: (.+)\)\.$/, "$2 projesinde $1 adlı bir NCR kayıt türü yok; bu yüzden NCR'lar kullanılmıyor. Ayarlar → Jira → NCR kayıt türleri bölümünde doğru adı girin (bu projedeki türler: $3)."],
     [/^(\d+) of (\d+) acceptance criteria covered$/, "$2 kabul kriterinden $1 tanesi kapsanıyor"],

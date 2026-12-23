@@ -350,6 +350,115 @@ fn cards(rows: &Rows) -> Option<Vec<Block>> {
     Some(out)
 }
 
+/// Whether a column is about something else than what is required: how it is verified, why, by
+/// whom. "Test requirement" can be either.
+fn beside(cell: &str) -> bool {
+    let t = plain(cell);
+    H_NOT_TEXT.is_match(&t) && !H_TEXT_SURE.is_match(&t)
+}
+
+/// The columns that can hold the requirements, by the header.
+fn open_cols(rows: &Rows, head: Option<&Head>) -> Vec<bool> {
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let named = |c: usize| head.and_then(|h| rows[h.row].get(c));
+    (0..width)
+        .map(|c| !named(c).is_some_and(|h| beside(h)))
+        .collect()
+}
+
+/// Whether a row names columns: its cells ask for nothing, also not "Shall statement".
+fn names_columns(r: &[String]) -> bool {
+    r.iter().filter(|c| column(c).is_some()).count() >= 2
+}
+
+/// The rows that ask for something in one of the columns `cols`.
+fn asking(rows: &Rows, cols: &[bool]) -> usize {
+    let wants = |r: &&Vec<String>| {
+        !names_columns(r) && (0..cols.len()).any(|c| cols[c] && asks(at(r, Some(c))))
+    };
+    rows.iter().filter(wants).count()
+}
+
+/// Read by the words alone, whatever the header says: every row that asks for something is a
+/// requirement. The text is in the column that asks most often, `cols` says which can be it.
+fn by_words(rows: &Rows, cols: &[bool]) -> Vec<Block> {
+    let asked = |c: usize| rows.iter().filter(|r| asks(at(r, Some(c)))).count();
+    let main = (0..cols.len()).filter(|c| cols[*c]);
+    let Some(main) = main.max_by_key(|c| (asked(*c), std::cmp::Reverse(*c))) else {
+        return left(rows);
+    };
+    let text_of = |r: &Vec<String>| {
+        let others = (0..cols.len()).filter(|c| cols[*c]);
+        let mut all = std::iter::once(main).chain(others);
+        all.find(|c| !names_columns(r) && asks(at(r, Some(*c))))
+    };
+    let Some(first) = rows.iter().position(|r| text_of(r).is_some()) else {
+        return left(rows);
+    };
+    // the nearest row above that names a column
+    let head = |f: &dyn Fn(Col) -> bool| {
+        let named = |r: &Vec<String>| r.iter().position(|c| column(c).is_some_and(f));
+        rows[..first].iter().rev().find_map(named)
+    };
+    let is_id = |t: &str| id_of(t).is_some_and(|(_, body)| body.is_empty());
+    let ids = |c: &usize| rows.iter().filter(|r| is_id(at(r, Some(*c)))).count();
+    let most = (0..cols.len()).max_by_key(|c| (ids(c), std::cmp::Reverse(*c)));
+    let id_col = most
+        .filter(|c| ids(c) > 0)
+        .or_else(|| head(&|c| c == Col::Id { sure: true }))
+        .or_else(|| head(&|c| matches!(c, Col::Id { .. })));
+    let sec_col = head(&|c| c == Col::Section);
+    let above = rows[..first].iter().filter(|r| !names_columns(r));
+    let mut out: Vec<Block> = above
+        .map(|r| Block::Left(joined(r), Why::OtherTable))
+        .collect();
+    for r in rows[first..].iter().filter(|r| !names_columns(r)) {
+        let Some(c) = text_of(r) else {
+            let one = r.iter().filter(|c| !c.is_empty()).count() == 1;
+            out.push(match one && id_of(&joined(r)).is_none() {
+                true => Block::Heading(joined(r)),
+                false => Block::Left(joined(r), Why::NoWord),
+            });
+            continue;
+        };
+        let mut text = at(r, Some(c)).to_string();
+        // "The door | shall open within 2 s"
+        if GOES_ON.is_match(&text) && c > 0 && id_col != Some(c - 1) {
+            text = format!("{} {text}", at(r, Some(c - 1))).trim().to_string();
+        }
+        let mut id = Some(at(r, id_col.filter(|i| *i != c)).to_string()).filter(|t| !t.is_empty());
+        if id.is_none() {
+            if let Some((i, body)) = id_of(&text).filter(|(_, b)| !b.is_empty()) {
+                (id, text) = (Some(i), body.to_string());
+            }
+        }
+        out.push(Block::Row {
+            id: id.map(|i| squash(&i)),
+            section: Some(at(r, sec_col).to_string()).filter(|t| !t.is_empty()),
+            text,
+        });
+    }
+    out
+}
+
+/// Whether the blocks have what the rows ask for. A header can be misleading: "No, Description,
+/// Version" is a list of revisions or of requirements, and a legend can stand above the table.
+fn misread(rows: &Rows, cols: &[bool], blocks: &[Block], sure: Sure) -> bool {
+    let asked = asking(rows, cols);
+    let count = |f: &dyn Fn(&Block) -> bool| blocks.iter().filter(|b| f(b)).count();
+    let taken = count(&|b| match b {
+        Block::Row { text, .. } | Block::Para(text) | Block::Heading(text) => asks(text),
+        _ => false,
+    });
+    // the table itself says that these are none
+    let said = count(&|b| matches!(b, Block::Left(t, Why::Info | Why::Deleted) if asks(t)));
+    match sure {
+        Sure::Not => asked >= 3 && asked * 2 >= rows.len(),
+        _ if taken == 0 => asked >= 3,
+        _ => asked >= 3 && (taken + said) * 2 < asked,
+    }
+}
+
 /// A table whose header says nothing: the rows that ask for something. `every`: all of them.
 fn loose(rows: &Rows, every: bool) -> Vec<Block> {
     let mut out = vec![];
@@ -409,12 +518,18 @@ fn left(rows: &Rows) -> Vec<Block> {
 /// something.
 pub fn table_blocks(rows: &[Vec<String>]) -> Vec<Block> {
     let rows = filled(rows);
-    let mut out = match (cards(&rows), head_of(&rows)) {
+    let (cards, head) = (cards(&rows), head_of(&rows));
+    let cols = open_cols(&rows, head.as_ref());
+    let sure = head.as_ref().map_or(Sure::Maybe, |h| h.sure);
+    let mut out = match (cards, head) {
         (Some(c), _) => c,
         (None, Some(h)) if h.sure == Sure::Not => left(&rows),
         (None, Some(h)) => below(&rows, &h, h.sure == Sure::Yes),
         (None, None) => loose(&rows, false),
     };
+    if misread(&rows, &cols, &out, sure) {
+        out = by_words(&rows, &cols);
+    }
     // "1, 2, 3" starts again in the next table: no id
     for b in &mut out {
         if let Block::Row { id, .. } = b {
@@ -443,17 +558,24 @@ pub(super) fn sheets(all: Vec<(String, Vec<Vec<String>>)>) -> Vec<Block> {
     let clear = read
         .iter()
         .any(|(_, _, c, h)| c.is_some() || h.as_ref().is_some_and(|h| h.sure == Sure::Yes));
+    let title = |name: &str| {
+        Block::Heading(if named(name) {
+            name.into()
+        } else {
+            String::new()
+        })
+    };
     let mut out = vec![];
+    // the sheets as they are, for when nothing is found
+    let mut whole: Vec<(String, Vec<Vec<String>>)> = vec![];
     for (name, rows, cards, head) in read {
         if rows.is_empty() {
             continue;
         }
-        out.push(Block::Heading(if named(&name) {
-            name
-        } else {
-            String::new()
-        }));
-        out.extend(match (cards, head) {
+        out.push(title(&name));
+        let cols = open_cols(&rows, head.as_ref());
+        let sure = head.as_ref().map_or(Sure::Maybe, |h| h.sure);
+        let blocks = match (cards, head) {
             (Some(c), _) => c,
             (None, Some(h)) if h.sure == Sure::Not => left(&rows),
             (None, Some(h)) => below(&rows, &h, h.sure == Sure::Yes || !clear),
@@ -466,9 +588,31 @@ pub(super) fn sheets(all: Vec<(String, Vec<Vec<String>>)>) -> Vec<Block> {
                 rows.iter().flat_map(of).collect()
             }
             (None, None) => loose(&rows, true),
+        };
+        out.extend(match misread(&rows, &cols, &blocks, sure) {
+            true => by_words(&rows, &cols),
+            false => blocks,
         });
+        whole.push((name, rows));
+    }
+    // no sheet has a requirement: every row that asks for something is one, unless it is a single
+    // one in a list of something else
+    let any = |rows: &Rows| vec![true; rows.iter().map(Vec::len).max().unwrap_or(0)];
+    let asked: usize = whole.iter().map(|(_, r)| asking(r, &any(r))).sum();
+    let lines: usize = whole.iter().map(|(_, r)| r.len()).sum();
+    if most_ask(asked, lines) && super::requirements(&out).reqs.is_empty() {
+        out.clear();
+        for (name, rows) in whole {
+            out.push(title(&name));
+            out.extend(by_words(&rows, &any(&rows)));
+        }
     }
     out
+}
+
+/// Whether so many texts ask for something that they are requirements after all.
+pub(super) fn most_ask(asked: usize, of: usize) -> bool {
+    asked >= 3 || (asked == 2 && of <= 4)
 }
 
 /// Sheet names other than the default ones are worth showing as the section.

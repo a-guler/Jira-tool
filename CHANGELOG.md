@@ -2,6 +2,14 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.82.1
+- Specifications, Excel: files whose rows clearly say shall, must or should are no longer refused with "no requirements found". A sheet with columns such as No, Description and Version was taken for a list of revisions; sheets with a Type column, an uncommon name for the requirement column or a legend above the table were affected too. The rows themselves now decide, whatever the columns are named.
+- Specifications, messages: when a file cannot be used, the reason is shown on the page in plain words and stays until you close it. Encrypted files, for example with a password or a sensitivity label, are recognized, and a sheet that cannot be read is listed under what was left out.
+
+### Türkçe
+- Şartnameler, Excel: satırlarında açıkça shall, must, should veya -malıdır geçen dosyalar artık "gereksinim bulunamadı" denilerek reddedilmiyor. No, Description ve Version gibi sütunları olan bir sayfa revizyon listesi sanılıyordu; Type sütunu olan, gereksinim sütununun adı alışılmadık olan veya tablonun üstünde açıklama bulunan sayfalar da etkileniyordu. Artık sütun adları ne olursa olsun satırların kendisi belirleyicidir.
+- Şartnameler, iletiler: bir dosya kullanılamadığında nedeni sayfada sade bir dille gösterilir ve siz kapatana kadar kalır. Parola veya gizlilik etiketiyle şifrelenmiş dosyalar tanınır; okunamayan sayfalar belgeden alınmayanlar arasında listelenir.
+
 ## 0.82.0
 - New Year theme: from 15 December to 6 January the app has falling snow, a string of lights and a small winter landscape, in the light and the dark theme. The snow stays behind the cards, so texts remain easy to read. The ❄ button beside the theme button switches it off and on, and your choice is remembered. If your system is set to reduce motion, nothing moves.
 
