@@ -279,6 +279,51 @@ async fn impact_of_product_issues() {
     let md = r.send().await.unwrap().text().await.unwrap();
     assert!(md.contains("Demo Store Kiosk"), "{md}");
     assert!(md.contains("Products and projects"), "{md}");
+    assert!(md.contains("| Product | Affected capabilities |"), "{md}");
+}
+
+#[tokio::test]
+async fn overview_shows_figures_instead_of_issues() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio").await;
+    let impact = c.get("/api/portfolio/impact").await;
+    // the problems of the products, added up as on the impact page
+    assert_eq!(v["reach"], impact["products"]);
+    assert_eq!(v["impact"], list(&impact["rows"]).len());
+    let pay = with(&v["reach"], "item", "PAY");
+    assert!(pay["projects"]["KIOSK"].as_u64() >= Some(1), "{pay}");
+    assert!(pay["bugs"].as_u64() >= Some(1), "{pay}");
+    let rows = list(&impact["rows"]).iter();
+    let of_pay = rows.filter(|r| r["item"] == "PAY").count();
+    assert_eq!(pay["capabilities"], of_pay);
+
+    // every capability or requirement has one test result
+    let sum = |t: &Value| -> u64 {
+        let all = t.as_object().unwrap().values();
+        all.map(|n| n.as_u64().unwrap()).sum()
+    };
+    let shop = with(&v["items"], "id", "SHOP");
+    let kiosk = with(&v["items"], "id", "KIOSK");
+    let caps = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    let needs = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(
+        sum(&shop["tested"]),
+        list(&caps["capabilities"]).len() as u64
+    );
+    assert_eq!(sum(&kiosk["tested"]), list(&needs["needs"]).len() as u64);
+
+    // the groups of a product, as on its own page
+    let groups = c.get("/api/portfolio/groups?of=SHOP").await;
+    let groups = with(&groups["products"], "id", "SHOP");
+    let short = list(&shop["groups"]);
+    assert_eq!(short.len(), list(&groups["groups"]).len());
+    for g in short {
+        let full = with(&groups["groups"], "name", g["name"].as_str().unwrap());
+        for f in ["total", "used", "tested", "failed", "open", "troubled"] {
+            assert_eq!(g[f], full[f], "{f} of {g}");
+        }
+        assert!(g["troubled"].as_u64() <= g["total"].as_u64());
+    }
 }
 
 /// The kiosk and its desktop version, both for a customer.

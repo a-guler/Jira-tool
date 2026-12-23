@@ -66,9 +66,7 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     v["per_request"] = json!(crate::portfolio::compare::NEEDS_PER_CALL);
     let hit = w.impact("");
     v["impact"] = json!(hit["rows"].as_array().map_or(0, Vec::len));
-    // the most urgent ones, for the overview page
-    let first = hit["rows"].as_array().into_iter().flatten().take(6);
-    v["impact_first"] = json!(first.collect::<Vec<_>>());
+    v["reach"] = hit["products"].clone();
     Ok(Json(v))
 }
 

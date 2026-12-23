@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.87.0
+- Portfolio, Overview: shows the general picture first: five figures, the key points by product, project and family, the map, and one table each for products and projects. Single issues are no longer listed there.
+- Portfolio, products: each product shows its capability groups with how much of them projects use, how far they are tested, and how many projects its open problems affect.
+- Portfolio, Projects (previously "Requirements and deltas"): compares all projects by coverage, delta and test results, sorted or grouped by family or customer. A project opens with a summary by product and area; the single requirements are one step further.
+- Portfolio, Families: opens with a comparison of all families, then a summary per family: what the variants have in common in each area.
+- Portfolio, Impact: summarizes the open problems by product or by project. "Details" lists the capabilities with their issues.
+- Portfolio, Test status: "Needs your attention" has one line per subject with the projects concerned, and the status report starts with a summary that does not list test executions. "With test executions" shows the previous form.
+- Status report: releases past their date are counted as overdue; they were counted among the releases of the next 14 days.
+
+### Türkçe
+- Portföy, Genel bakış: önce genel resmi gösterir: beş temel sayı, ürün, proje ve aile bazında öne çıkanlar, harita ve ürünler ile projeler için birer tablo. Tek tek kayıtlar artık burada listelenmez.
+- Portföy, ürünler: her ürün, yetenek gruplarıyla birlikte bunların ne kadarının projelerce kullanıldığını, ne ölçüde test edildiğini ve açık sorunlarının kaç projeyi etkilediğini gösterir.
+- Portföy, Projeler (önceki adı "Gereksinimler ve farklar"): tüm projeleri kapsama, fark ve test sonuçlarına göre karşılaştırır; sıralanabilir, aileye veya müşteriye göre gruplanabilir. Bir proje, ürün ve alan bazında özetiyle açılır; tek tek gereksinimler bir adım sonradadır.
+- Portföy, Aileler: tüm ailelerin karşılaştırmasıyla açılır; ardından her aile için özet gelir: varyantların her alanda ortak olan yönleri.
+- Portföy, Etki: açık sorunları ürüne veya projeye göre özetler. "Ayrıntılar", yetenekleri kayıtlarıyla listeler.
+- Portföy, Test durumu: "İlgilenmeniz gerekenler" her konu için ilgili projelerle tek satır gösterir; durum raporu, test koşumlarını listelemeyen bir özetle başlar. "Test koşumlarıyla" önceki biçimi gösterir.
+- Durum raporu: tarihi geçen sürümler artık gecikmiş olarak sayılır; önceden önümüzdeki 14 günün sürümleri arasında sayılıyordu.
+
 ## 0.86.1
 - Adding approved tests to Jira, sending results to Xray: if you opened another project while this was running, the remaining tests or results were not written. They now go to the project they were started for, with the chosen fix version.
 - Adding approved tests to Jira: a draft that is rejected or edited while others are being created is no longer written in its earlier state.

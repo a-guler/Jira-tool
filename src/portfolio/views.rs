@@ -140,7 +140,7 @@ impl World {
         self.sides.get(id)
     }
 
-    fn needs(&self, id: &str) -> &[Ability] {
+    pub(super) fn needs(&self, id: &str) -> &[Ability] {
         match (self.map.item(id), self.sides.get(id)) {
             (Some(i), Some(s)) => s.needs(i),
             _ => &[],
@@ -218,7 +218,12 @@ impl World {
     }
 
     /// Where a need of `id` stands with all it uses, or with the product `only`: the best counts.
-    fn stands<'a>(&'a self, id: &'a str, n: &Ability, only: Option<&str>) -> Vec<Stand<'a>> {
+    pub(super) fn stands<'a>(
+        &'a self,
+        id: &'a str,
+        n: &Ability,
+        only: Option<&str>,
+    ) -> Vec<Stand<'a>> {
         let mut v: Vec<Stand> = self
             .used_by(id)
             .filter(|r| only.is_none_or(|o| r.to == o))
@@ -358,6 +363,8 @@ impl World {
             "used_by": users.iter().map(|r| r.from.clone()).collect::<Vec<_>>(),
             "capabilities": offers.len(),
             "capabilities_used": if users.is_empty() { 0 } else { used.count() },
+            "tested": self.tested(i, !uses.is_empty()),
+            "groups": if users.is_empty() && !i.is_product() { vec![] } else { self.groups_in_short(i, index) },
             "versions": side.map(|s| s.versions.iter().map(|v| v.name.clone()).collect::<Vec<_>>()),
         })
     }
@@ -959,9 +966,10 @@ impl World {
             .filter(|(_, l)| !l.is_empty())
             .map(|(i, l)| json!({"item": i.id, "name": i.name, "issues": l}))
             .collect();
+        let rows: Vec<Value> = rows.into_iter().map(|(_, v)| v).collect();
         json!({
             "of": of, "unreached": unreached, "loose": loose,
-            "rows": rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+            "products": super::picture::reach(&rows), "rows": rows,
         })
     }
 }

@@ -158,6 +158,11 @@ async fn lead_view() {
     assert!(md.contains("| Ayşe Demir | 2 |"), "{md}");
     assert!(md.contains("## Needs attention"));
     assert!(md.contains("| SHOP 2.4 |"));
+    let brief = c.get(format!("{base}/api/lead/report?brief=1")).send();
+    let brief = brief.await.unwrap().text().await.unwrap();
+    assert!(brief.contains("| SHOP Demo Web Shop | 🔴 At risk"));
+    assert!(!brief.contains("## Test plans and executions"), "{brief}");
+    assert!(brief.len() < md.len());
     let x = c
         .get(format!("{base}/api/lead/report?format=xlsx"))
         .send()

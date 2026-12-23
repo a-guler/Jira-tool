@@ -18,6 +18,7 @@ pub mod compare;
 pub mod export;
 pub mod family;
 pub mod groups;
+mod picture;
 pub mod read;
 pub mod views;
 

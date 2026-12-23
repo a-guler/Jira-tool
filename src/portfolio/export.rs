@@ -453,37 +453,34 @@ pub fn markdown(w: &World) -> Vec<String> {
     out.extend(rows);
     families(w, &mut out);
     let hit = w.impact("");
-    let list: Vec<String> = rows_of(&hit["rows"])
-        .take(10)
-        .map(|r| {
-            let mut why: Vec<String> = rows_of(&r["issues"]).map(|t| words(&t["key"])).collect();
-            why.extend(rows_of(&r["failed"]).map(|t| format!("{} failed", words(&t["key"]))));
-            if r["changed"] == true {
-                why.push("changed".into());
-            }
-            let who: Vec<String> = rows_of(&r["affected"])
-                .map(|a| match words(&a["customer"]) {
-                    c if c.is_empty() => words(&a["name"]),
-                    c => format!("{} ({c})", words(&a["name"])),
-                })
+    let list: Vec<String> = rows_of(&hit["products"])
+        .map(|p| {
+            let n = |f: &str| p[f].as_u64().unwrap_or(0);
+            let who: Vec<String> = p["projects"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(id, _)| w.map.item(id).map_or(id.clone(), |i| cell(&i.name)))
                 .collect();
-            let why = if why.is_empty() {
-                "fixed in a later version".into()
-            } else {
-                why.join(", ")
-            };
             format!(
-                "- {} {} ({why}): affects {}",
-                words(&r["key"]),
-                words(&r["text"]),
-                who.join(", ")
+                "| {} | {} | {} | {} | {} | {} |",
+                cell(&words(&p["name"])),
+                n("capabilities"),
+                n("ncrs"),
+                n("bugs"),
+                n("failed"),
+                who.join(", "),
             )
         })
         .collect();
     if !list.is_empty() {
-        out.push(String::new());
-        out.push("Product issues that affect projects:".into());
-        out.push(String::new());
+        out.extend([
+            String::new(),
+            "Open problems in products that affect projects:".into(),
+            String::new(),
+            "| Product | Affected capabilities | Open NCRs | Open bugs | Failed tests | Affected projects |".into(),
+            "| --- | --- | --- | --- | --- | --- |".into(),
+        ]);
         out.extend(list);
     }
     out

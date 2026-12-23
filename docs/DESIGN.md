@@ -523,6 +523,12 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   Jira or the AI: overview, needs with the test scope, capabilities, families and impact. `reach` follows a
   capability through products that use other products. `export.rs` writes the Excel files and the section
   of the status report.
+- **General picture** (`picture.rs`): what the pages open with, as figures only. `tested` counts the
+  requirements (with the tests of the products that cover them) or capabilities by result, `groups_in_short`
+  gives the groups per product with `troubled` (capabilities with an open NCR, a bug or a failed test), and
+  `reach` adds the rows of the impact up per product. The summaries by area and variant are added up in the
+  page from the lists it has anyway (`needsSummary`, `familySummary`, `impactSummary`). Rule: no issue keys on
+  these pages; they are in the lists behind them.
 - **Map** (`mapModel`, `relationMap`): two columns, products and what uses them; relations within a column are
   arcs at its outer side. `mapModel` puts families or customers together (as one entry from `MAP_FOLD`
   relations on), merges the relations of a folded entry (`sumFit`), orders each side in turn by the mean place of

@@ -154,7 +154,7 @@ The menu on the left has one entry per kind of work; its pages are tabs at the t
 | **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
 | **NCRs** | To verify & open · Check resolved |
 | **Project knowledge** | what the AI knows about the project |
-| **Portfolio** | Overview · Requirements and deltas · Capabilities · Families · Impact · Test status |
+| **Portfolio** | Overview · Products · Projects · Families · Impact · Test status |
 | **Jira changes**, **Settings** | at the bottom, with the language and light / dark |
 
 The project is chosen above its pages, with **Analyze project** below it (▾: analyze every story again).
@@ -1091,9 +1091,14 @@ it stopped when you cancel it. You can also compare one project at a time. Each 
 A result can be set manually (**⋯** in the row, or for several selected rows). It is retained until the text
 of the requirement changes.
 
-- **Overview**: how far the products cover the projects, the relations, the families, what to review (failed
-  tests, NCRs, bugs and changed texts in capabilities that are in use), and a table of all products and
-  projects. The relations are a map or a matrix; the choice is remembered.
+Each page starts with the general picture; single requirements and issues are one step further.
+
+- **Overview**: five figures (requirements covered by products, capabilities in use, capabilities tested
+  successfully, products with problems that affect projects, capabilities common to all variants), the
+  **key points** (which products, projects and families stand out, and why), the relations, and one table each
+  for products and projects. A product shows its capability groups: the darker the box, the more of the group
+  projects use; the red line is the share with open NCRs, bugs or failed tests. The relations are a map or a
+  matrix; the choice is remembered.
   - *Map*: products on the left with the number of their users, projects on the right with their coverage. The
     width of a line is the share of the project's requirements that the product covers. Selecting an entry
     highlights what it is connected to, directly and through other products, and shows its key figures with
@@ -1102,13 +1107,16 @@ of the requirement changes.
     than 24 relations starts. **⤢** shows the map in the whole window.
   - *Matrix*: projects and products with the share of covered requirements in each cell.
   - The search limits map, matrix and table to a name, key, customer or family.
-- **Requirements and deltas**: one project against its products.
-  - *Requirements*: each requirement with the capabilities that cover it, the delta and the last test result.
-    For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
+- **Projects**: all projects with their coverage, delta, open requirements, test results and open NCRs and
+  bugs, sorted as needed or grouped by family or customer. Select a project for:
+  - *Summary*: its figures, the coverage per product and the requirements by area. Select an area for the
+    requirements in it.
+  - *Requirements and deltas*: each requirement with the capabilities that cover it, the delta and the last test
+    result. For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. **Create test execution** puts the product tests into a test
     execution of the project.
-- **Capabilities**: what the products provide and which projects use it.
+- **Products**: what the products provide and which projects use it.
   - *Capability groups*: all products with their groups in rows and the projects in columns, for example
     Routing, Map layers and Offline maps of a map application. A cell shows how many capabilities of the group
     the project uses ("5/12"), and each group shows its tests, failed tests and open NCRs and bugs. Select a
@@ -1119,25 +1127,26 @@ of the requirement changes.
   - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
     capabilities. *Requested by projects* lists what the product does not cover, grouped when several
     projects need the same; a request can be added to the missing stories of the product.
-- **Families**: the variants side by side: capabilities in all variants, with differences, in some or in one
-  variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
+- **Families**: all families with how much their variants have in common. Select one for its summary, which
+  compares the variants by area, or for *Capabilities*: those in all variants, with differences, in some or in
+  one variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
   can be put into a test execution of that variant. Issues of a shared capability are marked for the other
   variants.
-- **Impact**: enter a story, test, NCR or bug of a product to see which requirements, projects, customers and
-  variants it affects, also through other products, and which tests to repeat. Without a key, the page lists
-  all capabilities in use that have an open issue, a failed test or a changed text, with filters for the
-  reason, the product and the project.
+- **Impact**: which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and
+  which projects they affect, *by product* or *by project*. *Details* lists the capabilities with their issues,
+  with filters for the reason, the product and the project. Enter a story, test, NCR or bug of a product to see
+  which requirements, projects, customers and variants it affects, also through other products, and which tests
+  to repeat.
 - **Excel** on these pages exports what they show. The status report has a section *Products and projects*.
 
 **Test status** has the pages below: the projects, Team & test runs, Releases and the status report.
 
 - **Test status**: the test work of all projects.
-  - Five figures: projects on track, stories with a test, releases in the next 14 days (and how many
-    are at risk), the pass rate of open test runs (how many have run and how many failed), and open
-    NCRs. Each is a button: it goes to its tab, or down to the projects.
-  - **Needs your attention**, most urgent first: recurring NCRs, executions with failed tests, releases
-    at risk and projects at risk. Each has one button that takes you there (an execution opens
-    with every test's result). Work waiting inside a project is in the projects table.
+  - Four figures: projects on track, stories with a test, the pass rate of open test runs (how many have
+    run and how many failed), and open NCRs. Each is a button: it goes to its tab, or down to the projects.
+  - **Needs your attention**, most urgent first: recurring NCRs, failed tests in open executions, releases
+    at risk and projects at risk, each in one line with the projects concerned and a button that takes you
+    there. Work waiting inside a project is in the projects table.
   - **Projects**: one row per project, those at risk first: its status and why, the share of stories
     with a test (with the change since the analysis before, and the trend), its next release, how far
     its open test runs are, what waits in it (open NCRs, test drafts to review, tests to update,
@@ -1182,8 +1191,9 @@ of the requirement changes.
   stories with a test, releases in the next 14 days, test runs, overdue work, open NCRs) and **Needs
   attention** (releases at risk and why, overdue and failing test executions, projects at risk), then
   tables of the projects, the releases (with their test runs), the open test plans and executions, and
-  the workload per person. **Copy (Markdown)** for email, Confluence or Teams, or **Download Excel**
-  (sheets Projects, Releases with run counts, Test plans).
+  the workload per person. The page shows the *Summary* form, which counts test plans and executions per
+  project; *With test executions* lists them. **Copy (Markdown)** for email, Confluence or Teams, or
+  **Download Excel** (sheets Projects, Releases with run counts, Test plans).
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
 once); the project figures come from the stored analyses and cost no Jira or AI calls. Keep them current
@@ -1579,7 +1589,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/lead/portfolio` | Portfolio: every pinned project with its health (`level`, `reasons`), trend and what waits |
 | GET | `/api/lead/releases?fresh=1` | Portfolio: releases due soon in the pinned projects, with readiness |
 | GET | `/api/lead/plans?fresh=1` | Portfolio: test plans and executions (with run counts where Xray offers them) and workload per assignee |
-| GET | `/api/lead/report?format=md\|xlsx` | Portfolio: the status report as Markdown or Excel |
+| GET | `/api/lead/report?format=md\|xlsx&brief=1` | Portfolio: the status report as Markdown or Excel; `brief=1`: Markdown without the lists of test plans and executions |
 | GET | `/api/news?days=7&own=&fresh=` | what others added or changed in the pinned projects, with the next step for each issue, and the open issues assigned to you |
 | POST | `/api/news/done` | `{marks: {KEY: time}}`: mark issues as done up to that time; an empty time takes it back |
 | GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status, what waits (`attention`) and any running analysis |

@@ -1680,6 +1680,8 @@ struct LeadQuery {
     /// 1 = read Jira again instead of the copy from the last few minutes
     fresh: Option<u8>,
     format: Option<String>,
+    /// 1 = the status report without single test plans and executions
+    brief: Option<u8>,
 }
 
 /// An error of Jira or the AI server, at a length a page can show.
@@ -1805,7 +1807,14 @@ async fn lead_report(
                     format!("inline; filename=\"test-status-{stamp}.md\""),
                 ),
             ],
-            crate::lead::status_markdown(&p, &r, &t, &portfolio::report(&app)?, today),
+            crate::lead::status_markdown(
+                &p,
+                &r,
+                &t,
+                &portfolio::report(&app)?,
+                today,
+                q.brief == Some(1),
+            ),
         )
             .into_response(),
         "xlsx" => {

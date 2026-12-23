@@ -517,7 +517,7 @@ impl World {
         }))
     }
 
-    fn product_groups(&self, p: &Item, index: &super::views::Index<'_>) -> Value {
+    pub(super) fn product_groups(&self, p: &Item, index: &super::views::Index<'_>) -> Value {
         let empty = Side::default();
         let side = self.sides.get(&p.id).unwrap_or(&empty);
         let caps = self.offers(&p.id);
@@ -566,12 +566,14 @@ impl World {
                     .flat_map(|c| c.issues.iter().filter(|t| t.open).map(|t| t.key.as_str()))
                     .collect();
                 let bad = |c: &&&Ability| verified(c.tests.iter(), side) == "failed";
+                let trouble = |c: &&&Ability| bad(c) || c.issues.iter().any(|t| t.open);
                 let what = own.and_then(|m| m.list.iter().find(|m| m.name == *name));
                 json!({
                     "name": name, "what": what.map_or("", |m| m.what.as_str()),
                     "total": l.len(), "used": used.len(), "open": open.len(),
                     "tested": l.iter().filter(|c| !c.tests.is_empty()).count(),
                     "failed": l.iter().filter(bad).count(),
+                    "troubled": l.iter().filter(trouble).count(),
                     "by": by.iter().map(|(who, u)| (who.to_string(), json!({
                         "used": u.caps.len(), "needs": u.needs.len(), "partial": u.partial.len(),
                     }))).collect::<BTreeMap<_, _>>(),
