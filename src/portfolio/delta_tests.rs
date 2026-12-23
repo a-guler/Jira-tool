@@ -29,9 +29,10 @@ missing for what the line \"Test:\" names.
 - title: what is checked, specific (max 120 characters). type: functional, negative, edge, \
   security, performance or regression. priority: Highest, High, Medium or Low, by the damage a \
   failure would do.
-- preconditions: the state and data needed before step 1. steps: 2-10 concrete steps, each with one \
-  action, its test data (exact values, empty when it needs none) and an expected result a tester \
-  can observe.
+- preconditions: the state and data needed before step 1. steps: 3-10 concrete steps that bring the \
+  system into the situation, do what is tested, and check what is seen and, where it matters, what \
+  is stored or sent. Each has one action, its test data (exact values, empty when it needs none) and \
+  an expected result a tester can observe.
 Do not invent functions, limits, messages or roles. Where the requirement leaves something open, \
 test what it states. A requirement that says nothing about how the system behaves, such as a \
 training or a delivery date, gets no tests.
@@ -43,19 +44,40 @@ const PER_CALL: usize = 6;
 const SHOWN: usize = 8;
 const WITH_STEPS: usize = 2;
 
+const TYPES: [&str; 6] = [
+    "functional",
+    "negative",
+    "edge",
+    "security",
+    "performance",
+    "regression",
+];
+const PRIORITIES: [&str; 4] = ["Highest", "High", "Medium", "Low"];
+
+// Every field is asked for, and the fixed values are named: a small model leaves out what it may,
+// and writes on and on where any text will do.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
 pub struct DeltaTest {
     pub title: String,
     #[serde(rename = "type")]
+    #[schemars(extend("enum" = TYPES))]
     pub test_type: String,
+    #[schemars(extend("enum" = PRIORITIES))]
     pub priority: String,
     pub preconditions: String,
-    pub steps: Vec<TestStep>,
+    #[schemars(length(min = 1))]
+    pub steps: Vec<DeltaStep>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
+pub struct DeltaStep {
+    pub action: String,
+    /// The exact values to use; empty when the step needs none
+    pub data: String,
+    pub expected: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct DeltaTestsFor {
     /// The number of the requirement
     pub requirement: u32,
@@ -64,7 +86,6 @@ pub struct DeltaTestsFor {
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DeltaTests {
-    #[serde(default)]
     pub requirements: Vec<DeltaTestsFor>,
 }
 
@@ -78,32 +99,31 @@ impl Numbered for DeltaTestsFor {
     }
 }
 
-/// `word` as one of `known`, whatever its case; else the first of them.
-fn one_of(word: &str, known: &[&str]) -> String {
+/// `word` as one of `known`, whatever its case.
+fn one_of(word: &str, known: &[&str], or: &str) -> String {
     let is = |k: &&&str| k.eq_ignore_ascii_case(word.trim());
-    known.iter().find(is).unwrap_or(&known[0]).to_string()
+    known.iter().find(is).map_or(or, |k| *k).to_string()
 }
 
 impl DeltaTest {
     /// The draft for the story `covers`. None: it says too little to be a test.
     fn draft(self, covers: &str, scenario: &str) -> Option<SuggestedTest> {
-        let types = [
-            "functional",
-            "negative",
-            "edge",
-            "security",
-            "performance",
-            "regression",
-        ];
-        let mut steps = self.steps;
-        steps.retain(|s| !s.action.trim().is_empty());
+        let steps = self.steps.into_iter().map(|s| TestStep {
+            action: s.action.trim().to_string(),
+            data: match s.data.trim() {
+                d if ["n/a", "none", "-"].contains(&d.to_lowercase().as_str()) => String::new(),
+                d => d.to_string(),
+            },
+            expected: s.expected.trim().to_string(),
+        });
+        let steps: Vec<TestStep> = steps.filter(|s| !s.action.is_empty()).collect();
         let title = clip(self.title.trim(), 200);
         (!title.is_empty() && !steps.is_empty()).then(|| SuggestedTest {
             title,
             covers: covers.to_string(),
             scenario: scenario.to_string(),
-            test_type: one_of(&self.test_type, &types),
-            priority: one_of(&self.priority, &["Medium", "Highest", "High", "Low"]),
+            test_type: one_of(&self.test_type, &TYPES, "functional"),
+            priority: one_of(&self.priority, &PRIORITIES, "Medium"),
             preconditions: self.preconditions,
             steps,
             ..Default::default()
@@ -438,16 +458,21 @@ mod tests {
 
     #[test]
     fn a_test_without_steps_is_no_draft() {
-        let step = |action: &str| TestStep {
+        let step = |action: &str| DeltaStep {
             action: action.into(),
-            data: String::new(),
-            expected: String::new(),
+            ..Default::default()
         };
         let t = DeltaTest {
             title: " Payment of 50 EUR without a PIN ".into(),
             test_type: "Edge".into(),
             priority: "urgent".into(),
-            steps: vec![step("Hold the card to the terminal"), step(" ")],
+            steps: vec![
+                DeltaStep {
+                    data: "N/A".into(),
+                    ..step("Hold the card to the terminal")
+                },
+                step(" "),
+            ],
             ..Default::default()
         };
         let d = t.clone().draft("K-4", "Delta: up to 50 EUR").unwrap();
@@ -457,6 +482,7 @@ mod tests {
             ("edge", "Medium")
         );
         assert_eq!((d.covers.as_str(), d.steps.len()), ("K-4", 1));
+        assert_eq!(d.steps[0].data, "");
         let empty = DeltaTest {
             steps: vec![step("")],
             ..t

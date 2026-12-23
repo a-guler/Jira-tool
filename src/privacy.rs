@@ -830,6 +830,7 @@ pub fn feature(answer: &str) -> String {
         "Verdicts" => "NCR verification",
         "ProductMatches" | "ProductsTogether" => "Product comparison",
         "RequestConflicts" => "Conflicting requests",
+        "DeltaTests" => "Test drafts for deltas",
         "SpecVerdicts" => "Specification check",
         "StoryPlan" => "Stories from a specification",
         "StoryTexts" => "Story drafts",

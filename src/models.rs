@@ -258,6 +258,7 @@ pub struct SuggestedTest {
     pub test_type: String,
     /// Highest | High | Medium | Low
     #[serde(default = "default_priority")]
+    #[schemars(extend("enum" = ["Highest", "High", "Medium", "Low"]))]
     pub priority: String,
     #[serde(default)]
     pub preconditions: String,
