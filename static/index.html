@@ -32,7 +32,7 @@
           --f-cov:#2e9e6f; --f-lat:#4b9bf0; --f-par:#c98f12; --f-mis:#d9534a; --f-one:#2f659f; --f-chk:#9f8fef; }
   * { box-sizing: border-box; }
   body { margin:0; font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
-  .modes { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .modes { display:inline-flex; max-width:100%; border:1px solid var(--line); border-radius:8px; overflow:auto hidden; scrollbar-width:none; }
   .modes button { border:none; border-radius:0; padding:2px 10px; min-height:26px; color:var(--muted); white-space:nowrap; }
   .modes button + button { border-left:1px solid var(--line); }
   .modes button.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
@@ -457,7 +457,9 @@
   .pf-caps { max-height:240px; overflow:auto; margin-top:6px; } .askdlg [hidden] { display:none; }
   .pf-matrix .pf-cell { text-align:center; } th.pf-cell { min-width:86px; max-width:140px; } th.pf-cell .linkish { font-weight:600; white-space:normal; text-align:center; } th.pf-cell small { display:block; font-weight:400; } td.pf-cell button { border:none; background:none; padding:3px 6px; min-height:0; } td.pf-cell button:hover { background:var(--neutral-soft); }
   .pf-more td { background:var(--subtle); } .pf-use + .pf-use { margin-top:8px; } .pf-use ul, .pf-looses { margin:4px 0 0; padding-left:18px; } .pf-use li { margin:3px 0; }
-  .pf-asks { padding:0; } .pf-asks .lr-row { align-items:flex-start; } .pf-asks .lr-row > .pf-askn { flex:none; width:54px; text-align:center; } .pf-askn b { display:block; font-size:17px; } .pf-askn small { color:var(--muted); font-size:11px; } .pf-askn.many b { color:var(--accent); } .pf-ask + .pf-ask { margin-top:6px; }
+  .pf-asks { padding:0; } .pf-asks .lr-row { align-items:flex-start; } .pf-asks .lr-row > .pf-askn { flex:none; width:54px; text-align:center; } .pf-askn b { display:block; font-size:17px; } .pf-askn small { color:var(--muted); font-size:11px; } .pf-askn.many b { color:var(--accent); } .pf-ask + .pf-ask { margin-top:6px; } .pf-ask .pf-tags { display:inline-flex; margin:0 0 0 6px; vertical-align:middle; }
+  .pf-clash p { margin:4px 0; } .pf-clash-h { display:flex; flex-wrap:wrap; gap:6px; align-items:center; } .pf-clash-h .linkish { font-weight:600; } .pf-rest { margin-top:6px; } .pf-rest summary { cursor:pointer; font-size:12px; color:var(--muted); } .pf-rest .pf-ask { margin-top:6px; } .pf-in { margin-top:6px; } .pf-req-h { margin:14px 0 6px; } .pf-req-h p { margin:2px 0 0; } .pf-req-h:first-child { margin-top:0; }
+  .pf-take { display:flex; gap:6px; align-items:flex-start; } .pf-take input { flex:none; margin:3px 0 0; } td .pf-take + .pf-take { margin-top:4px; } .ptable.pf-pair td { vertical-align:top; width:33%; min-width:200px; } table.pf-effort td:first-child { white-space:normal; }
   .pf-imp { padding:10px 14px; } .pf-imp-h { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px; } .pf-why { font-size:13px; margin:3px 0; } .pf-aff { border-top:1px solid var(--line); margin-top:8px; padding-top:6px; font-size:13px; display:grid; gap:4px; } .pf-aff .linkish { font-weight:600; margin-right:6px; } .pf-aff .ver-pill, .pf-aff .linkish + .muted { margin-right:6px; } .pf-imp-h .grow { flex:1; }
   .pf-uses { display:flex; flex-wrap:wrap; gap:4px; align-items:center; max-width:430px; } .pf-rel { display:inline-flex; align-items:center; gap:5px; padding:1px 2px 1px 8px; } .pf-rel select { field-sizing:content; min-height:22px; padding:0 4px; font-size:12px; border:none; background:transparent; max-width:120px; color:var(--accent); } .pf-rel button { border:none; background:none; padding:0 6px; min-height:22px; color:var(--muted); } .pf-uses .pf-add { max-width:104px; min-height:26px; padding:0 6px; font-size:12px; }
   .pf-ebar { position:sticky; top:-20px; z-index:3; background:var(--card); padding:6px 0; margin:0 0 4px; } .pf-ebar .search { width:250px; } .pf-edit td { vertical-align:top; } dialog.askdlg:has(.pf-edit) > .ask-acts { position:sticky; bottom:-16px; background:var(--card); padding:10px 0 16px; margin-bottom:-16px; border-top:1px solid var(--line); z-index:3; }
@@ -864,6 +866,8 @@
   <section id="lead-needs" hidden></section>
   <section id="lead-caps" hidden></section>
   <section id="lead-family" hidden></section>
+  <section id="lead-customers" hidden></section>
+  <section id="lead-requests" hidden></section>
   <section id="lead-impact" hidden></section>
   <section id="lead-status" hidden></section>
   <section id="lead-releases" hidden></section>
@@ -1506,7 +1510,7 @@ const NAV = [
   ["knowledge", "Project knowledge", "project", [["knowledge"]]],
   ["portfolio", "Portfolio", "all", [["lead-portfolio", "Overview"], ["lead-caps", "Products"], ["lead-needs", "Projects"], ["lead-status", "Test status"],
     // views of "Products", "Projects" and "Test status"
-    ["lead-impact", "Impact", "lead-caps"], ["lead-family", "Families", "lead-needs"], ["lead-plans", "Team & test runs", "lead-status"], ["lead-releases", "Releases", "lead-status"], ["lead-report", "Status report", "lead-status"]]],
+    ["lead-requests", "Project requests", "lead-caps"], ["lead-impact", "Impact", "lead-caps"], ["lead-customers", "Customers", "lead-needs"], ["lead-family", "Families", "lead-needs"], ["lead-plans", "Team & test runs", "lead-status"], ["lead-releases", "Releases", "lead-status"], ["lead-report", "Status report", "lead-status"]]],
   ["jlog", "Jira changes", "foot", [["jlog"]]],
   ["settings", "Settings", "foot", [["settings"]]],
 ];
@@ -1522,7 +1526,7 @@ const TAB_LOAD = {
   overview: () => loadOverview(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), links: () => loadLinks(), ncr: () => loadVerify(),
   sprint: () => loadSprint(), suite: () => loadSuite(), automation: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
   sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
-  "lead-portfolio": () => loadPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
+  "lead-portfolio": () => loadPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-customers": () => loadCustomers(), "lead-requests": () => loadRequests(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 // What a page is for and how it works: behind the "?" in the page head.
 const HELP = {
@@ -1566,6 +1570,11 @@ const HELP = {
     "Requested by projects lists requirements that the product provides only partly or not at all. Similar requirements of several projects are grouped."],
   "lead-family": ["A family groups the variants of a product or project, such as web and desktop editions. The summary shows per area what the variants have in common; Capabilities compares them one by one.",
     "Reusable tests cover a shared capability in one variant that is untested in another. Open NCRs, bugs and failed tests of a shared capability should also be verified in the other variants."],
+  "lead-customers": ["All projects of a customer together: status, open deltas, test results, remaining test effort, and the products in use with their open problems and conflicting requests.",
+    "The customer of a project is entered under Products and relations. It is stored in this app only."],
+  "lead-requests": ["Shows what projects request beyond the capabilities of the products: conflicting requests to the same product, and requirements that several projects develop separately.",
+    "The comparison determines both. A conflict means that one behavior of the product cannot meet all requests: the product needs a setting or a variant. With different values, a product that meets the strictest request meets all of them. If the AI is wrong, select No conflict.",
+    "Requirements that several projects develop are candidates for a product. They can be added to the missing stories of a product, where a story can be drafted. Nothing is created in Jira."],
   "lead-impact": ["Shows which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and which projects are affected, including those affected indirectly through other products. Details lists the capabilities with their issues.", "Enter an issue key to determine the impact of a story, test, NCR or bug, and create a test execution for the required retests."],
   "lead-status": ["Status of all products and projects, test coverage, open test runs, open NCRs and pending work. The projects are listed one by one under Projects."],
   "lead-releases": ["Upcoming and overdue releases with their test progress. Select a release for the stories without a test, open NCRs and bugs, and test executions."],
@@ -2480,7 +2489,7 @@ const runSum = items => items.reduce((a, i) => { if (i.runs) for (const k of ["p
 // Which project builds on which product, how much of its needs that covers, and what differs.
 // Everything is drawn from what the server read and compared before; Jira is read on the first
 // opening and with ↻, the AI compares only when asked.
-const PF = { data: null, family: "", fam: null, famShow: "", famMode: "sum", famArea: null, item: "", only: "", mode: "sum", area: null, projBy: "none", projSort: "status", projLevel: "", impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, state: "", kind: "", dstate: "", needs: null, trend: null, days: 30, bases: null, base: "", diff: null, diffShow: "", cap: "", caps: null, groups: null, capMode: "groups", capShow: "", capArea: null, capUser: "", groupShow: "", groupShut: new Set(), capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
+const PF = { data: null, family: "", fam: null, famShow: "", famMode: "sum", famArea: null, item: "", only: "", mode: "sum", area: null, projBy: "none", projSort: "status", projLevel: "", impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, reqs: null, reqOf: "", customer: "", with: "", alike: null, alikeOf: null, alikeTests: null, effort: false, state: "", kind: "", dstate: "", needs: null, trend: null, days: 30, bases: null, base: "", diff: null, diffShow: "", cap: "", caps: null, groups: null, capMode: "groups", capShow: "", capArea: null, capUser: "", groupShow: "", groupShut: new Set(), capOpen: new Set(), of: "", impact: null, picked: new Set(), tests: null, closed: "", timer: null, tried: "" };
 const PF_JOB = el("div", {});
 // Where a need stands: [words, sign, CSS class].
 const FIT = { covered: ["In the product", "✓", "f-cov"], later: ["Not in this version yet", "↑", "f-lat"], partial: ["Partly in the product", "◐", "f-par"], missing: ["Not in the product", "✕", "f-mis"], check: ["To be checked", "?", "f-chk"], own: ["Project-specific", "◇", "f-own"], open: ["Not compared", "○", "f-opn"] };
@@ -2507,7 +2516,7 @@ const kindTag = k => el("span", { class: "kind-tag k-" + (k || "none") }, KIND[k
 const pfUses = id => PF.data.relations.filter(r => r.from === id);
 const pfUsers = id => PF.data.relations.filter(r => r.to === id);
 const pfKey = x => x.jira ? jk(x.key) : el("b", { class: "jkey", translate: "no" }, x.key);
-const PF_PAGES = { "lead-portfolio": () => renderPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus() };
+const PF_PAGES = { "lead-portfolio": () => renderPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-customers": () => loadCustomers(), "lead-requests": () => loadRequests(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus() };
 
 async function loadPf() {
   if (!PROJECTS.length) { try { PROJECTS = await api("/api/projects"); } catch {} }
@@ -2548,7 +2557,7 @@ async function watchPf(started) {
   fill(PF_JOB, seen || (running && reading && PF.data?.items.every(i => i.read_at)) ? null : jobRow(p, p.about === "groups" ? { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed" } : reading ? { done: "Read from Jira with notes", cancelled: "Reading cancelled", failed: "✗ Reading failed" } : { done: "✓ Comparison finished", cancelled: "Comparison cancelled", failed: "✗ Comparison failed" },
     [p.total ? `${p.done} of ${p.total} ${reading || p.stage === "fetch" ? "projects" : "requests"}` : ""], "/api/portfolio/cancel", () => { PF.closed = p.started_at; fill(PF_JOB); }));
   if (running) { if (PF_PAGES[PAGE]) PF.timer = setTimeout(() => watchPf(true), 1000); return; }
-  if (started) { PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
+  if (started) { PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = PF.reqs = PF.alike = PF.alikeOf = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
 }
 async function comparePf(body = {}) {
   const d = PF.data, per = d.per_request || 20, all = c => FIT_ORDER.reduce((n, s) => n + (c?.[s] || 0), 0);
@@ -2643,6 +2652,9 @@ function pfPoints(d) {
   add(1, "New or changed since the last comparison", top([...new Set(open.map(r => r.from))].map(pfItem), i => toCompare([i.id])).map(([i, c]) => [i.name, plural(c, "requirement"), () => openNeeds(i.id)]), n ? ["Compare", () => comparePf({ items: [...new Set(open.map(r => r.from))] })] : null);
   add(2, "Results to be checked", top(d.items, i => i.counts?.check).map(([i, c]) => [i.name, plural(c, "requirement"), () => openNeeds(i.id, "", "check")]));
   add(d.reach.some(r => r.ncrs || r.failed) ? 3 : 2, "Open problems with the widest effect", d.reach.map(r => [r.name, howMany(Object.keys(r.projects)), () => openReach(r.item)]));
+  const clash = new Map(); for (const c of d.conflicts) if (c.verdict === "conflict") clash.set(c.product, (clash.get(c.product) || 0) + 1);
+  add(2, "Conflicting requests to products", top([...clash.keys()], id => clash.get(id)).map(([id, c]) => [pfName(id), plural(c, "conflict"), () => openRequests(id)]));
+  if (d.repeated) add(0, "Developed in several projects", [[tr1(plural(d.repeated, "requirement")), "", () => openRequests()]]);
   add(2, "Open problems relevant to several variants", top(d.families, f => f.counts.issues).map(([f, c]) => [f.name, plural(c, "capability", "capabilities"), () => openFamily(f.name)]));
   const asked = d.items.filter(i => i.counts?.asked && i.counts.pct < 100 && i.counts.open < i.counts.total);
   if (asked.length > 1) add(0, "Least provided by products", [...asked].sort((a, b) => a.counts.pct - b.counts.pct).map(i => [i.name, pctText(i.counts), () => openNeeds(i.id)]));
@@ -2950,7 +2962,7 @@ const fitLegend = signs => el("div", { class: "fit-key" }, FIT_ORDER.filter(s =>
 const pfMap = () => ({ items: PF.data.items.map(({ id, name, kind, project, components, basis, customer, family }) => ({ id, name, kind, project, components: [...components], basis, customer, family })), relations: PF.data.relations.map(({ from, to, kind, version }) => ({ from, to, kind, version })), dismissed: PF.data.dismissed || [] });
 async function savePf(map) {
   try { PF.data = await api("/api/portfolio", { method: "PUT", body: JSON.stringify(map) }); } catch (e) { msg("Error: " + e.message); return false; }
-  PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = null; pfRead(); PF_PAGES[PAGE]?.();
+  PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = PF.reqs = PF.alike = PF.alikeOf = null; pfRead(); PF_PAGES[PAGE]?.();
   if (PF.data.unread.length) runPf({ items: PF.data.unread });
   return true;
 }
@@ -3104,7 +3116,7 @@ function releaseCell(key) {
   return el("button", { type: "button", class: "linkish pt-rel", title: [tr1(LVL[r.level]), ...r.reasons.map(tr1)].join("\n"), onclick: () => openRelease(r) }, el("b", { translate: "no" }, r.version),
     el("span", { class: "pt-sub " + (r.level === "risk" ? "s-bad" : "muted") }, el("span", {}, r.release_date ? fmtDay(r.release_date) : "no release date"), r.level === "risk" ? [" · ", el("span", {}, "at risk")] : null));
 }
-const again = patch => { Object.assign(PF, patch, { needs: null, picked: new Set(), tests: null }); loadNeeds(); };
+const again = patch => { Object.assign(PF, patch, { needs: null, reqs: null, alike: null, alikeOf: null, picked: new Set(), tests: null }); loadNeeds(); };
 function itemSel(value, list, on, label) { const s = trkSel(value, list.map(i => [i.id, i.name]), on, label); s.setAttribute("translate", "no"); return s; }
 const projectSel = value => itemSel(value, [{ id: "", name: tr1("All projects") }, ...PF.data.items.filter(i => i.uses.length)], id => again({ item: id, only: "", state: "", area: null, mode: "sum" }), "Project");
 // Deltas and requirements that no product covers.
@@ -3113,9 +3125,9 @@ const sumDeltas = l => l.reduce((s, n) => { for (const k in DELTA_STATE) s[k] +=
 const openDeltas = n => (n?.open || 0) + (n?.implemented || 0);
 const deltaTitle = n => Object.keys(DELTA_STATE).filter(s => n?.[s]).map(s => `${tr1(DELTA_STATE[s][0])}: ${n[s]}`).join("\n");
 // One row per project: how it stands, how far products cover it, its tests, problems and release.
-function standingRow(rel) {
+function standingRow(rel, customer = true) {
   return i => {
-    const f = LEAD.by?.get(i.id)?.facts, uses = i.uses.map(pfName), sub = [i.customer, uses.slice(0, 2).join(", ") + (uses.length > 2 ? ` +${uses.length - 2}` : "")].filter(Boolean).join(" · ");
+    const f = LEAD.by?.get(i.id)?.facts, uses = i.uses.map(pfName), sub = [customer && i.customer, uses.slice(0, 2).join(", ") + (uses.length > 2 ? ` +${uses.length - 2}` : "")].filter(Boolean).join(" · ");
     return el("tr", { "data-project": i.id, class: "lvl-" + levelOf(i.id) },
       el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => i.uses.length ? openNeeds(i.id) : openProject(i.project) }, i.name), i.kind ? null : [" ", kindTag(i.kind)], sub ? el("div", { class: "muted pf-sub pf-cut", translate: "no", title: [i.customer, ...uses].filter(Boolean).join("\n") }, sub) : null),
       el("td", {}, statusCell(i.id)),
@@ -3168,11 +3180,13 @@ function renderNeeds() {
     p.upgrade && (p.upgrade.needs || p.upgrade.capabilities.length || p.upgrade.fixes.length) ? upgradeNote(p) : null);
   fill(box, PF_JOB,
     el("div", { class: "toolbar" }, projectSel(v.id),
-      el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope"), seg("base", "Baselines")),
+      el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope"), seg("alike", "Similar projects"), seg("base", "Baselines")),
       el("span", { class: "grow" }), menuBtn("Reports ▾", [{ label: "Status report", hint: "Status, releases and test runs of this project", onclick: () => openReport("project:" + v.id) }, { label: "Excel", hint: "Requirements, deltas and tests", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx` }]), compareBtn({ items: [v.id] })),
     basisNote(v), pfNotes({ notes: open && v.counts.open === v.counts.total ? ["These requirements have not been compared with the products yet. Select Compare to start the analysis."] : [] }),
-    PF.mode === "sum" ? [needsSummary(v), sinceLine(v.id)] : null, PF.mode === "needs" || PF.mode === "base" ? null : el("div", { class: "pf-prods" }, v.products.map(product)),
-    PF.mode === "scope" ? scopeView(v) : PF.mode === "base" ? baselineView(v) : PF.mode === "needs" ? needsList(v) : needsAreas(v));
+    PF.mode === "sum" ? [needsSummary(v), sinceLine(v.id), alikeLine(v.id)] : null, PF.mode === "sum" || PF.mode === "scope" ? el("div", { class: "pf-prods" }, v.products.map(product)) : null,
+    PF.mode === "scope" ? scopeView(v) : PF.mode === "alike" ? alikeView(v) : PF.mode === "base" ? baselineView(v) : PF.mode === "needs" ? needsList(v) : needsAreas(v));
+  // on a narrow window the chosen view can be outside the bar
+  const on = box.querySelector(".modes .on"); if (on) on.parentElement.scrollLeft = on.offsetLeft - on.parentElement.offsetLeft - 40;
 }
 // What changed in a project since last month, in one line; nothing before a second day is known.
 function sinceLine(id) {
@@ -3238,14 +3252,18 @@ function baselineView(v) {
 const verifiedOf = l => l.reduce((s, x) => { s[x.verified]++; return s; }, { passed: 0, failed: 0, not_run: 0, no_test: 0 });
 function needsSummary(v) {
   const c = v.counts, i = pfItem(v.id), t = verifiedOf(v.needs), s = v.scope, n = deltasOf(v.needs), all = openDeltas(n) + n.tested, to = (state, mode = "needs", dstate = "") => () => { Object.assign(PF, { mode, state, dstate, kind: "", area: null }); renderNeeds(); };
-  return [i && (i.customer || i.family) ? el("p", { class: "muted pf-about" }, i.customer ? [el("span", {}, "Customer:"), " ", el("b", { translate: "no" }, i.customer)] : null, i.customer && i.family ? " · " : null, i.family ? [el("span", {}, "Family:"), " ", el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openFamily(i.family) }, i.family)] : null) : null,
+  return [i && (i.customer || i.family) ? el("p", { class: "muted pf-about" }, i.customer ? [el("span", {}, "Customer:"), " ", el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openCustomer(i.customer) }, i.customer)] : null, i.customer && i.family ? " · " : null, i.family ? [el("span", {}, "Family:"), " ", el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openFamily(i.family) }, i.family)] : null) : null,
     el("div", { class: "kpis dash-kpis" },
       kpiTile(pctText(c), "requirements provided by products", { bar: fitBar(c), sub: c.asked ? [el("span", {}, `${c.covered} of ${c.asked}`), c.later ? [" · ", el("span", {}, `${c.later} not in the version yet`)] : null] : null, go: to("") }),
       c.check ? kpiTile(c.check, "to be checked", { sub: "not confirmed by the AI", cls: "s-mid", go: to("check") }) : null,
       kpiTile(openDeltas(n), "open deltas", { bar: deltaBar(n), sub: all ? `${n.tested} of ${all} closed` : null, go: to("", "needs", "todo") }),
       kpiTile(testPct(t), "requirements tested successfully", { bar: testBar(t), sub: `${t.passed} of ${testCount(t)}`, go: to("", "scope") }),
-      kpiTile(s.tests.length, "product tests to run", { sub: s.not_run ? `${s.not_run} not run yet` : null, go: to("", "scope") }))];
+      kpiTile(s.tests.length, "product tests to run", { sub: s.not_run ? `${s.not_run} not run yet` : null, go: to("", "scope") }),
+      kpiTile(hoursText(v.effort.minutes), "test effort left", { sub: el("span", {}, daysText(v.effort.minutes)), go: to("", "scope") }))];
 }
+// The test effort in hours, and in days of eight hours.
+const hoursText = m => `${m < 600 ? Math.ceil(m / 30) / 2 : Math.round(m / 60)} h`;
+const daysText = m => m ? `about ${m < 4800 ? Math.max(.1, Math.round(m / 48) / 10) : Math.round(m / 480)} person-days` : "no tests left";
 const deltasOf = l => l.reduce((s, x) => { if (x.state) s[x.state]++; return s; }, { open: 0, implemented: 0, tested: 0 });
 // What the deltas are about, and how many of each type are closed.
 function deltaTypes(v) {
@@ -3384,18 +3402,36 @@ function scopeView(v) {
       : el("p", { class: "muted" }, "The capabilities in use have no tests in the product."),
     s.reuse_untested ? el("p", { class: "s-mid" }, `${plural(s.reuse_untested, "requirement")} in the product without a test in the product or in the project: ${s.reuse.filter(x => !x.tests.length && !x.product_tests.length).map(x => x.key).join(", ")}`) : null);
   return [el("p", { class: "muted", style: "margin:0 0 8px" }, "Test effort is focused on the differences between project and product: existing product tests for what the product provides, additional tests for deltas, and complete tests for functions the product does not provide."),
+    effortCard(v.effort),
     folds(foldRow("pf-reuse", "Run the product's tests", all, s.not_run ? `${s.not_run} not run in this project yet` : "all run in this project", reuse, true),
       foldRow("pf-delta", "Test the deltas", s.delta.length, noTest(s.delta_untested), s.delta.length ? table(["Requirement", "Delta", "Tests in this project"], s.delta.map(needRow)) : el("p", { class: "muted" }, "No deltas to test."), true),
       foldRow("pf-full", "Test completely", s.full.length, noTest(s.full_untested), s.full.length ? table(["Requirement", "Delta", "Tests in this project"], s.full.map(needRow)) : el("p", { class: "muted" }, "No requirements outside the products."), true)),
     s.to_check ? el("p", { class: "s-mid" }, `${plural(s.to_check, "requirement")} to be checked and not listed here.`) : null, v.counts.open ? el("p", { class: "muted" }, `${plural(v.counts.open, "requirement")} not compared yet and not listed here.`) : null];
 }
-async function makeExecution(v, tests, title = "Product tests in") {
+// How much testing is left, by minutes per test that can be changed.
+const EFFORT = { product: "Run the product's tests", own: "Run the project's own tests", delta: "Write and run tests for deltas without a test", full: "Write and run tests for requirements outside the products", untested: "Write and run tests for requirements that the product provides without a test" };
+function effortCard(e) {
+  const rows = e.rows.filter(r => r.all), body = rows.map(r => el("tr", { "data-effort": r.what }, el("td", {}, EFFORT[r.what]), el("td", { class: "num" }, el("span", {}, `${r.left} of ${r.all}`)), el("td", { class: "num" }, el("span", {}, `${r.minutes} min`)), el("td", { class: "num" }, el("b", {}, hoursText(r.total)))));
+  if (!rows.length) return null;
+  return el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Test effort left"), el("b", {}, hoursText(e.minutes)), el("span", { class: "muted pf-sub" }, daysText(e.minutes)), el("span", { class: "grow" }), el("button", { class: "small", onclick: () => editRates(e.rates) }, "Change the estimate…")),
+    sumTable(["Work", ["Left"], ["Per test"], ["Effort"]], el("tbody", {}, body), "pf-slim pf-effort"),
+    el("p", { class: "muted pf-sub", style: "margin:0; padding:7px 10px" }, "Estimate: tests that have passed in this project are not counted.", e.to_check ? [" ", el("span", {}, `${plural(e.to_check, "requirement")} to be checked and not included.`)] : null));
+}
+async function editRates(r) {
+  const field = (k, label) => { const i = el("input", { type: "number", min: 0, max: 2400, step: 5, value: r[k], "data-rate": k }); return [k, i, askField(label, i)]; };
+  const all = [field("run", "Run an existing test"), field("delta", "Write and run the test of a delta"), field("full", "Write and run all tests of a requirement")];
+  const rates = await askForm({ title: "Estimate of the test effort", message: "Minutes per test. The values apply to all projects and are stored in this app only." }, all.map(f => f[2]), () => all.every(f => f[1].reportValidity()) ? Object.fromEntries(all.map(([k, i]) => [k, Math.round(+i.value || 0)])) : null);
+  if (!rates) return;
+  try { await api("/api/portfolio/effort", { method: "PUT", body: JSON.stringify(rates) }); } catch (e) { return msg("Error: " + e.message); }
+  again({}); msg("Saved.");
+}
+async function makeExecution(v, tests, title = "Product tests in", of = "") {
   const vs = pfItem(v.id)?.versions || [], ver = trkSel("", [["", "No version"], ...vs.map(x => [x, x])], () => {}, "Fix version");
   const summary = await ask(`Creates a test execution with ${plural(tests.length, "test")} in the Jira project ${v.project}.`, { title: "Create test execution", ok: "Create in Jira", needs: { kinds: ["execution"], project: v.project },
     input: { label: "Name", required: true, value: tr1(title) + ` ${v.name}` }, extra: askField("Fix version", ver) });
   if (!summary) return;
   try {
-    const r = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/execution`, { method: "POST", body: JSON.stringify({ summary, tests, version: ver.value }) });
+    const r = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/execution`, { method: "POST", body: JSON.stringify({ summary, tests, version: ver.value, of }) });
     if (r.dry_run) return msg(`Dry run: a test execution with ${plural(tests.length, "test")} would be created. Nothing was changed in Jira.`);
     if (r.error) return msg("Error: " + r.error);
     msg(el("span", {}, el("span", {}, "Created:"), " ", jk(r.key)));
@@ -3575,15 +3611,177 @@ function asksView(v) {
   if (!v.asks.length) return el("div", { class: "empty" }, v.users.length ? "No open requests. This product provides all requirements of its projects." : "No project uses it yet.");
   const add = async g => {
     const ok = await ask([`Adds the request to the missing stories of ${v.name}, where a story can be drafted from it. Nothing is created in Jira.`], { title: "Add to missing stories", ok: "Add", list: g.needs.map(n => `${n.name} · ${n.key}: ${n.text}`) });
-    if (!ok) return;
-    try { await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/request`, { method: "POST", body: JSON.stringify({ needs: g.needs.map(n => ({ item: n.item, need: n.id })) }) }); }
-    catch (e) { return msg("Error: " + e.message); }
-    msg(el("span", {}, el("span", {}, "Added to the missing stories."), " ", el("button", { class: "linkish", onclick: () => openProject(v.project, "stories") }, "Open")));
+    if (ok) addRequest(v.id, g.needs);
   };
-  return [el("p", { class: "muted", style: "margin:0 0 8px" }, "Requirements that projects implement themselves because the product provides them only partly or not at all. Similar requirements of several projects are grouped and listed first as candidates for the product."),
+  return [v.conflicts.length ? el("div", { class: "lr-list card pf-asks" }, v.conflicts.map(c => clashRow(c))) : null,
+    el("p", { class: "muted", style: "margin:0 0 8px" }, "Requirements that projects implement themselves because the product provides them only partly or not at all. Similar requirements of several projects are grouped and listed first as candidates for the product."),
     el("div", { class: "lr-list card pf-asks" }, v.asks.map(g => el("div", { class: "lr-row" }, el("div", { class: "pf-askn" + (g.projects > 1 ? " many" : "") }, el("b", {}, g.projects), el("small", {}, g.projects === 1 ? "project" : "projects")),
-      el("div", {}, g.needs.map(n => el("div", { class: "pf-ask" }, fitChip(n.status), " ", pfKey(n), " ", el("span", { translate: "no" }, n.text), el("span", { class: "muted pf-sub", translate: "no" }, ` · ${n.name}`), n.delta ? el("div", { class: "pf-sub" }, el("span", { class: "muted" }, "Delta:"), " ", el("span", { translate: "no" }, n.delta)) : null, deltaTags(n)))),
+      el("div", {}, g.needs.map(n => askLine(n))),
       el("button", { class: "small", onclick: () => add(g) }, "Add to missing stories…"))))];
+}
+// A requirement of a project among those of others; `tag`: what makes it stand out.
+const askLine = (n, tag) => el("div", { class: "pf-ask" }, fitChip(n.status), " ", pfKey(n), " ", el("span", { translate: "no" }, n.text), el("span", { class: "muted pf-sub", translate: "no" }, ` · ${n.name}`), tag ? [" ", el("span", { class: "run todo" }, tag)] : null, deltaTags(n), n.delta ? el("div", { class: "pf-sub" }, el("span", { class: "muted" }, "Delta:"), " ", el("span", { translate: "no" }, n.delta)) : null);
+async function addRequest(id, needs) {
+  try { await api(`/api/portfolio/items/${encodeURIComponent(id)}/request`, { method: "POST", body: JSON.stringify({ needs: needs.map(n => ({ item: n.item, need: n.id })) }) }); }
+  catch (e) { return msg("Error: " + e.message); }
+  msg(el("span", {}, el("span", {}, "Added to the missing stories."), " ", el("button", { class: "linkish", onclick: () => openProject(pfItem(id).project, "stories") }, "Open")));
+}
+
+// ---- requests: what projects ask of the same product otherwise, and what several develop
+const CLASH = { conflict: ["Conflict", "fail", "The product needs a setting or a variant to meet all of them."], strictest: ["Different values", "todo", "A product that meets the strictest request meets all of them."] };
+function openRequests(product = "") { Object.assign(PF, { reqOf: product }); delete searches["pf-req-q"]; showTab("lead-requests"); }
+async function getRequests() { if (!PF.reqs) PF.reqs = await api("/api/portfolio/requests"); return PF.reqs; }
+async function settleClash(c, none) {
+  try { await api(`/api/portfolio/items/${encodeURIComponent(c.product)}/conflicts/${encodeURIComponent(c.id)}`, { method: none ? "POST" : "DELETE" }); } catch (e) { return msg("Error: " + e.message); }
+  PF.reqs = PF.caps = null; PF_PAGES[PAGE]?.();
+  if (none) msg(el("span", {}, el("span", {}, "Marked as no conflict."), " ", el("button", { class: "linkish", onclick: () => settleClash(c, false) }, "Undo"))); else msg("Saved.");
+}
+function clashRow(c, { product = false, settled = false } = {}) {
+  const [label, cls, hint] = CLASH[c.verdict], main = c.needs.filter(n => n.named), rest = c.needs.filter(n => !n.named), strict = c.verdict === "strictest";
+  return el("div", { class: "lr-row pf-clash", "data-clash": c.id, "data-text": [c.name, c.note, c.cap?.key, c.cap?.text, ...c.needs.flatMap(n => [n.name, n.key, n.text, n.delta])].join(" ").toLowerCase() }, el("div", {},
+      el("div", { class: "pf-clash-h" }, el("span", { class: "run " + cls }, label), DELTA_KIND[c.kind] ? el("span", { class: "run todo" }, DELTA_KIND[c.kind]) : null,
+        product ? el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openCaps(c.product, "asks") }, c.name) : null, c.cap ? el("span", {}, pfKey(c.cap), " ", el("span", { translate: "no" }, c.cap.text)) : el("span", { class: "muted" }, "Not in the product")),
+      c.note ? el("p", { translate: "no" }, c.note) : null, el("p", { class: "muted pf-sub" }, hint),
+      (main.length ? main : rest).map(n => askLine(n, strict && main.length ? "Strictest request" : "")),
+      main.length && rest.length ? el("details", { class: "pf-rest" }, el("summary", {}, strict ? `Other requests (${rest.length})` : `Also affected (${rest.length})`), rest.map(n => askLine(n))) : null),
+    settled ? el("button", { class: "small", onclick: () => settleClash(c, false) }, "Undo") : el("button", { class: "small", title: "The requests do not contradict each other. The result is retained until one of the texts changes.", onclick: () => settleClash(c, true) }, "No conflict"));
+}
+async function loadRequests() {
+  return pfPage("lead-requests", async box => {
+    if (!PF.data.relations.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No relations defined. Specify which projects use which products first.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+    try { await getRequests(); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); }
+    if (onPage("lead-requests")) renderRequests();
+  });
+}
+function renderRequests() {
+  const v = PF.reqs, box = $("#lead-requests"), names = new Map([...v.conflicts.map(c => [c.product, c.name]), ...v.repeated.flatMap(g => g.products.map(p => [p.id, p.name]))]), products = [...names].sort((a, b) => a[1].localeCompare(b[1]));
+  if (!names.has(PF.reqOf)) PF.reqOf = "";
+  const of = PF.reqOf, clashes = v.conflicts.filter(c => !of || c.product === of), groups = v.repeated.filter(g => !of || g.products.some(p => p.id === of)), settled = v.settled.filter(c => !of || c.product === of), many = clashes.length + groups.length > 6;
+  const pick = products.length > 1 ? itemSel(of, [{ id: "", name: tr1("All products") }, ...products.map(([id, name]) => ({ id, name }))], x => { PF.reqOf = x; renderRequests(); }, "Product") : null;
+  const head = (title, n, hint) => el("div", { class: "pf-req-h" }, el("h3", { class: "dash-h" }, title, " ", el("span", { class: "seg-n" }, n)), el("p", { class: "muted pf-sub" }, hint));
+  const group = g => el("div", { class: "lr-row", "data-group": "", "data-text": [...g.products.map(p => p.name), ...g.needs.flatMap(n => [n.name, n.key, n.text, n.delta])].join(" ").toLowerCase() }, el("div", { class: "pf-askn many" }, el("b", {}, g.projects), el("small", {}, "projects")),
+    el("div", {}, g.needs.map(n => askLine(n)), g.products.length ? el("div", { class: "pf-sub pf-in" }, el("span", { class: "muted" }, "Products in use:"), " ", g.products.map((p, i) => [i ? ", " : "", el("span", { translate: "no" }, p.name)]), g.family ? [" · ", el("span", { class: "muted" }, "Family:"), " ", el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openFamily(g.family) }, g.family)] : null) : null),
+    g.products.length ? el("button", { class: "small", onclick: () => requestForm(g) }, "Add to missing stories…") : null);
+  fill(box, PF_JOB, el("div", { class: "toolbar" }, pick, many ? [searchBox("pf-req-q", "Search requirements…", "#lead-requests .lr-row[data-text]", "#pf-req-hits"), el("span", { id: "pf-req-hits", class: "muted" })] : null, el("span", { class: "grow" }),
+      clashes.length + groups.length ? el("a", { class: "button", href: "/api/portfolio/requests.xlsx", download: "" }, "Excel") : null, compareBtn()),
+    v.checked ? null : el("div", { class: "banner" }, "Not determined yet. The next comparison also determines conflicting requests and requirements that several projects develop."),
+    clashes.length ? [head("Conflicting requests", clashes.length, "Projects request different behavior or values for the same capability of a product."), el("div", { class: "lr-list card pf-asks" }, clashes.map(c => clashRow(c, { product: true })))] : null,
+    groups.length ? [head("Developed in several projects", groups.length, "Several projects develop the same requirement separately because no product provides it. Developing it in a product avoids duplicate work."), el("div", { class: "lr-list card pf-asks" }, groups.map(group))] : null,
+    v.checked && !clashes.length && !groups.length ? el("div", { class: "empty" }, "✓ No conflicting requests, and no requirement is developed in several projects.") : null,
+    settled.length ? folds(foldRow("pf-settled", "Marked as no conflict", settled.length, null, el("div", { class: "pf-asks" }, settled.map(c => clashRow(c, { product: true, settled: true }))))) : null);
+}
+// Into which product a requirement of several projects goes: only of projects that use the product.
+async function requestForm(g) {
+  let to = g.products.some(p => p.id === PF.reqOf) ? PF.reqOf : g.products[0].id;
+  const list = el("ul", { class: "ask-list", translate: "no" }), left = el("p", { class: "muted" }), within = () => g.needs.filter(n => pfUses(n.item).some(r => r.to === to));
+  const draw = () => { const l = within(), out = g.needs.length - l.length; fill(list, l.map(n => el("li", {}, `${n.name} · ${n.key}: ${n.text}`))); left.hidden = !out; fill(left, out ? `${plural(out, "requirement")} not included: the project does not use this product.` : ""); };
+  draw();
+  const ok = await askForm({ title: "Add to missing stories", message: "Adds the request to the missing stories of the product, where a story can be drafted from it. Nothing is created in Jira.", ok: "Add", focus: g.products.length > 1 ? "select" : ".primary" },
+    [g.products.length > 1 ? askField("Product", itemSel(to, g.products, x => { to = x; draw(); }, "Product")) : null, list, left].filter(Boolean), () => ({ to, needs: within() }));
+  if (ok) addRequest(ok.to, ok.needs);
+}
+
+// ---- similar projects: whose tests and solutions can be used again
+async function getAlike(id) { if (PF.alike?.id !== id) PF.alike = await api(`/api/portfolio/items/${encodeURIComponent(id)}/alike`); return PF.alike; }
+const openAlike = other => { Object.assign(PF, { mode: "alike", with: other, alikeOf: null, area: null, state: "", kind: "", dstate: "" }); renderNeeds(); };
+// The project most like this one, in one line.
+function alikeLine(id) {
+  const p = el("p", { class: "muted pf-about", hidden: "" });
+  getAlike(id).then(({ items: [x] }) => {
+    if (!x) return;
+    p.hidden = false;
+    fill(p, el("span", {}, "Most similar project:"), " ", el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openAlike(x.id) }, x.name), " · ", el("span", {}, `${x.same} of ${plural(x.of, "requirement")} in common`), x.tests ? [" · ", el("span", {}, `${plural(x.tests, "test")} to reuse`)] : null);
+  }).catch(() => {});
+  return p;
+}
+function alikeView(v) {
+  const box = el("div", { id: "pf-alike" }), url = `/api/portfolio/items/${encodeURIComponent(v.id)}/alike`;
+  const back = () => { Object.assign(PF, { with: "", alikeOf: null }); draw(); };
+  const draw = async () => {
+    try {
+      const { items } = await getAlike(v.id);
+      if (!items.some(i => i.id === PF.with)) PF.with = "";
+      if (PF.with && !(PF.alikeOf?.id === v.id && PF.alikeOf.with === PF.with)) {
+        PF.alikeOf = await api(`${url}?with=${encodeURIComponent(PF.with)}`);
+        // at first those of requirements that have no test here yet
+        PF.alikeTests = new Set(PF.alikeOf.rows.filter(r => !r.mine.tests).flatMap(r => r.theirs.tests.map(t => t.key)));
+      }
+      if (PF.mode === "alike" && PF.item === v.id) PF.with ? pair(PF.alikeOf) : list(items);
+    } catch (e) { fill(box, errorBox(e.message)); }
+  };
+  const list = items => fill(box, el("p", { class: "muted", style: "margin:0 0 8px" }, "Projects with corresponding requirements: they use the same capabilities of a product, or develop the same requirement themselves. Their tests and solutions can be reused."),
+    items.length ? el("div", { class: "card pf-list" }, sumTable(["Project", "Requirements in common", ["Tests to reuse"], ["Tested deltas"], "Tested successfully"], el("tbody", {}, items.map(i => el("tr", { "data-alike": i.id },
+      el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openAlike(i.id) }, i.name), i.variant ? [" ", el("span", { class: "run todo" }, "Variant")] : null, i.customer ? el("div", { class: "muted pf-sub", translate: "no" }, i.customer) : null),
+      el("td", {}, el("div", { class: "pf-fig2" }, el("b", {}, i.pct + "%"), shareBar(i.same, i.of)), el("div", { class: "muted pf-sub" }, `${i.same} of ${i.of}`)), numCell(i.tests), numCell(i.solved), el("td", {}, `${i.done}%`)))))) : el("div", { class: "empty" }, v.counts.open === v.counts.total ? "Compare the requirements of this project first." : "No other project has a comparable share of the same requirements."));
+  const pair = p => {
+    const keys = [...new Map(p.rows.flatMap(r => r.theirs.tests).map(t => [t.key, t])).keys()], n = keys.filter(k => PF.alikeTests.has(k)).length;
+    const ran = r => r ? el("span", { class: "run " + (/^pass/i.test(r.status) ? "pass" : /^fail/i.test(r.status) ? "fail" : "other"), title: r.execution }, r.status) : el("span", { class: "muted" }, "not run");
+    const tick = (on, change, label) => el("input", { type: "checkbox", "aria-label": label, ...(on ? { checked: "" } : {}), onchange: e => { change(e.target.checked); pair(p); } });
+    const side = x => [fitChip(x.status), " ", pfKey(x), " ", el("span", { translate: "no" }, x.text), x.delta ? el("div", { class: "pf-sub" }, el("span", { class: "muted" }, "Delta:"), " ", el("span", { translate: "no" }, x.delta)) : null, deltaTags(x)];
+    const row = r => el("tr", { "data-pair": r.mine.id, "data-text": [r.mine.key, r.mine.text, r.theirs.key, r.theirs.text, r.mine.delta, r.theirs.delta].join(" ").toLowerCase() },
+      el("td", {}, side(r.mine), el("div", { class: "muted pf-sub" }, r.mine.tests ? plural(r.mine.tests, "test") : "no test yet")), el("td", {}, side(r.theirs)),
+      el("td", {}, r.theirs.tests.length ? r.theirs.tests.map(t => el("label", { class: "pf-take" }, tick(PF.alikeTests.has(t.key), on => on ? PF.alikeTests.add(t.key) : PF.alikeTests.delete(t.key), t.key), el("span", {}, jk(t.key), " ", el("span", { translate: "no" }, t.summary || ""), " ", ran(t.result)))) : el("span", { class: "muted" }, "no test")));
+    fill(box, el("div", { class: "toolbar" }, el("button", { onclick: back }, "‹ All similar projects"), el("b", { translate: "no" }, p.name), el("span", { class: "muted" }, `${p.rows.length} of ${plural(p.of, "requirement")} in common`), el("span", { class: "grow" }), p.rows.length > 8 ? searchBox("pf-alike-q", "Search requirements…", "#pf-alike tr[data-pair]", "") : null, el("button", { onclick: () => openNeeds(p.with) }, "Open the project")),
+      keys.length ? el("div", { class: "toolbar" }, el("label", { class: "pf-take" }, tick(n === keys.length, on => { PF.alikeTests = new Set(on ? keys : []); }, "Select all tests"), el("span", {}, "Select all tests")), el("button", { class: n ? "primary" : "", ...(n ? {} : { disabled: "" }), onclick: () => makeExecution(v, keys.filter(k => PF.alikeTests.has(k)), "Reused tests in", p.with) }, n ? `Create test execution with ${plural(n, "test")}…` : "Create test execution…"), el("span", { class: "muted pf-sub" }, "Selected first: tests of requirements that have no test in this project.")) : null,
+      el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable pf-pair" }, el("thead", {}, el("tr", {}, el("th", { translate: "no" }, v.name), el("th", { translate: "no" }, p.name), el("th", {}, "Tests to reuse"))), el("tbody", {}, p.rows.map(row))))));
+  };
+  fill(box, loadingBox()); draw();
+  return box;
+}
+
+// ---- customers: all projects of one customer together
+const customersOf = () => { const l = PF.data.items.filter(i => i.customer && i.kind !== "product"); return [...new Set(l.map(i => i.customer))].sort((a, b) => a.localeCompare(b)).map(name => ({ name, items: l.filter(i => i.customer === name) })); };
+function openCustomer(name) { PF.customer = name; showTab("lead-customers"); }
+const customerSel = (value, all) => { const s = trkSel(value, [["", tr1("All customers")], ...all.map(c => [c.name, c.name])], x => { PF.customer = x; loadCustomers(); }, "Customer"); s.setAttribute("translate", "no"); return s; };
+async function loadCustomers() {
+  const standing = PREFS.pinned.length ? loadStanding().then(() => null, e => e) : null;
+  return pfPage("lead-customers", async box => {
+    const all = customersOf();
+    if (!all.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No customers defined. Enter the customer of each project under Products and relations.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+    if (all.length === 1) PF.customer = all[0].name;
+    if (!all.some(c => c.name === PF.customer)) PF.customer = "";
+    const e = await standing;
+    if (!onPage("lead-customers")) return;
+    if (e) return fill(box, PF_JOB, errorBox(e.message));
+    const draw = () => { if (onPage("lead-customers")) PF.customer ? renderCustomer(all) : renderCustomers(all); };
+    try { await getRequests(); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); }
+    draw(); followRuns(() => loadCustomers());
+    if (!LEAD.releases) { try { LEAD.releases = await api("/api/lead/releases"); LEAD.jiraError = null; } catch (e) { LEAD.jiraError = e.message; } draw(); }
+  });
+}
+const customerSum = c => ({ cover: sumFit(c.items.map(i => i.counts).filter(Boolean)), deltas: sumDeltas(c.items.map(i => i.deltas)), tested: sumTests(c.items.map(i => i.tested)), issues: c.items.reduce((n, i) => n + i.open_issues, 0), minutes: c.items.reduce((n, i) => n + (i.minutes_left || 0), 0) });
+// The first release ahead of all projects of the customer, else the last one that is overdue.
+function customerRelease(c) {
+  const l = [...new Set(c.items.map(i => i.project))].map(nextRelease).filter(Boolean), next = l.filter(r => r.release_date && !(r.days_left < 0)).sort((a, b) => a.days_left - b.days_left)[0] || l[0];
+  return next ? releaseCell(next.project) : releaseCell(c.items[0].project);
+}
+function renderCustomers(all) {
+  const loose = PF.data.items.filter(i => isProject(i) && !i.customer).length;
+  const row = c => { const s = customerSum(c); return el("tr", { "data-customer": c.name }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openCustomer(c.name) }, c.name), el("div", { class: "muted pf-sub", translate: "no", title: c.items.map(i => i.name).join("\n") }, c.items.slice(0, 2).map(i => i.name).join(", ") + (c.items.length > 2 ? ` +${c.items.length - 2}` : ""))),
+    el("td", { class: "pf-sub" }, levelWords(c.items.map(i => i.id))), el("td", {}, coverCell(s.cover)), el("td", { class: "num", title: deltaTitle(s.deltas) || null }, openDeltas(s.deltas)), el("td", {}, testCell(s.tested)), numCell(s.issues), el("td", { class: "num" }, s.minutes ? hoursText(s.minutes) : el("span", { class: "muted" }, "–")), el("td", {}, customerRelease(c)),
+    el("td", { class: "pt-go" }, menuBtn("⋯", [{ label: "Status report", onclick: () => openReport("customer:" + c.name) }], { cls: "small", title: "Actions", aria: "Actions" }))); };
+  fill($("#lead-customers"), PF_JOB, el("div", { class: "toolbar" }, customerSel("", all), el("span", { class: "grow" }), el("button", { onclick: () => editPf() }, "Products and relations")),
+    el("div", { class: "card pt-card" }, sumTable(["Customer", "Status", "Provided by products", ["Open deltas"], "Tested successfully", ["NCRs, bugs"], ["Test effort left"], "Next release", ""], el("tbody", {}, all.map(row)), "pf-stand")),
+    loose ? el("p", { class: "muted" }, `${plural(loose, "project")} without a customer.`) : null, el("div", { class: "pf-keys" }, fitLegend(), testLegend()));
+}
+function renderCustomer(all) {
+  const c = all.find(x => x.name === PF.customer), s = customerSum(c), d = PF.data, ids = new Set(c.items.map(i => i.id)), n = s.deltas, closed = n.tested, rel = c.items.some(i => i.uses.length);
+  // which products they use, in which versions, and what is open there
+  const uses = d.relations.filter(r => ids.has(r.from)), products = [...new Set(uses.map(r => r.to))].map(id => ({ id, by: uses.filter(r => r.to === id), hit: Object.keys(reachOf(id)?.projects || {}).filter(p => ids.has(p)), clash: PF.reqs.conflicts.filter(x => x.product === id && x.needs.some(q => ids.has(q.item))) })).sort((a, b) => b.by.length - a.by.length || pfName(a.id).localeCompare(pfName(b.id)));
+  const clashes = products.flatMap(p => p.clash), productRow = p => el("tr", { "data-product": p.id }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openCaps(p.id) }, pfName(p.id))),
+    el("td", {}, p.by.map(r => el("div", {}, el("span", { translate: "no" }, pfName(r.from)), r.version ? [" ", el("span", { class: "ver-pill", translate: "no", title: tr1("Version in use") }, r.version)] : null))),
+    el("td", {}, p.hit.length ? el("button", { type: "button", class: "linkish s-mid", onclick: () => openReach(p.id, null, p.hit.length === 1 ? p.hit[0] : "") }, howMany(p.hit)) : el("span", { class: "muted" }, "none")), numCell(p.clash.length, "s-mid"));
+  fill($("#lead-customers"), PF_JOB, el("div", { class: "toolbar" }, all.length > 1 ? customerSel(c.name, all) : el("b", { translate: "no" }, c.name), el("span", { class: "grow" }), el("button", { onclick: () => openReport("customer:" + c.name) }, "Status report")),
+    el("div", { class: "kpis dash-kpis" },
+      rel ? kpiTile(pctText(s.cover), "requirements provided by products", { bar: s.cover?.asked ? fitBar(s.cover) : null, sub: s.cover?.asked ? `${s.cover.covered} of ${s.cover.asked}` : "not compared yet" }) : null,
+      rel ? kpiTile(openDeltas(n), "open deltas", { bar: deltaBar(n), sub: openDeltas(n) + closed ? `${closed} of ${openDeltas(n) + closed} closed` : null }) : null,
+      kpiTile(testPct(s.tested), "requirements tested successfully", { bar: testBar(s.tested), sub: testCount(s.tested) ? `${s.tested.passed} of ${testCount(s.tested)}` : null }),
+      kpiTile(s.issues, "open NCRs and bugs", { cls: s.issues ? "s-mid" : "" }),
+      rel ? kpiTile(hoursText(s.minutes), "test effort left", { sub: el("span", {}, daysText(s.minutes)) }) : null),
+    el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Projects", " ", el("span", { class: "seg-n" }, c.items.length))), sumTable(["Project", "Status", ...(rel ? ["Provided by products", ["Open deltas"]] : []), "Tested successfully", ["NCRs, bugs"], "Next release", ""], el("tbody", {}, c.items.map(standingRow(rel, false))), "pf-stand")),
+    products.length ? el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Products in use", " ", el("span", { class: "seg-n" }, products.length))), sumTable(["Product", "Used in", "Open problems affect", ["Conflicting requests"]], el("tbody", {}, products.map(productRow)))) : null,
+    clashes.length ? [el("div", { class: "pf-req-h" }, el("h3", { class: "dash-h" }, "Conflicting requests", " ", el("span", { class: "seg-n" }, clashes.length))), el("div", { class: "lr-list card pf-asks" }, clashes.map(x => clashRow(x, { product: true })))] : null,
+    el("div", { class: "pf-keys" }, rel ? fitLegend() : null, testLegend()), statusRule());
 }
 
 // ---- families: the variants of a product or project side by side

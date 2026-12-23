@@ -50,7 +50,18 @@ pub fn normalize(mut v: Vec<f32>) -> Vec<f32> {
 
 /// Cosine similarity of two normalised vectors.
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+    // eight sums side by side: the compiler can use vector instructions for them
+    let n = a.len().min(b.len());
+    let (x, y) = (a[..n].chunks_exact(8), b[..n].chunks_exact(8));
+    let rest = x.remainder().iter().zip(y.remainder());
+    let rest: f32 = rest.map(|(p, q)| p * q).sum();
+    let mut sums = [0f32; 8];
+    for (p, q) in x.zip(y) {
+        for i in 0..8 {
+            sums[i] += p[i] * q[i];
+        }
+    }
+    sums.iter().sum::<f32>() + rest
 }
 
 fn text_key(text: &str) -> String {

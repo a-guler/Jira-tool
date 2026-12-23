@@ -17,8 +17,13 @@
 //!   epics of Jira, or groups found by the AI. ([`groups`])
 //! - The figures of each day are kept, to tell what changed since last month ([`trend`]); how a
 //!   project stands at a milestone can be frozen, to tell what changed since then. ([`baseline`])
+//! - Projects among themselves: what several develop each for itself and which requests to a product
+//!   contradict each other ([`requests`]), which one resembles another ([`alike`]), and how much
+//!   testing is left in each ([`effort`]).
+pub mod alike;
 pub mod baseline;
 pub mod compare;
+pub mod effort;
 pub mod export;
 pub mod family;
 pub mod groups;
@@ -26,6 +31,7 @@ pub mod joint;
 mod picture;
 pub mod proof;
 pub mod read;
+pub mod requests;
 pub mod scope;
 pub mod trend;
 pub mod views;
@@ -341,14 +347,20 @@ pub(crate) fn groups_key(id: &str) -> String {
 pub(crate) fn fit_key(r: &Relation) -> String {
     format!("portfolio:fit:{}", r.id())
 }
-/// Needs of several projects that ask a product for the same: "portfolio:asks:<id>"; or stories
-/// that several variants have but not the first one of their family: "portfolio:asks:~<family>".
+/// Needs of several projects that ask a product for the same: "portfolio:asks:<id>"; stories
+/// that several variants have but not the first one of their family: "portfolio:asks:~<family>"; or
+/// the same needs of all projects that no product provides: "portfolio:asks:*".
 pub(crate) fn asks_key(id: &str) -> String {
     format!("portfolio:asks:{id}")
 }
 /// What the products an item uses cover together.
 pub(crate) fn joint_key(id: &str) -> String {
     format!("portfolio:joint:{id}")
+}
+
+/// Which requests of projects to a product contradict each other.
+pub(crate) fn clash_key(id: &str) -> String {
+    format!("portfolio:clashes:{id}")
 }
 
 /// Where a need stands. The order is the one between several products: the best counts.

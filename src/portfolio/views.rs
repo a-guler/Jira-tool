@@ -5,9 +5,11 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use super::compare::{fit, state, wanted, Fit, Match};
+use super::effort::{rates, Rates};
 use super::groups::Groups;
 use super::joint::{joints, Joints, Whole};
 use super::read::{project_of, side, Ability, Ran, Side};
+use super::requests::{clashes, Clashes, ALL};
 use super::{asks_key, pair, rank, tally, Followed, Item, Map, Relation};
 use super::{CHECK, COVERED, LATER, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::Analyzer;
@@ -18,13 +20,17 @@ use crate::release::{failed, passed};
 pub struct World {
     pub map: Map,
     pub(super) sides: HashMap<String, Side>,
-    fits: HashMap<String, Fit>,
+    pub(super) fits: HashMap<String, Fit>,
     /// Needs, or stories of variants, that ask for the same: by product or family
     pub(super) asks: HashMap<String, Vec<Vec<String>>>,
     /// Of the products that have groups of their own
     pub(super) groups: HashMap<String, Groups>,
     /// What the products an item uses cover together: by item
     pub(super) joints: HashMap<String, Joints>,
+    /// Which requests to a product contradict each other: by product
+    pub(super) clashes: HashMap<String, Clashes>,
+    /// Minutes per test
+    pub(super) rates: Rates,
 }
 
 /// `v` came after `used`, by release date where both have one, else by their order in Jira.
@@ -151,7 +157,7 @@ impl World {
     pub fn load(a: &Analyzer, followed: &[Followed]) -> Result<Self> {
         let map = a.portfolio_map(followed)?;
         let (mut sides, mut fits, mut asks) = (HashMap::new(), HashMap::new(), HashMap::new());
-        let (mut groups, mut joint) = (HashMap::new(), HashMap::new());
+        let (mut groups, mut joint, mut clash) = (HashMap::new(), HashMap::new(), HashMap::new());
         for i in &map.items {
             let own = super::groups::groups(&a.store, &i.id)?;
             if let Some(mut s) = side(&a.store, &i.id)? {
@@ -160,6 +166,7 @@ impl World {
             }
             groups.extend(own.map(|m| (i.id.clone(), m)));
             joint.insert(i.id.clone(), joints(&a.store, &i.id)?);
+            clash.insert(i.id.clone(), clashes(&a.store, &i.id)?);
             if let Some(v) = a.store.get_setting(&asks_key(&i.id))? {
                 asks.insert(i.id.clone(), serde_json::from_value(v).unwrap_or_default());
             }
@@ -169,7 +176,9 @@ impl World {
                 fits.insert(r.id(), f);
             }
         }
-        for key in map.families().iter().map(super::family::Family::key) {
+        let families = map.families();
+        let of_families = families.iter().map(super::family::Family::key);
+        for key in of_families.chain([ALL.to_string()]) {
             if let Some(v) = a.store.get_setting(&asks_key(&key))? {
                 asks.insert(key, serde_json::from_value(v).unwrap_or_default());
             }
@@ -181,6 +190,8 @@ impl World {
             asks,
             groups,
             joints: joint,
+            clashes: clash,
+            rates: rates(&a.store)?,
         })
     }
 
@@ -194,6 +205,8 @@ impl World {
             asks: HashMap::new(),
             groups: HashMap::new(),
             joints: HashMap::new(),
+            clashes: HashMap::new(),
+            rates: Rates::default(),
         }
     }
 
@@ -314,7 +327,7 @@ impl World {
     }
 
     /// What the project has to add for a need, and what that is about.
-    fn delta<'a>(whole: &Whole<'a>, stands: &[Stand<'a>]) -> (&'a str, &'a str) {
+    pub(super) fn delta<'a>(whole: &Whole<'a>, stands: &[Stand<'a>]) -> (&'a str, &'a str) {
         if whole.status != PARTIAL && whole.status != MISSING {
             return ("", "");
         }
@@ -342,7 +355,7 @@ impl World {
         )
     }
 
-    fn test_row(&self, of: &str, project: &str, key: &str) -> Value {
+    pub(super) fn test_row(&self, of: &str, project: &str, key: &str) -> Value {
         let summary = [of, project]
             .iter()
             .filter_map(|id| self.sides.get(*id)?.tests.get(key))
@@ -387,6 +400,12 @@ impl World {
             "items": items,
             "relations": relations,
             "families": self.families(),
+            "repeated": self.repeated().len(),
+            "conflicts": self.conflicts(&index).iter().map(|c| json!({
+                "product": c["product"], "verdict": c["verdict"],
+                "projects": c["needs"].as_array().into_iter().flatten()
+                    .filter_map(|n| n["item"].as_str()).collect::<BTreeSet<_>>(),
+            })).collect::<Vec<_>>(),
             "suggestions": self.suggestions(),
             "dismissed": self.map.dismissed,
             "unread": self.map.items.iter().filter(|i| !self.sides.contains_key(&i.id))
@@ -460,6 +479,7 @@ impl World {
             "needs": needs.len(),
             "by_specs": side.is_some_and(|s| !s.reqs.is_empty() && std::ptr::eq(s.needs(i), &s.reqs[..])),
             "counts": stands["counts"], "deltas": stands["deltas"],
+            "minutes_left": if uses.is_empty() { None } else { self.minutes_left(&i.id) },
             "open_issues": open.len(),
             "uses": uses.iter().map(|r| r.to.clone()).collect::<Vec<_>>(),
             "used_by": users.iter().map(|r| r.from.clone()).collect::<Vec<_>>(),
@@ -628,12 +648,14 @@ impl World {
                 })
             })
             .collect();
+        let scope = self.scope(id, only);
         Ok(json!({
             "id": id, "name": item.name, "kind": item.kind, "project": item.project,
             "by_specs": !mine.reqs.is_empty() && std::ptr::eq(mine.needs(&item), &mine.reqs[..]),
             "counts": states(&rows.iter().collect::<Vec<_>>()),
             "areas": areas, "products": products, "needs": rows,
-            "scope": self.scope(id, only),
+            "effort": self.effort(&scope),
+            "scope": scope,
             "read_at": mine.read_at,
         }))
     }
@@ -885,8 +907,30 @@ impl World {
             "used": rows.iter().filter(|r| r["used"].as_u64() > Some(0)).count(),
             "capabilities": rows,
             "asks": self.asks(id),
+            "conflicts": self.conflicts_of(&index, id),
             "read_at": mine.read_at,
         }))
+    }
+
+    /// A need of `item` among those of other projects. `stands`: with all it uses; `is`: its
+    /// status, delta and kind of delta to show.
+    pub(super) fn asked_row(
+        &self,
+        item: &Item,
+        n: &Ability,
+        stands: &[Stand],
+        is: (&str, &str, &str),
+    ) -> Value {
+        let (status, delta, kind) = is;
+        let mine = self.sides.get(&item.id);
+        let how = mine.map_or("", |m| verified_need(n, stands, m));
+        let differs = status == PARTIAL || status == MISSING;
+        json!({
+            "item": item.id, "name": item.name, "customer": item.customer,
+            "id": n.id, "key": n.key, "text": n.text, "jira": n.doc.is_empty(),
+            "status": status, "delta": delta, "kind": kind,
+            "state": if differs { delta_state(n, how) } else { "" },
+        })
     }
 
     /// Needs the product does not cover or covers partly, those of several projects first.
@@ -904,18 +948,18 @@ impl World {
                 if rank(whole.status) > rank(s.status) {
                     continue;
                 }
-                let how = self
-                    .sides
-                    .get(&r.from)
-                    .map(|m| verified_need(n, &stands, m));
-                let v = json!({
-                    "item": r.from, "name": self.name(&r.from),
-                    "id": n.id, "key": n.key, "text": n.text, "jira": n.doc.is_empty(),
-                    "status": s.status, "delta": s.hit.map(|m| m.delta.clone()),
-                    "kind": s.hit.map(|m| super::kind_of(&m.kind)),
-                    "state": delta_state(n, how.unwrap_or("")),
-                    "caps": s.caps.iter().map(|c| json!({"key": c.key, "text": c.text})).collect::<Vec<_>>(),
-                });
+                let Some(item) = self.map.item(&r.from) else {
+                    continue;
+                };
+                let hit = s
+                    .hit
+                    .map_or(("", ""), |m| (&m.delta, super::kind_of(&m.kind)));
+                let mut v = self.asked_row(item, n, &stands, (s.status, hit.0, hit.1));
+                v["caps"] = s
+                    .caps
+                    .iter()
+                    .map(|c| json!({"key": c.key, "text": c.text}))
+                    .collect();
                 rows.push((pair(&r.from, &n.id), v));
             }
         }
@@ -1142,11 +1186,11 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::read::Trouble;
     use super::*;
 
-    fn ability(id: &str, tests: &[&str]) -> Ability {
+    pub(in crate::portfolio) fn ability(id: &str, tests: &[&str]) -> Ability {
         Ability {
             id: id.into(),
             key: id.into(),
@@ -1158,7 +1202,7 @@ mod tests {
             ..Default::default()
         }
     }
-    fn item(id: &str, kind: &str) -> Item {
+    pub(in crate::portfolio) fn item(id: &str, kind: &str) -> Item {
         Item {
             id: id.into(),
             name: format!("{id} name"),
@@ -1167,7 +1211,12 @@ mod tests {
             ..Default::default()
         }
     }
-    fn relation(from: &str, to: &str, kind: &str, version: &str) -> Relation {
+    pub(in crate::portfolio) fn relation(
+        from: &str,
+        to: &str,
+        kind: &str,
+        version: &str,
+    ) -> Relation {
         Relation {
             from: from.into(),
             to: to.into(),
@@ -1175,7 +1224,7 @@ mod tests {
             version: version.into(),
         }
     }
-    fn matched(rows: &[(&str, &str, &[&str])]) -> Fit {
+    pub(in crate::portfolio) fn matched(rows: &[(&str, &str, &[&str])]) -> Fit {
         let needs = rows.iter().map(|(need, status, caps)| {
             let m = Match {
                 status: status.to_string(),
@@ -1195,7 +1244,7 @@ mod tests {
             ..Default::default()
         }
     }
-    fn side_of(abilities: Vec<Ability>) -> Side {
+    pub(in crate::portfolio) fn side_of(abilities: Vec<Ability>) -> Side {
         Side {
             abilities,
             ..Default::default()
@@ -1210,7 +1259,7 @@ mod tests {
     }
 
     /// PAY is used by SHOP, SHOP by KIOSK: K-1 → S-1 → P-1.
-    fn chain() -> World {
+    pub(in crate::portfolio) fn chain() -> World {
         let map = Map {
             items: vec![
                 item("PAY", "product"),

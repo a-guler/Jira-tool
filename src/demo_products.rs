@@ -269,6 +269,35 @@ pub fn joint(user: &str) -> String {
     json!({ "items": items }).to_string()
 }
 
+/// Demo verdicts on what several projects ask of a product.
+pub fn clashes(user: &str) -> String {
+    const KNOWN: [(&str, &str, &str, &str, &[&str]); 2] = [
+        ("SHOP-3", "conflict", "interface", "Demo Store Kiosk adds products with its built-in barcode reader, Demo Store Kiosk Desktop with a USB scanner.", &["KIOSK-2", "KDESK-2"]),
+        ("SHOP-2", "strictest", "function", "A badge for Demo Store Kiosk and an authenticator app for Demo Customer Portal: a login with a selectable second factor meets both.", &["PORTAL-3"]),
+    ];
+    let mut items = vec![];
+    for block in user.split("=== Group ").skip(1) {
+        let n: u32 = block
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let today = block
+            .lines()
+            .find_map(|l| l.strip_prefix("The product today: "));
+        let cap = today
+            .and_then(|t| t.split_whitespace().next())
+            .unwrap_or("");
+        items.push(match KNOWN.iter().find(|k| k.0 == cap) {
+            Some((_, verdict, kind, note, of)) => {
+                json!({"n": n, "verdict": verdict, "kind": kind, "note": note, "requirements": of})
+            }
+            None => json!({"n": n, "verdict": "same", "kind": "none"}),
+        });
+    }
+    json!({ "items": items }).to_string()
+}
+
 /// Demo comparison of needs with capabilities, by key.
 pub fn fit(user: &str) -> String {
     // the kiosk compared with its desktop variant

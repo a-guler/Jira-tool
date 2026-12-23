@@ -154,7 +154,7 @@ The menu on the left has one entry per kind of work; its pages are tabs at the t
 | **Sprint & release** | Sprint · Test executions · Regression set · Sign-off · Compare releases |
 | **NCRs** | To verify & open · Check resolved |
 | **Project knowledge** | what the AI knows about the project |
-| **Portfolio** | Overview · Products (with Impact) · Projects (with Families) · Test status (with Team & test runs, Releases, Status report) |
+| **Portfolio** | Overview · Products (with Project requests and Impact) · Projects (with Customers and Families) · Test status (with Team & test runs, Releases, Status report) |
 | **Jira changes**, **Settings** | at the bottom, with the language and light / dark |
 
 The project is chosen above its pages, with **Analyze project** below it (▾: analyze every story again).
@@ -1148,7 +1148,12 @@ Each page starts with the general picture; single requirements and issues are on
     delta and the last test result, with the tests that failed. For an older version in use, the page shows what an upgrade would add and which NCRs it resolves.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
     requirements that require complete tests. **Create test execution** puts the product tests into a test
-    execution of the project.
+    execution of the project. **Test effort left** estimates the work: product tests and own tests that have not
+    passed in the project, and tests to write for deltas and requirements without one, by minutes per test
+    (15, 60 and 120 unless changed there; the values apply to all projects).
+  - *Similar projects*: other projects with corresponding requirements, which use the same capabilities or develop
+    the same requirement themselves, with the share in common. Select one to see the requirements side by side with its
+    solutions and tests, and to put these tests into a test execution of this project.
   - *Baselines*: **Save a baseline** records how the project stands at a milestone (contract, PDR, CDR). Later the page
     shows what has changed since: new, removed and changed requirements, better and worse results, deltas and
     test results, and other product versions, also as Excel. Baselines are kept in the app only, up to 30 per project.
@@ -1170,6 +1175,16 @@ Each page starts with the general picture; single requirements and issues are on
   - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
     capabilities. *Requested by projects* lists what the product does not provide, grouped when several
     projects need the same; a request can be added to the missing stories of the product.
+- **Products → Project requests**: what projects request beyond the capabilities of the products. The comparison determines both lists:
+  - *Conflicting requests*: projects request different things of the same capability. *Conflict*: one behavior of the
+    product cannot meet all of them, so it needs a setting or a variant. *Different values*: a product that meets the
+    strictest request meets all. A project that uses the capability as it is counts as well. **No conflict** removes
+    a wrong result until one of the texts changes.
+  - *Developed in several projects*: the same requirement that no product provides, developed by two or more projects.
+    It can be added to the missing stories of a product.
+- **Projects → Customers**: all projects of a customer together: status, open deltas, tests, test effort left, next
+  release, the products in use with their versions and open problems, and conflicting requests. The customer is
+  entered under *Products and relations*.
 - **Projects → Families**: all families with how much their variants have in common. Select one for its summary, which
   compares the variants by area, or for *Capabilities*: those in all variants, with differences, in some or in
   one variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
@@ -1629,7 +1644,11 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/portfolio/items/{id}/capabilities` | the capabilities of a product, the projects that use them, and requests |
 | GET | `/api/portfolio/items/{id}/portfolio.xlsx` | both as Excel |
 | PUT | `/api/portfolio/match` | `{from, to, variant, needs, status, caps, delta}`: set a result manually; `status: "auto"` removes it |
-| POST | `/api/portfolio/items/{id}/execution` | `{summary, tests}`: create a test execution with tests of a product or another variant |
+| POST | `/api/portfolio/items/{id}/execution` | `{summary, tests, version, of}`: create a test execution with tests of a product, another variant or (`of`) a similar project |
+| GET | `/api/portfolio/items/{id}/alike?with=` | similar projects; `with`: the requirements side by side with those of one of them, with its tests |
+| GET | `/api/portfolio/requests`, `/api/portfolio/requests.xlsx` | conflicting requests to products, and requirements that several projects develop |
+| POST / DELETE | `/api/portfolio/items/{id}/conflicts/{conflict}` | mark requests to a product as no conflict / undo |
+| PUT | `/api/portfolio/effort` | `{run, delta, full}`: minutes per test for the estimate of the test effort |
 | POST | `/api/portfolio/items/{id}/request` | add a request of projects to the missing stories of the product |
 | POST | `/api/portfolio/items/{id}/reviewed` | a changed capability was reviewed |
 | GET | `/api/portfolio/family?name=` | the variants of a family side by side; `/api/portfolio/family.xlsx?name=` as Excel |

@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.92.0
+- Portfolio, conflicting requests: Products → Project requests shows where projects request different things of the same capability of a product, for example two different limits. The app states whether one solution that meets the strictest request is sufficient, or whether the product needs a setting or a variant. If a result is wrong, select No conflict. Run Compare once after the update.
+- Portfolio, developed in several projects: the same page lists requirements that two or more projects develop separately because no product provides them. They can be added to the missing stories of a product. Both lists are also available as Excel.
+- Portfolio, customers: Projects → Customers shows all projects of a customer together, with status, open deltas, tests, next release, the products in use with their open problems, and conflicting requests.
+- Portfolio, similar projects: the page of a project lists other projects with corresponding requirements. Select one to compare the requirements and solutions, and to put its tests into a test execution of your project.
+- Portfolio, test effort: the page of a project, the page of a customer and the status report show an estimate of the test effort left. The minutes per test can be changed under Test scope.
+
+### Türkçe
+- Portföy, çelişen talepler: Ürünler → Proje talepleri, projelerin bir ürünün aynı yeteneği için farklı şeyler talep ettiği yerleri gösterir; örneğin iki farklı sınır değer. Uygulama, en sıkı talebi karşılayan tek bir çözümün yeterli olup olmadığını veya ürün için bir ayar ya da varyant gerekip gerekmediğini belirtir. Sonuç yanlışsa Çelişki yok seçeneğini kullanın. Güncellemeden sonra bir kez Karşılaştır'ı çalıştırın.
+- Portföy, birden fazla projede geliştirilenler: aynı sayfa, hiçbir ürün karşılamadığı için iki veya daha fazla projenin ayrı ayrı geliştirdiği gereksinimleri listeler. Bunlar bir ürünün eksik hikâyelerine eklenebilir. Her iki liste Excel olarak da indirilebilir.
+- Portföy, müşteriler: Projeler → Müşteriler, bir müşterinin tüm projelerini birlikte gösterir: durum, açık farklar, testler, sonraki sürüm, açık sorunlarıyla kullanılan ürünler ve çelişen talepler.
+- Portföy, benzer projeler: bir projenin sayfası, gereksinimleri örtüşen diğer projeleri listeler. Birini seçerek gereksinimleri ve çözümleri karşılaştırabilir, testlerini kendi projenizin test koşumuna ekleyebilirsiniz.
+- Portföy, test eforu: proje sayfası, müşteri sayfası ve durum raporu kalan test eforunun tahminini gösterir. Test başına dakika değerleri Test kapsamı bölümünde değiştirilebilir.
+
 ## 0.91.0
 - Portfolio, trend: Test status now shows how stories with a test, successful tests and open NCRs have changed since last month, over 3 months or over a year, in total and by product and project. The page of a project shows its own changes. The app records these figures each time the Portfolio is read, so the first comparison is available the day after the update.
 - Portfolio, baselines: save how a project stands at a milestone, for example contract, PDR or CDR (Projects → select a project → Baselines). Later the page shows which requirements, results, deltas, tests and product versions have changed since, also as Excel. Nothing is written to Jira.

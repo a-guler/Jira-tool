@@ -5,7 +5,7 @@ use anyhow::{anyhow, bail, Result};
 use futures::stream::{self, StreamExt};
 use futures::FutureExt;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
@@ -52,10 +52,22 @@ pub const NEEDS_PER_CALL: usize = 20;
 /// Capabilities shown per need.
 const CANDIDATES: usize = 5;
 
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
-pub struct FitVerdicts {
-    pub items: Vec<FitVerdict>,
+/// An answer about one entry of a request, by the entry's number.
+pub(super) trait Numbered {
+    fn number(&mut self) -> &mut u32;
 }
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub(super) struct Verdicts<T> {
+    items: Vec<T>,
+}
+
+impl Numbered for FitVerdict {
+    fn number(&mut self) -> &mut u32 {
+        &mut self.n
+    }
+}
+
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct FitVerdict {
     /// The need's number
@@ -199,8 +211,12 @@ pub(super) type Call = (Vec<usize>, Vec<(String, String)>);
 
 /// Requests about the entries `ask`; `entry` writes one, given its number in the request and its
 /// place.
-pub(super) fn in_calls(ask: &[usize], entry: impl Fn(usize, usize) -> String) -> Vec<Call> {
-    ask.chunks(NEEDS_PER_CALL)
+pub(super) fn in_calls(
+    ask: &[usize],
+    per_call: usize,
+    entry: impl Fn(usize, usize) -> String,
+) -> Vec<Call> {
+    ask.chunks(per_call)
         .map(|chunk| {
             let of = chunk.iter().enumerate();
             let entries = of.map(|(k, i)| ((k + 1).to_string(), entry(k + 1, *i)));
@@ -286,7 +302,8 @@ impl Analyzer {
         let there = |id: &str| relations.iter().any(|r| r.from == id || r.to == id);
         let items: Vec<Item> = map.items.iter().filter(|i| there(&i.id)).cloned().collect();
         let uses = relations.iter().filter(|r| !r.is_variant());
-        let users: BTreeSet<String> = uses.map(|r| r.from.clone()).collect();
+        let users: BTreeSet<String> = uses.clone().map(|r| r.from.clone()).collect();
+        let asked_of: Vec<&Relation> = uses.filter(|r| !r.makes()).copied().collect();
         let (sides, errors) = self.read_items(&items, tracker).await?;
         let mut notes: Vec<String> = errors
             .iter()
@@ -362,6 +379,17 @@ impl Analyzer {
         }
         self.group_asks(map, sides).await?;
         self.group_variants(map).await?;
+        let of = asked_of.iter().map(|r| r.to.clone()).collect();
+        let judged = self.judge_requests(followed, &of, sides, tracker).await?;
+        if judged.failed > 0 {
+            let unclear = judged.failed;
+            let why = judged.why.map(|e| format!("Reason: {e:#}"));
+            notes.extend(why.filter(|w| !notes.contains(w)));
+            notes.insert(
+                0,
+                format!("Requests of several projects not checked for conflicts: {unclear}."),
+            );
+        }
         let needs = match compared {
             1 => "1 requirement compared.".to_string(),
             n => format!("{n} requirements compared."),
@@ -371,6 +399,9 @@ impl Analyzer {
             n => format!("{n} stories of variants compared."),
         };
         let said = match (compared, stories) {
+            (0, 0) if judged.checked + judged.failed > 0 => {
+                format!("Requests checked for conflicts: {}.", judged.checked)
+            }
             (0, 0) => "No changes since the last comparison.".into(),
             (_, 0) => needs,
             (0, _) => of_variants,
@@ -522,7 +553,7 @@ impl Analyzer {
                 project,
                 &system,
                 &head,
-                in_calls(&ask, entry),
+                in_calls(&ask, NEEDS_PER_CALL, entry),
                 tracker,
                 free,
             )
@@ -546,7 +577,7 @@ impl Analyzer {
         doubtful.sort_unstable();
         if !doubtful.is_empty() {
             let named = |k: usize, i: usize| write(k, i, &|c| found[&i].caps.contains_key(&c.id));
-            let calls = in_calls(&doubtful, named);
+            let calls = in_calls(&doubtful, NEEDS_PER_CALL, named);
             tracker.set_total(tracker.snapshot().total + calls.len());
             let system = format!(
                 "{}{}",
@@ -614,7 +645,7 @@ impl Analyzer {
 
     /// Ask the AI for its verdicts, one request per call. Returns them by the place of the entry,
     /// and why some have none.
-    pub(super) async fn verdicts(
+    pub(super) async fn verdicts<T>(
         &self,
         project: &str,
         system: &str,
@@ -622,12 +653,15 @@ impl Analyzer {
         calls: Vec<Call>,
         tracker: &Tracker,
         free: &Semaphore,
-    ) -> Result<(HashMap<usize, FitVerdict>, Option<anyhow::Error>)> {
+    ) -> Result<(HashMap<usize, T>, Option<anyhow::Error>)>
+    where
+        T: Numbered + Serialize + DeserializeOwned + JsonSchema + Send,
+    {
         let learned = &Learned::default();
-        type Answered = (Vec<usize>, FitVerdicts, Option<anyhow::Error>);
-        let answers: Vec<Answered> = stream::iter(calls)
+        type Answered<T> = (Vec<usize>, Verdicts<T>, Option<anyhow::Error>);
+        let answers: Vec<Answered<T>> = stream::iter(calls)
             .map(|(chunk, entries)| async move {
-                let nothing = FitVerdicts::default;
+                let nothing = || Verdicts { items: vec![] };
                 let stop = || tracker.cancelled() || tracker.over_budget();
                 if stop() {
                     return (chunk, nothing(), None);
@@ -652,19 +686,19 @@ impl Analyzer {
                 if stop() {
                     return (chunk, nothing(), None);
                 }
-                let call = question.each(false, |r: FitVerdicts| {
-                    let named = |v: FitVerdict| (v.n.to_string(), v);
+                let call = question.each(false, |r: Verdicts<T>| {
+                    let named = |mut v: T| (v.number().to_string(), v);
                     r.items.into_iter().map(named).collect()
                 });
                 let answers = tokio::select! {
                     r = call => r,
                     _ = wait_cancelled(tracker) => return (chunk, nothing(), None),
                 };
-                let items = answers.found.into_iter().map(|(i, v)| FitVerdict {
-                    n: i as u32 + 1,
-                    ..v
+                let items = answers.found.into_iter().map(|(i, mut v)| {
+                    *v.number() = i as u32 + 1;
+                    v
                 });
-                let v = FitVerdicts {
+                let v = Verdicts {
                     items: items.collect(),
                 };
                 if v.items.len() == chunk.len() {
@@ -684,8 +718,10 @@ impl Analyzer {
         let (mut found, mut why) = (HashMap::new(), None);
         for (chunk, v, e) in answers {
             why = why.or(e);
-            for x in v.items {
-                let place = (x.n as usize).checked_sub(1).and_then(|k| chunk.get(k));
+            for mut x in v.items {
+                let place = (*x.number() as usize)
+                    .checked_sub(1)
+                    .and_then(|k| chunk.get(k));
                 if let Some(i) = place {
                     found.insert(*i, x);
                 }
@@ -751,7 +787,11 @@ impl Analyzer {
     }
 
     /// Keep which of `all` (item, id, text) say the same.
-    async fn group_alike(&self, key: &str, all: &[(String, String, String)]) -> Result<()> {
+    pub(super) async fn group_alike(
+        &self,
+        key: &str,
+        all: &[(String, String, String)],
+    ) -> Result<()> {
         let texts: Vec<String> = all.iter().map(|a| a.2.clone()).collect();
         let v = match all.len() {
             0 | 1 => Vectors::of_words(&texts),
@@ -762,7 +802,10 @@ impl Analyzer {
         } else {
             0.5
         };
-        let named: Vec<Vec<String>> = groups(all.len(), |a, b| v.sim(a, b) >= at)
+        // of dozens of projects, this takes seconds
+        let n = all.len();
+        let same = tokio::task::spawn_blocking(move || groups(n, |a, b| v.sim(a, b) >= at)).await?;
+        let named: Vec<Vec<String>> = same
             .iter()
             .filter(|g| g.len() > 1)
             .map(|g| g.iter().map(|i| pair(&all[*i].0, &all[*i].1)).collect())

@@ -2,6 +2,7 @@
 //! (`crate::portfolio`).
 use super::*;
 use crate::portfolio::compare::{Decision, Which};
+use crate::portfolio::effort::Rates;
 use crate::portfolio::groups::Wanted;
 use crate::portfolio::scope::Scope;
 use crate::portfolio::views::World;
@@ -30,6 +31,14 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/portfolio/family.xlsx", get(family_xlsx))
         .route("/api/portfolio/match", put(decide))
         .route("/api/portfolio/impact", get(impact))
+        .route("/api/portfolio/requests", get(requests))
+        .route("/api/portfolio/requests.xlsx", get(requests_xlsx))
+        .route("/api/portfolio/effort", put(save_effort))
+        .route("/api/portfolio/items/{id}/alike", get(alike))
+        .route(
+            "/api/portfolio/items/{id}/conflicts/{of}",
+            post(settle).delete(reopen),
+        )
         .route("/api/portfolio/trend", get(trend))
         .route(
             "/api/portfolio/items/{id}/baselines",
@@ -436,6 +445,57 @@ async fn save_groups(
     Ok(Json(world(&app)?.groups_view(&id).map_err(wrong)?))
 }
 
+/// What several projects develop, and which of their requests contradict each other.
+async fn requests(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    Ok(Json(world(&app)?.requests_view()))
+}
+
+async fn requests_xlsx(State(app): State<AppState>) -> ApiResult<Response> {
+    let v = world(&app)?.requests_view();
+    let bytes = crate::portfolio::export::requests(&v, browse(&app).as_deref())?;
+    Ok(workbook("requests", "", bytes))
+}
+
+/// The user found that these requests to a product do not contradict each other.
+async fn settle(
+    State(app): State<AppState>,
+    Path((id, of)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let done = app.get().decide_conflict(&world(&app)?, &id, &of, true);
+    done.map_err(wrong)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// They contradict each other after all.
+async fn reopen(
+    State(app): State<AppState>,
+    Path((id, of)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let done = app.get().decide_conflict(&world(&app)?, &id, &of, false);
+    done.map_err(wrong)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// The minutes per test that the test effort is estimated with.
+async fn save_effort(State(app): State<AppState>, Json(b): Json<Rates>) -> ApiResult<Json<Value>> {
+    crate::portfolio::effort::save_rates(&app.store, b).map_err(wrong)?;
+    Ok(Json(json!(b)))
+}
+
+/// The projects that resemble one, or (`with`) its requirements next to those of one of them.
+async fn alike(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<Only>,
+) -> ApiResult<Json<Value>> {
+    let w = world(&app)?;
+    let v = match q.with.as_str() {
+        "" => w.alike(&id),
+        other => w.alike_with(&id, other),
+    };
+    Ok(Json(v.map_err(wrong)?))
+}
+
 async fn impact(State(app): State<AppState>, Query(q): Query<Only>) -> ApiResult<Json<Value>> {
     Ok(Json(world(&app)?.impact(&q.of)))
 }
@@ -506,6 +566,8 @@ struct NewExecution {
     tests: Vec<String>,
     /// The project's version ("": none)
     version: String,
+    /// The similar project the tests are taken over from; empty: they are of the products
+    of: String,
 }
 
 /// Create a test execution in the project with tests of the products it uses.
@@ -545,12 +607,20 @@ async fn execution(
         .filter_map(|r| w.map.item(&r.to))
         .map(|p| p.name.clone())
         .collect();
-    let description = format!(
-        "Tests of {} for what {} uses of it ({} tests), selected with Jira Test Assistant.",
-        of.join(", "),
-        item.name,
-        tests.len()
-    );
+    let description = match w.map.item(&b.of) {
+        Some(other) => format!(
+            "Tests of {} for similar requirements of {} ({} tests), selected with Jira Test Assistant.",
+            other.name,
+            item.name,
+            tests.len()
+        ),
+        None => format!(
+            "Tests of {} for what {} uses of it ({} tests), selected with Jira Test Assistant.",
+            of.join(", "),
+            item.name,
+            tests.len()
+        ),
+    };
     let a = app.get();
     let _writing = a
         .store

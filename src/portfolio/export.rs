@@ -289,36 +289,97 @@ fn capabilities(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&s
     let mut rows: Vec<Vec<Cell>> = Vec::new();
     for (n, g) in rows_of(&v["asks"]).enumerate() {
         for a in rows_of(&g["needs"]) {
-            rows.push(vec![
+            let mut row = vec![Cell::Num(n as f64 + 1.0), number(&g["projects"])];
+            row.extend(asked(a));
+            rows.push(row);
+        }
+    }
+    sheet(wb, "Requested by projects", &ASKED, &rows, browse)?;
+    conflicts(wb, &v["conflicts"], browse)
+}
+
+const ASKED: [(&str, f64); 9] = [
+    ("No.", 6.0),
+    ("Projects", 9.0),
+    ("Project", 26.0),
+    ("ID", 13.0),
+    ("Requirement", 55.0),
+    ("Status", 16.0),
+    ("Delta", 48.0),
+    ("Delta type", 13.0),
+    ("Status in the project", 18.0),
+];
+
+/// A need of a project among those of others (`World::asked_row`).
+fn asked(a: &Value) -> [Cell; 7] {
+    [
+        text(words(&a["name"])),
+        key(a),
+        text(words(&a["text"])),
+        text(state_words(a["status"].as_str().unwrap_or(""))),
+        text(words(&a["delta"])),
+        text(a["kind"].as_str().map_or("", kind_words)),
+        text(delta_words(&a["state"])),
+    ]
+}
+
+/// The requests to a product that contradict each other, or that the strictest one meets.
+fn conflicts(wb: &mut rust_xlsxwriter::Workbook, all: &Value, browse: Option<&str>) -> Result<()> {
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for (n, c) in rows_of(all).enumerate() {
+        let verdict = match c["verdict"].as_str() {
+            Some("conflict") => "Conflict",
+            _ => "Different values",
+        };
+        for a in rows_of(&c["needs"]) {
+            let mut row = vec![
                 Cell::Num(n as f64 + 1.0),
-                number(&g["projects"]),
-                text(words(&a["name"])),
-                key(a),
-                text(words(&a["text"])),
-                text(state_words(a["status"].as_str().unwrap_or(""))),
-                text(words(&a["delta"])),
-                text(a["kind"].as_str().map_or("", kind_words)),
-                text(delta_words(&a["state"])),
-            ]);
+                text(words(&c["name"])),
+                text(verdict),
+                text(c["kind"].as_str().map_or("", kind_words)),
+                text(words(&c["note"])),
+            ];
+            row.extend(asked(a).into_iter().take(5));
+            rows.push(row);
         }
     }
     sheet(
         wb,
-        "Requested by projects",
+        "Conflicting requests",
         &[
             ("No.", 6.0),
-            ("Projects", 9.0),
+            ("Product", 26.0),
+            ("Result", 16.0),
+            ("Type", 13.0),
+            ("Difference", 55.0),
             ("Project", 26.0),
             ("ID", 13.0),
             ("Requirement", 55.0),
             ("Status", 16.0),
             ("Delta", 48.0),
-            ("Delta type", 13.0),
-            ("Status in the project", 18.0),
         ],
         &rows,
         browse,
     )
+}
+
+/// What projects ask for, over all products (`World::requests_view`).
+pub fn requests(v: &Value, browse: Option<&str>) -> Result<Vec<u8>> {
+    let mut wb = rust_xlsxwriter::Workbook::new();
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    for (n, g) in rows_of(&v["repeated"]).enumerate() {
+        for a in rows_of(&g["needs"]) {
+            let mut row = vec![Cell::Num(n as f64 + 1.0), number(&g["projects"])];
+            row.extend(asked(a));
+            row.push(list(&g["products"], |p| words(&p["name"])));
+            rows.push(row);
+        }
+    }
+    let mut heads = ASKED.to_vec();
+    heads.push(("Products in use", 30.0));
+    sheet(&mut wb, "Developed several times", &heads, &rows, browse)?;
+    conflicts(&mut wb, &v["conflicts"], browse)?;
+    Ok(wb.save_to_buffer()?)
 }
 
 /// What a family's variants have of a capability, in words.
@@ -552,7 +613,7 @@ pub fn markdown(w: &World, only: Option<&BTreeSet<String>>) -> Vec<String> {
         let closed = rows_of(&v["needs"]).filter(|n| n["state"] == "tested");
         let open = (n(PARTIAL) + n(MISSING)).saturating_sub(closed.count() as u64);
         rows.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             cell(&i.name),
             used.join(", "),
             v["counts"]["pct"]
@@ -564,6 +625,7 @@ pub fn markdown(w: &World, only: Option<&BTreeSet<String>>) -> Vec<String> {
             open,
             n(CHECK),
             n(OWN),
+            super::effort::hours(v["effort"]["minutes"].as_u64().unwrap_or(0)),
         ));
     }
     let title = || vec![String::new(), "## Products and projects".to_string()];
@@ -575,9 +637,9 @@ pub fn markdown(w: &World, only: Option<&BTreeSet<String>>) -> Vec<String> {
     let mut out = title();
     out.extend([
         String::new(),
-        "| Item | Built on | Provided by products | In the product | Partly | Not in the product | Open deltas | To be checked | Project-specific |"
+        "| Item | Built on | Provided by products | In the product | Partly | Not in the product | Open deltas | To be checked | Project-specific | Test effort left (estimate) |"
             .into(),
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
     ]);
     out.extend(rows);
     families(w, only, &mut out);
@@ -613,6 +675,38 @@ pub fn markdown(w: &World, only: Option<&BTreeSet<String>>) -> Vec<String> {
             String::new(),
             "| Product | Affected capabilities | Open NCRs | Open bugs | Failed tests | Affected projects |".into(),
             "| --- | --- | --- | --- | --- | --- |".into(),
+        ]);
+        out.extend(list);
+    }
+    let conflicts = w.conflicts(&w.index());
+    let named = |c: &&Value| {
+        let mut all = rows_of(&c["needs"]);
+        c["verdict"] == "conflict" && all.any(|n| about(n["item"].as_str().unwrap_or("")))
+    };
+    let list: Vec<String> = conflicts
+        .iter()
+        .filter(named)
+        .map(|c| {
+            let who: BTreeSet<String> = rows_of(&c["needs"])
+                .filter(|n| n["named"] == true)
+                .map(|n| cell(&words(&n["name"])))
+                .collect();
+            let who: Vec<String> = who.into_iter().collect();
+            let note = cell(&words(&c["note"]));
+            format!(
+                "| {} | {} | {note} |",
+                cell(&words(&c["name"])),
+                who.join(", ")
+            )
+        })
+        .collect();
+    if !list.is_empty() {
+        out.extend([
+            String::new(),
+            "Conflicting requests to products:".into(),
+            String::new(),
+            "| Product | Projects | Difference |".into(),
+            "| --- | --- | --- |".into(),
         ]);
         out.extend(list);
     }

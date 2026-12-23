@@ -490,6 +490,146 @@ async fn variants_of_a_family_side_by_side() {
 }
 
 /// A Jira with one story in every project but GONE, which it does not know.
+/// SHOP, PAY, KIOSK, KDESK and PORTAL, compared.
+async fn several() -> Client {
+    let c = Client::start().await;
+    for (key, name) in [
+        ("KDESK", "Demo Store Kiosk Desktop"),
+        ("PORTAL", "Demo Customer Portal"),
+    ] {
+        let pin = json!({"pin": {"key": key, "name": name, "pinned": true}});
+        c.send("PUT", "/api/prefs", pin).await;
+    }
+    c.run(json!({})).await;
+    let mut m = map();
+    let desktop = json!({"id": "KDESK", "name": "Demo Store Kiosk Desktop", "kind": "project", "project": "KDESK"});
+    let portal = json!({"id": "PORTAL", "name": "Demo Customer Portal", "kind": "project", "project": "PORTAL"});
+    m["items"].as_array_mut().unwrap().extend([desktop, portal]);
+    let uses = |from: &str| json!({"from": from, "to": "SHOP", "kind": "uses", "version": ""});
+    m["relations"]
+        .as_array_mut()
+        .unwrap()
+        .extend([uses("KDESK"), uses("PORTAL")]);
+    c.send("PUT", "/api/portfolio", m).await;
+    c.run(json!({"compare": true})).await;
+    c
+}
+
+#[tokio::test]
+async fn requests_of_several_projects() {
+    let c = several().await;
+    let v = c.get("/api/portfolio/requests").await;
+    assert_eq!(v["checked"], true);
+    let x = &list(&v["conflicts"])[0];
+    assert_eq!(
+        (&x["product"], &x["verdict"]),
+        (&json!("SHOP"), &json!("conflict")),
+        "{v}"
+    );
+    assert_eq!(x["cap"]["key"], "SHOP-3");
+    assert_eq!(x["kind"], "interface");
+    assert_eq!(with(&x["needs"], "key", "KDESK-2")["named"], true);
+    // on the page of the product too, and counted in the overview
+    let caps = c.get("/api/portfolio/items/SHOP/capabilities").await;
+    assert_eq!(caps["conflicts"][0]["id"], x["id"]);
+    let o = c.get("/api/portfolio").await;
+    assert_eq!(list(&o["conflicts"]).len(), list(&v["conflicts"]).len());
+    let md =
+        c.0.get(format!("{}/api/lead/report?format=md&brief=1", c.1));
+    let md = md.send().await.unwrap().text().await.unwrap();
+    assert!(md.contains("Conflicting requests to products:"), "{md}");
+
+    // the user knows better: gone, also after the next comparison, until the user takes it back
+    let url = format!(
+        "/api/portfolio/items/SHOP/conflicts/{}",
+        x["id"].as_str().unwrap()
+    );
+    c.send("POST", &url, json!({})).await;
+    let left = c.get("/api/portfolio/requests").await;
+    assert_eq!(
+        list(&left["conflicts"]).len(),
+        list(&v["conflicts"]).len() - 1
+    );
+    c.run(json!({"compare": true})).await;
+    let still = c.get("/api/portfolio/requests").await;
+    assert_eq!(still["conflicts"], left["conflicts"]);
+    assert_eq!(still["settled"][0]["id"], x["id"]);
+    c.send("DELETE", &url, json!({})).await;
+    assert_eq!(
+        c.get("/api/portfolio/requests").await["conflicts"],
+        v["conflicts"]
+    );
+    let (status, _) = c
+        .try_send(
+            "POST",
+            "/api/portfolio/items/SHOP/conflicts/none",
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, 400);
+
+    let r = c.0.get(format!("{}/api/portfolio/requests.xlsx", c.1));
+    let bytes = r.send().await.unwrap().bytes().await.unwrap();
+    assert!(bytes.starts_with(b"PK"));
+}
+
+#[tokio::test]
+async fn similar_projects_and_their_tests() {
+    let c = several().await;
+    let v = c.get("/api/portfolio/items/KDESK/alike").await;
+    let k = with(&v["items"], "id", "KIOSK");
+    assert!(k["same"].as_u64() >= Some(2), "{v}");
+    let v = c.get("/api/portfolio/items/KDESK/alike?with=KIOSK").await;
+    let r = list(&v["rows"])
+        .iter()
+        .find(|r| r["mine"]["key"] == "KDESK-2");
+    let r = r.unwrap_or_else(|| panic!("{v}"));
+    assert_eq!(r["theirs"]["key"], "KIOSK-2");
+    let test = &list(&r["theirs"]["tests"])[0]["key"];
+    // its tests in an execution of this project
+    let body = json!({"tests": [test], "of": "KIOSK"});
+    let made = c
+        .send("POST", "/api/portfolio/items/KDESK/execution", body)
+        .await;
+    assert!(
+        made["key"].as_str().unwrap().starts_with("KDESK-"),
+        "{made}"
+    );
+    let (status, _) = c
+        .try_send(
+            "GET",
+            "/api/portfolio/items/KDESK/alike?with=NOPE",
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn test_effort_by_minutes_per_test() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let e = &v["effort"];
+    let sum: u64 = list(&e["rows"])
+        .iter()
+        .map(|r| r["total"].as_u64().unwrap())
+        .sum();
+    assert!(sum > 0);
+    assert_eq!(e["minutes"], sum);
+    let o = c.get("/api/portfolio").await;
+    assert_eq!(with(&o["items"], "id", "KIOSK")["minutes_left"], sum);
+    assert!(with(&o["items"], "id", "SHOP")["minutes_left"].is_null());
+    // other minutes
+    let rates = json!({"run": 0, "delta": 0, "full": 30});
+    c.send("PUT", "/api/portfolio/effort", rates).await;
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let left = |what| with(&v["effort"]["rows"], "what", what)["left"].as_u64();
+    let to_write = left("full").unwrap() + left("untested").unwrap();
+    assert_eq!(v["effort"]["minutes"], to_write * 30);
+    let bad = json!({"run": 99999});
+    assert_eq!(c.try_send("PUT", "/api/portfolio/effort", bad).await.0, 400);
+}
+
 async fn small_jira(req: axum::extract::Request) -> (StatusCode, Json<Value>) {
     let path = req.uri().path().to_string();
     let query = req.uri().query().unwrap_or("").to_string();

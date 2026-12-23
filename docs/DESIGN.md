@@ -536,7 +536,16 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   `World::whole` puts it over the best single result. `delta_state` derives open / implemented / tested from the
   story and the project's own tests; it is not stored.
 - **Requests** (`compare.rs`): needs that a product does not cover are grouped by similarity (`portfolio:asks:<product>`), and so are
-  the stories that the first variant does not have (`portfolio:asks:~<family>`).
+  the stories that the first variant does not have (`portfolio:asks:~<family>`). `requests.rs` groups what no product of an
+  item provides over all products as well (`portfolio:asks:*`): `World::repeated` lists the groups of two or more items.
+- **Conflicts** (`requests.rs`): `World::subjects` puts together what several projects need of the same capability
+  of a product, or of the same thing it lacks, when at least one of them needs it otherwise than it is. The AI judges each subject once
+  (`CLASH_SYSTEM`: same, strictest or conflict); a `Clash` is kept under `portfolio:clashes:<product>` by the
+  fingerprint of the texts and deltas, so a change asks again; products are judged side by side. `settled`: the user found that it is none.
+- **Test effort** (`effort.rs`): derived from the test scope and the minutes per test in `portfolio:effort`.
+- **Similar projects** (`alike.rs`): two needs correspond when they use the same capability or are in the same group of `portfolio:asks:*`;
+  of several, the one with the most similar text. No AI, no Jira.
+- **Customers**: put together in the page from the overview, the releases and the requests (`renderCustomer`).
 - **Views** (`views.rs`, `family.rs`): `World` loads everything once and derives the pages from it, without
   Jira or the AI: overview, needs with the test scope, capabilities, families and impact. `reach` follows a
   capability through products that use other products. `export.rs` writes the Excel files and the section

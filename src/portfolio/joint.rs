@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Semaphore;
 
-use super::compare::{in_calls, text_of, Decision, FitVerdict};
+use super::compare::{in_calls, text_of, Decision, FitVerdict, NEEDS_PER_CALL};
 use super::read::{Ability, Side};
 use super::views::{Stand, World};
 use super::{joint_key, kind_of, Followed, COVERED, LATER, PARTIAL};
@@ -200,7 +200,7 @@ impl Analyzer {
                 t
             };
             let all: Vec<usize> = (0..a.needs.len()).collect();
-            calls.push(in_calls(&all, entry));
+            calls.push(in_calls(&all, NEEDS_PER_CALL, entry));
         }
         let snap = tracker.snapshot();
         tracker.set_total(snap.total + calls.iter().map(Vec::len).sum::<usize>());
@@ -208,7 +208,7 @@ impl Analyzer {
         let (mut failed, mut why) = (0, None);
         for ((id, a), calls) in asked.iter().zip(calls) {
             let project = w.map.item(id).map_or("", |i| i.project.as_str());
-            let (said, e) = match calls.is_empty() {
+            let (said, e): (HashMap<usize, FitVerdict>, _) = match calls.is_empty() {
                 true => (HashMap::new(), None),
                 false => {
                     let head = format!("Project: {}.", w.name(id));
