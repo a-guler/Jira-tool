@@ -140,6 +140,11 @@ fn list(v: &Value) -> &Vec<Value> {
     v.as_array().unwrap_or_else(|| panic!("no list: {v}"))
 }
 
+fn with<'a>(v: &'a Value, field: &str, is: &str) -> &'a Value {
+    let hit = list(v).iter().find(|x| x[field] == is);
+    hit.unwrap_or_else(|| panic!("no {is} in {v}"))
+}
+
 /// What a task counted.
 fn n(run: &Value, of: &str, what: &str) -> u64 {
     let mut all = list(&run["facts"]).iter();
@@ -318,12 +323,14 @@ async fn what_goes_wrong_is_recorded() {
 async fn the_connections_are_checked_together() {
     let c = Client::start().await;
     let v = c.send("POST", "/api/diagnostics/check", json!({})).await;
-    let of = |name: &str| {
-        let mut all = list(&v["parts"]).iter();
-        all.find(|p| p["name"] == name).unwrap()["ok"].clone()
-    };
+    let none = with(&v["parts"], "name", "Settings for the current project");
+    assert_eq!(none["ok"], Value::Null);
+    let of_shop = json!({"project": "SHOP"});
+    let v = c.send("POST", "/api/diagnostics/check", of_shop).await;
+    let of = |name: &str| with(&v["parts"], "name", name)["ok"].clone();
     assert_eq!((of("Jira"), of("AI server")), (json!(true), json!(true)));
     assert_eq!(of("Confluence"), Value::Null);
+    assert_ne!(of("Settings for the current project"), Value::Null);
     let d = c.get("/api/diagnostics").await;
     assert_eq!(d["check"], v);
     let text = c.report(json!({})).await;

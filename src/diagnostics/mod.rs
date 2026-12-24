@@ -209,7 +209,7 @@ impl Run {
             say(
                 if bad { Bad } else { Note },
                 format!("AI requests without an answer: {n} of {answers}."),
-                "The reasons are listed under Problems. \"Run the checks\" tests the connection to the AI server.",
+                "The reasons are listed under Problems. \"Run the checks\" under Settings → Diagnostics tests the connection to the AI server.",
             );
         }
         if t.unreadable > 0 {

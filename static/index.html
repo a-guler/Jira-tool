@@ -118,7 +118,7 @@
   .star.on { color:var(--star-on); }
   input.search { min-width:200px; }
   a.drafts-link { display:inline-block; margin-top:6px; font-size:13px; }
-  .set-layout { display:grid; grid-template-columns:200px 1fr; gap:18px; align-items:start; }
+  .set-layout { display:grid; grid-template-columns:200px minmax(0,1fr); gap:18px; align-items:start; }
   .lr-wide { grid-column:1 / -1; } .lr-dia { overflow-x:auto; border:1px solid var(--line); border-radius:8px; padding:14px 14px 8px; margin-bottom:10px; background:var(--subtle); }
   .lr-svg { display:block; width:100%; height:auto; margin:0 auto; } .lr-svg text { font-size:12px; fill:var(--ink); } .lr-n rect { fill:var(--card); stroke:var(--field-line); } .lr-n text { font-weight:600; }
   .lr-e { cursor:pointer; outline:none; } .lr-line { fill:none; stroke:var(--muted); stroke-width:1.4; stroke-dasharray:5 4; } .lr-e.must .lr-line { stroke-dasharray:none; stroke-width:1.7; } .lr-hit { fill:none; stroke:transparent; stroke-width:14; }
@@ -745,7 +745,7 @@
   .ncr-tag.open { background:var(--warn-soft); color:var(--warn-ink); }
   .wk-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(120px,180px) 104px; align-items:center; gap:4px 12px; margin-bottom:6px; } .wk-row .help { margin:0; } .wk-row input, .wk-row select { width:100%; min-width:0; }
   .wk-h { color:var(--muted); font-size:12px; margin-bottom:2px; } @media (max-width:640px) { .wk-row { grid-template-columns:1fr 1fr; } .wk-row > :first-child { grid-column:1/-1; } .wk-h { display:none; } .mc-f { grid-template-columns:1fr; } }
-  .use-t .num { text-align:right; font-variant-numeric:tabular-nums; } .use-b { display:flex; align-items:center; justify-content:flex-end; gap:8px; } .use-b i { width:90px; height:6px; border-radius:3px; background:var(--track); overflow:hidden; } .use-b b { display:block; height:100%; border-radius:3px; background:var(--series-1); }
+  .use-t .num { text-align:right; font-variant-numeric:tabular-nums; } .use-b { display:flex; align-items:center; justify-content:flex-end; gap:8px; } #usage-card .tw { overflow-x:auto; } .use-b i { width:clamp(50px,7vw,90px); height:6px; border-radius:3px; background:var(--track); overflow:hidden; } .use-b b { display:block; height:100%; border-radius:3px; background:var(--series-1); }
   dialog.askdlg.mcdlg { width:min(980px,calc(100vw - 32px)); max-width:none; } .mc-f { display:grid; grid-template-columns:1fr 1fr 1.6fr; gap:0 12px; align-items:start; margin-bottom:10px; } .mc-f input { width:100%; }
   .mc table { width:100%; table-layout:fixed; margin:4px 0 10px; } .mc th[scope=row] { font-weight:400; text-align:left; } .mc td, .mc th { vertical-align:top; overflow-wrap:anywhere; } .mc ul { margin:0; padding-left:16px; }
   .mc-s { border-top:1px solid var(--line); padding:8px 0; } .mc-s summary { cursor:pointer; } .mc-s .chip { margin-left:8px; } .mc-d td { background:var(--warn-soft); }
@@ -1058,7 +1058,7 @@ document.addEventListener("click", e => { if (e.target.id === "msg" || e.target.
 // A button to the part of Settings that a problem names.
 function settingsOf(text) {
   const at = /Settings → (Jira|Confluence|AI server)(?![\w →])/.exec(text)?.[1];
-  return at ? el("button", { type: "button", class: "small", onclick: () => openSettings(at) }, `Open Settings → ${at}`) : null;
+  return at ? el("button", { type: "button", class: "small", onclick: e => { e.target.closest("dialog.dgdlg")?.close(); openSettings(at); } }, `Open Settings → ${at}`) : null;
 }
 // What went wrong, on the page; with a button when it can be put right in Settings.
 // A connection test's answer: what went wrong, and below it the detail for an administrator.
@@ -10829,7 +10829,7 @@ async function renderDiagCard(headers) {
       return el("tr", {}, el("td", { class: "one" }, el("b", { class: cls }, mark), " ", el("span", {}, p.name)), el("td", { class: p.ok == null ? "muted" : "" }, p.lines?.length ? p.lines.map(l => el("div", {}, l)) : null, !p.lines?.length || p.name.startsWith("Settings") ? withDetail(p.message || "") : null)); })))] : null);
   const check = async e => {
     const b = e.target; b.disabled = true; b.textContent = tr1("Checking…");
-    try { drawCheck(await api("/api/diagnostics/check", { method: "POST", headers: headers(), ai: "Testing the connections…" })); } catch (err) { failed(err); }
+    try { drawCheck(await api("/api/diagnostics/check", { method: "POST", headers: headers(), body: JSON.stringify({ project: project() || "" }), ai: "Testing the connections…" })); } catch (err) { failed(err); }
     b.disabled = false; b.textContent = tr1("Run the checks");
   };
   const load = async () => {

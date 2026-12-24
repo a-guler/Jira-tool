@@ -1843,7 +1843,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/standards/{id}/matrix` | clauses with tests and results; `/matrix.xlsx`, and `/cases.json` with all case tables |
 | POST | `/api/projects/{key}/standards/{id}/takeover` | use scope and tests of another edition: `{"from":"{id}"}` |
 | GET / DELETE | `/api/diagnostics` | the last tasks with result, notes, numbers, steps and problems / clear the records |
-| POST | `/api/diagnostics/check` · `/report` | test all connections with the saved settings / the report for the developer: `{"told":"…","models":false,"answers":false}` |
+| POST | `/api/diagnostics/check` · `/report` | test all connections with the saved settings, and what the app needs of a project (`{"project":"KEY"}`) / the report for the developer: `{"told":"…","models":false,"answers":false}` |
 | GET / PUT | `/api/diagnostics/log` · `/results?id=` · `/detailed` | the last lines of the log · how each result of a comparison came about · `{"on":true}`: record details |
 | GET | `/api/settings/ai-answers` | how many answers of the AI could be read, the last that could not, what was adapted for each model |
 | POST | `/api/settings/test-confluence` | try the Confluence address and token |

@@ -49,7 +49,7 @@ window.I18N_TR = {
     "same text": "aynı metin", "nothing similar": "benzeri yok", "no answer of the AI": "yapay zekâ yanıt vermedi", "second check": "ikinci kontrol", "nothing quoted": "kanıt gösterilmedi",
     "Cancelled before it was finished. Results until then are kept.": "Bitmeden iptal edildi. O ana kadarki sonuçlar korunur.", "Stopped at the token budget.": "Token bütçesine ulaşıldığı için durduruldu.",
     "The budget is set under Settings → Limits.": "Bütçe, Ayarlar → Sınırlar bölümünde belirlenir.",
-    "The reasons are listed under Problems. \"Run the checks\" tests the connection to the AI server.": "Nedenler Sorunlar bölümünde listelenir. \"Kontrolleri çalıştır\" yapay zekâ sunucusu bağlantısını test eder.",
+    "The reasons are listed under Problems. \"Run the checks\" under Settings → Diagnostics tests the connection to the AI server.": "Nedenler Sorunlar bölümünde listelenir. Ayarlar → Tanılama bölümündeki \"Kontrolleri çalıştır\" yapay zekâ sunucusu bağlantısını test eder.",
     "The answers are shown under Settings → AI server. A larger model, or \"JSON mode\" json_schema, usually helps.": "Yanıtlar Ayarlar → Yapay zekâ sunucusu bölümünde gösterilir. Daha büyük bir model veya \"JSON modu\" json_schema genellikle yardımcı olur.",
     "This costs time, but the results are complete.": "Bu zaman alır, ancak sonuçlar eksiksizdir.",
     "Fewer \"Parallel AI requests\" under Settings → AI server avoid this.": "Ayarlar → Yapay zekâ sunucusu bölümünde \"Paralel yapay zekâ istekleri\" sayısını azaltmak bunu önler.",

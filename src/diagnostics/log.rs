@@ -203,7 +203,7 @@ fn add(line: Line) {
     let _ = writeln!(file, "{json}");
     *size += json.len() as u64 + 1;
     if *size > LONGEST_FILE {
-        let all = log.lines.iter().map(|l| json_line(l)).collect::<String>();
+        let all = log.lines.iter().map(json_line).collect::<String>();
         if let Some((file, size)) = &mut log.file {
             *size = start_again(file, &all);
         }

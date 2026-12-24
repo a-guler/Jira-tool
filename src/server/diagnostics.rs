@@ -80,13 +80,24 @@ async fn lines(State(app): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
     Ok(Json(json!({ "lines": last, "total": all.len() })))
 }
 
+/// The project that is open on the page.
+#[derive(Deserialize)]
+struct Open {
+    #[serde(default)]
+    project: String,
+}
+
 /// Try every connection with the saved settings.
-async fn check(State(app): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+async fn check(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(open): Json<Open>,
+) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     let a = app.get();
     let saved = || Json(SettingsPatch::default());
     let (st, h) = (|| State(app.clone()), || headers.clone());
-    let project = app.prefs().last.unwrap_or_default();
+    let project = open.project;
     let of_project = Query(JiraCheckQuery {
         project: project.clone(),
     });
