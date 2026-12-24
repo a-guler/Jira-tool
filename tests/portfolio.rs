@@ -1306,7 +1306,7 @@ impl jira_test_assistant::ai::Ai for Seer {
                 .filter(|(k, _)| need.contains(&format!("[{k}]")));
             let line = of.filter_map(|(_, t)| list.lines().find(|l| l.contains(t)));
             let by: Vec<&str> = line.filter_map(|l| l.split(' ').next()).collect();
-            json!({"n": i + 1, "general": "", "by": by})
+            json!({"n": i + 1, "act": "", "by": by})
         };
         let needs = needs.split("=== Need ").enumerate();
         Ok(json!({"items": needs.map(answer).collect::<Vec<_>>()}).to_string())

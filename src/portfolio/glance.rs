@@ -12,20 +12,23 @@ use serde::{Deserialize, Serialize};
 use super::ask::{Entry, Numbered, Question};
 use super::judge::{Asked, How, Target};
 use super::near;
-use crate::analyzer::{clip, Analyzer};
+use crate::analyzer::Analyzer;
 use crate::limits::estimate_tokens;
 use crate::progress::Tracker;
 
 pub const GLANCE_SYSTEM: &str = "You are a systems engineer. Projects build on products that exist \
 already. You get a list of what these products can do, and numbered needs of projects. For each \
 need, find the capabilities in the list that may provide it or a part of it. Afterwards somebody \
-reads these capabilities in full and decides, so name every one that is likely, and none that is \
+reads these capabilities in full and decides, so name every one that is likely, but none that is \
 only about the same subject.
 For each need answer, in this order:
-- general: what has to be done there, in general words and without the names of the project's own \
-  field: a short phrase. \"Assign a courier to a parcel\" is: assign a person to a record.
-- by: the capabilities that do this, by their number in the list (C12), the most likely one first, \
-  at most 5. Empty when none does.
+- act: what has to be done there, in general words and without the names of the project's own \
+  field: a short phrase with what is done, and to what kind of thing. \"Assign a courier to a \
+  parcel\" is: assign a person to a record.
+- by: the capabilities that may do this or a part of it, by their number in the list (C12), the \
+  most likely one first, at most 5. Often there are two or three, as one enters a thing, another \
+  one shows it and a third one changes it: name them all. A likely one that is left out is lost, \
+  one too many is sorted out later. Empty when none does anything of the kind.
 Projects call things by the names of their own field, and products by general ones. So compare what \
 is done (enter, draw, show, calculate, send, store, warn) and to what kind of thing (an area, a \
 line, a position, a value, a message, a list, a file), not the words. A general capability also \
@@ -54,9 +57,10 @@ const NAMED: usize = 5;
 pub(super) struct Likely {
     /// The need's number
     n: u32,
-    /// What has to be done, in general words
+    /// What has to be done, in general words. Said first, so that the capabilities are looked for
+    /// by it: the fields of an answer come in the order of the alphabet.
     #[serde(default)]
-    general: String,
+    act: String,
     /// The capabilities, by their number in the list: C12
     #[serde(default)]
     by: Vec<String>,
@@ -91,6 +95,8 @@ struct Group<'a> {
 struct List<'a> {
     /// What each number stands for, from C1 on
     of: Vec<(&'a str, usize)>,
+    /// Their titles, for an answer that names them by it
+    titles: Vec<String>,
     texts: Vec<Arc<str>>,
 }
 
@@ -102,18 +108,30 @@ pub(super) struct Glanced {
     pub why: Option<anyhow::Error>,
 }
 
-/// The number of a capability: "C12", "12" or "C12 Draw shapes".
+/// The number of a capability that it starts with: "C12", "12" or "[C12] Draw shapes". A number
+/// further back belongs to its title.
 fn number(said: &str) -> Option<usize> {
-    let digits = said.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let start = said.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let digits = start.trim_start_matches(['C', 'c']);
+    let digits = digits.trim_start_matches([' ', '-', '#', '.']);
     let end = digits.find(|c: char| !c.is_ascii_digit());
-    digits[..end.unwrap_or(digits.len())].parse().ok()
+    let (digits, rest) = digits.split_at(end.unwrap_or(digits.len()));
+    let part_of_a_word = rest.starts_with(char::is_alphanumeric);
+    digits.parse().ok().filter(|_| !part_of_a_word)
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn line(at: usize, title: &str, body: &str) -> String {
-    let flat = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = clip(&flat(title), TITLE);
+    let cut = |t: &str, most: usize| match t.char_indices().nth(most) {
+        Some((end, _)) => format!("{}…", t[..end].trim_end()),
+        None => t.to_string(),
+    };
+    let title = cut(&flat(title), TITLE);
     let more = match title.split(' ').count() <= SHORT {
-        true => clip(&flat(body), MORE),
+        true => cut(&flat(body), MORE),
         false => String::new(),
     };
     let dash = if more.is_empty() { "" } else { " – " };
@@ -125,6 +143,7 @@ impl<'a> List<'a> {
     fn new(shelf: &Shelf<'a>, targets: &'a [Target<'a>], most: u64) -> Self {
         let mut list = List {
             of: vec![],
+            titles: vec![],
             texts: vec![],
         };
         let (mut text, mut room) = (String::new(), most);
@@ -140,6 +159,7 @@ impl<'a> List<'a> {
             for k in order {
                 let c = &offers[k];
                 list.of.push((id, k));
+                list.titles.push(flat(&c.text).to_lowercase());
                 let line = line(list.of.len(), &c.text, &t.bodies[start + k]);
                 let long = estimate_tokens(&line);
                 if long > room && !text.is_empty() {
@@ -162,6 +182,14 @@ impl<'a> List<'a> {
             list.texts.push(text.into());
         }
         list
+    }
+
+    /// The capability an answer names, by its title or its number.
+    fn named(&self, said: &str) -> Option<&(&'a str, usize)> {
+        let title = flat(said).to_lowercase();
+        let by_title = self.titles.iter().position(|t| *t == title);
+        self.of
+            .get(by_title.or_else(|| number(said)?.checked_sub(1))?)
     }
 }
 
@@ -298,8 +326,7 @@ impl Analyzer {
                 };
                 let t = &targets[at.0];
                 let all = named.entry(at).or_default();
-                let found = v.by.iter().filter_map(|x| number(x));
-                let found = found.filter_map(|n| lists[list].of.get(n.checked_sub(1)?));
+                let found = v.by.iter().filter_map(|x| lists[list].named(x));
                 for (id, k) in found.take(NAMED) {
                     let with = t.asked[at.1].with.iter();
                     let mut with = with.filter(|w| t.with[**w].relation.to == *id);
@@ -518,7 +545,28 @@ mod tests {
         for said in ["C12", "12", "c12", " C12 Draw 3 shapes", "[C12]", "C-12"] {
             assert_eq!(number(said), Some(12), "{said}");
         }
-        assert_eq!(number("Draw shapes"), None);
-        assert_eq!(number(""), None);
+        for said in [
+            "Draw shapes",
+            "",
+            "Show MIL-STD-2525 symbols",
+            "C4I link",
+            "3D view",
+        ] {
+            assert_eq!(number(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_capability_named_by_its_title_is_found() {
+        let k = Case::new(1);
+        let targets = [k.target(&[0])];
+        let shelf = targets[0].shelf(&targets[0].asked[0]);
+        let list = List::new(&shelf, &targets, LIST);
+        let first = list.named("C1").copied();
+        assert!(first.is_some());
+        let title = &k.map[first.unwrap().1].text;
+        assert_eq!(list.named(&title.to_uppercase()).copied(), first);
+        assert_eq!(list.named("C99"), None);
+        assert_eq!(list.named("Draw something else"), None);
     }
 }

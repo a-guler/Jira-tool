@@ -261,7 +261,7 @@ pub fn glance(user: &str) -> String {
     let numbers = user.split("=== Need ").skip(1);
     let numbers = numbers.filter_map(|b| b.split_whitespace().next()?.parse::<u32>().ok());
     let items: Vec<_> = numbers
-        .map(|n| json!({"n": n, "general": "", "by": []}))
+        .map(|n| json!({"n": n, "act": "", "by": []}))
         .collect();
     json!({ "items": items }).to_string()
 }

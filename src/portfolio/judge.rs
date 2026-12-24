@@ -19,8 +19,8 @@ already, and you find out what of a project's needs these products provide. You 
 each with the capabilities of the products that are most similar to it. They are only similar: often \
 none of them does what is needed.
 For each need answer, in this order:
-- by: the capabilities that do what the need asks for, or a part of it: as few as possible, and only \
-  one when it does all of it. Only capabilities listed under that need; none that is only about the \
+- by: the capabilities that do what the need asks for, or a real part of it: as few as possible, and \
+  only one when it does all of it. Only capabilities listed under that need; none that is only about the \
   same subject. For each its key, and quote: the words of its text that say so, copied exactly and \
   not translated, at most 15 words.
 - delta: what these capabilities leave open or do with another limit, format or condition, so that \
@@ -30,14 +30,18 @@ For each need answer, in this order:
   interface (a protocol, format, device or connection to another system), data (its contents, \
   fields or units), environment (the platform, installation, power, climate or network it runs in), \
   function (anything else it does), or none without a delta.
-- verdict: covered (the named capabilities do all of it as they are), partial (they do a part of it, \
-  or with a delta), missing (none of them does any of it), or own (it is not about what a product \
-  does but about something only this project has, such as its delivery, its installation site, its \
-  training or its paperwork).
+- verdict: covered (the named capabilities do all of it as they are), partial (they do what the need \
+  is for, but only a part of it or with a delta), missing (none of them does what the need is for), \
+  or own (it is not about what a product does but about something only this project has, such as its \
+  delivery, its installation site, its training or its paperwork).
 - product: for a missing need, the product it would belong to by its subject; else empty.
 Judge by meaning, not by wording:
 - A capability counts only when it does what the need asks for, to the same thing and for the same \
-  purpose. The same word, screen, subject or device is not enough.
+  purpose. The same word, screen, subject or device is not enough, and neither is something that \
+  the project could use on the way.
+- When the delta would name what the need is for, the verdict is missing, not partial. \"Two people \
+  approve an invoice\" is missing in a product that lists and exports invoices, and partial in one \
+  where one person approves them.
 - A limit that is as good as the need asks for, or better, covers it: 5 seconds cover \"at least \
   every 10 seconds\", 1000 users cover 200. A weaker limit is partial.
 - When the need states a limit, format or condition that the text does not mention, the verdict is \
@@ -53,7 +57,7 @@ Answer for every need, by its number.";
 pub const DOUBT_SYSTEM: &str = "You are a systems engineer who checks the result of a comparison. \
 For each numbered need of a project, capabilities of products were named that are said to do it, \
 completely or in part. Many of these results are wrong: the capability only shares a word, a \
-subject, a screen or a device with the need.
+subject, a screen or a device with the need, or is something that the project could use on the way.
 For each need answer, in this order:
 - by: those capabilities that really do what the need asks for, or a part of it; often none. For \
   each its key, and quote: the words of its text that say so, copied exactly and not translated, at \
@@ -62,8 +66,10 @@ For each need answer, in this order:
   that names the behaviour, limit or condition. Empty when nothing is left open.
 - kind: what the delta is about: limit, interface, data, environment or function; none without a \
   delta.
-- verdict: covered (they do all of it as they are), partial (they do a part of it, or with a delta) \
-  or missing (they do something else).
+- verdict: covered (they do all of it as they are), partial (they do what the need is for, but only \
+  a part of it or with a delta) or missing (they do something else). When the delta would name what \
+  the need is for, the verdict is missing: \"two people approve an invoice\" is missing in a \
+  product that lists and exports invoices, and partial in one where one person approves them.
 - product: empty.
 Be strict. Ask what the product does according to its text, and whether that is what the need asks \
 for: the same action on the same thing for the same purpose. A project calls things by the names \
