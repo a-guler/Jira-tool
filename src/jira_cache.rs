@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use async_trait::async_trait;
 
+use crate::config::Settings;
 use crate::jira::{
     CreateField, FieldChange, FieldValue, JiraApi, Made, NewIssue, SeverityField, Transition,
 };
@@ -29,6 +30,7 @@ use crate::models::{
     Issue, IssueComment, IssueNews, JiraUser, LinkKind, NewFile, Project, RunDetail, RunStatuses,
     RunUpdate, Sprint, TestRun, TestStep, Version,
 };
+use crate::reading::Reading;
 use crate::release::LastRun;
 use crate::sync::Locked;
 
@@ -44,6 +46,8 @@ type Entry = (Instant, Duration, Arc<dyn Any + Send + Sync>);
 pub struct Cached {
     inner: Arc<dyn JiraApi>,
     rules: Vec<LinkRule>,
+    reading: Reading,
+    ncr_types: Vec<String>,
     entries: Mutex<HashMap<String, Entry>>,
 }
 
@@ -52,19 +56,25 @@ impl Cached {
         Arc::new(Self::new(inner))
     }
 
-    /// Like [`Self::wrap`]; links that do not count by `rules` are put aside in every issue read.
-    pub fn with_rules(inner: Arc<dyn JiraApi>, rules: &[LinkRule]) -> Arc<dyn JiraApi> {
+    /// Like [`Self::wrap`], with the rules of the team for everything that is read: links that do
+    /// not count are put aside, and statuses and versions mean what the team says.
+    pub fn with_rules(inner: Arc<dyn JiraApi>, s: &Settings) -> Arc<dyn JiraApi> {
         Arc::new(Self {
-            rules: rules.to_vec(),
+            rules: s.link_rules.clone(),
+            reading: s.reading.clone(),
+            ncr_types: s.ncr_types.clone(),
             ..Self::new(inner)
         })
     }
 
     async fn read(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         let mut found = self.inner.search(jql, limit).await?;
-        if !self.rules.is_empty() {
-            for i in &mut found {
+        for i in &mut found {
+            if !self.rules.is_empty() {
                 crate::linkrules::sort(&self.rules, i);
+            }
+            if self.reading.minds_issues() {
+                self.reading.issue(i, &self.ncr_types);
             }
         }
         Ok(found)
@@ -74,6 +84,8 @@ impl Cached {
         Self {
             inner,
             rules: vec![],
+            reading: Reading::default(),
+            ncr_types: vec![],
             entries: Mutex::new(HashMap::new()),
         }
     }
@@ -171,12 +183,17 @@ impl JiraApi for Cached {
         .await
     }
     async fn news(&self, jql: &str, limit: usize) -> Result<Vec<IssueNews>> {
-        self.get(
-            format!("news:{limit}:{jql}"),
-            READ_TTL,
-            self.inner.news(jql, limit),
-        )
-        .await
+        let read = async {
+            let mut found = self.inner.news(jql, limit).await?;
+            if self.reading.minds_issues() {
+                for n in &mut found {
+                    self.reading.issue(&mut n.issue, &self.ncr_types);
+                }
+            }
+            Ok(found)
+        };
+        self.get(format!("news:{limit}:{jql}"), READ_TTL, read)
+            .await
     }
     async fn create_issue(
         &self,
@@ -403,10 +420,11 @@ impl JiraApi for Cached {
     }
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
         let (inner, p) = (self.inner.clone(), project.to_string());
-        self.meta(format!("versions:{project}"), async move {
-            inner.versions(&p).await
-        })
-        .await
+        let read = async move { inner.versions(&p).await };
+        let mut all = self.meta(format!("versions:{project}"), read).await?;
+        let today = crate::dates::today().to_string();
+        self.reading.versions(project, &mut all, &today);
+        Ok(all)
     }
     async fn link_kinds(&self) -> Result<Vec<LinkKind>> {
         let inner = self.inner.clone();

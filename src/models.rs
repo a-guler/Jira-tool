@@ -29,6 +29,9 @@ pub struct Issue {
     /// The status is in Jira's "done" category (closed, resolved, ...).
     #[serde(default)]
     pub done: bool,
+    /// What Jira says, where the rules of the team say otherwise ([`crate::reading`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_in_jira: Option<bool>,
     pub priority: String,
     /// Value of the severity field (if one is configured).
     #[serde(default)]
@@ -463,6 +466,12 @@ pub struct Version {
     pub released: bool,
     #[serde(default)]
     pub release_date: String,
+    /// The mark in Jira, where the rules of the team say otherwise ([`crate::reading`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marked: Option<bool>,
+    /// Its place in the order that was chosen for the versions, the oldest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<usize>,
 }
 
 /// Where a requirement stands, used to group the report and filter the UI.

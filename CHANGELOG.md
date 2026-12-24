@@ -2,6 +2,22 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.96.0
+- Statuses and versions: a new section in Settings defines how the app reads your Jira where statuses and versions do not show the actual state. It shows the result next to the current one before you save. Nothing is changed in Jira, and without a choice everything is read as before.
+- Closed NCRs and bugs: as Jira says, or by the statuses you select, for example Resolved. Resolved NCRs then no longer count as open on Home, in the Portfolio, the releases, the test executions and the sprints.
+- Finished releases: as Jira says, or by release date. Single versions of a project can be set by hand, so that old versions are no longer shown as overdue.
+- Version order: by release date, by version number (2.10 is newer than 2.9), or in your own order per project. It decides what is only in a later version.
+- Cancelled issues: by the usual words, or by the statuses and resolutions you select. Cancelled stories are left out of the Portfolio.
+- Portfolio, key points: the Overview points out projects with NCRs and bugs that may be closed although Jira does not say so, and releases long past their date that are not released in Jira.
+
+### Türkçe
+- Durumlar ve sürümler: Ayarlar'daki yeni bölüm, durumlar ve sürümler gerçek durumu göstermediğinde uygulamanın Jira'yı nasıl okuyacağını belirler. Kaydetmeden önce sonucu şu anki değerin yanında gösterir. Jira'da hiçbir şey değişmez; seçim yapılmazsa her şey önceki gibi okunur.
+- Kapatılan NCR'ler ve hatalar: Jira'ya göre veya seçtiğiniz durumlara göre, örneğin Resolved. Böylece çözülmüş NCR'ler Ana sayfa'da, Portföy'de, sürümlerde, test koşumlarında ve sprintlerde artık açık sayılmaz.
+- Tamamlanan sürümler: Jira'ya göre veya yayın tarihine göre. Bir projenin sürümleri tek tek de belirlenebilir; böylece eski sürümler artık gecikmiş görünmez.
+- Sürüm sırası: yayın tarihine göre, sürüm numarasına göre (2.10, 2.9'dan yenidir) veya proje için belirlediğiniz sıraya göre. Neyin yalnızca sonraki sürümde olduğunu bu sıra belirler.
+- İptal edilen kayıtlar: yaygın sözcüklere göre veya seçtiğiniz durum ve çözümlere göre. İptal edilen hikâyeler Portföy'e dahil edilmez.
+- Portföy, öne çıkanlar: Genel bakış, Jira'ya göre açık görünen ama muhtemelen kapatılmış NCR ve hataları olan projeleri ve tarihi çoktan geçmiş ancak Jira'da yayınlanmamış sürümleri gösterir.
+
 ## 0.95.0
 - Portfolio, when a product capability is available: Products → Availability… defines which stories count as finished: as Jira says (as before), by the statuses you select, by the fix versions you select, or always. It applies to all products, and single products can differ. The dialog shows the number of stories per choice and the result before it is saved. No new comparison and no AI requests are needed, and nothing is changed in Jira.
 - Portfolio, reason for low figures: the product capabilities in use now state why the others are not, for example 0 of 40 · 25 matched but not finished. The Overview points out products whose stories may be finished although Jira does not say so.

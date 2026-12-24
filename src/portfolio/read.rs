@@ -14,6 +14,7 @@ use crate::embed::issue_text;
 use crate::models::{Issue, Link, Version};
 use crate::notices::is_critical;
 use crate::progress::Tracker;
+use crate::reading::Tally;
 use crate::release::passed;
 use crate::store::Store;
 
@@ -257,44 +258,6 @@ impl Raw {
     }
 }
 
-/// Closed without being done, by the status or how it was closed: nothing that a product can do or
-/// a project needs. A problem that will not be fixed is still one.
-fn is_dropped(i: &Issue, problem: bool) -> bool {
-    const CANCELLED: [&str; 3] = ["cancelled", "canceled", "iptal"];
-    const DROPPED: [&str; 18] = [
-        "reject",
-        "declined",
-        "withdrawn",
-        "obsolete",
-        "duplicate",
-        "invalid",
-        "abandoned",
-        "discarded",
-        "not a bug",
-        "not an issue",
-        "not a defect",
-        "cannot reproduce",
-        "not required",
-        "out of scope",
-        "reddedildi",
-        "gecersiz",
-        "mukerrer",
-        "vazgecildi",
-    ];
-    let word = |t: &str| {
-        let t = super::near::plain(t).replace(['\'', '’'], "");
-        t.replace('ç', "c").replace('ü', "u")
-    };
-    let (status, closed) = (word(&i.status), word(&i.resolution));
-    let one_of = |t: &str, words: &[&str]| words.iter().any(|w| t.contains(w));
-    if one_of(&status, &CANCELLED) {
-        return true;
-    }
-    let wont = |t: &str| t.starts_with("wont") || t.starts_with("will not");
-    let dropped = |t: &str| one_of(t, &CANCELLED) || one_of(t, &DROPPED) || (!problem && wont(t));
-    i.done && (dropped(&status) || dropped(&closed))
-}
-
 impl Analyzer {
     /// The issues of a Jira project that the portfolio needs.
     pub(crate) async fn portfolio_raw(&self, project: &str) -> Result<Raw> {
@@ -307,7 +270,9 @@ impl Analyzer {
         );
         let fetched = fetched.with_context(|| format!("{project} could not be read"))?;
         let mut notes: Vec<String> = fetched.notes.clone();
+        let mut all_read = versions.is_ok();
         let mut or_note = |what: &str, r: Result<Vec<Issue>>| {
+            all_read &= r.is_ok();
             r.unwrap_or_else(|e| {
                 notes.push(format!(
                     "{what} of {project} not read: {}",
@@ -325,15 +290,19 @@ impl Analyzer {
             epics.into_iter().map(|e| (e.key, e.summary)).collect();
         let mut stories = fetched.all();
         stories.retain(|s| {
-            let t = s.issue_type.to_lowercase();
             !is_ncr.contains(s.key.as_str())
                 && !is_bug.contains(s.key.as_str())
                 && !epics.contains_key(&s.key)
-                && !matches!(t.as_str(), "bug" | "defect" | "epic")
-                && !is_dropped(s, false)
+                && crate::reading::is_work(&s.issue_type)
         });
-        ncrs.retain(|n| !is_dropped(n, true));
-        bugs.retain(|b| !is_dropped(b, true));
+        let versions = versions.unwrap_or_default();
+        if all_read {
+            Tally::of(&stories, &ncrs, &bugs, &versions).save(&self.store, project)?;
+        }
+        let rules = &self.s.reading;
+        stories.retain(|s| !rules.cancelled(s, false));
+        ncrs.retain(|n| !rules.cancelled(n, true));
+        bugs.retain(|b| !rules.cancelled(b, true));
         // the tests linked with a story, wherever they are and were run
         let linked: BTreeSet<String> = coverage_map(&stories, &fetched.tests)
             .into_values()
@@ -356,7 +325,7 @@ impl Analyzer {
         Ok(Raw {
             tests: fetched.tests,
             results,
-            versions: versions.unwrap_or_default(),
+            versions,
             stories,
             ncrs,
             bugs,
@@ -648,41 +617,6 @@ impl Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_was_cancelled_is_nothing_a_product_can_do() {
-        let i = |status: &str, resolution: &str, done: bool| Issue {
-            status: status.into(),
-            resolution: resolution.into(),
-            done,
-            ..Default::default()
-        };
-        for (status, how, done, dropped) in [
-            ("Done", "Done", true, false),
-            ("Closed", "Fixed", true, false),
-            ("Closed", "Duplicate", true, true),
-            ("Closed", "Won't Do", true, true),
-            ("Closed", "Won’t Fix", true, true),
-            ("Rejected", "", true, true),
-            // sent back to development, or opened again
-            ("Rejected", "", false, false),
-            ("In Progress", "Duplicate", false, false),
-            ("Cancelled", "", false, true),
-            ("İptal Edildi", "", true, true),
-            ("Kapalı", "Geçersiz", true, true),
-        ] {
-            assert_eq!(
-                is_dropped(&i(status, how, done), false),
-                dropped,
-                "{status} {how}"
-            );
-        }
-        assert!(
-            !is_dropped(&i("Closed", "Won't Fix", true), true),
-            "the problem is still there"
-        );
-        assert!(is_dropped(&i("Closed", "Duplicate", true), true));
-    }
 
     #[test]
     fn stories_are_compared_unless_specifications_were_chosen() {

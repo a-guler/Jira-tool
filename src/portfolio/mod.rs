@@ -36,7 +36,7 @@ pub mod family;
 pub mod groups;
 pub mod joint;
 pub mod judge;
-mod near;
+pub(crate) mod near;
 mod picture;
 pub mod proof;
 pub mod read;

@@ -142,6 +142,7 @@ pub fn versions(project: &str) -> Option<Vec<Version>> {
         name: name.into(),
         released: !date.is_empty(),
         release_date: date.into(),
+        ..Default::default()
     };
     match project {
         "PAY" => Some(vec![v("2.0", "2026-05-04"), v("2.1", "2026-10-12")]),

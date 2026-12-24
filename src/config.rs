@@ -91,6 +91,8 @@ pub struct Settings {
     pub test_link_type: String,
     /// Which issue types are linked how; empty = every link counts
     pub link_rules: Vec<crate::linkrules::LinkRule>,
+    /// How statuses and versions are read; empty = as Jira says
+    pub reading: crate::reading::Reading,
     pub acceptance_criteria_field: String,
     pub extra_jql: String,
     /// The comments on a story count in the analysis.
@@ -314,6 +316,7 @@ impl Settings {
             test_issue_type: s("JIRA_TEST_ISSUE_TYPE", "Test"),
             test_link_type: s("JIRA_TEST_LINK_TYPE", "Relates"),
             link_rules: vec![],
+            reading: Default::default(),
             acceptance_criteria_field: s("JIRA_AC_FIELD", ""),
             extra_jql: s("JIRA_EXTRA_JQL", "statusCategory != Done"),
             story_comments: b("JIRA_STORY_COMMENTS", true),

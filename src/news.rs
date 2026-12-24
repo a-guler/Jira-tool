@@ -89,9 +89,17 @@ pub struct Kinds {
     pub plans: Vec<String>,
     pub epics: Vec<String>,
     pub bugs: Vec<String>,
+    /// The statuses in which NCRs and bugs are closed, where the team chose them
+    pub closing: Option<Vec<String>>,
 }
 
 impl Kinds {
+    /// The chosen statuses for an NCR or bug.
+    fn closing(&self, i: &Issue) -> Option<&[String]> {
+        let problem = matches!(self.of(i), Kind::Ncr | Kind::Bug);
+        self.closing.as_deref().filter(|_| problem)
+    }
+
     pub fn of(&self, i: &Issue) -> Kind {
         let is = |v: &[String]| v.iter().any(|t| t.eq_ignore_ascii_case(&i.issue_type));
         if is(&self.ncrs) {
@@ -188,7 +196,7 @@ fn is_text(field: &str) -> bool {
 }
 
 /// Statuses that mean "done" in this project, by the issues that are done, and the usual names.
-pub fn done_statuses(all: &[IssueNews]) -> HashSet<String> {
+pub fn done_statuses(all: &[IssueNews], kinds: &Kinds) -> HashSet<String> {
     let mut out: HashSet<String> = [
         "done",
         "closed",
@@ -201,7 +209,7 @@ pub fn done_statuses(all: &[IssueNews]) -> HashSet<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    for n in all {
+    for n in all.iter().filter(|n| kinds.closing(&n.issue).is_none()) {
         let s = n.issue.status.to_lowercase();
         if n.issue.done {
             out.insert(s);
@@ -387,7 +395,10 @@ pub fn item(
         if from.trim() == to.trim() {
             continue;
         }
-        let was_done = |x: &str| done.contains(&x.to_lowercase());
+        let was_done = |x: &str| match kinds.closing(i) {
+            Some(l) => l.iter().any(|s| s.to_lowercase() == x.to_lowercase()),
+            None => done.contains(&x.to_lowercase()),
+        };
         match f {
             "status" => {
                 s.moved = true;
@@ -527,6 +538,7 @@ impl Analyzer {
             ncrs,
             plans,
             executions,
+            closing: self.s.reading.closing().map(<[String]>::to_vec),
         }
     }
 
@@ -581,7 +593,7 @@ impl Analyzer {
             format!("project = \"{project}\" AND updated >= -{days}d{which} ORDER BY updated DESC");
         let found = self.jira.news(&jql, LIMIT).await?;
         let known = self.known_for(project)?;
-        let done = done_statuses(&found);
+        let done = done_statuses(&found, &kinds);
         let from = now - SignedDuration::from_hours(24 * days);
         let mut out = vec![];
         for n in &found {
@@ -607,11 +619,25 @@ impl Analyzer {
 
     /// Your open issues in these projects, the first due first.
     pub async fn my_open_issues(&self, projects: &[String], today: Day) -> Result<Vec<Value>> {
+        let mut types = vec![];
+        if self.s.reading.minds_issues() {
+            for p in projects {
+                let kinds = self.kinds_for(p).await;
+                types.extend(kinds.ncrs.into_iter().chain(kinds.bugs));
+            }
+            types.sort();
+            types.dedup();
+        }
+        let open = self.s.reading.not_done(&types);
         let jql = format!(
-            "project in ({}) AND assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC",
+            "project in ({}) AND assignee = currentUser() AND {open} ORDER BY updated DESC",
             jql_list(projects)
         );
-        let found = self.jira.search(&jql, MINE).await?;
+        // closed ones can be among them, and are left out here
+        let most = if types.is_empty() { MINE } else { 10 * MINE };
+        let mut found = self.jira.search(&jql, most).await?;
+        found.retain(|i| !i.done);
+        found.truncate(MINE);
         let mut out = vec![];
         for p in projects {
             let here = |i: &&Issue| i.key.rsplit_once('-').is_some_and(|(x, _)| x == p);
@@ -667,6 +693,7 @@ mod tests {
             plans: v("Test Plan"),
             epics: v("Epic"),
             bugs: v("Bug"),
+            closing: None,
         }
     }
     fn news(kind: &str, edits: Vec<FieldEdit>) -> IssueNews {
@@ -704,7 +731,13 @@ mod tests {
             since: at("2026-12-15T00:00:00Z"),
             own,
         };
-        item(n, &kinds(), k, &v, &done_statuses(std::slice::from_ref(n)))
+        item(
+            n,
+            &kinds(),
+            k,
+            &v,
+            &done_statuses(std::slice::from_ref(n), &kinds()),
+        )
     }
     fn acts(v: &Value) -> Vec<String> {
         let a = v["acts"].as_array().unwrap();
@@ -838,6 +871,23 @@ mod tests {
         n.issue.status = "Open".into();
         n.edits = vec![edit(T1, "ali", "status", "Closed", "Open")];
         let v = see(&n, &k, false).unwrap();
+        assert_eq!(acts(&v), ["ncrs: Reopened: the fix did not hold"]);
+        // with a status of their own for closed NCRs, "Closed" does not mean it
+        let chosen = Kinds {
+            closing: Some(vec!["Verified".into()]),
+            ..kinds()
+        };
+        let done = done_statuses(&[], &chosen);
+        let me = me();
+        let view = View {
+            me: Some(&me),
+            since: at("2026-12-01T00:00:00Z"),
+            own: false,
+        };
+        let v = item(&n, &chosen, &k, &view, &done).unwrap();
+        assert!(acts(&v).is_empty(), "{v}");
+        n.edits = vec![edit(T1, "ali", "status", "verified", "Open")];
+        let v = item(&n, &chosen, &k, &view, &done).unwrap();
         assert_eq!(acts(&v), ["ncrs: Reopened: the fix did not hold"]);
     }
 

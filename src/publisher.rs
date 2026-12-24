@@ -298,10 +298,13 @@ fn versions_for(
     }
 }
 
-/// The project's next version: the unreleased one with the earliest release date, else the
-/// first unreleased one in Jira's order.
+/// The project's next version: the first unreleased one in the order that was chosen, else the one
+/// with the earliest release date, else the first one in Jira's order.
 pub fn next_unreleased(versions: &[Version]) -> Option<&Version> {
     let open = versions.iter().filter(|v| !v.released);
+    if open.clone().any(|v| v.place.is_some()) {
+        return open.min_by_key(|v| v.place.unwrap_or(usize::MAX));
+    }
     open.clone()
         .filter(|v| !v.release_date.is_empty())
         .min_by(|a, b| a.release_date.cmp(&b.release_date))
@@ -901,6 +904,7 @@ mod tests {
             name: name.into(),
             released,
             release_date: date.into(),
+            ..Default::default()
         }
     }
 
@@ -936,5 +940,11 @@ mod tests {
             Some("1.1")
         );
         assert!(next_unreleased(&[v("1.0", true, "")]).is_none());
+        // in the order that was chosen, whatever the dates say
+        let mut placed = [v("1.10", false, "2026-01-01"), v("1.9", false, "")];
+        placed[0].place = Some(1);
+        placed[1].place = Some(0);
+        let next = next_unreleased(&placed).map(|v| v.name.as_str());
+        assert_eq!(next, Some("1.9"));
     }
 }

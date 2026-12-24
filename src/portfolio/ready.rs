@@ -16,6 +16,7 @@ use super::read::{Ability, Side};
 use super::views::{Index, World};
 use super::{saved_map, Followed, Item, Map, CHECK, MAP_KEY, MAX_NAME};
 use crate::analyzer::Analyzer;
+use crate::reading::{sounds_finished, Reading};
 use crate::store::Store;
 
 /// Of a rule: statuses and versions.
@@ -153,66 +154,6 @@ pub(super) fn waits_for(side: &Side, c: &Ability) -> Option<&'static str> {
         _ => "status",
     };
     (!is_ready(side, c)).then_some(by)
-}
-
-/// Whether the name of a status says that the work is finished, though Jira may not count it so:
-/// "Resolved", but not "To be verified".
-fn sounds_finished(status: &str) -> bool {
-    const DONE: [&str; 22] = [
-        "resolved",
-        "closed",
-        "done",
-        "verified",
-        "completed",
-        "finished",
-        "released",
-        "delivered",
-        "deployed",
-        "validated",
-        "cozuldu",
-        "cozumlendi",
-        "kapali",
-        "kapatildi",
-        "kapandi",
-        "tamamlandi",
-        "bitti",
-        "bitirildi",
-        "dogrulandi",
-        "yayinlandi",
-        "yayimlandi",
-        "teslim",
-    ];
-    const NOT_YET: [&str; 14] = [
-        "not",
-        "to",
-        "be",
-        "ready",
-        "waiting",
-        "awaiting",
-        "pending",
-        "in",
-        "for",
-        "partially",
-        "partly",
-        "bekliyor",
-        "bekleniyor",
-        "edilecek",
-    ];
-    let name: String = (plain(status).chars())
-        .map(|c| match c {
-            'ç' => 'c',
-            'ğ' => 'g',
-            'ö' => 'o',
-            'ş' => 's',
-            'ü' => 'u',
-            c => c,
-        })
-        .collect();
-    let words: Vec<&str> = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    words.iter().any(|w| DONE.contains(w)) && !words.iter().any(|w| NOT_YET.contains(w))
 }
 
 /// What the user chose: the rule of all items, and of single ones (none: that of all).
@@ -373,6 +314,18 @@ impl World {
 }
 
 impl Analyzer {
+    /// The matched capabilities that are only in a later version than the one that is used, by Jira
+    /// project, with these rules for the versions.
+    pub fn later_by(&self, rules: &Reading, map: Map) -> Result<BTreeMap<String, usize>> {
+        let w = World::read_by(self, map, rules)?;
+        let index = w.index();
+        let mut out: BTreeMap<String, usize> = BTreeMap::new();
+        for i in &w.map.items {
+            *out.entry(i.project.clone()).or_default() += w.usage(&index, &i.id).later;
+        }
+        Ok(out)
+    }
+
     /// What other rules would give, by product. Nothing is kept.
     pub fn try_rules(&self, new: &Rules, followed: &[Followed]) -> Result<Value> {
         let map = saved_map(&self.store)?.ruled(new, followed)?;
@@ -538,24 +491,6 @@ mod tests {
         );
         // not once it was chosen, even as it is
         assert!(shop(&rule("jira", &[], &[])).all_overlooked().is_empty());
-        for s in [
-            "Resolved",
-            "Closed - verified",
-            "Çözüldü",
-            "KAPALI",
-            "Tamamlandı",
-        ] {
-            assert!(sounds_finished(s), "{s}");
-        }
-        for s in [
-            "To be verified",
-            "In progress",
-            "Ready for release",
-            "Not resolved",
-            "Open",
-        ] {
-            assert!(!sounds_finished(s), "{s}");
-        }
     }
 
     #[test]

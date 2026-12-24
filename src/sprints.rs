@@ -244,9 +244,14 @@ impl Analyzer {
     pub async fn sprint_view(&self, project: &str, id: &str, today: Day) -> Result<Value> {
         let req_types = self.requirement_types_for(project).await;
         let (sprint, issues): (Option<Sprint>, Vec<Issue>) = if id == "open" {
+            // bugs can be among the types of the stories
+            let ncr = &self.s.ncr_types;
+            let mut problems = req_types.clone();
+            problems.retain(|t| crate::reading::is_problem(t, ncr));
             let q = format!(
-                "project = \"{project}\" AND issuetype in ({}) AND statusCategory != Done ORDER BY priority DESC, created DESC",
-                jql_list(&req_types)
+                "project = \"{project}\" AND issuetype in ({}) AND {} ORDER BY priority DESC, created DESC",
+                jql_list(&req_types),
+                self.s.reading.not_done(&problems)
             );
             let mut l = self.jira.search(&q, 300).await?;
             l.retain(|i| !i.done);

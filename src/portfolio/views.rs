@@ -16,6 +16,7 @@ use super::{asks_key, is_whole, pair, rank, tally, Followed, Item, Map, Relation
 use super::{CHECK, COVERED, ELSEWHERE, LATER, MISSING, OPEN, OWN, PARTIAL, UNFINISHED};
 use crate::analyzer::Analyzer;
 use crate::models::Version;
+use crate::reading::{is_later, Reading};
 use crate::release::{failed, passed};
 
 /// Everything that is known, loaded once for a page.
@@ -39,27 +40,14 @@ pub struct World {
 
 type Drafts = HashMap<(String, String), Vec<(i64, String, String)>>;
 
-/// `v` came after `used`, by release date where both have one, else by their order in Jira.
-fn later(versions: &[Version], used: &str, v: &str) -> bool {
-    let at = |n: &str| versions.iter().position(|x| x.name == n);
-    let (Some(a), Some(b)) = (at(used), at(v)) else {
-        return false;
-    };
-    let (x, y) = (&versions[a].release_date, &versions[b].release_date);
-    if !x.is_empty() && !y.is_empty() && x != y {
-        return y > x;
-    }
-    b > a
-}
-
 /// The first version with it, when the one that is used does not have it yet.
 fn only_from(versions: &[Version], used: &str, with: &[String]) -> Option<String> {
-    if used.is_empty() || with.is_empty() || with.iter().any(|v| !later(versions, used, v)) {
+    if used.is_empty() || with.is_empty() || with.iter().any(|v| !is_later(versions, used, v)) {
         return None;
     }
     let first = with
         .iter()
-        .find(|v| !with.iter().any(|o| o != *v && !later(versions, v, o)));
+        .find(|v| !with.iter().any(|o| o != *v && !is_later(versions, v, o)));
     Some(first.unwrap_or(&with[0]).clone())
 }
 
@@ -190,12 +178,19 @@ impl World {
 
     /// With another map than the one that is kept.
     pub(super) fn with(a: &Analyzer, map: Map) -> Result<Self> {
+        Self::read_by(a, map, &a.s.reading)
+    }
+
+    /// With other rules for the versions than those that are kept, too.
+    pub fn read_by(a: &Analyzer, map: Map, rules: &Reading) -> Result<Self> {
+        let today = crate::dates::today().to_string();
         let (mut sides, mut fits, mut asks) = (HashMap::new(), HashMap::new(), HashMap::new());
         let (mut groups, mut joint, mut clash) = (HashMap::new(), HashMap::new(), HashMap::new());
         for i in &map.items {
             let own = super::groups::groups(&a.store, &i.id)?;
             if let Some(mut s) = side(&a.store, &i.id)? {
                 own.iter().for_each(|m| m.mark(&mut s));
+                rules.versions(&i.project, &mut s.versions, &today);
                 s.follow(map.rule(i));
                 sides.insert(i.id.clone(), s);
             }
@@ -898,7 +893,7 @@ impl World {
             .versions
             .iter()
             .map(|v| v.name.as_str())
-            .filter(|v| later(&to.versions, &r.version, v))
+            .filter(|v| is_later(&to.versions, &r.version, v))
             .collect();
         if versions.is_empty() {
             return Value::Null;
@@ -1440,6 +1435,7 @@ pub(super) mod tests {
             name: name.into(),
             released: !date.is_empty(),
             release_date: date.into(),
+            ..Default::default()
         }
     }
 

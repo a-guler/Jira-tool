@@ -215,6 +215,7 @@ fn testing_that_ends_after_the_release() {
         name: name.into(),
         released,
         release_date: date.into(),
+        ..Default::default()
     };
     let all = [
         version("2.3", "2026-09-30", true),

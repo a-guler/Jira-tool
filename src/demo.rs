@@ -1112,6 +1112,7 @@ impl JiraApi for DemoJira {
                 name: "1.0".into(),
                 released: false,
                 release_date: demo_day(10),
+                ..Default::default()
             }]
         } else {
             vec![
@@ -1119,11 +1120,13 @@ impl JiraApi for DemoJira {
                     name: "2.3".into(),
                     released: true,
                     release_date: "2026-09-30".into(),
+                    ..Default::default()
                 },
                 Version {
                     name: "2.4".into(),
                     released: false,
                     release_date: demo_day(3),
+                    ..Default::default()
                 },
             ]
         })

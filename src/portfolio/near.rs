@@ -40,7 +40,7 @@ const ENDINGS: [&str; 17] = [
 ];
 
 /// Lower case, with one letter for the four forms of the Turkish i.
-pub(super) fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let lower = text.to_lowercase();
     let folded = lower.chars().filter(|c| *c != '\u{307}');
     folded.map(|c| if c == 'ı' { 'i' } else { c }).collect()

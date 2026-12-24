@@ -436,8 +436,13 @@
   /* the same blue as "later", striped: matched, but not finished */
   .fitbar > .f-unf, .fit-key i.f-unf, .fitf i.f-unf { background:repeating-linear-gradient(135deg, var(--f) 0 2px, color-mix(in srgb, var(--f) 30%, var(--card)) 2px 5px); }
   .pf-why-not { display:block; max-width:190px; white-space:normal; line-height:1.35; margin-top:2px; }
-  .av-by { display:flex; gap:8px; align-items:flex-start; padding:5px 0; } .av-by > input { margin-top:3px; } .av-by small { display:block; color:var(--muted); } .av-l { display:flex; flex-wrap:wrap; gap:4px 18px; max-height:168px; overflow:auto; margin:2px 0 8px 24px; } .av-l label { display:inline-flex; gap:6px; align-items:center; font-size:13px; } .av-l small { color:var(--muted); }
+  .av-by { display:flex; gap:8px; align-items:flex-start; padding:5px 0; } .av-by > input { margin-top:3px; flex:none; } .av-by small { display:block; color:var(--muted); } .av-l { display:flex; flex-wrap:wrap; gap:4px 18px; max-height:168px; overflow:auto; margin:2px 0 8px 24px; } .av-l label { display:inline-flex; gap:6px; align-items:center; font-size:13px; } .av-l small { color:var(--muted); }
   .av-one { border:1px solid var(--line); border-radius:8px; padding:7px 10px; margin-top:6px; } .av-one .av-l { margin:7px 0 2px; } .av-one > div:first-child { display:flex; gap:8px; align-items:center; } .av-one b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .av-sum { margin-top:12px; padding:9px 12px; border-radius:8px; background:var(--subtle); font-size:13px; } .av-sum details { margin-top:4px; } .av-sum .tbl-scroll { max-height:190px; overflow:auto; } .av-h { margin:12px 0 0; font-size:13px; }
+  dialog.askdlg.rddlg { width:min(780px, 94vw); padding-bottom:0; } .rddlg .ask-acts { position:sticky; bottom:0; background:var(--card); padding:12px 0 16px; margin-top:8px; border-top:1px solid var(--line); z-index:1; } .rd-read { font-size:12px; }
+  .rd-s { border-top:1px solid var(--line); margin-top:12px; padding-top:10px; scroll-margin-top:8px; } .rd-s h3 { margin:0 0 2px; font-size:14px; } .rd-by { display:grid; grid-template-columns:1fr 1fr; gap:0 18px; } .rd-s .av-l { margin-left:0; } .rd-t { margin:4px 0 0; font-size:12px; color:var(--muted); } .rd-add { margin-top:4px; max-width:100%; }
+  .rd-eff { margin-top:8px; padding:6px 10px; border-radius:8px; background:var(--subtle); font-size:13px; } .rd-now { width:auto; margin-bottom:10px; } .rd-now th { text-align:left; font-weight:600; white-space:nowrap; padding-right:18px; vertical-align:top; }
+  .rd-ord { list-style:none; margin:4px 0 0; padding:0; max-height:220px; overflow:auto; } .rd-ord li { display:flex; align-items:center; gap:8px; padding:3px 2px; border-bottom:1px solid var(--line); cursor:grab; } .rd-ord li > span { min-width:0; overflow-wrap:anywhere; } .rd-ord small { flex:1; color:var(--muted); }
+  @media (max-width:640px) { .rd-by { grid-template-columns:1fr; } }
   .fit-key { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); margin-top:8px; } .fit-key > span { display:inline-flex; gap:5px; align-items:center; } .fit-key i, .fitf i { width:10px; height:10px; border-radius:3px; background:var(--f); flex:none; }
   .fitfs { display:flex; flex-wrap:wrap; gap:5px; } .fitf { display:inline-flex; align-items:center; gap:6px; font-size:12px; border-radius:14px; padding:2px 10px; min-height:26px; color:var(--muted); } .fitf b { color:var(--ink); font-variant-numeric:tabular-nums; } .fitf.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); } .fitf.on b { color:var(--accent); }
   .kind-tag.k-product { background:var(--accent-soft); color:var(--accent); }
@@ -2683,6 +2688,9 @@ function pfPoints(d) {
   const missed = d.overlooked.filter(p => p.statuses.length), bare = d.overlooked.filter(p => !p.statuses.length), choose = l => ["Choose…", () => editAvailable(l.map(p => p.id))];
   add(2, "Stories possibly finished, but not according to Jira", missed.map(p => [p.name, p.statuses.map(s => `${s.name}: ${s.stories}`).join(", "), () => editAvailable(missed.map(x => x.id)), true]), choose(missed));
   add(1, "No finished story according to Jira", bare.map(p => [p.name, plural(p.stories, "story", "stories"), () => openCaps(p.id, "matrix")]), choose([]));
+  const whole = p => d.items.find(i => i.project === p && !i.components.length)?.name || p, { finished, forgotten } = d.reading;
+  add(2, "NCRs and bugs possibly closed, but open in Jira", finished.map(p => [whole(p.project), `${p.statuses.join(", ")}: ${p.issues}`, () => editReading("closed"), true]), ["Choose…", () => editReading("closed")]);
+  add(1, "Releases long past their date, not released in Jira", forgotten.map(p => [whole(p.project), p.versions.slice(0, 3).join(", ") + (p.versions.length > 3 ? ` +${p.versions.length - 3}` : ""), () => editReading("released"), true]), ["Choose…", () => editReading("released")]);
   add(2, "Results to be checked", top(d.items, i => i.counts?.check).map(([i, c]) => [i.name, plural(c, "requirement"), () => openNeeds(i.id, "", "check")]));
   add(d.reach.some(r => r.ncrs || r.failed) ? 3 : 2, "Open problems with the widest effect", d.reach.map(r => [r.name, howMany(Object.keys(r.projects)), () => openReach(r.item)]));
   const clash = new Map(); for (const c of d.conflicts) if (c.verdict === "conflict") clash.set(c.product, (clash.get(c.product) || 0) + 1);
@@ -3561,7 +3569,7 @@ function renderCaps() {
     groups ? groupsView(ps) : capMatrix(v));
 }
 // ---- when a story of a product counts as finished and available: one rule for all, others for single ones
-const AVAIL = { jira: ["As Jira says", "The status is in the category Done, or a fix version is marked as released."], status: ["By status", "The status is one of those selected here."], version: ["By version", "A fix version is selected here. The released mark in Jira is not used."], always: ["Always", "Every story counts. Status and fix version are not used."] };
+const AVAIL = { jira: ["As Jira says", "The status is in the category Done, or a fix version is released."], status: ["By status", "The status is one of those selected here."], version: ["By version", "A fix version is selected here. The released mark in Jira is not used."], always: ["Always", "Every story counts. Status and fix version are not used."] };
 // `hint`: opened from a point that names statuses which may be finished.
 async function editAvailable(hint = []) {
   let v; try { v = await api("/api/portfolio/available"); } catch (e) { return msg("Error: " + e.message); }
@@ -3576,7 +3584,7 @@ async function editAvailable(hint = []) {
   // a status that was selected before and that no story has now stays in the list
   const gone = (names, l) => names.filter(n => !l.some(x => x.name === n)).map(name => ({ name, stories: 0, other: 0 }));
   const statuses = (r, l) => el("div", { class: "av-l", "data-av": "status" }, [...l, ...gone(r.statuses, l)].map(s => tick(r, "statuses", s.name, s.stories + (s.other || 0), s.done ? "Done in Jira" : "")));
-  const versions = (r, i) => el("div", { class: "av-l", "data-av": "version" }, [...i.versions, ...gone(r.versions, i.versions)].map(x => tick(r, "versions", x.name, x.stories, x.released ? "released in Jira" : "")),
+  const versions = (r, i) => el("div", { class: "av-l", "data-av": "version" }, [...i.versions, ...gone(r.versions, i.versions)].map(x => tick(r, "versions", x.name, x.stories, x.released ? "released" : "")),
     i.unversioned ? el("label", {}, el("input", { type: "checkbox", ...(r.unversioned ? { checked: "" } : {}), onchange: e => { r.unversioned = e.target.checked; tell(); } }), el("span", {}, "Without a fix version"), el("small", {}, el("b", {}, i.unversioned))) : null);
   const choices = (r, i) => r.by === "status" ? statuses(r, i ? i.statuses : list) : r.by === "version" && i ? versions(r, i) : null;
   // a new choice starts with what looks right, not empty
@@ -3612,6 +3620,115 @@ async function editAvailable(hint = []) {
   if (!b) return;
   try { PF.data = await api("/api/portfolio/available", { method: "PUT", body: JSON.stringify(b) }); } catch (e) { return msg("Error: " + e.message); }
   PF.needs = PF.caps = PF.groups = PF.impact = PF.fam = PF.reqs = PF.alike = PF.alikeOf = PF.one = null; pfRead(); PF_PAGES[PAGE]?.(); msg("Saved.");
+}
+
+// ---- how statuses and versions of Jira are read, where they do not say what the team means
+// The date of a version, with the year: versions can be years old.
+const dayYear = d => new Date(d + "T00:00:00").toLocaleDateString(LOC(), { day: "numeric", month: "short", year: "numeric" });
+const READING = [["closed", "Closed NCRs and bugs"], ["released", "Finished releases"], ["order", "Version order"], ["cancelled", "Cancelled issues"]];
+// The choice of a part in a few words, for the settings.
+function readingWords(r) {
+  const n = o => Object.keys(o).length, single = (o, one) => n(o) ? [" · ", el("span", {}, one(n(o)))] : null;
+  return { closed: r.closed.by === "status" ? [el("span", {}, "By status:"), " ", el("span", { translate: "no" }, r.closed.statuses.join(", "))] : el("span", {}, "As Jira says"),
+    released: [el("span", {}, r.released.by === "date" ? "By release date" : "As Jira says"), single(r.released.single, c => `set for single versions of ${plural(c, "project")}`)],
+    order: [el("span", {}, r.order.by === "number" ? "By version number" : "By release date"), single(r.order.own, c => `own order for ${plural(c, "project")}`)],
+    cancelled: r.cancelled.by === "select" ? [el("span", {}, "By status and resolution:"), " ", [...r.cancelled.statuses, ...r.cancelled.resolutions].length ? el("span", { translate: "no" }, [...r.cancelled.statuses, ...r.cancelled.resolutions].join(", ")) : el("span", {}, "none")] : el("span", {}, "By the usual words") };
+}
+function readingBox(rules) {
+  const box = el("div"), draw = r => { const w = readingWords(r); fill(box, el("table", { class: "rd-now" }, el("tbody", {}, READING.map(([k, l]) => el("tr", {}, el("th", {}, l), el("td", {}, w[k]))))), el("button", { type: "button", onclick: async () => { const now = await editReading(); if (now) draw(now); } }, "Change…")); };
+  draw(rules); return box;
+}
+// `at`: the part it was opened for. Resolves to the saved rules, or null.
+async function editReading(at = "") {
+  const mine = [...new Set([project(), ...PREFS.pinned.map(p => p.key)].filter(Boolean))].join(","), of = "?projects=" + encodeURIComponent(mine);
+  let v; try { v = await api("/api/reading" + of); } catch (e) { msg("Error: " + e.message); return null; }
+  const r = structuredClone(v.rules), shown = { released: new Set(Object.keys(r.released.single)), order: new Set(Object.keys(r.order.own)) };
+  r.closed.by ||= "jira"; r.released.by ||= "jira"; r.order.by ||= "jira"; r.cancelled.by ||= "words";
+  let next = v.now, turn = 0, timer = 0, open = false, closed = false;
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), nameOf = p => v.names[p] || p, keys = () => Object.keys(v.projects);
+  // the values of the issues, with how many have them: [name, NCRs and bugs, stories, done in Jira]
+  const values = (field, only) => { const m = new Map(); for (const p of keys()) for (const x of v.projects[p].rows) { if (!x[field] || (only && x.kind === "story")) continue; const y = m.get(x[field]) || { name: x[field], problems: 0, stories: 0 }; y[x.kind === "story" ? "stories" : "problems"] += x.issues; y.done ||= x.done; m.set(x[field], y); } return [...m.values()].sort((a, b) => b.problems + b.stories - a.problems - a.stories || a.name.localeCompare(b.name)); };
+  const ticks = (list, all, usual, words) => { const first = x => list.includes(x.name) || usual.includes(x.name), gone = list.filter(n => !all.some(x => x.name === n)).map(name => ({ name, problems: 0, stories: 0 }));
+    return el("div", { class: "av-l" }, [...all.filter(first), ...gone, ...all.filter(x => !first(x))].map(x => el("label", {}, el("input", { type: "checkbox", value: x.name, ...(list.includes(x.name) ? { checked: "" } : {}), onchange: e => { e.target.checked ? list.push(x.name) : list.splice(list.indexOf(x.name), 1); tell(); } }), el("span", { translate: "no" }, x.name), el("small", {}, words(x)))), all.length || gone.length ? null : el("span", { class: "muted" }, "None found.")); };
+  const count = x => [x.stories ? plural(x.stories, "story", "stories") : "", x.problems ? plural(x.problems, "NCR or bug", "NCRs and bugs") : ""].filter(Boolean).map((t, i) => [i ? ", " : "", el("span", {}, t)]);
+  const parts = {}, effect = {};
+  const radios = (k, opts, start) => el("div", { class: "rd-by", role: "radiogroup", "aria-label": READING.find(x => x[0] === k)[1] }, opts.map(([val, label, note]) => el("label", { class: "av-by" }, el("input", { type: "radio", name: "rd-" + k, value: val, ...(r[k].by === val ? { checked: "" } : {}), onchange: () => { r[k].by = val; start?.(val); draw(k); parts[k].querySelector(`input[type=radio][value=${val}]`)?.focus(); tell(); } }), el("span", {}, el("span", {}, label), el("small", {}, note)))));
+  // what is said of single projects: a block for each, and a list to add one
+  const single = (k, label, block, remove) => {
+    const all = keys().filter(p => v.projects[p].versions.length > (k === "order" ? 1 : 0)), free = all.filter(p => !shown[k].has(p));
+    return [[...shown[k]].filter(p => all.includes(p)).map(p => el("div", { class: "av-one", "data-of": p }, el("div", {}, el("b", { translate: "no" }, nameOf(p)), el("button", { type: "button", class: "small", title: "Use the rule for all", "aria-label": "Use the rule for all", onclick: () => { shown[k].delete(p); remove(p); draw(k); tell(); } }, "×")), block(p))),
+      free.length ? el("select", { class: "pf-add rd-add", "aria-label": label, onchange: e => { shown[k].add(e.target.value); if (k === "order") r.order.own[e.target.value] = [...(next[e.target.value]?.order || v.now[e.target.value].order)]; draw(k); tell(); } }, el("option", { value: "" }, "＋ " + tr1(label)), free.sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map(p => el("option", { value: p, translate: "no" }, nameOf(p)))) : null];
+  };
+  const versionsOf = p => { const l = v.projects[p].versions, by = next[p]?.order || v.now[p].order; return [...l].sort((a, b) => by.indexOf(b.name) - by.indexOf(a.name)); };
+  const usualOver = x => r.released.by === "date" && x.day ? x.day < today : x.released;
+  const singleVersions = p => el("div", { class: "av-l" }, versionsOf(p).map(x => el("label", {}, el("input", { type: "checkbox", value: x.name, ...(r.released.single[p]?.[x.name] ?? usualOver(x) ? { checked: "" } : {}), onchange: e => { const s = r.released.single[p] ||= {}; if (e.target.checked === usualOver(x)) delete s[x.name]; else s[x.name] = e.target.checked; if (!Object.keys(s).length) delete r.released.single[p]; tell(); } }), el("span", { translate: "no" }, x.name), el("small", {}, x.day ? el("span", {}, dayYear(x.day)) : null, x.day && x.released ? " · " : null, x.released ? el("span", {}, "released in Jira") : null))));
+  // the newest first, moved with the arrows or the mouse
+  const ownOrder = p => {
+    const l = r.order.own[p], box = el("ol", { class: "rd-ord" }); let from = -1;
+    for (const x of v.projects[p].versions) if (!l.includes(x.name)) l.push(x.name);
+    const move = (a, b, sel) => { if (a < 0 || b < 0 || b >= l.length || a === b) return; l.splice(b, 0, l.splice(a, 1)[0]); list(); tell(); if (sel) (box.querySelector(`[data-n="${b}"] button.${sel}:not(:disabled)`) || box.querySelector(`[data-n="${b}"] button:not(:disabled)`))?.focus(); };
+    const list = () => fill(box, l.map((n, i) => { const x = v.projects[p].versions.find(y => y.name === n); return el("li", { "data-n": i, draggable: "true", ondragstart: e => { from = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", n); }, ondragover: e => { if (from >= 0) e.preventDefault(); }, ondrop: e => { e.preventDefault(); const a = from; from = -1; move(a, i); } },
+      el("span", { translate: "no" }, n), el("small", {}, x?.day ? dayYear(x.day) : ""), el("button", { type: "button", class: "small up", title: "Newer", "aria-label": tr1("Newer") + ": " + n, disabled: i === l.length - 1 ? "" : null, onclick: () => move(i, i + 1, "up") }, "↑"), el("button", { type: "button", class: "small down", title: "Older", "aria-label": tr1("Older") + ": " + n, disabled: i ? null : "", onclick: () => move(i, i - 1, "down") }, "↓")); }).reverse());
+    list(); return [el("small", { class: "muted" }, "The newest version first"), box];
+  };
+  const PART = {
+    closed: () => ["When is an NCR or bug closed?", radios("closed", [["jira", "As Jira says", "The status is in the category Done."], ["status", "By status", "The status is one of those selected here."]], () => { if (!r.closed.statuses.length) r.closed.statuses = [...v.usual.closed]; }),
+      r.closed.by === "status" ? ticks(r.closed.statuses, values("status", true), v.usual.closed, x => [count(x), x.done ? [" · ", el("span", {}, "Done in Jira")] : null]) : null],
+    released: () => ["When is a release finished?", radios("released", [["jira", "As Jira says", "The version is marked as released."], ["date", "By release date", "The release date has passed. Without a date, the released mark in Jira applies."]]),
+      single("released", "Set single versions of a project", singleVersions, p => delete r.released.single[p])],
+    order: () => ["Which version is newer?", radios("order", [["jira", "By release date", "Without dates, the order in Jira applies."], ["number", "By version number", "2.10 is newer than 2.9, and 2.4 is newer than 2.4-rc1."]]),
+      single("order", "Set the order for a project", ownOrder, p => delete r.order.own[p])],
+    cancelled: () => ["When is an issue cancelled?", radios("cancelled", [["words", "By the usual words", "The status or resolution contains a word such as Rejected, Duplicate or Obsolete."], ["select", "By status and resolution", "One of those selected here applies."]], val => { if (val === "select" && !r.cancelled.statuses.length && !r.cancelled.resolutions.length) Object.assign(r.cancelled, { statuses: [...v.usual.statuses], resolutions: [...v.usual.resolutions] }); }),
+      r.cancelled.by === "select" ? [el("p", { class: "rd-t" }, "Status"), ticks(r.cancelled.statuses, values("status"), v.usual.statuses, count), el("p", { class: "rd-t" }, "Resolution"), ticks(r.cancelled.resolutions, values("resolution"), v.usual.resolutions, count)] : null],
+  };
+  const draw = k => { const [title, ...rest] = PART[k](); fill(parts[k], el("h3", {}, title), rest, effect[k]); };
+  for (const [k] of READING) { effect[k] = el("div", { class: "rd-eff" }); parts[k] = el("section", { class: "rd-s", "data-rd": k }); }
+  // the result of the choice, next to the one of now
+  const num = (x, y) => [el("b", {}, y), x !== y ? el("span", { class: "muted" }, ` (${tr1("now")} ${x})`) : null], total = (all, f) => Object.values(all).reduce((n, x) => n + (x[f] || 0), 0);
+  const say = l => l.map(([label, f, more], i) => [i ? " · " : null, el("span", {}, label), " ", num(total(v.now, f), total(next, f)), more ? [" ", more] : null]);
+  const wrong = el("p", { class: "s-bad", hidden: "" }), byProject = el("div"), state = el("div", { class: "rd-read" });
+  const show = () => {
+    const ps = Object.keys(next), undated = r.closed.by === "status" ? total(next, "undated") : 0, other = ps.filter(p => String(next[p].order) !== String(v.now[p]?.order));
+    fill(effect.closed, say([["Open NCRs:", "open_ncrs"], ["Open bugs:", "open_bugs"]]), undated ? el("div", { class: "muted" }, `${undated} of the closed ones have no closing date in Jira and are missing in the trends.`) : null);
+    fill(effect.released, say([["Releases ahead:", "ahead"], ["Of these overdue:", "overdue"]]));
+    fill(effect.order, say([["Used capabilities only in a later version:", "later"]]), other.length ? el("div", { class: "muted" }, el("span", {}, "The order changes in:"), " ", other.slice(0, 3).map((p, i) => [i ? "; " : "", el("span", { translate: "no" }, `${nameOf(p)} (${next[p].order.slice(-4).join(" → ")})`)]), other.length > 3 ? ` +${other.length - 3}` : null) : null);
+    fill(effect.cancelled, say([["Cancelled:", "cancelled"], ["Remaining stories:", "stories"]]));
+    const cell = (p, f) => el("td", { class: "num" }, num(v.now[p]?.[f] ?? 0, next[p][f]));
+    fill(byProject, ps.length > 1 ? el("details", { ...(open ? { open: "" } : {}), ontoggle: e => { open = e.target.open; } }, el("summary", {}, "By project"), sumTable(["Project", ["Open NCRs"], ["Open bugs"], ["Releases ahead"], ["Overdue"], ["Cancelled"]], el("tbody", {}, ps.sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map(p => el("tr", { "data-of": p }, el("td", { translate: "no" }, nameOf(p)), ["open_ncrs", "open_bugs", "ahead", "overdue", "cancelled"].map(f => cell(p, f))))), "pf-slim")) : null);
+  };
+  const empty = () => r.closed.by === "status" && !r.closed.statuses.length;
+  const tell = () => {
+    clearTimeout(timer); const me = ++turn;
+    wrong.hidden = !empty(); if (empty()) return fill(wrong, "Select at least one status in which NCRs and bugs are closed.");
+    timer = setTimeout(async () => { try { const now = await api("/api/reading/preview" + of, { method: "POST", body: JSON.stringify(r) }); if (me === turn) { next = now; show(); } } catch (e) { if (me === turn) { wrong.hidden = false; fill(wrong, "Error: " + e.message); } } }, 200);
+  };
+  // projects without figures are read from Jira, a few at a time
+  const readAll = async list => {
+    let n = 0; const bad = [], todo = [...list], total = list.length;
+    const step = () => fill(state, el("span", {}, `Reading statuses and versions from Jira: ${n} of ${total}`)); step();
+    await Promise.all([0, 1, 2].map(async () => { for (let p; !closed && (p = todo.shift());) { try { await api("/api/reading/projects/" + encodeURIComponent(p), { method: "POST" }); } catch (e) { bad.push([p, e.message]); } n++; step(); } }));
+    if (closed) return;
+    try { const got = await api("/api/reading" + of); Object.assign(v, { projects: got.projects, usual: got.usual, now: got.now, names: got.names, missing: got.missing }); next = v.now; } catch (e) { bad.push(["", e.message]); }
+    for (const [k] of READING) draw(k); show(); tell(); stand(bad);
+  };
+  const stand = (bad = []) => { const at = keys().map(p => v.projects[p].read_at).sort()[0];
+    fill(state, at ? [el("span", { class: "muted" }, `Based on ${plural(keys().length, "project")}, read ${ago(at)}.`), " "] : bad.length ? null : [el("span", { class: "muted" }, "No projects selected."), " "], at || bad.length ? el("button", { type: "button", class: "linkish", onclick: () => readAll([...new Set([...keys(), ...v.missing])]) }, "Read again") : null,
+      bad.length ? el("div", { class: "s-mid" }, el("span", {}, "Not readable:"), " ", bad.map(([p, m], i) => [i ? "; " : "", el("span", { translate: "no" }, nameOf(p)), p ? ": " : "", el("span", {}, m)])) : null); };
+  for (const [k] of READING) draw(k); show(); stand(); if (v.missing.length) readAll(v.missing);
+  const asked = askForm({ title: "Statuses and versions in Jira", message: "Defines how the app reads Jira where statuses and versions do not show the actual state. The rules apply to all pages. Nothing is changed in Jira, and no AI requests are needed.", focus: at ? `[data-rd=${at}] input[type=radio]:checked` : "input[type=radio]:checked" },
+    [state, ...READING.map(([k]) => parts[k]), wrong, byProject], () => empty() ? null : r);
+  const dlg = document.querySelector("dialog.askdlg[open]:last-of-type"); dlg?.classList.add("rddlg"); if (at) parts[at].scrollIntoView({ block: "start" });
+  const b = await asked; closed = true; clearTimeout(timer); turn++;
+  if (!b) return null;
+  const admin = await adminHeaders(); if (!admin) return null;
+  let got; try { got = await api("/api/reading", { method: "PUT", headers: { "Content-Type": "application/json", ...admin }, body: JSON.stringify(b) }); } catch (e) { msg("Error: " + e.message); return null; }
+  // every page reads again by the new rules
+  for (const s of [trkState, sgnState, relState]) Object.assign(s, { data: null, versions: null }); sprState.data = null; homeState.news = null; relState.set = null;
+  LEAD.releases = LEAD.plans = LEAD.by = null; PF.needs = PF.one = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = PF.reqs = PF.alike = PF.alikeOf = null; if (PF.data) await loadPf().catch(() => {});
+  msg(got.read_again ? "Saved. The Portfolio is read from Jira again." : "Saved.");
+  if (got.read_again) PF_PAGES[PAGE] ? runPf({}) : api("/api/portfolio/run", { method: "POST", body: "{}" }).catch(() => {});
+  if (PF_PAGES[PAGE] || PAGE.startsWith("lead-")) showTab(PAGE);
+  return got.rules;
 }
 
 // ---- capability groups: the parts of the products, and which project uses how much of each
@@ -4252,7 +4369,7 @@ function renderReleases() {
   fill(box,
     el("div", { class: "toolbar" },
       el("div", { class: "modes" }, seg("", "All", r.releases.length), seg("risk", "At risk", n("risk")), seg("watch", "Watch", n("watch")), seg("good", "On track", n("good"))),
-      projects.length > 1 ? projectSelect() : null, el("span", { class: "grow" }), el("span", { class: "muted" }, `Due within ${r.days} days`)),
+      projects.length > 1 ? projectSelect() : null, el("span", { class: "grow" }), el("span", { class: "muted" }, `Due within ${r.days} days`), el("button", { type: "button", title: "Choose when a release is finished", onclick: () => editReading("released") }, "Finished releases…")),
     leadProblems(() => loadReleases(true), r),
     shown.length ? el("div", { class: "card pt-card" }, sumTable(["Release", "Date", "Status", "Stories done", "Stories with a test", "Test runs", ["NCRs, bugs"], ""], groups.map(part), "pf-rels"))
       : el("div", { class: "empty" }, r.releases.length ? "No releases match." : `No unreleased versions with a release date in the next ${r.days} days. Releases come from the projects' versions in Jira (with release dates).`),
@@ -9827,6 +9944,8 @@ const SETTINGS_FORM = [
     { k: "severity_values", type: "list", pick: "severities", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values your Jira offers for bugs and NCRs, or those already used in the project; numbers with 1 as the most severe." } ] },
   { title: "Issue links", note: "How issue types are linked in your Jira, and in which case. The rules are used when the app creates, reads and checks links.", fields: [
     { k: "link_rules", type: "linkrules", label: "Link rules" } ] },
+  { title: "Statuses and versions", note: "How the app reads Jira where statuses and versions do not show the actual state. The rules apply to all pages; nothing is changed in Jira.", fields: [
+    { k: "reading", type: "reading", label: "Statuses and versions" } ] },
   { title: "Confluence", test: "confluence", note: "Optional: read specifications from pages in Confluence. Access is read-only.", fields: [
     { k: "confluence_base_url", label: "Confluence address", ph: "https://confluence.example.com", help: "The address of its start page. Empty on Jira Cloud = the Confluence of the same site." },
     { k: "confluence_api_token", type: "secret", label: "Confluence token", help: "Data Center/Server: a Personal Access Token from your Confluence profile (not the one of Jira). Cloud: empty = the Jira token and email." } ] },
@@ -10044,6 +10163,10 @@ async function loadSettings() {
       inputs[f.k] = { f, get: p.get };
       const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
       return [el("label", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
+    }
+    if (f.type === "reading") {
+      const text = [f.label, "closed ncr bug release finished released overdue version order cancelled resolution", ...READING.map(x => x[1])].join(" ").toLowerCase();
+      return [el("div", { class: "sf lr-wide", "data-text": text }, readingBox(v))];
     }
     if (f.type === "linkrules") {
       const p = linkRules(v || []);

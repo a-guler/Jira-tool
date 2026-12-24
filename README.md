@@ -993,6 +993,30 @@ What the rules change:
   rule says. **Add link…** and **Replace…** change it in Jira after your approval, one by one or for the selected issues; issue keys mentioned in the text
   are offered as the linked issue. The changes are listed under *Jira changes* and can be undone.
 
+## Statuses and versions: how the app reads your Jira
+
+Statuses and versions in Jira do not always show the actual state: resolved NCRs that never reach the category Done, or old versions
+nobody marked as released. *Settings → Statuses and versions* defines how the app reads them. The rules apply to all pages. Nothing
+is changed in Jira, and no AI requests are needed. Without a choice, everything is read as before.
+
+| Question | Default | Alternatives |
+|---|---|---|
+| When is an NCR or bug closed? | the status is in the category Done | the statuses you select, e.g. Closed and Resolved |
+| When is a release finished? | the version is marked as released | its release date has passed; single versions can be set by hand |
+| Which version is newer? | the release date, without dates the order in Jira | the version number (2.10 is newer than 2.9); an own order per project |
+| When is an issue cancelled? | the status or resolution contains a word such as Rejected or Duplicate | the statuses and resolutions you select |
+
+- The dialog lists the statuses, resolutions and versions of the open project, the pinned projects and the Portfolio, and how many
+  issues have each. Below each question it shows the result next to the current one, for example *Open NCRs: 5 (now 16)*, and all of
+  it per project under *By project*. Nothing is applied before **Save**.
+- Closed NCRs and bugs do not count as open on Home, in the Portfolio, the releases, the test executions and the sprints. If a status that is
+  not Done in Jira counts as closed, an issue may have no closing date; it is then missing in the trends, and the dialog says how many.
+- Finished releases are neither ahead nor overdue. The version order decides what is *Only in a later version* and which version is suggested next.
+- Cancelled stories are left out of the Portfolio. Cancelled NCRs and bugs are not open.
+- The Overview of the Portfolio points out projects whose NCRs or bugs may be closed although Jira does not say so, and releases more than 60 days
+  past their date that are not released in Jira. The notes disappear once a choice is saved.
+- When a *story* counts as finished is defined separately: *Portfolio → Products → Availability…*
+
 ## Interface language: English or Türkçe
 
 The app's menus, buttons and messages can be in **English** or **Türkçe**: click **TR** / **EN** in
@@ -1198,7 +1222,7 @@ Each page starts with the general picture; single requirements and issues are on
     (for example *0 of 40 · 25 matched but not finished*).
   - *When a capability is available*: **Availability…** defines which stories count as finished, for all products and, where
     needed, differently for single ones. The dialog shows the number of stories next to each choice, and the result before it is saved.
-    - *As Jira says* (default): the status is in the category Done, or a fix version is marked as released.
+    - *As Jira says* (default): the status is in the category Done, or a fix version is released (see *Statuses and versions*).
     - *By status*: the statuses you select, for example Resolved or Verified, whatever their category in Jira.
     - *By version*: the fix versions you select, whether or not Jira marks them as released (for single products, as versions differ).
     - *Always*: every story counts; status and version are not used.

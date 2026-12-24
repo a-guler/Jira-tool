@@ -741,6 +741,20 @@ flight, and on 429 / 503 a shared pause (`Retry-After`, else a doubling back-off
 `lead_cache`); when a project cannot be read they are shown under `stale` with the time they were read,
 and `jira_error_text` puts the error in a few words.
 
+### Statuses and versions as the team means them (`reading.rs`)
+`Reading` (setting `reading`) holds four rules: `closed` (NCRs and bugs), `released`, `order` and `cancelled`. An empty `by` is "never chosen" and
+reads like the default; only then `hints` points out what looks wrong. The rules are applied in one place, `Cached::with_rules`: every issue and
+version that leaves the cache has `done`, `released` and `place` by the rules, and what Jira said in `done_in_jira` and `marked`. Both steps can
+be repeated without a further effect. Searches ask Jira with `not_done(…)`: where a rule names statuses, open NCRs and bugs cannot be found by
+`statusCategory`, so all of them are read and sorted out afterwards. What the Portfolio stores of versions stays as Jira said it and gets the rules when it
+is loaded (`World::read_by`).
+
+The preview needs no Jira either: with each complete reading of a project a `Tally` is kept (`reading_tally:<PROJECT>`), the number of issues per kind,
+status and resolution, and the versions. `Tally::figures` counts by any rules. `GET /api/reading` gives rules, tallies and figures,
+`POST /api/reading/preview` the figures by rules that are not saved, `POST /api/reading/projects/{key}` reads one project's tally, and
+`PUT /api/reading` saves (admin token as for the settings) and says whether the Portfolio must be read again (`closed` and `cancelled`
+decide which issues it keeps).
+
 ### Reading Jira once for several pages (`jira_cache.rs`)
 `build_backends` wraps the Jira client (and the demo) in `Cached`, under `Audited`. It keeps answers
 in a map of `key → (read at, ttl, Arc<dyn Any>)`: issue types, versions, components, priorities,

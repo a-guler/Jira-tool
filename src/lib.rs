@@ -55,6 +55,7 @@ pub mod privacy;
 pub mod progress;
 pub mod publish_fields;
 pub mod publisher;
+pub mod reading;
 pub mod release;
 pub mod review;
 pub mod run_status;

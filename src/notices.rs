@@ -216,10 +216,13 @@ impl Analyzer {
             return Ok(vec![]);
         }
         let jql = format!(
-            "project = \"{project}\" AND issuetype in ({}) AND statusCategory != Done AND updated >= -{days}d ORDER BY created DESC",
-            crate::types::jql_list(&types)
+            "project = \"{project}\" AND issuetype in ({}) AND {} AND updated >= -{days}d ORDER BY created DESC",
+            crate::types::jql_list(&types),
+            self.s.reading.not_done(&types)
         );
-        self.jira.search(&jql, 500).await
+        let mut found = self.jira.search(&jql, 500).await?;
+        found.retain(|i| !i.done);
+        Ok(found)
     }
 }
 

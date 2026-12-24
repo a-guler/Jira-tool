@@ -92,6 +92,10 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     let hit = w.impact("");
     v["impact"] = json!(hit["rows"].as_array().map_or(0, Vec::len));
     v["reach"] = hit["products"].clone();
+    let mut projects: Vec<String> = w.map.items.iter().map(|i| i.project.clone()).collect();
+    projects.sort();
+    projects.dedup();
+    v["reading"] = crate::reading::hints(&app.store, &app.get().s.reading, &projects)?;
     Ok(Json(v))
 }
 

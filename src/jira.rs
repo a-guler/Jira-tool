@@ -949,6 +949,7 @@ pub fn parse_issue_full(
             adf_to_text(&f[ac_field])
         },
         status: str_at(f, &["status", "name"]).to_string(),
+        done_in_jira: None,
         done: str_at(f, &["status", "statusCategory", "key"]) == "done",
         priority: str_at(f, &["priority", "name"]).to_string(),
         severity: if severity_field.is_empty() {
@@ -2541,6 +2542,7 @@ impl JiraApi for JiraClient {
                 name: str_at(x, &["name"]).to_string(),
                 released: x["released"].as_bool().unwrap_or(false),
                 release_date: str_at(x, &["releaseDate"]).to_string(),
+                ..Default::default()
             })
             .filter(|x| !x.name.is_empty())
             .collect())

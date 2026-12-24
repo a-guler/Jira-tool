@@ -1787,6 +1787,7 @@ mod tests {
             name: "1.0".into(),
             released: false,
             release_date: "2026-01-10".into(),
+            ..Default::default()
         };
         let kinds = Kinds {
             test: "Test".into(),
@@ -2046,6 +2047,7 @@ mod tests {
             name: "1.0".into(),
             released: false,
             release_date: "2026-01-10".into(),
+            ..Default::default()
         };
         let r = release_status(
             "A",

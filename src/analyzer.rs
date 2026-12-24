@@ -356,13 +356,10 @@ impl Analyzer {
     pub async fn fetch_all(&self, project: &str) -> Result<Fetched> {
         let (reqs_jql, all_jql, _) = self.fetch_jql(project).await;
         let others = async {
-            if all_jql == reqs_jql {
-                return Ok(vec![]);
+            match all_jql == reqs_jql {
+                true => Ok(vec![]),
+                false => self.all_stories(project).await,
             }
-            // the newest ones when there are too many
-            self.jira
-                .search(&format!("{all_jql} DESC"), MAX_OTHERS)
-                .await
         };
         let (fetched, others) = tokio::join!(self.fetch(project), others);
         let ((reqs, mut tests), mut others) = (fetched?, others?);
@@ -381,6 +378,12 @@ impl Analyzer {
             tests,
             notes,
         })
+    }
+
+    /// Every story of a project; the newest ones when there are too many.
+    pub async fn all_stories(&self, project: &str) -> Result<Vec<Issue>> {
+        let (_, all, _) = self.fetch_jql(project).await;
+        self.jira.search(&format!("{all} DESC"), MAX_OTHERS).await
     }
 
     /// The searches for the stories to work on, for every story, and for the tests.

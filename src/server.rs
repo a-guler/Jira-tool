@@ -30,6 +30,7 @@ use crate::updates::{Phase, Updater};
 
 mod links;
 mod portfolio;
+mod reading;
 pub use portfolio::nightly_pass;
 mod standards;
 
@@ -494,6 +495,7 @@ pub fn router(state: AppState) -> Router {
         )
         .merge(links::routes())
         .merge(portfolio::routes())
+        .merge(reading::routes())
         .merge(standards::routes())
         .route(
             "/api/projects/{key}/specs",
@@ -2552,6 +2554,14 @@ async fn save_settings(
     Json(patch): Json<SettingsPatch>,
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
+    let s = keep_settings(&app, patch)?;
+    let mut view = public_view(&s);
+    view["secret_storage"] = json!(app.secret_storage());
+    Ok(Json(view))
+}
+
+/// Save changed settings and use them from now on.
+fn keep_settings(app: &App, patch: SettingsPatch) -> ApiResult<Settings> {
     // held while the settings are read, merged and saved: two saves are both kept
     let mut left_out = app.left_out.locked();
     let (mut merged, s) = app.preview(patch).map_err(bad_request)?;
@@ -2559,10 +2569,8 @@ async fn save_settings(
     let jira = crate::audit::Audited::wrap(jira, app.store.clone());
     let embedder = crate::embed::build(&s, &app.sent).map_err(bad_request)?;
     app.save_patch(&mut merged)?;
-    let mut view = public_view(&s);
-    view["secret_storage"] = json!(app.secret_storage());
     *app.analyzer.write().unwrap() = Arc::new(Analyzer {
-        s,
+        s: s.clone(),
         jira,
         ai,
         store: app.store.clone(),
@@ -2571,7 +2579,7 @@ async fn save_settings(
     app.lead_cache.locked().clear();
     left_out.clear();
     tracing::info!("settings saved from the web UI");
-    Ok(Json(view))
+    Ok(s)
 }
 
 /// Try the Jira connection with the settings in the form (saved + unsaved changes).
