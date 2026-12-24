@@ -944,7 +944,7 @@ fn type_of(s: &Value) -> &str {
 }
 
 /// "none", "N/A", "-": words for nothing.
-fn is_nothing(s: &str) -> bool {
+pub fn is_nothing(s: &str) -> bool {
     let p = plain(s);
     p.is_empty()
         || ["none", "null", "na", "nil", "undefined", "yok", "nothing"].contains(&p.as_str())
@@ -1135,7 +1135,11 @@ impl Fitter<'_> {
                 // a text among entries is a remark: "That is all."
                 let whole = a.iter().filter(|x| x.is_object()).count();
                 let remarks = objects && whole > a.iter().filter(|x| x.is_string()).count();
-                for x in a.iter().filter(|x| !(remarks && x.is_string())) {
+                let apart = a.iter().flat_map(|x| one_each(x, item));
+                for x in &apart.collect::<Vec<Value>>() {
+                    if remarks && x.is_string() {
+                        continue;
+                    }
                     // a list in a list
                     if let (Value::Array(_), true) = (x, objects) {
                         if let Some((Value::Array(l), n)) = self.list(x, s, name, depth + 1) {
@@ -1217,6 +1221,11 @@ impl Fitter<'_> {
             return Some((json!(texts), 1));
         };
         let id = IDENTITY.iter().find(|p| props.contains_key(**p))?;
+        // the other way round, the entries by what is said of them: {"Search": [1, 4], "Cart": [2]}
+        if let Some(l) = by_value(o, props, id) {
+            let known = 2 * l.len();
+            return Some((json!(l), known));
+        }
         // the fields of one entry are no keys
         if o.keys().any(|k| props.keys().any(|p| same(k, p))) {
             return None;
@@ -1259,6 +1268,52 @@ impl Fitter<'_> {
         }
         (!out.is_empty()).then_some((json!(out), known))
     }
+}
+
+/// An entry about several at once is one for each of them: `{"n": [1, 4], "group": "Search"}`.
+fn one_each(x: &Value, item: &Value) -> Vec<Value> {
+    let several = || {
+        let (o, props) = (x.as_object()?, item["properties"].as_object()?);
+        let id = IDENTITY.iter().find(|p| props.contains_key(**p))?;
+        let single = ["integer", "string"].contains(&type_of(not_null(&props[*id]).0));
+        let (k, v) = o.iter().find(|(k, _)| same(k, id))?;
+        let of = v.as_array().filter(|a| single && !a.is_empty())?;
+        let plain = |v: &Value| v.is_number() || v.is_string();
+        of.iter().all(plain).then(|| {
+            let one = |v: &Value| {
+                let mut o = o.clone();
+                o.insert(k.clone(), v.clone());
+                Value::Object(o)
+            };
+            of.iter().map(one).collect::<Vec<_>>()
+        })
+    };
+    several().unwrap_or_else(|| vec![x.clone()])
+}
+
+/// Entries that are a number and one text, written as the lists of numbers by their text.
+fn by_value(
+    o: &Map<String, Value>,
+    props: &Map<String, Value>,
+    id: &str,
+) -> Option<Vec<Map<String, Value>>> {
+    let (text, _) = props.iter().find(|(p, _)| *p != id)?;
+    let kind = |p: &str| type_of(not_null(&props[p]).0);
+    if props.len() != 2 || kind(id) != "integer" || kind(text) != "string" {
+        return None;
+    }
+    let numbers = |v: &Value| v.as_array().is_some_and(|a| a.iter().all(Value::is_number));
+    let any = o
+        .values()
+        .any(|v| v.as_array().is_some_and(|a| !a.is_empty()));
+    (any && o.values().all(numbers)).then(|| {
+        let of = |(k, v): (&String, &Value)| {
+            let one =
+                |n: &Value| Map::from_iter([(id.to_string(), n.clone()), (text.clone(), json!(k))]);
+            v.as_array().map(|a| a.iter().map(one).collect::<Vec<_>>())
+        };
+        o.iter().filter_map(of).flatten().collect()
+    })
 }
 
 /// The answers to select from in an entry with a question.
@@ -1863,6 +1918,30 @@ mod tests {
         let f = &r.issues[0].suggestions[0];
         assert_eq!((f.field.as_str(), f.suggested.as_str()), ("labels", "a, b"));
         assert!(f.confidence >= 50);
+    }
+
+    #[test]
+    fn entries_written_by_what_is_said_of_them() {
+        use crate::portfolio::groups::Places;
+        let of = |t: &str| -> Vec<(u32, String)> {
+            let l = got::<Places>(t).value.items.into_iter();
+            l.map(|p| (p.n, p.group)).collect()
+        };
+        let want = [(1, "G1".to_string()), (4, "G1".into()), (2, "G2".into())];
+        for t in [
+            r#"{"items": [{"n": 1, "group": "G1"}, {"n": 4, "group": "G1"}, {"n": 2, "group": "G2"}]}"#,
+            r#"{"items": [{"group": "G1", "n": [1, 4]}, {"group": "G2", "n": 2}]}"#,
+            r#"{"items": [{"group": "G1", "n": [1, 4]}, {"group": "G2", "n": [2]}]}"#,
+            r#"{"G1": [1, 4], "G2": [2]}"#,
+            r#"{"items": {"G1": [1, 4], "G2": [2]}}"#,
+        ] {
+            assert_eq!(of(t), want, "{t}");
+        }
+        // by its number
+        assert_eq!(
+            of(r#"{"1": "G1", "2": "G2"}"#),
+            [(1, "G1".into()), (2, "G2".into())]
+        );
     }
 
     #[test]

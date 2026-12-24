@@ -235,8 +235,11 @@ pub fn place(user: &str) -> String {
     });
     let items: Vec<_> = numbered
         .map(|(n, text)| {
-            let m = group_of(text).filter(|m| head.contains(&format!("- {m}")));
-            json!({"n": n, "group": m.unwrap_or("")})
+            let of = |m: &str| head.lines().find(|l| l.contains(&format!(". {m}")));
+            let number = group_of(text)
+                .and_then(of)
+                .and_then(|l| l.split('.').next());
+            json!({"n": n, "group": number.unwrap_or("G0")})
         })
         .collect();
     json!({ "items": items }).to_string()

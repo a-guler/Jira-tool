@@ -761,6 +761,106 @@ async fn groups_show_which_project_uses_which_part() {
     }
 }
 
+/// The demo AI, which writes the group of a capability in a way of its own.
+struct Naming(std::sync::Mutex<fn(Value) -> Value>);
+
+#[async_trait::async_trait]
+impl jira_test_assistant::ai::Ai for Naming {
+    async fn complete(
+        &self,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> anyhow::Result<String> {
+        let said = jira_test_assistant::demo::DemoAi
+            .complete(system, user, schema)
+            .await?;
+        if !system.starts_with("You sort the capabilities") {
+            return Ok(said);
+        }
+        let way = *self.0.lock().unwrap();
+        Ok(way(serde_json::from_str(&said)?).to_string())
+    }
+}
+
+#[tokio::test]
+async fn groups_are_made_however_the_model_names_them() {
+    let c = Client::start().await;
+    c.run(json!({})).await;
+    c.send("PUT", "/api/portfolio", map()).await;
+    let ai = Arc::new(Naming(std::sync::Mutex::new(|v| v)));
+    // another model each time, so that no saved answer is used
+    let set = |model: &str, way: fn(Value) -> Value| {
+        *ai.0.lock().unwrap() = way;
+        let a = c.2.get();
+        let mut s = a.s.clone();
+        s.ai_model = model.into();
+        c.2.set_analyzer(jira_test_assistant::analyzer::Analyzer {
+            s,
+            jira: a.jira.clone(),
+            ai: ai.clone(),
+            store: a.store.clone(),
+            embedder: a.embedder.clone(),
+        });
+    };
+    let grouped = || async {
+        let v = c.get("/api/portfolio/groups?of=SHOP").await;
+        let all = list(&v["products"][0]["groups"]).clone();
+        let of = |g: &Value| (g["name"].to_string(), g["total"].to_string());
+        all.iter().map(of).collect::<Vec<_>>()
+    };
+    let again = json!({"items": ["SHOP"], "groups": true, "again": true});
+    set("exact", |v| v);
+    let p = c.run(again.clone()).await;
+    let note = p["note"].as_str().unwrap();
+    assert!(note.ends_with("of 1 product assigned to groups."), "{note}");
+    let good = grouped().await;
+    assert!(good.len() > 2, "{good:?}");
+
+    fn each(v: Value, f: fn(&str) -> Value) -> Value {
+        let mut v = v;
+        for x in v["items"].as_array_mut().unwrap() {
+            x["group"] = f(x["group"].as_str().unwrap());
+        }
+        v
+    }
+    set("bold", |v| each(v, |g| json!(format!("**{g}**"))));
+    c.run(again.clone()).await;
+    assert_eq!(grouped().await, good);
+    set("number", |v| {
+        each(v, |g| json!(g[1..].parse::<u32>().unwrap()))
+    });
+    c.run(again.clone()).await;
+    assert_eq!(grouped().await, good);
+    set("by group", |v| {
+        let mut by = serde_json::Map::new();
+        for x in list(&v["items"]) {
+            let of = by.entry(x["group"].as_str().unwrap()).or_insert(json!([]));
+            of.as_array_mut().unwrap().push(x["n"].clone());
+        }
+        Value::Object(by)
+    });
+    c.run(again.clone()).await;
+    assert_eq!(grouped().await, good);
+
+    // names that are none of the groups: it failed, says why, and keeps the groups there are
+    set("own names", |v| each(v, |_| json!("Symbology")));
+    c.send("POST", "/api/portfolio/run", again.clone()).await;
+    let p = loop {
+        let p = c.get("/api/portfolio/progress").await;
+        if p["state"] != "running" {
+            break p;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
+    assert_eq!(p["state"], "failed", "{p}");
+    let error = p["error"].as_str().unwrap();
+    assert!(error.starts_with("no capability was assigned"), "{error}");
+    let note = p["note"].as_str().unwrap();
+    assert!(note.contains("such as Symbology."), "{note}");
+    assert_eq!(grouped().await, good);
+}
+
 #[tokio::test]
 async fn edited_groups_are_kept() {
     let c = Client::compared().await;

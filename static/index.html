@@ -985,7 +985,10 @@ async function request(path, opts) {
   try {
     const r = await fetch(path, { ...o, headers, signal: ctl.signal });
     await signedOut(r);
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    if (!r.ok) {
+      const b = await r.json().catch(() => ({}));
+      throw new Error(b.detail || (r.status === 409 && b.state === "running" ? "Another task is already running. Start this one again when it has finished." : r.statusText));
+    }
     if (r.headers.get("x-ai-cut")) notAll("Long text shortened", r.headers.get("x-ai-cut"));
     if (r.headers.get("x-ai-addressed")) notAll("Instructions to an AI found", r.headers.get("x-ai-addressed"));
     if (r.headers.get("x-ai-backup")) notAll("Backup model used", r.headers.get("x-ai-backup"));
@@ -2560,7 +2563,8 @@ async function pfPage(name, draw) {
 const pfRead = busy => { for (const p of Object.keys(PF_PAGES)) READS[p] = { at: PF.data?.read_at, again: () => runPf({}), busy }; if (PF_PAGES[PAGE]) drawHead(); };
 async function runPf(body, url = "/api/portfolio/run") {
   try { await api(url, { method: "POST", body: JSON.stringify(body) }); }
-  catch (e) { if (!/already running|stage/.test(e.message)) msg("Error: " + e.message); }
+  // reading that starts by itself waits for the next visit
+  catch (e) { const busy = /already running/.test(e.message); if (!busy || body.groups || body.compare) msg(busy ? e.message : "Error: " + e.message); }
   watchPf(true);
 }
 // Follows a running job and draws the page again when it has ended.
@@ -2575,7 +2579,10 @@ async function watchPf(started) {
   fill(PF_JOB, seen || (running && reading && PF.data?.items.every(i => i.read_at)) ? null : jobRow(p, words || (p.about === "groups" ? { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed" } : reading ? { done: "Read from Jira with notes", cancelled: "Reading cancelled", failed: "✗ Reading failed" } : { done: "✓ Comparison finished", cancelled: "Comparison cancelled", failed: "✗ Comparison failed" }),
     [p.total ? `${p.done} of ${p.total} ${reading || p.stage === "fetch" ? "projects" : "requests"}` : ""], "/api/portfolio/cancel", () => { PF.closed = p.started_at; fill(PF_JOB); }));
   if (running) { if (PF_PAGES[PAGE]) PF.timer = setTimeout(() => watchPf(true), 1000); return; }
-  if (started) { PF.needs = PF.one = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = PF.reqs = PF.alike = PF.alikeOf = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
+  // a job that ended while another page was open has new results as well
+  const ended = started || (PF.last !== undefined && PF.last !== p.started_at);
+  PF.last = p.started_at;
+  if (ended) { PF.needs = PF.one = PF.caps = PF.groups = PF.impact = PF.fam = PF.trend = PF.diff = PF.reqs = PF.alike = PF.alikeOf = null; try { await loadPf(); } catch {} pfRead(); PF_PAGES[PAGE]?.(); }
 }
 // Requests to the AI that a comparison sends at most: the requirements of all projects share them.
 function aiCalls({ items = [], family = "", again = false } = {}) {

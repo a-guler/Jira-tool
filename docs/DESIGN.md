@@ -603,7 +603,10 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   story, or, when the product has groups of its own (`portfolio:groups:<item>`: names, descriptions and the
   group of each capability by id), that one. `World::load` puts it in, so every page and export uses the same.
   The AI is asked in two steps: 3 to 12 groups from up to 400 capabilities spread over the product, then the
-  group of each capability, 40 per request. Answers are cached, so a cancelled run continues. Products with
+  group of each capability, 40 per request. The groups are numbered (G1, G2, …) and the answer is a number;
+  `meant` also takes the name, with marks, a description or a small difference. A group that does not exist is
+  reported, not kept as "none". When no capability was assigned, the job fails with the reason and the earlier
+  groups stay. Answers are cached, so a cancelled run continues. Products with
   groups get only new capabilities assigned, unless they are grouped again; what was edited in the meantime
   stays. `groups_view` calls a product `weak` when Jira gives it fewer than 2 or more than 20 parts, or leaves
   more than a third of the capabilities without one; the page then offers the grouping.

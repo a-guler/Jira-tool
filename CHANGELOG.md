@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.96.1
+- Group with AI: groups are created whichever way the model names them, for example "2. Routing" or "**Routing**" instead of "Routing". Until now one difference in the name left every capability without a group, although the app reported that it had finished.
+- Group with AI: when no capability could be assigned, the app says that grouping failed and why, and keeps the groups there were before.
+- Portfolio: when a comparison or grouping ended while another page was open, the pages now show its result. Until now they said "finished" and still showed the earlier figures, for example "In use".
+- Portfolio: starting a task while another one is running now shows a clear message instead of "Conflict".
+
+### Türkçe
+- Yapay zekâ ile gruplama: model grupları nasıl adlandırırsa adlandırsın gruplar oluşturulur, örneğin "Routing" yerine "2. Routing" veya "**Routing**". Şimdiye kadar adda tek bir fark olduğunda uygulama bittiğini bildirdiği hâlde hiçbir yetenek bir gruba girmiyordu.
+- Yapay zekâ ile gruplama: hiçbir yetenek atanamadığında uygulama gruplamanın başarısız olduğunu ve nedenini söyler, önceki grupları da korur.
+- Portföy: bir karşılaştırma veya gruplama başka bir sayfa açıkken bittiğinde sayfalar artık onun sonucunu gösterir. Şimdiye kadar "bitti" yazıyor ama önceki değerleri, örneğin "Kullanılan" sayısını göstermeye devam ediyordu.
+- Portföy: bir işlem çalışırken başka bir işlem başlatıldığında artık "Conflict" yerine anlaşılır bir ileti gösterilir.
+
 ## 0.96.0
 - Statuses and versions: a new section in Settings defines how the app reads your Jira where statuses and versions do not show the actual state. It shows the result next to the current one before you save. Nothing is changed in Jira, and without a choice everything is read as before.
 - Closed NCRs and bugs: as Jira says, or by the statuses you select, for example Resolved. Resolved NCRs then no longer count as open on Home, in the Portfolio, the releases, the test executions and the sprints.
