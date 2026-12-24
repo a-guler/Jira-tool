@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
 use super::read::{side, Ability, Side};
+use super::ready::waits_for;
 use super::views::{verified, World};
 use super::{groups_key, Followed, Item, Map, Relation, MAX_NAME, PARTIAL};
 use crate::ai::{Entries, Learned};
@@ -576,6 +577,9 @@ impl World {
                 let coming: BTreeSet<&str> = (by.values().flat_map(|u| u.coming.iter().copied()))
                     .filter(|c| !used.contains(c))
                     .collect();
+                // of these, those that are not finished in any version
+                let waits = l.iter().filter(|c| waits_for(side, c).is_some());
+                let waits: BTreeSet<&str> = waits.map(|c| c.id.as_str()).collect();
                 let open: BTreeSet<&str> = l
                     .iter()
                     .flat_map(|c| c.issues.iter().filter(|t| t.open).map(|t| t.key.as_str()))
@@ -589,9 +593,10 @@ impl World {
                     "tested": l.iter().filter(|c| !c.tests.is_empty()).count(),
                     "failed": l.iter().filter(bad).count(),
                     "troubled": l.iter().filter(trouble).count(),
-                    "coming": coming.len(),
+                    "coming": coming.len(), "unfinished": coming.intersection(&waits).count(),
                     "by": by.iter().map(|(who, u)| (who.to_string(), json!({
-                        "used": u.caps.len(), "coming": u.coming.difference(&u.caps).count(), "needs": u.needs.len(), "partial": u.partial.len(),
+                        "used": u.caps.len(), "coming": u.coming.difference(&u.caps).count(),
+                        "unfinished": u.coming.intersection(&waits).count(), "needs": u.needs.len(), "partial": u.partial.len(),
                     }))).collect::<BTreeMap<_, _>>(),
                 })
             })

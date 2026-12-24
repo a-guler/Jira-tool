@@ -10,9 +10,10 @@ use super::groups::Groups;
 use super::joint::{joints, Joints, Whole};
 use super::judge::How;
 use super::read::{project_of, side, Ability, Ran, Side};
+use super::ready::{is_ready, waits_for};
 use super::requests::{clashes, Clashes, ALL};
-use super::{asks_key, pair, rank, tally, Followed, Item, Map, Relation};
-use super::{CHECK, COVERED, ELSEWHERE, LATER, MISSING, OPEN, OWN, PARTIAL};
+use super::{asks_key, is_whole, pair, rank, tally, Followed, Item, Map, Relation};
+use super::{CHECK, COVERED, ELSEWHERE, LATER, MISSING, OPEN, OWN, PARTIAL, UNFINISHED};
 use crate::analyzer::Analyzer;
 use crate::models::Version;
 use crate::release::{failed, passed};
@@ -62,14 +63,10 @@ fn only_from(versions: &[Version], used: &str, with: &[String]) -> Option<String
     Some(first.unwrap_or(&with[0]).clone())
 }
 
-/// Whether the product has a capability already: its story is done, or in a version that was
-/// released. Nothing says so of a requirement in a document.
-pub(super) fn is_ready(side: &Side, c: &Ability) -> bool {
-    let out = |v: &String| {
-        let of = side.versions.iter().find(|x| &x.name == v);
-        of.is_some_and(|x| x.released)
-    };
-    c.done || !c.doc.is_empty() || c.versions.iter().any(out)
+/// The first version with a capability, when the one that a relation uses does not have it yet.
+fn first_with(to: &Side, r: &Relation, c: &Ability) -> Option<String> {
+    let minds = to.rule.minds_versions();
+    minds.then(|| only_from(&to.versions, &r.version, &c.versions))?
 }
 
 /// The needs that each capability covers: by item and capability.
@@ -166,7 +163,7 @@ pub(super) fn verified_need(n: &Ability, stands: &[Stand], mine: &Side) -> &'sta
         of.collect()
     };
     match stands.first() {
-        Some(s) if n.tests.is_empty() && (s.status == COVERED || s.status == LATER) => {
+        Some(s) if n.tests.is_empty() && is_whole(s.status) => {
             // how a product's test went in the product says nothing about the project
             outcome(theirs(s).iter(), |t| mine.ran_here(t), &s.relation.since)
         }
@@ -188,13 +185,18 @@ pub(super) fn delta_state(n: &Ability, verified: &str) -> &'static str {
 
 impl World {
     pub fn load(a: &Analyzer, followed: &[Followed]) -> Result<Self> {
-        let map = a.portfolio_map(followed)?;
+        Self::with(a, a.portfolio_map(followed)?)
+    }
+
+    /// With another map than the one that is kept.
+    pub(super) fn with(a: &Analyzer, map: Map) -> Result<Self> {
         let (mut sides, mut fits, mut asks) = (HashMap::new(), HashMap::new(), HashMap::new());
         let (mut groups, mut joint, mut clash) = (HashMap::new(), HashMap::new(), HashMap::new());
         for i in &map.items {
             let own = super::groups::groups(&a.store, &i.id)?;
             if let Some(mut s) = side(&a.store, &i.id)? {
                 own.iter().for_each(|m| m.mark(&mut s));
+                s.follow(map.rule(i));
                 sides.insert(i.id.clone(), s);
             }
             groups.extend(own.map(|m| (i.id.clone(), m)));
@@ -237,9 +239,15 @@ impl World {
     /// Of data at hand, for tests.
     #[cfg(test)]
     pub(crate) fn of(map: Map, sides: Vec<(&str, Side)>, fits: Vec<(&str, Fit)>) -> Self {
+        let ruled = |(k, mut s): (&str, Side)| {
+            if let Some(i) = map.item(k) {
+                s.follow(map.rule(i));
+            }
+            (k.to_string(), s)
+        };
         World {
+            sides: sides.into_iter().map(ruled).collect(),
             map,
-            sides: sides.into_iter().map(|(k, s)| (k.into(), s)).collect(),
             fits: fits.into_iter().map(|(k, f)| (k.into(), f)).collect(),
             asks: HashMap::new(),
             groups: HashMap::new(),
@@ -331,11 +339,7 @@ impl World {
                 None => out.cap_changed = true,
             }
         }
-        let firsts: Vec<Option<String>> = out
-            .caps
-            .iter()
-            .map(|c| only_from(&to.versions, &r.version, &c.versions))
-            .collect();
+        let firsts: Vec<Option<String>> = out.caps.iter().map(|c| first_with(to, r, c)).collect();
         for (c, first) in out.caps.iter().zip(&firsts) {
             let ready = is_ready(to, c);
             out.unfinished |= !ready;
@@ -345,8 +349,12 @@ impl World {
         }
         // some of what covers it is only in a later version
         out.from_version = firsts.into_iter().flatten().next();
-        if out.status == COVERED && (out.unfinished || out.from_version.is_some()) {
-            out.status = LATER;
+        if out.status == COVERED {
+            out.status = match (out.unfinished, &out.from_version) {
+                (true, _) => UNFINISHED,
+                (_, Some(_)) => LATER,
+                _ => COVERED,
+            };
         }
         out
     }
@@ -371,6 +379,7 @@ impl World {
         match stands.first().map_or(OPEN, |s| s.status) {
             COVERED => COVERED,
             LATER => LATER,
+            UNFINISHED => UNFINISHED,
             PARTIAL => PARTIAL,
             OWN => OWN,
             MISSING => MISSING,
@@ -467,6 +476,8 @@ impl World {
                 "projects": c["needs"].as_array().into_iter().flatten()
                     .filter_map(|n| n["item"].as_str()).collect::<BTreeSet<_>>(),
             })).collect::<Vec<_>>(),
+            "overlooked": self.all_overlooked(),
+            "available": self.map.available,
             "suggestions": self.suggestions(),
             "dismissed": self.map.dismissed,
             "unread": self.map.items.iter().filter(|i| !self.sides.contains_key(&i.id))
@@ -566,8 +577,7 @@ impl World {
             .map(|t| t.key.as_str())
             .collect();
         let offers = self.offers(&i.id);
-        let used = |c: &&Ability| self.is_in_use(index, &i.id, c);
-        let used = offers.iter().filter(used);
+        let usage = (!users.is_empty()).then(|| self.usage(index, &i.id));
         json!({
             "id": i.id, "name": i.name, "kind": i.kind, "project": i.project,
             "components": i.components, "basis": i.basis,
@@ -583,7 +593,9 @@ impl World {
             "uses": uses.iter().map(|r| r.to.clone()).collect::<Vec<_>>(),
             "used_by": users.iter().map(|r| r.from.clone()).collect::<Vec<_>>(),
             "capabilities": offers.len(),
-            "capabilities_used": if users.is_empty() { 0 } else { used.count() },
+            "capabilities_used": usage.as_ref().map_or(0, |u| u.used),
+            // why the others that matched are not in use
+            "usage": usage,
             "tested": stands["tested"],
             "groups": if users.is_empty() && !i.is_product() { vec![] } else { self.groups_in_short(i, index) },
             "versions": side.map(|s| s.versions.iter().map(|v| v.name.clone()).collect::<Vec<_>>()),
@@ -836,13 +848,14 @@ impl World {
                     "kind": s.hit.map(|m| m.kind.clone()).unwrap_or_default(),
                     "how": s.hit.map(|m| m.how.clone()).unwrap_or_default(),
                     "from_version": s.from_version, "used_version": s.relation.version,
-                    "coming": s.is_coming(),
+                    "coming": s.is_coming(), "unfinished": s.unfinished,
                     "need_changed": s.need_changed, "cap_changed": s.cap_changed,
                     "quote": s.hit.map(|m| m.quote.clone()).unwrap_or_default(),
                     "caps": s.caps.iter().map(|c| json!({
                         "id": c.id, "key": c.key, "text": c.text, "area": c.area,
                         "status_jira": c.status,
-                        "ready": self.sides.get(&s.relation.to).is_none_or(|to| is_ready(to, c)),
+                        "waits": self.sides.get(&s.relation.to).and_then(|to| waits_for(to, c)),
+                        "versions": c.versions,
                         "tests": c.tests.len(),
                         "open_issues": c.issues.iter().filter(|t| t.open).count(),
                     })).collect::<Vec<_>>(),
@@ -873,7 +886,8 @@ impl World {
             return Value::Null;
         };
         let newer = |vs: &[String]| only_from(&to.versions, &r.version, vs).is_some();
-        let new: Vec<&Ability> = to.abilities.iter().filter(|c| newer(&c.versions)).collect();
+        let new = |c: &&Ability| first_with(to, r, c).is_some();
+        let new: Vec<&Ability> = to.abilities.iter().filter(new).collect();
         let mut fixes: BTreeMap<&str, &str> = BTreeMap::new();
         for t in to.abilities.iter().flat_map(|c| &c.issues) {
             if !t.open && newer(&t.fixed_in) {
@@ -892,7 +906,8 @@ impl World {
         json!({
             "versions": versions,
             "needs": stands.iter()
-                .filter(|s| s.from_version.is_some() && (s.status == LATER || s.is_coming()))
+                .filter(|s| s.from_version.is_some())
+                .filter(|s| matches!(s.status, LATER | UNFINISHED) || s.is_coming())
                 .count(),
             "capabilities": new.iter().map(|c| json!({"key": c.key, "text": c.text})).collect::<Vec<_>>(),
             "fixes": fixes.iter().map(|(k, s)| json!({"key": k, "summary": s})).collect::<Vec<_>>(),
@@ -902,7 +917,7 @@ impl World {
     /// The first version after the one in use that has a capability; none: it is not finished.
     pub(super) fn first_with<'a>(&'a self, r: &Relation, c: &'a Ability) -> Option<&'a str> {
         let to = self.sides.get(&r.to)?;
-        let first = only_from(&to.versions, &r.version, &c.versions)?;
+        let first = first_with(to, r, c)?;
         c.versions.iter().find(|v| **v == first).map(String::as_str)
     }
 
@@ -974,8 +989,8 @@ impl World {
                 "drafts": self.drafts_of(&self.project_of(id), id, n).len(), "story": self.story_of(id, &n.id),
             });
             match status {
-                COVERED | LATER if alone => reuse.push(row),
-                COVERED | LATER | PARTIAL => delta.push(row),
+                s if is_whole(s) && alone => reuse.push(row),
+                s if is_whole(s) || s == PARTIAL => delta.push(row),
                 _ => full.push(row),
             }
         }
@@ -1063,6 +1078,7 @@ impl World {
                     "tests": c.tests.len(), "verified": verified(c.tests.iter(), mine),
                     "issues": c.issues.iter().filter(|t| t.open).collect::<Vec<_>>(),
                     "used": there.len(), "coming": by.len() - there.len(), "by": by,
+                    "waits": waits_for(mine, c),
                 })
             })
             .collect();

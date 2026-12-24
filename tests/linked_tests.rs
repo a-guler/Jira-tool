@@ -269,8 +269,8 @@ async fn a_match_counts_only_when_the_product_says_so() {
     assert_eq!(n["by"][0]["caps"][0]["key"], "RAD-1");
     // the product has it, but it is not finished
     let n = need("MAP-4");
-    assert_eq!(n["status"], "later");
-    assert_eq!(n["by"][0]["caps"][0]["ready"], false);
+    assert_eq!(n["status"], "unfinished");
+    assert_eq!(n["by"][0]["caps"][0]["waits"], "status");
 
     // nothing is left to ask, also about what could not be shown
     let d = w.overview();

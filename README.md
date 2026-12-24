@@ -42,11 +42,11 @@ DEMO_MODE=true cargo run
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
 
-## Desktop app (Windows, Linux)
+## Desktop app (Windows)
 
-Download the installer for your system from the
+Download the installer from the
 [latest release](https://github.com/a-guler/JIRA-Test-Assistant-Releases/releases/latest)
-(`.msi`/`.exe` for Windows, `.AppImage`/`.deb`/`.rpm` for Linux; to run it on a Mac, build it there with `npm run tauri build`) and install it. The app runs the
+(`.msi` or `.exe`) and install it. For Linux or a Mac, build it there with `npm run tauri build`. The app runs the
 same assistant inside its own window; data and settings live in your user profile
 (e.g. `%APPDATA%\io.github.a-guler.jira-test-assistant` on Windows), and nothing listens on the network outside your machine.
 
@@ -123,7 +123,7 @@ the release (a test checks that the version of the app is described there).
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
 3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
    it as a **dev build** (a pre-release) for the dev channel. Pushes that do not change the version release nothing.
-   All tests run first, on Linux and on Windows; when one fails, nothing is built or published.
+   All tests run first, on Windows; when one fails, nothing is built or published.
 4. When the dev build is good, write its version in the file `STABLE_VERSION` and push it to `dev` (or edit
    the file on GitHub). The **Promote to stable** workflow runs; pushing a tag `promote-vX.Y.Z` or
    **Actions → Promote to stable → Run workflow** do the same.
@@ -1120,8 +1120,9 @@ it stopped. You can also compare one project at a time. Each requirement gets on
 | Result | Meaning |
 |---|---|
 | ✓ In the product | the product provides it; whether it is tested is shown under *Tests in this project* |
-| ↑ Not in this version yet | the product provides it, but only after the version in use, or its story is neither done nor released |
-| ◐ Partly in the product | the product provides it with a **delta**: what the project adds or changes. *Not in this version yet* below it: also this part comes with a later version |
+| … Not finished in the product | the product is to provide it, but its story does not count as finished (see *When a capability is available*) |
+| ↑ Only in a later version | the product provides it, but only after the version the project uses |
+| ◐ Partly in the product | the product provides it with a **delta**: what the project adds or changes. *Only in a later version* or *Not finished in the product* below it: this part is not available yet either |
 | ✕ Not in the product | the project has to develop it |
 | ? To be checked | the AI returned no result, or nothing in the text of the product shows the match. Not part of the percentage |
 | ◇ Project-specific | installation, training and the like; not part of the percentage |
@@ -1159,7 +1160,7 @@ Each page starts with the general picture; single requirements and issues are on
     Select a requirement for its own page: the reason for its result with the text of the product, the capabilities, all tests with
     their results, NCRs and bugs, test drafts, and similar requirements of other projects.
   - *Test scope*: product tests to run again in the project, deltas that require additional tests, and
-    requirements that require complete tests. Tests of functions that the version in use does not have yet are listed under
+    requirements that require complete tests. Tests of functions that are not finished or only in a later version are listed under
     *After a product update* and are not part of the scope. **Create test execution** puts the product tests into a test
     execution of the project; those that have not been run or are *to be repeated* are selected. **Test effort left** estimates the work: product tests and own tests that have not
     passed in the project, and tests to write for deltas and requirements without one, by minutes per test
@@ -1192,7 +1193,19 @@ Each page starts with the general picture; single requirements and issues are on
     **Group with AI** groups the capabilities by function. **Edit groups** renames, merges and adds groups and
     moves capabilities. Both are kept in the app only. New capabilities are assigned on request.
   - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
-    capabilities. *In use* counts what the project's version of the product has; ↑ marks what comes with a later one.
+    capabilities. *In use* counts the capabilities that match a requirement, are finished and are in the project's version of the
+    product. ↑ marks what is only in a later version, … what is not finished. Where nothing is in use, the page says why
+    (for example *0 of 40 · 25 matched but not finished*).
+  - *When a capability is available*: **Availability…** defines which stories count as finished, for all products and, where
+    needed, differently for single ones. The dialog shows the number of stories next to each choice, and the result before it is saved.
+    - *As Jira says* (default): the status is in the category Done, or a fix version is marked as released.
+    - *By status*: the statuses you select, for example Resolved or Verified, whatever their category in Jira.
+    - *By version*: the fix versions you select, whether or not Jira marks them as released (for single products, as versions differ).
+    - *Always*: every story counts; status and version are not used.
+
+    The statuses of a project also decide when a delta is *implemented*. The matches are kept, no AI requests are needed and nothing
+    is changed in Jira. The Overview points out products whose stories may be finished although Jira does not say so.
+    The version each project uses is still selected under *Products and relations*.
 - **Products → Project requests**: what projects request beyond the capabilities of the products, for all products or for one. The comparison determines the lists:
   - *Conflicting requests*: projects request different things of the same capability. *Conflict*: one behavior of the
     product cannot meet all of them, so it needs a setting or a variant. *Different values*: a product that meets the

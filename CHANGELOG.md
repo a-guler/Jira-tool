@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.95.0
+- Portfolio, when a product capability is available: Products → Availability… defines which stories count as finished: as Jira says (as before), by the statuses you select, by the fix versions you select, or always. It applies to all products, and single products can differ. The dialog shows the number of stories per choice and the result before it is saved. No new comparison and no AI requests are needed, and nothing is changed in Jira.
+- Portfolio, reason for low figures: the product capabilities in use now state why the others are not, for example 0 of 40 · 25 matched but not finished. The Overview points out products whose stories may be finished although Jira does not say so.
+- Portfolio, two results instead of Not in this version yet: Not finished in the product, and Only in a later version than the one the project uses.
+- Portfolio, deltas: the selected statuses also decide when a delta counts as implemented.
+- Installation: new versions are published for Windows only. The app can still be built from the source on other systems.
+
+### Türkçe
+- Portföy, bir ürün yeteneğinin ne zaman kullanılabilir olduğu: Ürünler → Kullanılabilirlik ölçütü… hangi hikâyelerin tamamlanmış sayılacağını belirler: Jira'ya göre (önceki gibi), seçtiğiniz durumlara göre, seçtiğiniz düzeltme sürümlerine göre veya her zaman. Tüm ürünler için geçerlidir, tek tek ürünler için farklı olabilir. Pencere, her seçeneğin yanında hikâye sayısını ve kaydetmeden önce sonucu gösterir. Yeni karşılaştırma ve yapay zekâ isteği gerekmez, Jira'da hiçbir şey değişmez.
+- Portföy, düşük değerlerin nedeni: kullanılan ürün yetenekleri artık diğerlerinin neden kullanılmadığını belirtir; örneğin 0/40, 25 tanesi eşleşti, ancak tamamlanmadı. Genel bakış, Jira'ya göre tamamlanmamış görünen ama muhtemelen tamamlanmış hikâyeleri olan ürünleri gösterir.
+- Portföy, Bu sürümde henüz yok yerine iki sonuç: Üründe tamamlanmadı ve projenin kullandığından Yalnızca sonraki sürümde.
+- Portföy, farklar: seçilen durumlar bir farkın ne zaman gerçekleştirilmiş sayılacağını da belirler.
+- Kurulum: yeni sürümler yalnızca Windows için yayımlanır. Uygulama diğer sistemlerde kaynak koddan derlenebilir.
+
 ## 0.94.0
 - Portfolio, page per requirement: select a requirement to see why it has its result, with the text of the product that shows it, the capabilities, all tests with their results, NCRs and bugs, and similar requirements of other projects.
 - Portfolio, Draft tests: creates test drafts for deltas and for requirements without a test. The AI uses the requirement, the delta and the steps of the product's tests, and tests only what the products do not show. The drafts are saved under Tests → Drafts; nothing is created in Jira.

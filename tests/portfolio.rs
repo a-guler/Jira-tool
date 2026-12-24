@@ -171,17 +171,20 @@ async fn needs_deltas_and_scope() {
     assert_eq!(of("KIOSK-2"), "partial");
     assert_eq!(of("KIOSK-6"), "missing");
     assert_eq!(of("KIOSK-8"), "own");
-    // covered by a capability that came after the version in use
-    let later = with(&v["needs"], "key", "KIOSK-3");
+    // covered by a capability that is not finished, and by one that came after the version in use
+    let open = with(&v["needs"], "key", "KIOSK-3");
+    assert_eq!(open["status"], "unfinished");
+    assert_eq!(open["by"][0]["from_version"], "2.4");
+    let later = with(&v["needs"], "key", "KIOSK-5");
     assert_eq!(later["status"], "later");
-    assert_eq!(later["by"][0]["from_version"], "2.4");
+    assert_eq!(later["by"][0]["from_version"], "2.1");
     let shop = with(&v["products"], "id", "SHOP");
     // with three others that it does a part of
     assert_eq!(shop["upgrade"]["needs"], 4, "{shop}");
-    // two products that each do a part cover it together, one of them in a later version; that
+    // two products that each do a part cover it together, one of them is not finished; that
     // needs a test of the project
     let both = with(&v["needs"], "key", "KIOSK-10");
-    assert_eq!(both["status"], "later", "{both}");
+    assert_eq!(both["status"], "unfinished", "{both}");
     assert_eq!(list(&both["together"]).len(), 2);
     assert!(list(&both["by"]).iter().all(|b| b["status"] == "partial"));
     assert_eq!(both["verified"], "no_test");
@@ -1102,4 +1105,64 @@ async fn all_about_one_requirement() {
     let none = "/api/portfolio/items/KIOSK/requirement?need=none";
     let (status, _) = c.try_send("GET", none, json!(null)).await;
     assert!((400..500).contains(&status), "{status}");
+}
+
+#[tokio::test]
+async fn the_user_chooses_when_a_capability_is_available() {
+    let c = Client::start().await;
+    c.send("PUT", "/api/portfolio", map()).await;
+    c.run(json!({"compare": true})).await;
+    let usage = |v: &Value, id: &str| with(&v["items"], "id", id)["usage"].clone();
+    let was = usage(&c.get("/api/portfolio").await, "SHOP");
+    assert!(was["unfinished"].as_u64() > Some(0), "{was}");
+
+    // what can be chosen, with the stories of each
+    let v = c.get("/api/portfolio/available").await;
+    assert_eq!(v["all"]["by"], "");
+    let shop = with(&v["items"], "id", "SHOP");
+    let n: u64 = list(&shop["statuses"])
+        .iter()
+        .map(|s| s["stories"].as_u64().unwrap())
+        .sum();
+    assert_eq!(n, was["stories"].as_u64().unwrap(), "{shop}");
+    assert!(list(&shop["versions"])
+        .iter()
+        .any(|x| x["name"] == "2.4" && x["released"] == false));
+
+    // tried first: nothing is kept
+    let every = json!({"all": {"by": "always"}, "items": {}});
+    let path = "/api/portfolio/available/preview";
+    let tried = c.send("POST", path, every.clone()).await;
+    assert_eq!(tried["SHOP"]["available"], tried["SHOP"]["stories"]);
+    assert_eq!(tried["SHOP"]["unfinished"], 0);
+    assert_eq!(usage(&c.get("/api/portfolio").await, "SHOP"), was);
+
+    // for all, and by version for one product; the relations are saved later and do not touch it
+    let one = json!({"all": {"by": "always"}, "items": {"SHOP": {"by": "version", "versions": ["2.3", "2.4"]}}});
+    let v = c.send("PUT", "/api/portfolio/available", one).await;
+    // the project still uses 2.3, so what is finished in 2.4 is only in a later version
+    let now = usage(&v, "SHOP");
+    assert_eq!(
+        [&now["used"], &now["later"], &now["unfinished"]],
+        [&was["used"], &was["unfinished"], &json!(0)],
+        "{was} {now}"
+    );
+    let mut m = map();
+    m["relations"] = json!([{"from": "KIOSK", "to": "SHOP", "kind": "uses"}]);
+    // without a version in use, all that is finished counts
+    let v = c.send("PUT", "/api/portfolio", m).await;
+    let now = usage(&v, "SHOP");
+    assert!(now["used"].as_u64() > was["used"].as_u64(), "{was} {now}");
+    let v = c.get("/api/portfolio/available").await;
+    assert_eq!(v["all"]["by"], "always");
+    assert_eq!(with(&v["items"], "id", "SHOP")["rule"]["by"], "version");
+
+    // the rule of all again; a choice of nothing is refused
+    let back = json!({"all": {"by": "jira"}, "items": {"SHOP": null}});
+    c.send("PUT", "/api/portfolio/available", back).await;
+    let v = c.get("/api/portfolio/available").await;
+    assert_eq!(with(&v["items"], "id", "SHOP")["rule"], Value::Null);
+    let none = json!({"all": {"by": "status", "statuses": []}});
+    let (status, _) = c.try_send("PUT", "/api/portfolio/available", none).await;
+    assert_eq!(status, 400);
 }

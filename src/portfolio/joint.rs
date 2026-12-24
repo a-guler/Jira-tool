@@ -11,7 +11,7 @@ use super::ask::{Entry, Numbered, Question};
 use super::compare::{text_of, Decision};
 use super::read::{Ability, Side};
 use super::views::{Stand, World};
-use super::{joint_key, kind_of, Followed, COVERED, LATER, PARTIAL};
+use super::{joint_key, kind_of, Followed, COVERED, LATER, PARTIAL, UNFINISHED};
 use crate::analyzer::{clip, fingerprint, Analyzer};
 use crate::progress::Tracker;
 use crate::store::Store;
@@ -144,10 +144,13 @@ impl World {
             return out;
         }
         if j.status == COVERED {
-            let later = parts
-                .iter()
-                .any(|s| s.unfinished || s.from_version.is_some());
-            out.status = if later { LATER } else { COVERED };
+            let unfinished = parts.iter().any(|s| s.unfinished);
+            let later = parts.iter().any(|s| s.from_version.is_some());
+            out.status = match (unfinished, later) {
+                (true, _) => UNFINISHED,
+                (_, true) => LATER,
+                _ => COVERED,
+            };
         }
         out.joint = Some(j);
         out

@@ -1,5 +1,5 @@
 name: Release
-# Builds the desktop app for Windows and Linux, signs the update files and publishes the release
+# Builds the desktop app for Windows, signs the update files and publishes the release
 # in the public repository a-guler/JIRA-Test-Assistant-Releases, so this repository can be private.
 # The secret RELEASES_TOKEN is a fine-grained token with Contents: read and write on that repository.
 #
@@ -12,8 +12,9 @@ name: Release
 #   tag v*, builds and publishes a stable release directly.
 #
 # Every push to dev runs this workflow; it publishes only when no release exists yet for that
-# version (tag vX.Y.Z), so ordinary pushes build nothing. All tests must pass on Linux and Windows
-# before anything is built.
+# version (tag vX.Y.Z), so ordinary pushes build nothing. All tests must pass before anything
+# is built. Tests and the app run on Windows; the small jobs that only read the version or move a
+# channel use GitHub's Linux machines, which start faster and build nothing.
 #
 # While this repository is public, stable releases are also copied here: apps older than 0.15.0 look
 # for updates only here. Once this repository is private the copy step is skipped by itself.
@@ -85,14 +86,11 @@ jobs:
             echo "END_OF_NOTES"
           } >> "$GITHUB_OUTPUT"
 
-  # Nothing is published unless every test passes on both systems.
+  # Nothing is published unless every test passes.
   check:
     needs: version
     if: needs.version.outputs.release == 'true'
-    strategy:
-      matrix:
-        platform: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.platform }}
+    runs-on: windows-latest
     env:
       # smaller and faster test builds
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -106,33 +104,16 @@ jobs:
   build:
     needs: [version, check]
     if: needs.version.outputs.release == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-22.04
-            args: ""
-          - platform: windows-latest
-            args: ""
-    runs-on: ${{ matrix.platform }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Linux build libraries
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
-      # Both systems add themselves to the same latest.json. When they do it at the same moment one
-      # of them fails, and its system would be missing from the updates: it is tried once more.
       - uses: tauri-apps/tauri-action@v0
-        id: publish
-        continue-on-error: true
         env:
           # the token for the public releases repository, not this one
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -152,37 +133,12 @@ jobs:
           # dev builds are pre-releases, so releases/latest (the stable channel) skips them
           prerelease: ${{ needs.version.outputs.channel == 'dev' }}
           includeUpdaterJson: true
-          args: ${{ matrix.args }}
-      - uses: tauri-apps/tauri-action@v0
-        if: steps.publish.outcome == 'failure'
-        env:
-          # the token for the public releases repository, not this one
-          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: .
-          owner: a-guler
-          repo: JIRA-Test-Assistant-Releases
-          # the tag is made in the releases repository, which has none of this repository's commits
-          releaseCommitish: main
-          tagName: v__VERSION__
-          releaseName: Jira Test Assistant v__VERSION__
-          # the app shows these notes under "What's new" before the update is installed
-          releaseBody: ${{ needs.version.outputs.notes }}
-          releaseDraft: false
-          # dev builds are pre-releases, so releases/latest (the stable channel) skips them
-          prerelease: ${{ needs.version.outputs.channel == 'dev' }}
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
 
   # The dev channel follows the newest release of any kind: point channels/dev.json at this one
   # (unless dev.json already names a newer version).
-  # Runs even if the build of one platform failed, so the others still reach the dev channel; not
-  # when the tests failed, as nothing was built then.
   dev-channel:
-    needs: [version, check, build]
-    if: always() && needs.version.outputs.release == 'true' && needs.check.result == 'success'
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

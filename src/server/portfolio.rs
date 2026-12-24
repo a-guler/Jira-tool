@@ -5,6 +5,7 @@ use crate::lead::Limits;
 use crate::portfolio::compare::{Decision, Which};
 use crate::portfolio::effort::Rates;
 use crate::portfolio::groups::Wanted;
+use crate::portfolio::ready::Rules;
 use crate::portfolio::scope::Scope;
 use crate::portfolio::views::World;
 use crate::portfolio::{dismiss, save_map, Followed, Map};
@@ -16,6 +17,8 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/portfolio", get(overview).put(save))
         .route("/api/portfolio/dismiss", post(turn_down))
+        .route("/api/portfolio/available", get(rules).put(save_rules))
+        .route("/api/portfolio/available/preview", post(try_rules))
         .route("/api/portfolio/run", post(run))
         .route("/api/portfolio/progress", get(progress))
         .route("/api/portfolio/cancel", post(cancel))
@@ -95,6 +98,22 @@ async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
 async fn save(State(app): State<AppState>, Json(b): Json<Map>) -> ApiResult<Json<Value>> {
     save_map(&app.store, &b, &followed(&app)).map_err(wrong)?;
     overview(State(app)).await
+}
+
+/// When the capabilities of the products are available, and what it can be decided by.
+async fn rules(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    Ok(Json(world(&app)?.rules_view()))
+}
+
+async fn save_rules(State(app): State<AppState>, Json(b): Json<Rules>) -> ApiResult<Json<Value>> {
+    crate::portfolio::ready::save_rules(&app.store, &b, &followed(&app)).map_err(wrong)?;
+    overview(State(app)).await
+}
+
+/// What other rules would give. Nothing is kept.
+async fn try_rules(State(app): State<AppState>, Json(b): Json<Rules>) -> ApiResult<Json<Value>> {
+    let v = app.get().try_rules(&b, &followed(&app));
+    Ok(Json(v.map_err(wrong)?))
 }
 
 #[derive(Deserialize)]

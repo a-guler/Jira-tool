@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::views::World;
-use super::{rank, CHECK, OPEN, OWN};
+use super::{rank, CHECK, LATER, OPEN, OWN, UNFINISHED};
 use crate::analyzer::Analyzer;
 use crate::store::Store;
 
@@ -161,10 +161,12 @@ fn changes(then: &[Frozen], now: &[Frozen]) -> Vec<Value> {
             }
         };
         differs("text", &x.text, &y.text);
-        differs("status", &x.status, &y.status);
+        // baselines made before 0.95 say "later" of what is not finished as well
+        let one = x.status == LATER && y.status == UNFINISHED;
+        differs("status", &x.status, if one { &x.status } else { &y.status });
         differs("verified", &x.verified, &y.verified);
         // another wording of the same delta by the AI is no change where the text is the same
-        if x.status == y.status && x.hash != y.hash {
+        if (x.status == y.status || one) && x.hash != y.hash {
             differs("delta", &x.delta, &y.delta);
         }
         if !x.state.is_empty() && !y.state.is_empty() {
@@ -173,7 +175,11 @@ fn changes(then: &[Frozen], now: &[Frozen]) -> Vec<Value> {
         let reworded = x.hash != y.hash;
         if any || reworded {
             r["reworded"] = json!(reworded);
-            r["result"] = json!(result_moved(&x.status, &y.status));
+            r["result"] = json!(if one {
+                0
+            } else {
+                result_moved(&x.status, &y.status)
+            });
             r["tests"] = json!(test_moved(&x.verified, &y.verified));
             out.push(r);
         }

@@ -537,7 +537,12 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   a match without the AI (`how: same`). A need that takes several products is `partial` for each (`how: shared`), and
   the result for all of them is kept as a `Joint`. Without an answer a match is `how: similarity`;
   `Match::standing` makes that `check`, and it counts neither as covered nor as a use (`Stand::used`).
-  A capability that is neither done nor in a released version makes covered `later` (`Stand::unfinished`).
+  A capability that is not finished makes covered `unfinished`, one after the version in use makes it `later`.
+- **Finished or not** (`ready.rs`): a `Rule` per map (`Map::available`) and optionally per item (`Item::available`): `jira` (category Done or a
+  released version), `status`, `version` (of the user's choice) or `always`. It is applied when a `Side` is loaded (`Side::follow`), so what is stored
+  stays as Jira said it and a new rule needs neither Jira nor the AI. `waits_for` says what a capability lacks (`status` or `version`),
+  `World::usage` counts why capabilities are not in use, `World::overlooked` finds products where Jira calls nothing done although the names
+  of the statuses sound finished. `POST /api/portfolio/available/preview` counts with a rule that is not saved.
 - **Requests to the AI** (`ask.rs`): `ask_about` puts the entries of all projects into the same requests (30 needs or
   30,000 tokens), sends `ai_concurrency` at once, asks equal texts once, and keeps each answer by itself, so a cancelled
   run costs nothing twice. The same is used for products together and conflicts.
@@ -564,9 +569,9 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   of a product, or of the same thing it lacks, when at least one of them needs it otherwise than it is. The AI judges each subject once
   (`CLASH_SYSTEM`: same, strictest or conflict); a `Clash` is kept under `portfolio:clashes:<product>` by the
   fingerprint of the texts and deltas, so a change asks again; equal texts are `same` without the AI. `settled`: the user found that it is none.
-- **Version in use** (`views.rs`): `Stand::coming` holds the capabilities that are unfinished or only in a later version than the
+- **Version in use** (`views.rs`): `Stand::coming` holds the capabilities that are not finished or only in a later version than the
   one the project uses. They are not `in_use`, their tests are in the scope's `coming` instead of `tests`, and the pages mark
-  them with ↑. `Relation::since` is the day since when the version applies: set to today when it is changed in the app, or as entered.
+  them with … or ↑. `Relation::since` is the day since when the version applies: set to today when it is changed in the app, or as entered.
   `Ran::day` is the day of a run; a test that passed before `since` is `repeat` (`outcome`): not passed, not failed, and
   effort left. The day is asked from Xray only for passed tests where a relation has `since` (`Analyzer::date_results`).
 - **Test effort** (`effort.rs`): derived from the test scope and the minutes per test in `portfolio:effort`.

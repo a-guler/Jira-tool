@@ -5,13 +5,14 @@ use anyhow::{anyhow, Result};
 use serde_json::Value;
 
 use super::views::World;
-use super::{CHECK, COVERED, LATER, MISSING, OWN, PARTIAL};
+use super::{CHECK, COVERED, LATER, MISSING, OWN, PARTIAL, UNFINISHED};
 use crate::traceability::{sheet, text, Cell};
 
 pub fn state_words(status: &str) -> &'static str {
     match status {
         COVERED => "In the product",
-        LATER => "Not in this version yet",
+        LATER => "Only in a later version",
+        UNFINISHED => "Not finished in the product",
         PARTIAL => "Partly in the product",
         MISSING => "Not in the product",
         OWN => "Project-specific",
@@ -622,7 +623,7 @@ pub fn markdown(w: &World, only: Option<&BTreeSet<String>>) -> Vec<String> {
                 .as_f64()
                 .map_or("–".into(), |p| format!("{p:.0}%")),
             n(COVERED),
-            n(PARTIAL) + n(LATER),
+            n(PARTIAL) + n(LATER) + n(UNFINISHED),
             n(MISSING),
             open,
             n(CHECK),

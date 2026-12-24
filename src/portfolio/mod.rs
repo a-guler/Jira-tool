@@ -14,6 +14,8 @@
 //! - The **views** are made from what was read and compared, without asking Jira or the AI:
 //!   needs and deltas, capabilities by project, impact, test scope. ([`views`], [`export`]) All about
 //!   one need is in [`requirement`].
+//! - When a product has a capability, and when a story is finished, is read from Jira or chosen by
+//!   the user. ([`ready`])
 //! - For what the products leave open, the AI drafts tests from the delta and the tests of the
 //!   products. ([`delta_tests`])
 //! - For the wider picture, the capabilities of a product are in **groups**: the components or
@@ -38,6 +40,7 @@ mod near;
 mod picture;
 pub mod proof;
 pub mod read;
+pub mod ready;
 pub mod requests;
 pub mod requirement;
 pub mod scope;
@@ -80,6 +83,8 @@ pub struct Item {
     pub customer: String,
     /// The products or projects it is a variant with; empty: none
     pub family: String,
+    /// When its stories count as finished and available; none: as for all
+    pub available: Option<ready::Rule>,
 }
 
 impl Item {
@@ -128,6 +133,8 @@ pub struct Map {
     pub relations: Vec<Relation>,
     /// Suggested relations that were turned down: "A>B"
     pub dismissed: Vec<String>,
+    /// When a story counts as finished and available, where an item has no rule of its own
+    pub available: ready::Rule,
 }
 
 pub(crate) fn pair(from: &str, to: &str) -> String {
@@ -173,6 +180,7 @@ impl Map {
             relations,
             items,
             dismissed: self.dismissed.clone(),
+            available: self.available.clone(),
         }
     }
 
@@ -217,6 +225,7 @@ impl Map {
                 }
             };
             let short = |t: &str| t.trim().chars().take(MAX_NAME).collect::<String>();
+            let old = self.item(&id);
             if items.iter().any(|x| x.id == id) {
                 bail!("{} is listed twice", if whole { &project } else { &name });
             }
@@ -235,6 +244,8 @@ impl Map {
                     false => short(&i.customer),
                 },
                 family: short(&i.family),
+                // chosen on a page of its own, see `ready`
+                available: old.and_then(|o| o.available.clone()),
             });
         }
         if items.len() > MAX_ITEMS {
@@ -301,7 +312,7 @@ impl Map {
         // an item with nothing said about it needs no entry
         items.retain(|i| {
             let said = [&i.name, &i.kind, &i.basis, &i.customer, &i.family];
-            i.id != i.project || said.iter().any(|t| !t.is_empty())
+            i.id != i.project || i.available.is_some() || said.iter().any(|t| !t.is_empty())
         });
         items.extend(theirs);
         let mut dismissed = new.dismissed.clone();
@@ -310,6 +321,7 @@ impl Map {
             items,
             relations,
             dismissed,
+            available: self.available.clone(),
         })
     }
 }
@@ -393,6 +405,8 @@ pub(crate) fn clash_key(id: &str) -> String {
 pub const COVERED: &str = "covered";
 /// Covered, but only from a later version than the one that is used
 pub const LATER: &str = "later";
+/// Covered by what is not finished in the product yet
+pub const UNFINISHED: &str = "unfinished";
 pub const PARTIAL: &str = "partial";
 /// Only this project's: nothing a product would offer
 pub const OWN: &str = "own";
@@ -404,7 +418,14 @@ pub const OPEN: &str = "open";
 /// It does not concern this product: another one does it, or is the one that should. Only between a
 /// need and one product; none of the states a need as a whole has
 pub const ELSEWHERE: &str = "elsewhere";
-pub const STATES: [&str; 7] = [COVERED, LATER, PARTIAL, MISSING, CHECK, OWN, OPEN];
+pub const STATES: [&str; 8] = [
+    COVERED, LATER, UNFINISHED, PARTIAL, MISSING, CHECK, OWN, OPEN,
+];
+
+/// Whether a product does all of a need: now, in a later version or once it is finished.
+pub(crate) fn is_whole(status: &str) -> bool {
+    matches!(status, COVERED | LATER | UNFINISHED)
+}
 
 /// What a delta is about.
 pub const KINDS: [&str; 5] = ["function", "limit", "interface", "data", "environment"];
@@ -417,8 +438,9 @@ pub(crate) fn kind_of(word: &str) -> &'static str {
 
 pub(crate) fn rank(status: &str) -> u8 {
     match status {
-        COVERED => 6,
-        LATER => 5,
+        COVERED => 7,
+        LATER => 6,
+        UNFINISHED => 5,
         PARTIAL => 4,
         CHECK => 3,
         OWN => 2,

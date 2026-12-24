@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ask::{Entry, Numbered, Question};
 use super::views::World;
-use super::{Followed, Item, COVERED, LATER, MISSING, PARTIAL};
+use super::{is_whole, Followed, Item, MISSING, PARTIAL};
 use crate::analyzer::{clip, Analyzer};
 use crate::models::{Issue, SuggestedTest, TestStep};
 use crate::progress::{Stage, Tracker};
@@ -245,12 +245,12 @@ impl World {
         let (test, scenario) = match whole.status {
             PARTIAL if delta.is_empty() => ("what the products leave open of it", n.text.clone()),
             PARTIAL => ("the delta only", format!("Delta: {delta}")),
-            COVERED | LATER if whole.joint.is_some() => (
+            s if is_whole(s) && whole.joint.is_some() => (
                 "that these products do it together",
                 "Interaction of the products".to_string(),
             ),
             // the products' tests show that it works, not that it does in this project
-            COVERED | LATER if !theirs.is_empty() => (
+            s if is_whole(s) && !theirs.is_empty() => (
                 "that it works in the project, with its own data and configuration",
                 "Use in the project".to_string(),
             ),

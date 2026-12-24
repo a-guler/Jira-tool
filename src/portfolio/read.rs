@@ -113,6 +113,12 @@ pub struct Side {
     /// Links to issues of other projects, by issue
     pub outside: BTreeMap<String, usize>,
     pub notes: Vec<String>,
+    /// When its stories count as finished and available, see `ready`
+    #[serde(skip)]
+    pub rule: super::ready::Rule,
+    /// The statuses of its stories as read, before the rule was applied
+    #[serde(skip)]
+    pub statuses: Vec<super::ready::Status>,
 }
 
 impl Side {
@@ -473,6 +479,7 @@ impl Analyzer {
             loose,
             outside,
             notes: raw.notes.clone(),
+            ..Default::default()
         })
     }
 

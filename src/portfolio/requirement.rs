@@ -6,8 +6,9 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use super::read::{Ability, Side, Trouble};
-use super::views::{is_ready, since, Stand, World};
-use super::{pair, requests::ALL, COVERED, LATER};
+use super::ready::waits_for;
+use super::views::{since, Stand, World};
+use super::{is_whole, pair, requests::ALL};
 
 impl World {
     /// The requirement `need` of an item.
@@ -28,7 +29,7 @@ impl World {
         // whose tests tell whether it works in the project, see `verified_need`
         let by_product = stands
             .first()
-            .is_some_and(|s| whole.joint.is_none() && (s.status == COVERED || s.status == LATER));
+            .is_some_and(|s| whole.joint.is_none() && is_whole(s.status));
         let decides = match (n.tests.is_empty(), by_product) {
             (false, _) => "own",
             (true, true) => "product",
@@ -56,7 +57,7 @@ impl World {
             }
             json!({
                 "key": c.key, "text": c.text, "area": c.area, "status_jira": c.status,
-                "ready": self.side(to).is_none_or(|to| is_ready(to, c)),
+                "waits": self.side(to).and_then(|to| waits_for(to, c)), "versions": c.versions,
                 "from_version": s.coming.contains(c.id.as_str()).then(|| self.first_with(s.relation, c)).flatten(),
                 "tests": tests, "issues": issues(c),
             })
