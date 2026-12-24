@@ -128,12 +128,14 @@ impl How {
             },
             entry: "Need",
             most: NEEDS_PER_CALL,
+            part: crate::diagnostics::COMPARED,
         }
     }
 
     pub fn doubt(self) -> Question<'static> {
         Question {
             system: DOUBT_SYSTEM,
+            part: crate::diagnostics::CHECKED,
             ..self.question()
         }
     }
@@ -203,6 +205,8 @@ pub(super) struct Asked<'a> {
     pub only: Option<Vec<usize>>,
     /// It is compared also when the AI finds nothing likely by its title
     pub sure: bool,
+    /// How many capabilities the AI named in the list of all of them; None: it was not asked
+    pub named: Option<usize>,
 }
 
 /// The needs of an item, and all they are compared with.
@@ -578,6 +582,7 @@ mod tests {
                 told: vec![],
                 only: None,
                 sure: true,
+                named: None,
             }
         }
     }

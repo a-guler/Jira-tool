@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.98.0
+- Diagnostics: a new section in Settings shows for each task whether it worked, what is unusual about the result and what to do about it. Open a task to see the numbers of each step: what was read from Jira, what the AI was asked, what it found and what failed.
+- Diagnostics after a task: when a comparison, analysis or grouping ends with something unusual, this is now shown directly below the result, for example "None of the 40 requirements was matched with a capability". Details → What happened… opens the whole record.
+- Diagnostics, report for the developer: one text with settings, steps, numbers and errors to copy or save. Names, issue keys, addresses and texts from Jira are replaced by "…", and you see the text before you share it. Nothing is sent by the app.
+- Diagnostics, Run the checks: tests Jira, the settings for the current project, the AI server, the embedding model and Confluence together. Detailed recording also notes every request to Jira and the form of every AI answer.
+- Portfolio, How each result came about…: shows for every requirement of the last comparison which steps led to its result.
+- Portfolio, Repeat the full comparison: now asks the AI about every requirement again. Until now unchanged requirements kept their earlier AI answer, so a repeat showed the same results. The same applies to Group again with AI. Manual results are still retained.
+- Settings, Requests sent to the AI: the answer of the AI is shown next to the text that was sent, for the last 50 requests.
+
+### Türkçe
+- Tanılama: Ayarlar'daki yeni bölüm her işlem için düzgün çalışıp çalışmadığını, sonuçta neyin olağan dışı olduğunu ve ne yapılabileceğini gösterir. Bir işlemi açtığınızda her adımın sayılarını görürsünüz: Jira'dan ne okundu, yapay zekâya ne soruldu, ne buldu ve ne başarısız oldu.
+- İşlem sonrası tanılama: bir karşılaştırma, analiz veya gruplama olağan dışı bir durumla biterse bu artık doğrudan sonucun altında gösterilir, örneğin "40 gereksinimden hiçbiri bir yetenekle eşleştirilmedi". Ayrıntılar → Ne oldu… kaydın tamamını açar.
+- Tanılama, geliştirici için rapor: ayarları, adımları, sayıları ve hataları içeren, kopyalanabilen veya kaydedilebilen tek bir metin. Adlar, kayıt anahtarları, adresler ve Jira metinleri "…" ile değiştirilir; metni paylaşmadan önce görürsünüz. Uygulama hiçbir şey göndermez.
+- Tanılama, Kontrolleri çalıştır: Jira'yı, açık projenin ayarlarını, yapay zekâ sunucusunu, gömme modelini ve Confluence'ı birlikte test eder. Ayrıntılı kayıt, Jira'ya giden her isteği ve her yapay zekâ yanıtının biçimini de kaydeder.
+- Portföy, Her sonucun nasıl oluştuğu…: son karşılaştırmadaki her gereksinim için sonuca hangi adımların götürdüğünü gösterir.
+- Portföy, Karşılaştırmanın tamamını yinele: artık her gereksinimi yapay zekâya yeniden sorar. Şimdiye kadar değişmeyen gereksinimler önceki yapay zekâ yanıtını koruduğu için yineleme aynı sonuçları gösteriyordu. Aynısı yapay zekâ ile yeniden gruplama için de geçerlidir. Elle verilen sonuçlar yine korunur.
+- Ayarlar, Yapay zekâya gönderilen istekler: son 50 istek için gönderilen metnin yanında yapay zekânın yanıtı da gösterilir.
+
 ## 0.97.0
 - Portfolio, comparison: requirements are now matched with capabilities that have another name in the product. A project speaks of "assembly areas", the product of "shapes on the map": until now only capabilities with similar words were compared, so such matches were missed. The AI now first goes through the list of everything the products can do and selects the likely capabilities, then assesses them in full as before.
 - Portfolio, existing results: what is missing or only partly in the product is checked once more against this list, with about 60 requirements per AI request. Select Compare to start it. All other results are retained.

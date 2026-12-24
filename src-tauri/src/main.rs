@@ -241,11 +241,7 @@ fn on_download(webview: tauri::Webview, event: tauri::webview::DownloadEvent<'_>
 }
 
 fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    jira_test_assistant::diagnostics::log::start();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())

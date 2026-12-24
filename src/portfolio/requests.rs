@@ -48,6 +48,7 @@ const CLASH: Question = Question {
     head: "Requests to products, each group about one subject of one product.\n",
     entry: "Group",
     most: 25,
+    part: crate::diagnostics::CONFLICTS,
 };
 
 const SAME: &str = "same";
@@ -406,13 +407,15 @@ fn verdict(v: &ClashVerdict, s: &Subject) -> Option<Clash> {
 
 impl Analyzer {
     /// After a comparison: which needs several items develop, and which requests to the products
-    /// `of` contradict each other. `sides`: as they were read now, with their whole texts. Returns
-    /// how many groups could not be judged, and why.
+    /// `of` contradict each other. `sides`: as they were read now, with their whole texts.
+    /// `again`: also those that are known, except what the user decided. Returns how many groups
+    /// could not be judged, and why.
     pub(super) async fn judge_requests(
         &self,
         followed: &[Followed],
         of: &BTreeSet<String>,
         sides: &HashMap<String, Side>,
+        again: bool,
         tracker: &Tracker,
     ) -> Result<Judged> {
         let w = &World::load(self, followed)?;
@@ -448,7 +451,8 @@ impl Analyzer {
             }
             let mut found = Clashes::new();
             for (i, s) in subjects.iter().enumerate() {
-                if known.is_some_and(|k| k.contains_key(&s.of)) {
+                let old = known.and_then(|k| k.get(&s.of));
+                if old.is_some_and(|c| !again || c.settled) {
                     continue;
                 }
                 if s.is_one_request() {
@@ -506,7 +510,9 @@ impl Analyzer {
                     .unwrap_or_default();
                 all.retain(|of, _| subjects.iter().any(|s| &s.of == of));
                 for (of, c) in found {
-                    all.entry(of).or_insert(c);
+                    if all.get(&of).is_none_or(|old| again && !old.settled) {
+                        all.insert(of, c);
+                    }
                 }
                 Ok(json!(all))
             })?;

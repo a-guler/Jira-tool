@@ -309,6 +309,7 @@ impl Analyzer {
             head: "REQUIREMENTS\n",
             entry: "Requirement",
             most: PER_CALL,
+            part: crate::diagnostics::DRAFTED,
         };
         let entries: Vec<Entry> = wanted.iter().map(|w| w.entry.clone()).collect();
         let said = self

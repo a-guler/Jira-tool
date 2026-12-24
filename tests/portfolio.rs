@@ -568,10 +568,12 @@ async fn requests_of_several_projects() {
         list(&left["conflicts"]).len(),
         list(&v["conflicts"]).len() - 1
     );
-    c.run(json!({"compare": true})).await;
-    let still = c.get("/api/portfolio/requests").await;
-    assert_eq!(still["conflicts"], left["conflicts"]);
-    assert_eq!(still["settled"][0]["id"], x["id"]);
+    for again in [false, true] {
+        c.run(json!({"compare": true, "again": again})).await;
+        let still = c.get("/api/portfolio/requests").await;
+        assert_eq!(still["conflicts"], left["conflicts"]);
+        assert_eq!(still["settled"][0]["id"], x["id"]);
+    }
     c.send("DELETE", &url, json!({})).await;
     assert_eq!(
         c.get("/api/portfolio/requests").await["conflicts"],

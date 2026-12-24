@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::ai::{Entries, Learned};
 use crate::ai_work::Work;
 use crate::analyzer::{language_rule, wait_cancelled, Analyzer};
-use crate::progress::Tracker;
+use crate::progress::{count, Tracker};
 
 /// An answer about one entry of a request, by the entry's number.
 pub(super) trait Numbered: Sized {
@@ -33,6 +33,8 @@ pub(super) struct Question<'a> {
     pub entry: &'static str,
     /// Entries in one request; fewer when they are long
     pub most: usize,
+    /// The part of the work it is, for the numbers of the job ([`crate::progress::count`])
+    pub part: &'static str,
 }
 
 /// One thing to ask about.
@@ -99,6 +101,8 @@ impl Analyzer {
                 },
             }
         }
+        let kept = said.about.len();
+        let to_ask: usize = open.iter().map(|o| o.1.len()).sum();
         let calls = |of| crate::fit::batches(of, q.most, |x: &(usize, &str)| x.1);
         let calls: Vec<_> = open.into_iter().flat_map(|o| calls(o.1)).collect();
         tracker.set_total(tracker.snapshot().total + calls.len());
@@ -157,6 +161,12 @@ impl Analyzer {
             said.why = said.why.or(why);
         }
         drop(answers);
+        count(q.part, "Questions", to_ask + kept);
+        count(q.part, "Answers kept from earlier", kept);
+        if !tracker.cancelled() {
+            let open = (to_ask + kept).saturating_sub(said.about.len());
+            count(q.part, "Without an answer", open);
+        }
         for (i, e) in entries.iter().enumerate() {
             let asked = first[&(&*e.about, e.text.as_str())];
             if asked != i {

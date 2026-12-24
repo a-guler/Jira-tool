@@ -38,6 +38,7 @@ const JOINT: Question = Question {
     head: "Needs that several products do in parts.\n",
     entry: "Need",
     most: 20,
+    part: crate::diagnostics::TOGETHER,
 };
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -168,7 +169,8 @@ impl World {
         print(n, &parts(&self.stands(id, n, None)))
     }
 
-    fn to_judge<'a>(&'a self, id: &'a str) -> Asked<'a> {
+    /// `again`: also what the AI has judged before.
+    fn to_judge<'a>(&'a self, id: &'a str, again: bool) -> Asked<'a> {
         let (mut needs, mut prints) = (Vec::new(), BTreeMap::new());
         for n in self.needs(id) {
             let stands = self.stands(id, n, None);
@@ -177,7 +179,8 @@ impl World {
                 p => print(n, &p),
             };
             prints.insert(n.id.clone(), of);
-            if self.whole(id, n, &stands).joint.is_none() {
+            let old = self.whole(id, n, &stands).joint;
+            if old.is_none_or(|j| again && j.how != "manual") {
                 needs.push((n, stands));
             }
         }
@@ -206,14 +209,15 @@ fn verdict(v: &JointVerdict, of: &str) -> Option<Joint> {
 
 impl Analyzer {
     /// Judge the needs of `items` that several products cover in parts. `sides`: as they were read
-    /// now, with their whole texts; `known`: what the comparison has found out already. Returns how
-    /// many could not be judged, and why.
+    /// now, with their whole texts; `known`: what the comparison has found out already; `again`:
+    /// also what the AI has judged before. Returns how many could not be judged, and why.
     pub(super) async fn judge_together(
         &self,
         followed: &[Followed],
         items: &BTreeSet<String>,
         sides: &HashMap<String, Side>,
         mut known: HashMap<String, Joints>,
+        again: bool,
         tracker: &Tracker,
     ) -> Result<(usize, Option<anyhow::Error>)> {
         let w = World::load(self, followed)?;
@@ -225,7 +229,7 @@ impl Analyzer {
         let mut entries: Vec<Entry> = Vec::new();
         let mut places: Vec<(usize, String)> = Vec::new();
         for id in items {
-            let mut a = w.to_judge(id);
+            let mut a = w.to_judge(id, again);
             let mut new = known.remove(id).unwrap_or_default();
             new.retain(|need, _| a.needs.iter().any(|(n, _)| n.id == *need));
             new.iter_mut()
@@ -264,11 +268,12 @@ impl Analyzer {
         }
         let mut failed = 0;
         for (id, a, new) in asked {
-            failed += a
-                .needs
-                .iter()
-                .filter(|n| !new.contains_key(&n.0.id))
-                .count();
+            let old = w.joints.get(id);
+            let is_open = |need: &String| {
+                let of = old.and_then(|all| all.get(need)).map(|j| &j.of);
+                !new.contains_key(need) && of != a.prints.get(need)
+            };
+            failed += a.needs.iter().filter(|n| is_open(&n.0.id)).count();
             if a.prints.is_empty() && !w.joints.contains_key(id) {
                 continue;
             }
@@ -279,7 +284,12 @@ impl Analyzer {
                     .unwrap_or_default();
                 all.retain(|need, j| a.prints.get(need) == Some(&j.of));
                 for (need, j) in new {
-                    all.entry(need).or_insert(j);
+                    if all
+                        .get(&need)
+                        .is_none_or(|old| again && old.how != "manual")
+                    {
+                        all.insert(need, j);
+                    }
                 }
                 Ok(json!(all))
             })?;

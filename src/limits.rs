@@ -9,7 +9,7 @@ use tokio::time::Instant;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ai::{Ai, Busy, Declined, Picture, Tier, TooBig};
@@ -60,7 +60,7 @@ pub fn start_of(text: &str, tokens: u64) -> &str {
 pub const PICTURE_TOKENS: u64 = 1500;
 
 /// Running totals of AI usage.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Totals {
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -80,6 +80,15 @@ pub struct Totals {
     /// Requests the backup model answered
     #[serde(default)]
     pub backup_requests: u64,
+    /// Requests without an answer
+    #[serde(default)]
+    pub failed_requests: u64,
+    /// Questions whose answer could be read only after asking again
+    #[serde(default)]
+    pub asked_again: u64,
+    /// Questions without a readable answer
+    #[serde(default)]
+    pub unreadable: u64,
 }
 
 impl Totals {
@@ -100,6 +109,9 @@ impl Totals {
                 .saturating_sub(base.cached_input_tokens),
             ai_ms: self.ai_ms.saturating_sub(base.ai_ms),
             backup_requests: self.backup_requests.saturating_sub(base.backup_requests),
+            failed_requests: self.failed_requests.saturating_sub(base.failed_requests),
+            asked_again: self.asked_again.saturating_sub(base.asked_again),
+            unreadable: self.unreadable.saturating_sub(base.unreadable),
         }
     }
 }
@@ -121,6 +133,8 @@ pub struct Meter {
     /// How the model's answers could be read.
     pub answers: Answers,
     backup: AtomicU64,
+    /// Requests without an answer
+    failed: AtomicU64,
     /// Where the usage is kept by day and feature
     log: Option<Arc<UsageLog>>,
 }
@@ -235,6 +249,9 @@ impl Meter {
             cached_input_tokens: self.cached.load(Ordering::Relaxed),
             ai_ms: self.waited_ms.load(Ordering::Relaxed),
             backup_requests: self.backup.load(Ordering::Relaxed),
+            failed_requests: self.failed.load(Ordering::Relaxed),
+            asked_again: self.answers.again.load(Ordering::Relaxed),
+            unreadable: self.answers.unreadable.load(Ordering::Relaxed),
         }
     }
 
@@ -518,6 +535,7 @@ impl Metered {
             Err(e) => {
                 // a busy server is asked again: that is counted where it happens
                 if !e.is::<Busy>() {
+                    self.meter.failed.fetch_add(1, Ordering::Relaxed);
                     self.meter.used(Used::now(model).failed(took));
                 }
                 return Err(e);

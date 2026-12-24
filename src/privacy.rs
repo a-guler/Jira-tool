@@ -751,7 +751,20 @@ pub struct SentLog {
     pub usage: Arc<UsageLog>,
     /// What is known about the servers
     pub servers: Memory,
-    texts: Mutex<VecDeque<(i64, String)>>,
+    texts: Mutex<VecDeque<Kept>>,
+}
+
+/// A request that is remembered with its texts, as the server saw them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    pub id: i64,
+    pub question: String,
+    /// None: there is none yet
+    pub answer: Option<String>,
+    /// Why there is no answer
+    pub error: Option<String>,
+    /// How long the answer took
+    pub ms: u64,
 }
 
 const KEEP_TEXTS: usize = 50;
@@ -767,30 +780,52 @@ impl SentLog {
         }
     }
 
-    fn note(&self, mut sent: Sent, text: impl FnOnce() -> String) {
-        let Some(store) = &self.store else { return };
+    /// The number of the request; None: it was not written down.
+    fn note(&self, mut sent: Sent, text: impl FnOnce() -> String) -> Option<i64> {
+        let store = self.store.as_ref()?;
         let about = ABOUT.try_with(Clone::clone).unwrap_or_default();
         (sent.project, sent.source) = (about.project, about.source);
         sent.at = crate::dates::stamp_exact();
         match store.note_sent(&sent) {
             Ok(id) => {
                 let mut texts = self.texts.locked();
-                texts.push_front((id, text().chars().take(LONGEST_TEXT).collect()));
+                texts.push_front(Kept {
+                    id,
+                    question: text().chars().take(LONGEST_TEXT).collect(),
+                    ..Default::default()
+                });
                 texts.truncate(KEEP_TEXTS);
+                Some(id)
             }
-            Err(e) => tracing::warn!("a request to the AI was not written down: {e:#}"),
+            Err(e) => {
+                tracing::warn!("a request to the AI was not written down: {e:#}");
+                None
+            }
         }
     }
 
-    /// The text of a request, while it is remembered.
-    pub fn text(&self, id: i64) -> Option<String> {
+    /// What came back for a request.
+    fn answered(&self, id: Option<i64>, took: std::time::Duration, got: Result<&str, String>) {
+        let mut texts = self.texts.locked();
+        let Some(t) = texts.iter_mut().find(|t| Some(t.id) == id) else {
+            return;
+        };
+        t.ms = took.as_millis() as u64;
+        match got {
+            Ok(text) => t.answer = Some(text.chars().take(LONGEST_TEXT).collect()),
+            Err(why) => t.error = Some(why),
+        }
+    }
+
+    /// A request with its texts, while they are remembered.
+    pub fn text(&self, id: i64) -> Option<Kept> {
         let texts = self.texts.locked();
-        texts.iter().find(|t| t.0 == id).map(|t| t.1.clone())
+        texts.iter().find(|t| t.id == id).cloned()
     }
 
     /// The requests whose text is remembered.
     pub fn with_text(&self) -> HashSet<i64> {
-        self.texts.locked().iter().map(|t| t.0).collect()
+        self.texts.locked().iter().map(|t| t.id).collect()
     }
 }
 
@@ -828,7 +863,8 @@ pub fn feature(answer: &str) -> String {
         "StoryDraft" => "Story draft",
         "Grouping" => "Test sets",
         "Verdicts" => "NCR verification",
-        "ProductMatches" | "ProductsTogether" => "Product comparison",
+        "LikelyCapabilities" | "ProductMatches" | "ProductsTogether" => "Product comparison",
+        "GroupList" | "Places" => "Capability groups",
         "RequestConflicts" => "Conflicting requests",
         "DeltaTests" => "Test drafts for deltas",
         "SpecVerdicts" => "Specification check",
@@ -938,8 +974,11 @@ impl Ai for Private {
                 .collect(),
             ..Default::default()
         };
-        self.log
+        let asked = format!("{}: {}", sent.purpose, sent.characters);
+        let id = self
+            .log
             .note(sent, || format!("{hidden_system}\n\n───\n\n{hidden_user}"));
+        let began = std::time::Instant::now();
         let (system, user) = (hidden_system.as_str(), hidden_user.as_str());
         let r = match pictures.is_empty() {
             true => self.inner.complete_tier(tier, system, user, schema).await,
@@ -950,6 +989,20 @@ impl Ai for Private {
                 ask.await
             }
         };
+        let got = match &r {
+            Ok((text, _)) => Ok(text.as_str()),
+            Err(e) => Err(format!("{e:#}")),
+        };
+        if crate::diagnostics::log::is_detailed() {
+            let form = |text: &str| crate::diagnostics::plain::form(text, 400);
+            let told = match &got {
+                Ok(text) => format!("{} characters: {}", text.chars().count(), form(text)),
+                Err(why) => format!("no answer: {why}"),
+            };
+            let secs = began.elapsed().as_secs_f64();
+            tracing::debug!("AI, {asked} characters, {secs:.1} s, {told}");
+        }
+        self.log.answered(id, began.elapsed(), got);
         let (text, usage) = r?;
         Ok((session.restore(&text), usage))
     }

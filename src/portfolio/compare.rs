@@ -15,7 +15,8 @@ use super::terms::{meanings, Terms};
 use super::{asks_key, fit_key, pair, Followed, Item, Map, Relation};
 use super::{kind_of, CHECK, COVERED, ELSEWHERE, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::{clip, Analyzer};
-use crate::progress::{Stage, Tracker};
+use crate::diagnostics::{CHECKED, READ, RESULT, SIMILAR};
+use crate::progress::{count, trail, Stage, Tracker, Trail};
 use crate::store::Store;
 use crate::stories::Vectors;
 
@@ -333,6 +334,9 @@ impl Analyzer {
         if relations.is_empty() {
             bail!("no relation to compare");
         }
+        if again {
+            self.forget_answers(&relations, ids, family)?;
+        }
         let there = |id: &str| relations.iter().any(|r| r.from == id || r.to == id);
         let items: Vec<Item> = map.items.iter().filter(|i| there(&i.id)).cloned().collect();
         let uses = relations.iter().filter(|r| !r.is_variant());
@@ -383,12 +387,14 @@ impl Analyzer {
         if targets.is_empty() {
             bail!("{}", notes.join("\n"));
         }
+        count_read(&targets, &sides);
         tracker.stage(Stage::Embed);
         self.look_for_candidates(&mut targets, again, tracker)
             .await?;
         tracker.set_done(0);
         tracker.set_total(0);
         tracker.stage(Stage::Compare);
+        count_similar(&targets);
         let glanced = self.glance(&mut targets, tracker).await;
         let done = self.compare(&targets, tracker).await?;
         let (compared, stories, unchecked) = (done.needs, done.stories, done.unchecked);
@@ -410,7 +416,7 @@ impl Analyzer {
         drop(targets);
         let (map, sides) = (&map, &sides);
         let (apart, why) = self
-            .judge_together(followed, &users, sides, done.together, tracker)
+            .judge_together(followed, &users, sides, done.together, again, tracker)
             .await?;
         if tracker.cancelled() {
             return Err(crate::analyzer::Cancelled.into());
@@ -440,7 +446,9 @@ impl Analyzer {
         self.group_asks(map, sides, &texts).await?;
         self.group_variants(map, &texts).await?;
         let of = asked_of.iter().map(|r| r.to.clone()).collect();
-        let judged = self.judge_requests(followed, &of, sides, tracker).await?;
+        let judged = self
+            .judge_requests(followed, &of, sides, again, tracker)
+            .await?;
         if tracker.cancelled() {
             return Err(crate::analyzer::Cancelled.into());
         }
@@ -471,7 +479,36 @@ impl Analyzer {
             _ => format!("{needs} {of_variants}"),
         };
         notes.insert(0, said);
+        if again {
+            self.store.put_setting(REPEAT_KEY, &Value::Null)?;
+        }
         Ok(notes.join("\n"))
+    }
+
+    /// Repeat the comparison: the AI is asked again also where nothing has changed. A repeat that
+    /// did not get to its end is continued, unless something else is asked for.
+    fn forget_answers(&self, all: &[&Relation], ids: &[String], family: &str) -> Result<()> {
+        let level = self
+            .s
+            .ai_thinking
+            .get(crate::ai_work::Work::Analysis.name());
+        let what = json!({"ids": ids, "family": family, "thinking": level});
+        let open = self.store.get_setting(REPEAT_KEY)?.unwrap_or_default();
+        let fresh = open["at"].as_str().and_then(crate::dates::time);
+        let day = jiff::SignedDuration::from_hours(24);
+        if open["what"] == what && fresh.is_some_and(|t| crate::dates::since(t) < day) {
+            return Ok(());
+        }
+        let users: BTreeSet<&str> = all.iter().map(|r| r.from.as_str()).collect();
+        let products: BTreeSet<&str> = all.iter().map(|r| r.to.as_str()).collect();
+        let of_users = ["glance", "fit", "doubt", "joint"].map(|k| (k, &users));
+        for (kind, items) in of_users.into_iter().chain([("clash", &products)]) {
+            for id in items {
+                self.store.forget_result(&format!("{kind}:{id}>"))?;
+            }
+        }
+        let now = json!({"what": what, "at": crate::dates::stamp_exact()});
+        self.store.put_setting(REPEAT_KEY, &now)
     }
 
     /// Which needs are to be compared, each with the capabilities it may be about: `Target::asked`.
@@ -630,6 +667,7 @@ impl Analyzer {
                     told: told[i].clone(),
                     only,
                     sure,
+                    named: None,
                 });
             }
             tokio::task::yield_now().await;
@@ -671,6 +709,8 @@ impl Analyzer {
                 found[t][i] = targets[t].read(&targets[t].asked[i], v);
             }
         }
+        // what the first look said of those that are looked at twice
+        let mut doubted: HashMap<(usize, usize), &'static str> = HashMap::new();
         // what nothing in the products shows, or what is not even alike, is looked at again
         for how in [How::Uses, How::Makes] {
             let ask: Vec<(usize, usize)> = places(how)
@@ -691,6 +731,11 @@ impl Analyzer {
             for (k, (t, i)) in ask.into_iter().enumerate() {
                 let (target, a) = (&targets[t], &targets[t].asked[i]);
                 let again = said.about.get(&k).and_then(|v| target.read(a, v));
+                let first = found[t][i].as_ref().map_or("", |f| f.status);
+                if again.as_ref().is_some_and(|f| f.status != first) {
+                    count(CHECKED, "Result changed", 1);
+                }
+                doubted.insert((t, i), first);
                 found[t][i] = match (again, found[t][i].take()) {
                     (Some(f), before) => Some(Finding {
                         product: f.product.or(before.and_then(|b| b.product)),
@@ -708,9 +753,9 @@ impl Analyzer {
                 };
             }
         }
-        for (t, found) in targets.iter().zip(found) {
+        for (at, (t, found)) in targets.iter().zip(found).enumerate() {
             let mut new: Vec<Vec<(String, Match)>> = vec![vec![]; t.with.len()];
-            for (a, f) in t.asked.iter().zip(found) {
+            for (i, (a, f)) in t.asked.iter().zip(found).enumerate() {
                 let f = match f {
                     Some(f) => f,
                     // without an AI answer there is only what looks alike: it is to be checked
@@ -720,6 +765,14 @@ impl Analyzer {
                     }
                     None => continue,
                 };
+                if t.how == How::Uses {
+                    let status = match f.how {
+                        "similarity" | UNPROVEN => CHECK,
+                        _ => f.status,
+                    };
+                    count(RESULT, words_for(status), 1);
+                    trail(trail_of(t, a, &f, doubted.get(&(at, i)).copied(), status));
+                }
                 let (records, joint) = t.records(a, &f);
                 for (w, m) in records {
                     new[w].push((a.need.id.clone(), m));
@@ -1027,6 +1080,116 @@ impl Analyzer {
             })?;
         }
         Ok(())
+    }
+}
+
+/// A repeated comparison that has not come to its end: `what` it is about, and since when.
+const REPEAT_KEY: &str = "portfolio:repeat";
+
+/// Count what was read for the comparison.
+fn count_read(targets: &[Target], sides: &HashMap<String, Side>) {
+    let mut needs = 0;
+    let mut products: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for t in targets.iter().filter(|t| t.how == How::Uses) {
+        needs += t.needs.len();
+        for w in &t.with {
+            let id = w.relation.to.as_str();
+            let ready = |c: &&Ability| sides.get(id).is_some_and(|s| super::ready::is_ready(s, c));
+            let ready = || w.offers.iter().filter(ready).count();
+            products
+                .entry(id)
+                .or_insert_with(|| (w.offers.len(), ready()));
+        }
+    }
+    count(READ, "Requirements", needs);
+    count(READ, "Capabilities", products.values().map(|p| p.0).sum());
+    count(
+        READ,
+        "Capabilities available",
+        products.values().map(|p| p.1).sum(),
+    );
+}
+
+/// Count what is compared, and what the search for similar texts found for it.
+fn count_similar(targets: &[Target]) {
+    let mine = || targets.iter().filter(|t| t.how == How::Uses);
+    let asked = || mine().flat_map(|t| &t.asked);
+    count(SIMILAR, "Requirements to compare", asked().count());
+    let with = asked().filter(|a| a.near.iter().any(|x| x.like)).count();
+    count(SIMILAR, "With a similar capability", with);
+    let linked = asked().filter(|a| a.near.iter().any(|x| x.linked)).count();
+    count(SIMILAR, "Linked with a capability in Jira", linked);
+    let told = asked().filter(|a| !a.told.is_empty()).count();
+    count(SIMILAR, "With a term that is explained", told);
+}
+
+fn words_for(status: &str) -> &'static str {
+    match status {
+        COVERED => "In the product",
+        PARTIAL => "Partly in the product",
+        MISSING => "Not in the product",
+        OWN => "Project-specific",
+        _ => "To be checked",
+    }
+}
+
+/// How the result for a requirement came about. `first`: what the first look at it said, where
+/// there was a second one.
+fn trail_of(
+    t: &Target,
+    a: &Asked,
+    f: &Finding,
+    first: Option<&'static str>,
+    status: &str,
+) -> Trail {
+    let listed = match a.named {
+        None => "list not asked",
+        Some(0) => "nothing likely in the list",
+        Some(_) => "likely in the list",
+    };
+    let end = words_for(status);
+    let path = match (f.how, first) {
+        ("same", _) => format!("same text → {end}"),
+        ("none", _) => format!("nothing similar, {listed} → {end}"),
+        ("similarity", _) => format!("{listed} → no answer of the AI → {end}"),
+        (_, None) => format!("{listed} → {end}"),
+        (_, Some(first)) => {
+            let first = words_for(first);
+            let shown = if f.how == UNPROVEN {
+                ", nothing quoted"
+            } else {
+                ""
+            };
+            format!("{listed} → {first} → second check{shown} → {end}")
+        }
+    };
+    let n = |of: fn(&near::Near) -> bool| a.near.iter().filter(|x| of(x)).count();
+    let mut detail = format!(
+        "shown {} (similar {}, linked {})",
+        a.near.len(),
+        n(|x| x.like),
+        n(|x| x.linked)
+    );
+    if let Some(n) = a.named {
+        detail.push_str(&format!(", named in the list {n}"));
+    }
+    detail.push_str(&format!(", matched {}", f.by.len()));
+    if !f.kind.is_empty() {
+        detail.push_str(&format!(", delta: {}", f.kind));
+    }
+    let key = match a.need.key.is_empty() {
+        true => &a.need.id,
+        false => &a.need.key,
+    };
+    // "KIOSK KIOSK-1" says the project twice
+    let own = key.strip_prefix(&t.from.id);
+    Trail {
+        key: match own.is_some_and(|rest| rest.starts_with('-')) {
+            true => key.clone(),
+            false => format!("{} {key}", t.from.id),
+        },
+        path,
+        detail,
     }
 }
 

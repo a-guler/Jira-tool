@@ -527,6 +527,9 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   the text of the need changes, and what one product provides is not looked for in the others. Results are kept per relation
   under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`; a product that a need does not concern
   has the status `elsewhere`, which no figure counts (`World::concerned`).
+- **Repeat** (`forget_answers`): the answers of the AI are kept by the text of the question (`analysis_cache`), so a repeat first deletes those of
+  its projects; joint results and conflicts of requests are judged again too, unless a person decided them (`judge_together`, `judge_requests`).
+  `portfolio:repeat` remembers what is being repeated: one that was cancelled goes on with the answers it has got, for a day.
 - **Candidates** (`near.rs`): at most 8 capabilities of all products together, and the linked ones. The embedding
   model and the weighted words (`Words`: rare words count more, in all their forms) take turns, as each finds what the other one
   misses; without an embedding model the words alone do it. Sentences that many texts of a project share are left
@@ -996,6 +999,20 @@ The first look only learns what is there; a look that failed is made up for by t
 The last notices are kept in memory with rising ids; pages poll `GET /api/notices?after=`. A page in the foreground shows a card, one in
 the background a notification: in the desktop app through `Updater::notify` (`tauri-plugin-notification`), else with the browser's.
 
+### Diagnostics (`diagnostics/`, `server/diagnostics.rs`)
+- **What a job counts** (`progress.rs`): `count(part, what, n)` and `trail(…)` write into the notebook of the job that is running (a
+  task-local set by `progress::job`; outside of a job they do nothing). The words are `&'static str`, so no text of a project can get in.
+- **The record** (`diagnostics::Run`): `App::new_job` attaches the AI meter to every job and keeps a `Run` when it ends (the last 40, setting
+  `diagnostics:runs`): steps, numbers, tokens, and the lines of the log that belong to it. `Run::findings` says in words what is
+  unusual, with what to do about it; `verdict` is the worst of them. The findings are also in the `Snapshot` the page polls.
+- **The log** (`log.rs`): `log::start` adds a `tracing` layer to the one for the terminal. It keeps warnings and errors of all crates and
+  what the app itself says, in memory (1,500 lines) and as JSON lines next to the database, with the job and the request of the page
+  (`log::request`, the pattern of its address) they belong to. So a new `tracing::warn!` needs nothing else to show up. `debug!` is kept only
+  with detailed recording. A panic is written down by a hook, with its place. The layer must not use the database: it is called while others hold it.
+- **The report** (`report.rs`): every text that is not the app's own passes `plain`: addresses, keys, quotes and the names of the user's
+  projects are replaced, and of the rest only words that occur in the app's page or its translation, or in a short list of technical words, stay.
+  A word that is not known is left out, so a new kind of error can hide too much, but not tell too much. `form` keeps the structure of an AI answer without its values.
+
 ### Bug from a failed test (`bugs.rs`)
 `steps_of` reads a test's steps from the test tool (`JiraApi::test_steps`: Xray Server / DC
 `/rest/raven/1.0/api/test/{key}/step`, both the old `step/data/result` and the newer `fields`
@@ -1277,7 +1294,7 @@ A text that already has such a name keeps it, and the number is not used.
 - **Long numbers**: only what can be checked: cards (start and Luhn), IBAN (mod 97), Turkish ID (check digits), phone numbers.
 - **List of requests** (`ai_sent`): purpose (from the title of the answer's schema), project and document (`privacy::about`,
   a task-local set by the request guard, the job runner and features that read documents), server, model, size, how much
-  was masked. The texts of the last 50 are in memory only.
+  was masked. The texts of the last 50, and what the server answered to them, are in memory only.
 
 ### Long texts (`fit.rs`)
 

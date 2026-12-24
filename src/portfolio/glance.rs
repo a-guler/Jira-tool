@@ -13,8 +13,9 @@ use super::ask::{Entry, Numbered, Question};
 use super::judge::{Asked, How, Target};
 use super::near;
 use crate::analyzer::Analyzer;
+use crate::diagnostics::LISTED;
 use crate::limits::estimate_tokens;
-use crate::progress::Tracker;
+use crate::progress::{count, Tracker};
 
 pub const GLANCE_SYSTEM: &str = "You are a systems engineer. Projects build on products that exist \
 already. You get a list of what these products can do, and numbered needs of projects. For each \
@@ -294,6 +295,7 @@ impl Analyzer {
         let mut named: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
         let mut silent: BTreeSet<(usize, usize)> = BTreeSet::new();
         let mut why = None;
+        let mut unknown = 0;
         {
             let targets: &[Target] = targets;
             let mut entries: Vec<Entry> = Vec::new();
@@ -317,6 +319,7 @@ impl Analyzer {
                 head: "What the products can do, and needs of projects.\n",
                 entry: "Need",
                 most: GLANCES_PER_CALL,
+                part: crate::diagnostics::LISTED,
             };
             let said = self.ask_about::<Likely>(&question, &entries, tracker).await;
             for (k, (list, at)) in places.into_iter().enumerate() {
@@ -326,6 +329,8 @@ impl Analyzer {
                 };
                 let t = &targets[at.0];
                 let all = named.entry(at).or_default();
+                let is_unknown = |x: &&String| lists[list].named(x).is_none();
+                unknown += v.by.iter().filter(is_unknown).count();
                 let found = v.by.iter().filter_map(|x| lists[list].named(x));
                 for (id, k) in found.take(NAMED) {
                     let with = t.asked[at.1].with.iter();
@@ -336,10 +341,17 @@ impl Analyzer {
             }
             why = why.or(said.why);
         }
+        let likely = named.values().filter(|n| !n.is_empty()).count();
+        count(LISTED, "Requirements", named.len());
+        count(LISTED, "With a likely capability", likely);
+        if unknown > 0 {
+            count(LISTED, "Named, but not in the list", unknown);
+        }
         for (t, target) in targets.iter_mut().enumerate() {
             target.unsure = silent.iter().any(|x| x.0 == t);
             let mut i = 0;
             target.asked.retain_mut(|a| {
+                a.named = named.get(&(t, i)).map(Vec::len);
                 let named = named.get(&(t, i)).map_or(&[][..], Vec::as_slice);
                 i += 1;
                 if !named.is_empty() {
@@ -451,6 +463,7 @@ mod tests {
                 told: vec![],
                 only: None,
                 sure: true,
+                named: None,
             };
             Target {
                 how: How::Uses,

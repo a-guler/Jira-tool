@@ -8,12 +8,13 @@ use serde_json::{json, Value};
 use crate::ai::{complete_json, Ai, BadAnswer, Declined, Entries, Learned, Light, Tier, TooBig};
 use crate::ai_work::Work;
 use crate::config::Settings;
+use crate::diagnostics::{READ, RESULT};
 use crate::embed::{cosine, embed_cached, issue_text, Embedder};
 use crate::fit;
 use crate::jira::JiraApi;
 use crate::limits::estimate_tokens;
 use crate::models::{Category, CriterionCheck, GapAnalysis, Issue, ProjectBrief, StoryGap};
-use crate::progress::{Stage, Tracker};
+use crate::progress::{count, Stage, Tracker};
 use crate::store::Store;
 
 pub const BRIEF_SYSTEM: &str = "You are a senior QA architect. You read a Jira project's backlog and write a \
@@ -983,6 +984,9 @@ impl Analyzer {
             .into_iter()
             .filter(|n| !reqs.iter().any(|r| r.key == n.key))
             .collect();
+        count(READ, "Stories", reqs.len());
+        count(READ, "Tests", tests.len());
+        count(READ, "NCRs", ncrs.len());
         tracker.set_total(reqs.len());
         tracker.stage(Stage::Brief);
         let brief = if reqs.is_empty() {
@@ -1027,6 +1031,8 @@ impl Analyzer {
             tests = some;
         }
         let cov = coverage_map(&reqs, &tests);
+        let with_test = cov.values().filter(|t| !t.is_empty()).count();
+        count(READ, "Stories with a linked test", with_test);
         let (possible, test_vecs) = match &self.embedder {
             Some(e) if !reqs.is_empty() => {
                 tracker.stage(Stage::Embed);
@@ -1286,6 +1292,15 @@ impl Analyzer {
             let order = Category::ALL.iter().position(|x| x == c).unwrap_or(9);
             (order, r["coverage_score"].as_u64().unwrap_or(0))
         });
+        for c in Category::ALL {
+            count(
+                RESULT,
+                c.label(),
+                rows.iter().filter(|(rc, _)| *rc == c).count(),
+            );
+        }
+        count(RESULT, "New test drafts", new_drafts);
+        count(RESULT, "Drafts left out as duplicates", skipped.len());
         let previous = self.store.latest_report(project)?;
         let row_values: Vec<Value> = rows.iter().map(|(_, r)| r.clone()).collect();
         let changes = changes_since(previous.as_ref(), &row_values);

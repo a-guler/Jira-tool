@@ -21,6 +21,7 @@ pub mod criteria;
 pub mod dates;
 pub mod demo;
 pub mod demo_products;
+pub mod diagnostics;
 pub mod embed;
 pub mod epics;
 pub mod export;
@@ -103,6 +104,14 @@ pub async fn serve(
         tracing::warn!("DEMO_MODE: using a fake Jira project and a fake AI");
     }
     let store = Arc::new(store::Store::open(&s.db_path)?);
+    if s.db_path != ":memory:" {
+        let file = diagnostics::log::file_of(std::path::Path::new(&s.db_path));
+        if let Err(e) = diagnostics::log::keep_in(&file) {
+            tracing::warn!("the log is not kept in a file: {e}");
+        }
+    }
+    diagnostics::log::set_detailed(diagnostics::wants_details(&store));
+    tracing::info!("Jira Test Assistant {} started", env!("CARGO_PKG_VERSION"));
     let admin_token = std::env::var("ADMIN_TOKEN").ok().filter(|t| !t.is_empty());
     let loopback = listener.local_addr()?.ip().is_loopback();
     let mut app = server::App::new(s, store, admin_token)?.with_loopback_only(loopback);

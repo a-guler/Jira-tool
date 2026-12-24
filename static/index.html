@@ -772,6 +772,13 @@
   .job .steps small { font-weight:400; opacity:.85; }
   .bug-time { font-size:12px; margin:8px 0 0; }
   .more-rows:not(:empty) { display:flex; gap:10px; align-items:center; justify-content:center; padding:12px 0 4px; font-size:13px; }
+  .dg-find { list-style:none; margin:6px 0; padding:0; font-size:13px; } .dg-find li { display:flex; gap:8px; margin:4px 0; } .dg-find li > b { flex:none; width:12px; text-align:center; } .dg-find .muted { font-size:12px; }
+  dialog.askdlg.dgdlg { width:min(900px, 94vw); } .dg-body { max-height:min(64vh, 640px); overflow:auto; margin:8px 0; } .dg-body h4 { margin:10px 0 4px; } .dg-body pre.sent { max-height:300px; }
+  textarea.dg-text { width:100%; font:12px/1.45 ui-monospace, Consolas, monospace; margin-top:8px; } .dgdlg .ask-field { font:12px/1.45 ui-monospace, Consolas, monospace; }
+  .dg-runs { border:1px solid var(--line); border-radius:8px; } .dg-runs > details + details { border-top:1px solid var(--line); } .dg-runs summary { display:flex; gap:10px; align-items:baseline; padding:6px 10px; cursor:pointer; list-style:none; font-size:13px; } .dg-runs summary::-webkit-details-marker { display:none; } .dg-runs summary:hover { background:var(--bg); }
+  .dg-v { flex:0 0 150px; font-size:12px; } .dg-name { flex:1; min-width:0; } .dg-runs details > div { padding:0 12px 8px; } #diag-card h4 { margin:14px 0 6px; } #diag-card .dg-sec h4, .dg-sec h4 { margin:10px 0 4px; font-size:12px; color:var(--muted); font-weight:600; } .dg-other { margin:10px 0; } .dg-other summary { cursor:pointer; font-size:13px; }
+  .dg-facts { font-size:12px; } .dg-facts th { text-align:left; font-weight:400; color:var(--muted); padding:2px 14px 2px 0; white-space:nowrap; vertical-align:top; background:none; border:none; } .dg-facts td { border:none; padding:2px 0; } .dg-n { display:inline-block; margin-right:14px; }
+  .dg-prob, .dg-conn { font-size:12px; width:100%; } .dg-prob td, .dg-conn td { padding:4px 10px 4px 0; vertical-align:top; } .dg-prob td.one, .dg-conn td.one { white-space:nowrap; } @media (max-width:700px) { .dg-conn td.one { white-space:normal; min-width:90px; } .dg-facts th { white-space:normal; min-width:90px; } } .dgdlg .checks { margin-top:8px; } .dg-prob td:last-child, .dg-conn td:last-child { width:100%; overflow-wrap:anywhere; } .dg-paths { display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin-bottom:10px; } .dg-paths button { border:none; background:none; padding:3px 8px; text-align:left; font-size:13px; } .dg-paths button.on { background:var(--accent-soft); color:var(--accent); }
   .step-times { display:flex; gap:4px 12px; flex-wrap:wrap; align-items:baseline; margin:6px 0 2px; font-size:12px; }
   .step-times .st b { font-weight:600; }
   .step-times .st.now b { color:var(--accent); }
@@ -1858,7 +1865,11 @@ function privacyBox(headers, collect) {
   };
   const show = async x => {
     let r; try { r = await api(`/api/privacy/sent/${x.id}`, { headers: headers() }); } catch (e) { return msg(e.message); }
-    dialogBox({ title: "Text sent", input: { multiline: true, readonly: true, value: r.text, rows: 18 }, ok: "Close", cancel: null });
+    const part = (h, text) => [el("h4", {}, h), el("pre", { class: "sent", translate: "no" }, text)];
+    const dlg = el("dialog", { class: "askdlg dgdlg", "aria-label": "Question and answer" }, el("h2", {}, "Question and answer"),
+      el("div", { class: "dg-body" }, part("Text sent", r.text), r.error ? [el("h4", {}, "No answer"), el("div", { class: "test-result bad", translate: "no" }, r.error)] : r.answer == null ? (x.purpose === "Similarity search" ? null : el("p", { class: "muted" }, "There is no answer yet.")) : part("Answer", r.answer), r.ms ? el("p", { class: "muted" }, `Answered after ${(r.ms / 1000).toFixed(1)} s`) : null),
+      el("div", { class: "ask-acts" }, el("button", { type: "button", class: "primary", onclick: () => dlg.close() }, "Close")));
+    dlg.addEventListener("close", () => dlg.remove()); document.body.append(dlg); dlg.showModal();
   };
   const clear = async () => {
     if (!await ask("The list of requests is deleted. This does not affect drafts or reports.", { title: "Clear the list?", ok: "Clear", danger: true })) return;
@@ -1874,12 +1885,12 @@ function privacyBox(headers, collect) {
           el("td", {}, x.source ? el("button", { type: "button", class: "linkish", translate: "no", onclick: () => { st.source = x.source; load(); } }, x.source) : null),
           el("td", { translate: "no" }, x.server, el("div", { class: "muted" }, x.model)),
           el("td", { class: "one" }, `${x.characters.toLocaleString(LOC())} characters`, x.pictures ? el("div", {}, plural(x.pictures, "image")) : null),
-          el("td", {}, maskedText(x.masked)), el("td", {}, x.text ? el("button", { type: "button", class: "linkish", onclick: () => show(x) }, "Text") : null)))))),
+          el("td", {}, maskedText(x.masked)), el("td", {}, x.text ? el("button", { type: "button", class: "linkish", onclick: () => show(x) }, "Show") : null)))))),
       el("div", { class: "fbar" }, st.more ? el("button", { type: "button", onclick: () => load(true) }, "Show more") : null, el("button", { type: "button", onclick: clear }, "Clear the list")));
   };
   fill(box, el("details", {}, el("summary", {}, "Try it with a text"), text, el("div", { class: "fbar" }, el("button", { type: "button", onclick: attempt }, "Show what would be sent"), el("span", { class: "muted" }, "Uses the settings above, also before saving. Nothing is sent.")), out),
     el("details", { ontoggle: e => e.target.open && load() }, el("summary", {}, "Requests sent to the AI"),
-      el("p", { class: "muted" }, "What was sent, when and to which server. The texts of the last 50 requests can be opened until the app closes."), log));
+      el("p", { class: "muted" }, "What was sent, when and to which server. The last 50 requests can be opened with their answers until the app closes."), log));
   return box;
 }
 function notifyRow() {
@@ -2608,7 +2619,7 @@ function compareBtn({ items = [], family = "" } = {}) {
   const label = !n ? "Compare" : !stories ? `Compare ${plural(n, "requirement")}` : !needs ? `Compare ${plural(n, "story", "stories")}` : `Compare ${n} entries`;
   return el("div", { class: "split" }, el("button", { type: "button", class: cls, title: family ? "Compares the stories of the variants. Only new and changed stories are sent to the AI." : "Compares project requirements with the capabilities of the products in use. Only new and changed requirements are sent to the AI.", onclick: () => comparePf({ items, family }) }, label),
     menuBtn("▾", [{ label: "Compare new and changed entries", hint: "Unchanged entries retain their result. " + calls(false), onclick: () => comparePf({ items, family }) },
-      { label: "Repeat the full comparison", hint: "Manual results are retained. " + calls(true), onclick: () => comparePf({ items, family, again: true }) },
+      { label: "Repeat the full comparison", hint: "Asks the AI about every requirement again. Manual results are retained. " + calls(true), onclick: () => comparePf({ items, family, again: true }) },
       items.length === 1 ? { label: "Terms…", hint: "What names in Jira mean in general words, for the comparison", onclick: () => editTerms(items[0]) } : null], { cls, title: "More ways to compare", aria: "More ways to compare" }));
 }
 
@@ -10323,6 +10334,7 @@ async function loadSettings() {
     el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
     SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)),
     el("a", { href: "#usage-card", onclick: e => jump(e, "usage-card") }, "AI usage"),
+    el("a", { href: "#diag-card", onclick: e => jump(e, "diag-card") }, "Diagnostics"),
     el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
     el("a", { href: "#backup-card", onclick: e => jump(e, "backup-card") }, "Backup"));
   const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
@@ -10347,6 +10359,7 @@ async function loadSettings() {
         result[sec.test]) : null,
       sec.extra?.(headers, collect))),
     el("div", { class: "card", id: "usage-card" }),
+    el("div", { class: "card", id: "diag-card" }),
     el("div", { class: "card", id: "data-card" }),
     el("div", { class: "card", id: "backup-card" }),
     el("div", { class: "savebar" },
@@ -10357,6 +10370,7 @@ async function loadSettings() {
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
   renderUsageCard();
+  renderDiagCard(headers);
   renderDataCard(headers);
   renderBackupCard(headers);
   // Fill the model lists quietly when a server is already set up.
@@ -10698,6 +10712,7 @@ function stepTimes(steps, lead = "Time per step:") {
 
 // The progress of a check, and one line with its result once it has ended.
 const jobMore = () => el("button", { type: "button", class: "linkish", onclick: e => e.target.closest(".job").classList.toggle("open") }, "Details");
+const dgMore = p => el("button", { type: "button", class: "linkish", onclick: () => dgShow(p.started_at) }, "What happened…");
 function jobRow(p, names, counts, cancel, close) {
   const running = p.state === "running", pct = p.total ? Math.round(100 * p.done / p.total) : 0;
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
@@ -10705,7 +10720,7 @@ function jobRow(p, names, counts, cancel, close) {
   const error = p.error ? el("div", { class: "test-result bad", style: "margin-top:8px" }, el("span", {}, p.error), " ", settingsOf(p.error)) : null;
   if (!running) return el("div", { class: "job" },
     el("div", { class: "row" }, el("b", {}, names[p.state] || "Token budget reached"), el("div", { class: "grow" }, noteLines(p.note)), jobMore(), el("button", { class: "small", onclick: close }, "Close")),
-    el("div", { class: "job-more" }, nums, stepTimes(p.steps)), error);
+    dgFindings(p.findings, "note"), el("div", { class: "job-more" }, nums, stepTimes(p.steps), dgMore(p)), error);
   return el("div", { class: "job" }, el("div", { class: "row" },
     el("div", { class: "grow" }, el("b", {}, `${p.stage_label}…`),
       el("div", { class: "bar" }, el("div", { style: `width:${pct || 2}%` })), nums,
@@ -10713,6 +10728,139 @@ function jobRow(p, names, counts, cancel, close) {
       noteLines(p.note), stepTimes(p.steps), error),
     el("button", { onclick: () => api(cancel, { method: "POST" }) }, "Cancel")));
 }
+
+// ------------------------------------------------------------ diagnostics: whether a task worked as intended
+const DG_VERDICT = { ok: ["✓", "Worked", "s-ok"], notes: ["!", "Worked, with notes", "s-mid"], failed: ["✕", "Problem", "s-bad"], stopped: ["■", "Stopped", "muted"] };
+const DG_LEVEL = { bad: ["✕", "s-bad", "Problem"], note: ["!", "s-mid", "Note"], info: ["i", "muted", "Information"] };
+// What is unusual about a task, each with what to do about it.
+const dgFindings = (all, least = "info") => {
+  const from = ["info", "note", "bad"].indexOf(least), list = (all || []).filter(f => ["info", "note", "bad"].indexOf(f.level) >= from);
+  return list.length ? el("ul", { class: "dg-find" }, list.map(f => { const [mark, cls, name] = DG_LEVEL[f.level];
+    return el("li", {}, el("b", { class: cls, title: name, "aria-label": name }, mark), el("div", {}, el("span", {}, f.text), f.hint ? el("div", { class: "muted" }, el("span", {}, f.hint), " ", settingsOf(f.hint)) : null)); })) : null;
+};
+const dgHeaders = async () => { const t = $("#settings .savebar input[type=password]")?.value; return t ? { "X-Admin-Token": t } : adminHeaders(); };
+const dgTime = at => new Date(at).toLocaleString(LOC(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const dgProblems = list => el("div", { class: "tw" }, el("table", { class: "dg-prob" }, el("tbody", {}, list.map(p => el("tr", {},
+  el("td", { class: "one muted", translate: "no" }, dgTime(p.at)), el("td", { class: "num one", translate: "no" }, p.n > 1 ? `${p.n}×` : ""),
+  el("td", {}, el("div", { translate: "no" }, p.text), el("small", { class: "muted", translate: "no" }, [p.during, p.place].filter(Boolean).join(" · "))))))));
+// Everything that is known about a task.
+function dgRun(r, last) {
+  const t = r.tokens, asked = t.requests + t.failed_requests, sec = (h, ...kids) => el("div", { class: "dg-sec" }, el("h4", {}, h), kids), parts = [];
+  const idle = new Set(r.facts.filter(f => f.what === "Questions" && !f.n).map(f => f.of));
+  for (const f of r.facts) if (!idle.has(f.of)) (parts.find(p => p[0] === f.of) || parts[parts.push([f.of, []]) - 1])[1].push(f);
+  const facts = parts.length ? el("table", { class: "dg-facts" }, el("tbody", {}, parts.map(([of, fs]) => el("tr", {}, el("th", { scope: "row" }, of),
+    el("td", {}, fs.map(f => el("span", { class: "dg-n" }, el("span", {}, f.what), " ", el("b", {}, f.n.toLocaleString(LOC()))))))))) : null;
+  const ai = asked ? [plural(asked, "request"), t.failed_requests ? `${t.failed_requests} without an answer` : "", t.asked_again ? `${t.asked_again} asked again` : "", t.unreadable ? `${t.unreadable} could not be read` : "", `${fmtTok(t.input_tokens + t.output_tokens)} tokens`].filter(Boolean) : [];
+  return el("div", { class: "dg-run" },
+    r.error ? el("div", { class: "test-result bad" }, el("span", {}, r.error), " ", settingsOf(r.error)) : null,
+    dgFindings(r.findings) || el("p", { class: "muted", style: "margin:4px 0" }, "Nothing unusual was found."),
+    r.note ? sec("Result", noteLines(r.note)) : null,
+    facts ? sec("Numbers", facts, r.id === last ? el("button", { type: "button", class: "linkish", onclick: () => dgResults(r) }, "How each result came about…") : null) : null,
+    r.steps.length ? sec("Steps", stepTimes(r.steps.map(s => ({ ...s, done: true })), "")) : null,
+    ai.length ? sec("AI", el("div", {}, ai.map((x, i) => [i ? " · " : "", el("span", {}, x)]))) : null,
+    r.problems.length ? sec("Problems", dgProblems(r.problems)) : null);
+}
+// The record of one task, from the place where it was started.
+async function dgShow(startedAt) {
+  const h = await dgHeaders(); if (!h) return;
+  let d; try { d = await api("/api/diagnostics", { headers: h }); } catch (e) { return failed(e); }
+  const r = d.runs.find(x => x.at === startedAt);
+  if (!r) return msg("The record of this task is no longer kept.");
+  const [mark, name, cls] = DG_VERDICT[r.verdict];
+  const dlg = el("dialog", { class: "askdlg dgdlg", "aria-label": "What happened" }, el("h2", {}, el("span", {}, r.name), r.project ? el("span", { translate: "no" }, ` · ${r.project}`) : null),
+    el("div", {}, el("b", { class: cls }, mark, " ", el("span", {}, name)), el("span", { class: "muted", translate: "no" }, ` · ${dgTime(r.at)} · ${dur(r.secs)}`)), el("div", { class: "dg-body" }, dgRun(r, d.latest)),
+    el("div", { class: "ask-acts" }, el("button", { type: "button", onclick: () => dgReport(h) }, "Report for the developer…"), el("button", { type: "button", class: "primary", onclick: () => dlg.close() }, "Close")));
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg); dlg.showModal(); dlg.querySelector(".ask-acts .primary").focus();
+}
+// Which way led to which result, for every requirement of the last comparison.
+async function dgResults(r) {
+  const h = await dgHeaders(); if (!h) return;
+  let d; try { d = await api(`/api/diagnostics/results?id=${r.id}`, { headers: h }); } catch (e) { return failed(e); }
+  let path = "", many = 100; const box = el("div", { class: "dg-body" });
+  const words = p => el("span", {}, p.split(" → ").map((x, i) => [i ? " → " : "", x.split(", ").map((y, k) => [k ? ", " : "", el("span", {}, y)])]));
+  const draw = () => {
+    const rows = d.results.filter(x => !path || x.path === path);
+    fill(box, el("div", { class: "dg-paths" }, d.paths.map(p => el("button", { type: "button", class: p.path === path ? "on" : "", onclick: () => { path = path === p.path ? "" : p.path; many = 100; draw(); } }, el("b", {}, p.n), " ", words(p.path)))),
+      el("div", { class: "tw" }, el("table", {}, el("thead", {}, el("tr", {}, ["Requirement", "How the result came about", "Capabilities"].map(x => el("th", {}, x)))),
+        el("tbody", {}, rows.slice(0, many).map(x => el("tr", {}, el("td", { class: "one", translate: "no" }, x.key), el("td", {}, words(x.path)), el("td", { class: "muted" }, x.detail)))))),
+      rows.length > many ? el("button", { type: "button", onclick: () => { many += 200; draw(); } }, "Show more") : null);
+  };
+  draw();
+  const dlg = el("dialog", { class: "askdlg dgdlg", "aria-label": "How the results came about" }, el("h2", {}, "How the results came about"), box,
+    el("div", { class: "ask-acts" }, el("button", { type: "button", class: "primary", onclick: () => dlg.close() }, "Close")));
+  dlg.addEventListener("close", () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+}
+async function dgLog(h) {
+  let d; try { d = await api("/api/diagnostics/log", { headers: h }); } catch (e) { return failed(e); }
+  const text = d.lines.map(l => `${l.at.slice(0, 19).replace("T", " ")} ${l.level.padEnd(5)} ${[l.during, l.place].filter(Boolean).join(" · ")}\n    ${l.text}`).join("\n");
+  dialogBox({ title: "Log", message: "The newest line is first. The log can contain names and texts from Jira.", input: { multiline: true, readonly: true, value: text || "–", rows: 22 }, ok: "Close", cancel: null });
+  document.querySelector("dialog.askdlg[open]:last-of-type")?.classList.add("dgdlg");
+}
+// The report: shown in full before it is copied or saved.
+function dgReport(h) {
+  const told = el("textarea", { rows: 3, placeholder: "Example: I compared one project. All requirements are missing, but the product has these functions." });
+  const models = el("input", { type: "checkbox" }), answers = el("input", { type: "checkbox" });
+  const out = el("textarea", { rows: 16, readonly: "", spellcheck: "false", class: "dg-text", translate: "no", "aria-label": "Report" });
+  let run = 0, timer = null, text = "";
+  const load = async () => {
+    const mine = ++run;
+    try { const r = await api("/api/diagnostics/report", { method: "POST", headers: { "Content-Type": "application/json", ...h }, body: JSON.stringify({ told: told.value, models: models.checked, answers: answers.checked }) }); if (mine === run) out.value = text = r.text; }
+    catch (e) { if (mine === run) out.value = e.message; }
+  };
+  told.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 400); });
+  [models, answers].forEach(x => x.addEventListener("change", load));
+  const copy = async () => { clearTimeout(timer); await load(); navigator.clipboard?.writeText(text).then(() => msg("Report copied."), () => { out.focus(); out.select(); }) ?? out.select(); };
+  const save = async () => { clearTimeout(timer); await load(); saveBlob(new Blob([text], { type: "text/plain" }), `jira-test-assistant-report-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`); };
+  const dlg = el("dialog", { class: "askdlg dgdlg", "aria-label": "Report for the developer" }, el("h2", {}, "Report for the developer"),
+    el("p", {}, "Contains what the app did: settings, steps, numbers and errors. Names, issue keys, addresses and texts from Jira are replaced by “…”. Nothing is sent: check the text, then copy or save it."),
+    askField("What did you expect, and what happened instead?", told, "This text is included as you write it."),
+    el("div", { class: "checks" }, el("label", {}, models, " ", el("span", {}, "Include the names of the AI models")), el("label", {}, answers, " ", el("span", {}, "Include the last unreadable AI answers. They can contain texts from Jira."))),
+    out, el("div", { class: "ask-acts" }, el("button", { type: "button", onclick: () => dlg.close() }, "Close"), el("button", { type: "button", onclick: save }, "Save as a file"), el("button", { type: "button", class: "primary", onclick: copy }, "Copy")));
+  dlg.addEventListener("close", () => { clearTimeout(timer); dlg.remove(); });
+  document.body.append(dlg); dlg.showModal(); told.focus(); load();
+}
+// Settings → Diagnostics
+async function renderDiagCard(headers) {
+  const box = $("#diag-card"); if (!box) return;
+  const body = el("div", {}, el("div", { class: "muted" }, "Loading…")), conn = el("div");
+  const drawCheck = c => fill(conn, c?.at ? [el("h4", {}, el("span", {}, "Connections"), " ", el("small", { class: "muted" }, `checked ${tr1(ago(c.at))}`)),
+    el("table", { class: "dg-conn" }, el("tbody", {}, c.parts.map(p => { const [mark, cls] = p.ok == null ? ["–", "muted"] : p.ok ? ["✓", "s-ok"] : ["✕", "s-bad"];
+      return el("tr", {}, el("td", { class: "one" }, el("b", { class: cls }, mark), " ", el("span", {}, p.name)), el("td", { class: p.ok == null ? "muted" : "" }, p.lines?.length ? p.lines.map(l => el("div", {}, l)) : null, !p.lines?.length || p.name.startsWith("Settings") ? withDetail(p.message || "") : null)); })))] : null);
+  const check = async e => {
+    const b = e.target; b.disabled = true; b.textContent = tr1("Checking…");
+    try { drawCheck(await api("/api/diagnostics/check", { method: "POST", headers: headers(), ai: "Testing the connections…" })); } catch (err) { failed(err); }
+    b.disabled = false; b.textContent = tr1("Run the checks");
+  };
+  const load = async () => {
+    let d; try { d = await api("/api/diagnostics", { headers: headers() }); } catch (e) { return fill(body, el("div", { class: "muted" }, e.message)); }
+    const sw = el("input", { type: "checkbox", ...(d.detailed ? { checked: "" } : {}), onchange: async () => { try { await api("/api/diagnostics/detailed", { method: "PUT", headers: headers(), body: JSON.stringify({ on: sw.checked }) }); msg(sw.checked ? "Detailed recording is on. Repeat what does not work, then create the report." : "Detailed recording is off."); } catch (e) { sw.checked = !sw.checked; failed(e); } } });
+    const clear = async () => { if (!await ask("The records of all tasks and the log are deleted. This does not affect results, drafts or reports.", { title: "Clear the records?", ok: "Clear", danger: true })) return; try { await api("/api/diagnostics", { method: "DELETE", headers: headers() }); load(); } catch (e) { failed(e); } };
+    drawCheck(d.check);
+    fill(body, el("div", { class: "fbar" }, el("button", { type: "button", title: "Tests Jira, the AI server, the embedding model and Confluence with the saved settings. Reads only", onclick: check }, "Run the checks"),
+        el("button", { type: "button", onclick: () => dgReport(headers()) }, "Report for the developer…"), el("span", { class: "grow" }),
+        el("label", { title: "Also records every request to Jira and the form of every AI answer. Turn it on, repeat what does not work, and create the report." }, sw, " ", el("span", {}, "Detailed recording"))),
+      conn, el("h4", {}, "Last tasks"),
+      d.runs.length ? el("div", { class: "dg-runs" }, d.runs.map(r => { const [mark, name, cls] = DG_VERDICT[r.verdict];
+        const row = el("details", { ontoggle: () => { if (row.open && !row.lastChild.childNodes.length) fill(row.lastChild, dgRun(r, d.latest)); } },
+          el("summary", {}, el("b", { class: cls + " dg-v" }, mark, " ", el("span", {}, name)), el("span", { class: "dg-name" }, el("span", {}, r.name), r.project ? el("span", { class: "muted", translate: "no" }, ` · ${r.project}`) : null, r.automatic ? el("span", { class: "muted" }, " · ", el("span", {}, "automatic")) : null),
+            el("span", { class: "muted", translate: "no" }, `${dgTime(r.at)} · ${dur(r.secs)}`)), el("div"));
+        return row; })) : el("p", { class: "muted" }, "No task has run yet."),
+      el("details", { class: "dg-other" }, el("summary", {}, `Problems outside of tasks (${d.problems.length})`), d.problems.length ? dgProblems(d.problems) : el("p", { class: "muted" }, "None recorded.")),
+      el("div", { class: "fbar" }, el("button", { type: "button", onclick: () => dgLog(headers()) }, "Show the log"), el("button", { type: "button", onclick: clear }, "Clear")));
+  };
+  fill(box, el("h3", {}, "Diagnostics"), el("p", { class: "muted", style: "margin-top:-4px" }, "Shows for each task whether it worked, what is unusual about the result and why. Recorded on this computer only."), body);
+  load();
+}
+// Errors of the page itself are recorded as well: where, and in which functions.
+let pageErrors = 0;
+function tellPageError(e, line) {
+  if (++pageErrors > 20) return;
+  const steps = [...String(e?.stack || "").matchAll(/(?:at (?:async )?)?([\w$.<>]*)[ @(]*\S*?:(\d+):\d+\)?/g)].slice(0, 4).map(m => `${m[1] || "–"}:${m[2]}`);
+  fetch("/api/diagnostics/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: String(e?.message || e), at: steps.join(" < ") || (line ? `line ${line}` : "") }) }).catch(() => {});
+}
+addEventListener("error", e => { if (e.message) tellPageError(e.error || e.message, e.lineno); });
+addEventListener("unhandledrejection", e => { if (e.reason && !e.reason.request && e.reason.name !== "AbortError") tellPageError(e.reason); });
 
 async function analyze(all) {
   const key = project(); if (!key) return;
@@ -10778,7 +10926,7 @@ function renderJob(p) {
       p.state !== "failed" && (p.project !== project() || !onPage("report")) ? el("button", { class: "small primary", onclick: () => { if (project() !== p.project) setProject(p.project); showTab("report"); fill(box); } }, "Open report") : null,
       el("button", { class: "small", onclick: () => fill(box) }, "Close")),
     el("div", { class: "job-more" }, el("div", { class: "muted" }, [counts, time].filter(Boolean).join(" — ")), tokens ? el("div", { class: "muted" }, tokens) : null, stepTimes(p.steps),
-      tk.busy_retries ? el("div", { class: "muted" }, `The gateway was busy ${tk.busy_retries} time${tk.busy_retries === 1 ? "" : "s"}; the analysis waited and continued.`) : null), error));
+      tk.busy_retries ? el("div", { class: "muted" }, `The gateway was busy ${tk.busy_retries} time${tk.busy_retries === 1 ? "" : "s"}; the analysis waited and continued.`) : null, dgMore(p)), dgFindings(p.findings, "note"), error));
   fill(box, el("div", { class: "job" },
     el("div", { class: "row" },
       el("div", { class: "grow" },

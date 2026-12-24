@@ -1471,6 +1471,15 @@ impl Store {
         Ok(())
     }
 
+    /// Do not re-use the AI results of any project whose item starts with this.
+    pub fn forget_result(&self, start: &str) -> Result<()> {
+        self.db.locked().execute(
+            "DELETE FROM analysis_cache WHERE substr(item, 1, ?2) = ?1",
+            params![start, start.chars().count() as i64],
+        )?;
+        Ok(())
+    }
+
     /// Save a report, add its summary to the project's history, and keep only the latest
     /// `KEEP_FULL_REPORTS` full reports (the history keeps every run).
     pub fn save_report(&self, project: &str, report: &Value) -> Result<()> {

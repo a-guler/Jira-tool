@@ -523,6 +523,7 @@ impl Analyzer {
         projects.sort_unstable();
         projects.dedup();
         tracker.set_total(projects.len());
+        let projects_read = projects.len();
         let read = |p| {
             async move {
                 let sides = crate::progress::or_cancelled(self.project_sides(p, items)).await;
@@ -546,6 +547,9 @@ impl Analyzer {
             }
         }
         errors.sort_by_key(|e| e["project"].as_str().map(String::from));
+        let part = crate::diagnostics::READ;
+        crate::progress::count(part, "Jira projects read", projects_read - errors.len());
+        crate::progress::count(part, "Jira projects not read", errors.len());
         Ok((out, errors))
     }
 

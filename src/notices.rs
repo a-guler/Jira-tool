@@ -72,13 +72,9 @@ impl Notices {
     }
 }
 
-/// The notice for a job that ended (none when you stopped it yourself).
-pub fn of_job(s: &Snapshot) -> Option<Notice> {
-    let (job, project) = s
-        .project
-        .split_once(':')
-        .unwrap_or(("analysis", &s.project));
-    let (what, tab) = match job {
+/// What a kind of job is called, and the tab that shows its result.
+pub fn job_name(job: &str) -> Option<(&'static str, &'static str)> {
+    Some(match job {
         "analysis" => ("Analysis", "report"),
         "review" => ("Field check", "fields"),
         "verify" => ("NCR verification", "ncr"),
@@ -90,7 +86,16 @@ pub fn of_job(s: &Snapshot) -> Option<Notice> {
         "portfolio" => ("Comparison of products and projects", "lead-portfolio"),
         "ai-compare" => ("Comparison of two models", "settings"),
         _ => return None,
-    };
+    })
+}
+
+/// The notice for a job that ended (none when you stopped it yourself).
+pub fn of_job(s: &Snapshot) -> Option<Notice> {
+    let (job, project) = s
+        .project
+        .split_once(':')
+        .unwrap_or(("analysis", &s.project));
+    let (what, tab) = job_name(job)?;
     let end = match s.state {
         State::Done => "finished",
         State::LimitReached => "stopped at the token budget",

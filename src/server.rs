@@ -28,6 +28,7 @@ use crate::store::{Draft, Store};
 use crate::sync::Locked;
 use crate::updates::{Phase, Updater};
 
+mod diagnostics;
 mod links;
 mod portfolio;
 mod reading;
@@ -346,6 +347,7 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
         if let Some(b) = busy(&e).or_else(|| standards::known(&e)) {
             return b;
         }
+        crate::diagnostics::log::told();
         tracing::error!("{e:#}");
         // Jira's fault is not one of this app, and neither is an issue that does not exist
         let what = e.root_cause().to_string();
@@ -493,6 +495,7 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/testsets",
             get(test_sets).post(create_test_set),
         )
+        .merge(diagnostics::routes())
         .merge(links::routes())
         .merge(portfolio::routes())
         .merge(reading::routes())
@@ -857,7 +860,12 @@ async fn guard(
             project: crate::privacy::project_in(req.uri().path()),
             ..Default::default()
         };
+        // the pattern of the address: without the keys that are in it
+        let path = req.extensions().get::<axum::extract::MatchedPath>();
+        let path = path.map_or("(unknown)", |p| p.as_str());
+        let request = format!("{} {path}", req.method());
         let work = crate::privacy::about(what, next.run(req));
+        let work = crate::diagnostics::log::request(request, work, |r| r.status().as_u16());
         let (mut r, notes) = crate::fit::watch(work).await;
         // the page says so next to the answer
         for (name, told) in [
@@ -957,6 +965,11 @@ where
     let about = crate::privacy::now_about();
     tokio::spawn(async move {
         let end = EndJob(&t);
+        let work = async {
+            let r = work.await;
+            note_error(&what, &r);
+            r
+        };
         let work = crate::progress::job(&t, crate::privacy::about(about, work));
         let (done, notes) = crate::fit::watch(work).await;
         match done {
@@ -966,10 +979,7 @@ where
                 t.set_note(&all.join("\n"));
                 t.finish(JobState::Done, None);
             }
-            Err(e) => {
-                tracing::warn!("{what}: {e:#}");
-                end_with(&t, &e);
-            }
+            Err(e) => end_with(&t, &e),
         }
         drop(end);
     });
@@ -1030,6 +1040,14 @@ fn analysis_words(store: &Store, key: &str) -> String {
     )
 }
 
+/// Write down why a job ended; to be called within it.
+fn note_error<T>(what: &str, r: &anyhow::Result<T>) {
+    match r {
+        Err(e) if !e.is::<crate::analyzer::Cancelled>() => tracing::error!("{what}: {e:#}"),
+        _ => {}
+    }
+}
+
 /// Run an analysis and record its outcome in `t`.
 async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyhow::Result<Value> {
     let _end = EndJob(t);
@@ -1037,7 +1055,12 @@ async fn run_job(a: Arc<Analyzer>, key: &str, t: &Tracker, fresh: bool) -> anyho
     note_run_ended(&a.store, key, Some(Ended::Failed));
     // an analysis reads Jira as it is now
     a.jira.forget();
-    let result = crate::progress::job(t, a.run_tracked(key, t, fresh)).await;
+    let work = async {
+        let r = a.run_tracked(key, t, fresh).await;
+        note_error(&format!("analysis of {key}"), &r);
+        r
+    };
+    let result = crate::progress::job(t, work).await;
     let ended = match &result {
         Ok(_) => None,
         Err(e) if e.is::<crate::analyzer::Cancelled>() => Some(Ended::Cancelled),
@@ -1065,7 +1088,18 @@ impl App {
             return Err(running.clone());
         }
         let t = Arc::new(Tracker::new(key));
-        let s = &self.get().s;
+        let a = self.get();
+        // also of jobs without a budget
+        t.attach_meter(a.ai.meter(), 0);
+        let (store, this) = (self.store.clone(), Arc::downgrade(&t));
+        t.when_ended(move |s| {
+            let Some(t) = this.upgrade() else { return };
+            match crate::diagnostics::keep(&store, s, t.job(), t.take_trails()) {
+                Ok(run) => t.set_findings(run.findings()),
+                Err(e) => tracing::warn!("what a task did was not recorded: {e:#}"),
+            }
+        });
+        let s = &a.s;
         if s.notify_jobs {
             let (notices, store, after) =
                 (self.notices.clone(), self.store.clone(), s.notify_after_s);
@@ -1094,9 +1128,8 @@ impl App {
                 project: key.clone(),
                 ..Default::default()
             };
-            if let Err(e) = crate::privacy::about(what, run_job(a, &key, &job, fresh)).await {
-                tracing::warn!("analysis of {key} ended: {e:#}");
-            }
+            // how it ended is in the job
+            let _ = crate::privacy::about(what, run_job(a, &key, &job, fresh)).await;
         });
         Ok(t)
     }
@@ -2850,7 +2883,9 @@ async fn sent_text(
 ) -> ApiResult<Json<Value>> {
     check_admin(&app, &headers)?;
     match app.sent.text(id) {
-        Some(t) => Ok(Json(json!({ "text": t }))),
+        Some(t) => Ok(Json(json!({
+            "text": t.question, "answer": t.answer, "error": t.error, "ms": t.ms,
+        }))),
         None => Err(ApiError(
             StatusCode::NOT_FOUND,
             "The text of this request is no longer kept. Only the last 50 texts are, until the app closes.".into(),

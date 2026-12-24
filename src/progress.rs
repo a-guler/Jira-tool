@@ -1,15 +1,15 @@
 //! Progress of a running analysis, polled by the UI.
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::limits::{Meter, Totals};
 use crate::sync::Locked;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     #[default]
@@ -149,6 +149,42 @@ pub struct Snapshot {
     pub slowed_rpm: Option<u32>,
     /// The steps so far and how long each took.
     pub steps: Vec<StepTime>,
+    /// What was counted on the way
+    pub facts: Vec<Fact>,
+    /// What is unusual about the result, once it has ended
+    pub findings: Vec<crate::diagnostics::Finding>,
+}
+
+/// Something a job counted, such as the stories it read. The words are the app's own: numbers can
+/// be shared, texts of the project cannot.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Fact {
+    /// The part of the work it belongs to
+    pub of: &'static str,
+    pub what: &'static str,
+    pub n: usize,
+}
+
+/// How a result came about for one of the things a job looked at.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Trail {
+    /// Which one: an issue, or a requirement of a document
+    pub key: String,
+    /// What happened, in words of the app
+    pub path: String,
+    /// The numbers behind it, in words of the app
+    pub detail: String,
+}
+
+/// Trails that are kept of a job.
+const MOST_TRAILS: usize = 5000;
+
+/// What a job notes about its own work.
+#[derive(Default)]
+struct Notebook {
+    job: u64,
+    facts: Mutex<Vec<Fact>>,
+    trails: Mutex<Vec<Trail>>,
 }
 
 /// The running step: which, since when, and the AI totals when it started.
@@ -167,10 +203,38 @@ impl std::error::Error for Cancelled {}
 tokio::task_local! {
     /// Whether the user cancelled the job this work belongs to.
     static STOP: Arc<AtomicBool>;
+    static NOTEBOOK: Arc<Notebook>;
+}
+
+/// The job this work belongs to: its number, 0 for none.
+pub fn job_now() -> u64 {
+    NOTEBOOK.try_with(|n| n.job).unwrap_or(0)
+}
+
+/// The job counted `n` of something. The same words again add up.
+pub fn count(of: &'static str, what: &'static str, n: usize) {
+    let _ = NOTEBOOK.try_with(|b| {
+        let mut all = b.facts.locked();
+        match all.iter_mut().find(|f| f.of == of && f.what == what) {
+            Some(f) => f.n += n,
+            None => all.push(Fact { of, what, n }),
+        }
+    });
+}
+
+/// How the job came to a result about one thing.
+pub fn trail(t: Trail) {
+    let _ = NOTEBOOK.try_with(|b| {
+        let mut all = b.trails.locked();
+        if all.len() < MOST_TRAILS {
+            all.push(t);
+        }
+    });
 }
 
 /// The work of the job `t`: its requests to the AI end when the user cancels it.
 pub async fn job<F: Future>(t: &Tracker, work: F) -> F::Output {
+    let work = NOTEBOOK.scope(t.notebook.clone(), work);
     STOP.scope(t.cancel.clone(), work).await
 }
 
@@ -204,10 +268,21 @@ pub struct Tracker {
     /// AI totals then.
     steps: Mutex<(Vec<StepTime>, Option<RunningStep>)>,
     /// Told once, when the job has ended.
-    on_end: Mutex<Option<OnEnd>>,
+    on_end: Mutex<Vec<OnEnd>>,
+    notebook: Arc<Notebook>,
 }
 
 type OnEnd = Box<dyn FnOnce(&Snapshot) + Send>;
+
+/// Numbers of jobs: the time they started in milliseconds, so they are not used twice.
+fn next_job() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = jiff::Timestamp::now().as_millisecond().max(1) as u64;
+    let last = LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |l| {
+        Some(now.max(l + 1))
+    });
+    now.max(last.unwrap_or(0) + 1)
+}
 
 impl Tracker {
     pub fn new(project: &str) -> Self {
@@ -224,13 +299,27 @@ impl Tracker {
             meter: Mutex::new(None),
             limit_hit: AtomicBool::new(false),
             steps: Mutex::new((Vec::new(), None)),
-            on_end: Mutex::new(None),
+            on_end: Mutex::new(Vec::new()),
+            notebook: Arc::new(Notebook {
+                job: next_job(),
+                ..Default::default()
+            }),
         }
     }
 
     /// Call `f` when the job has ended.
     pub fn when_ended(&self, f: impl FnOnce(&Snapshot) + Send + 'static) {
-        *self.on_end.locked() = Some(Box::new(f));
+        self.on_end.locked().push(Box::new(f));
+    }
+
+    /// The number of the job, see [`job_now`].
+    pub fn job(&self) -> u64 {
+        self.notebook.job
+    }
+
+    /// How the results came about, see [`trail`]. They are handed out once.
+    pub fn take_trails(&self) -> Vec<Trail> {
+        std::mem::take(&mut self.notebook.trails.locked())
     }
 
     fn step_time(
@@ -315,6 +404,7 @@ impl Tracker {
     pub fn snapshot(&self) -> Snapshot {
         let tokens = self.tokens();
         let mut s = self.snap.locked().clone();
+        s.facts = self.notebook.facts.locked().clone();
         if s.state == State::Running {
             s.tokens = tokens;
             if let Some((m, _)) = self.meter.locked().as_ref() {
@@ -393,25 +483,30 @@ impl Tracker {
     pub fn finish(&self, state: State, error: Option<String>) {
         self.next_step(None);
         let steps = self.steps();
-        let mut s = self.snap.locked();
+        let mut s = self.snap.locked().clone();
+        s.facts = self.notebook.facts.locked().clone();
         s.steps = steps;
         s.state = state;
         s.error = error;
         s.elapsed_s = self.started.elapsed().as_secs();
         s.eta_s = None;
-        drop(s);
-        let tokens = self.tokens();
-        let mut s = self.snap.locked();
-        s.tokens = tokens;
+        s.tokens = self.tokens();
         if state == State::Done {
             s.stage = Stage::Finished;
             s.stage_label = Stage::Finished.label();
         }
-        drop(s);
-        let told = self.on_end.locked().take();
-        if let Some(f) = told {
-            f(&self.snapshot());
+        let told = std::mem::take(&mut *self.on_end.locked());
+        for f in told {
+            f(&s);
         }
+        // who sees that it has ended sees also what came of it
+        let mut now = self.snap.locked();
+        s.findings = std::mem::take(&mut now.findings);
+        *now = s;
+    }
+
+    pub fn set_findings(&self, all: Vec<crate::diagnostics::Finding>) {
+        self.snap.locked().findings = all;
     }
 
     pub fn set_note(&self, note: &str) {
@@ -456,5 +551,30 @@ mod tests {
         );
         assert!(steps.iter().all(|s| s.done && s.secs >= 0.0));
         assert_eq!(steps[1].label, "Analysing stories");
+    }
+
+    #[tokio::test]
+    async fn a_job_notes_what_it_counts() {
+        let (a, b) = (Tracker::new("A"), Tracker::new("B"));
+        assert!(a.job() > 0 && b.job() > a.job());
+        count("Jira", "Stories", 5); // outside of a job: nobody asks for it
+        assert_eq!(job_now(), 0);
+        let of = job(&a, async {
+            count("Jira", "Stories", 5);
+            count("Jira", "Stories", 2);
+            count("Jira", "Tests", 0);
+            trail(Trail {
+                key: "A-1".into(),
+                ..Default::default()
+            });
+            job_now()
+        });
+        assert_eq!(of.await, a.job());
+        let facts = a.snapshot().facts;
+        let n: Vec<_> = facts.iter().map(|f| (f.what, f.n)).collect();
+        assert_eq!(n, [("Stories", 7), ("Tests", 0)]);
+        assert!(b.snapshot().facts.is_empty());
+        assert_eq!(a.take_trails().len(), 1);
+        assert!(a.take_trails().is_empty());
     }
 }

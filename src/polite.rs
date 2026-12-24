@@ -134,6 +134,10 @@ impl Gate {
             let (http, req) = req.build_split();
             let req = req?;
             let does = does.unwrap_or_else(|| Does::of(req.method(), req.url().path()));
+            let (began, asked) = (
+                Instant::now(),
+                format!("{} {}", req.method(), req.url().path()),
+            );
             let got = {
                 let _slot = self.slots.acquire().await.expect("gate closed");
                 match http.execute(req).await {
@@ -142,6 +146,12 @@ impl Gate {
                     r => r,
                 }
             };
+            tracing::debug!(
+                "{asked} answered {} in {:.1} s",
+                got.as_ref()
+                    .map_or("nothing".into(), |r| r.status().as_u16().to_string()),
+                began.elapsed().as_secs_f64()
+            );
             if does == Does::Read && broken + 1 < read_tries {
                 let why = match &got {
                     Ok(r) if BROKEN.contains(&r.status()) => Some(r.status().to_string()),
