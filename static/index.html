@@ -1038,7 +1038,8 @@ async function drawWaits(n) {
   try { aiPause = (await api("/api/ai/wait")).busy_wait_s; } catch {}
 }
 // Message at the bottom: shown for a while, then cleared. A short confirmation ("Draft saved.")
-// goes quickly, a longer message stays longer and an error longest; a click closes it.
+// goes quickly, a longer message stays longer and an error longest; a click on it, or on its
+// button, closes it.
 let msgTimer = null;
 // `t` is a text, or an element with links in it.
 const msg = t => {
@@ -1046,7 +1047,7 @@ const msg = t => {
   m.replaceChildren(t || ""); m.title = t?.nodeType ? "" : said;
   if (t) msgTimer = setTimeout(() => { m.textContent = ""; m.title = ""; }, /^(Error|✗|Not )/.test(said) ? 20000 : said.length <= 40 && !t.nodeType ? 3500 : 8000);
 };
-document.addEventListener("click", e => { if (e.target.id === "msg") msg(""); });
+document.addEventListener("click", e => { if (e.target.id === "msg" || e.target.closest("#msg button")) msg(""); });
 // A button to the part of Settings that a problem names.
 function settingsOf(text) {
   const at = /Settings → (Jira|Confluence|AI server)(?![\w →])/.exec(text)?.[1];
