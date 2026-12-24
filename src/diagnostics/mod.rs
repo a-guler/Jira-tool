@@ -690,7 +690,12 @@ mod tests {
         let r = Run::of(&s, 1, &lines);
         let n: Vec<_> = r.problems.iter().map(|p| (p.place.as_str(), p.n)).collect();
         assert_eq!(n, [("a:1", 2), ("b:2", 1)]);
-        assert_eq!((r.verdict(), r.name()), ("notes", "Capability groups"));
+        // a warning is for information, an error is a note
+        assert_eq!((r.verdict(), r.name()), ("ok", "Capability groups"));
+        assert!(texts(&r).contains("Problems on the way: 3"));
+        let mut bad = line(1, "c:3");
+        bad.level = "error".into();
+        assert_eq!(Run::of(&s, 1, &[bad]).verdict(), "notes");
 
         let trail = |path: &str| Trail {
             path: path.into(),
