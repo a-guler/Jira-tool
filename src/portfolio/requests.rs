@@ -483,8 +483,8 @@ impl Analyzer {
                 entries.push(Entry {
                     project: w.map.item(id).map_or(String::new(), |i| i.project.clone()),
                     name: format!("clash:{id}>{}", s.asked[0].id()),
-                    key: String::new(),
                     text,
+                    ..Entry::default()
                 });
             }
             asked.push((id, subjects, found));

@@ -9,6 +9,7 @@ use super::joint::Joint;
 use super::near::{passages, Near};
 use super::proof::{is_quoted, UNPROVEN};
 use super::read::Ability;
+use super::terms::{meanings, Terms};
 use super::{kind_of, Item, Relation, CHECK, COVERED, ELSEWHERE, MISSING, OWN, PARTIAL};
 use crate::ai::is_named;
 use crate::analyzer::clip;
@@ -42,7 +43,11 @@ Judge by meaning, not by wording:
 - When the need states a limit, format or condition that the text does not mention, the verdict is \
   partial, and the delta names it.
 - Without words to quote, the verdict is missing. Do not assume what a text does not say.
-- [linked] means that the team linked the two: a hint, not a proof.
+- A general capability also does every special kind of it, whatever the project calls it: who can \
+  attach any file to a record can attach an inspection report. What the need asks for beyond it is \
+  the delta.
+- [linked] means that the team linked the two: a hint, not a proof. Terms: what the project means \
+  by its words.
 Answer for every need, by its number.";
 
 pub const DOUBT_SYSTEM: &str = "You are a systems engineer who checks the result of a comparison. \
@@ -61,12 +66,14 @@ For each need answer, in this order:
   or missing (they do something else).
 - product: empty.
 Be strict. Ask what the product does according to its text, and whether that is what the need asks \
-for: the same action on the same thing for the same purpose. A limit that is as good or better \
-covers the need. Do not assume what the text does not say. Without words to quote, the verdict is \
+for: the same action on the same thing for the same purpose. A project calls things by the names \
+of its own field: a general capability also does every special kind of it, and what the need asks \
+for beyond it is the delta. Terms: what the project means by its words. A limit that is as good or \
+better covers the need. Do not assume what the text does not say. Without words to quote, the verdict is \
 missing. Answer for every need, by its number.";
 
 /// Another one when the prompts or the entries change, so that kept answers are not used again.
-const VERSION: &str = "need-1";
+const VERSION: &str = "need-2";
 /// Needs in one request; fewer when their texts are long.
 pub const NEEDS_PER_CALL: usize = 30;
 /// Characters of a capability's text that are shown with a need.
@@ -184,6 +191,12 @@ pub(super) struct Asked<'a> {
     pub with: Vec<usize>,
     /// Its text without standard sentences
     pub body: String,
+    /// The terms it uses, see [`super::terms`]
+    pub told: Vec<String>,
+    /// It is open only for these, which are new, by their place in `Target::offers`
+    pub only: Option<Vec<usize>>,
+    /// It is compared also when the AI finds nothing likely by its title
+    pub sure: bool,
 }
 
 /// The needs of an item, and all they are compared with.
@@ -197,6 +210,9 @@ pub(super) struct Target<'a> {
     /// Their texts without standard sentences
     pub bodies: Vec<String>,
     pub asked: Vec<Asked<'a>>,
+    pub terms: Terms,
+    /// The AI did not answer which capabilities are likely, for some of the needs
+    pub unsure: bool,
 }
 
 fn flat(text: &str) -> String {
@@ -204,7 +220,29 @@ fn flat(text: &str) -> String {
 }
 
 impl Target<'_> {
-    fn name(&self, with: usize) -> String {
+    /// Where the capabilities of a product start in `offers`.
+    pub fn start(&self, with: usize) -> usize {
+        self.with[..with].iter().map(|w| w.offers.len()).sum()
+    }
+
+    /// What a need says, with at most so many characters of its text, and the terms it uses.
+    pub fn words_of(&self, a: &Asked, most: usize) -> String {
+        let mut text = flat(&a.need.text);
+        if !a.need.area.is_empty() {
+            text.push_str(&format!(" (part: {})", a.need.area));
+        }
+        let body = clip(&flat(&a.body), most);
+        if !body.is_empty() {
+            text.push_str(" | ");
+            text.push_str(&body);
+        }
+        if !a.told.is_empty() {
+            text.push_str(&format!("\nTerms: {}", a.told.join("; ")));
+        }
+        text
+    }
+
+    pub fn name(&self, with: usize) -> String {
         let i = self.with[with].item;
         match i.name == i.id {
             true => i.id.clone(),
@@ -215,15 +253,7 @@ impl Target<'_> {
     /// The question about a need; `shown`: only these of its candidates.
     pub fn entry(&self, a: &Asked, shown: Option<&[usize]>) -> Entry {
         let n = a.need;
-        let mut text = flat(&n.text);
-        if !n.area.is_empty() {
-            text.push_str(&format!(" (part: {})", n.area));
-        }
-        let body = flat(&a.body);
-        if !body.is_empty() {
-            text.push_str(" | ");
-            text.push_str(&body);
-        }
+        let mut text = self.words_of(a, usize::MAX);
         let several = a.with.len() > 1;
         if several {
             let names: Vec<String> = a.with.iter().map(|w| self.name(*w)).collect();
@@ -236,7 +266,7 @@ impl Target<'_> {
         } else {
             PASSAGES
         };
-        let about = format!("{} {body}", n.text);
+        let about = format!("{} {} {}", n.text, a.body, meanings(&a.told));
         for x in &a.near {
             if shown.is_some_and(|s| !s.contains(&x.at)) {
                 continue;
@@ -267,6 +297,7 @@ impl Target<'_> {
             name: format!("{again}:{}>{}{to}", self.from.id, n.id),
             key: n.key.clone(),
             text,
+            ..Entry::default()
         }
     }
 
@@ -388,6 +419,7 @@ impl Target<'_> {
         let record = |w: usize| {
             let mut m = Match {
                 hash: a.need.hash.clone(),
+                terms: a.told.clone(),
                 how: f.how.into(),
                 ..Match::default()
             };
@@ -520,6 +552,8 @@ mod tests {
                     .map(|c| c.body.clone())
                     .collect(),
                 asked: vec![],
+                terms: Terms::default(),
+                unsure: false,
             }
         }
 
@@ -535,6 +569,9 @@ mod tests {
                 near: vec![near(0), near(1), near(2)],
                 with: vec![0, 1],
                 body: self.need.body.clone(),
+                told: vec![],
+                only: None,
+                sure: true,
             }
         }
     }

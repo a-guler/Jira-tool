@@ -12,6 +12,7 @@ use super::judge::How;
 use super::read::{project_of, side, Ability, Ran, Side};
 use super::ready::{is_ready, waits_for};
 use super::requests::{clashes, Clashes, ALL};
+use super::terms::Terms;
 use super::{asks_key, is_whole, pair, rank, tally, Followed, Item, Map, Relation};
 use super::{CHECK, COVERED, ELSEWHERE, LATER, MISSING, OPEN, OWN, PARTIAL, UNFINISHED};
 use crate::analyzer::Analyzer;
@@ -36,6 +37,8 @@ pub struct World {
     pub(super) rates: Rates,
     /// Test drafts that are not in Jira yet (id, title, status), by Jira project and story
     pub(super) drafts: Drafts,
+    /// The terms that count for the needs of an item that uses products
+    pub(super) terms: HashMap<String, Terms>,
 }
 
 type Drafts = HashMap<(String, String), Vec<(i64, String, String)>>;
@@ -213,6 +216,12 @@ impl World {
                 asks.insert(key, serde_json::from_value(v).unwrap_or_default());
             }
         }
+        let mut terms = HashMap::new();
+        for r in map.relations.iter().filter(|r| !r.makes()) {
+            if !terms.contains_key(&r.from) {
+                terms.insert(r.from.clone(), Terms::of(&a.store, &map, &r.from)?);
+            }
+        }
         let mut drafts = Drafts::new();
         for d in a.store.waiting_drafts()? {
             let of = drafts.entry((d.project, d.covers)).or_default();
@@ -228,6 +237,7 @@ impl World {
             clashes: clash,
             rates: rates(&a.store)?,
             drafts,
+            terms,
         })
     }
 
@@ -250,6 +260,7 @@ impl World {
             clashes: HashMap::new(),
             rates: Rates::default(),
             drafts: Drafts::new(),
+            terms: HashMap::new(),
         }
     }
 
@@ -507,7 +518,7 @@ impl World {
     }
 
     fn known<'a>(&'a self, r: &Relation) -> Known<'a> {
-        Known::new(self.fits.get(&r.id()), self.offers(&r.to))
+        Known::new(self.fits.get(&r.id()), self.offers(&r.to)).with_terms(self.terms.get(&r.from))
     }
 
     /// Needs of an item that a comparison would look at, at most: where only the products have
@@ -597,11 +608,16 @@ impl World {
         })
     }
 
-    /// Whether somebody uses a capability of `of`, in a version that has it.
-    pub(super) fn is_in_use(&self, index: &Index, of: &str, c: &Ability) -> bool {
+    /// The requirements that use a capability of `of`, in a version that has it.
+    pub(super) fn using<'a>(
+        &'a self,
+        index: &'a Index<'a>,
+        of: &'a str,
+        c: &'a Ability,
+    ) -> impl Iterator<Item = (&'a Relation, &'a Ability)> {
         let by = index.get(&(of, c.id.as_str())).into_iter().flatten();
-        let mut stands = by.map(|(r, n)| self.stand(r, n));
-        stands.any(|s| !s.coming.contains(c.id.as_str()))
+        by.copied()
+            .filter(|(r, n)| !self.stand(r, n).coming.contains(c.id.as_str()))
     }
 
     /// Relations the links in Jira speak for, and projects with links that are not followed.
@@ -1073,6 +1089,7 @@ impl World {
                     "tests": c.tests.len(), "verified": verified(c.tests.iter(), mine),
                     "issues": c.issues.iter().filter(|t| t.open).collect::<Vec<_>>(),
                     "used": there.len(), "coming": by.len() - there.len(), "by": by,
+                    "needs": self.using(&index, id, c).count(),
                     "waits": waits_for(mine, c),
                 })
             })

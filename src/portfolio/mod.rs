@@ -33,6 +33,7 @@ pub mod delta_tests;
 pub mod effort;
 pub mod export;
 pub mod family;
+pub mod glance;
 pub mod groups;
 pub mod joint;
 pub mod judge;
@@ -44,6 +45,7 @@ pub mod ready;
 pub mod requests;
 pub mod requirement;
 pub mod scope;
+pub mod terms;
 pub mod trend;
 pub mod views;
 

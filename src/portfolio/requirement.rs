@@ -66,6 +66,7 @@ impl World {
             "to": to, "name": self.name(to), "version": s.relation.version,
             "status": s.status,
             "how": s.hit.map(|m| m.how.as_str()), "quote": s.hit.map(|m| m.quote.as_str()),
+            "terms": s.hit.map(|m| &m.terms),
             "delta": s.hit.map(|m| m.delta.as_str()),
             "from_version": s.from_version,
             "need_changed": s.need_changed, "cap_changed": s.cap_changed,

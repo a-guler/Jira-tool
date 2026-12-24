@@ -900,7 +900,8 @@ The **Project knowledge** tab shows what the AI knows about a project and lets y
 - **Project brief**: the AI writes it at each analysis. A field you edit is yours from then on: later
   analyses keep it, and when the AI writes something else you see it as a proposal (*Use this* or
   *Keep my version*). *Revert to the AI text* undoes your edit.
-- **Glossary**: terms and abbreviations. A story gets the terms it uses.
+- **Glossary**: terms and abbreviations. A story gets the terms it uses, and the comparison with products in the
+  [Portfolio](#portfolio) uses them as well (*Terms…* there).
 - **Screens and controls**: names and places of screens, buttons and fields (“Export is
   in the toolbar of the order list”). Only the stories and drafts a fact concerns get it. Filled in by
   hand or from the [feedback](#feedback-tell-the-ai-what-to-change) on a draft.
@@ -1125,9 +1126,10 @@ their requirements instead (**Requirements from** on the page of the project, or
 *Products and relations*); this is also used as long as the project has no stories. The capabilities are the
 product's stories. Stories that were cancelled, rejected or closed as a duplicate are ignored.
 
-1. **Candidates.** For each requirement the app selects up to eight capabilities of all products in use together: those linked
-   in Jira and those with the most similar text, by the words and, if one is set up, by the embedding model. This
-   takes no request to the AI model.
+1. **Candidates.** The AI receives the titles of everything the products in use can do, and names the likely capabilities for
+   each requirement, about 60 requirements per request. It compares the function, not the words: a project that enters
+   *assembly areas* uses a product that draws *shapes on the map*. The app adds the capabilities linked in Jira and those with the most
+   similar text, by the words and, if one is set up, by the embedding model; up to eight are compared.
 2. **Assessment.** The AI receives the requirement with these candidates, about 30 requirements per request. For every match it has to
    quote the text of the product that shows it, and the app verifies the quotation. It names what is left
    open (the delta), and for a missing requirement the product it belongs to. Identical texts match without the AI.
@@ -1136,7 +1138,8 @@ product's stories. Stories that were cancelled, rejected or closed as a duplicat
 4. **Several products.** Where several products each provide a part of a requirement, the result applies to them together.
    A requirement that one product provides is not counted as missing for the others.
 
-Only new and changed requirements are assessed again, and what is new in a product only against the requirements it resembles.
+Only new and changed requirements are assessed again. What is new in a product is only checked for requirements that are missing or
+partly provided, and assessed only where it is likely.
 As a guide, a first comparison of 34 projects with 14 products took about 200 AI requests in a test, and an update after a few changed
 stories fewer than ten. The menu of **Compare** shows about how many it takes. Each result is kept, so a cancelled comparison continues where
 it stopped. You can also compare one project at a time. Each requirement gets one result:
@@ -1151,6 +1154,11 @@ it stopped. You can also compare one project at a time. Each requirement gets on
 | ? To be checked | the AI returned no result, or nothing in the text of the product shows the match. Not part of the percentage |
 | ◇ Project-specific | installation, training and the like; not part of the percentage |
 | ○ Not compared | new or changed since the last comparison |
+
+**Terms…** (in the menu of **Compare** on the page of a project, and on the page of a product) explains names from Jira in general words, for example *Assembly area: area drawn on the
+map*. Use it where a requirement stays *Not in the product* although the product has the function under another name; the page of
+such a requirement has **Explain a term…**. Terms of a product apply to all projects that use it, and requirements with a new or
+changed term are compared again. The terms are the glossary of the [project knowledge](#project-knowledge).
 
 A result can be set manually (**⋯** in the row, or for several selected rows), for a single product or for *all
 products together*; **Confirm the match** accepts the capabilities listed for what is to be checked, and

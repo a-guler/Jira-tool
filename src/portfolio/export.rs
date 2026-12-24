@@ -267,6 +267,7 @@ fn capabilities(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&s
                 text(verified_words(&c["verified"])),
                 list(&c["issues"], |t| words(&t["key"])),
                 number(&c["used"]),
+                number(&c["needs"]),
             ];
             row.extend(users.iter().map(|(id, _)| {
                 text(match c["by"][id]["status"].as_str() {
@@ -286,6 +287,7 @@ fn capabilities(wb: &mut rust_xlsxwriter::Workbook, v: &Value, browse: Option<&s
         ("Last result", 12.0),
         ("Open NCRs and bugs", 18.0),
         ("Used by", 9.0),
+        ("Requirements", 13.0),
     ];
     heads.extend(users.iter().map(|(_, name)| (name.as_str(), 20.0)));
     sheet(wb, "Capabilities", &heads, &rows, browse)?;
@@ -462,7 +464,8 @@ pub fn groups(w: &World, id: &str) -> Result<Vec<u8>> {
                 Some(name) => name.to_string(),
             };
             let mut row = vec![text(words(&p["name"])), text(name), text(words(&m["what"]))];
-            row.extend(["total", "used", "tested", "failed", "open"].map(|f| number(&m[f])));
+            let figures = ["total", "used", "needs", "tested", "failed", "open"];
+            row.extend(figures.map(|f| number(&m[f])));
             row.push(Cell::Num(m["by"].as_object().map_or(0, |b| b.len()) as f64));
             row.extend(users.iter().map(|(id, _)| number(&m["by"][id]["used"])));
             rows.push(row);
@@ -474,6 +477,7 @@ pub fn groups(w: &World, id: &str) -> Result<Vec<u8>> {
         ("Description", 50.0),
         ("Capabilities", 12.0),
         ("In use", 9.0),
+        ("Requirements", 13.0),
         ("With a test", 11.0),
         ("Failed tests", 11.0),
         ("Open NCRs and bugs", 18.0),

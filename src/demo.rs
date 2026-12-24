@@ -2744,6 +2744,9 @@ impl Ai for DemoAi {
         {
             return Ok(crate::demo_products::fit(user));
         }
+        if system.starts_with(crate::portfolio::glance::GLANCE_SYSTEM) {
+            return Ok(crate::demo_products::glance(user));
+        }
         if system.starts_with(crate::portfolio::joint::JOINT_SYSTEM) {
             return Ok(crate::demo_products::joint(user));
         }

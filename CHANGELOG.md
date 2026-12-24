@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.97.0
+- Portfolio, comparison: requirements are now matched with capabilities that have another name in the product. A project speaks of "assembly areas", the product of "shapes on the map": until now only capabilities with similar words were compared, so such matches were missed. The AI now first goes through the list of everything the products can do and selects the likely capabilities, then assesses them in full as before.
+- Portfolio, existing results: what is missing or only partly in the product is checked once more against this list, with about 60 requirements per AI request. Select Compare to start it. All other results are retained.
+- Portfolio, Terms…: explain names from Jira in general words, for a project or for a product and all projects that use it. Requirements with a new or changed term are compared again. The terms are the glossary of the project knowledge.
+- Portfolio, In use: the number of requirements that use the capabilities is shown next to it, also per capability group and per capability, and in Excel. A capability counts once, even if many requirements use it.
+
+### Türkçe
+- Portföy, karşılaştırma: gereksinimler artık üründe başka bir adı olan yeteneklerle de eşleştirilir. Proje "toplanma bölgesi" derken ürün "haritadaki şekiller" der: şimdiye kadar yalnızca benzer sözcükler içeren yetenekler karşılaştırıldığı için bu eşleşmeler bulunamıyordu. Yapay zekâ artık önce ürünlerin tüm yeteneklerinin listesini inceleyip olası olanları seçer, ardından bunları önceki gibi ayrıntılı değerlendirir.
+- Portföy, mevcut sonuçlar: üründe olmayan veya kısmen olan gereksinimler bu listeyle bir kez daha kontrol edilir; bir yapay zekâ isteğinde yaklaşık 60 gereksinim bulunur. Başlatmak için Karşılaştır'ı seçin. Diğer tüm sonuçlar korunur.
+- Portföy, Terimler…: Jira'daki adları genel sözcüklerle açıklayın; bir proje için ya da bir ürün ve onu kullanan tüm projeler için. Yeni veya değişen terim içeren gereksinimler yeniden karşılaştırılır. Terimler, proje bilgisindeki sözlüktür.
+- Portföy, Kullanılan: yetenekleri kullanan gereksinimlerin sayısı yanında, ayrıca yetenek grubu ve yetenek başına ve Excel'de gösterilir. Bir yetenek, birçok gereksinim kullansa da bir kez sayılır.
+
 ## 0.96.1
 - Group with AI: groups are created whichever way the model names them, for example "2. Routing" or "**Routing**" instead of "Routing". Until now one difference in the name left every capability without a group, although the app reported that it had finished.
 - Group with AI: when no capability could be assigned, the app says that grouping failed and why, and keeps the groups there were before.

@@ -25,6 +25,7 @@ use crate::ai_work::Work;
 use crate::analyzer::{clip, fingerprint, is_turkish, language_rule, Analyzer};
 use crate::answer::jira_key;
 use crate::models::{Issue, ProjectBrief};
+use crate::store::Store;
 
 pub const QUESTION_SYSTEM: &str = "You are a senior QA engineer who has just analysed a Jira \
 project to write its test cases. You get the project brief, what the test team has already told \
@@ -220,6 +221,17 @@ pub struct Knowledge {
 
 fn setting_key(project: &str) -> String {
     format!("knowledge:{project}")
+}
+
+/// The team's own terms of a project, as (term, meaning).
+pub(crate) fn own_terms(store: &Store, project: &str) -> Result<Vec<(String, String)>> {
+    let v = store.get_setting(&setting_key(project))?;
+    let v = v.unwrap_or(Value::Null);
+    let all = v["glossary"].as_array().into_iter().flatten();
+    let of = |g: &Value, f: &str| g[f].as_str().map(String::from);
+    Ok(all
+        .filter_map(|g| Some((of(g, "term")?, of(g, "meaning")?)))
+        .collect())
 }
 
 fn now() -> String {

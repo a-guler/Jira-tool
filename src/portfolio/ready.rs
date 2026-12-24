@@ -213,6 +213,8 @@ pub struct Use {
     pub unfinished: usize,
     /// Matched and finished, but the versions in use do not have it
     pub later: usize,
+    /// Requirements of others that use at least one of its capabilities
+    pub needs: usize,
     /// Requirements with a match that is still to be checked
     pub to_check: usize,
 }
@@ -224,15 +226,21 @@ impl World {
         let Some(side) = self.side(id) else {
             return out;
         };
+        let mut needs: HashSet<(&str, &str)> = HashSet::new();
         for c in self.offers(id) {
             let ready = is_ready(side, c);
             out.stories += 1;
             out.available += usize::from(ready);
             let matched = index.contains_key(&(id, c.id.as_str()));
+            let mut using = false;
+            for (r, n) in self.using(index, id, c) {
+                needs.insert((&r.from, &n.id));
+                using = true;
+            }
             match (matched, ready) {
                 (false, _) => {}
                 (_, false) => out.unfinished += 1,
-                _ if self.is_in_use(index, id, c) => out.used += 1,
+                _ if using => out.used += 1,
                 _ => out.later += 1,
             }
         }
@@ -243,6 +251,7 @@ impl World {
             open.extend(of.map(|(n, _)| (r.from.as_str(), n.as_str())));
         }
         out.to_check = open.len();
+        out.needs = needs.len();
         out
     }
 

@@ -522,7 +522,8 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   `Target` is an item with all products it `uses`, or with one product it `makes` or one variant. `is_open` says which
   needs to ask about: those without a result, or whose text or matched capability has changed (by the hashes in
   `Match`). When a product has something new (`Fit::offered` keeps the hash of every capability), a need that is not
-  provided is asked again only if the new text is among its candidates (`Open::IfNews`). Manual results stay until
+  provided is asked again only if the new text is among its candidates (`Open::IfNews`). The same holds for a `Fit` that is not `wide`:
+  what an earlier version left open was not looked for by the list of all titles (see *Glance*). Manual results stay until
   the text of the need changes, and what one product provides is not looked for in the others. Results are kept per relation
   under `portfolio:fit:<from>><to>`, for variants `portfolio:fit:<from>>~<to>`; a product that a need does not concern
   has the status `elsewhere`, which no figure counts (`World::concerned`).
@@ -530,6 +531,16 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   model and the weighted words (`Words`: rare words count more, in all their forms) take turns, as each finds what the other one
   misses; without an embedding model the words alone do it. Sentences that many texts of a project share are left
   out (`lean`), and of a long capability only the passages about the need are shown (`passages`).
+- **Glance** (`glance.rs`): similar words do not find what a project calls by the names of its own field ("assembly area" is a shape on
+  the map). So `GLANCE_SYSTEM` gets the titles of all that the products of a project can do, numbered `C1`…, and 60 needs per request, and names up to 5 likely
+  capabilities per need. They join the candidates (`near::with_named`), and the question below decides with their full text; as they are not
+  alike in words, a match with them gets the second look as well. Needs with the same products share a list; projects with fewer than 20 needs to ask about
+  share a request (`groups`), and a list of more than 12,000 tokens (or a third of the context window) is asked about in parts. A need that is open only for
+  what is new gets a list of just that, and is compared only if something on it is likely (`Asked::sure`). Without an answer the needs are compared
+  with what has similar words, and `Fit::offered` stays as it was, so that the next comparison asks again (`Target::unsure`).
+- **Terms** (`terms.rs`): the glossary of the project, then those of the products it uses. The terms a need mentions, in any form of their words, are told
+  with it, and their meaning counts as part of its title for the similar words and the embedding. `Match::terms` keeps them: a need is stale
+  when one of its terms is new or means something else. Terms from standards are not used here.
 - **Question** (`judge.rs`): `NEED_SYSTEM` asks for the capabilities with a quote first, then the delta and its type, and the verdict last,
   so that the model decides after it has looked. `proof.rs` checks the quotes; a match without one, or with a text that
   is not alike, is asked once more with the named capabilities only (`DOUBT_SYSTEM`). Still without a quote it is

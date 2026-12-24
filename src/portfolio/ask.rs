@@ -1,6 +1,7 @@
 //! Questions to the AI about many needs at once. An answer is kept for each need by itself, so
 //! that it is found again whatever the request held besides, and what says the same is asked once.
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use futures::stream::{self, StreamExt};
 use futures::FutureExt;
@@ -42,6 +43,8 @@ pub(super) struct Entry {
     pub name: String,
     /// The key of the issue it is about, if it is about one
     pub key: String,
+    /// What this one and others are asked with: it comes before them, once in a request
+    pub about: Arc<str>,
     pub text: String,
 }
 
@@ -76,24 +79,28 @@ impl Analyzer {
         };
         let system = &format!("{}{}", q.system, language_rule(&self.s.output_language));
         let print = |e: &Entry| {
-            let asked = format!("{}{system}{}", q.version, q.head);
+            let asked = format!("{}{system}{}{}", q.version, q.head, e.about);
             self.fingerprint(Work::Analysis, &asked, &e.text)
         };
         // the first one that says so is asked, for all of them
-        let mut first: HashMap<&str, usize> = HashMap::new();
-        let mut open: Vec<(usize, &str)> = Vec::new();
+        let mut first: HashMap<(&str, &str), usize> = HashMap::new();
+        let mut open: Vec<(&str, Vec<(usize, &str)>)> = Vec::new();
         for (i, e) in entries.iter().enumerate() {
-            if *first.entry(&e.text).or_insert(i) != i {
+            if *first.entry((&e.about, &e.text)).or_insert(i) != i {
                 continue;
             }
             let kept = self.store.cached_result(&e.project, &e.name, &print(e));
             let kept = kept.ok().flatten();
             match kept.and_then(|v| serde_json::from_value(v).ok()) {
                 Some(v) => drop(said.about.insert(i, v)),
-                None => open.push((i, &e.text)),
+                None => match open.iter_mut().find(|o| *o.0 == *e.about) {
+                    Some(o) => o.1.push((i, &e.text)),
+                    None => open.push((&e.about, vec![(i, &e.text)])),
+                },
             }
         }
-        let calls = crate::fit::batches(open, q.most, |x| x.1);
+        let calls = |of| crate::fit::batches(of, q.most, |x: &(usize, &str)| x.1);
+        let calls: Vec<_> = open.into_iter().flat_map(|o| calls(o.1)).collect();
         tracker.set_total(tracker.snapshot().total + calls.len());
         let learned = &Learned::default();
         let mut work = Vec::new();
@@ -115,10 +122,11 @@ impl Analyzer {
                         format!("=== {} {n}{key}\n{}", q.entry, e.text),
                     )
                 });
+                let head = format!("{}{}", q.head, entries[places[0]].about);
                 let question = Entries {
                     ai: self.ai.as_ref(),
                     system,
-                    head: q.head,
+                    head: &head,
                     entries: numbered.collect(),
                     learned,
                     stop: &stop,
@@ -150,7 +158,7 @@ impl Analyzer {
         }
         drop(answers);
         for (i, e) in entries.iter().enumerate() {
-            let asked = first[e.text.as_str()];
+            let asked = first[&(&*e.about, e.text.as_str())];
             if asked != i {
                 if let Some(v) = said.about.get(&asked).cloned() {
                     said.about.insert(i, v);

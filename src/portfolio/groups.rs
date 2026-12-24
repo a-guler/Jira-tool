@@ -710,6 +710,7 @@ impl World {
                 json!({
                     "name": name, "what": what.map_or("", |m| m.what.as_str()),
                     "total": l.len(), "used": used.len(), "open": open.len(),
+                    "needs": by.values().map(|u| u.needs.len()).sum::<usize>(),
                     "tested": l.iter().filter(|c| !c.tests.is_empty()).count(),
                     "failed": l.iter().filter(bad).count(),
                     "troubled": l.iter().filter(trouble).count(),

@@ -107,8 +107,8 @@ async fn relations_are_suggested_and_kept() {
     let v = c.get("/api/portfolio").await;
     assert_eq!(list(&v["unread"]).len(), 3);
     assert_eq!(
-        v["per_request"], 30,
-        "to say how many AI requests a comparison takes"
+        v["per_request"], 20,
+        "to say how many AI requests a comparison takes: 60 per short question, 30 per comparison"
     );
     // nothing to compare without a relation
     let (status, _) = c
@@ -1265,4 +1265,209 @@ async fn the_user_chooses_when_a_capability_is_available() {
     let none = json!({"all": {"by": "status", "statuses": []}});
     let (status, _) = c.try_send("PUT", "/api/portfolio/available", none).await;
     assert_eq!(status, 400);
+}
+
+/// The demo AI with a list of what is likely by its title, which keeps what it was asked.
+#[derive(Default)]
+struct Seer {
+    /// A need, and what the title of the capability it names has in it
+    names: std::sync::Mutex<Vec<(&'static str, &'static str)>>,
+    broken: std::sync::atomic::AtomicBool,
+    /// The questions with the list, and those with the capabilities in full
+    short: std::sync::Mutex<Vec<String>>,
+    full: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl jira_test_assistant::ai::Ai for Seer {
+    async fn complete(
+        &self,
+        system: &str,
+        user: &str,
+        schema: Option<&Value>,
+    ) -> anyhow::Result<String> {
+        use jira_test_assistant::portfolio::{glance::GLANCE_SYSTEM, judge::NEED_SYSTEM};
+        if system.starts_with(NEED_SYSTEM) {
+            self.full.lock().unwrap().push(user.into());
+        }
+        if !system.starts_with(GLANCE_SYSTEM) {
+            let ai = jira_test_assistant::demo::DemoAi;
+            return ai.complete(system, user, schema).await;
+        }
+        self.short.lock().unwrap().push(user.into());
+        if self.broken.load(std::sync::atomic::Ordering::Relaxed) {
+            anyhow::bail!("the list was not read");
+        }
+        let (list, needs) = user.split_once("=== Need ").unwrap();
+        let names = self.names.lock().unwrap().clone();
+        let answer = |(i, need): (usize, &str)| {
+            let of = names
+                .iter()
+                .filter(|(k, _)| need.contains(&format!("[{k}]")));
+            let line = of.filter_map(|(_, t)| list.lines().find(|l| l.contains(t)));
+            let by: Vec<&str> = line.filter_map(|l| l.split(' ').next()).collect();
+            json!({"n": i + 1, "general": "", "by": by})
+        };
+        let needs = needs.split("=== Need ").enumerate();
+        Ok(json!({"items": needs.map(answer).collect::<Vec<_>>()}).to_string())
+    }
+}
+
+impl Client {
+    async fn seeing(ai: &Arc<Seer>) -> Client {
+        let c = Client::start().await;
+        c.run(json!({})).await;
+        c.send("PUT", "/api/portfolio", map()).await;
+        let a = c.2.get();
+        c.2.set_analyzer(jira_test_assistant::analyzer::Analyzer {
+            ai: ai.clone(),
+            s: a.s.clone(),
+            jira: a.jira.clone(),
+            store: a.store.clone(),
+            embedder: a.embedder.clone(),
+        });
+        c
+    }
+    async fn to_compare(&self) -> u64 {
+        let v = self.get("/api/portfolio").await;
+        let kiosk = with(&v["items"], "id", "KIOSK");
+        kiosk["to_compare"].as_u64().unwrap()
+    }
+}
+
+/// The part of a question that is about a need.
+fn asked(questions: &[String], key: &str) -> Option<String> {
+    let mut all = questions.iter().flat_map(|q| q.split("=== Need ").skip(1));
+    all.find(|b| b.lines().next().unwrap().ends_with(&format!("[{key}]")))
+        .map(String::from)
+}
+
+#[tokio::test]
+async fn what_other_words_hide_is_found_by_the_list_of_all_titles() {
+    let ai = Arc::new(Seer::default());
+    // it has no word in common with it
+    ai.names
+        .lock()
+        .unwrap()
+        .push(("KIOSK-6", "Confirm a payment"));
+    let c = Client::seeing(&ai).await;
+    let p = c.run(json!({"compare": true})).await;
+    assert_eq!(p["note"], "10 requirements compared.");
+    {
+        let short = ai.short.lock().unwrap();
+        assert_eq!(short.len(), 1, "one short question for all of them");
+        assert!(short[0].contains("Capabilities of Demo Payment Service (PAY):"));
+        assert!(short[0].contains("Capabilities of Demo Web Shop (SHOP):"));
+        let full = ai.full.lock().unwrap();
+        let need = asked(&full, "KIOSK-6").unwrap();
+        assert!(need.contains("- PAY-4: Confirm a payment"), "{need}");
+    }
+    assert_eq!(c.to_compare().await, 0);
+    // nothing has changed: nothing is asked
+    let p = c.run(json!({"compare": true})).await;
+    assert_eq!(p["note"], "No changes since the last comparison.");
+    assert_eq!(ai.short.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn what_an_earlier_version_left_open_is_looked_for_again() {
+    let ai = Arc::new(Seer::default());
+    let c = Client::seeing(&ai).await;
+    c.run(json!({"compare": true})).await;
+    // as an earlier version has kept it
+    for to in ["SHOP", "PAY"] {
+        let key = format!("portfolio:fit:KIOSK>{to}");
+        let mut f = c.3.get_setting(&key).unwrap().expect(&key);
+        assert_eq!(f["wide"], true);
+        f.as_object_mut().unwrap().remove("wide");
+        c.3.put_setting(&key, &f).unwrap();
+    }
+    // terms there were before are no reason to compare everything again
+    let terms = json!({"glossary": [{"term": "kiosk", "meaning": "a device with a screen"}]});
+    c.send("PUT", "/api/projects/KIOSK/knowledge", terms).await;
+    let open = c.to_compare().await;
+    assert!((1..10).contains(&open), "missing and partial ones: {open}");
+    ai.names
+        .lock()
+        .unwrap()
+        .push(("KIOSK-6", "Confirm a payment"));
+    let a = c.2.get();
+    let mut s = a.s.clone();
+    s.ai_model = "another one".into();
+    c.2.set_analyzer(jira_test_assistant::analyzer::Analyzer {
+        s,
+        ai: ai.clone(),
+        jira: a.jira.clone(),
+        store: a.store.clone(),
+        embedder: a.embedder.clone(),
+    });
+    ai.full.lock().unwrap().clear();
+    let p = c.run(json!({"compare": true})).await;
+    // only the one that something is likely for is compared
+    assert_eq!(p["note"], "1 requirement compared.");
+    let full = ai.full.lock().unwrap().clone();
+    assert_eq!(full.len(), 1);
+    assert!(asked(&full, "KIOSK-6").is_some() && asked(&full, "KIOSK-9").is_none());
+    assert_eq!(c.to_compare().await, 0);
+}
+
+#[tokio::test]
+async fn a_list_the_ai_did_not_check_is_checked_the_next_time() {
+    let ai = Arc::new(Seer::default());
+    ai.broken.store(true, std::sync::atomic::Ordering::Relaxed);
+    let c = Client::seeing(&ai).await;
+    let p = c.run(json!({"compare": true})).await;
+    let note = p["note"].as_str().unwrap();
+    assert!(note.starts_with("10 requirements compared."), "{note}");
+    assert!(
+        note.contains("the AI did not check the list of all capabilities: 10."),
+        "{note}"
+    );
+    assert!(note.contains("the list was not read"), "{note}");
+    // what has similar words was compared
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(with(&v["needs"], "key", "KIOSK-2")["status"], "partial");
+    assert!(c.to_compare().await > 0);
+    ai.broken.store(false, std::sync::atomic::Ordering::Relaxed);
+    c.run(json!({"compare": true})).await;
+    assert_eq!(c.to_compare().await, 0);
+}
+
+#[tokio::test]
+async fn terms_tell_what_a_project_means() {
+    let ai = Arc::new(Seer::default());
+    let c = Client::seeing(&ai).await;
+    c.run(json!({"compare": true})).await;
+    assert_eq!(c.to_compare().await, 0);
+    let terms = |all: &[(&str, &str)]| {
+        let of = |(t, m): &(&str, &str)| json!({"term": t, "meaning": m});
+        json!({"glossary": all.iter().map(of).collect::<Vec<_>>()})
+    };
+    // of the project, and of a product for all that use it
+    let told = terms(&[("network connection", "confirmation by the bank")]);
+    c.send("PUT", "/api/projects/KIOSK/knowledge", told).await;
+    assert_eq!(c.to_compare().await, 1, "KIOSK-6 uses it");
+    c.send(
+        "PUT",
+        "/api/projects/PAY/knowledge",
+        terms(&[("badges", "card")]),
+    )
+    .await;
+    assert_eq!(c.to_compare().await, 2, "and KIOSK-7");
+    ai.full.lock().unwrap().clear();
+    let p = c.run(json!({"compare": true})).await;
+    assert_eq!(p["note"], "2 requirements compared.");
+    let full = ai.full.lock().unwrap().clone();
+    let need = asked(&full, "KIOSK-6").unwrap();
+    assert!(
+        need.contains("\nTerms: network connection: confirmation by the bank\n"),
+        "{need}"
+    );
+    // its meaning finds what has similar words
+    assert!(need.contains("- PAY-4: Confirm a payment"), "{need}");
+    assert_eq!(c.to_compare().await, 0);
+    // without the term it is compared once more
+    c.send("PUT", "/api/projects/KIOSK/knowledge", terms(&[]))
+        .await;
+    assert_eq!(c.to_compare().await, 1);
 }

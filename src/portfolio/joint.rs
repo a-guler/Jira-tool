@@ -249,6 +249,7 @@ impl Analyzer {
                     name: format!("joint:{id}>{}", n.id),
                     key: n.key.clone(),
                     text,
+                    ..Entry::default()
                 });
             }
             asked.push((id, a, new));

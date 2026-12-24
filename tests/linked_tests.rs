@@ -301,10 +301,15 @@ async fn a_new_capability_is_compared_with_what_was_missing_and_is_like_it() {
         a.compare_portfolio(&followed, Which::default(), &t)
             .await
             .unwrap();
+        // the short questions about the titles of all capabilities, and the comparison
         std::mem::take(&mut *ai.0.lock().unwrap())
+            .into_iter()
+            .partition::<Vec<String>, _>(|q| q.starts_with("What the products can do"))
     };
-    let first = compare().await;
+    let (titles, first) = compare().await;
     assert_eq!(first.len(), 1, "all needs in one request: {first:?}");
+    assert_eq!(titles.len(), 1, "{titles:?}");
+    assert!(titles[0].contains("C2 Export the operator report"));
     // the same words need no AI
     for (key, asked) in [
         ("MAP-1", false),
@@ -318,7 +323,7 @@ async fn a_new_capability_is_compared_with_what_was_missing_and_is_like_it() {
             "{key}: {first:?}"
         );
     }
-    assert!(compare().await.is_empty(), "nothing has changed");
+    assert_eq!(compare().await, (vec![], vec![]), "nothing has changed");
     let new = |key: &str, text: &str| {
         jira.new
             .lock()
@@ -326,8 +331,12 @@ async fn a_new_capability_is_compared_with_what_was_missing_and_is_like_it() {
             .push(issue(key, "Story", text, &[]))
     };
     new("RAD-4", "Print badges for visitors");
-    let again = compare().await;
-    assert_eq!(again.len(), 1, "{again:?}");
+    let (titles, again) = compare().await;
+    assert_eq!((titles.len(), again.len()), (1, 1), "{titles:?} {again:?}");
+    assert!(
+        titles[0].contains("Print badges for visitors") && !titles[0].contains("Show radar tracks"),
+        "only what is new: {titles:?}"
+    );
     assert!(again[0].contains("[MAP-2]") && again[0].contains("RAD-4"));
     assert!(
         !again[0].contains("[MAP-3]"),
@@ -335,5 +344,6 @@ async fn a_new_capability_is_compared_with_what_was_missing_and_is_like_it() {
     );
     // like nothing that is needed
     new("RAD-5", "Change the password");
-    assert!(compare().await.is_empty());
+    let (titles, again) = compare().await;
+    assert_eq!((titles.len(), again.len()), (1, 0), "{titles:?} {again:?}");
 }

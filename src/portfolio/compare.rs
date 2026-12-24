@@ -1,5 +1,5 @@
 //! What a project needs, compared with what a product it uses can do.
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -11,6 +11,7 @@ use super::judge::{Asked, Finding, How, Target, With};
 use super::near::{self, Words};
 use super::proof::{self, UNPROVEN};
 use super::read::{Ability, Side};
+use super::terms::{meanings, Terms};
 use super::{asks_key, fit_key, pair, Followed, Item, Map, Relation};
 use super::{kind_of, CHECK, COVERED, ELSEWHERE, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::{clip, Analyzer};
@@ -39,6 +40,9 @@ pub struct Match {
     pub quote: String,
     /// Of the need's text when it was compared
     pub hash: String,
+    /// The terms it was compared with, see [`super::terms`]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub terms: Vec<String>,
     /// When the user decided it
     pub at: String,
 }
@@ -64,6 +68,9 @@ pub struct Fit {
     /// missing. Earlier versions kept no hash.
     #[serde(deserialize_with = "offered")]
     pub offered: BTreeMap<String, String>,
+    /// What was left open was looked for in all of `offered`, not only in what has similar words.
+    /// Earlier versions did not.
+    pub wide: bool,
     pub notes: Vec<String>,
 }
 
@@ -93,6 +100,11 @@ impl Fit {
         let known = self.offered.get(&c.id);
         known.is_none_or(|h| !h.is_empty() && *h != c.hash)
     }
+
+    /// What was left open has not been looked for in this capability by its title.
+    pub(super) fn is_unseen(&self, c: &Ability) -> bool {
+        !self.wide || !self.offered.contains_key(&c.id)
+    }
 }
 
 /// A comparison with one product (or variant), and what that offers now.
@@ -102,6 +114,8 @@ pub(crate) struct Known<'a> {
     pub offers: HashMap<&'a str, &'a str>,
     /// There is something new in what it offers
     pub news: bool,
+    /// The terms that count now
+    pub terms: Option<&'a Terms>,
 }
 
 impl<'a> Known<'a> {
@@ -112,7 +126,27 @@ impl<'a> Known<'a> {
                 .map(|c| (c.id.as_str(), c.hash.as_str()))
                 .collect(),
             news: fit.is_some_and(|f| offers.iter().any(|c| f.is_news(c))),
+            terms: None,
         }
+    }
+
+    pub fn with_terms(mut self, terms: Option<&'a Terms>) -> Self {
+        self.terms = terms;
+        self
+    }
+
+    /// It offers something that what was left open has not been looked for in.
+    fn is_narrow(&self) -> bool {
+        !self.offers.is_empty() && self.fit.is_some_and(|f| !f.wide)
+    }
+
+    /// A term that the need uses is new, or one it was compared with has another meaning now.
+    fn is_renamed(&self, need: &Ability, m: &Match) -> bool {
+        let Some(terms) = self.terms.filter(|_| !self.is_narrow()) else {
+            return false;
+        };
+        let now = terms.said(&need.text, &need.body);
+        now.iter().any(|t| !m.terms.contains(t)) || m.terms.iter().any(|t| !terms.knows(t))
     }
 
     fn found(&self, need: &Ability) -> Option<&'a Match> {
@@ -131,6 +165,7 @@ impl<'a> Known<'a> {
             || (m.how == "ai" && m.status == PARTIAL && m.kind.is_empty())
             || (r != How::Variant && proof::claims(m) && m.quote.is_empty())
             || (m.caps.iter()).any(|(id, h)| self.offers.get(id.as_str()) != Some(&h.as_str()))
+            || (r == How::Uses && self.is_renamed(need, m))
     }
 }
 
@@ -138,7 +173,7 @@ impl<'a> Known<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Open {
     No,
-    /// Only if what is new in a product is like it
+    /// Only if what is new in a product may be about it
     IfNews,
     Yes,
 }
@@ -167,7 +202,7 @@ pub(super) fn is_open(how: How, need: &Ability, all: &[Known], together: bool) -
     if nobody || hits.iter().any(Option::is_none) {
         return Open::Yes;
     }
-    match left.iter().any(|k| k.news) {
+    match (left.iter()).any(|k| k.news || (how == How::Uses && k.is_narrow())) {
         true => Open::IfNews,
         false => Open::No,
     }
@@ -337,6 +372,11 @@ impl Analyzer {
                     offers: vec![],
                     bodies: vec![],
                     asked: vec![],
+                    terms: match how {
+                        How::Uses => Terms::of(&self.store, &map, &a.id)?,
+                        _ => Terms::default(),
+                    },
+                    unsure: false,
                 }),
             }
         }
@@ -349,10 +389,24 @@ impl Analyzer {
         tracker.set_done(0);
         tracker.set_total(0);
         tracker.stage(Stage::Compare);
+        let glanced = self.glance(&mut targets, tracker).await;
         let done = self.compare(&targets, tracker).await?;
         let (compared, stories, unchecked) = (done.needs, done.stories, done.unchecked);
-        let why = done.why.filter(|_| unchecked > 0);
-        notes.extend(why.map(|e| format!("Reason: {e:#}")));
+        if glanced.failed > 0 {
+            let n = glanced.failed;
+            notes.push(format!(
+                "Compared only with capabilities of similar wording, as the AI did not check the \
+                 list of all capabilities: {n}. They are checked again at the next comparison."
+            ));
+        }
+        let whys = [
+            glanced.why.filter(|_| glanced.failed > 0),
+            done.why.filter(|_| unchecked > 0),
+        ];
+        for why in whys.into_iter().flatten() {
+            let why = format!("Reason: {why:#}");
+            notes.extend((!notes.contains(&why)).then_some(why));
+        }
         drop(targets);
         let (map, sides) = (&map, &sides);
         let (apart, why) = self
@@ -431,7 +485,7 @@ impl Analyzer {
             let all: Vec<&str> = of.iter().map(|a| a.body.as_str()).collect();
             near::lean(&all)
         };
-        let title = |a: &Ability, body: &str| clip(format!("{}\n{body}", a.text).trim(), 2000);
+        let title = |text: &str, body: &str| clip(format!("{text}\n{body}").trim(), 2000);
         // the texts for the embedding model, each once
         let mut texts: Vec<String> = Vec::new();
         let mut place: HashMap<String, usize> = HashMap::new();
@@ -450,7 +504,7 @@ impl Analyzer {
                 offered.entry(id).or_insert_with(|| bodies(with.offers));
             }
             let known: Vec<Known> = (t.with.iter())
-                .map(|w| Known::new(Some(&w.old), w.offers))
+                .map(|w| Known::new(Some(&w.old), w.offers).with_terms(Some(&t.terms)))
                 .collect();
             let joints = super::joint::joints(&self.store, &t.from.id)?;
             let is_open = |n: &Ability| {
@@ -475,7 +529,17 @@ impl Analyzer {
                 continue;
             }
             let lean = bodies(t.needs);
-            let of_needs: Vec<usize> = (t.needs.iter().zip(&lean).zip(&why))
+            // what its terms mean is a part of what a need says
+            let told: Vec<Vec<String>> = (t.needs.iter().zip(&why))
+                .map(|(n, o)| match o {
+                    Open::No => vec![],
+                    _ => t.terms.said(&n.text, &n.body),
+                })
+                .collect();
+            let titles: Vec<String> = (t.needs.iter().zip(&told))
+                .map(|(n, told)| format!("{} {}", n.text, meanings(told)).trim().to_string())
+                .collect();
+            let of_needs: Vec<usize> = (titles.iter().zip(&lean).zip(&why))
                 .map(|((n, body), o)| match o {
                     Open::No => usize::MAX,
                     _ => embed(title(n, body)),
@@ -485,9 +549,9 @@ impl Analyzer {
             for with in &t.with {
                 let lean = &offered[with.relation.to.as_str()];
                 let all = with.offers.iter().zip(lean);
-                of_offers.extend(all.map(|(c, body)| (embed(title(c, body)), body.clone())));
+                of_offers.extend(all.map(|(c, body)| (embed(title(&c.text, body)), body.clone())));
             }
-            open.push(Some((why, lean, of_needs, of_offers)));
+            open.push(Some((why, lean, told, titles, of_needs, of_offers)));
         }
         if open.iter().all(Option::is_none) {
             return Ok(());
@@ -501,11 +565,11 @@ impl Analyzer {
             if tracker.cancelled() {
                 return Err(crate::analyzer::Cancelled.into());
             }
-            let Some((why, lean, of_needs, of_offers)) = open else {
+            let Some((why, lean, told, titles, of_needs, of_offers)) = open else {
                 continue;
             };
-            let needs = t.needs.iter().zip(&lean);
-            let mut all: Vec<(&str, &str)> = needs.map(|(n, b)| (&n.text[..], &b[..])).collect();
+            let needs = titles.iter().zip(&lean);
+            let mut all: Vec<(&str, &str)> = needs.map(|(n, b)| (&n[..], &b[..])).collect();
             let offers = t.offers.iter().zip(&of_offers);
             all.extend(offers.map(|((_, c), (_, b))| (&c.text[..], &b[..])));
             let words = Words::of(&all);
@@ -533,16 +597,29 @@ impl Analyzer {
                     .collect();
                 let meaning = by_meaning.as_deref().map(|m| (m, matched));
                 let mut near = near::pick(&by_words, meaning, &linked);
+                let (mut sure, mut only) = (true, None);
                 if why[i] == Open::IfNews {
                     let news = |k: &usize| {
                         let (w, c) = t.offers[places[*k]];
                         t.with[w].old.is_news(c)
                     };
                     let new: Vec<usize> = (0..places.len()).filter(news).collect();
-                    match near::with_new(near, &by_words, meaning, &new) {
+                    match near::with_new(near.clone(), &by_words, meaning, &new) {
                         Some(with) => near = with,
-                        None => continue,
+                        None => sure = false,
                     }
+                    let unseen = |k: &usize| {
+                        let (w, c) = t.offers[*k];
+                        t.with[w].old.is_unseen(c)
+                    };
+                    let unseen: Vec<usize> = match t.how {
+                        How::Uses => places.iter().copied().filter(unseen).collect(),
+                        _ => vec![],
+                    };
+                    if !sure && unseen.is_empty() {
+                        continue;
+                    }
+                    only = Some(unseen);
                 }
                 near.iter_mut().for_each(|x| x.at = places[x.at]);
                 t.asked.push(Asked {
@@ -550,6 +627,9 @@ impl Analyzer {
                     near,
                     with,
                     body: lean[i].clone(),
+                    told: told[i].clone(),
+                    only,
+                    sure,
                 });
             }
             tokio::task::yield_now().await;
@@ -664,7 +744,9 @@ impl Analyzer {
             let mut f: Fit = now
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
+            let mut fresh: HashSet<String> = HashSet::new();
             for (id, m) in new {
+                fresh.insert(id.clone());
                 let before = with.old.needs.get(&id);
                 let now = f.needs.get(&id);
                 if !now.is_some_and(|x| x.how == "manual" && Some(x) != before) {
@@ -673,8 +755,21 @@ impl Analyzer {
             }
             f.needs.retain(|id, _| there.contains(id.as_str()));
             if all {
-                let offers = with.offers.iter();
-                f.offered = offers.map(|c| (c.id.clone(), c.hash.clone())).collect();
+                // else what is new stays so, for the next comparison
+                if !t.unsure {
+                    // an earlier version did not say which terms it compared with: its results
+                    // stand with those of now
+                    let narrow = !f.wide;
+                    let kept = |n: &&Ability| narrow && !fresh.contains(&n.id);
+                    for n in t.needs.iter().filter(kept) {
+                        if let Some(m) = f.needs.get_mut(&n.id) {
+                            m.terms = t.terms.said(&n.text, &n.body);
+                        }
+                    }
+                    let offers = with.offers.iter();
+                    f.offered = offers.map(|c| (c.id.clone(), c.hash.clone())).collect();
+                    f.wide = true;
+                }
                 f.checked_at = crate::dates::stamp_exact();
             }
             Ok(json!(f))
@@ -859,9 +954,9 @@ impl Analyzer {
                         false => String::new(),
                     },
                     how: "manual".into(),
-                    quote: String::new(),
                     hash,
                     at: at.clone(),
+                    ..Match::default()
                 };
                 f.needs.insert(id, m);
             }
@@ -990,6 +1085,7 @@ mod tests {
                 .map(|c| (c.id.clone(), c.hash.clone()))
                 .collect(),
             checked_at: "2026-01-01T10:00:00Z".into(),
+            wide: true,
             ..Default::default()
         }
     }
@@ -1055,12 +1151,69 @@ mod tests {
         let covered = compared(Some(found(COVERED, &[("P-1", "c1")])), &offers);
         assert_eq!(open(&covered, &new), Open::No);
         // results of earlier versions know only which capabilities there were
-        let old = json!({"needs": missing.needs, "offered": ["P-1"], "checked_at": "x"});
+        let old =
+            json!({"needs": missing.needs, "offered": ["P-1"], "checked_at": "x", "wide": true});
         let old: Fit = serde_json::from_value(old).unwrap();
         assert_eq!(open(&old, &changed), Open::No);
         assert_eq!(open(&old, &new), Open::IfNews);
         let again: Fit = serde_json::from_value(json!(missing)).unwrap();
         assert_eq!(open(&again, &changed), Open::IfNews);
+    }
+
+    #[test]
+    fn what_was_missing_is_looked_for_in_all_that_a_product_can_do() {
+        let need = ability("K-1", "Assembly areas", "n1");
+        let offers = [ability("P-1", "Draw shapes", "c1")];
+        let before = |m: Match| Fit {
+            wide: false,
+            ..compared(Some(m), &offers)
+        };
+        let open = |f: &Fit, how| is_open(how, &need, &[Known::new(Some(f), &offers)], false);
+        // an earlier version looked only at similar words
+        let missing = before(found(MISSING, &[]));
+        assert_eq!(open(&missing, How::Uses), Open::IfNews);
+        assert!(missing.is_unseen(&offers[0]) && !missing.is_news(&offers[0]));
+        assert_eq!(open(&missing, How::Variant), Open::No);
+        let covered = before(found(COVERED, &[("P-1", "c1")]));
+        assert_eq!(open(&covered, How::Uses), Open::No);
+        let now = compared(Some(found(MISSING, &[])), &offers);
+        assert_eq!(open(&now, How::Uses), Open::No);
+        assert!(!now.is_unseen(&offers[0]) && now.is_unseen(&ability("P-2", "Buffer", "c2")));
+    }
+
+    #[test]
+    fn a_need_is_compared_again_when_a_term_gets_another_meaning() {
+        let need = ability("K-1", "Assembly areas", "n1");
+        let offers = [ability("P-1", "Draw shapes", "c1")];
+        let terms = |of: &[(&str, &str)]| {
+            Terms::new(of.iter().map(|(t, m)| (t.to_string(), m.to_string())))
+        };
+        let open = |told: &[&str], wide, now: &Terms| {
+            let m = Match {
+                terms: told.iter().map(|t| t.to_string()).collect(),
+                ..found(MISSING, &[])
+            };
+            let f = Fit {
+                wide,
+                ..compared(Some(m), &offers)
+            };
+            let known = [Known::new(Some(&f), &offers).with_terms(Some(now))];
+            is_open(How::Uses, &need, &known, false)
+        };
+        let shape = terms(&[("assembly area", "shape on the map"), ("AO", "area")]);
+        assert_eq!(open(&[], true, &shape), Open::Yes);
+        assert_eq!(
+            open(&["assembly area: shape on the map"], true, &shape),
+            Open::No
+        );
+        assert_eq!(open(&["assembly area: a place"], true, &shape), Open::Yes);
+        assert_eq!(
+            open(&["assembly area: a place"], true, &terms(&[])),
+            Open::Yes
+        );
+        assert_eq!(open(&[], true, &terms(&[("AO", "area")])), Open::No);
+        // of an earlier version: only what was left open is looked at again
+        assert_eq!(open(&[], false, &shape), Open::IfNews);
     }
 
     #[test]

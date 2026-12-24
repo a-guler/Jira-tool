@@ -265,6 +265,7 @@ impl World {
                 name: format!("tests:{}>{}", item.id, n.id),
                 key: n.key.clone(),
                 text,
+                ..Entry::default()
             },
         })
     }

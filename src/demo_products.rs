@@ -256,6 +256,16 @@ fn kind_of(key: &str) -> &'static str {
     }
 }
 
+/// The capabilities of the demo are found by their words, so nothing more is likely.
+pub fn glance(user: &str) -> String {
+    let numbers = user.split("=== Need ").skip(1);
+    let numbers = numbers.filter_map(|b| b.split_whitespace().next()?.parse::<u32>().ok());
+    let items: Vec<_> = numbers
+        .map(|n| json!({"n": n, "general": "", "by": []}))
+        .collect();
+    json!({ "items": items }).to_string()
+}
+
 /// Demo verdicts on requirements that several products cover in parts.
 pub fn joint(user: &str) -> String {
     let items: Vec<_> = user

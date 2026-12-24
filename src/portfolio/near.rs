@@ -330,10 +330,49 @@ pub(super) fn with_new(
     any.then_some(near)
 }
 
+/// The capabilities to show with a need once the AI has named likely ones by their titles: the
+/// linked ones, those `named`, then the similar ones while there is room.
+pub(super) fn with_named(near: &[Near], named: &[usize]) -> Vec<Near> {
+    let of = |at: usize| near.iter().find(|x| x.at == at).copied();
+    let mut out: Vec<Near> = near.iter().filter(|x| x.linked).copied().collect();
+    let linked = out.len();
+    let new = named.iter().map(|&at| {
+        of(at).unwrap_or(Near {
+            at,
+            linked: false,
+            like: false,
+        })
+    });
+    for x in new.chain(near.iter().copied()) {
+        if out.len() - linked < MOST && !out.iter().any(|o| o.at == x.at) {
+            out.push(x);
+        }
+    }
+    out
+}
+
 /// Whether somebody linked a need with a capability in Jira, themselves or by a story of it.
 pub(super) fn is_linked(need: &Ability, c: &Ability) -> bool {
     let of_need = |key: &String| *key == need.key || need.stories.contains(key);
     need.links.contains(&c.key) || c.links.iter().any(of_need)
+}
+
+/// The words of a text in the form they have in common with their other forms.
+pub(super) fn stems_of(text: &str) -> Vec<String> {
+    stems(text).collect()
+}
+
+/// Whether a text (with its `words`) uses a term (with the words of its name), in any form.
+pub(super) fn is_called(text: &str, words: &[String], name: &str, of_name: &[String]) -> bool {
+    if of_name.is_empty() {
+        // an abbreviation of two letters
+        return crate::knowledge::mentions(text, name);
+    }
+    let same = |(a, b): (&String, &String)| {
+        let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+        a == b || (short.chars().count() >= 4 && long.starts_with(short.as_str()))
+    };
+    (words.windows(of_name.len())).any(|w| w.iter().zip(of_name).all(same))
 }
 
 /// The two say the same, word for word: the AI need not be asked.
@@ -348,6 +387,18 @@ pub(super) fn is_same(a: &Ability, b: &Ability) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_ai_named_is_shown_before_what_has_similar_words() {
+        let near = |at, linked, like| Near { at, linked, like };
+        let by_words: Vec<Near> = (0..9).map(|i| near(i, i == 8, i < 2)).collect();
+        let shown = with_named(&by_words, &[40, 1]);
+        let places: Vec<usize> = shown.iter().map(|x| x.at).collect();
+        assert_eq!(places, [8, 40, 1, 0, 2, 3, 4, 5, 6]);
+        assert_eq!(shown[1], near(40, false, false));
+        assert_eq!(shown[2], near(1, false, true));
+        assert_eq!(with_named(&[], &[3]), [near(3, false, false)]);
+    }
 
     #[test]
     fn words_count_in_all_their_forms() {
