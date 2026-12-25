@@ -127,10 +127,19 @@ impl Analyzer {
             "similarity" | UNPROVEN => CHECK,
             _ => end.status,
         };
+        // the groups of this app take the place of the component or epic, as on the other pages
+        let mut own = Vec::new();
+        for w in &t.with {
+            own.push(super::groups::groups(&self.store, &w.item.id)?);
+        }
         let shown = a.near.iter().map(|x| {
             let (w, c) = t.offers[x.at];
+            let area = match &own[w] {
+                Some(groups) => groups.of.get(&c.id).map_or("", String::as_str),
+                None => &c.area,
+            };
             json!({
-                "key": c.key, "text": c.text, "area": c.area, "of": t.with[w].item.name,
+                "key": c.key, "text": c.text, "area": area, "of": t.with[w].item.name,
                 "similar": x.like, "linked": x.linked, "characters": c.body.trim().chars().count(),
                 "matched": end.by.iter().any(|b| b.0 == x.at),
             })

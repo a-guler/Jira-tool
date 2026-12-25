@@ -994,6 +994,12 @@ async fn edited_groups_are_kept() {
     // the rest was left without a group on purpose: it is not new
     assert_ne!(with(&shop["groups"], "name", "")["total"], 0);
     assert_eq!(shop["new"], 0);
+    // also where a comparison is shown step by step
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let need = json!({ "need": with(&v["needs"], "key", "KIOSK-1")["id"] });
+    let steps = "/api/portfolio/items/KIOSK/steps";
+    let s = c.send("POST", steps, need).await;
+    assert_eq!(with(&s["shown"], "key", "SHOP-6")["area"], "Find", "{s}");
     // reading again and finding groups leave them alone, unless they are found again
     c.run(json!({"items": ["SHOP"]})).await;
     c.run(json!({"items": ["SHOP"], "groups": true})).await;
