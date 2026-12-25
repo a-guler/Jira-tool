@@ -23,12 +23,12 @@ For each need answer, in this order:
 - act: what has to be done there, in general words and without the names of the project's own field: \
   what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
   record.
-- alike: the one listed capability that comes closest to this act: its key and what it does, in \
-  general words. One short sentence.
-- alike_is: what that capability does, compared with the act: same (the same act), part (a real part \
-  of it) or other (another act, even if about the same things).
+- alike: the one listed capability that comes closest to this act: its key, what it does in general \
+  words, and whether that is the same act, a part of it, or another act. \"X-7 lists records: another \
+  act\".
+- alike_is: the same in one word: same, part or other.
 - by: the capabilities that do the same act or a real part of it, usually one and hardly ever more \
-  than three; none when even the closest one does another act. For each its key, and quote: the words \
+  than three; empty when even the closest one does another act. For each its key, and quote: the words \
   of its title or text that say so, copied exactly and not translated, at most 15 words.
 - delta: what these capabilities leave open or do with another limit, format or condition, so that \
   the project has to add or change it: one short sentence that names the behaviour, limit or \
@@ -38,8 +38,8 @@ For each need answer, in this order:
   fields or units), environment (the platform, installation, power, climate or network it runs in), \
   function (anything else it does), or none without a delta.
 - verdict: covered (the named capabilities do all of it as they are), partial (they do the act or a \
-  real part of it, and the project adds or changes the rest), missing (none of them does the act: the \
-  project has to build it from the ground up), or own (it is not about what a product does but about \
+  real part of it, and the project adds or changes the rest), missing (even the closest one does \
+  another act: the project has to build it from the ground up), or own (it is not about what a product does but about \
   something only this project has, such as its delivery, its installation site, its training or its \
   paperwork).
 - product: for a missing need, the product it would belong to by its subject; else empty.
@@ -73,10 +73,10 @@ For each need answer, in this order:
 - act: what has to be done there, in general words and without the names of the project's own field: \
   what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
   record.
-- alike: the one listed capability that comes closest to this act: its key and what it does, in \
-  general words. One short sentence.
-- alike_is: what that capability does, compared with the act: same (the same act), part (a real part \
-  of it) or other (another act, even if about the same things).
+- alike: the one listed capability that comes closest to this act: its key, what it does in general \
+  words, and whether that is the same act, a part of it, or another act. \"X-7 lists records: another \
+  act\".
+- alike_is: the same in one word: same, part or other.
 - by: those of the capabilities that do this act or a real part of it; none if there is no such one. \
   For each its key, and quote: the words of its title or text that say so, copied exactly and not \
   translated, at most 15 words.
