@@ -49,6 +49,9 @@ pub struct Match {
     /// Of a missing one: the capabilities the AI was shown, the likely ones first
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub seen: Vec<String>,
+    /// Of a missing one: what comes closest, in the AI's words
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub alike: String,
     /// Of a missing one: how the AI was asked, see `judge::ASKED`. 0: by an earlier version, which
     /// called too much missing.
     #[serde(skip_serializing_if = "is_zero")]

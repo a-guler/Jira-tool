@@ -72,6 +72,7 @@ impl World {
         json!({
             "to": to, "name": self.name(to), "version": s.relation.version,
             "seen": seen.collect::<Vec<_>>(),
+            "alike": s.hit.filter(|_| s.status == MISSING).map(|m| m.alike.as_str()),
             "status": s.status,
             "how": s.hit.map(|m| m.how.as_str()), "quote": s.hit.map(|m| m.quote.as_str()),
             "terms": s.hit.map(|m| &m.terms),

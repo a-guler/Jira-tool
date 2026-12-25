@@ -4,16 +4,16 @@ The app shows this list under "What's new". Each version has its changes in Engl
 
 ## 0.98.2
 - Portfolio, comparison: too many requirements were reported as Not in the product. A general capability, for example drawing shapes on a map, now also counts for a special kind of it, such as an assembly area. What the project adds, for example a fixed colour, is the delta. The next comparison checks all requirements that are not in the product again.
-- Portfolio, page of a requirement: when no product provides it, the capabilities it was compared with are listed. If one of them does provide it, select it with Provides it…
-- Portfolio, comparison: when the AI says that a product provides a requirement but its answer does not name a known capability, the result is now To be checked instead of Not in the product.
+- Portfolio, page of a requirement: when no product provides it, the closest capability and all others it was compared with are listed. If one of them does provide it, select it with Provides it…
+- Portfolio, comparison: when an answer of the AI contradicts itself or names no known capability, the result is now To be checked instead of Not in the product.
 - Diagnostics: the report shows how many requirements and capabilities have no description, and how many answers of the AI could not be used.
 - Jira, too many requests: some servers ask to wait 0 seconds. The app then used up all its tries within a second, and some test results were not read. It now waits a little longer after each try.
 - Portfolio, map: no more error when the pointer is on the map while it is being drawn.
 
 ### Türkçe
 - Portföy, karşılaştırma: çok fazla gereksinim Üründe yok olarak gösteriliyordu. Genel bir yetenek, örneğin haritada şekil çizme, artık onun özel bir türü için de geçerlidir, örneğin bir toplanma bölgesi. Projenin eklediği şey, örneğin sabit bir renk, farktır. Sonraki karşılaştırma, üründe olmayan tüm gereksinimleri yeniden kontrol eder.
-- Portföy, gereksinim sayfası: gereksinimi hiçbir ürün karşılamıyorsa karşılaştırıldığı yetenekler listelenir. İçlerinden biri karşılıyorsa Karşılıyor… ile seçin.
-- Portföy, karşılaştırma: yapay zekâ bir ürünün gereksinimi karşıladığını söyler, ancak yanıtında bilinen bir yetenek belirtmezse sonuç artık Üründe yok yerine Kontrol edilmeli olur.
+- Portföy, gereksinim sayfası: gereksinimi hiçbir ürün karşılamıyorsa en yakın yetenek ve karşılaştırıldığı diğer yetenekler listelenir. İçlerinden biri karşılıyorsa Karşılıyor… ile seçin.
+- Portföy, karşılaştırma: yapay zekânın yanıtı kendisiyle çelişirse veya bilinen bir yetenek belirtmezse sonuç artık Üründe yok yerine Kontrol edilmeli olur.
 - Tanılama: rapor, kaç gereksinimin ve yeteneğin açıklaması olmadığını ve yapay zekânın kaç yanıtının kullanılamadığını gösterir.
 - Jira, çok fazla istek: bazı sunucular 0 saniye beklenmesini ister. Uygulama bu durumda tüm denemelerini bir saniye içinde tüketiyor ve bazı test sonuçları okunmuyordu. Artık her denemeden sonra biraz daha uzun bekler.
 - Portföy, harita: harita çizilirken imleç üzerindeyse artık hata oluşmaz.

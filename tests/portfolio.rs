@@ -1214,6 +1214,9 @@ async fn all_about_one_requirement() {
     assert!(!seen.is_empty(), "{gone}");
     assert!(seen.iter().all(|c| c["key"] != "" && c["text"] != ""));
     assert_eq!(pay["seen"], json!([]));
+    let told = |p: &Value| p["alike"].as_str().is_some_and(|t| t.contains("another"));
+    assert!(gone["products"].as_array().unwrap().iter().any(told));
+    assert_eq!(pay["alike"], Value::Null);
     let none = "/api/portfolio/items/KIOSK/requirement?need=none";
     let (status, _) = c.try_send("GET", none, json!(null)).await;
     assert!((400..500).contains(&status), "{status}");

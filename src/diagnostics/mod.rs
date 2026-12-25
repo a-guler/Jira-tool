@@ -360,11 +360,12 @@ impl Run {
                 "Open a requirement that a product should provide: its page shows the capabilities it was compared with. Names of the project can be explained under Terms…",
             );
         }
-        let nameless = n(COMPARED, "Provided, but by no known capability");
+        let nameless = n(COMPARED, "Provided, but by no known capability")
+            + n(COMPARED, "Not provided, but a capability does it");
         if nameless > 0 {
             say(
                 Note,
-                format!("Unusable AI answers: {nameless}. The AI called a requirement provided, but named no capability it was shown."),
+                format!("Unusable AI answers: {nameless}. They contradict themselves or name no capability that was shown."),
                 "They are asked again at the next comparison. If there are many, please send the report, so that the app can read these answers.",
             );
         }

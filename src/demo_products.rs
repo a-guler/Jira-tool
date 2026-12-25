@@ -443,14 +443,22 @@ pub fn fit(user: &str) -> String {
         } else {
             ""
         };
+        let first = caps.lines().find_map(|l| l.strip_prefix("- "));
+        let first = first.and_then(|l| l.split(['|', '(', '[']).next());
+        let (alike, alike_is) = match (verdict, first) {
+            ("missing", Some(c)) => (format!("{}. This is another function.", c.trim()), "other"),
+            ("covered", Some(_)) => (String::new(), "same"),
+            ("partial", Some(_)) => (String::new(), "part"),
+            _ => (String::new(), "other"),
+        };
         let kind = if delta.is_empty() {
             "none"
         } else {
             kind_of(key)
         };
         items.push(
-            json!({"n": n, "by": by, "delta": delta, "kind": kind, "verdict": verdict,
-            "product": product}),
+            json!({"n": n, "act": "", "alike": alike, "alike_is": alike_is, "by": by,
+            "delta": delta, "kind": kind, "verdict": verdict, "product": product}),
         );
     }
     json!({ "items": items }).to_string()

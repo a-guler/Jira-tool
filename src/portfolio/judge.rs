@@ -23,10 +23,13 @@ For each need answer, in this order:
 - act: what has to be done there, in general words and without the names of the project's own field: \
   what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
   record.
-- by: the capabilities that do this act or a real part of it: as few as possible, and only one when it \
-  does all of it. Only capabilities listed under that need; none that is only about the same subject. \
-  For each its key, and quote: the words of its title or text that say so, copied exactly and not \
-  translated, at most 15 words.
+- alike: the one listed capability that comes closest to this act: its key and what it does, in \
+  general words. One short sentence.
+- alike_is: what that capability does, compared with the act: same (the same act), part (a real part \
+  of it) or other (another act, even if about the same things).
+- by: the capabilities that do the same act or a real part of it, usually one and hardly ever more \
+  than three; none when even the closest one does another act. For each its key, and quote: the words \
+  of its title or text that say so, copied exactly and not translated, at most 15 words.
 - delta: what these capabilities leave open or do with another limit, format or condition, so that \
   the project has to add or change it: one short sentence that names the behaviour, limit or \
   condition. Empty when nothing is left open.
@@ -49,7 +52,9 @@ Judge by what is done, not by the words:
   partial.
 - The same word, screen, subject or device is not enough, and neither is something that the project \
   could use on the way: what is done has to be the same. \"Two people approve an invoice\" is missing \
-  in a product that lists and exports invoices, and partial in one where one person approves them.
+  in a product that lists and exports invoices, and partial in one where one person approves them. To \
+  warn of something, to calculate, check, approve or send it is another act than to show, draw, store \
+  or export it.
 - A limit that is as good as the need asks for, or better, covers it: 5 seconds cover \"at least \
   every 10 seconds\", 1000 users cover 200. A weaker limit is partial.
 - When the need states a limit, format or condition that the text does not mention, the verdict is \
@@ -68,6 +73,10 @@ For each need answer, in this order:
 - act: what has to be done there, in general words and without the names of the project's own field: \
   what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
   record.
+- alike: the one listed capability that comes closest to this act: its key and what it does, in \
+  general words. One short sentence.
+- alike_is: what that capability does, compared with the act: same (the same act), part (a real part \
+  of it) or other (another act, even if about the same things).
 - by: those of the capabilities that do this act or a real part of it; none if there is no such one. \
   For each its key, and quote: the words of its title or text that say so, copied exactly and not \
   translated, at most 15 words.
@@ -161,6 +170,13 @@ pub(super) struct NeedVerdict {
     /// order of the alphabet, so that the capabilities are judged by it.
     #[serde(default)]
     act: String,
+    /// The capability that comes closest, and what it does
+    #[serde(default)]
+    alike: String,
+    /// Whether that is what has to be done
+    #[serde(default)]
+    #[schemars(extend("enum" = ["same", "part", "other"]))]
+    alike_is: String,
     /// The capabilities that do it or a part of it
     #[serde(default)]
     by: Vec<Named>,
@@ -369,8 +385,11 @@ impl Target<'_> {
             count(COMPARED, "Provided, but by no known capability", 1);
             return None;
         }
-        if status == MISSING && !by.is_empty() {
-            count(COMPARED, "Not provided, but a capability is named", 1);
+        let alike = v.alike_is.trim().to_lowercase();
+        // "it does the same" and "nothing does it" contradict each other: a person has to look
+        if status == MISSING && (alike == "same" || alike == "part") {
+            count(COMPARED, "Not provided, but a capability does it", 1);
+            return None;
         }
         if status == MISSING || status == OWN {
             by.clear();
@@ -395,15 +414,18 @@ impl Target<'_> {
             kind: if differs { kind_of(&v.kind) } else { "" },
             product,
             how: "ai",
+            alike: clip(&flat(&v.alike), 300),
+            odd: alike == "other",
         })
     }
 
-    /// Whether to look again at what the AI found: it quotes nothing of a capability it names, or
+    /// Whether to look again at what the AI found: it contradicts itself, it quotes nothing of a capability it names, or
     /// none of them is even alike and nobody linked it.
     pub fn is_doubtful(&self, a: &Asked, f: &Finding) -> bool {
         let near = |at: usize| a.near.iter().find(|x| x.at == at);
         let alike = |x: &(usize, String)| near(x.0).is_some_and(|x| x.like || x.linked);
-        !f.by.is_empty() && !(f.by.iter().all(|b| self.quoted(b)) && f.by.iter().any(alike))
+        let clear = f.by.iter().all(|b| self.quoted(b)) && f.by.iter().any(alike);
+        !f.by.is_empty() && (f.odd || !clear)
     }
 
     fn quoted(&self, (at, quote): &(usize, String)) -> bool {
@@ -485,6 +507,7 @@ impl Target<'_> {
             }
             if f.status == MISSING && f.how == "ai" {
                 m.asked = ASKED;
+                m.alike = f.alike.clone();
                 let of = a.near.iter().map(|x| self.offers[x.at]);
                 let mine = of.filter(|(at, _)| *at == w);
                 m.seen = mine.map(|(_, c)| c.id.clone()).collect();
@@ -521,6 +544,10 @@ pub(super) struct Finding {
     pub product: Option<usize>,
     /// See `Match::how`
     pub how: &'static str,
+    /// The capability that comes closest, in the AI's words
+    pub alike: String,
+    /// The AI matched a capability although it called the closest one something else
+    pub odd: bool,
 }
 
 #[cfg(test)]
@@ -676,6 +703,19 @@ mod tests {
             let by = json!([{"key": key, "quote": "customers pay by credit card"}]);
             let f = read(&a, json!({"n": 1, "verdict": "covered", "by": by})).unwrap();
             assert_eq!((f.status, f.by[0].0), (COVERED, 2), "{key}");
+        }
+        // "it does the same" and "nothing does it" contradict each other
+        let v = |alike: &str, verdict: &str| {
+            json!({"n": 1, "alike": "P-1: pays", "alike_is": alike,
+            "verdict": verdict, "by": pay})
+        };
+        assert!(read(&a, v("same", "missing")).is_none());
+        assert!(read(&a, v("Part", "missing")).is_none());
+        let f = read(&a, v("other", "missing")).unwrap();
+        assert_eq!((f.status, f.alike.as_str()), (MISSING, "P-1: pays"));
+        for (alike, doubtful) in [("same", false), ("", false), ("other", true)] {
+            let f = read(&a, v(alike, "partial")).unwrap();
+            assert_eq!(t.is_doubtful(&a, &f), doubtful, "{alike}");
         }
         // in every form that a model may answer in
         let schema = crate::ai::json_schema_for::<ProductMatches>();
