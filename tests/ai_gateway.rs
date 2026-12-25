@@ -861,13 +861,14 @@ async fn one_refusal_does_not_end_a_thinking_level_that_worked() {
     for _ in 0..3 {
         brief(&ai).await.unwrap();
     }
-    let seen = seen.lock().unwrap();
-    let sent: Vec<_> = seen.iter().map(|r| &r.2["reasoning_effort"]).collect();
-    assert_eq!(
-        sent,
-        [&json!("high"), &json!("high"), &Value::Null, &json!("high")]
-    );
-    drop(seen);
+    {
+        let seen = seen.lock().unwrap();
+        let sent: Vec<_> = seen.iter().map(|r| &r.2["reasoning_effort"]).collect();
+        assert_eq!(
+            sent,
+            [&json!("high"), &json!("high"), &Value::Null, &json!("high")]
+        );
+    }
 
     // refused again and again: the server has changed
     let (url, seen) = server(|(_, _, b), n| match b.get("reasoning_effort") {
