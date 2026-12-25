@@ -284,7 +284,7 @@ struct Nothing(Mutex<Vec<String>>);
 impl Ai for Nothing {
     async fn complete(&self, _: &str, user: &str, _: Option<&Value>) -> Result<String> {
         self.0.lock().unwrap().push(user.to_string());
-        let missing = |n| json!({"n": n, "by": [], "verdict": "missing", "delta": "All of it."});
+        let missing = |n| json!({"n": n, "act": "print", "by": [], "verdict": "missing", "delta": "All of it."});
         let n = user.matches("=== Need ").count();
         let items: Vec<Value> = (1..=n).map(missing).collect();
         Ok(json!({ "items": items }).to_string())
