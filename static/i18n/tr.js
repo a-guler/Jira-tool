@@ -2413,6 +2413,15 @@ window.I18N_TR = {
     "Search requirements…": "Gereksinim ara…",
     
     "They are asked again at the next comparison. If there are many, please send the report, so that the app can read these answers.": "Sonraki karşılaştırmada yeniden sorulurlar. Sayıları çoksa uygulamanın bu yanıtları okuyabilmesi için lütfen raporu gönderin.",
+    "Step by step…": "Adım adım…", "Comparison step by step": "Adım adım karşılaştırma", "Which capabilities the AI was given, what it answered, and how the app used the answer": "Yapay zekâya hangi yeteneklerin verildiği, ne yanıtladığı ve uygulamanın yanıtı nasıl kullandığı",
+    "The answer could be used.": "Yanıt kullanılabildi.", "The answer contradicts itself: a capability does the same or a part of it, but the result is Not in the product. It is shown as To be checked.": "Yanıt kendisiyle çelişiyor: bir yetenek aynısını veya bir kısmını yapıyor, ancak sonuç Üründe yok. Kontrol edilmeli olarak gösterilir.",
+    "The answer says that the product provides it, but names none of the capabilities given. It is shown as To be checked.": "Yanıta göre ürün bunu karşılıyor, ancak verilen yeteneklerden hiçbiri belirtilmiyor. Kontrol edilmeli olarak gösterilir.", "The AI gave no usable answer.": "Yapay zekâ kullanılabilir bir yanıt vermedi.",
+    "the same function": "aynı işlev", "a part of it": "bir kısmı", "another function": "başka bir işlev", "Comparing this requirement. This can take a few minutes…": "Bu gereksinim karşılaştırılıyor. Birkaç dakika sürebilir…",
+    "Only keys, numbers and results, for the developer. Texts from Jira are left out.": "Geliştirici için yalnızca anahtarlar, sayılar ve sonuçlar. Jira'daki metinler eklenmez.", "Copy without texts": "Metinler olmadan kopyala", "Copied, without texts from Jira.": "Jira metinleri olmadan kopyalandı.",
+    "Linked in Jira": "Jira'da bağlantılı", "Similar text": "Benzer metin", "Named by the AI or next in similarity": "Yapay zekâ belirtti veya benzerlikte sonraki", "4. Second check of the match": "4. Eşleşmenin ikinci kontrolü", "3. Answer of the AI": "3. Yapay zekânın yanıtı",
+    "What has to be done:": "Yapılması gereken:", "Provided by:": "Karşılayan:", "no capability": "hiçbir yetenek", "This only shows how the result comes about. The saved result stays as it is.": "Burada yalnızca sonucun nasıl oluştuğu gösterilir. Kayıtlı sonuç değişmez.",
+    "1. What was read": "1. Okunanlar", "It has no description: the AI only knows its title.": "Açıklaması yok: yapay zekâ yalnızca başlığını bilir.", "Products:": "Ürünler:", "2. Capabilities given to the AI": "2. Yapay zekâya verilen yetenekler",
+    "From the list of all capabilities, the AI selected none.": "Yapay zekâ, tüm yeteneklerin listesinden hiçbirini seçmedi.", "None: the AI was not asked, and the result is Not in the product.": "Hiçbiri: yapay zekâya sorulmadı ve sonuç Üründe yok.", "Not needed: the project and the product have the same text.": "Gerekmedi: proje ve üründe aynı metin var.",
     "Capabilities of the product": "Ürünün yetenekleri", "Compared capabilities": "Karşılaştırılan yetenekler", "Provides it…": "Karşılıyor…",
     "The most likely ones of the product. According to the AI, none of them provides this requirement.": "Ürünün en olası yetenekleri. Yapay zekâya göre hiçbiri bu gereksinimi karşılamıyor.",
     "The product does provide it, completely or in part": "Ürün bunu tamamen veya kısmen karşılıyor",
@@ -2674,6 +2683,7 @@ window.I18N_TR = {
     [/^Import of the standard (finished|failed)$/, (m, a) => `Standardı içe aktarma ${a === "failed" ? "başarısız" : "tamamlandı"}`], [/^([A-Z][A-Z0-9_]+): Test design from a standard (finished|failed|stopped at the token budget)$/, (m, k, a) => `${k}: Standarttan test tasarımı ${a === "failed" ? "başarısız" : a === "finished" ? "tamamlandı" : "belirteç bütçesinde durdu"}`],
     // privacy and images (0.70)
     [/^(\d+) passwords? or tokens?$/, "$1 parola veya token"], [/^(\d+) email address(?:es)?$/, "$1 e-posta adresi"], [/^(\d+) IP address(?:es)?$/, "$1 IP adresi"], [/^(\d+) numbers?$/, "$1 numara"], [/^(\d+) names?$/, "$1 ad"], [/^(\d+) texts?$/, "$1 metin"],
+    [/^Its description has (\d+) characters\.$/, "Açıklaması $1 karakter."], [/^Selected by the AI from the list of all capabilities: (\d+)$/, "Yapay zekânın tüm yeteneklerin listesinden seçtikleri: $1"],
     [/^([\d.,\s]+) characters$/, "$1 karakter"], [/^(\d+) images?$/, "$1 görüntü"],
     [/^Reads images: yes \('(.+)'\)\.$/, "Görüntü okuma: var ('$1')."], [/^Reads images: no \('([^']+)': (.+)\)\.$/, (m, a, b) => `Görüntü okuma: yok ('${a}': ${tr1(b)}).`], [/^Reads images: not tested \('([^']+)': (.+)\)\.$/, (m, a, b) => `Görüntü okuma: denenmedi ('${a}': ${tr1(b)}).`],
     // specifications, Settings lists (0.69)

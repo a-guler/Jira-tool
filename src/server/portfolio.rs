@@ -24,6 +24,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/portfolio/cancel", post(cancel))
         .route("/api/portfolio/items/{id}/needs", get(needs))
         .route("/api/portfolio/items/{id}/requirement", get(requirement))
+        .route("/api/portfolio/items/{id}/steps", post(steps))
         .route("/api/portfolio/items/{id}/tests", post(draft_tests))
         .route("/api/portfolio/items/{id}/capabilities", get(capabilities))
         .route("/api/portfolio/items/{id}/portfolio.xlsx", get(xlsx))
@@ -440,6 +441,18 @@ async fn requirement(
     Query(q): Query<OneNeed>,
 ) -> ApiResult<Json<Value>> {
     let v = world(&app)?.requirement(&id, &q.need);
+    Ok(Json(v.map_err(wrong)?))
+}
+
+/// The comparison of one requirement step by step. It changes no result.
+async fn steps(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<OneNeed>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let t = Tracker::new("portfolio:steps");
+    let v = a.need_steps(&followed(&app), &id, &b.need, &t).await;
     Ok(Json(v.map_err(wrong)?))
 }
 

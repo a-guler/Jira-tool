@@ -45,6 +45,7 @@ pub mod ready;
 pub mod requests;
 pub mod requirement;
 pub mod scope;
+pub mod steps;
 pub mod terms;
 pub mod trend;
 pub mod views;

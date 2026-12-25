@@ -193,6 +193,15 @@ pub(super) struct NeedVerdict {
     product: String,
 }
 
+impl NeedVerdict {
+    /// "It does the same" and "nothing does it".
+    pub fn contradicts(&self) -> bool {
+        let is = |t: &str, of: &[&str]| of.iter().any(|x| t.trim().eq_ignore_ascii_case(x));
+        is(&self.verdict, &["missing", "not covered", "not_covered"])
+            && is(&self.alike_is, &["same", "part"])
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 struct Named {
     key: String,
@@ -387,9 +396,8 @@ impl Target<'_> {
             count(COMPARED, "Provided, but by no known capability", 1);
             return None;
         }
-        let alike = v.alike_is.trim().to_lowercase();
-        // "it does the same" and "nothing does it" contradict each other: a person has to look
-        if status == MISSING && (alike == "same" || alike == "part") {
+        // a person has to look
+        if v.contradicts() {
             count(COMPARED, "Not provided, but a capability does it", 1);
             return None;
         }
@@ -417,7 +425,7 @@ impl Target<'_> {
             product,
             how: "ai",
             alike: clip(&flat(&v.alike), 300),
-            odd: alike == "other",
+            odd: v.alike_is.trim().eq_ignore_ascii_case("other"),
         })
     }
 

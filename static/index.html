@@ -3435,6 +3435,7 @@ async function needPage() {
     el("div", { class: "toolbar" }, back, el("b", { translate: "no" }, v.name), el("span", { class: "grow" }),
       listed && likely ? el("button", { class: "small primary", onclick: () => confirmFit([x.id]) }, "Confirm the match") : null, listed && matched(x) ? el("button", { class: "small", onclick: () => rejectFit([x.id]) }, "Reject the match") : null,
       listed && ["missing", "partial", "check"].includes(x.status) ? el("button", { class: "small", title: "The product has it under another name? State what the name in this requirement means, and it is compared again.", onclick: () => editTerms(v.id, x.text) }, "Explain a term…") : null,
+      o.products.length ? el("button", { class: "small", title: "Which capabilities the AI was given, what it answered, and how the app used the answer", onclick: () => needSteps(v.id, x.id) }, "Step by step…") : null,
       listed ? el("button", { class: "small", onclick: () => decideFit([x.id]) }, "Set the result…") : null, el("button", { class: "small" + (likely || o.decides === "own" ? "" : " primary"), onclick: () => draftTests(v, [x]) }, "Draft tests")),
     el("div", { class: "card pf-need1" }, el("div", { class: "muted pf-sub" }, pfKey(x), x.doc ? [" ", el("span", { translate: "no" }, x.doc)] : null, x.area ? [" · ", el("span", { translate: "no" }, x.area)] : null, x.status_jira ? [" · ", el("span", { translate: "no" }, x.status_jira)] : null, x.doc && x.stories.length ? [" · ", x.stories.map((s, i) => [i ? ", " : "", jk(s)])] : null),
       el("h2", { translate: "no" }, x.text), el("div", { class: "pf-tags" }, fitChip(x.status), verChip(x.verified !== "no_test" || !(x.tests + x.product_tests) ? x.verified : x.joint ? "no_joint" : "no_delta", tr1("Last result of its tests")), differs ? [...deltaTags(x).childNodes] : null),
@@ -3446,6 +3447,40 @@ async function needPage() {
       o.drafts.length ? el("div", { class: "pf-dr" }, el("span", { class: "muted" }, "Test drafts:"), el("ul", {}, o.drafts.map(d => el("li", {}, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openNeedDrafts(o.project, x.story) }, d.title), d.status === "approved" ? [" ", el("span", { class: "muted" }, "approved")] : null)))) : null),
     issues.length ? card("NCRs and bugs", null, table(["Issue", "Belongs to", "Severity", "Status"], issues.map(issueRow))) : null,
     o.also.length ? card("Similar requirements of other projects", "Same text or same capability of the product", table(["Requirement", "Project", "Result", "Tests"], o.also.map(alsoRow))) : null);
+}
+// The comparison of one requirement step by step. It changes no result.
+const READ = { ok: ["The answer could be used.", ""], contradiction: ["The answer contradicts itself: a capability does the same or a part of it, but the result is Not in the product. It is shown as To be checked.", "s-mid"], nameless: ["The answer says that the product provides it, but names none of the capabilities given. It is shown as To be checked.", "s-mid"], none: ["The AI gave no usable answer.", "s-bad"] };
+const SAME = { same: "the same function", part: "a part of it", other: "another function" };
+async function needSteps(id, need) {
+  const body = el("div", { class: "dg-body" }, el("p", { class: "muted" }, "Comparing this requirement. This can take a few minutes…"));
+  const copy = el("button", { type: "button", disabled: true, title: "Only keys, numbers and results, for the developer. Texts from Jira are left out." }, "Copy without texts");
+  const dlg = el("dialog", { class: "askdlg dgdlg", "aria-label": "Comparison step by step" }, el("h2", {}, "Comparison step by step"), body, el("div", { class: "ask-acts" }, copy, el("button", { type: "button", class: "primary", onclick: () => dlg.close() }, "Close")));
+  dlg.addEventListener("close", () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  let r; try { r = await api(`/api/portfolio/items/${encodeURIComponent(id)}/steps`, { method: "POST", body: JSON.stringify({ need }) }); } catch (e) { return fill(body, errorBox(e.message)); }
+  const text = t => el("span", { translate: "no" }, t), line = (head, ...rest) => el("p", {}, el("b", {}, head), " ", rest);
+  const why = c => [c.linked ? "Linked in Jira" : null, c.similar ? "Similar text" : null, !c.linked && !c.similar ? "Named by the AI or next in similarity" : null].filter(Boolean).map((t, i) => [i ? ", " : "", el("span", {}, t)]);
+  const step = (s, i) => {
+    const a = s.answer;
+    return [el("h4", {}, i ? "4. Second check of the match" : "3. Answer of the AI"),
+      a ? [a.act ? line("What has to be done:", text(a.act)) : null,
+        a.alike ? line("Closest capability:", text(a.alike), SAME[a.alike_is] ? [" (", el("span", {}, SAME[a.alike_is]), ")"] : null) : null,
+        line("Provided by:", s.by.length ? text(s.by.join(", ")) : el("span", {}, "no capability")), a.delta ? line("Delta:", text(a.delta)) : null] : null,
+      el("p", { class: READ[s.read][1] }, READ[s.read][0]), s.error ? el("div", { class: "test-result bad", translate: "no" }, s.error) : null,
+      el("details", {}, el("summary", {}, "Question and answer"), el("pre", { class: "sent", translate: "no" }, s.sent), a ? el("pre", { class: "sent", translate: "no" }, JSON.stringify(a, null, 1)) : null)];
+  };
+  fill(body, el("p", { class: "muted" }, "This only shows how the result comes about. The saved result stays as it is."),
+    el("h4", {}, "1. What was read"), line("Requirement:", text(r.text)), el("p", {}, r.characters ? `Its description has ${r.characters} characters.` : "It has no description: the AI only knows its title."),
+    line("Products:", text(r.products.join(", ")), " · ", el("span", {}, plural(r.capabilities, "capability", "capabilities"))),
+    el("h4", {}, "2. Capabilities given to the AI"),
+    r.list_error ? el("div", { class: "test-result bad", translate: "no" }, r.list_error) : el("p", {}, r.named ? `Selected by the AI from the list of all capabilities: ${r.named}` : "From the list of all capabilities, the AI selected none."),
+    r.shown.length ? el("div", { class: "tbl-scroll" }, el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["Capability", "Capability group", "Reason", "Description", "Match"].map(h => el("th", {}, h)))),
+      el("tbody", {}, r.shown.map(c => el("tr", { "data-shown": c.key }, el("td", {}, el("b", { class: "jkey", translate: "no" }, c.key), " ", text(c.text)), el("td", { translate: "no" }, c.area || "–"), el("td", {}, why(c)), el("td", {}, c.characters ? `${c.characters} characters` : "none"), el("td", {}, c.matched ? "✓" : "–")))))) : el("p", {}, "None: the AI was not asked, and the result is Not in the product."),
+    r.same ? [el("h4", {}, "3. Answer of the AI"), el("p", {}, "Not needed: the project and the product have the same text.")] : r.steps.map(step),
+    el("h4", {}, "Result"), el("p", {}, fitChip(r.status), " ", el("span", { class: "muted" }, BASIS[r.how] || "")));
+  const lines = [`Step by step (no texts), requirement ${r.key || "without a key"}`, `description: ${r.characters} characters; products ${r.products.length}, capabilities ${r.capabilities}`, `named in the list: ${r.named ?? "not asked"}${r.list_error ? "; the list was not checked" : ""}`,
+    ...r.shown.map(c => `  ${c.key || "?"}: ${[c.linked && "linked", c.similar && "similar", c.matched && "MATCHED"].filter(Boolean).join(", ") || "-"}; description ${c.characters}`),
+    ...(r.same ? ["same text in the product"] : r.steps.map((s, i) => `answer ${i + 1}: ${s.read}; verdict ${s.answer?.verdict || "-"}; closest is ${s.answer?.alike_is || "-"}; named ${s.answer?.by?.length ?? "-"}, known ${s.by.length}; quotes ${s.answer?.by?.filter(b => b.quote).length ?? "-"}`)), `result: ${r.status} (${r.how})`].join("\n");
+  copy.disabled = false; copy.onclick = () => { navigator.clipboard?.writeText(lines).then(() => msg("Copied, without texts from Jira."), () => copyBox(lines)) ?? copyBox(lines); };
 }
 async function putFit(body) {
   try { await api("/api/portfolio/match", { method: "PUT", body: JSON.stringify(body) }); } catch (e) { return msg("Error: " + e.message); }

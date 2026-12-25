@@ -233,6 +233,40 @@ async fn needs_deltas_and_scope() {
     assert_eq!(status, 404);
 }
 
+/// What the AI is shown for one requirement and what it answers can be followed, and nothing is
+/// changed by looking.
+#[tokio::test]
+async fn one_requirement_step_by_step() {
+    let c = Client::compared().await;
+    let v = c.get("/api/portfolio/items/KIOSK/needs").await;
+    let steps = |k: &str| {
+        let need = with(&v["needs"], "key", k)["id"].clone();
+        c.send(
+            "POST",
+            "/api/portfolio/items/KIOSK/steps",
+            json!({ "need": need }),
+        )
+    };
+    for (key, status) in [("KIOSK-2", "partial"), ("KIOSK-6", "missing")] {
+        let s = steps(key).await;
+        assert_eq!((&s["key"], &s["status"]), (&json!(key), &json!(status)));
+        assert!(s["capabilities"].as_u64().unwrap() > 3, "{s}");
+        assert!(!list(&s["shown"]).is_empty(), "{s}");
+        let first = &s["steps"][0];
+        assert_eq!(first["read"], "ok", "{first}");
+        assert!(!first["sent"].as_str().unwrap().is_empty() && !first["answer"].is_null());
+        let matched = list(&s["shown"]).iter().filter(|x| x["matched"] == true);
+        assert_eq!(matched.count() > 0, status == "partial", "{s}");
+    }
+    let after = c.get("/api/portfolio/items/KIOSK/needs").await;
+    assert_eq!(after["needs"], v["needs"]);
+    for (item, need, code) in [("NOPE", "x", 404), ("KIOSK", "nope", 400)] {
+        let path = format!("/api/portfolio/items/{item}/steps");
+        let (status, _) = c.try_send("POST", &path, json!({ "need": need })).await;
+        assert_eq!(status, code, "{item} {need}");
+    }
+}
+
 #[tokio::test]
 async fn manual_results_are_kept() {
     let c = Client::compared().await;

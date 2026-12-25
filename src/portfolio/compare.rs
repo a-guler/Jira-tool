@@ -527,7 +527,7 @@ impl Analyzer {
     }
 
     /// Which needs are to be compared, each with the capabilities it may be about: `Target::asked`.
-    async fn look_for_candidates(
+    pub(super) async fn look_for_candidates(
         &self,
         targets: &mut [Target<'_>],
         again: bool,
