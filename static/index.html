@@ -500,7 +500,7 @@
   .pf-terms { margin:0 0 12px; padding-left:18px; font-size:13px; }
   .pf-col { display:grid; gap:12px; align-content:start; min-width:0; } .pf-col > .card { margin:0; min-width:0; } .pf-take { margin-top:5px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   table.ptable.pf-var td { vertical-align:top; } .pf-var th.pf-vc { min-width:150px; } .pf-var td.pf-vc .fit { margin-right:2px; } .pf-vc .pf-sub { margin-top:2px; } .pf-var .pf-no { color:var(--muted); }  .pf-edit tr.on td { background:var(--accent-soft); } .pf-edit input { width:100%; min-width:110px; } .pf-edit td:first-child input { min-width:170px; } .pf-edit td { padding:5px 8px; } .pf-edit .lr-row select { max-width:230px; } dialog.askdlg.wide:has(.pf-edit) { width:min(1160px, 96vw); max-width:none; } .pf-edit .jp select { max-width:140px; } .pf-edit th { white-space:nowrap; }
-  .askdlg .ask-label > textarea { width:100%; } .askdlg .pf-caps label > b { flex:none; } .askdlg .pf-caps { grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); padding:2px; }
+  .askdlg .ask-label > textarea { width:100%; } .askdlg .pf-caps label > b { flex:none; } .askdlg .pf-caps { grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); padding:2px; } .askdlg .pf-one { grid-template-columns:1fr; } .askdlg .pf-one label > b { flex:0 1 auto; }
   table.ptable .pname .kind-tag { display:inline-block; margin:2px 0; vertical-align:middle; min-width:0; } table.ptable .pname > span:has(.kind-tag) > span { vertical-align:middle; }
   .pf-needs td.pt-go, .pf-matrix td.pt-go { position:sticky; right:0; background:var(--card); } .pf-matrix .status { white-space:nowrap; } #msg a, #msg button { color:inherit; text-decoration:underline; }
   ul.att { list-style:none; margin:0; padding:0; } ul.att li { display:flex; align-items:center; gap:10px; padding:8px 0 8px 12px; border-top:1px solid var(--line); border-left:3px solid transparent; }
@@ -2607,8 +2607,23 @@ function aiCalls({ items = [], family = "", again = false } = {}) {
 }
 async function comparePf(body = {}) {
   const n = aiCalls(body);
-  if (n >= 50 && !await ask([`This comparison sends about ${n} requests to the AI and can take a long time. You can continue working in the meantime.`, "Results are kept as they arrive. A cancelled comparison continues where it stopped.", "To compare a single project, open it under Projects and select Compare there."], { title: "Start the comparison?", ok: "Compare" })) return;
+  if (n >= 50 && !await ask([`This comparison sends about ${n} requests to the AI and can take a long time. You can continue working in the meantime.`, "Results are kept as they arrive. A cancelled comparison continues where it stopped.", "To compare only some projects, select Compare selected projects… in the menu next to Compare."], { title: "Start the comparison?", ok: "Compare" })) return;
   return runPf({ ...body, compare: true });
+}
+// What uses a product has requirements to compare.
+const comparable = () => PF.data.items.filter(i => i.counts).sort((a, b) => (a.kind === "product") - (b.kind === "product") || a.name.localeCompare(b.name));
+async function compareSome() {
+  const all = comparable(), chosen = new Set(), list = el("div", { class: "pick-list pf-caps pf-one" }), wrong = el("p", { class: "s-bad", hidden: "" }), calls = el("p", { class: "muted" });
+  const again = el("input", { type: "checkbox", onchange: () => count() }), q = el("input", { type: "search", class: "search", placeholder: "Search projects…", "aria-label": tr1("Search projects…"), oninput: () => draw() });
+  const count = () => { wrong.hidden = true; fill(calls, chosen.size ? `Up to about ${plural(aiCalls({ items: [...chosen], again: again.checked }), "AI request")}.` : "Select one or more projects."); };
+  const draw = () => fill(list, all.filter(i => `${i.id} ${i.name}`.toLowerCase().includes(q.value.trim().toLowerCase())).map(i => el("label", { "data-pick": i.id }, el("input", { type: "checkbox", ...(chosen.has(i.id) ? { checked: "" } : {}), onchange: e => { e.target.checked ? chosen.add(i.id) : chosen.delete(i.id); count(); } }),
+    el("b", { translate: "no" }, i.name), el("span", { class: "muted" }, i.to_compare ? `${i.to_compare} of ${plural(i.needs, "requirement")} to compare` : "no changes since the last comparison"))));
+  draw(); count();
+  const r = await askForm({ title: "Compare selected projects", ok: "Compare", focus: "input" }, [all.length > 8 ? q : null, list, el("label", { class: "check" }, again, " ", el("span", {}, "Also compare requirements that have not changed")), calls, wrong].filter(Boolean), () => {
+    if (!chosen.size) { fill(wrong, "Select at least one project."); wrong.hidden = false; return null; }
+    return { items: [...chosen], again: again.checked };
+  });
+  if (r) comparePf(r);
 }
 // How much a comparison would look at: needs of all or of some items, stories of the variants.
 const toCompare = ids => PF.data.items.filter(i => !ids?.length || ids.includes(i.id)).reduce((n, i) => n + i.to_compare, 0);
@@ -2620,6 +2635,7 @@ function compareBtn({ items = [], family = "" } = {}) {
   return el("div", { class: "split" }, el("button", { type: "button", class: cls, title: family ? "Compares the stories of the variants. Only new and changed stories are sent to the AI." : "Compares project requirements with the capabilities of the products in use. Only new and changed requirements are sent to the AI.", onclick: () => comparePf({ items, family }) }, label),
     menuBtn("▾", [{ label: "Compare new and changed entries", hint: "Unchanged entries retain their result. " + calls(false), onclick: () => comparePf({ items, family }) },
       { label: "Repeat the full comparison", hint: "Asks the AI about every requirement again. Manual results are retained. " + calls(true), onclick: () => comparePf({ items, family, again: true }) },
+      !items.length && !family && comparable().length > 1 ? { label: "Compare selected projects…", hint: "Only the projects and products you select", onclick: () => compareSome() } : null,
       items.length === 1 ? { label: "Terms…", hint: "What names in Jira mean in general words, for the comparison", onclick: () => editTerms(items[0]) } : null], { cls, title: "More ways to compare", aria: "More ways to compare" }));
 }
 
@@ -2676,6 +2692,7 @@ const numCell = (n, cls = "") => el("td", { class: "num" }, n ? el("span", { cla
 // A few names of many, the others in the title.
 const someNames = (l, most = 2) => l.length ? el("span", { translate: "no", title: l.length > most ? l.join("\n") : null }, l.slice(0, most).join(", ") + (l.length > most ? ` +${l.length - most}` : "")) : el("span", { class: "muted" }, "–");
 const pfMenu = i => menuBtn("⋯", [i.used_by.length || i.kind === "product" ? { label: "Capabilities", onclick: () => openCaps(i.id, "matrix") } : null, i.counts ? { label: "Requirements and deltas", onclick: () => openNeeds(i.id, "", "", "needs") } : null,
+  i.counts ? { label: i.kind === "product" ? "Compare this product" : "Compare this project", hint: i.to_compare ? `${i.to_compare} of ${plural(i.needs, "requirement")} to compare` : "no changes since the last comparison", onclick: () => comparePf({ items: [i.id] }) } : null,
   i.counts ? { label: "Test scope", hint: "Applicable product tests and the additional tests the project requires", onclick: () => openNeeds(i.id, "", "", "scope") } : null, i.family ? { label: "Variants", onclick: () => openFamily(i.family) } : null,
   { label: "Status report", onclick: () => openReport((i.kind === "product" ? "product:" : "project:") + i.id) }, { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", LEAD.by?.get(i.id) ? { label: "Analyze with AI", hint: LEAD.by.get(i.id).last_analysed ? `Last analysed ${ago(LEAD.by.get(i.id).last_analysed)}` : "Never analysed", disabled: !!LEAD.by.get(i.id).running, onclick: () => analyzeNow(i.project) } : null, { label: "Terms…", hint: "What names in Jira mean in general words, for the comparison", onclick: () => editTerms(i.id) }, { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" });
 const kpiTile = (v, label, { sub, cls, go, bar } = {}) => el(go ? "button" : "div", { type: go ? "button" : null, class: "kpi dk" + (go ? " go" : ""), onclick: go || null },
@@ -3361,8 +3378,8 @@ function needsList(v) {
     return el("tr", { "data-text": [x.key, x.text, x.area, delta, ...by.flatMap(b => [b.name, ...b.caps.flatMap(c => [c.key, c.text])])].join(" ").toLowerCase(), "data-need": x.id },
       el("td", { class: "ck" }, el("input", { type: "checkbox", "aria-label": `Select ${x.key}`, ...(PF.picked.has(x.id) ? { checked: "" } : {}), onchange: e => { e.target.checked ? PF.picked.add(x.id) : PF.picked.delete(x.id); renderNeeds(); } })),
       el("td", {}, pfKey(x), x.doc ? el("span", { class: "muted pf-sub", translate: "no" }, " " + x.doc) : null, needName(v.id, x)),
-      el("td", {}, fitChip(x.status), x.status === "partial" && !x.joint && x.by.filter(b => b.status === "partial").every(b => b.coming) ? el("div", { class: "pf-sub f-latx" }, FIT[x.by.some(b => b.status === "partial" && b.unfinished) ? "unfinished" : "later"][0]) : null, whole ? el("div", { class: "muted pf-sub" }, "by several products together") : null, byHand ? el("div", { class: "muted pf-sub" }, "set manually") : x.status === "check" ? el("div", { class: "muted pf-sub", title: x.by.some(b => b.how === "unproven") ? "The AI named these capabilities, but nothing in their text shows that they do what the requirement asks for." : "The AI returned no result for this requirement. The listed capabilities have a similar text or are linked in Jira." }, x.by.some(b => b.how === "unproven") ? "not shown by the product's text" : by.length ? "similar text or link only" : "no AI result") : null),
-      el("td", {}, by.map(b => el("div", { class: "pf-by" }, v.products.length > 1 ? el("span", { class: "muted", translate: "no" }, b.name + ": ") : null, b.caps.map(c => el("div", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text), c.open_issues ? [" ", el("button", { type: "button", class: "wchip mid", onclick: () => openImpact(c.key) }, plural(c.open_issues, "open issue"))] : null, c.waits ? el("div", { class: "pf-sub f-latx" }, capWaits(c)) : null)),
+      el("td", {}, fitChip(x.status), x.status === "partial" && !x.joint && x.by.filter(b => b.status === "partial").every(b => b.coming) ? el("div", { class: "pf-sub f-latx" }, FIT[x.by.some(b => b.status === "partial" && b.unfinished) ? "unfinished" : "later"][0]) : null, whole ? el("div", { class: "muted pf-sub" }, "by several products together") : null, byHand ? el("div", { class: "muted pf-sub" }, "set manually") : x.status === "check" ? el("div", { class: "muted pf-sub", title: x.by.some(b => b.how === "through") ? BASIS.through : x.by.some(b => b.how === "unproven") ? "The AI named these capabilities, but nothing in their text shows that they do what the requirement asks for." : "The AI returned no result for this requirement. The listed capabilities have a similar text or are linked in Jira." }, x.by.some(b => b.how === "through") ? "found through another product" : x.by.some(b => b.how === "unproven") ? "not shown by the product's text" : by.length ? "similar text or link only" : "no AI result") : null),
+      el("td", {}, by.map(b => el("div", { class: "pf-by" }, b.via ? el("div", { class: "muted pf-sub" }, el("span", { translate: "no" }, b.name), ", ", viaOf(b)) : v.products.length > 1 ? el("span", { class: "muted", translate: "no" }, b.name + ": ") : null, b.caps.map(c => el("div", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text), c.open_issues ? [" ", el("button", { type: "button", class: "wchip mid", onclick: () => openImpact(c.key) }, plural(c.open_issues, "open issue"))] : null, c.waits ? el("div", { class: "pf-sub f-latx" }, capWaits(c)) : null)),
           b.quote && !isTitle(b) ? el("div", { class: "pf-sub muted pf-quote", title: "Text of the product that shows the match" }, el("q", { translate: "no" }, b.quote)) : null,
           b.from_version ? el("div", { class: "pf-sub f-latx" }, `from version ${b.from_version}, in use: ${b.used_version}`) : null, b.cap_changed ? el("div", { class: "pf-sub s-mid" }, "capability changed since the comparison") : null, b.need_changed ? el("div", { class: "pf-sub s-mid" }, "requirement changed since the comparison") : null)), by.length ? null : el("span", { class: "muted" }, "–")),
       el("td", { class: "pf-delta" }, delta ? el("div", { translate: "no" }, delta) : el("span", { class: "muted" }, "–"), deltaTags(x)),
@@ -3398,7 +3415,8 @@ async function draftTests(v, rows) {
 // NCRs and bugs, and who else needs the same
 // A quote that is only the title of the capability is shown already.
 const isTitle = p => p.caps.some(c => c.text.toLowerCase() === p.quote.trim().toLowerCase());
-const BASIS = { ai: "Assessed by the AI", manual: "Set manually", same: "The project and the product have the same text", shared: "Assessed by the AI together with other products", similarity: "The AI returned no result. These capabilities have a similar text or are linked in Jira.", unproven: "The AI named these capabilities, but nothing in their text shows that they do what the requirement asks for.", none: "The product has no capability with a similar function or text" };
+const viaOf = p => p.via ? [el("span", {}, "through"), " ", el("span", { translate: "no" }, p.via)] : null;
+const BASIS = { through: "The project uses this product only through another one. The AI found the function here. Check whether the other product passes it on to the project.", ai: "Assessed by the AI", manual: "Set manually", same: "The project and the product have the same text", shared: "Assessed by the AI together with other products", similarity: "The AI returned no result. These capabilities have a similar text or are linked in Jira.", unproven: "The AI named these capabilities, but nothing in their text shows that they do what the requirement asks for.", none: "The product has no capability with a similar function or text" };
 const DECIDES = { own: "The project's own tests determine the test result.", product: "The project has no test of its own: the product's tests determine the test result once they have been run in this project.", none: "The project has no test for this requirement. The product's tests do not cover what the project adds or changes.", bare: "The project has no test for this requirement." };
 const MODES = { sum: "Summary", needs: "Requirements and deltas", scope: "Test scope", alike: "Similar projects", base: "Baselines" };
 async function needPage() {
@@ -3414,7 +3432,7 @@ async function needPage() {
   const card = (title, note, ...body) => el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, title), note ? el("span", { class: "muted pf-sub" }, note) : null), body);
   const ran = r => r ? [el("span", { class: "run " + (/^pass/i.test(r.status) ? "pass" : /^fail/i.test(r.status) ? "fail" : "other"), translate: "no" }, r.status), r.execution ? [" ", jk(r.execution)] : null, r.repeat ? el("div", {}, el("span", { class: "run todo", title: VERIFIED.repeat[2] }, "To be repeated")) : null] : el("span", { class: "muted" }, "not run");
   const caps = o.products.flatMap(p => p.caps.map(c => [p, c]));
-  const told = o.products.find(p => p.terms?.length), product = p => el("div", { class: "pf-why1" }, el("div", {}, el("b", { translate: "no" }, p.name), " ", p.version ? el("span", { class: "ver-pill", translate: "no", title: tr1("Version in use") }, p.version) : null, " ", FIT[p.status] ? fitChip(p.status) : el("span", { class: "muted" }, "Provided by or assigned to another product")),
+  const told = o.products.find(p => p.terms?.length), product = p => el("div", { class: "pf-why1", "data-product": p.to }, el("div", {}, el("b", { translate: "no" }, p.name), " ", p.via ? [el("span", { class: "muted" }, viaOf(p)), " "] : null, p.version ? el("span", { class: "ver-pill", translate: "no", title: tr1("Version in use") }, p.version) : null, " ", FIT[p.status] ? fitChip(p.status) : el("span", { class: "muted" }, "Provided by or assigned to another product")),
     el("div", { class: "muted pf-sub" }, el("span", {}, BASIS[p.how] || "Not compared yet"), p.at && BASIS[p.how] ? [" · ", el("span", {}, fmtDay(p.at.slice(0, 10)))] : null),
     p.terms?.length && p === told ? el("div", { class: "muted pf-sub" }, el("span", {}, "Compared with the terms:"), " ", el("span", { translate: "no" }, p.terms.join(" · "))) : null,
     p.quote && !isTitle(p) ? el("div", { class: "pf-sub pf-quote" }, el("span", { class: "muted" }, "Text of the product that shows the match:"), " ", el("q", { translate: "no" }, p.quote)) : null,
@@ -3468,18 +3486,21 @@ async function needSteps(id, need) {
       el("p", { class: READ[s.read][1] }, READ[s.read][0]), s.error ? el("div", { class: "test-result bad", translate: "no" }, s.error) : null,
       el("details", {}, el("summary", {}, "Question and answer"), el("pre", { class: "sent", translate: "no" }, s.sent), a ? el("pre", { class: "sent", translate: "no" }, JSON.stringify(a, null, 1)) : null)];
   };
-  fill(body, el("p", { class: "muted" }, "This only shows how the result comes about. The saved result stays as it is."),
-    el("h4", {}, "1. What was read"), line("Requirement:", text(r.text)), el("p", {}, r.characters ? `Its description has ${r.characters} characters.` : "It has no description: the AI only knows its title."),
-    line("Products:", text(r.products.join(", ")), " · ", el("span", {}, plural(r.capabilities, "capability", "capabilities"))),
+  const part = (r, deep) => [deep ? null : [el("h4", {}, "1. What was read"), line("Requirement:", text(r.text)), el("p", {}, r.characters ? `Its description has ${r.characters} characters.` : "It has no description: the AI only knows its title.")],
+    line("Products:", text(r.products.map((p, i) => r.via[i] ? `${p} (${tr1("through")} ${r.via[i]})` : p).join(", ")), " · ", el("span", {}, plural(r.capabilities, "capability", "capabilities"))),
     el("h4", {}, "2. Capabilities given to the AI"),
     r.list_error ? el("div", { class: "test-result bad", translate: "no" }, r.list_error) : el("p", {}, r.named ? `Selected by the AI from the list of all capabilities: ${r.named}` : "From the list of all capabilities, the AI selected none."),
     r.shown.length ? el("div", { class: "tbl-scroll" }, el("table", { class: "pf" }, el("thead", {}, el("tr", {}, ["Capability", "Capability group", "Reason", "Description", "Match"].map(h => el("th", {}, h)))),
       el("tbody", {}, r.shown.map(c => el("tr", { "data-shown": c.key }, el("td", {}, el("b", { class: "jkey", translate: "no" }, c.key), " ", text(c.text)), el("td", { translate: "no" }, c.area || "–"), el("td", {}, why(c)), el("td", {}, c.characters ? `${c.characters} characters` : "none"), el("td", {}, c.matched ? "✓" : "–")))))) : el("p", {}, "None: the AI was not asked, and the result is Not in the product."),
-    r.same ? [el("h4", {}, "3. Answer of the AI"), el("p", {}, "Not needed: the project and the product have the same text.")] : r.steps.map(step),
-    el("h4", {}, "Result"), el("p", {}, fitChip(r.status), " ", el("span", { class: "muted" }, BASIS[r.how] || "")));
-  const lines = [`Step by step (no texts), requirement ${r.key || "without a key"}`, `description: ${r.characters} characters; products ${r.products.length}, capabilities ${r.capabilities}`, `named in the list: ${r.named ?? "not asked"}${r.list_error ? "; the list was not checked" : ""}`,
+    r.same ? [el("h4", {}, "3. Answer of the AI"), el("p", {}, "Not needed: the project and the product have the same text.")] : r.steps.map(step)];
+  const deep = r.through, found = deep && ["covered", "partial"].includes(deep.status);
+  fill(body, el("p", { class: "muted" }, "This only shows how the result comes about. The saved result stays as it is."), part(r),
+    deep ? [el("h3", { class: "dg-deep" }, "Search in the products used by these products"), part(deep, true)] : null,
+    el("h4", {}, "Result"), found ? el("p", { "data-deep": "" }, fitChip("check"), " ", el("span", { class: "muted" }, BASIS.through)) : el("p", {}, fitChip(r.status), " ", el("span", { class: "muted" }, BASIS[r.how] || "")));
+  const told = r => [`description: ${r.characters} characters; products ${r.products.length}, capabilities ${r.capabilities}`, `named in the list: ${r.named ?? "not asked"}${r.list_error ? "; the list was not checked" : ""}`,
     ...r.shown.map(c => `  ${c.key || "?"}: ${[c.linked && "linked", c.similar && "similar", c.matched && "MATCHED"].filter(Boolean).join(", ") || "-"}; description ${c.characters}`),
-    ...(r.same ? ["same text in the product"] : r.steps.map((s, i) => `answer ${i + 1}: ${s.read}; verdict ${s.answer?.verdict || "-"}; closest is ${s.answer?.alike_is || "-"}; named ${s.answer?.by?.length ?? "-"}, known ${s.by.length}; quotes ${s.answer?.by?.filter(b => b.quote).length ?? "-"}`)), `result: ${r.status} (${r.how})`].join("\n");
+    ...(r.same ? ["same text in the product"] : r.steps.map((s, i) => `answer ${i + 1}: ${s.read}; verdict ${s.answer?.verdict || "-"}; closest is ${s.answer?.alike_is || "-"}; named ${s.answer?.by?.length ?? "-"}, known ${s.by.length}; quotes ${s.answer?.by?.filter(b => b.quote).length ?? "-"}`)), `result: ${r.status} (${r.how})`];
+  const lines = [`Step by step (no texts), requirement ${r.key || "without a key"}`, ...told(r), ...(deep ? ["in the products used by these products:", ...told(deep)] : [])].join("\n");
   copy.disabled = false; copy.onclick = () => { navigator.clipboard?.writeText(lines).then(() => msg("Copied, without texts from Jira."), () => copyBox(lines)) ?? copyBox(lines); };
 }
 async function putFit(body) {
@@ -3503,8 +3524,9 @@ function failedRuns(x) {
 // The capabilities found by their text or a link do provide the requirements.
 async function confirmFit(ids) {
   const v = PF.needs, by = new Map();
-  for (const x of v.needs.filter(x => ids.includes(x.id))) { const to = x.by.find(b => b.status === "check" && b.caps.length).to; by.set(to, [...(by.get(to) || []), x.id]); }
-  try { for (const [to, needs] of by) await api("/api/portfolio/match", { method: "PUT", body: JSON.stringify({ from: v.id, to, needs, status: "covered" }) }); } catch (e) { msg("Error: " + e.message); return again({}); }
+  // a part that was found stays a part, with its delta
+  for (const x of v.needs.filter(x => ids.includes(x.id))) { const b = x.by.find(b => b.status === "check" && b.caps.length), part = b.found === "partial", as = JSON.stringify({ to: b.to, status: part ? "partial" : "covered", delta: part ? b.delta : "", kind: part ? b.kind : "" }); by.set(as, [...(by.get(as) || []), x.id]); }
+  try { for (const [as, needs] of by) await api("/api/portfolio/match", { method: "PUT", body: JSON.stringify({ from: v.id, needs, ...JSON.parse(as) }) }); } catch (e) { msg("Error: " + e.message); return again({}); }
   PF.picked.clear(); again({}); msg("Saved.");
 }
 // The user's own verdict about needs: with which product, what it is, which capabilities, what differs.
@@ -3535,7 +3557,8 @@ async function fitForm(o) {
 // `by`: a capability the user has chosen on the page: { to, cap }.
 function decideFit(ids, by = null) {
   const v = PF.needs, rows = v.needs.filter(x => ids.includes(x.id)), first = rows[0], cur = first.joint ? { to: "*", status: first.status === "partial" ? "partial" : "covered", caps: [], delta: first.delta } : first.by[0], to = by?.to || PF.only || cur?.to || v.products[0].id, joint = rows.every(x => x.together.length);
-  return fitForm({ title: rows.length === 1 ? `Result for ${first.key}` : `Result for ${rows.length} requirements`, from: v.id, to, products: joint ? [...v.products, { id: "*", name: tr1("All products together") }] : v.products, needs: ids, kind: first.kind,
+  const behind = new Map(rows.flatMap(x => x.by.filter(b => b.via).map(b => [b.to, { id: b.to, name: `${b.name} (${tr1("through")} ${b.via})` }]))), products = [...v.products, ...behind.values()];
+  return fitForm({ title: rows.length === 1 ? `Result for ${first.key}` : `Result for ${rows.length} requirements`, from: v.id, to, products: joint ? [...products, { id: "*", name: tr1("All products together") }] : products, needs: ids, kind: first.kind,
     status: by ? "partial" : ["covered", "partial", "missing", "own"].includes(cur?.status) ? cur.status : "covered", states: ["covered", "partial", "missing", "own"].map(s => [s, FIT[s][0]]),
     caps: by ? [by.cap] : cur?.to === to ? cur.caps.map(c => c.id) : [], delta: rows.length === 1 ? cur?.delta || "" : "", capLabel: "Capabilities that provide it", deltaLabel: "Delta (what the project adds or changes)",
     hint: "The manual result is retained in later comparisons until the text of the requirement changes." });

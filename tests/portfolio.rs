@@ -1621,3 +1621,105 @@ async fn terms_tell_what_a_project_means() {
         .await;
     assert_eq!(c.to_compare().await, 1);
 }
+
+/// KIOSK uses SHOP, and SHOP uses PAY.
+fn chain() -> Value {
+    let mut m = map();
+    m["relations"] = json!([
+        {"from": "KIOSK", "to": "SHOP", "kind": "uses", "version": "2.3"},
+        {"from": "SHOP", "to": "PAY", "kind": "uses", "version": "2.0"},
+    ]);
+    m
+}
+
+#[tokio::test]
+async fn what_a_product_leaves_open_is_looked_for_in_those_it_uses() {
+    let ai = Arc::new(Seer::default());
+    let c = Client::seeing(&ai).await;
+    c.send("PUT", "/api/portfolio", chain()).await;
+    // one project alone: what it uses is read as well
+    let one = || c.run(json!({"compare": true, "items": ["KIOSK"]}));
+    let p = one().await;
+    assert!(
+        p["note"]
+            .as_str()
+            .is_none_or(|n| !n.contains("Not checked")),
+        "{p}"
+    );
+    let need = |v: &Value, k: &str| with(&v["needs"], "key", k).clone();
+    let all = || c.get("/api/portfolio/items/KIOSK/needs");
+    let v = all().await;
+    // only PAY refunds a purchase: it may not be passed on by the shop
+    let n = need(&v, "KIOSK-5");
+    assert_eq!(n["status"], "check", "{n}");
+    let by = with(&n["by"], "to", "PAY");
+    assert_eq!(
+        (&by["how"], &by["via"], &by["caps"][0]["key"]),
+        (&json!("through"), &json!("Demo Web Shop"), &json!("PAY-2"))
+    );
+    // what the shop does itself, and what neither of them does
+    let whole = |s: &Value| ["covered", "later", "unfinished"].contains(&s.as_str().unwrap());
+    assert!(whole(&need(&v, "KIOSK-3")["status"]));
+    assert_eq!(need(&v, "KIOSK-10")["status"], "partial");
+    let n = need(&v, "KIOSK-6");
+    assert_eq!(
+        (&n["status"], list(&n["by"]).len()),
+        (&json!("missing"), 1),
+        "{n}"
+    );
+    // nothing has changed: the AI is not asked again
+    let sent = |all: &std::sync::Mutex<Vec<String>>| std::mem::take(&mut *all.lock().unwrap());
+    let first = sent(&ai.full);
+    assert!(first.iter().any(|q| q.contains("PAY-2")), "{first:?}");
+    let pay = first.iter().find(|q| q.contains("PAY-2")).unwrap();
+    assert!(!pay.contains("[KIOSK-3]"), "only what is left: {pay}");
+    one().await;
+    assert!(sent(&ai.full).is_empty());
+
+    // step by step, the products behind come last
+    let id = need(&v, "KIOSK-5")["id"].clone();
+    let path = "/api/portfolio/items/KIOSK/steps";
+    let s = c.send("POST", path, json!({ "need": id })).await;
+    assert_eq!(s["status"], "missing", "{s}");
+    let t = &s["through"];
+    assert_eq!(
+        (&t["status"], &t["via"][0]),
+        (&json!("covered"), &json!("Demo Web Shop"))
+    );
+
+    // to be checked is not in use; confirmed is
+    let say = |status: &str| {
+        let body =
+            json!({"from": "KIOSK", "to": "PAY", "needs": [id], "status": status, "caps": []});
+        c.send("PUT", "/api/portfolio/match", body)
+    };
+    let users = |v: Value| {
+        let refund = with(&v["capabilities"], "key", "PAY-2").clone();
+        let of: Vec<Value> = list(&v["users"]).iter().map(|u| u["id"].clone()).collect();
+        (json!(of), refund["needs"].clone())
+    };
+    let pay = || c.get("/api/portfolio/items/PAY/capabilities");
+    assert_eq!(users(pay().await), (json!(["SHOP"]), json!(0)));
+    say("covered").await;
+    let status = need(&all().await, "KIOSK-5")["status"].clone();
+    assert!(whole(&status), "{status}");
+    let (of, _) = users(pay().await);
+    assert_eq!(of, json!(["SHOP", "KIOSK"]));
+    one().await;
+    assert!(whole(&need(&all().await, "KIOSK-5")["status"]), "it stays");
+    // turned down, it is not in the products
+    say("missing").await;
+    assert_eq!(need(&all().await, "KIOSK-5")["status"], "missing");
+    one().await;
+    assert_eq!(need(&all().await, "KIOSK-5")["status"], "missing");
+    say("auto").await;
+    one().await;
+    assert_eq!(need(&all().await, "KIOSK-5")["status"], "check");
+
+    // used by the project itself, there is nothing left to check
+    c.send("PUT", "/api/portfolio", map()).await;
+    one().await;
+    let n = need(&all().await, "KIOSK-5");
+    assert!(whole(&n["status"]), "{n}");
+    assert!(list(&n["by"]).iter().all(|b| b["how"] != "through"));
+}

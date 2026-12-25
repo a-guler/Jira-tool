@@ -7,15 +7,15 @@ use serde_json::{json, Value};
 
 use super::ask::Entry;
 use super::joint::Joints;
-use super::judge::{Asked, Finding, How, Target, With, ASKED};
+use super::judge::{Asked, Finding, How, Target, With, MISSING_SINCE, WHOLE_SINCE};
 use super::near::{self, Words};
 use super::proof::{self, UNPROVEN};
-use super::read::{Ability, Side};
+use super::read::{Ability, Side, EARLIER_BODY};
 use super::terms::{meanings, Terms};
 use super::{asks_key, fit_key, pair, Followed, Item, Map, Relation};
 use super::{kind_of, CHECK, COVERED, ELSEWHERE, MISSING, OPEN, OWN, PARTIAL};
 use crate::analyzer::{clip, Analyzer};
-use crate::diagnostics::{CHECKED, READ, RESULT, SIMILAR};
+use crate::diagnostics::{BEHIND, CHECKED, READ, RESULT, SIMILAR};
 use crate::progress::{count, trail, Stage, Tracker, Trail};
 use crate::store::Store;
 use crate::stories::Vectors;
@@ -35,7 +35,8 @@ pub struct Match {
     /// "ai" or "manual"; "same": the texts are the same; "shared": it takes other products as well
     /// ([`super::joint`]); "similarity": the AI did not answer, these are only the capabilities with
     /// a similar text or a link; "unproven": the AI named them, but nothing in their text that says
-    /// so; "none": the product has nothing like it
+    /// so; "none": the product has nothing like it; "through": the AI found it in a product that is
+    /// only used through another one, which may not pass it on
     pub how: String,
     /// The words of the capabilities that say so
     pub quote: String,
@@ -52,8 +53,8 @@ pub struct Match {
     /// Of a missing one: what comes closest, in the AI's words
     #[serde(skip_serializing_if = "String::is_empty")]
     pub alike: String,
-    /// Of a missing one: how the AI was asked, see `judge::ASKED`. 0: by an earlier version, which
-    /// called too much missing.
+    /// How the AI was asked, see `judge::ASKED`. 0: by an earlier version, which called too much
+    /// missing.
     #[serde(skip_serializing_if = "is_zero")]
     pub asked: u32,
 }
@@ -66,10 +67,46 @@ impl Match {
     /// The status that counts: what only looks alike is still to be checked.
     pub fn standing(&self) -> &str {
         match self.how.as_str() {
-            "similarity" | UNPROVEN => CHECK,
+            "similarity" | UNPROVEN | THROUGH => CHECK,
             _ => &self.status,
         }
     }
+
+    /// It says that a product does something for the need, or a part of it.
+    fn is_match(&self) -> bool {
+        self.status == COVERED || self.status == PARTIAL
+    }
+
+    /// Of a product that is used through another one: it counts for the need. What the user has
+    /// confirmed always does, what the AI found only as long as it is to be checked.
+    pub(super) fn is_passed_on(&self) -> Option<bool> {
+        match self.how.as_str() {
+            _ if !self.is_match() => None,
+            "manual" => Some(true),
+            THROUGH => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// How a match is marked with a product that is used through another one, see `Match::how`.
+pub const THROUGH: &str = "through";
+
+/// What the products an item uses leave open for a need: they were compared with it, and none of
+/// them has anything for it. `all`: the matches with each of them, None where there is none. What
+/// the user has said about all of them stays.
+pub(super) fn is_left<'a>(all: impl Iterator<Item = Option<&'a Match>>) -> bool {
+    let (mut missing, mut found) = (false, false);
+    for m in all {
+        let Some(m) = m else { return false };
+        match m.standing() {
+            MISSING => missing = true,
+            ELSEWHERE => {}
+            _ => return false,
+        }
+        found |= m.how != "manual";
+    }
+    missing && found
 }
 
 /// The comparison of a relation.
@@ -181,7 +218,12 @@ impl<'a> Known<'a> {
             || (r != How::Variant && proof::claims(m) && m.quote.is_empty())
             || (m.caps.iter()).any(|(id, h)| self.offers.get(id.as_str()) != Some(&h.as_str()))
             || (r == How::Uses && self.is_renamed(need, m))
-            || (r == How::Uses && m.how == "ai" && m.status == MISSING && m.asked < ASKED)
+            || (r == How::Uses && m.how == "ai" && m.status == MISSING && m.asked < MISSING_SINCE)
+            // the end of a long text was not looked at
+            || (r == How::Uses
+                && ["ai", super::judge::SHARED].contains(&m.how.as_str())
+                && m.asked < WHOLE_SINCE
+                && need.body.chars().count() > EARLIER_BODY)
     }
 }
 
@@ -210,7 +252,8 @@ pub(super) fn is_open(how: How, need: &Ability, all: &[Known], together: bool) -
         return Open::Yes;
     }
     // what one product does need not be looked for in the others
-    if together || hits.iter().flatten().any(|m| provided(m.standing())) {
+    let done = |m: &&Match| provided(m.standing()) || m.how == THROUGH;
+    if together || hits.iter().flatten().any(done) {
         return Open::No;
     }
     let said = |m: &&Match| m.status != ELSEWHERE;
@@ -352,10 +395,25 @@ impl Analyzer {
         if again {
             self.forget_answers(&relations, ids, family)?;
         }
-        let there = |id: &str| relations.iter().any(|r| r.from == id || r.to == id);
-        let items: Vec<Item> = map.items.iter().filter(|i| there(&i.id)).cloned().collect();
         let uses = relations.iter().filter(|r| !r.is_variant());
         let users: BTreeSet<String> = uses.clone().map(|r| r.from.clone()).collect();
+        let mut through = map.through();
+        through.retain(|r| users.contains(&r.from));
+        if known {
+            // relations that were never compared are left to the user
+            let mut before = Vec::new();
+            for r in through {
+                if fit(&self.store, &r)?.is_some_and(|f| !f.checked_at.is_empty()) {
+                    before.push(r);
+                }
+            }
+            through = before;
+        }
+        let there = |id: &str| {
+            let of = |r: &Relation| r.from == id || r.to == id;
+            relations.iter().any(|r| of(r)) || through.iter().any(of)
+        };
+        let items: Vec<Item> = map.items.iter().filter(|i| there(&i.id)).cloned().collect();
         let asked_of: Vec<&Relation> = uses.filter(|r| !r.makes()).copied().collect();
         let (sides, errors) = self.read_items(&items, tracker).await?;
         let mut notes: Vec<String> = errors
@@ -396,6 +454,7 @@ impl Analyzer {
                         _ => Terms::default(),
                     },
                     unsure: false,
+                    through: false,
                 }),
             }
         }
@@ -429,6 +488,18 @@ impl Analyzer {
             notes.extend((!notes.contains(&why)).then_some(why));
         }
         drop(targets);
+        let deep = self
+            .compare_through(&map, &through, &sides, again, tracker)
+            .await?;
+        if deep.unchecked > 0 {
+            notes.push(format!(
+                "Not checked in the products that the products use: {}. They are checked again at \
+                 the next comparison.",
+                deep.unchecked
+            ));
+            let why = deep.why.map(|e| format!("Reason: {e:#}"));
+            notes.extend(why.filter(|w| !notes.contains(w)));
+        }
         let (map, sides) = (&map, &sides);
         let (apart, why) = self
             .judge_together(followed, &users, sides, done.together, again, tracker)
@@ -498,6 +569,80 @@ impl Analyzer {
             self.store.put_setting(REPEAT_KEY, &Value::Null)?;
         }
         Ok(notes.join("\n"))
+    }
+
+    /// What the products an item uses leave open is looked for in the products that those use.
+    async fn compare_through(
+        &self,
+        map: &Map,
+        through: &[Relation],
+        sides: &HashMap<String, Side>,
+        again: bool,
+        tracker: &Tracker,
+    ) -> Result<Compared> {
+        let none = Compared::default;
+        let mut open: Vec<(&Item, Vec<Ability>, Vec<With>)> = Vec::new();
+        for i in &map.items {
+            let mut with = Vec::new();
+            for r in through.iter().filter(|r| r.from == i.id) {
+                if let (Some(item), Some(to)) = (map.item(&r.to), sides.get(&r.to)) {
+                    with.push(With {
+                        relation: r,
+                        item,
+                        offers: to.offers(item),
+                        old: fit(&self.store, r)?.unwrap_or_default(),
+                    });
+                }
+            }
+            let Some(side) = sides.get(&i.id).filter(|_| !with.is_empty()) else {
+                continue;
+            };
+            let direct = map.relations.iter().filter(|r| r.from == i.id);
+            let direct: Result<Vec<Fit>> = direct
+                .map(|r| Ok(fit(&self.store, r)?.unwrap_or_default()))
+                .collect();
+            let direct = direct?;
+            let left = |n: &&Ability| {
+                let said = |f: &Fit| f.needs.get(&n.id).is_some_and(|m| m.how == "manual");
+                is_left(direct.iter().map(|f| f.needs.get(&n.id)))
+                    || with.iter().any(|w| said(&w.old))
+            };
+            let needs: Vec<Ability> = side.needs(i).iter().filter(left).cloned().collect();
+            // with nothing left, what was found earlier is forgotten
+            if !needs.is_empty() || with.iter().any(|w| !w.old.needs.is_empty()) {
+                open.push((i, needs, with));
+            }
+        }
+        if open.is_empty() || tracker.cancelled() {
+            return Ok(none());
+        }
+        let mut targets = Vec::new();
+        let mut needs = Vec::new();
+        for (from, of, with) in open {
+            needs.push(of);
+            targets.push((from, with));
+        }
+        let mut all: Vec<Target> = Vec::new();
+        for ((from, with), needs) in targets.into_iter().zip(&needs) {
+            all.push(Target {
+                how: How::Uses,
+                from,
+                needs,
+                with,
+                offers: vec![],
+                bodies: vec![],
+                asked: vec![],
+                terms: Terms::of(&self.store, map, &from.id)?,
+                unsure: false,
+                through: true,
+            });
+        }
+        self.look_for_candidates(&mut all, again, tracker).await?;
+        let glanced = self.glance(&mut all, tracker).await;
+        let mut done = self.compare(&all, tracker).await?;
+        done.unchecked = done.unchecked.max(glanced.failed);
+        done.why = done.why.or(glanced.why);
+        Ok(done)
     }
 
     /// Repeat the comparison: the AI is asked again also where nothing has changed. A repeat that
@@ -780,7 +925,15 @@ impl Analyzer {
                     }
                     None => continue,
                 };
-                if t.how == How::Uses {
+                if t.through {
+                    let hit = f.how != "similarity" && f.how != UNPROVEN && !f.by.is_empty();
+                    count(BEHIND, "Requirements looked for", 1);
+                    count(
+                        BEHIND,
+                        "To be checked: a product behind has it",
+                        usize::from(hit),
+                    );
+                } else if t.how == How::Uses {
                     let status = match f.how {
                         "similarity" | UNPROVEN => CHECK,
                         _ => f.status,
@@ -789,10 +942,14 @@ impl Analyzer {
                     trail(trail_of(t, a, &f, doubted.get(&(at, i)).copied(), status));
                 }
                 let (records, joint) = t.records(a, &f);
-                for (w, m) in records {
+                for (w, mut m) in records {
+                    if t.through && m.is_match() && !["similarity", UNPROVEN].contains(&&m.how[..])
+                    {
+                        m.how = THROUGH.into();
+                    }
                     new[w].push((a.need.id.clone(), m));
                 }
-                if let Some(j) = joint {
+                if let Some(j) = joint.filter(|_| !t.through) {
                     let of = out.together.entry(t.from.id.clone()).or_default();
                     of.insert(a.need.id.clone(), j);
                 }
@@ -953,7 +1110,7 @@ impl Analyzer {
         let map = self.portfolio_map(followed)?;
         let all = match d.variant {
             true => map.variants(),
-            false => map.relations.clone(),
+            false => map.relations.iter().cloned().chain(map.through()).collect(),
         };
         let related = |r: &Relation| r.from == d.from && r.to == d.to;
         let Some(relation) = all.into_iter().find(related) else {
@@ -1075,7 +1232,7 @@ impl Analyzer {
         let map = self.portfolio_map(followed)?;
         let side = super::read::side(&self.store, item)?
             .ok_or_else(|| anyhow!("no data of {item} yet"))?;
-        for r in map.relations.iter().filter(|r| r.to == item) {
+        for r in (map.relations.iter().chain(&map.through())).filter(|r| r.to == item) {
             let key = fit_key(r);
             if self.store.get_setting(&key)?.is_none() {
                 continue;
@@ -1265,7 +1422,7 @@ mod tests {
             how: "ai".into(),
             quote: "Card payment".into(),
             kind: if status == PARTIAL { "limit" } else { "" }.into(),
-            asked: if status == MISSING { ASKED } else { 0 },
+            asked: super::super::judge::ASKED,
             ..Default::default()
         }
     }
@@ -1309,6 +1466,14 @@ mod tests {
         let mut old = m.clone();
         old.quote.clear();
         assert_eq!(open(&old, &need, &offers), Open::Yes);
+        // an earlier version compared only the start of a long text
+        let mut start = found(PARTIAL, &[("P-1", "c1")]);
+        start.asked = 0;
+        let mut long = need.clone();
+        assert_eq!(open(&start, &long, &offers), Open::No);
+        long.body = "Paid at the terminal. ".repeat(80);
+        assert_eq!(open(&start, &long, &offers), Open::Yes);
+        assert_eq!(open(&half, &long, &offers), Open::No);
         // the need, or what covers it, was changed
         let other = ability("K-1", "Pay by card or phone", "n2");
         assert_eq!(open(&m, &other, &offers), Open::Yes);

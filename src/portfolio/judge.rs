@@ -102,8 +102,12 @@ for every need, by its number, and always with all fields.";
 
 /// Another one when the prompts or the entries change, so that kept answers are not used again.
 const VERSION: &str = "need-3";
-/// Raised when what was missing until then has to be compared again, see `Match::asked`.
-pub(super) const ASKED: u32 = 3;
+/// See `Match::asked`. 3: all fields of an answer are asked for; 4: with the whole text.
+pub(super) const ASKED: u32 = 4;
+/// What was called missing before that, or compared without the end of a long text, is compared
+/// again.
+pub(super) const MISSING_SINCE: u32 = 3;
+pub(super) const WHOLE_SINCE: u32 = 4;
 /// Needs in one request; fewer when their texts are long.
 pub const NEEDS_PER_CALL: usize = 30;
 /// Characters of a capability's text that are shown with a need.
@@ -273,6 +277,8 @@ pub(super) struct Target<'a> {
     pub terms: Terms,
     /// The AI did not answer which capabilities are likely, for some of the needs
     pub unsure: bool,
+    /// The products are not used by the item itself, but by the products it uses
+    pub through: bool,
 }
 
 fn flat(text: &str) -> String {
@@ -351,6 +357,7 @@ impl Target<'_> {
             How::Uses => String::new(),
             _ => format!(">{}", self.with[0].relation.to),
         };
+        let to = if self.through { ">^".into() } else { to };
         let again = if shown.is_some() { "doubt" } else { "fit" };
         Entry {
             project: self.from.project.clone(),
@@ -514,6 +521,7 @@ impl Target<'_> {
                 hash: a.need.hash.clone(),
                 terms: a.told.clone(),
                 how: f.how.into(),
+                asked: if f.how == "ai" { ASKED } else { 0 },
                 ..Match::default()
             };
             if !concerns(w) {
@@ -530,7 +538,6 @@ impl Target<'_> {
                 quotes.extend(Some(quote.as_str()).filter(|q| !q.is_empty()));
             }
             if f.status == MISSING && f.how == "ai" {
-                m.asked = ASKED;
                 m.alike = f.alike.clone();
                 let of = a.near.iter().map(|x| self.offers[x.at]);
                 let mine = of.filter(|(at, _)| *at == w);
@@ -658,6 +665,7 @@ mod tests {
                 asked: vec![],
                 terms: Terms::default(),
                 unsure: false,
+                through: false,
             }
         }
 

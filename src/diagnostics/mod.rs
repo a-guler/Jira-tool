@@ -462,6 +462,7 @@ pub const CONFLICTS: &str = "AI: conflicts between requests";
 pub const DRAFTED: &str = "AI: test design";
 pub const GROUPS: &str = "Capability groups";
 pub const RESULT: &str = "Result";
+pub const BEHIND: &str = "Products used by the products";
 
 /// Lines of the log, the same ones together, in the order they came first.
 pub fn problems<'a>(lines: impl Iterator<Item = &'a log::Line>) -> Vec<Problem> {

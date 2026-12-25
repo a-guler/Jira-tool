@@ -22,7 +22,9 @@ use crate::store::Store;
 const AT_ONCE: usize = 3;
 /// The text of a story or requirement that is kept to show, and the part the AI is given.
 const MAX_TEXT: usize = 400;
-const MAX_BODY: usize = 1500;
+const MAX_BODY: usize = 6000;
+/// The part until 0.98.2: a longer text was compared without its end.
+pub(super) const EARLIER_BODY: usize = 1500;
 
 /// A story or requirement: what a product can do, or what a project needs.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -199,8 +201,12 @@ fn body_of(s: &Issue) -> String {
     format!("{} {}", s.description, s.acceptance_criteria)
 }
 
-fn short(body: &str) -> String {
-    clip(&body.replace('\n', " "), MAX_BODY)
+/// The part of it that the AI is given: of a very long one, the acceptance criteria are kept.
+fn short_of(s: &Issue) -> String {
+    let flat = |t: &str| t.replace('\n', " ");
+    let criteria = clip(&flat(&s.acceptance_criteria), MAX_BODY / 2);
+    let left = MAX_BODY - criteria.chars().count().min(MAX_BODY / 2);
+    format!("{} {criteria}", clip(&flat(&s.description), left))
 }
 
 fn trouble(i: &Issue, kind: &str, how: &str, critical: &[String]) -> Trouble {
@@ -428,7 +434,7 @@ impl Analyzer {
                     issues,
                     hash: fingerprint(&[&s.summary, &body])[..16].to_string(),
                     links,
-                    body: short(&body),
+                    body: short_of(s),
                     ..Default::default()
                 }
             })
@@ -626,7 +632,7 @@ impl Analyzer {
         while let Some(read) = reading.next().await {
             let (project, stories) = read?;
             let texts: HashMap<&str, String> = (stories.iter())
-                .map(|s| (s.key.as_str(), short(&body_of(s))))
+                .map(|s| (s.key.as_str(), short_of(s)))
                 .collect();
             for i in items.iter().filter(|i| i.project == project) {
                 let Some(mut side) = side(&self.store, &i.id)? else {
@@ -659,6 +665,21 @@ impl Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_acceptance_criteria_of_a_long_story_are_kept() {
+        let story = |description: String| Issue {
+            description,
+            acceptance_criteria: "- Shown within 2 s".into(),
+            ..Default::default()
+        };
+        let text = short_of(&story("Tracks are shown.\nAll of them.".into()));
+        assert_eq!(text, "Tracks are shown. All of them. - Shown within 2 s");
+        let text = short_of(&story("long ".repeat(3000)));
+        assert!(text.ends_with("- Shown within 2 s"));
+        let most = MAX_BODY + 30;
+        assert!((EARLIER_BODY..most).contains(&text.chars().count()));
+    }
 
     #[test]
     fn stories_are_compared_unless_specifications_were_chosen() {

@@ -8,7 +8,7 @@ use super::compare::{wanted, Fit};
 use super::judge::{Asked, Finding, How, NeedVerdict, Target, With};
 use super::proof::UNPROVEN;
 use super::terms::Terms;
-use super::{Followed, Item, Relation, CHECK};
+use super::{Followed, Item, Map, Relation, CHECK, MISSING};
 use crate::analyzer::Analyzer;
 use crate::progress::Tracker;
 
@@ -39,12 +39,33 @@ impl Analyzer {
         tracker: &Tracker,
     ) -> Result<Value> {
         let map = self.portfolio_map(followed)?;
-        let item = map.item(id).ok_or_else(|| anyhow!("no item {id}"))?;
+        map.item(id).ok_or_else(|| anyhow!("no item {id}"))?;
         let uses = |r: &&Relation| r.from == id && How::of(r) == How::Uses;
         let relations: Vec<&Relation> = map.relations.iter().filter(uses).collect();
-        let Some(first) = relations.first() else {
+        if relations.is_empty() {
             bail!("This project uses no product.");
-        };
+        }
+        let mut out = self.follow(&map, id, need, &relations, tracker).await?;
+        // what they leave open is looked for in the products that they use
+        let through = map.through();
+        let through: Vec<&Relation> = through.iter().filter(|r| r.from == id).collect();
+        if out["status"] == MISSING && !through.is_empty() {
+            out["through"] = self.follow(&map, id, need, &through, tracker).await?;
+        }
+        Ok(out)
+    }
+
+    /// The steps with the products of `relations`.
+    async fn follow(
+        &self,
+        map: &Map,
+        id: &str,
+        need: &str,
+        relations: &[&Relation],
+        tracker: &Tracker,
+    ) -> Result<Value> {
+        let item = map.item(id).ok_or_else(|| anyhow!("no item {id}"))?;
+        let first = relations[0];
         let used: Vec<(&Relation, &Item)> = (relations.iter())
             .filter_map(|r| Some((*r, map.item(&r.to)?)))
             .collect();
@@ -70,8 +91,9 @@ impl Analyzer {
             offers: vec![],
             bodies: vec![],
             asked: vec![],
-            terms: Terms::of(&self.store, &map, id)?,
+            terms: Terms::of(&self.store, map, id)?,
             unsure: false,
+            through: first.is_through(),
         }];
         self.look_for_candidates(&mut targets, true, tracker)
             .await?;
@@ -117,6 +139,10 @@ impl Analyzer {
             "id": need, "key": a.need.key, "text": a.need.text,
             "characters": a.need.body.trim().chars().count(),
             "products": t.with.iter().map(|w| &w.item.name).collect::<Vec<_>>(),
+            "via": t.with.iter().map(|w| {
+                let of = |id: &String| map.item(id).map_or(id.clone(), |i| i.name.clone());
+                w.relation.via.iter().map(of).collect::<Vec<_>>().join(" → ")
+            }).collect::<Vec<_>>(),
             "capabilities": t.offers.len(),
             "named": a.named,
             "list_error": listed.why.map(|e| format!("{e:#}")),

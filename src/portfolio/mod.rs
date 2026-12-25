@@ -50,7 +50,7 @@ pub mod terms;
 pub mod trend;
 pub mod views;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -103,13 +103,17 @@ impl Item {
 pub struct Relation {
     pub from: String,
     pub to: String,
-    /// "uses" or "makes"; "variant": both are of one family
+    /// "uses" or "makes"; "variant": both are of one family; "through": `from` does not use `to`
+    /// itself, but a product it uses does, see [`Map::through`]
     pub kind: String,
     /// The version of `to` that is used; empty: the current one
     pub version: String,
     /// The day since when (YYYY-MM-DD), where another version was used before: a test that passed
     /// before that day says nothing about this version
     pub since: String,
+    /// Of "through": the items between the two, the one that `from` uses first
+    #[serde(skip)]
+    pub via: Vec<String>,
 }
 
 impl Relation {
@@ -119,11 +123,15 @@ impl Relation {
     pub fn is_variant(&self) -> bool {
         self.kind == "variant"
     }
+    pub fn is_through(&self) -> bool {
+        self.kind == "through"
+    }
     /// What its comparison is kept by.
     pub(crate) fn id(&self) -> String {
-        match self.is_variant() {
-            true => pair(&self.from, &format!("~{}", self.to)),
-            false => pair(&self.from, &self.to),
+        match self.kind.as_str() {
+            "variant" => pair(&self.from, &format!("~{}", self.to)),
+            "through" => pair(&self.from, &format!("^{}", self.to)),
+            _ => pair(&self.from, &self.to),
         }
     }
 }
@@ -150,6 +158,41 @@ pub type Followed = (String, String);
 impl Map {
     pub fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
+    }
+
+    /// The products that an item only uses through another one: what the products it uses are using
+    /// themselves, and so on. Each by the shortest way there, in the version used at its end.
+    pub fn through(&self) -> Vec<Relation> {
+        let mut of: HashMap<&str, Vec<&Relation>> = HashMap::new();
+        for r in &self.relations {
+            of.entry(&r.from).or_default().push(r);
+        }
+        let used = |id: &str| of.get(id).into_iter().flatten().filter(|r| !r.makes());
+        let mut out = Vec::new();
+        for i in &self.items {
+            let direct = of.get(i.id.as_str()).into_iter().flatten();
+            let mut seen: HashSet<&str> = direct.map(|r| r.to.as_str()).collect();
+            seen.insert(&i.id);
+            let mut open: VecDeque<(&str, Vec<String>)> =
+                used(&i.id).map(|r| (r.to.as_str(), vec![])).collect();
+            while let Some((id, way)) = open.pop_front() {
+                let way: Vec<String> = way.into_iter().chain([id.to_string()]).collect();
+                for r in used(id) {
+                    if seen.insert(&r.to) {
+                        open.push_back((&r.to, way.clone()));
+                        out.push(Relation {
+                            from: i.id.clone(),
+                            to: r.to.clone(),
+                            kind: "through".into(),
+                            version: r.version.clone(),
+                            since: r.since.clone(),
+                            via: way.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The map of the projects followed now: a project nothing was said about is an item as a
@@ -287,6 +330,7 @@ impl Map {
                 from: from.to_string(),
                 to: to.to_string(),
                 kind: r.kind.clone(),
+                via: vec![],
             });
         }
         // what belongs to projects that are not followed now stays as it is
@@ -528,6 +572,37 @@ mod tests {
         assert_eq!(since(Some(&old), "2.4", "2026-04-11"), "2026-04-11");
         assert_eq!(since(Some(&old), "2.5", "2026-05-01"), today);
         assert_eq!(since(Some(&old), "", "2026-05-01"), "");
+    }
+
+    #[test]
+    fn what_is_used_through_others_is_found_once_and_never_the_item_itself() {
+        let items = ["A", "B", "C", "D", "E"].map(|id| item(id, "product"));
+        // A uses B, B uses C and D, D uses E; and in a circle C uses A
+        let mut m = Map {
+            items: items.into(),
+            relations: [("A", "B"), ("B", "C"), ("B", "D"), ("D", "E"), ("C", "A")]
+                .map(|(from, to)| uses(from, to))
+                .into(),
+            ..Default::default()
+        };
+        m.relations[3].version = "2.0".into();
+        let of = |m: &Map, id: &str| -> Vec<(String, String)> {
+            let all = m.through().into_iter().filter(|r| r.from == id);
+            all.map(|r| (r.to, r.via.join(" "))).collect()
+        };
+        let found = |to: &str, via: &str| (to.to_string(), via.to_string());
+        let all = [found("C", "B"), found("D", "B"), found("E", "B D")];
+        assert_eq!(of(&m, "A"), all);
+        assert_eq!(m.through()[2].version, "2.0");
+        assert_eq!(m.through()[2].id(), "A>^E");
+        assert_eq!(
+            of(&m, "C"),
+            [found("B", "A"), found("D", "A B"), found("E", "A B D")]
+        );
+        assert!(of(&m, "E").is_empty());
+        // what it uses itself is no longer used through another one
+        m.relations.push(uses("A", "D"));
+        assert_eq!(of(&m, "A"), [found("C", "B"), found("E", "D")]);
     }
 
     #[test]

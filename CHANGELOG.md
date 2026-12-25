@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.98.3
+- Portfolio, comparison: what a product leaves open is now also looked for in the products that it uses itself. When project A uses product B and B uses product C, a requirement that B does not provide is compared with C. A match is shown as To be checked, with the way it was found, as B may not pass the function on. Confirm the match or reject it.
+- Portfolio, comparison: Compare selected projects… in the menu next to Compare compares only the projects you choose. A single project can also be compared with Compare this project in its menu.
+- Portfolio, comparison: long descriptions are compared up to 6000 characters instead of 1500, and their acceptance criteria are always included. Requirements whose description was cut before are compared again once.
+- Portfolio, Confirm the match: a requirement that was only found in part is now saved as Partly in the product with its delta, no longer as In the product.
+- Portfolio, Step by step…: shows the search in the products behind the products as well.
+
+### Türkçe
+- Portföy, karşılaştırma: bir ürünün karşılamadığı gereksinimler artık onun kullandığı ürünlerde de aranır. A projesi B ürününü, B de C ürününü kullanıyorsa B'nin karşılamadığı bir gereksinim C ile karşılaştırılır. B bu işlevi projeye sunmuyor olabileceğinden eşleşme, nasıl bulunduğuyla birlikte Kontrol edilmeli olarak gösterilir. Eşleşmeyi onaylayın veya reddedin.
+- Portföy, karşılaştırma: Karşılaştır düğmesinin yanındaki menüde bulunan Seçilen projeleri karşılaştır… yalnızca seçtiğiniz projeleri karşılaştırır. Tek bir proje, kendi menüsündeki Bu projeyi karşılaştır ile de karşılaştırılabilir.
+- Portföy, karşılaştırma: uzun açıklamalar artık 1500 yerine 6000 karaktere kadar karşılaştırılır ve kabul kriterleri her zaman dahil edilir. Açıklaması daha önce kesilen gereksinimler bir kez yeniden karşılaştırılır.
+- Portföy, eşleşmeyi onaylama: yalnızca bir kısmı bulunan gereksinim artık Üründe var olarak değil, farkıyla birlikte Kısmen üründe olarak kaydedilir.
+- Portföy, Adım adım…: ürünlerin arkasındaki ürünlerde yapılan aramayı da gösterir.
+
 ## 0.98.2
 - Portfolio, comparison: too many requirements were reported as Not in the product. A general capability, for example drawing shapes on a map, now also counts for a special kind of it, such as an assembly area. What the project adds, for example a fixed colour, is the delta. The next comparison checks all requirements that are not in the product again.
 - Portfolio, comparison: some AI models return only the fields that are marked as required. The matching capabilities were not marked, so they were left out and nothing was matched, above all with a low thinking level. All fields are now required, and an answer that gives no reason is asked for again.

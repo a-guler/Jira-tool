@@ -1142,7 +1142,8 @@ Only new and changed requirements are assessed again. What is new in a product i
 partly provided, and assessed only where it is likely.
 As a guide, a first comparison of 34 projects with 14 products took about 200 AI requests in a test, and an update after a few changed
 stories fewer than ten. The menu of **Compare** shows about how many it takes. Each result is kept, so a cancelled comparison continues where
-it stopped. You can also compare one project at a time. **Repeat the full comparison** in the same menu asks the AI about everything again,
+it stopped. To compare only some projects, select **Compare selected projects…** in the menu next to **Compare**, or
+**⋯ → Compare this project** for one. **Repeat the full comparison** in the same menu asks the AI about everything again,
 also about what has not changed, for example after a change of the model or its thinking level; what you decided by hand is retained.
 How a comparison went is shown under [Diagnostics](#diagnostics-did-it-work-and-if-not-why). Each requirement gets one result:
 
@@ -1156,6 +1157,11 @@ How a comparison went is shown under [Diagnostics](#diagnostics-did-it-work-and-
 | ? To be checked | the AI returned no result, or nothing in the text of the product shows the match. Not part of the percentage |
 | ◇ Project-specific | installation, training and the like; not part of the percentage |
 | ○ Not compared | new or changed since the last comparison |
+
+**Products behind products:** when a project uses product B and B uses product C, what B leaves open is also looked for in C.
+A match there is *To be checked* and shows the way it was found, as B may not pass the function on. Confirm it or
+reject it. Only what the products used directly leave open is looked for, so this takes few AI requests. A project that
+uses C itself needs its own relation to C.
 
 **Terms…** (in the menu of **Compare** on the page of a project, and on the page of a product) explains names from Jira in general words, for example *Assembly area: area drawn on the
 map*. Use it where a requirement stays *Not in the product* although the product has the function under another name; the page of

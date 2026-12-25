@@ -70,7 +70,7 @@ impl World {
             .filter_map(|id| side?.ability(id));
         let seen = seen.map(|c| json!({"id": c.id, "key": c.key, "text": c.text, "area": c.area}));
         json!({
-            "to": to, "name": self.name(to), "version": s.relation.version,
+            "to": to, "name": self.name(to), "via": self.via(s.relation), "version": s.relation.version,
             "seen": seen.collect::<Vec<_>>(),
             "alike": s.hit.filter(|_| s.status == MISSING).map(|m| m.alike.as_str()),
             "status": s.status,

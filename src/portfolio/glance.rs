@@ -278,9 +278,10 @@ impl<'a> Target<'a> {
             let names: Vec<String> = a.with.iter().map(|w| self.name(*w)).collect();
             text.push_str(&format!("\nProducts: {}", names.join(", ")));
         }
+        let through = if self.through { "^" } else { "" };
         Entry {
             project: self.from.project.clone(),
-            name: format!("glance:{}>{}:{part}", self.from.id, a.need.id),
+            name: format!("glance:{}>{through}{}:{part}", self.from.id, a.need.id),
             key: a.need.key.clone(),
             about,
             text,
@@ -480,6 +481,7 @@ mod tests {
                 with,
                 terms: Terms::default(),
                 unsure: false,
+                through: false,
             }
         }
     }

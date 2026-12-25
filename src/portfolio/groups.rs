@@ -639,11 +639,8 @@ impl World {
         };
         let index = self.index();
         let products: Vec<&Item> = self.map.items.iter().filter(shown).collect();
-        let users: BTreeSet<&str> = self
-            .map
-            .relations
-            .iter()
-            .filter(|r| products.iter().any(|p| p.id == r.to))
+        let users: BTreeSet<&str> = (products.iter())
+            .flat_map(|p| self.all_users_of(&index, &p.id))
             .map(|r| r.from.as_str())
             .collect();
         let who = |i: &&Item| users.contains(i.id.as_str());
@@ -749,7 +746,7 @@ impl World {
             // too few or too many parts to give a picture of the product
             "weak": own.is_none() && caps.len() > 5
                 && (!(2..=20).contains(&named) || loose * 3 > caps.len()),
-            "users": self.map.relations.iter().filter(|r| r.to == p.id)
+            "users": self.all_users_of(index, &p.id).into_iter()
                 .map(|r| json!({"id": r.from, "kind": r.kind, "version": r.version,
                     "compared": self.fit(r).is_some()})).collect::<Vec<_>>(),
             "groups": rows,

@@ -567,6 +567,12 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Whole answers**: some models leave out every field that the schema does not call required, whatever the instructions
   say. `ask_about` therefore calls all of them required (`Entries::each_whole`), and an answer without a reason
   (`Numbered::is_bare`: no act and no capability) is asked again. Still bare, it is no answer: "To be checked".
+- **Products behind products**: `Map::through` derives relations of kind `through` (never stored) by following `uses`, the
+  shortest way first, without the item itself. After the comparison with the products used directly,
+  `compare_through` asks about what is still missing in all of them. Its results are kept under the same key as
+  others, `how: through` stands as `check`; a decision by hand counts like any other. `World::stand_through` adds them.
+- **Long texts**: a story is compared with up to `read::MAX_BODY` characters; of a longer one the acceptance criteria are
+  kept. The hash is of the whole text. `Match::asked` tells which results came from the first 1500 characters only.
 - **Step by step** (`steps.rs`): the comparison of one requirement as it was asked, with the texts read again, as they are
   not kept. It writes no result.
 - **Requests to the AI** (`ask.rs`): `ask_about` puts the entries of all projects into the same requests (30 needs or

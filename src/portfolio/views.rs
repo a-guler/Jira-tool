@@ -39,6 +39,8 @@ pub struct World {
     pub(super) drafts: Drafts,
     /// The terms that count for the needs of an item that uses products
     pub(super) terms: HashMap<String, Terms>,
+    /// See [`Map::through`]
+    pub(super) through: Vec<Relation>,
 }
 
 type Drafts = HashMap<(String, String), Vec<(i64, String, String)>>;
@@ -204,7 +206,8 @@ impl World {
                 asks.insert(i.id.clone(), serde_json::from_value(v).unwrap_or_default());
             }
         }
-        for r in map.relations.iter().chain(&map.variants()) {
+        let through = map.through();
+        for r in map.relations.iter().chain(&map.variants()).chain(&through) {
             if let Some(f) = fit(&a.store, r)? {
                 fits.insert(r.id(), f);
             }
@@ -238,6 +241,7 @@ impl World {
             rates: rates(&a.store)?,
             drafts,
             terms,
+            through,
         })
     }
 
@@ -252,6 +256,7 @@ impl World {
         };
         World {
             sides: sides.into_iter().map(ruled).collect(),
+            through: map.through(),
             map,
             fits: fits.into_iter().map(|(k, f)| (k.into(), f)).collect(),
             asks: HashMap::new(),
@@ -295,7 +300,7 @@ impl World {
 
     pub(super) fn index(&self) -> Index<'_> {
         let mut out: Index = HashMap::new();
-        for r in &self.map.relations {
+        for r in self.map.relations.iter().chain(&self.through) {
             let Some(f) = self.fit(r) else { continue };
             for n in self.needs(&r.from) {
                 let hit = f.needs.get(&n.id).filter(|m| m.standing() != CHECK);
@@ -315,6 +320,16 @@ impl World {
     /// The items that use `id`, or that it was made in.
     fn users_of<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Relation> {
         self.map.relations.iter().filter(move |r| r.to == id)
+    }
+
+    /// With those that use it through another product, where the user has confirmed a match.
+    pub(super) fn all_users_of<'a>(&'a self, index: &Index, id: &'a str) -> Vec<&'a Relation> {
+        let passed = |r: &&Relation| {
+            let mut all = index.iter().filter(|((to, _), _)| *to == id);
+            r.to == id && all.any(|(_, by)| by.iter().any(|(x, _)| std::ptr::eq(*x, *r)))
+        };
+        let through = self.through.iter().filter(passed);
+        self.users_of(id).chain(through).collect()
     }
 
     /// Where a need stands with the product of a relation.
@@ -377,8 +392,36 @@ impl World {
             .filter(|r| only.is_none_or(|o| r.to == o))
             .map(|r| self.stand(r, n))
             .collect();
+        if only.is_none() {
+            self.stand_through(id, n, &mut v);
+        }
         v.sort_by_key(|s| std::cmp::Reverse(rank(s.status)));
         v
+    }
+
+    /// Add where a need stands with the products that `id` uses only through others: those the user
+    /// has confirmed, and while the products it uses (`v`) have nothing, what is to be checked.
+    fn stand_through<'a>(&'a self, id: &str, n: &'a Ability, v: &mut Vec<Stand<'a>>) {
+        let mut left = None;
+        for r in self.through.iter().filter(|r| r.from == id) {
+            let hit = self.fit(r).and_then(|f| f.needs.get(&n.id));
+            let counts = match hit.and_then(Match::is_passed_on) {
+                None => false,
+                Some(true) => true,
+                Some(false) => {
+                    *left.get_or_insert_with(|| super::compare::is_left(v.iter().map(|s| s.hit)))
+                }
+            };
+            if counts {
+                v.push(self.stand(r, n));
+            }
+        }
+    }
+
+    /// The names of the items between the two of a relation.
+    pub(super) fn via(&self, r: &Relation) -> String {
+        let names: Vec<String> = r.via.iter().map(|id| self.name(id)).collect();
+        names.join(" → ")
     }
 
     pub(super) fn overall(stands: &[Stand]) -> &'static str {
@@ -854,7 +897,10 @@ impl World {
             .map(|s| {
                 json!({
                     "to": s.relation.to, "name": self.name(&s.relation.to),
+                    "via": self.via(s.relation),
                     "status": s.status,
+                    // what the comparison said, where it is still to be checked
+                    "found": s.hit.map(|m| m.status.clone()),
                     "delta": s.hit.map(|m| m.delta.clone()).unwrap_or_default(),
                     "kind": s.hit.map(|m| m.kind.clone()).unwrap_or_default(),
                     "how": s.hit.map(|m| m.how.clone()).unwrap_or_default(),
@@ -1009,7 +1055,8 @@ impl World {
             .iter()
             .map(|(t, (of, needs))| {
                 let mut v = self.test_row(of, id, t);
-                let mut to = self.used_by(id).filter(|r| r.to == *of);
+                let through = self.through.iter().filter(|r| r.from == id);
+                let mut to = self.used_by(id).chain(through).filter(|r| r.to == *of);
                 self.repeat(&mut v, id, to.next().map_or("", |r| &r.since));
                 v["needs"] = json!(needs);
                 v
@@ -1054,8 +1101,8 @@ impl World {
         let item = self.map.item(id).ok_or_else(|| anyhow!("no item {id}"))?;
         let empty = Side::default();
         let mine = self.sides.get(id).unwrap_or(&empty);
-        let users: Vec<&Relation> = self.users_of(id).collect();
         let index = self.index();
+        let users = self.all_users_of(&index, id);
         let rows: Vec<Value> = self
             .offers(id)
             .iter()
