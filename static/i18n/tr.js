@@ -1426,7 +1426,7 @@ window.I18N_TR = {
     "Update the drafts": "Taslakları güncelle",
     "Update": "Güncelle",
     "Add as a requirement": "Gereksinim olarak ekle",
-    "Reason": "Neden",
+    "Reason": "Neden", "Match": "Eşleşme",
     "The requirement changed since this test was written": "Bu test yazıldıktan sonra gereksinim değişti",
     "The requirement changed since this story was written": "Bu hikâye yazıldıktan sonra gereksinim değişti",
     "is no longer in the document": "artık belgede yer almıyor",

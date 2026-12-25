@@ -194,6 +194,15 @@ fn by_component(stories: &[&Issue], epics: &HashMap<String, String>) -> bool {
     component >= epic
 }
 
+/// All that a story says besides its title.
+fn body_of(s: &Issue) -> String {
+    format!("{} {}", s.description, s.acceptance_criteria)
+}
+
+fn short(body: &str) -> String {
+    clip(&body.replace('\n', " "), MAX_BODY)
+}
+
 fn trouble(i: &Issue, kind: &str, how: &str, critical: &[String]) -> Trouble {
     Trouble {
         key: i.key.clone(),
@@ -398,7 +407,7 @@ impl Analyzer {
             .iter()
             .zip(issues)
             .map(|(s, issues)| {
-                let body = format!("{} {}", s.description, s.acceptance_criteria);
+                let body = body_of(s);
                 let mut links: Vec<String> = all_links(s).map(|l| l.key.clone()).collect();
                 links.retain(|k| foreign(k));
                 links.dedup();
@@ -419,7 +428,7 @@ impl Analyzer {
                     issues,
                     hash: fingerprint(&[&s.summary, &body])[..16].to_string(),
                     links,
-                    body: clip(&body.replace('\n', " "), MAX_BODY),
+                    body: short(&body),
                     ..Default::default()
                 }
             })
@@ -602,6 +611,35 @@ impl Analyzer {
             (r.day, r.guess) = (today.to_string(), true);
         }
         Ok(())
+    }
+
+    /// What was read of these items last, with all of their texts: those are not kept, so they
+    /// are read again. Nothing is saved.
+    pub(super) async fn sides_with_texts(&self, items: &[&Item]) -> Result<HashMap<String, Side>> {
+        let projects: BTreeSet<&str> = items.iter().map(|i| i.project.as_str()).collect();
+        let read = projects
+            .into_iter()
+            .map(|p| async move { self.all_stories(p).await.map(|l| (p, l)) }.boxed());
+        let read: Vec<_> = read.collect();
+        let mut reading = stream::iter(read).buffer_unordered(AT_ONCE);
+        let mut out = HashMap::new();
+        while let Some(read) = reading.next().await {
+            let (project, stories) = read?;
+            let texts: HashMap<&str, String> = (stories.iter())
+                .map(|s| (s.key.as_str(), short(&body_of(s))))
+                .collect();
+            for i in items.iter().filter(|i| i.project == project) {
+                let Some(mut side) = side(&self.store, &i.id)? else {
+                    continue;
+                };
+                for a in &mut side.abilities {
+                    a.body = texts.get(a.id.as_str()).cloned().unwrap_or_default();
+                }
+                side.reqs = self.portfolio_reqs(i, &side.abilities)?;
+                out.insert(i.id.clone(), side);
+            }
+        }
+        Ok(out)
     }
 
     /// The items of one Jira project, read and kept.

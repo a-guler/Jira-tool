@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 use super::compare::{wanted, Fit};
 use super::judge::{Asked, Finding, How, NeedVerdict, Target, With};
 use super::proof::UNPROVEN;
-use super::read::side;
 use super::terms::Terms;
 use super::{Followed, Item, Relation, CHECK};
 use crate::analyzer::Analyzer;
@@ -30,8 +29,8 @@ struct Step {
 }
 
 impl Analyzer {
-    /// The steps of the comparison for the requirement `need` of an item, with the texts as they were
-    /// read last. Answers of the last comparison are used as long as nothing has changed.
+    /// The steps of the comparison for the requirement `need` of an item. Answers of the last
+    /// comparison are used as long as nothing has changed.
     pub async fn need_steps(
         &self,
         followed: &[Followed],
@@ -46,24 +45,27 @@ impl Analyzer {
         let Some(first) = relations.first() else {
             bail!("This project uses no product.");
         };
-        let mine = side(&self.store, id)?.ok_or_else(|| anyhow!("no data of {id} yet"))?;
-        let mut used: Vec<(&Relation, &Item, super::read::Side)> = Vec::new();
-        for r in &relations {
-            if let (Some(i), Some(s)) = (map.item(&r.to), side(&self.store, &r.to)?) {
-                used.push((r, i, s));
-            }
-        }
-        let with = used.iter().map(|(relation, item, side)| With {
-            relation,
-            item,
-            offers: side.offers(item),
-            old: Fit::default(),
+        let used: Vec<(&Relation, &Item)> = (relations.iter())
+            .filter_map(|r| Some((*r, map.item(&r.to)?)))
+            .collect();
+        let all: Vec<&Item> = used.iter().map(|u| u.1).chain([item]).collect();
+        let sides = self.sides_with_texts(&all).await?;
+        let mine = sides
+            .get(id)
+            .ok_or_else(|| anyhow!("no data of {id} yet"))?;
+        let with = used.iter().filter_map(|(relation, item)| {
+            Some(With {
+                relation,
+                item,
+                offers: sides.get(&item.id)?.offers(item),
+                old: Fit::default(),
+            })
         });
         // with all the others, as they tell which words are common
         let mut targets = [Target {
             how: How::Uses,
             from: item,
-            needs: wanted(first, item, &mine),
+            needs: wanted(first, item, mine),
             with: with.collect(),
             offers: vec![],
             bodies: vec![],

@@ -252,6 +252,17 @@ async fn one_requirement_step_by_step() {
         assert_eq!((&s["key"], &s["status"]), (&json!(key), &json!(status)));
         assert!(s["capabilities"].as_u64().unwrap() > 3, "{s}");
         assert!(!list(&s["shown"]).is_empty(), "{s}");
+        // the same texts as in the comparison
+        assert!(s["characters"].as_u64().unwrap() > 20, "{s}");
+        assert!(list(&s["shown"]).iter().all(|x| x["characters"] != 0));
+        let one = with(&v["needs"], "key", key)["id"].as_str().unwrap();
+        let path = format!("/api/portfolio/items/KIOSK/requirement?need={one}");
+        let page = c.get(&path).await;
+        for p in list(&page["products"]) {
+            for seen in list(&p["seen"]) {
+                with(&s["shown"], "key", seen["key"].as_str().unwrap());
+            }
+        }
         let first = &s["steps"][0];
         assert_eq!(first["read"], "ok", "{first}");
         assert!(!first["sent"].as_str().unwrap().is_empty() && !first["answer"].is_null());
