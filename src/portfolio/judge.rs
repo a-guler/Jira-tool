@@ -25,7 +25,7 @@ For each need answer, in this order:
   record.
 - alike: the one listed capability that comes closest to this act: its key, what it does in general \
   words, and whether that is the same act, a part of it, or another act. \"X-7 lists records: another \
-  act\".
+  act\", \"X-8 changes records: the same act\".
 - alike_is: the same in one word: same, part or other.
 - by: the capabilities that do the same act or a real part of it, usually one and hardly ever more \
   than three; empty when even the closest one does another act. For each its key, and quote: the words \
@@ -55,6 +55,8 @@ Judge by what is done, not by the words:
   in a product that lists and exports invoices, and partial in one where one person approves them. To \
   warn of something, to calculate, check, approve or send it is another act than to show, draw, store \
   or export it.
+- A delta is a detail of the act: a name, value, limit, format, rule or condition. When what is left \
+  open is the act itself, such as the warning or the calculation, the verdict is missing.
 - A limit that is as good as the need asks for, or better, covers it: 5 seconds cover \"at least \
   every 10 seconds\", 1000 users cover 200. A weaker limit is partial.
 - When the need states a limit, format or condition that the text does not mention, the verdict is \
@@ -75,7 +77,7 @@ For each need answer, in this order:
   record.
 - alike: the one listed capability that comes closest to this act: its key, what it does in general \
   words, and whether that is the same act, a part of it, or another act. \"X-7 lists records: another \
-  act\".
+  act\", \"X-8 changes records: the same act\".
 - alike_is: the same in one word: same, part or other.
 - by: those of the capabilities that do this act or a real part of it; none if there is no such one. \
   For each its key, and quote: the words of its title or text that say so, copied exactly and not \
