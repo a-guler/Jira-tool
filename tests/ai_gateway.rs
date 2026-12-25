@@ -389,6 +389,48 @@ async fn entries_that_were_left_out_are_asked_for_again() {
 }
 
 #[tokio::test]
+async fn after_an_answer_that_left_out_entries_fewer_go_into_a_request() {
+    let (url, seen) = server(|(_, _, b), _| {
+        let keys = asked_for(b);
+        marks(&keys[..keys.len().min(6)])
+    })
+    .await;
+    let ai = gateway(&settings(&format!("{url}/v1"), |_| {}));
+    let learned = Learned::default();
+    let ask = |n: usize| {
+        let (ai, learned) = (&ai, &learned);
+        async move {
+            let named = |i: usize| (format!("K-{i}"), String::new());
+            let q = Entries {
+                ai,
+                system: "Give each entry a mark.",
+                head: "",
+                entries: (1..=n).map(named).collect(),
+                learned,
+                stop: &|| false,
+            };
+            let line = |i: &usize| format!("== K-{}\n", i + 1);
+            let write = |of: &[usize]| of.iter().map(line).collect::<String>();
+            q.each_whole(&write, |m: Marks| {
+                m.marks.into_iter().map(|m| (m.key, m.mark)).collect()
+            })
+            .await
+        }
+    };
+    let r = ask(20).await;
+    assert_eq!((r.found.len(), r.again, r.ended), (20, 14, 0));
+    let r = ask(12).await;
+    assert_eq!(
+        (r.found.len(), r.again),
+        (12, 0),
+        "learnt from the first time"
+    );
+    let seen = seen.lock().unwrap();
+    let sizes: Vec<usize> = seen.iter().map(|r| asked_for(&r.2).len()).collect();
+    assert_eq!(sizes, [20, 6, 6, 2, 6, 6]);
+}
+
+#[tokio::test]
 async fn one_refused_entry_does_not_take_the_others_with_it() {
     let (url, _) = server(|(_, _, b), _| {
         let keys = asked_for(b);

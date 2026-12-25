@@ -40,15 +40,19 @@ Answer for every need, by its number, and always with both fields.";
 /// Another one when the prompt or the entries change, so that kept answers are not used again.
 const VERSION: &str = "glance-2";
 /// Needs in one request.
-pub const GLANCES_PER_CALL: usize = 60;
+pub const GLANCES_PER_CALL: usize = 40;
 /// Characters of a need's text, and of a capability's title.
 const NEED: usize = 300;
 const TITLE: usize = 160;
 /// A title of fewer words says too little: the start of the text is added.
 const SHORT: usize = 3;
 const MORE: usize = 80;
-/// Tokens of the list in one request. A longer one takes several.
-const LIST: u64 = 12_000;
+/// Tokens of the list in one request. A longer one takes several, and each need is asked about
+/// with each of them. The second one is for a model whose context window is not known.
+const LIST: u64 = 40_000;
+const LIST_UNKNOWN: u64 = 12_000;
+/// Tokens of a list that is put together for the needs of several projects.
+const LIST_OF_FEW: u64 = 6_000;
 /// Fewer needs than this go into a request together with those of projects with other products.
 const FEW: usize = 20;
 /// Capabilities that are taken over per need, of each part of the list.
@@ -236,7 +240,8 @@ fn groups<'a>(targets: &'a [Target<'a>], most: u64) -> Vec<Group<'a>> {
             for (id, places) in &g.shelf {
                 both.entry(id).or_default().extend(places);
             }
-            o.needs.len() + g.needs.len() <= GLANCES_PER_CALL && size(&both) <= most / 2
+            o.needs.len() + g.needs.len() <= GLANCES_PER_CALL
+                && size(&both) <= LIST_OF_FEW.min(most / 2)
         };
         match shared.iter_mut().find(fits) {
             Some(o) => {
@@ -285,6 +290,7 @@ impl<'a> Target<'a> {
             key: a.need.key.clone(),
             about,
             text,
+            ..Entry::default()
         }
     }
 }
@@ -295,7 +301,7 @@ impl Analyzer {
     /// not compared.
     pub(super) async fn glance(&self, targets: &mut [Target<'_>], tracker: &Tracker) -> Glanced {
         let most = match self.s.ai_context_tokens {
-            0 => LIST,
+            0 => LIST_UNKNOWN,
             n => LIST.min(n / 3),
         };
         let mut named: HashMap<(usize, usize), Vec<usize>> = HashMap::new();

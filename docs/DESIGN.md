@@ -537,10 +537,10 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   misses; without an embedding model the words alone do it. Sentences that many texts of a project share are left
   out (`lean`), and of a long capability only the passages about the need are shown (`passages`).
 - **Glance** (`glance.rs`): similar words do not find what a project calls by the names of its own field ("assembly area" is a shape on
-  the map). So `GLANCE_SYSTEM` gets the titles of all that the products of a project can do, numbered `C1`…, and 60 needs per request, and names up to 5 likely
+  the map). So `GLANCE_SYSTEM` gets the titles of all that the products of a project can do, numbered `C1`…, and 40 needs per request, and names up to 5 likely
   capabilities per need. They join the candidates (`near::with_named`), and the question below decides with their full text; as they are not
   alike in words, a match with them gets the second look as well. Needs with the same products share a list; projects with fewer than 20 needs to ask about
-  share a request (`groups`), and a list of more than 12,000 tokens (or a third of the context window) is asked about in parts. A need that is open only for
+  share a request (`groups`), and a list of more than 40,000 tokens or a third of the context window (12,000 where that is not known) is asked about in parts, each need with each part. It is a short check: `Work::Checks`. A need that is open only for
   what is new gets a list of just that, and is compared only if something on it is likely (`Asked::sure`). Without an answer the needs are compared
   with what has similar words, and `Fit::offered` stays as it was, so that the next comparison asks again (`Target::unsure`).
 - **Terms** (`terms.rs`): the glossary of the project, then those of the products it uses. The terms a need mentions, in any form of their words, are told
@@ -573,9 +573,14 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   others, `how: through` stands as `check`; a decision by hand counts like any other. `World::stand_through` adds them.
 - **Long texts**: a story is compared with up to `read::MAX_BODY` characters; of a longer one the acceptance criteria are
   kept. The hash is of the whole text. `Match::asked` tells which results came from the first 1500 characters only.
+- **Shorter requests**: `alike_together` puts needs with the same capabilities next to each other, and `written` describes
+  a capability that several needs of a request have once (`Capabilities of several needs`); the need then has its key
+  and "above". What an answer is kept by is still the whole text of its need (`Entry::text`), whatever the request held.
+  Most of the time goes into what the AI writes, so what makes it answer twice costs most: after an answer that
+  left out entries, `Learned::most` lets fewer go into the next requests of the run. Diagnostics counts them (`LEFT_OUT`, `ENDED`).
 - **Step by step** (`steps.rs`): the comparison of one requirement as it was asked, with the texts read again, as they are
   not kept. It writes no result.
-- **Requests to the AI** (`ask.rs`): `ask_about` puts the entries of all projects into the same requests (30 needs or
+- **Requests to the AI** (`ask.rs`): `ask_about` puts the entries of all projects into the same requests (20 needs or
   30,000 tokens), sends `ai_concurrency` at once, asks equal texts once, and keeps each answer by itself, so a cancelled
   run costs nothing twice. The same is used for products together and conflicts.
 - **Products together** (`joint.rs`): needs that two or more products cover partly and none covers fully, where the

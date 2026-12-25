@@ -766,12 +766,33 @@ pub struct Learned {
     longest: AtomicUsize,
     /// Entries it says nothing about have nothing to say: asked again without a result
     omits: AtomicBool,
+    /// An answer had no more entries than this, although more were asked for (0: none was short)
+    most: AtomicUsize,
 }
+
+/// Fewer entries in a request than this do not make an answer more complete.
+const FEWEST: usize = 5;
 
 impl Learned {
     fn too_long(&self, text: &str) -> bool {
         let n = self.longest.load(Relaxed);
         n > 0 && text.len() > n
+    }
+
+    /// Entries in a request that the model answers completely.
+    fn most(&self) -> usize {
+        match self.most.load(Relaxed) {
+            0 => usize::MAX,
+            n => n,
+        }
+    }
+
+    /// An answer had only `n` of the entries.
+    fn answered(&self, n: usize) {
+        let n = n.max(FEWEST);
+        let _ = self
+            .most
+            .fetch_update(Relaxed, Relaxed, |m| (m == 0 || n < m).then_some(n));
     }
 
     /// A request of this length did not work.
@@ -806,9 +827,16 @@ pub struct Each<V> {
     pub silent: BTreeSet<usize>,
     /// Entries of which it saw only a part
     pub cut: BTreeSet<usize>,
+    /// Entries that an answer left out, so that they were asked again
+    pub again: usize,
+    /// Answers that ended before the last entry, such as at the server's limit
+    pub ended: usize,
     /// Why the first entry without an answer has none
     pub error: Option<anyhow::Error>,
 }
+
+/// The text of a request about some of the entries, by their places.
+pub type Write<'a> = dyn Fn(&[usize]) -> String + Sync + 'a;
 
 /// The answers about the entries together, one per request that was needed.
 pub struct Together<T> {
@@ -866,28 +894,34 @@ impl Entries<'_> {
         may_omit: bool,
         split: fn(T) -> Vec<(String, V)>,
     ) -> Each<V> {
-        self.each_of(may_omit, false, split).await
+        self.each_of(may_omit, None, split).await
     }
 
     /// Like [`Self::each`], with every field of an entry asked for: some models leave out all that
-    /// the schema does not call required, also what the instructions ask for.
+    /// the schema does not call required, also what the instructions ask for. `write` puts the
+    /// request together, as entries can have texts in common. After an answer that left out
+    /// entries, fewer of them go into the next requests.
     pub async fn each_whole<T: DeserializeOwned + JsonSchema, V>(
         &self,
+        write: &Write<'_>,
         split: fn(T) -> Vec<(String, V)>,
     ) -> Each<V> {
-        self.each_of(false, true, split).await
+        self.each_of(false, Some(write), split).await
     }
 
     async fn each_of<T: DeserializeOwned + JsonSchema, V>(
         &self,
         may_omit: bool,
-        whole: bool,
+        write: Option<&Write<'_>>,
         split: fn(T) -> Vec<(String, V)>,
     ) -> Each<V> {
+        let whole = write.is_some();
         let mut out = Each {
             found: BTreeMap::new(),
             silent: BTreeSet::new(),
             cut: BTreeSet::new(),
+            again: 0,
+            ended: 0,
             error: None,
         };
         // the entries of a request, whether they were asked before, and halved as unreadable
@@ -899,13 +933,23 @@ impl Entries<'_> {
             if (self.stop)() {
                 break;
             }
+            let most = self.learned.most();
+            if whole && batch.len() > most {
+                let (a, b) = batch.split_at(most);
+                open.push((b.to_vec(), again, halved));
+                open.push((a.to_vec(), again, halved));
+                continue;
+            }
             let several = batch.len() > 1;
             let mut halves = |halved: usize| {
                 let (a, b) = batch.split_at(batch.len().div_ceil(2));
                 open.push((b.to_vec(), again, halved));
                 open.push((a.to_vec(), again, halved));
             };
-            let mut user = self.text(&batch);
+            let mut user = match write {
+                Some(write) => write(&batch),
+                None => self.text(&batch),
+            };
             if whole && again {
                 user.push_str("\n\n===\nAn earlier answer said nothing about these, or left fields out. Fill in every field of every entry.");
             }
@@ -969,6 +1013,10 @@ impl Entries<'_> {
             }
             let complete = r.end == End::Complete;
             let none = left.len() == batch.len();
+            out.ended += usize::from(!complete);
+            if !none {
+                self.learned.answered(batch.len() - left.len());
+            }
             if complete && may_omit && self.learned.omits.load(Relaxed) {
                 out.silent.extend(left);
             } else if none && again {
@@ -977,6 +1025,7 @@ impl Entries<'_> {
                     out.silent.extend(left);
                 }
             } else {
+                out.again += left.len();
                 open.push((left, true, halved));
             }
         }

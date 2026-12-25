@@ -112,7 +112,7 @@ async fn relations_are_suggested_and_kept() {
     let v = c.get("/api/portfolio").await;
     assert_eq!(list(&v["unread"]).len(), 3);
     assert_eq!(
-        v["per_request"], 20,
+        v["per_request"], 13,
         "to say how many AI requests a comparison takes: 60 per short question, 30 per comparison"
     );
     // nothing to compare without a relation

@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::ask::{Entry, Numbered, Question};
+use super::ask::{Cap, Entry, Numbered, Question};
 use super::compare::{Fit, Match};
 use super::joint::Joint;
 use super::near::{passages, Near};
@@ -18,7 +18,9 @@ use crate::progress::count;
 
 pub const NEED_SYSTEM: &str = "You are a systems engineer. Projects build on products that exist \
 already, and you find out what of a project's needs these products provide, and what the project has \
-to build itself. You get numbered needs, each with capabilities of the products that may be about it.
+to build itself. You get numbered needs, each with capabilities of the products that may be about it. \
+A capability that several needs have is described once, at the top; with the need it has only its \
+key and the word above. Judge each need by the capabilities that are listed with it.
 For each need answer, in this order:
 - act: what has to be done there, in general words and without the names of the project's own field: \
   what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
@@ -71,7 +73,9 @@ verdict is missing.";
 pub const DOUBT_SYSTEM: &str = "You are a systems engineer who checks the result of a comparison. \
 For each numbered need of a project, capabilities of products were named that are said to do it, \
 completely or in part. Some of these results are wrong: the capability only shares a word, a \
-subject, a screen or a device with the need, or is something that the project could use on the way.
+subject, a screen or a device with the need, or is something that the project could use on the way. \
+A capability that several needs have is described once, at the top; with the need it has only its \
+key and the word above.
 For each need answer, in this order:
 - act: what has to be done there, in general words and without the names of the project's own field: \
   what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
@@ -101,7 +105,7 @@ that is as good or better covers the need. Do not assume what neither title nor 
 for every need, by its number, and always with all fields.";
 
 /// Another one when the prompts or the entries change, so that kept answers are not used again.
-const VERSION: &str = "need-3";
+const VERSION: &str = "need-4";
 /// See `Match::asked`. 3: all fields of an answer are asked for; 4: with the whole text.
 pub(super) const ASKED: u32 = 4;
 /// What was called missing before that, or compared without the end of a long text, is compared
@@ -109,7 +113,7 @@ pub(super) const ASKED: u32 = 4;
 pub(super) const MISSING_SINCE: u32 = 3;
 pub(super) const WHOLE_SINCE: u32 = 4;
 /// Needs in one request; fewer when their texts are long.
-pub const NEEDS_PER_CALL: usize = 30;
+pub const NEEDS_PER_CALL: usize = 20;
 /// Characters of a capability's text that are shown with a need.
 const PASSAGES: usize = 600;
 
@@ -326,6 +330,8 @@ impl Target<'_> {
             text.push_str(&format!("\nProducts: {}", names.join(", ")));
         }
         text.push_str("\nCapabilities:");
+        let lead = text.clone();
+        let mut caps = Vec::new();
         // the second look is at few capabilities, and at all they say
         let most = if shown.is_some() {
             usize::MAX
@@ -338,20 +344,33 @@ impl Target<'_> {
                 continue;
             }
             let (w, c) = self.offers[x.at];
-            let of = match (several, c.area.is_empty()) {
-                (true, true) => format!(" (of {})", self.with[w].item.name),
-                (true, false) => format!(" (of {}, part: {})", self.with[w].item.name, c.area),
+            let product = &self.with[w].item;
+            let of = |several: bool| match (several, c.area.is_empty()) {
+                (true, true) => format!(" (of {})", product.name),
+                (true, false) => format!(" (of {}, part: {})", product.name, c.area),
                 (false, true) => String::new(),
                 (false, false) => format!(" (part: {})", c.area),
             };
             let linked = if x.linked { " [linked]" } else { "" };
             let title = clip(&flat(&c.text), 200);
             let body = passages(&self.bodies[x.at], &about, most);
-            text.push_str(&format!(
-                "\n- {}: {title}{of}{linked} | {}",
+            let line = format!(
+                "- {}: {title}{}{linked} | {}",
                 c.key,
+                of(several),
                 flat(&body)
-            ));
+            );
+            text.push_str(&format!("\n{line}"));
+            caps.push(Cap {
+                of: product.id.clone(),
+                id: c.id.clone(),
+                key: c.key.clone(),
+                title: format!("{title}{}", of(true)),
+                body: self.bodies[x.at].clone(),
+                most,
+                linked: x.linked,
+                line,
+            });
         }
         let to = match self.how {
             How::Uses => String::new(),
@@ -364,6 +383,8 @@ impl Target<'_> {
             name: format!("{again}:{}>{}{to}", self.from.id, n.id),
             key: n.key.clone(),
             text,
+            lead,
+            caps,
             ..Entry::default()
         }
     }

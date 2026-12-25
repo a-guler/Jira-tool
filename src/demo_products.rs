@@ -406,11 +406,21 @@ pub fn fit(user: &str) -> String {
         false => &RULES[..],
     };
     let mut items = vec![];
+    // what several needs have is described at the top
+    let top = user.split("=== Need ").next().unwrap_or("");
+    let described = |l: &str| {
+        let (key, says) = l.split_once(": ")?;
+        let above = says.starts_with(crate::portfolio::ask::ABOVE);
+        let same = |t: &&str| t.starts_with(&format!("{key}: "));
+        above.then(|| top.lines().find(same).map(String::from))?
+    };
     for block in user.split("=== Need ").skip(1) {
         let mut head = block.split_whitespace();
         let n: u32 = head.next().and_then(|n| n.parse().ok()).unwrap_or(0);
         let key = head.next().unwrap_or("").trim_matches(['[', ']']);
         let (need, caps) = block.split_once("\nCapabilities:").unwrap_or((block, ""));
+        let whole = |l: &str| described(l).unwrap_or_else(|| l.to_string());
+        let caps = caps.lines().map(whole).collect::<Vec<_>>().join("\n");
         // the capabilities with their titles, as the words that say so
         let shown: HashMap<&str, &str> = caps
             .lines()

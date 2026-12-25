@@ -1140,7 +1140,7 @@ product's stories. Stories that were cancelled, rejected or closed as a duplicat
 
 Only new and changed requirements are assessed again. What is new in a product is only checked for requirements that are missing or
 partly provided, and assessed only where it is likely.
-As a guide, a first comparison of 34 projects with 14 products took about 200 AI requests in a test, and an update after a few changed
+As a guide, a first comparison of 34 projects with 14 products takes a few hundred AI requests, and an update after a few changed
 stories fewer than ten. The menu of **Compare** shows about how many it takes. Each result is kept, so a cancelled comparison continues where
 it stopped. To compare only some projects, select **Compare selected projects…** in the menu next to **Compare**, or
 **⋯ → Compare this project** for one. **Repeat the full comparison** in the same menu asks the AI about everything again,
@@ -1586,7 +1586,7 @@ e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
 
 Settings → AI server → **Per task** sets both for each kind of work: *Analysis* (coverage, missing stories, NCR and
 specification checks), *Drafts* (tests, stories, bugs, NCRs, changes after feedback) and *Short checks* (field suggestions,
-sprint readiness, grouping, questions).
+sprint readiness, grouping, choosing the capabilities that are likely for a requirement, questions).
 
 - **Model** (`AI_MODEL_ANALYSIS`, `AI_MODEL_DRAFTS`, `AI_MODEL_CHECKS`): a model of its own on the same server, for example a
   large one for the analysis and a fast one for drafts. Empty = the main model. *Test AI connection* checks every model in use.

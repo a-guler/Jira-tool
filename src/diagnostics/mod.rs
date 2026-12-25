@@ -333,6 +333,21 @@ impl Run {
             );
             return;
         }
+        let of_all = |what: &str| -> usize {
+            let parts = [LISTED, COMPARED, CHECKED];
+            parts.iter().map(|p| n(p, what)).sum()
+        };
+        let (left_out, ended) = (of_all(LEFT_OUT), of_all(ENDED));
+        if left_out * 10 > of_all("Questions") {
+            say(
+                Info,
+                format!("The AI left {left_out} entries out of its answers, so they were asked again."),
+                match ended {
+                    0 => "The app asks about fewer at once for the rest of a comparison. A lower thinking level can help as well.",
+                    _ => "Answers ended early: the server may limit their length. A lower thinking level leaves more room for the answer.",
+                },
+            );
+        }
         let good = n(RESULT, "In the product") + n(RESULT, "Partly in the product");
         let listed = n(LISTED, "Requirements");
         let (likely, unknown) = (
@@ -462,6 +477,9 @@ pub const CONFLICTS: &str = "AI: conflicts between requests";
 pub const DRAFTED: &str = "AI: test design";
 pub const GROUPS: &str = "Capability groups";
 pub const RESULT: &str = "Result";
+/// Of a question about many at once
+pub const LEFT_OUT: &str = "Left out of an answer and asked again";
+pub const ENDED: &str = "Answers that ended early";
 pub const BEHIND: &str = "Products used by the products";
 
 /// Lines of the log, the same ones together, in the order they came first.

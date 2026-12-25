@@ -1811,7 +1811,7 @@ function kindChecks(f, on) {
   return { box: el("div", { class: "checks" }, all.map(x => el("label", {}, x.i, " ", el("span", {}, x.label)))), get: () => all.filter(x => x.i.checked).map(x => x.v) };
 }
 // A model and a thinking level for each kind of work the AI does
-const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field suggestions, sprint readiness, grouping, questions"]];
+const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field suggestions, sprint readiness, grouping, likely capabilities, questions"]];
 const THINKING = [["", "Standard"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
 function workRows(models, levels) {
   const rows = AI_WORK.map(([k, name, what]) => ({ k, name, what,

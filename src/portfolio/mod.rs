@@ -26,7 +26,7 @@
 //!   contradict each other ([`requests`]), which one resembles another ([`alike`]), and how much
 //!   testing is left in each ([`effort`]).
 pub mod alike;
-mod ask;
+pub(crate) mod ask;
 pub mod baseline;
 pub mod compare;
 pub mod delta_tests;

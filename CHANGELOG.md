@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.98.4
+- Portfolio, comparison: shorter and fewer repeated AI requests. The AI now gets the list of all capabilities as a whole, up to a third of the context window set in Settings. Before, a long list was split and each requirement was asked about with every part.
+- Portfolio, comparison: fewer requirements go into one request (20 instead of 30, 40 instead of 60 for the list), and still fewer after an answer that left some out. Diagnostics shows how many had to be asked again.
+- Portfolio, comparison: choosing the likely capabilities from the list now counts as a Short check, with its thinking level and model (Settings → AI server → Per task).
+- Portfolio, comparison: a capability that several requirements of a request have in common is described once.
+- Portfolio, Step by step…: the capability groups of the app are shown, not only the components and epics of Jira.
+
+### Türkçe
+- Portföy, karşılaştırma: daha kısa ve daha az yinelenen yapay zekâ istekleri. Tüm yeteneklerin listesi artık, Ayarlar'da belirtilen bağlam penceresinin üçte birine kadar, bütün olarak gönderilir. Önceden uzun bir liste bölünür ve her gereksinim her bölümle ayrı ayrı sorulurdu.
+- Portföy, karşılaştırma: bir istekte daha az gereksinim bulunur (30 yerine 20, listede 60 yerine 40); bazılarını atlayan bir yanıttan sonra bu sayı daha da azalır. Tanılama, kaç gereksinimin yeniden sorulduğunu gösterir.
+- Portföy, karşılaştırma: listeden olası yeteneklerin seçilmesi artık Kısa denetimler arasında yer alır ve onun düşünme düzeyi ile modelini kullanır (Ayarlar → Yapay zekâ sunucusu → İşe göre).
+- Portföy, karşılaştırma: bir istekteki birden çok gereksinimin ortak yeteneği yalnızca bir kez açıklanır.
+- Portföy, Adım adım…: yalnızca Jira'daki bileşenler ve epikler değil, uygulamadaki yetenek grupları da gösterilir.
+
 ## 0.98.3
 - Portfolio, comparison: what a product leaves open is now also looked for in the products that it uses itself. When project A uses product B and B uses product C, a requirement that B does not provide is compared with C. A match is shown as To be checked, with the way it was found, as B may not pass the function on. Confirm the match or reject it.
 - Portfolio, comparison: Compare selected projects… in the menu next to Compare compares only the projects you choose. A single project can also be compared with Compare this project in its menu.
