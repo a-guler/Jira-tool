@@ -369,6 +369,9 @@ impl Target<'_> {
             count(COMPARED, "Provided, but by no known capability", 1);
             return None;
         }
+        if status == MISSING && !by.is_empty() {
+            count(COMPARED, "Not provided, but a capability is named", 1);
+        }
         if status == MISSING || status == OWN {
             by.clear();
         }
@@ -673,6 +676,23 @@ mod tests {
             let by = json!([{"key": key, "quote": "customers pay by credit card"}]);
             let f = read(&a, json!({"n": 1, "verdict": "covered", "by": by})).unwrap();
             assert_eq!((f.status, f.by[0].0), (COVERED, 2), "{key}");
+        }
+        // in every form that a model may answer in
+        let schema = crate::ai::json_schema_for::<ProductMatches>();
+        for by in [
+            json!([{"key": "P-1", "quote": "pay by credit card"}]),
+            json!([{"capability": "P-1", "quote": "pay by credit card"}]),
+            json!([{"key": "P-1: Card payment (part: Pay)", "quote": ""}]),
+            json!(["P-1"]),
+            json!("P-1"),
+            json!({"key": "P-1", "quote": "pay by credit card"}),
+        ] {
+            let v = json!({"items": [{"act": "pay", "n": 1, "by": by, "delta": "",
+                "kind": "none", "verdict": "covered", "product": ""}]});
+            let got = crate::answer::read::<ProductMatches>(&v.to_string(), &schema);
+            let f = got.ok().and_then(|r| t.read(&a, &r.value.items[0]));
+            let f = f.unwrap_or_else(|| panic!("not understood: {by}"));
+            assert_eq!((f.status, f.by[0].0), (COVERED, 2), "{by}");
         }
         // it was not shown, or nothing is named: that does not say that it is missing
         a.near.pop();

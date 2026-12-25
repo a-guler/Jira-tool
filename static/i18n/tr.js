@@ -2416,7 +2416,7 @@ window.I18N_TR = {
     "Capabilities of the product": "Ürünün yetenekleri", "Compared capabilities": "Karşılaştırılan yetenekler", "Provides it…": "Karşılıyor…",
     "The most likely ones of the product. According to the AI, none of them provides this requirement.": "Ürünün en olası yetenekleri. Yapay zekâya göre hiçbiri bu gereksinimi karşılamıyor.",
     "The product does provide it, completely or in part": "Ürün bunu tamamen veya kısmen karşılıyor",
-    "Requirements without a description": "Açıklaması olmayan gereksinimler", "Capabilities without a description": "Açıklaması olmayan yetenekler", "Provided, but by no known capability": "Karşılandığı söylenen, ancak bilinen bir yetenek belirtilmeyen",
+    "Requirements without a description": "Açıklaması olmayan gereksinimler", "Capabilities without a description": "Açıklaması olmayan yetenekler", "Not provided, but a capability is named": "Karşılanmadığı söylenen, ancak bir yetenek belirtilen", "Provided, but by no known capability": "Karşılandığı söylenen, ancak bilinen bir yetenek belirtilmeyen",
     "Delta": "Fark",
     "Tests in this project": "Bu projedeki testler",
     "No requirements match the filter.": "Filtreye uyan gereksinim yok.",

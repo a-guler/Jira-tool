@@ -1148,7 +1148,8 @@ impl Fitter<'_> {
                         }
                         continue;
                     }
-                    match self.fit(x, item, name, depth + 1) {
+                    let fitted = self.fit(x, item, name, depth + 1);
+                    match fitted.or_else(|| by_key_alone(x, item)) {
                         Some((Value::String(t), _)) if t.is_empty() => {}
                         Some((x, n)) => {
                             known += n;
@@ -1289,6 +1290,12 @@ fn one_each(x: &Value, item: &Value) -> Vec<Value> {
         })
     };
     several().unwrap_or_else(|| vec![x.clone()])
+}
+
+/// An entry of which only the key is required, written as just that: `"by": ["SHOP-1"]`.
+fn by_key_alone(x: &Value, item: &Value) -> Fitted {
+    let text = x.as_str().filter(|t| !is_nothing(t))?;
+    (item["required"] == json!(["key"])).then(|| (json!({"key": text}), 1))
 }
 
 /// Entries that are a number and one text, written as the lists of numbers by their text.
