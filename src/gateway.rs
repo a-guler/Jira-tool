@@ -19,8 +19,9 @@ use crate::ai::{
 use crate::ai_trouble::{self, declined, UsedUp};
 use crate::ai_work::{self, Work};
 use crate::config::{ApiStyle, JsonMode, Settings};
-use crate::learnt::{Learnt, Role, Way};
+use crate::learnt::{Learnt, Role, Way, LEVEL};
 use crate::limits::{estimate_tokens, TokenUsage, PICTURE_TOKENS};
+use crate::progress::count;
 use crate::sync::Locked;
 
 /// An answer this long needs no more room.
@@ -29,6 +30,8 @@ const ROOM: u32 = 16_000;
 const MOST_TRIES: usize = 24;
 /// A connection closed after this long was closed because nothing came.
 const QUIET: Duration = Duration::from_secs(20);
+/// An answer that takes longer than this is not asked for a third time when it breaks off.
+const LONG: Duration = Duration::from_secs(120);
 
 pub struct Gateway {
     http: Client,
@@ -211,10 +214,13 @@ impl Gateway {
         if self.s.ai_prompt_cache {
             b["prompt_cache_key"] = json!(cache_key(model, system));
         }
-        if let Some(l) = self.thinking() {
+        if let Some(l) = self.thinking().and_then(|l| w.level(l)) {
+            if w.pass_level {
+                b["allowed_openai_params"] = json!([LEVEL]);
+            }
             match w.responses {
                 true => b["reasoning"] = json!({"effort": l}),
-                false => b["reasoning_effort"] = json!(l),
+                false => b[LEVEL] = json!(l),
             }
         }
         for (k, v) in &self.s.ai_extra_body {
@@ -361,6 +367,8 @@ impl Gateway {
         let mut trying = false;
         let (mut broken, mut errors, mut empty, mut grown, mut open) = (0u32, 0u32, 0, 0, 0u32);
         let mut first_refusal: Option<anyhow::Error> = None;
+        // this once without the thinking level, although the model knows it
+        let mut no_level = false;
         for _ in 0..MOST_TRIES {
             let input = self.at_most(model, estimate);
             let (url, body, mut extra) = if self.anthropic() {
@@ -384,6 +392,9 @@ impl Gateway {
             let mut body = body;
             if let Some(o) = body.as_object_mut() {
                 way.without.iter().for_each(|k| drop(o.remove(k)));
+                if no_level {
+                    o.remove(LEVEL);
+                }
             }
             if !session.is_empty() {
                 extra.push((&session, &key));
@@ -438,13 +449,15 @@ impl Gateway {
                 if a.open && !way.endless && !a.cut {
                     open += 1;
                     let whole = finished(&a.text);
-                    if open <= 2 {
+                    // a long answer that broke off twice does so again
+                    let long = asked.elapsed() > LONG;
+                    if open <= if long { 1 } else { 2 } {
                         tracing::warn!("the answer of {model} broke off; asking again");
                         tokio::time::sleep(self.pause * open / 4).await;
                         continue;
                     }
                     if !whole {
-                        bail!("the connection to the AI gateway broke off in the middle of the answer, {open} times: {url}");
+                        return Err(anyhow::Error::msg(TooBig::answer(format!("the connection to the AI gateway broke off in the middle of the answer, {open} times: {url}"))));
                     }
                     let mut w = way.clone();
                     w.endless = true;
@@ -484,7 +497,13 @@ impl Gateway {
                     if trying {
                         self.learn(model, &way, "a simpler request");
                     }
+                    if let Some(l) = body[LEVEL].as_str() {
+                        self.known.doubts.store(0, Relaxed);
+                        let known = (model.to_string(), l.to_string());
+                        self.known.levels.locked().insert(known);
+                    }
                     self.known.keep(model);
+                    self.count_thinking(&body, &a.text, &v, usage);
                     return Ok((a.text, usage));
                 }
                 if a.cut {
@@ -586,11 +605,28 @@ impl Gateway {
             let more = tokens_counted(&text.to_lowercase(), sent)
                 .is_some_and(|real| self.counted(model, estimate, real));
             let input = self.at_most(model, estimate);
+            // a level that the model has answered with is not given up after one refusal, which
+            // may only repeat the request
+            if let Some(l) = body[LEVEL].as_str().filter(|_| names(&text, LEVEL)) {
+                let known = (model.to_string(), l.to_string());
+                if self.known.levels.locked().contains(&known) {
+                    tracing::warn!(
+                        "{model} refused the thinking level it accepted before; the server said: {}",
+                        clip(&text, 300)
+                    );
+                    if self.known.doubts.fetch_add(1, Relaxed) < 3 {
+                        no_level = true;
+                        continue;
+                    }
+                    self.known.levels.locked().remove(&known);
+                }
+            }
             let hopeless = proven || self.known.hopeless.locked().contains(model);
             match self.after_refusal(&way, &body, status, &text, (input, more), hopeless)? {
                 Says::Known(w, what) => {
                     if !trying {
-                        self.learn(model, &w, what);
+                        let said = clip(&text, 300);
+                        self.learn(model, &w, &format!("{what}; the server said: {said}"));
                     }
                     way = w;
                 }
@@ -607,6 +643,24 @@ impl Gateway {
             }
         }
         Err(first_refusal.unwrap_or_else(|| anyhow!("the AI gateway did not answer")))
+    }
+
+    /// For the diagnostics: how much of what the model writes is thinking, and whether it is told
+    /// how much to think.
+    fn count_thinking(&self, body: &Value, text: &str, v: &Value, usage: Option<TokenUsage>) {
+        use crate::diagnostics::{NO_LEVEL, THINKING, THOUGHT, WRITTEN};
+        let sent = [LEVEL, "reasoning", "output_config"].iter();
+        if self.thinking().is_some() && !sent.clone().any(|k| body.get(*k).is_some()) {
+            count(THINKING, NO_LEVEL, 1);
+        }
+        let Some(u) = usage else { return };
+        let details = ["completion_tokens_details", "output_tokens_details"];
+        let told = (details.iter()).find_map(|d| v["usage"][*d]["reasoning_tokens"].as_u64());
+        let answer = text.rsplit("</think>").next().unwrap_or(text);
+        let about = || u.output.saturating_sub(estimate_tokens(answer));
+        let thought = told.filter(|n| *n > 0).unwrap_or_else(about);
+        count(THINKING, WRITTEN, u.output as usize);
+        count(THINKING, THOUGHT, thought.min(u.output) as usize);
     }
 
     /// What to change after a refusal, from the server's message.
@@ -747,6 +801,31 @@ impl Gateway {
             ] {
                 if has(words) && w.without.insert(part.into()) {
                     return Ok(Says::Known(w, "without a newer parameter"));
+                }
+            }
+        }
+        // the thinking level: another one, or in the form this gateway wants
+        let place = if way.responses { "reasoning" } else { LEVEL };
+        let level = body[place]["effort"].as_str().or(body[place].as_str());
+        if let (Some(l), true, false) = (
+            level,
+            names(&t, place),
+            self.s.ai_extra_body.contains_key(place),
+        ) {
+            if t.contains("allowed_openai_params") && !way.pass_level && !way.responses {
+                w.pass_level = true;
+                return Ok(Says::Known(
+                    w,
+                    "the thinking level with allowed_openai_params",
+                ));
+            }
+            let value = names(&t, l)
+                || has(&["one of", "should be", "invalid value", "valid values"])
+                || has(&["supported values", "invalid_value"]);
+            if value && !self.anthropic() {
+                w.not_levels.insert(l.into());
+                if self.thinking().and_then(|l| w.level(l)).is_some() {
+                    return Ok(Says::Known(w, "another thinking level"));
                 }
             }
         }
@@ -1387,6 +1466,13 @@ impl Ai for Gateway {
         }
         if w.stream {
             out.push("answers are read as a stream".into());
+        }
+        if w.pass_level {
+            out.push("the thinking level is sent with allowed_openai_params".into());
+        }
+        if !w.not_levels.is_empty() {
+            let l: Vec<&str> = w.not_levels.iter().map(String::as_str).collect();
+            out.push(format!("thinking levels it refuses: {}", l.join(", ")));
         }
         if !w.without.is_empty() {
             let l: Vec<&str> = w.without.iter().map(String::as_str).collect();

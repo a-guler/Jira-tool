@@ -2,6 +2,7 @@
 //! how much it can hold, how its tokens count. It is kept across restarts, so the server is not
 //! asked in ways again that it refused before.
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,7 +36,16 @@ pub(crate) struct Way {
     pub endless: bool,
     /// Parts of the request the server refused
     pub without: BTreeSet<String>,
+    /// Thinking levels the server refused, while it may know others
+    #[serde(default)]
+    pub not_levels: BTreeSet<String>,
+    /// The gateway (LiteLLM) passes the thinking level on only when the request says so
+    #[serde(default)]
+    pub pass_level: bool,
 }
+
+/// The part of a request with the thinking level.
+pub(crate) const LEVEL: &str = "reasoning_effort";
 
 impl Way {
     /// The usual way, before the server refused anything.
@@ -52,7 +62,20 @@ impl Way {
             stream: false,
             endless: false,
             without: BTreeSet::new(),
+            not_levels: BTreeSet::new(),
+            pass_level: false,
         }
+    }
+
+    /// The level to send where `set` is set: it, or the nearest one that was not refused.
+    pub fn level(&self, set: &'static str) -> Option<&'static str> {
+        let next: &[&'static str] = match set {
+            "high" => &["high", "medium", "low"],
+            "medium" => &["medium", "low", "high"],
+            _ => &["low", "medium"],
+        };
+        let known = |l: &&&'static str| !self.not_levels.contains(**l);
+        next.iter().find(known).copied()
     }
 }
 
@@ -73,6 +96,10 @@ struct Kept {
     formats: BTreeSet<String>,
     /// Tokens the server counted for each one estimated, in tenths
     count: Option<u32>,
+    /// Thinking levels it answered with. None: written down by an earlier version, which gave up
+    /// on the level for good after a single refusal
+    #[serde(default)]
+    levels: Option<BTreeSet<String>>,
 }
 
 /// What is known about the models of one server.
@@ -85,6 +112,10 @@ pub struct Learnt {
     pub(crate) hopeless: Mutex<BTreeSet<String>>,
     /// Tokens a model's server counted for each one estimated
     pub(crate) counts: Mutex<HashMap<String, f64>>,
+    /// Thinking levels a model has answered with
+    pub(crate) levels: Mutex<BTreeSet<(String, String)>>,
+    /// Refusals in a row of a level it has answered with
+    pub(crate) doubts: AtomicU32,
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// As it was last written down
     kept: Mutex<HashMap<String, Kept>>,
@@ -131,6 +162,11 @@ impl Learnt {
                 .locked()
                 .get(model)
                 .map(|c| (c * 10.0).ceil() as u32),
+            levels: {
+                let all = self.levels.locked();
+                let of = all.iter().filter(|(m, _)| m == model);
+                Some(of.map(|(_, l)| l.clone()).collect())
+            },
         };
         let before = self.kept.locked().insert(model.into(), now.clone());
         if before.as_ref() == Some(&now) {
@@ -173,9 +209,18 @@ impl Learnt {
             let at = v["at"].as_str().and_then(crate::dates::time);
             let fresh = at.is_some_and(|t| now.duration_since(t).as_hours() < DAYS * 24);
             let known = serde_json::from_value::<Kept>(v["known"].clone());
-            let (true, Ok(k)) = (fresh, known) else {
+            let (true, Ok(mut k)) = (fresh, known) else {
                 continue;
             };
+            if let (None, Some(w)) = (&k.levels, &mut k.way) {
+                // left out together with others: the server did not name it
+                if !w.without.contains("cache_control") {
+                    w.without.remove(LEVEL);
+                }
+            }
+            let levels = k.levels.iter().flatten();
+            let levels = levels.map(|l| (model.clone(), l.clone()));
+            out.levels.locked().extend(levels);
             if let Some(w) = &k.way {
                 out.ways.locked().insert(model.clone(), w.clone());
             }
@@ -195,6 +240,7 @@ impl Learnt {
         self.proven.locked().clear();
         self.hopeless.locked().clear();
         self.counts.locked().clear();
+        self.levels.locked().clear();
         self.kept.locked().clear();
     }
 }
@@ -265,6 +311,22 @@ mod tests {
         assert_eq!(next.ways.locked().get("a"), Some(&way));
         assert!(next.answered("a") && !next.answered("b"));
         assert_eq!(next.counts.locked().get("a"), Some(&1.4));
+        // written down by an earlier version: the thinking level is tried again
+        store
+            .change_setting(KEY, |v| {
+                let mut v = v.unwrap();
+                for of in v.as_object_mut().unwrap().values_mut() {
+                    let known = of["models"]["a"]["known"].as_object_mut().unwrap();
+                    known.remove("levels");
+                    known["way"].as_object_mut().unwrap().remove("not_levels");
+                }
+                Ok(v)
+            })
+            .unwrap();
+        let next = Memory::new(store.clone()).of(&s);
+        let without = next.ways.locked()["a"].without.clone();
+        assert!(without.is_empty(), "{without:?}");
+        assert!(next.ways.locked()["a"].stream);
         // another server, or other settings
         let mut other = s.clone();
         other.ai_max_tokens = Some(900);

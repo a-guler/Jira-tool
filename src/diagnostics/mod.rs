@@ -237,6 +237,22 @@ impl Run {
                 "Fewer \"Parallel AI requests\" under Settings → AI server avoid this.",
             );
         }
+        let of = |what: &str| self.n(THINKING, what).unwrap_or(0);
+        let (free, written, thought) = (of(NO_LEVEL), of(WRITTEN), of(THOUGHT));
+        if free > 0 {
+            say(
+                Note,
+                format!("The AI server refused the thinking level: {free} requests were sent without it."),
+                "The model then thinks as much as it does by default, which can take much longer. The reason is listed under Problems; the level can also be set on the AI server.",
+            );
+        }
+        if written >= 100_000 && thought * 10 >= written * 6 {
+            say(
+                Info,
+                format!("About {}% of what the AI wrote was thinking.", thought * 100 / written),
+                "The thinking level Low (Settings → AI server → Per task) makes this faster. Compare a few results before you keep it.",
+            );
+        }
         if t.backup_requests > 0 {
             say(
                 Info,
@@ -477,6 +493,11 @@ pub const CONFLICTS: &str = "AI: conflicts between requests";
 pub const DRAFTED: &str = "AI: test design";
 pub const GROUPS: &str = "Capability groups";
 pub const RESULT: &str = "Result";
+/// Of every task that asks the AI
+pub const THINKING: &str = "AI: thinking";
+pub const NO_LEVEL: &str = "Requests without the thinking level that is set";
+pub const WRITTEN: &str = "Tokens written";
+pub const THOUGHT: &str = "Tokens of thinking (about)";
 /// Of a question about many at once
 pub const LEFT_OUT: &str = "Left out of an answer and asked again";
 pub const ENDED: &str = "Answers that ended early";
@@ -660,6 +681,17 @@ mod tests {
         assert!(texts(&same).contains("Nothing was new"));
         facts[1].2 = 0;
         assert_eq!(run("portfolio", "compare", &facts).verdict(), "failed");
+
+        // of any task: how much the AI thinks
+        let facts = [
+            (THINKING, NO_LEVEL, 7),
+            (THINKING, WRITTEN, 200_000),
+            (THINKING, THOUGHT, 150_000),
+        ];
+        let l = run("epics", "", &facts).findings();
+        assert_eq!(l.len(), 2, "{l:?}");
+        assert!(l[0].text.contains("7 requests were sent without it"));
+        assert!(l[1].text.contains("75%"));
     }
 
     #[test]

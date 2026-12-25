@@ -869,13 +869,26 @@ impl Entries<'_> {
         self.text(&(0..self.entries.len()).collect::<Vec<_>>())
     }
 
-    fn after(&self, e: &anyhow::Error, user: &str, several: bool, halved: usize) -> Next {
-        let big = e.downcast_ref::<TooBig>().is_some();
+    /// `whole`: the number of entries in a request adapts as well.
+    fn after(
+        &self,
+        e: &anyhow::Error,
+        (user, of): (&str, usize),
+        whole: bool,
+        halved: usize,
+    ) -> Next {
+        let several = of > 1;
+        let too_big = e.downcast_ref::<TooBig>();
+        let big = too_big.is_some();
         let declined = e.downcast_ref::<Declined>().is_some();
         let bad = e.downcast_ref::<BadAnswer>().is_some();
         if big && several {
             // the next requests need not try it
-            self.learned.shorter_than(user);
+            match too_big.is_some_and(|b| b.text) || !whole {
+                true => self.learned.shorter_than(user),
+                // how long an answer takes depends on what it is about, not on the text
+                false => self.learned.answered(of / 2),
+            }
         }
         match (big || declined, bad) {
             (true, _) if several => Next::Halves,
@@ -978,8 +991,9 @@ impl Entries<'_> {
                 // the job was cancelled: no failure of these entries
                 Err(e) if e.is::<Cancelled>() => break,
                 Err(e) => {
-                    let next = self.after(&e, &user, several, halved);
+                    let next = self.after(&e, (&user, batch.len()), whole, halved);
                     if matches!(next, Next::Halves) {
+                        tracing::warn!("asking about {} entries in halves: {e:#}", batch.len());
                         let bad = e.downcast_ref::<BadAnswer>().is_some();
                         halves(halved + usize::from(bad));
                         continue;
@@ -1061,7 +1075,7 @@ impl Entries<'_> {
             match ask::<T>(self.ai, self.system, &user, &[], false, answer::read, of).await {
                 Ok((r, _)) => out.answers.push(r.value),
                 Err(e) => {
-                    let next = self.after(&e, &user, several, halved);
+                    let next = self.after(&e, (&user, batch.len()), false, halved);
                     if matches!(next, Next::Halves) {
                         let bad = e.downcast_ref::<BadAnswer>().is_some();
                         halves(halved + usize::from(bad));

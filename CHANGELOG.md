@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.98.5
+- AI server, thinking level: after a single refusal by the server, the app left out the level (Low, Medium, High) for 14 days, and the model thought as much as it does by default. The app now tries the nearest level and another way of sending it, and keeps a level that has worked before. It is tried again after this update.
+- Diagnostics: shows how much of the answers was thinking, how many requests were sent without the thinking level that is set, and what the server said about it.
+- AI answers that break off: a request about several entries is now split and asked again. Before, all of its entries stayed without an answer after three attempts.
+- Diagnostics, detailed recording: no more lines about entries that were left out when nothing was missing.
+
+### Türkçe
+- Yapay zekâ sunucusu, düşünme düzeyi: sunucu düzeyi (Düşük, Orta, Yüksek) bir kez reddettiğinde uygulama onu 14 gün boyunca göndermiyordu ve model varsayılan ölçüde düşünüyordu. Uygulama artık en yakın düzeyi ve başka bir gönderme biçimini dener, daha önce çalışan bir düzeyi korur. Bu güncellemeden sonra düzey yeniden denenir.
+- Tanılama: yanıtların ne kadarının düşünme olduğunu, kaç isteğin ayarlanan düşünme düzeyi olmadan gönderildiğini ve sunucunun bu konuda ne dediğini gösterir.
+- Yarıda kesilen yapay zekâ yanıtları: birden çok kayıt içeren bir istek artık bölünerek yeniden sorulur. Önceden üç denemeden sonra isteğin tüm kayıtları yanıtsız kalıyordu.
+- Tanılama, ayrıntılı kayıt: eksik bir şey olmadığında, atlanan kayıtlarla ilgili satırlar artık yazılmaz.
+
 ## 0.98.4
 - Portfolio, comparison: shorter and fewer repeated AI requests. The AI now gets the list of all capabilities as a whole, up to a third of the context window set in Settings. Before, a long list was split and each requirement was asked about with every part.
 - Portfolio, comparison: fewer requirements go into one request (20 instead of 30, 40 instead of 60 for the list), and still fewer after an answer that left some out. Diagnostics shows how many had to be asked again.

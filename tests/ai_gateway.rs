@@ -804,3 +804,98 @@ async fn a_model_without_thinking_levels_is_asked_without() {
     assert_eq!(seen.lock().unwrap().len(), 3);
     assert!(ai.adapted("m").join(" ").contains("reasoning_effort"));
 }
+
+/// With the thinking level High for everything.
+fn thinks_high(s: &mut Settings) {
+    s.ai_thinking = [("analysis".to_string(), "high".to_string())].into();
+}
+
+#[tokio::test]
+async fn a_thinking_level_the_server_does_not_know_is_replaced_by_the_nearest() {
+    let (url, seen) = server(|(_, _, b), _| match b["reasoning_effort"].as_str() {
+        Some("high") => refuse(
+            400,
+            "reasoning_effort: Input should be 'low' or 'medium', got 'high'",
+        ),
+        _ => chat(BRIEF),
+    })
+    .await;
+    let ai = gateway(&settings(&url, thinks_high));
+    brief(&ai).await.unwrap();
+    brief(&ai).await.unwrap();
+    let seen = seen.lock().unwrap();
+    let sent: Vec<_> = seen.iter().map(|r| &r.2["reasoning_effort"]).collect();
+    assert_eq!(sent, ["high", "medium", "medium"]);
+}
+
+#[tokio::test]
+async fn a_gateway_that_has_to_be_told_to_pass_the_thinking_level_on() {
+    let (url, seen) = server(|(_, _, b), _| {
+        if b.get("reasoning_effort").is_some() && b.get("allowed_openai_params").is_none() {
+            return refuse(400, "litellm.UnsupportedParamsError: openai does not support parameters: ['reasoning_effort'], for model=m. If you want to use these params dynamically send allowed_openai_params=['reasoning_effort'] in your request.");
+        }
+        chat(BRIEF)
+    })
+    .await;
+    let ai = gateway(&settings(&url, thinks_high));
+    brief(&ai).await.unwrap();
+    brief(&ai).await.unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[2].2["reasoning_effort"], "high");
+    assert_eq!(
+        seen[2].2["allowed_openai_params"],
+        json!(["reasoning_effort"])
+    );
+}
+
+#[tokio::test]
+async fn one_refusal_does_not_end_a_thinking_level_that_worked() {
+    // the second request is refused for another reason, with the request in the message
+    let (url, seen) = server(|_, n| match n {
+        1 => refuse(400, "Upstream error. Request: {'reasoning_effort': 'high'}"),
+        _ => chat(BRIEF),
+    })
+    .await;
+    let ai = gateway(&settings(&url, thinks_high));
+    for _ in 0..3 {
+        brief(&ai).await.unwrap();
+    }
+    let seen = seen.lock().unwrap();
+    let sent: Vec<_> = seen.iter().map(|r| &r.2["reasoning_effort"]).collect();
+    assert_eq!(
+        sent,
+        [&json!("high"), &json!("high"), &Value::Null, &json!("high")]
+    );
+    drop(seen);
+
+    // refused again and again: the server has changed
+    let (url, seen) = server(|(_, _, b), n| match b.get("reasoning_effort") {
+        Some(_) if n > 0 => refuse(400, "Unrecognized request argument: reasoning_effort"),
+        _ => chat(BRIEF),
+    })
+    .await;
+    let ai = gateway(&settings(&url, thinks_high));
+    for _ in 0..7 {
+        brief(&ai).await.unwrap();
+    }
+    assert_eq!(seen.lock().unwrap().len(), 11, "four times refused");
+}
+
+#[tokio::test]
+async fn long_answers_that_break_off_are_asked_for_in_halves() {
+    let (url, seen) = server(|(_, _, b), _| {
+        let keys = asked_for(b);
+        match keys.len() > 6 {
+            true => stream(&[piece(r#"{"marks": [{"key": "K-1", "ma"#)], ""),
+            false => marks(&keys),
+        }
+    })
+    .await;
+    let ai = gateway(&settings(&format!("{url}/v1"), |_| {}));
+    let r = ask_about(&ai, 12, false, &Learned::default()).await;
+    assert_eq!((r.found.len(), r.error), (12, None));
+    let seen = seen.lock().unwrap();
+    let sizes: Vec<usize> = seen.iter().map(|r| asked_for(&r.2).len()).collect();
+    assert_eq!(sizes, [12, 12, 12, 6, 6]);
+}

@@ -62,7 +62,7 @@ pub fn read<T: DeserializeOwned>(text: &str, schema: &Value) -> Result<Read<T>, 
     for Found { mut v, end, inside } in found.iter().cloned() {
         let words = v.as_array().is_some_and(|a| a.iter().all(Value::is_string));
         crate::ai::fix_mixed_quotes(&mut v, &keys);
-        let mut f = Fitter { schema };
+        let mut f = Fitter { schema, trying: 0 };
         let Some((v, known)) = f.fit(&v, schema, "", 0) else {
             continue;
         };
@@ -83,7 +83,7 @@ pub fn read<T: DeserializeOwned>(text: &str, schema: &Value) -> Result<Read<T>, 
         let t = thoughtless(text);
         if let Some((v, known)) = labelled(&t, schema)
             .filter(|(_, n)| *n > 1)
-            .and_then(|(v, _)| Fitter { schema }.fit(&v, schema, "", 0))
+            .and_then(|(v, _)| Fitter { schema, trying: 0 }.fit(&v, schema, "", 0))
         {
             best = Some((v, known, End::Complete));
         }
@@ -954,6 +954,8 @@ pub fn is_nothing(s: &str) -> bool {
 /// the reading that explains most of the answer wins.
 struct Fitter<'a> {
     schema: &'a Value,
+    /// Within a part of an answer that is only tried as the whole answer
+    trying: usize,
 }
 
 type Fitted = Option<(Value, usize)>;
@@ -1015,6 +1017,7 @@ impl Fitter<'_> {
                 let top = std::ptr::eq(s, self.schema);
                 if top || best.is_none() {
                     // inside another object: {"result": {…}}, {"response": "{…}"}
+                    self.trying += usize::from(direct);
                     for x in o.values() {
                         let holds = match x {
                             Value::Object(_) | Value::Array(_) => true,
@@ -1025,6 +1028,7 @@ impl Fitter<'_> {
                             better(&mut best, self.object(x, s, depth + 1));
                         }
                     }
+                    self.trying -= usize::from(direct);
                 }
                 // an entry where the list of them belongs, or the entries by their key
                 let named = |m: &str| o.keys().any(|k| plain(k) == plain(m));
@@ -1155,6 +1159,7 @@ impl Fitter<'_> {
                             known += n;
                             out.push(x);
                         }
+                        None if self.trying > 0 => {}
                         None => tracing::debug!("an entry of {name} was left out: {x}"),
                     }
                 }

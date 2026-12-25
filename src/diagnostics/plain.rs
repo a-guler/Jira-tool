@@ -31,6 +31,7 @@ const TECHNICAL: &str = "
     supported syntax system table temperature temporarily temporary terminated thinking throttled timed
     timeout tls token tokens tool tools total truncated trust type unable unauthorized unavailable unexpected
     unique unknown unprocessable unreachable unrecognized unsupported untrusted upstream url usage user utf
+    simpler weaker broke halves entries level levels nearest accepted trying allowed_openai_params stream_options said low medium high
     valid value variant version violated wait window write written zero
     customfield issuetype issuelinks fixversions reporter assignee components screen appropriate
     execution executions raven jql xray testexec testrun testruns teststep teststeps testplan rest api

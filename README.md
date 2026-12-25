@@ -1593,7 +1593,8 @@ sprint readiness, grouping, choosing the capabilities that are likely for a requ
 - **Thinking level** (`AI_THINKING_ANALYSIS`, `AI_THINKING_DRAFTS`, `AI_THINKING_CHECKS`: `low`, `medium` or `high`): how long a
   reasoning model thinks before it answers. *Drafts* on *Low* gives bug, NCR and test drafts faster; *Analysis* on *High* is
   more thorough. *Standard* leaves it to the model (Anthropic format: `high`). OpenAI format: `reasoning_effort`; Anthropic
-  format: `output_config.effort`. A server that refuses the field gets requests without it, and *Test AI connection* says so.
+  format: `output_config.effort`. A server that refuses a level gets the nearest one it knows; one that refuses the field
+  gets requests without it. *Test AI connection* and *Diagnostics* say so. Diagnostics also shows how much of the answers was thinking.
 - Another model for the analysis reads all stories again once, because a saved result belongs to the model that made it.
 
 ### Backup model
