@@ -1780,7 +1780,9 @@ function menuBtn(label, items, { cls = "", title = null, aria = null } = {}) {
 }
 // What can be done with an entry: the first actions as buttons, the rest under "More".
 function actions(items, { show = 1, cls = "small" } = {}) {
-  const l = items.filter(Boolean), n = l.filter(i => i !== "-").length <= show + 1 ? l.length : show, more = l.slice(n).filter((i, k) => k || i !== "-");
+  const l = items.filter(Boolean), risky = l.findIndex(i => i.danger), few = l.filter(i => i !== "-").length <= show + 1;
+  // what deletes something is never beside the others
+  const n = Math.min(few ? l.length : show, risky < 0 ? l.length : risky), more = l.slice(n).filter((i, k) => k || i !== "-");
   const one = i => i.href ? el("a", { class: "button " + cls, href: i.href, download: i.download ?? null, target: i.target || null, title: i.hint || null }, i.label)
     : el("button", { type: "button", class: cls + (i.danger ? " danger" : ""), title: i.hint || null, ...(i.disabled ? { disabled: "" } : {}), onclick: i.onclick }, i.label);
   return l.length ? el("div", { class: "acts" }, l.slice(0, n).filter(i => i !== "-").map(one), more.length ? menuBtn("More ▾", more, { cls }) : null) : null;
@@ -8666,6 +8668,7 @@ function leftDraftsBar() {
 // ---- one standard
 function renderStandards() {
   const box = $("#standards"), d = stdState.doc;
+  if (PAGE === "standards") drawHead();
   if (!stdState.id) { stdLibrary(box); return void watchStd(); }
   if (!d) return fill(box, el("p", { class: "muted" }, "Loading…"), el("div", { id: "std-jobs" }));
   const list = stdState.list?.standards || [], u = d.use, tests = Object.keys(u.tests).length, open = u.questions.filter(q => !q.answer).length;
