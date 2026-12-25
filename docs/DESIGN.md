@@ -78,8 +78,10 @@ The same code ships two ways:
 - `CHANGELOG.md` (English and Turkish per version) is compiled into the app and its last 15 versions are the notes of
   every release. `changes.rs` reads both: `GET /api/update/changes` gives the changes of the installed version and of
   the one that waits; `changes_seen` remembers the version whose changes were offered after an update.
-- The Release workflow (`.github/workflows/release.yml`) runs on a `v*` tag: it builds the installers for all platforms,
-  signs the update files with `TAURI_SIGNING_PRIVATE_KEY` and uploads them with `latest.json` to a GitHub release.
+- The Release workflow (`.github/workflows/release.yml`) runs on a push to `dev` with a new version, or on a `v*` tag.
+  At the same time it runs all tests and builds the Windows installers, signs the update files with
+  `TAURI_SIGNING_PRIVATE_KEY` and uploads them with `latest.json` to a draft release. The job `publish` publishes the draft only when
+  every test has passed.
 - The app has the matching public key compiled in, so it rejects any file that is not signed with the project key,
   even when it comes from the right URL. Release builds accept only https update servers.
 - The UI polls `GET /api/update`; `POST /api/update/install` starts the download and shows its progress.

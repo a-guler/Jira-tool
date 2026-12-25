@@ -12,9 +12,12 @@ name: Release
 #   tag v*, builds and publishes a stable release directly.
 #
 # Every push to dev runs this workflow; it publishes only when no release exists yet for that
-# version (tag vX.Y.Z), so ordinary pushes build nothing. All tests must pass before anything
-# is built. Tests and the app run on Windows; the small jobs that only read the version or move a
-# channel use GitHub's Linux machines, which start faster and build nothing.
+# version (tag vX.Y.Z), so ordinary pushes build nothing. The tests and the build run at the same
+# time to save time: the build only makes a draft, which nobody can download and no channel names,
+# and it is published once every test has passed. After a failure the draft stays, for a rerun of the
+# failed job or for the next push with the same version. Tests and the app run on Windows; the small
+# jobs that only read the version, publish or move a channel use GitHub's Linux machines, which start
+# faster and build nothing.
 #
 # While this repository is public, stable releases are also copied here: apps older than 0.15.0 look
 # for updates only here. Once this repository is private the copy step is skipped by itself.
@@ -86,7 +89,7 @@ jobs:
             echo "END_OF_NOTES"
           } >> "$GITHUB_OUTPUT"
 
-  # Nothing is published unless every test passes.
+  # Nothing is published unless every test passes (see the job publish).
   check:
     needs: version
     if: needs.version.outputs.release == 'true'
@@ -101,8 +104,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
 
+  # A draft with the installers, made while the tests run.
   build:
-    needs: [version, check]
+    needs: version
     if: needs.version.outputs.release == 'true'
     runs-on: windows-latest
     steps:
@@ -129,15 +133,31 @@ jobs:
           releaseName: Jira Test Assistant v__VERSION__
           # the app shows these notes under "What's new" before the update is installed
           releaseBody: ${{ needs.version.outputs.notes }}
-          releaseDraft: false
+          releaseDraft: true
           # dev builds are pre-releases, so releases/latest (the stable channel) skips them
           prerelease: ${{ needs.version.outputs.channel == 'dev' }}
           includeUpdaterJson: true
 
+  # The tests have passed and the installers are there: the draft becomes the release.
+  publish:
+    needs: [version, check, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: v${{ needs.version.outputs.version }}
+          NOTES: ${{ needs.version.outputs.notes }}
+        # the notes again: a draft of an earlier try has those of that time
+        run: |
+          printf '%s\n' "$NOTES" > notes.md
+          gh release edit "$TAG" -R "$RELEASES_REPO" --draft=false --notes-file notes.md
+
   # The dev channel follows the newest release of any kind: point channels/dev.json at this one
   # (unless dev.json already names a newer version).
   dev-channel:
-    needs: [version, build]
+    needs: [version, publish]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -171,7 +191,7 @@ jobs:
 
   # Copy stable releases here while this repository is public (see the top of this file).
   mirror:
-    needs: [version, build]
+    needs: [version, publish]
     if: needs.version.outputs.release == 'true' && needs.version.outputs.channel == 'stable' && !github.event.repository.private
     runs-on: ubuntu-latest
     steps:

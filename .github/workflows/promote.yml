@@ -47,11 +47,15 @@ jobs:
           if [ -n "$VERSION" ]; then
             tag="v${VERSION#v}"
           else
-            tag=$(gh release list -R "$RELEASES_REPO" --limit 50 --json tagName,isPrerelease \
+            tag=$(gh release list -R "$RELEASES_REPO" --limit 50 --exclude-drafts --json tagName,isPrerelease \
                   --jq 'map(select(.isPrerelease)) | .[0].tagName // empty')
             if [ -z "$tag" ]; then echo "::error::There is no dev build to promote."; exit 1; fi
           fi
           gh release view "$tag" -R "$RELEASES_REPO" > /dev/null || { echo "::error::No release $tag in $RELEASES_REPO."; exit 1; }
+          # a draft was never published: its tests failed or are still running
+          if [ "$(gh release view "$tag" -R "$RELEASES_REPO" --json isDraft --jq .isDraft)" = "true" ]; then
+            echo "::error::$tag was not published: its tests have not passed."; exit 1
+          fi
           if [ "$(gh release view "$tag" -R "$RELEASES_REPO" --json isPrerelease --jq .isPrerelease)" = "false" ]; then
             echo "$tag is already a stable release."
           fi

@@ -121,9 +121,9 @@ the release (a test checks that the version of the app is described there).
    [a-guler/JIRA-Test-Assistant-Releases](https://github.com/a-guler/JIRA-Test-Assistant-Releases),
    the public repository the releases are published to (so this repository can stay private).
 2. Raise `version` under `[workspace.package]` in `Cargo.toml` (e.g. `0.2.0`) and commit on `dev`.
-3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it and publishes
+3. Push to `dev`. The **Release** workflow sees that `v0.2.0` has no release yet, builds it while all tests run and, if they pass, publishes
    it as a **dev build** (a pre-release) for the dev channel. Pushes that do not change the version release nothing.
-   All tests run first, on Windows; when one fails, nothing is built or published.
+   The tests run on Windows; when one fails, the build stays an unpublished draft and no app gets it.
 4. When the dev build is good, write its version in the file `STABLE_VERSION` and push it to `dev` (or edit
    the file on GitHub). The **Promote to stable** workflow runs; pushing a tag `promote-vX.Y.Z` or
    **Actions → Promote to stable → Run workflow** do the same.
