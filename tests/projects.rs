@@ -194,6 +194,13 @@ async fn pin_projects_and_see_them_in_the_overview() {
     let p = put(json!({"pin": {"key": "SHOP", "name": "", "pinned": false}})).await;
     assert_eq!(p["pinned"], json!([]));
     assert_eq!(get("/api/overview").await["projects"], json!([]));
+
+    // the start page of a project asks for one, also when it is not pinned
+    let o = get("/api/overview?project=SHOP").await;
+    assert_eq!(o["projects"].as_array().unwrap().len(), 1);
+    assert_eq!(o["projects"][0]["key"], "SHOP");
+    assert!(o["projects"][0]["latest"]["totals"]["coverage_pct"].is_number());
+    assert!(o["projects"][0]["attention"].is_object(), "{o}");
 }
 
 #[tokio::test]

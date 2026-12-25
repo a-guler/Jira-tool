@@ -428,7 +428,7 @@
   .wchips { display:flex; flex-wrap:wrap; gap:4px; max-width:260px; } .wchip { font-size:12px; white-space:nowrap; padding:1px 8px; border-radius:10px; border:none; background:var(--neutral-soft); color:inherit; cursor:pointer; }
   .wchip.mid { background:var(--warn-soft); color:var(--warn-ink); } .wchip:hover { box-shadow:0 0 0 1px var(--accent); }
   .chooser .pick-list { margin-top:8px; } .dash-legend { font-size:12px; color:var(--muted); margin:10px 0; } .dash-legend > summary { cursor:pointer; } .dash-legend p { margin:6px 0 0; }
-  .pviews { padding:4px 0 8px; } .pf-cut { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pg .pf-cut { max-width:none; }
+  .pf-cut { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pg .pf-cut { max-width:none; }
   table.pf-stand .pf-total > * { border-bottom:1px solid var(--line); } table.pf-stand .pf-who { max-width:235px; } table.pf-stand .pf-cut { max-width:220px; } table.pf-stand td, table.pf-stand th, table.pf-rels td, table.pf-rels th { padding-left:8px; padding-right:8px; }
   .pg-name { display:flex; gap:6px; } .pg-name > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } table.pf-stand .pt-why, table.pf-rels .pt-why { margin-top:2px; max-width:210px; display:flex; gap:5px; } .pt-why > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pt-why > b { font-weight:500; } .rel-name { display:flex; align-items:baseline; gap:2px; } .pf-rels .rel-runs { min-width:120px; } .pf-rels .pf-fig2 { min-width:90px; }
   /* products and projects: where a need stands. Colours checked for colour vision deficiency; always with a sign or words */
@@ -2033,7 +2033,7 @@ async function init(page) {
     if (PREFS?.setup !== "skipped" && $("#setup").hidden) return openSetup();
     fill($("#report"), el("div", { class: "banner" },
       `Not set up yet: ${!CFG.jira_configured ? "Jira" : ""}${!CFG.jira_configured && !CFG.ai_configured ? " and " : ""}${!CFG.ai_configured ? "the AI server" : ""}. `,
-      el("a", { href: "#", onclick: e => { e.preventDefault(); openSetup(); } }, "Open the setup assistant"), " or ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Settings"), " to connect them, or enable demo mode to explore the app."));
+      el("a", { href: "#", onclick: e => { e.preventDefault(); openSetup(); } }, "Open the setup assistant"), " or ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings("Jira"); } }, "Settings"), " to connect them, or enable demo mode to explore the app."));
     openSettings();
     return;
   }
@@ -2756,7 +2756,7 @@ function compareBtn(of = {}) {
   return el("button", { type: "button", class: n ? "primary" : "", title: family ? "The AI compares the stories of the variants with each other" : "The AI compares the requirements of the projects with the capabilities of the products they use", onclick: () => compareDlg({ items, family }, n) }, n ? `Compare ${what}…` : "Compare again…");
 }
 async function compareDlg({ items, family }, n) {
-  const name = "cmp-" + Date.now(), calls = again => `Up to about ${plural(aiCalls({ items, family, again }), "AI request")}.`, some = !items.length && !family && comparable().length > 1;
+  const name = "cmp-" + Date.now(), calls = again => `Up to about ${plural(aiCalls({ items, family, again }), "AI request")}.`, some = items.length !== 1 && !family && comparable().length > 1;
   const pick = (v, label, hint, on, off) => el("label", { class: "check cmp-o" }, el("input", { type: "radio", name, value: v, ...(on ? { checked: "" } : {}), ...(off ? { disabled: "" } : {}) }), el("div", {}, el("b", {}, label), el("div", { class: "muted" }, hint)));
   const box = el("div", { class: "cmp-dlg" }, pick("new", "Only what is new or changed", n ? [el("span", {}, `${n} to compare. The other results are kept.`), " ", el("span", {}, calls(false))] : "Nothing has changed since the last comparison.", !!n, !n),
     pick("all", "Everything again", [el("span", {}, "Results you set yourself are kept."), " ", el("span", {}, calls(true))], !n), some ? pick("some", "Only certain projects", "You choose the projects in the next step.") : null);
@@ -9582,7 +9582,9 @@ async function saveUpdatePrefs(patch) {
 async function openSettings(section, keep = false) {
   closePicker();
   if (!keep) settingsQuery = "";
-  if (section) SETSEC = PLACES.settings[1].flatMap(g => g[1]).some(([id]) => id === section.toLowerCase()) ? section.toLowerCase() : SETSEC;
+  // by the title of the part, its name in the menu, or the id of its card
+  const s = section?.toLowerCase(), at = s && PLACES.settings[1].flatMap(g => g[1]).find(([id, name]) => id === s || name.toLowerCase() === s);
+  if (at) SETSEC = at[0];
   $(".shell").classList.remove("side-open");
   const there = onPage("settings") && $("#settings").childElementCount;
   const loaded = showTab("settings", !there);
@@ -9886,7 +9888,7 @@ function suFinish() {
       closeSetup();
       lastReport = null; catFilter = null;
       await init();
-      if (first && MODE !== "lead") { setProject(first); showTab("report"); if (analyze) $("#analyze").click(); }
+      if (first && MODE !== "lead") { setProject(first); showTab("project"); if (analyze) $("#analyze").click(); }
       else if (first && analyze) api(`/api/projects/${first}/analyze`, { method: "POST", body: "{}" }).catch(() => {});
       msg(analyze ? "Setup saved. The first analysis has started. It reads all stories once; later runs read only the changes." : "Setup saved. Click Analyze project when you are ready.");
     } catch (e) { st.textContent = "Not saved: " + e.message; ev.target.disabled = false; }
