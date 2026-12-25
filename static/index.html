@@ -127,7 +127,7 @@
   .lr-phrase { color:var(--accent); } .lr-sub { display:flex; gap:4px 10px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted); margin-top:2px; }
   .lr-check { display:flex; gap:8px; align-items:flex-start; margin:8px 0; } .lr-check input { margin-top:3px; } .lr-check small { display:block; } .lr-only { display:flex; gap:8px; margin:0 0 8px 24px; } .lr-only[hidden] { display:none; } .lr-only input { flex:1; } .lr-sugs { max-height:50vh; overflow:auto; }
   .lnk-rules tbody tr { cursor:pointer; } .lnk-rules tbody tr:hover, .lnk-rules tbody tr.on { background:var(--accent-soft); } .lnk-open { display:inline-flex; gap:4px; align-items:center; } .lnk-sub { font-size:12px; } .lnk-defs { margin:6px 0 0; padding-left:18px; }
-  .set-main { max-width:940px; } .set-main [hidden] { display:none !important; } .set-where { margin-left:auto; font-size:12px; }
+  .set-main { max-width:940px; } .set-main [hidden] { display:none !important; } .set-main:not(.finds) .set-sec > h3 { display:none; } .set-where { margin-left:auto; font-size:12px; }
   .step-edit { width:100%; } .step-edit td { vertical-align:top; padding:4px 6px; } .step-edit td:first-child { width:28px; padding-top:10px; }
   .step-edit textarea { width:100%; min-height:34px; resize:vertical; font:inherit; overflow:hidden; }
   .step-tools { white-space:nowrap; width:1%; } .step-tools button { padding:2px 7px; } button.danger:hover { color:var(--bad); }
@@ -194,8 +194,8 @@
   .ph-r { margin-left:auto; display:flex; align-items:center; gap:6px; flex:none; font-size:12px; color:var(--muted); } .icon-b { border:none; background:none; padding:3px 7px; color:var(--muted); font-size:14px; line-height:1.3; } .icon-b:hover:not(:disabled) { background:var(--neutral-soft); color:var(--ink); }
   .icon-b[aria-expanded=true] { background:var(--accent-soft); color:var(--accent); }
   .page-help { font-size:13px; color:var(--muted); padding:0 0 10px; max-width:920px; } .page-help p { margin:0 0 6px; } .page-help p:last-child { margin:0; }
-  .acts { display:flex; gap:4px; justify-content:flex-end; } .acts > * { white-space:nowrap; } .go-row { cursor:pointer; } .go-row:hover > td { background:var(--subtle); } .cmp { display:grid; gap:10px; margin:4px 0 6px; } .cmp-o { display:flex; gap:10px; align-items:flex-start; } .cmp-o input { margin-top:3px; }
-  .kpi.go .l::after, .kpi.go > .l::after { content:" ›"; color:var(--accent); font-weight:700; }
+  .acts { display:flex; gap:4px; justify-content:flex-end; } .acts > * { white-space:nowrap; } .go-row { cursor:pointer; } .go-row:hover > td { background:var(--subtle); } .cmp-dlg { display:grid; gap:10px; margin:4px 0 6px; } .cmp-o { display:flex; gap:10px; align-items:flex-start; } .cmp-o input { margin-top:3px; }
+  .kpi.go .l::after, .kpi.go > .l::after { content:"\00a0›"; color:var(--accent); font-weight:700; }
   .menu { position:relative; display:inline-flex; } .menu-list { position:absolute; z-index:30; top:calc(100% + 4px); left:0; min-width:200px; max-width:340px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:4px; }
   .menu-list hr { border:none; border-top:1px solid var(--line); margin:4px 0; }
   .menu-list > a, .menu-list > button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:6px 10px; color:var(--ink); text-decoration:none; font-weight:400; white-space:normal; min-height:0; }
@@ -322,7 +322,7 @@
   .dgroup > summary::before { content:"▸"; color:var(--muted); width:10px; transition:transform .12s; }
   .dgroup[open] > summary::before { transform:rotate(90deg); }
   .dr-open { border:none; background:none; padding:0; min-height:0; font:inherit; font-weight:600; text-align:left; color:inherit; } .dr-open i { font-style:normal; display:inline-block; width:14px; color:var(--muted); font-size:11px; } .dr-open:hover { color:var(--accent); }
-  .rep-s { display:flex; gap:4px; align-items:baseline; } .rep tr > td { vertical-align:middle; } .rep-more > td { background:var(--subtle); } .rep-d { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:4px 28px; padding:2px 0 8px 22px; } .rep-d h4 { margin:8px 0 4px; font-size:12px; color:var(--muted); } .rep-d ul { margin:4px 0; padding-left:18px; } .rep-d p { margin:0; } .rep-a { text-align:right; white-space:nowrap; } .rep-a > * + * { margin-left:8px; }
+  .rep-s { display:flex; gap:4px; align-items:baseline; } .rep tr > td { vertical-align:middle; } .rep-more > td { background:var(--subtle); } .rep-d { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:4px 28px; padding:2px 0 8px 22px; } .rep-d h4 { margin:8px 0 4px; font-size:12px; color:var(--muted); } .rep-d ul { margin:4px 0; padding-left:18px; } .rep-d p { margin:0; } .rep .pf-sub { white-space:nowrap; } .rep-a { text-align:right; white-space:nowrap; } .dcard h3:has(.dr-open) { display:flex; gap:2px; align-items:flex-start; } .rep-a > * + * { margin-left:8px; }
   .dg-key { font-weight:700; } .dg-title { font-weight:500; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:520px; }
   .dg-count { font-size:12px; white-space:nowrap; } .dgroup > summary button { margin-left:auto; flex:none; }
   .step-edit th.col-data, .step-edit td.col-data { width:24%; } .steps td.step-data { color:var(--muted); font-family:ui-monospace, monospace; font-size:12px; }
@@ -409,8 +409,8 @@
   .trk-more > summary { cursor:pointer; font-weight:600; }
   .rk-other { background:var(--warn) !important; }
   .dash-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
-  .kpi.dk { text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:2px; }
-  .kpi.dk.go { cursor:pointer; } .kpi.dk.go:hover, .kpi.dk.go:focus-visible { border-color:var(--accent); box-shadow:0 2px 10px var(--shadow); outline:none; }
+  .kpi.dk { text-align:left; font:inherit; color:inherit; display:flex; flex-direction:column; gap:2px; border:none; border-radius:0; background:none; }
+  .kpi.dk.go { cursor:pointer; } .kpi.dk.go:hover, .kpi.dk.go:focus-visible { background:var(--accent-soft); outline:none; }
   .kpi .sub { font-size:12px; color:var(--muted); margin-top:2px; }
   .dash-grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:12px; margin-bottom:8px; } .dash-grid .card { margin:0; }
   @media (max-width:1000px) { .dash-grid { grid-template-columns:minmax(0,1fr); } }
@@ -1547,8 +1547,8 @@ const PLACES = {
   jlog: ["Jira changes", [["", [["jlog", "Jira changes", "Everything this app changed in Jira. Most of it can be undone here."]]]]],
   // [part of the page, name]: the title of a part of the form, or the id of its card
   settings: ["Settings", [
-    ["General", [["language & start page", "Language and start page"], ["notifications", "Notifications"], ["#update-card", "Version and updates"], ["mode", "Demo mode"]]],
-    ["Jira", [["jira", "Jira connection"], ["issue links", "Issue links"], ["statuses and versions", "Statuses and versions"], ["test plans & executions", "Test plans and executions"], ["publishing to jira", "Creating issues in Jira"], ["confluence", "Confluence"]]],
+    ["General", [["language & start page", "Language & start page"], ["notifications", "Notifications"], ["#update-card", "Version and updates"], ["mode", "Demo mode"]]],
+    ["Jira", [["jira", "Jira"], ["issue links", "Issue links"], ["statuses and versions", "Statuses and versions"], ["test plans & executions", "Test plans & executions"], ["publishing to jira", "Publishing to Jira"], ["confluence", "Confluence"]]],
     ["AI", [["ai server", "AI server"], ["embedding model (optional)", "Embedding model"], ["privacy", "Privacy"], ["limits", "Limits"], ["automatic analysis", "Automatic analysis"], ["#usage-card", "AI usage"]]],
     ["Tests", [["test style", "Test style"], ["coverage groups", "Coverage groups"]]],
     ["Data and support", [["#diag-card", "Diagnostics"], ["#data-card", "Stored data"], ["#backup-card", "Backup"]]]]],
@@ -1606,10 +1606,10 @@ const HELP = {
     "Arrows on the map lead from a product to the project that uses it. Project requirements are the stories of the project; on the project's page, its imported specifications can be chosen instead. Product capabilities are taken from the stories. Classifications, relations and results are stored in this app only; Jira remains unchanged."],
   "lead-needs": ["All projects with their status, the share of their requirements that products provide, open deltas, test results, open NCRs and bugs, and the next release. Select a project for its summary by product and area.",
     "The status is derived from the data read from Jira and does not require an AI analysis. A requirement counts as tested successfully when the latest results of all tests linked with it have passed, also of tests in other Jira projects. Product tests count for requirements without a test of their own that the product provides; a delta requires a test of the project.", "Requirements and deltas lists each requirement of the project with the product capabilities that provide it and the delta, which is what the project has to add or change. The result says whether a product provides the requirement; whether it is tested is shown under Tests in this project. A delta is open, implemented (the story of the project is done in Jira) or tested (all tests of the project for it have passed). Open deltas are all that are not tested yet.",
-    "Select a requirement for its own page with the reason for its result, the product capabilities, all tests with their results, NCRs and bugs, and similar requirements of other projects. Draft tests creates test drafts for what the products' tests do not show: for a delta, only the delta is tested. The drafts are saved under Tests → Drafts of the project; nothing is created in Jira.",
+    "Select a requirement for its own page with the reason for its result, the product capabilities, all tests with their results, NCRs and bugs, and similar requirements of other projects. Draft tests creates test drafts for what the products' tests do not show: for a delta, only the delta is tested. The drafts are saved under Test drafts of the project; nothing is created in Jira.",
     "The AI first selects, for each requirement, the likely capabilities from the list of everything the products can do, also where the project uses other names for the same function. It then assesses each requirement once, together with these, the capabilities with similar text and those linked in Jira. For every match the AI has to quote the text of the product that shows it, and the app verifies the quotation; doubtful matches are assessed a second time. Without a result or a valid quotation, the requirement is marked To be checked and does not count as provided. A requirement that one product provides is not counted for the other products. Several products that each provide a part of a requirement are assessed together. A capability whose story is neither done nor released does not count yet; cancelled, rejected and duplicate stories are ignored. Results can be set manually and are retained until the text of the requirement changes. Project-specific requirements, such as installation or training, are excluded from the percentage.",
     "Terms… explains names from Jira in general words, for example that an assembly area is an area drawn on the map. The comparison then recognizes a requirement although the product has another name for the function. Terms of a product apply to all projects that use it.",
-    "The test scope is derived from the deltas: product tests for what the product provides, additional tests for deltas, and complete tests for functions the product does not provide. Results count for the product version in use: when the version is changed under Products and relations, tests that passed before are to be repeated.",
+    "The test scope is derived from the deltas: product tests for what the product provides, additional tests for deltas, and complete tests for functions the product does not provide. Results count for the product version in use: when the version is changed under Types and relations, tests that passed before are to be repeated.",
     "Blue shades show what products provide, orange what is not in the product. Green and red are only used for test results."],
   "lead-caps": ["Shows the capability groups of each product and the share of every group that each project uses. Select a group to list its capabilities, or a cell to list those used by one project.",
     "The groups are the components or epics of the stories in Jira. Where these do not provide a meaningful structure, the AI can group the capabilities by function. The groups can be edited and are stored in this app only.",
@@ -1619,7 +1619,7 @@ const HELP = {
   "lead-family": ["A family groups the variants of a product or project, such as web and desktop editions. The summary shows per area what the variants have in common; Capabilities compares them one by one.",
     "Reusable tests cover a shared capability in one variant that is untested in another. Open NCRs, bugs and failed tests of a shared capability should also be verified in the other variants."],
   "lead-customers": ["All projects of a customer together: status, open deltas, test results, remaining test effort, and the products in use with their open problems and conflicting requests.",
-    "The customer of a project is entered under Products and relations. It is stored in this app only."],
+    "The customer of a project is entered under Types and relations. It is stored in this app only."],
   "lead-requests": ["Shows what projects request beyond the capabilities of the products: conflicting requests to the same product, and requirements that several projects develop separately. Select a product for all requirements that it does not provide to its projects.",
     "The comparison determines both. A conflict means that one behavior of the product cannot meet all requests: the product needs a setting or a variant. With different values, a product that meets the strictest request meets all of them. If the AI is wrong, select No conflict.",
     "Requirements that several projects develop are candidates for a product. They can be added to the missing stories of a product, where a story can be drafted. Nothing is created in Jira."],
@@ -1725,7 +1725,7 @@ function headWords() {
   const p = PAGES[PAGE] || PAGES.overview, all = () => menuTo(PAGE), item = id => PF.data?.items.find(i => i.id === id)?.name || id;
   const way = p.place === "project" ? (PAGE === "project" || !project() ? [] : [[project(), () => menuTo("project"), true]]) : p.place === "portfolio" && PAGE !== "lead-portfolio" ? [["Portfolio", () => menuTo("lead-portfolio")]] : [];
   const deep = (title, more = []) => ({ way: [...way, [p.name, all], ...more], title, own: true });
-  if (PAGE === "settings") return { way: [["Settings", () => openSettings()]], title: setName() };
+  if (PAGE === "settings") return { way: [], title: setName() };
   if (PAGE === "project") return { way: [], title: PROJECTS.find(x => x.key === project())?.name || project() || p.name, own: !!project() };
   if (PAGE === "lead-needs" && PF.item) return PF.need ? deep(PF.one?.need.key || PF.need, [[item(PF.item), () => { Object.assign(PF, { need: "", one: null }); showTab("lead-needs"); }, true]]) : deep(item(PF.item));
   if (PAGE === "lead-caps" && PF.cap) return deep(item(PF.cap));
@@ -1911,7 +1911,7 @@ function kindChecks(f, on) {
   return { box: el("div", { class: "checks" }, all.map(x => el("label", {}, x.i, " ", el("span", {}, x.label)))), get: () => all.filter(x => x.i.checked).map(x => x.v) };
 }
 // A model and a thinking level for each kind of work the AI does
-const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field suggestions, sprint readiness, grouping, likely capabilities, questions"]];
+const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field corrections, sprint readiness, grouping, likely capabilities, questions"]];
 const THINKING = [["", "Standard"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
 function workRows(models, levels) {
   const rows = AI_WORK.map(([k, name, what]) => ({ k, name, what,
@@ -2276,7 +2276,7 @@ const NACT = {
   drafts: ["Review drafts", i => { if (project() !== i.project) setProject(i.project); openDrafts(i.key); }],
   stories: ["Missing stories", i => openProject(i.project, "stories")],
   report: ["See coverage", i => { catFilter = null; searches["report-search"] = i.key; openProject(i.project, "report"); }],
-  release: ["Regression set", i => { Object.assign(relState, { project: i.project, version: i.fix_versions?.[0] || "", versions: null, set: null }); openProject(i.project, "release"); }],
+  release: ["Choose tests", i => { Object.assign(relState, { project: i.project, version: i.fix_versions?.[0] || "", versions: null, set: null }); openProject(i.project, "release"); }],
 };
 const NLEVEL = [["now", "Action required", i => i.level >= 3], ["next", "Next", i => i.level === 2], ["know", "For information", i => i.level < 2]];
 
@@ -2758,7 +2758,7 @@ function compareBtn(of = {}) {
 async function compareDlg({ items, family }, n) {
   const name = "cmp-" + Date.now(), calls = again => `Up to about ${plural(aiCalls({ items, family, again }), "AI request")}.`, some = !items.length && !family && comparable().length > 1;
   const pick = (v, label, hint, on, off) => el("label", { class: "check cmp-o" }, el("input", { type: "radio", name, value: v, ...(on ? { checked: "" } : {}), ...(off ? { disabled: "" } : {}) }), el("div", {}, el("b", {}, label), el("div", { class: "muted" }, hint)));
-  const box = el("div", { class: "cmp" }, pick("new", "Only what is new or changed", n ? [el("span", {}, `${n} to compare. The other results are kept.`), " ", el("span", {}, calls(false))] : "Nothing has changed since the last comparison.", !!n, !n),
+  const box = el("div", { class: "cmp-dlg" }, pick("new", "Only what is new or changed", n ? [el("span", {}, `${n} to compare. The other results are kept.`), " ", el("span", {}, calls(false))] : "Nothing has changed since the last comparison.", !!n, !n),
     pick("all", "Everything again", [el("span", {}, "Results you set yourself are kept."), " ", el("span", {}, calls(true))], !n), some ? pick("some", "Only certain projects", "You choose the projects in the next step.") : null);
   const r = await askForm({ title: family ? "Compare the variants" : "Compare with the products", message: "You can continue working while the comparison runs. Results are kept as they arrive.", ok: "Continue", focus: "input:checked" }, [box], () => box.querySelector("input:checked")?.value || null);
   if (r === "some") return compareSome();
@@ -3227,7 +3227,7 @@ function editPf(focus) {
   if (focus) m.items.sort((a, b) => (b.id === focus) - (a.id === focus));
   draw();
   const say = t => { wrong.textContent = t; wrong.hidden = !t; };
-  return askForm({ title: "Products and relations", message: "Classify each Jira project. Products are developed in-house for reuse in projects and other products. Projects are delivered to customers. Assign variants, such as web and desktop editions, to a common family. These settings are stored in this app only; Jira remains unchanged.", ok: "Save", focus: focus ? ".on .modes button" : many ? ".search" : ".modes button" }, [box, wrong], () => {
+  return askForm({ title: "Types and relations", message: "Classify each Jira project. Products are developed in-house for reuse in projects and other products. Projects are delivered to customers. Assign variants, such as web and desktop editions, to a common family. These settings are stored in this app only; Jira remains unchanged.", ok: "Save", focus: focus ? ".on .modes button" : many ? ".search" : ".modes button" }, [box, wrong], () => {
     if (m.relations.some(r => r.from === r.to)) return say("A relation needs two different items."), null;
     const bare = m.items.find(i => String(i.id).startsWith("new-") && (!i.components.length || !i.name.trim()));
     if (bare) return say("Each part of a Jira project requires a name and at least one component."), null;
@@ -3341,7 +3341,7 @@ function standingRow(rel, customer = true) {
 // Every project, on request by family or customer with the figures of each.
 function renderProjects() {
   const d = PF.data, list = d.items.filter(isProject), rel = list.some(i => i.uses.length), body = el("div"), chips = el("div", { class: "fitfs", role: "group", "aria-label": "Status" }), by = { none: () => "", family: i => i.family, customer: i => i.customer };
-  if (!list.length) return fill($("#lead-needs"), PF_JOB, el("div", { class: "empty" }, "No projects defined. All selected Jira projects are classified as products.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+  if (!list.length) return fill($("#lead-needs"), PF_JOB, el("div", { class: "empty" }, "No projects defined. All selected Jira projects are classified as products.", " ", el("button", { onclick: () => editPf() }, "Types and relations…")));
   const twice = f => { const l = list.map(f).filter(Boolean); return new Set(l).size < l.length; }, groups = [["none", "Not grouped"], ["family", "By family"], ["customer", "By customer"]].filter(([k]) => k === "none" || twice(by[k]));
   if (!groups.some(g => g[0] === PF.projBy)) PF.projBy = "none";
   const total = (name, l, cls) => { const c = sumFit(l.map(i => i.counts).filter(Boolean)), n = sumDeltas(l.map(i => i.deltas)); return el("tr", { class: cls }, el("th", { scope: "row", class: "pf-who" }, name, " ", el("small", { class: "muted" }, plural(l.length, "project"))), el("td", { class: "pf-sub" }, levelWords(l.map(i => i.id))),
@@ -3360,7 +3360,7 @@ function renderProjects() {
   };
   draw();
   fill($("#lead-needs"), PF_JOB, LEAD.jiraError ? el("div", { class: "banner" }, "Could not read Jira: " + LEAD.jiraError) : null, el("div", { class: "toolbar" }, rel ? projectSel("") : null, list.length > 3 ? trkSel(PF.projSort, [["status", "Most urgent first"], ["release", "Next release first"], ["cover", "Least provided first"], ["issues", "Most open NCRs and bugs first"], ["name", "By name"]].filter(([k]) => rel || k !== "cover"), v => { PF.projSort = v; draw(); }, "Order") : null,
-    groups.length > 1 ? trkSel(PF.projBy, groups, v => { PF.projBy = v; draw(); }, "Group the entries") : null, list.length > 6 ? dataSearch("pf-proj-q", "Search name, key, customer or family…", draw) : null, el("span", { class: "grow" }), rel ? compareBtn({ items: list.map(i => i.id) }) : el("button", { onclick: () => editPf() }, "Products and relations")),
+    groups.length > 1 ? trkSel(PF.projBy, groups, v => { PF.projBy = v; draw(); }, "Group the entries") : null, list.length > 6 ? dataSearch("pf-proj-q", "Search name, key, customer or family…", draw) : null, el("span", { class: "grow" }), rel ? compareBtn({ items: list.map(i => i.id) }) : el("button", { onclick: () => editPf() }, "Types and relations…")),
     list.length > 3 ? el("div", { class: "toolbar pf-fil" }, chips) : null, body);
 }
 // What the requirements of a project are: its stories, or those of its specifications.
@@ -3778,7 +3778,7 @@ function renderCaps() {
   const ps = groups ? PF.groups.products.filter(p => !PF.cap || p.id === PF.cap) : [];
   fill(box, PF_JOB,
     el("div", { class: "toolbar" }, itemSel(PF.cap, [{ id: "", name: tr1("All products") }, ...list], id => { Object.assign(PF, { cap: id, caps: null, capShow: "", capArea: null, capUser: "" }); PF.capOpen.clear(); loadCaps(); }, "Product"),
-      v ? el("div", { class: "modes", role: "group" }, seg("groups", "Capability groups"), seg("matrix", "Capabilities", v.capabilities.length)) : null, v?.asks.length ? el("button", { type: "button", class: "linkish", onclick: () => openRequests(v.id) }, `Project requests (${v.asks.length})`) : null, el("span", { class: "grow" }),
+      v ? el("div", { class: "modes", role: "group" }, seg("groups", "Capability groups"), seg("matrix", "Capabilities", v.capabilities.length)) : null, v?.asks.length ? el("button", { type: "button", class: "linkish", onclick: () => openRequests(v.id) }, `Requests to this product (${v.asks.length})`) : null, el("span", { class: "grow" }),
       PF.data.items.some(isOffer) ? el("button", { type: "button", title: "Choose when a story of a product counts as finished and available", onclick: () => editAvailable() }, "Availability…") : null,
       PF.cap ? el("button", { type: "button", title: "What names in Jira mean in general words. The comparison uses them where the product has another name for the same.", onclick: () => editTerms(PF.cap) }, "Terms…") : null, groups && ps.length ? groupMenu(ps) : null,
       el("a", { class: "button", href: groups ? "/api/portfolio/groups.xlsx?of=" + encodeURIComponent(PF.cap) : `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx`, download: "" }, "Excel")),
@@ -4047,7 +4047,7 @@ function groupsView(ps) {
   draw();
   return [weak.length ? el("div", { class: "banner" }, el("span", {}, PF.cap ? "The components and epics in Jira do not provide meaningful capability groups for this product." : `The components and epics in Jira do not provide meaningful capability groups for ${plural(weak.length, "product")}.`), " ", el("button", { class: "small primary", onclick: () => findGroups(weak) }, "Group with AI")) : null,
     left ? el("div", { class: "banner" }, el("span", {}, `${plural(left, "new capability", "new capabilities")} not assigned to a group yet.`), " ", el("button", { class: "small primary", onclick: () => findGroups(fresh) }, "Assign")) : null,
-    PF.data.relations.length ? null : el("div", { class: "banner" }, "No relations defined. Specify which projects use which products first.", " ", el("button", { class: "small", onclick: () => editPf() }, "Products and relations")),
+    PF.data.relations.length ? null : el("div", { class: "banner" }, "No relations defined. Specify which projects use which products first.", " ", el("button", { class: "small", onclick: () => editPf() }, "Types and relations…")),
     el("div", { class: "toolbar pf-fil" }, chips, fold, el("span", { class: "grow" }), dataSearch("pf-group-q", "Search group, product, project or customer…", draw)), box];
 }
 // Rename, merge and add the capability groups of a product, and move capabilities between them.
@@ -4143,7 +4143,7 @@ function clashRow(c, { product = false, settled = false } = {}) {
 }
 async function loadRequests() {
   return pfPage("lead-requests", async box => {
-    if (!PF.data.relations.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No relations defined. Specify which projects use which products first.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+    if (!PF.data.relations.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No relations defined. Specify which projects use which products first.", " ", el("button", { onclick: () => editPf() }, "Types and relations…")));
     try {
       await getRequests();
       const of = PF.reqOf;
@@ -4237,7 +4237,7 @@ async function loadCustomers() {
   const standing = PREFS.pinned.length ? loadStanding().then(() => null, e => e) : null;
   return pfPage("lead-customers", async box => {
     const all = customersOf();
-    if (!all.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No customers defined. Enter the customer of each project under Products and relations.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+    if (!all.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No customers defined. Enter the customer of each project under Types and relations.", " ", el("button", { onclick: () => editPf() }, "Types and relations…")));
     if (all.length === 1) PF.customer = all[0].name;
     if (!all.some(c => c.name === PF.customer)) PF.customer = "";
     const e = await standing;
@@ -4255,7 +4255,7 @@ function renderCustomers(all) {
   const row = c => { const s = customerSum(c); return el("tr", { "data-customer": c.name }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openCustomer(c.name) }, c.name), el("div", { class: "muted pf-sub", translate: "no", title: c.items.map(i => i.name).join("\n") }, c.items.slice(0, 2).map(i => i.name).join(", ") + (c.items.length > 2 ? ` +${c.items.length - 2}` : ""))),
     el("td", { class: "pf-sub" }, levelWords(c.items.map(i => i.id))), el("td", {}, coverCell(s.cover)), el("td", { class: "num", title: deltaTitle(s.deltas) || null }, openDeltas(s.deltas)), el("td", {}, testCell(s.tested)), numCell(s.issues), el("td", { class: "num" }, s.minutes ? hoursText(s.minutes) : el("span", { class: "muted" }, "–")), el("td", {}, releaseCell(...new Set(c.items.map(i => i.project)))),
     el("td", { class: "pt-go" }, actions([{ label: "Status report", onclick: () => openReport("customer:" + c.name) }]))); };
-  fill($("#lead-customers"), PF_JOB, el("div", { class: "toolbar" }, customerSel("", all), el("span", { class: "grow" }), el("button", { onclick: () => editPf() }, "Products and relations")),
+  fill($("#lead-customers"), PF_JOB, el("div", { class: "toolbar" }, customerSel("", all), el("span", { class: "grow" }), el("button", { onclick: () => editPf() }, "Types and relations…")),
     el("div", { class: "card pt-card" }, sumTable(["Customer", "Status", "Provided by products", ["Open deltas"], "Tested successfully", ["NCRs, bugs"], ["Test effort left"], "Next release", ""], el("tbody", {}, all.map(row)), "pf-stand")),
     loose ? el("p", { class: "muted" }, `${plural(loose, "project")} without a customer.`) : null, el("div", { class: "pf-keys" }, fitLegend(), testLegend()));
 }
@@ -4292,7 +4292,7 @@ const familySel = value => { const s = trkSel(value, [["", tr1("All families")],
 async function loadFamily() {
   return pfPage("lead-family", async box => {
     const all = PF.data.families;
-    if (!all.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No families defined. Assign the variants of a product or project, such as web and desktop editions, to a common family.", " ", el("button", { onclick: () => editPf() }, "Products and relations")));
+    if (!all.length) return fill(box, PF_JOB, el("div", { class: "empty" }, "No families defined. Assign the variants of a product or project, such as web and desktop editions, to a common family.", " ", el("button", { onclick: () => editPf() }, "Types and relations…")));
     if (all.length === 1) PF.family = all[0].name;
     if (!all.some(f => f.name === PF.family)) { Object.assign(PF, { family: "", fam: null }); return renderFamilies(); }
     if (PF.fam?.name !== PF.family) PF.fam = null;
@@ -4303,7 +4303,7 @@ async function loadFamily() {
 // All families: how much their variants have in common.
 function renderFamilies() {
   const row = f => el("tr", { "data-family": f.name }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openFamily(f.name) }, f.name)), el("td", { class: "pf-names" }, someNames(f.items.map(pfName), 4)), numCell(f.counts.total), el("td", {}, famCell(f.counts)), numCell(f.counts.take), numCell(f.counts.issues, "s-mid"));
-  fill($("#lead-family"), PF_JOB, el("div", { class: "toolbar" }, familySel(""), el("span", { class: "grow" }), el("button", { onclick: () => editPf() }, "Products and relations")),
+  fill($("#lead-family"), PF_JOB, el("div", { class: "toolbar" }, familySel(""), el("span", { class: "grow" }), el("button", { onclick: () => editPf() }, "Types and relations…")),
     el("div", { class: "card pt-card" }, sumTable(["Family", "Variants", ["Capabilities"], "Common to all variants", ["Tested in some variants only"], ["With problems relevant to several variants"]], el("tbody", {}, PF.data.families.map(row)))), famLegend());
 }
 // One family in figures: per area, which variant has how much of it.
@@ -4600,8 +4600,8 @@ function renderReleases() {
       numCell(x.open_ncrs.length + x.open_bugs.length, "s-mid"),
       el("td", { class: "pt-go" }, actions([
         { label: "Sign-off", hint: "Exit criteria, what is still open, and a sign-off decision for this release", onclick: () => { Object.assign(sgnState, { project: x.project, versions: null, version: x.version, data: null, error: "" }); openProject(x.project, "signoff"); } },
-        { label: "Regression set", hint: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } },
-        { label: "Coverage report", hint: "The project's coverage report", onclick: () => openProject(x.project) }]))), on ? details(x) : null];
+        { label: "Tests for the release", hint: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } },
+        { label: "Open the project", hint: "Its stories, tests and test runs", onclick: () => openProject(x.project) }]))), on ? details(x) : null];
   };
   const groups = [["Overdue", x => x.days_left < 0], ["Next 14 days", x => x.days_left >= 0 && x.days_left <= 14], ["Later", x => x.days_left > 14], ["No release date", x => x.days_left == null]].map(([l, test]) => [l, shown.filter(x => (x.days_left == null) === (l === "No release date") && test(x))]).filter(g => g[1].length);
   const at = focus ? shown.findIndex(x => idOf(x) === focus) : -1, most = LEAD.relShown = Math.max(LEAD.relShown || REL_PAGE, at + 1);
@@ -5860,7 +5860,7 @@ function signedCard(d, s) {
       el("button", { onclick: copy }, "Copy as Markdown"),
       el("a", { href: `${doc}?format=md` }, "Download (.md)"),
       el("span", { class: "grow" }),
-      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting. Like the Markdown, it is written in the language of Settings → Language → Write tests in (Turkish or English)." }, "Post to Jira")));
+      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting. Like the Markdown, it is written in the language of Settings → Language & start page → Write tests in (Turkish or English)." }, "Post to Jira")));
 }
 
 function sgnHistory(d) {
@@ -7649,9 +7649,9 @@ function renderStories() {
     !d.found_at ? el("p", { class: "muted st-info" }, "Only requirements sent from Specifications so far. Find missing stories also evaluates tests, NCRs, bugs and epics.") :
     el("p", { class: "muted st-info" },
       el("span", {}, `Linked to no story: ${plural(c.orphan_tests || 0, "test")}, ${plural(c.orphan_reports || 0, "NCR or bug", "NCRs or bugs")}.`), " ",
-      c.covered ? [el("span", { title: "Linked to no story, but a story already describes them: they only need a link (see the Coverage report and Field suggestions)" }, `${c.covered} of them are already described by a story and only need a link.`), " "] : null,
+      c.covered ? [el("span", { title: "Linked to no story, but a story already describes them: they only need a link (see Test coverage and Field corrections)" }, `${c.covered} of them are already described by a story and only need a link.`), " "] : null,
       el("span", {}, `Compared with ${plural(c.stories || 0, "story", "stories")} and ${plural(c.epics || 0, "epic")}.`),
-      d.with_embeddings ? null : [" ", el("span", {}, "Compared by shared words: an embedding model in Settings → AI compares more accurately.")]),
+      d.with_embeddings ? null : [" ", el("span", {}, "Compared by shared words: an embedding model in Settings → AI server compares more accurately.")]),
     shown.length ? gapSections(shown) : el("div", { class: "empty" },
       stState.view === "todo" ? (gaps.length ? "All gaps have been created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
       stState.view === "published" ? "No stories created yet." : "No dismissed stories."));
@@ -7683,7 +7683,7 @@ function gapSections(list) {
     return el("section", { class: "gap-sec" + (ep ? "" : " no-epic") },
       el("div", { class: "gap-sec-h" },
         ep ? [el("span", { class: "gs-kind" }, "Epic"), jk(ep), names[ep] ? el("span", { class: "gs-name", translate: "no" }, names[ep]) : null]
-           : [el("span", { class: "gs-kind" }, "No epic"), el("span", { class: "gs-hint" }, "Created without an epic: the Epic grouping page can suggest one")],
+           : [el("span", { class: "gs-kind" }, "No epic"), el("span", { class: "gs-hint" }, "Created without an epic: the page Stories without an epic can suggest one")],
         el("span", { class: "grow" }),
         el("span", { class: "gs-count" }, gapCounts(items))),
       rows);
@@ -8460,7 +8460,7 @@ function renderSpecs() {
             renderSpecs(); } }], { cls: "" })),
       pageNews(spState.changes[doc.id]),
       noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
-      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
+      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI server finds the right stories more often.") : null),
     planSteps(doc, v), job,
     step === "reqs" ? reqStep() : v ? PL_VIEW[step](doc, v) : el("p", { class: "muted" }, "Loading…"));
   if (spState.edit?.node?.contains(at)) at.focus({ preventScroll: true });
@@ -9296,7 +9296,7 @@ const STORED_LABELS = {
   run_results: ["test result recorded in the app", "test results recorded in the app"], run_files: ["file of a test run", "files of test runs"], draft_feedback: ["message to the AI about a draft", "messages to the AI about drafts"],
 };
 const fmtBytes = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
-// Settings → AI usage: requests, tokens, time and failures by day, and by feature, model or project
+// Settings → AI server usage: requests, tokens, time and failures by day, and by feature, model or project
 const usageState = { days: 30, project: "", model: "", by: "feature", data: null };
 const USE_SUM = ["requests", "failed", "busy", "unread", "backup", "input", "output", "cached", "estimated", "ms"];
 const useSum = rows => { const t = Object.fromEntries(USE_SUM.map(k => [k, 0])); rows.forEach(r => USE_SUM.forEach(k => { t[k] += r[k]; })); t.tokens = t.input + t.output; t.answers = t.requests - t.failed; return t; };
@@ -10181,7 +10181,7 @@ const SETTINGS_FORM = [
     { k: "xray_client_id", label: "Xray Cloud client id", ph: "from Xray → Settings → API Keys", help: "Jira Cloud with Xray only. With an Xray API key (client id and secret, created by a Jira admin in Xray's global settings → API Keys) the app writes real Xray test steps, reads and changes test set members, reads run results (pass / fail) and adds tests to test executions. Not needed on Jira Data Center / Server." },
     { k: "xray_client_secret", type: "secret", label: "Xray Cloud client secret" },
     { k: "xray_cloud_url", label: "Xray Cloud address", ph: "https://xray.cloud.getxray.app", help: "Change only for another Xray region, e.g. https://eu.xray.cloud.getxray.app." },
-    { k: "ncr_types", type: "list", pick: "types", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports. If the name does not exist in a project, a type with a similar name is used and shown. Their fields are checked in Field suggestions; if \"Learn from NCRs\" is on, they are also used in the analysis. To receive regression test drafts for each NCR, also add them to Story issue types." },
+    { k: "ncr_types", type: "list", pick: "types", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports. If the name does not exist in a project, a type with a similar name is used and shown. Their fields are checked under Field corrections; if \"Learn from NCRs\" is on, they are also used in the analysis. To receive regression test drafts for each NCR, also add them to Story issue types." },
     { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "Read the project's NCRs (open and closed) during the analysis: the project summary learns the recurring problems, each story is shown the NCRs about it so regression tests are suggested, and the report gets an NCR overview." },
     { k: "ncr_verification_fields", type: "list", pick: "names", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification." },
     { k: "ncr_fields", type: "list", pick: "names", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Additional NCR fields used in the analysis. Fields that do not exist are skipped." },
@@ -10197,7 +10197,7 @@ const SETTINGS_FORM = [
   { title: "Test plans & executions", note: "Used by Test executions, the regression set and the Portfolio.", fields: [
     { k: "test_plan_types", type: "list", pick: "types", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans. If none exists in a project, a type named like a test plan is used." },
     { k: "test_execution_types", type: "list", pick: "types", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
-    { k: "lead_release_days", type: "number", label: "Releases ahead (days)", help: "The Releases tab shows unreleased versions due within this many days, and overdue ones (7–365)." } ] },
+    { k: "lead_release_days", type: "number", label: "Releases ahead (days)", help: "The Releases page shows unreleased versions due within this many days, and overdue ones (7–365)." } ] },
   { title: "AI server", test: "ai", extra: aiAnswersBox, fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
@@ -10276,6 +10276,7 @@ function filterSettings() {
   });
   document.querySelectorAll("#settings .set-card").forEach(c => { c.hidden = !!words.length || "#" + c.id !== SETSEC; any ||= !c.hidden; });
   if ($("#settings-none")) $("#settings-none").hidden = any;
+  $("#settings .set-main")?.classList.toggle("finds", !!words.length);
   // the cards save by themselves
   const bar = $("#settings .savebar"); if (bar) bar.hidden = SETSEC.startsWith("#") && !words.length && !CFG.settings_need_token && !setDirty;
 }

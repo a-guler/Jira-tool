@@ -169,7 +169,7 @@ pub async fn test_line(store: &Store, ai: &dyn Ai, s: &Settings) -> Option<Strin
 
 /// Say what is missing when a feature needs a model that reads pictures.
 pub fn not_readable() -> anyhow::Error {
-    anyhow!("the model cannot read images; choose one that can in Settings → AI")
+    anyhow!("the model cannot read images; choose one that can in Settings → AI server")
 }
 
 #[cfg(test)]

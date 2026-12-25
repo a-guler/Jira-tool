@@ -511,11 +511,11 @@ impl Gateway {
                     return Err(anyhow!(
                         "the model used its whole answer limit{n} for thinking and wrote no answer"
                     )
-                    .context(TooBig::answer("raise \"Max answer tokens\" in Settings → AI, or choose a model that thinks less")));
+                    .context(TooBig::answer("raise \"Max answer tokens\" in Settings → AI server, or choose a model that thinks less")));
                 }
                 if let Value::String(t) = &v {
                     if t.trim_start().starts_with('<') {
-                        bail!("the address answered with a web page instead of an AI answer; check it in Settings → AI (it often ends in /v1): {url}");
+                        bail!("the address answered with a web page instead of an AI answer; check it in Settings → AI server (it often ends in /v1): {url}");
                     }
                 }
                 empty += 1;

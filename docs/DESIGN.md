@@ -417,7 +417,7 @@ Each key is saved at once. A test waits when one of its stories could not be cre
 A standard is a library entry of the whole app (`standards`: metadata, chapters, notices, markings; `standard_items`: one row per clause,
 table, figure or definition). What a project uses of it is a row in `standard_use` (`Use`: ways, chapters, exceptions, designed tests, questions).
 The file is kept beside the database (`{db}-standards/{id}.pdf`), not in it. When a standard is removed, its drafts that are not in Jira go
-with it as far as the user chooses (`leftover`); drafts a newer edition has taken over stay. Drafts whose standard is gone are named in the Drafts tab.
+with it as far as the user chooses (`leftover`); drafts a newer edition has taken over stay. Drafts whose standard is gone are named under Test drafts.
 
 - **Reading** (`page` → `layout` → `tables` → `read`): a PDF is read with `hayro` as words, ruled lines and drawings at their places. Repeated
   headers and footers are removed (they give name and marking), turned pages are read upright, tables are built from their lines and continued over pages, numbers are
@@ -810,14 +810,32 @@ first, then every list. Only answers that succeeded are kept. The sign-off reads
 executions' results, and the sprint view the linked bugs alongside the last runs.
 
 ### Navigation
-One page with a side menu (`nav.side`, 208 px) and one `main.pages`. `NAV` lists the menu entries with their
-pages; an entry with several pages shows them as tabs in the page head (`#page-head`: `drawHead`), next to when
-Jira was read (`setRead(page, at, again)`), and the text behind **?** (`HELP`). `showTab(name)` shows a page and loads it
-(`TAB_LOAD`). Some pages share a section: `SECTION` maps a page to its section, `VIEW` sets which half is
-shown (epics in *stories*, automation in *suite*, compare in *signoff*, ncrs in *tracking*). `setCount(page, n)`
-puts the number of open items on the tab and the menu entry. `menuBtn` holds what is not needed all the time;
-`folds(foldRow(…))` are lines that open; a finished job is one line (`jobRow`). The start page is
-`prefs.mode` (engineer: Home, lead: Portfolio). Below 900 px the menu is a wrapped bar above the page.
+Three parts: the bar at the top (`header.top`: the places, Jira changes, Settings, language, theme), the menu of the open place
+(`nav.side`) and `main.pages`. `PLACES` lists the places with their groups and pages (`[id, name, what it is for]`); a page has one
+name, used in the menu, the head, links and texts. There are no tabs over pages: one menu level, and inside a page at most one row
+of views (`seg`) for the same item. `showTab(name)` shows a page and loads it (`TAB_LOAD`); `menuTo(page)` opens the page itself,
+without the item that was open on it. Some pages share a section: `SECTION` maps a page to its section, `VIEW` sets which half is
+shown (epics in *stories*, automation in *suite*, compare in *signoff*, ncrs in *tracking*).
+
+**Way back.** A click first keeps where it happened (`CLICKED = spot()`: page, project, item, filters, scroll position). When it opens
+something else, `leave()` adds that spot to `SPOTS` and an entry to the browser history; `popstate` goes back to it (`goTo`), so the
+button *Back*, the mouse and the keyboard do the same. Code that opens an item without `showTab` calls `leave()` and `drawHead()` itself.
+`headWords()` gives the title and the way to it (*Portfolio › Projects › …*).
+
+**Head of a page** (`drawHead`): Back, the way, the title, what the page is for, when Jira was read (`setRead(page, at, again)`) and the
+text behind **Help** (`HELP`). `setCount(page, n)` puts the number of open items on the menu entry.
+
+**Rules for actions.** The first actions of an entry are buttons with words, the rest is under *More ▾* (`actions(items, {show})`);
+there is no menu behind a sign alone. A row that shows something opens it wherever it is clicked (`opens(go)`), and has a button or
+link for the keyboard. A figure that opens a page has *›*, a link to Jira *↗* (`a.jk`), a button that asks first ends in *…*.
+
+**Settings** are one form and some cards (`.set-sec`, `.set-card`), of which `filterSettings` shows the part in `SETSEC`, or
+everything that matches the search. What was entered stays when another part or page is opened (`setDirty`) until it is saved.
+
+`loadProject` is the start page of a project: figures, what is next (`todo`), and all pages. It reads
+`GET /api/overview?project=KEY`, which also answers for a project that is not pinned. `folds(foldRow(…))` are lines that open; a
+finished job is one line (`jobRow`). The start page is `prefs.mode` (engineer: Home, lead: Portfolio). Below 900 px the menu opens
+over the page (`.side-open`).
 
 ### Home: news (`news.rs`)
 `Jira::news` searches the issues updated in the period with `expand=changelog` and their comments; `parse_news`

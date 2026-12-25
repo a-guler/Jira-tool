@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.99.0
+- New layout: Home, Project and Portfolio are at the top, their pages in one menu on the left. There are no tabs and views inside each other any more, and every page has one name everywhere, for example "Test coverage" instead of "Report".
+- Back: each page has a Back button that returns to what was open before, also from an item or another project. The head of the page shows where you are and what the page is for.
+- Project overview: a new start page for each project with its figures, what to do next with a button for each item, and all its pages with a short explanation. "Analyze all stories again" is there too.
+- Actions: the "⋯" menus are gone. The most important actions are buttons with words, the others are under "More". A row opens when you click it, "↗" marks links that open Jira, and buttons ending in "…" ask before they do something.
+- Test coverage: one line per story. Click it for what is not tested yet, its tests and its NCRs. Test drafts: a title opens the draft; Approve and Reject are always visible.
+- Portfolio: one Compare button. A dialog asks whether to compare what is new, everything or certain projects, and shows the number of AI requests. The overview shows the most important key points first.
+- Settings: one page per topic instead of one long page, with a search over all settings. Entries that are not saved yet are kept when you open another page.
+
+### Türkçe
+- Yeni düzen: Ana sayfa, Proje ve Portföy üstte, sayfaları solda tek bir menüde. Artık iç içe sekmeler ve görünümler yok ve her sayfanın her yerde tek bir adı var, örneğin "Rapor" yerine "Test kapsamı".
+- Geri: her sayfada, bir kayıttan veya başka bir projeden de olsa, önceden açık olana dönen bir Geri düğmesi var. Sayfanın başlığı nerede olduğunuzu ve sayfanın ne işe yaradığını gösterir.
+- Proje genel bakışı: her proje için rakamlarını, her biri için bir düğmeyle sıradaki işleri ve kısa açıklamalarıyla tüm sayfalarını gösteren yeni bir başlangıç sayfası. "Tüm hikâyeleri yeniden analiz et" de burada.
+- İşlemler: "⋯" menüleri kalktı. En önemli işlemler yazılı düğmelerdir, diğerleri "Diğer" altındadır. Bir satır tıklanınca açılır, "↗" Jira'yı açan bağlantıları gösterir ve "…" ile biten düğmeler işlemden önce sorar.
+- Test kapsamı: hikâye başına bir satır. Henüz test edilmeyenler, testleri ve NCR'leri için satıra tıklayın. Test taslakları: başlık taslağı açar; Onayla ve Reddet her zaman görünür.
+- Portföy: tek bir Karşılaştır düğmesi. Bir pencere yenilerin mi, hepsinin mi yoksa belirli projelerin mi karşılaştırılacağını sorar ve yapay zekâ isteklerinin sayısını gösterir. Genel bakış önce en önemli noktaları gösterir.
+- Ayarlar: tek uzun sayfa yerine konu başına bir sayfa ve tüm ayarlarda arama. Henüz kaydedilmeyen girişler başka bir sayfa açıldığında korunur.
+
 ## 0.98.5
 - AI server, thinking level: after a single refusal by the server, the app left out the level (Low, Medium, High) for 14 days, and the model thought as much as it does by default. The app now tries the nearest level and another way of sending it, and keeps a level that has worked before. It is tried again after this update.
 - Diagnostics: shows how much of the answers was thinking, how many requests were sent without the thinking level that is set, and what the server said about it.
