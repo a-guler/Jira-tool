@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.99.1
+- Simpler pages: each page shows one headline, one list and the next step. Figures and explanations that are not needed to decide what to do are in the details of a row, behind "Filter", or in a closed section at the end of the page.
+- Lists: one line per entry with its title, status and next step. Click a line for the details.
+- Filters: a selection box and a "Filter" button on the same line as the search. A number on the button shows how many filters are set.
+- Menu: narrower, so that all pages of a project are visible at once. The ☰ button at the top left hides the menu, and the app remembers it. The top bar and the page heads are smaller.
+- Project overview: the share of stories with a test and what to do next. The list of all pages is gone, because the menu has it.
+- Release sign-off: the recommended decision and its reasons first, all lists closed below.
+- Portfolio: three figures and the three most important key points on the overview, fewer columns in the tables, and the reasons of a status in one line. "Set up" and "More" hold the settings and exports.
+
+### Türkçe
+- Daha sade sayfalar: her sayfa tek bir başlık, tek bir liste ve sıradaki adımı gösterir. Ne yapılacağına karar vermek için gerekmeyen rakamlar ve açıklamalar satırın ayrıntılarında, "Filtre" düğmesinde veya sayfanın sonundaki kapalı bölümdedir.
+- Listeler: her kayıt başlığı, durumu ve sıradaki adımıyla tek satırdır. Ayrıntılar için satıra tıklayın.
+- Filtreler: aramayla aynı satırda bir seçim kutusu ve bir "Filtre" düğmesi. Düğmedeki sayı kaç filtrenin seçili olduğunu gösterir.
+- Menü: daha dar, böylece bir projenin tüm sayfaları aynı anda görünür. Sol üstteki ☰ düğmesi menüyü gizler ve uygulama bunu hatırlar. Üst çubuk ve sayfa başlıkları küçüldü.
+- Proje genel bakışı: testi olan hikâyelerin oranı ve sıradaki işler. Tüm sayfaların listesi kalktı, çünkü menüde zaten var.
+- Sürüm onayı: önce önerilen karar ve nedenleri, tüm listeler altta kapalı.
+- Portföy: genel bakışta üç rakam ve en önemli üç nokta, tablolarda daha az sütun, durumun nedenleri tek satırda. Ayarlar ve dışa aktarma "Kurulum" ve "Diğer" altındadır.
+
 ## 0.99.0
 - New layout: Home, Project and Portfolio are at the top, their pages in one menu on the left. There are no tabs and views inside each other any more, and every page has one name everywhere, for example "Test coverage" instead of "Report".
 - Back: each page has a Back button that returns to what was open before, also from an item or another project. The head of the page shows where you are and what the page is for.

@@ -829,10 +829,17 @@ text behind **Help** (`HELP`). `setCount(page, n)` puts the number of open items
 there is no menu behind a sign alone. A row that shows something opens it wherever it is clicked (`opens(go)`), and has a button or
 link for the keyboard. A figure that opens a page has *›*, a link to Jira *↗* (`a.jk`), a button that asks first ends in *…*.
 
+**One page, one headline, one list, one next step.** What is not needed to decide what to do goes into the details of a row, a
+tooltip, *Filter* or a closed section at the end. A list is a `table.lines` with one `tbody.ln` per entry: `lineRow(id, cells, details,
+{text, cls})` draws the line and opens the details (`facts([[label, value]])`) on a click; what is open stays open when the list is drawn
+again. `lineName(key, title)` is the first cell. Above a list there is one toolbar: `pickOne(value, [[value, label, n]], on, label)` for the
+filter used most, the search, and `filters(id, set, …controls)` for the rest, where `set` is the number shown on the button. New figures
+need a reason to be on the page itself. `#side-btn` hides the menu (kept in the browser); below 900 px it opens it.
+
 **Settings** are one form and some cards (`.set-sec`, `.set-card`), of which `filterSettings` shows the part in `SETSEC`, or
 everything that matches the search. What was entered stays when another part or page is opened (`setDirty`) until it is saved.
 
-`loadProject` is the start page of a project: figures, what is next (`todo`), and all pages. It reads
+`loadProject` is the start page of a project: the share of stories with a test and what is next (`todo`). It reads
 `GET /api/overview?project=KEY`, which also answers for a project that is not pinned. `folds(foldRow(…))` are lines that open; a
 finished job is one line (`jobRow`). The start page is `prefs.mode` (engineer: Home, lead: Portfolio). Below 900 px the menu opens
 over the page (`.side-open`).

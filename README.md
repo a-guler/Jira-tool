@@ -154,8 +154,10 @@ menu level, and a page has the same name everywhere.
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
 
-- The **Overview of a project** shows its figures, what to do next with one button for each item, and all its pages with a
-  line on what each is for. **Analyze all stories again…** is there too.
+- The **Overview of a project** shows how many stories have a test and what to do next, with one button for each item.
+  **Analyze all stories again…** is there too.
+- A page shows one headline, one list and the next step. A list has one line per entry: click it for the details. Filters that
+  are needed less often are behind **Filter** (the number shows how many are set), and sections at the end of a page are closed.
 - The project is chosen at the top of the menu, with **Analyze project** below it. A number next to a page counts what is
   open there; a heading of the menu folds its pages.
 - The head of a page shows where you are (*SHOP › Test executions › SHOP-401*). **Back** returns to what was open before,
@@ -163,7 +165,7 @@ menu level, and a page has the same name everywhere.
 - At the top right: when Jira was read, **Refresh** to read it again, and **Help** for how the page works.
 - A row of a table opens when you click it. **↗** marks a link that opens Jira. A button that ends in **…** asks or shows a
   dialog first.
-- In a narrow window the menu opens with **☰**.
+- **☰** at the top left hides the menu and shows it again; in a narrow window it opens the menu.
 
 Nothing is changed in Jira with a single click. Before anything that changes Jira or deletes data
 (creating issues, test sets and executions, linking, assigning, applying a field, commenting, moving
