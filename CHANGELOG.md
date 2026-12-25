@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.98.2
+- Portfolio, comparison: too many requirements were reported as Not in the product. A general capability, for example drawing shapes on a map, now also counts for a special kind of it, such as an assembly area. What the project adds, for example a fixed colour, is the delta. The next comparison checks all requirements that are not in the product again.
+- Portfolio, page of a requirement: when no product provides it, the capabilities it was compared with are listed. If one of them does provide it, select it with Provides it…
+- Portfolio, comparison: when the AI says that a product provides a requirement but its answer does not name a known capability, the result is now To be checked instead of Not in the product.
+- Jira, too many requests: some servers ask to wait 0 seconds. The app then used up all its tries within a second, and some test results were not read. It now waits a little longer after each try.
+- Portfolio, map: no more error when the pointer is on the map while it is being drawn.
+
+### Türkçe
+- Portföy, karşılaştırma: çok fazla gereksinim Üründe yok olarak gösteriliyordu. Genel bir yetenek, örneğin haritada şekil çizme, artık onun özel bir türü için de geçerlidir, örneğin bir toplanma bölgesi. Projenin eklediği şey, örneğin sabit bir renk, farktır. Sonraki karşılaştırma, üründe olmayan tüm gereksinimleri yeniden kontrol eder.
+- Portföy, gereksinim sayfası: gereksinimi hiçbir ürün karşılamıyorsa karşılaştırıldığı yetenekler listelenir. İçlerinden biri karşılıyorsa Karşılıyor… ile seçin.
+- Portföy, karşılaştırma: yapay zekâ bir ürünün gereksinimi karşıladığını söyler, ancak yanıtında bilinen bir yetenek belirtmezse sonuç artık Üründe yok yerine Kontrol edilmeli olur.
+- Jira, çok fazla istek: bazı sunucular 0 saniye beklenmesini ister. Uygulama bu durumda tüm denemelerini bir saniye içinde tüketiyor ve bazı test sonuçları okunmuyordu. Artık her denemeden sonra biraz daha uzun bekler.
+- Portföy, harita: harita çizilirken imleç üzerindeyse artık hata oluşmaz.
+
 ## 0.98.1
 - Portfolio, comparison: no longer stops with an internal error when one project or product has nothing new to compare and another one has, for example after a project was added.
 - Test runs: when a test execution has exactly 50, 100, 150 … tests, Xray Server ends its list with a sentence. This was read as an error and the dates of the runs were lost. It is now read as the end of the list.

@@ -1152,7 +1152,7 @@ How a comparison went is shown under [Diagnostics](#diagnostics-did-it-work-and-
 | … Not finished in the product | the product is to provide it, but its story does not count as finished (see *When a capability is available*) |
 | ↑ Only in a later version | the product provides it, but only after the version the project uses |
 | ◐ Partly in the product | the product provides it with a **delta**: what the project adds or changes. *Only in a later version* or *Not finished in the product* below it: this part is not available yet either |
-| ✕ Not in the product | the project has to develop it |
+| ✕ Not in the product | the project has to develop it; its page lists the capabilities it was compared with, and *Provides it…* corrects the result |
 | ? To be checked | the AI returned no result, or nothing in the text of the product shows the match. Not part of the percentage |
 | ◇ Project-specific | installation, training and the like; not part of the percentage |
 | ○ Not compared | new or changed since the last comparison |

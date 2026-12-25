@@ -1204,6 +1204,16 @@ async fn all_about_one_requirement() {
     assert_eq!(pay["caps"][0]["key"], "PAY-1");
     let tests = pay["caps"][0]["tests"].as_array().unwrap();
     assert!(!tests.is_empty() && !tests[0]["summary"].is_null(), "{pay}");
+    // of one that no product provides: what it was compared with
+    let need = with(&v["needs"], "key", "KIOSK-6")["id"].as_str().unwrap();
+    let path = format!("/api/portfolio/items/KIOSK/requirement?need={need}");
+    let gone = c.get(&path).await;
+    let seen = (gone["products"].as_array().unwrap().iter())
+        .flat_map(|p| p["seen"].as_array().unwrap())
+        .collect::<Vec<_>>();
+    assert!(!seen.is_empty(), "{gone}");
+    assert!(seen.iter().all(|c| c["key"] != "" && c["text"] != ""));
+    assert_eq!(pay["seen"], json!([]));
     let none = "/api/portfolio/items/KIOSK/requirement?need=none";
     let (status, _) = c.try_send("GET", none, json!(null)).await;
     assert!((400..500).contains(&status), "{status}");
@@ -1410,6 +1420,30 @@ async fn what_an_earlier_version_left_open_is_looked_for_again() {
     let full = ai.full.lock().unwrap().clone();
     assert_eq!(full.len(), 1);
     assert!(asked(&full, "KIOSK-6").is_some() && asked(&full, "KIOSK-9").is_none());
+    assert_eq!(c.to_compare().await, 0);
+}
+
+/// Versions before 0.98.2 called too much missing.
+#[tokio::test]
+async fn what_an_earlier_version_called_missing_is_compared_again() {
+    let ai = Arc::new(Seer::default());
+    let c = Client::seeing(&ai).await;
+    c.run(json!({"compare": true})).await;
+    assert_eq!(c.to_compare().await, 0);
+    let mut missing = 0;
+    for to in ["SHOP", "PAY"] {
+        let key = format!("portfolio:fit:KIOSK>{to}");
+        let mut f = c.3.get_setting(&key).unwrap().expect(&key);
+        for m in f["needs"].as_object_mut().unwrap().values_mut() {
+            let m = m.as_object_mut().unwrap();
+            missing += u32::from(m.remove("asked").is_some());
+        }
+        c.3.put_setting(&key, &f).unwrap();
+    }
+    assert!(missing > 0);
+    let open = c.to_compare().await;
+    assert!((1..10).contains(&open), "only the missing ones: {open}");
+    c.run(json!({"compare": true})).await;
     assert_eq!(c.to_compare().await, 0);
 }
 

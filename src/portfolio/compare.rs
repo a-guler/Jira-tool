@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::ask::Entry;
 use super::joint::Joints;
-use super::judge::{Asked, Finding, How, Target, With};
+use super::judge::{Asked, Finding, How, Target, With, ASKED};
 use super::near::{self, Words};
 use super::proof::{self, UNPROVEN};
 use super::read::{Ability, Side};
@@ -46,6 +46,17 @@ pub struct Match {
     pub terms: Vec<String>,
     /// When the user decided it
     pub at: String,
+    /// Of a missing one: the capabilities the AI was shown, the likely ones first
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<String>,
+    /// Of a missing one: how the AI was asked, see `judge::ASKED`. 0: by an earlier version, which
+    /// called too much missing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub asked: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Match {
@@ -167,6 +178,7 @@ impl<'a> Known<'a> {
             || (r != How::Variant && proof::claims(m) && m.quote.is_empty())
             || (m.caps.iter()).any(|(id, h)| self.offers.get(id.as_str()) != Some(&h.as_str()))
             || (r == How::Uses && self.is_renamed(need, m))
+            || (r == How::Uses && m.how == "ai" && m.status == MISSING && m.asked < ASKED)
     }
 }
 
@@ -1089,9 +1101,12 @@ const REPEAT_KEY: &str = "portfolio:repeat";
 /// Count what was read for the comparison.
 fn count_read(map: &Map, targets: &[Target], sides: &HashMap<String, Side>) {
     let mut needs = 0;
-    let mut products: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut bare = 0;
+    let none = |of: &[Ability]| of.iter().filter(|a| a.body.trim().is_empty()).count();
+    let mut products: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
     for t in targets.iter().filter(|t| t.how == How::Uses) {
         needs += t.needs.len();
+        bare += none(t.needs);
         for w in &t.with {
             let id = w.relation.to.as_str();
             // by the rule the user has chosen for it
@@ -1103,11 +1118,17 @@ fn count_read(map: &Map, targets: &[Target], sides: &HashMap<String, Side>) {
             };
             products
                 .entry(id)
-                .or_insert_with(|| (w.offers.len(), ready()));
+                .or_insert_with(|| (w.offers.len(), ready(), none(w.offers)));
         }
     }
     count(READ, "Requirements", needs);
+    count(READ, "Requirements without a description", bare);
     count(READ, "Capabilities", products.values().map(|p| p.0).sum());
+    count(
+        READ,
+        "Capabilities without a description",
+        products.values().map(|p| p.2).sum(),
+    );
     count(
         READ,
         "Capabilities available",
@@ -1241,6 +1262,7 @@ mod tests {
             how: "ai".into(),
             quote: "Card payment".into(),
             kind: if status == PARTIAL { "limit" } else { "" }.into(),
+            asked: if status == MISSING { ASKED } else { 0 },
             ..Default::default()
         }
     }
@@ -1309,9 +1331,16 @@ mod tests {
         ];
         let changed = [ability("P-1", "Refunds and card payment", "c3")];
         let missing = compared(Some(found(MISSING, &[])), &offers);
+        // an earlier version called too much missing
+        let old = Match {
+            asked: 0,
+            ..found(MISSING, &[])
+        };
+        let old = compared(Some(old), &offers);
         let open = |f: &Fit, now: &[Ability]| {
             is_open(How::Uses, &need, &[Known::new(Some(f), now)], false)
         };
+        assert_eq!(open(&old, &offers), Open::Yes);
         assert_eq!(open(&missing, &offers), Open::No);
         assert_eq!(open(&missing, &new), Open::IfNews);
         assert_eq!(open(&missing, &changed), Open::IfNews);

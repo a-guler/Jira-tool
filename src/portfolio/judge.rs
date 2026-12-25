@@ -13,16 +13,20 @@ use super::terms::{meanings, Terms};
 use super::{kind_of, Item, Relation, CHECK, COVERED, ELSEWHERE, MISSING, OWN, PARTIAL};
 use crate::ai::is_named;
 use crate::analyzer::clip;
+use crate::diagnostics::COMPARED;
+use crate::progress::count;
 
 pub const NEED_SYSTEM: &str = "You are a systems engineer. Projects build on products that exist \
-already, and you find out what of a project's needs these products provide. You get numbered needs, \
-each with the capabilities of the products that are most similar to it. They are only similar: often \
-none of them does what is needed.
+already, and you find out what of a project's needs these products provide, and what the project has \
+to build itself. You get numbered needs, each with capabilities of the products that may be about it.
 For each need answer, in this order:
-- by: the capabilities that do what the need asks for, or a real part of it: as few as possible, and \
-  only one when it does all of it. Only capabilities listed under that need; none that is only about the \
-  same subject. For each its key, and quote: the words of its text that say so, copied exactly and \
-  not translated, at most 15 words.
+- act: what has to be done there, in general words and without the names of the project's own field: \
+  what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
+  record.
+- by: the capabilities that do this act or a real part of it: as few as possible, and only one when it \
+  does all of it. Only capabilities listed under that need; none that is only about the same subject. \
+  For each its key, and quote: the words of its title or text that say so, copied exactly and not \
+  translated, at most 15 words.
 - delta: what these capabilities leave open or do with another limit, format or condition, so that \
   the project has to add or change it: one short sentence that names the behaviour, limit or \
   condition. Empty when nothing is left open.
@@ -30,56 +34,64 @@ For each need answer, in this order:
   interface (a protocol, format, device or connection to another system), data (its contents, \
   fields or units), environment (the platform, installation, power, climate or network it runs in), \
   function (anything else it does), or none without a delta.
-- verdict: covered (the named capabilities do all of it as they are), partial (they do what the need \
-  is for, but only a part of it or with a delta), missing (none of them does what the need is for), \
-  or own (it is not about what a product does but about something only this project has, such as its \
-  delivery, its installation site, its training or its paperwork).
+- verdict: covered (the named capabilities do all of it as they are), partial (they do the act or a \
+  real part of it, and the project adds or changes the rest), missing (none of them does the act: the \
+  project has to build it from the ground up), or own (it is not about what a product does but about \
+  something only this project has, such as its delivery, its installation site, its training or its \
+  paperwork).
 - product: for a missing need, the product it would belong to by its subject; else empty.
-Judge by meaning, not by wording:
-- A capability counts only when it does what the need asks for, to the same thing and for the same \
-  purpose. The same word, screen, subject or device is not enough, and neither is something that \
-  the project could use on the way.
-- When the delta would name what the need is for, the verdict is missing, not partial. \"Two people \
-  approve an invoice\" is missing in a product that lists and exports invoices, and partial in one \
-  where one person approves them.
+Judge by what is done, not by the words:
+- Projects call things by the names of their own field, and products by general ones. A general \
+  capability also does every special kind of it, whatever the project calls it: who can attach any \
+  file to a record can attach an inspection report. That the product does not know the project's name \
+  for a thing is no reason for missing. When the need asks for more than the general capability does, \
+  such as an own symbol, a fixed colour, an attribute or a rule, that is the delta, and the verdict is \
+  partial.
+- The same word, screen, subject or device is not enough, and neither is something that the project \
+  could use on the way: what is done has to be the same. \"Two people approve an invoice\" is missing \
+  in a product that lists and exports invoices, and partial in one where one person approves them.
 - A limit that is as good as the need asks for, or better, covers it: 5 seconds cover \"at least \
   every 10 seconds\", 1000 users cover 200. A weaker limit is partial.
 - When the need states a limit, format or condition that the text does not mention, the verdict is \
   partial, and the delta names it.
-- Without words to quote, the verdict is missing. Do not assume what a text does not say.
-- A general capability also does every special kind of it, whatever the project calls it: who can \
-  attach any file to a record can attach an inspection report. What the need asks for beyond it is \
-  the delta.
+- A capability may have no more than a title: then the title says what it does. Do not assume what \
+  neither says.
 - [linked] means that the team linked the two: a hint, not a proof. Terms: what the project means \
   by its words.
 Answer for every need, by its number.";
 
 pub const DOUBT_SYSTEM: &str = "You are a systems engineer who checks the result of a comparison. \
 For each numbered need of a project, capabilities of products were named that are said to do it, \
-completely or in part. Many of these results are wrong: the capability only shares a word, a \
+completely or in part. Some of these results are wrong: the capability only shares a word, a \
 subject, a screen or a device with the need, or is something that the project could use on the way.
 For each need answer, in this order:
-- by: those capabilities that really do what the need asks for, or a part of it; often none. For \
-  each its key, and quote: the words of its text that say so, copied exactly and not translated, at \
-  most 15 words.
+- act: what has to be done there, in general words and without the names of the project's own field: \
+  what is done, and to what kind of thing. \"Assign a courier to a parcel\" is: assign a person to a \
+  record.
+- by: those of the capabilities that do this act or a real part of it; none if there is no such one. \
+  For each its key, and quote: the words of its title or text that say so, copied exactly and not \
+  translated, at most 15 words.
 - delta: what they leave open or do with another limit, format or condition: one short sentence \
   that names the behaviour, limit or condition. Empty when nothing is left open.
 - kind: what the delta is about: limit, interface, data, environment or function; none without a \
   delta.
-- verdict: covered (they do all of it as they are), partial (they do what the need is for, but only \
-  a part of it or with a delta) or missing (they do something else). When the delta would name what \
-  the need is for, the verdict is missing: \"two people approve an invoice\" is missing in a \
-  product that lists and exports invoices, and partial in one where one person approves them.
+- verdict: covered (they do all of it as they are), partial (they do the act or a real part of it, \
+  and the project adds or changes the rest) or missing (they do something else: the project has to \
+  build the act itself).
 - product: empty.
-Be strict. Ask what the product does according to its text, and whether that is what the need asks \
-for: the same action on the same thing for the same purpose. A project calls things by the names \
-of its own field: a general capability also does every special kind of it, and what the need asks \
-for beyond it is the delta. Terms: what the project means by its words. A limit that is as good or \
-better covers the need. Do not assume what the text does not say. Without words to quote, the verdict is \
-missing. Answer for every need, by its number.";
+Ask what the product does according to its title and text, and whether that is what has to be done. A \
+project calls things by the names of its own field: a general capability also does every special kind \
+of it, and that the product does not know the project's name for a thing is no reason for missing. \
+What the need asks for beyond the general capability is the delta. But what is done has to be the \
+same: \"two people approve an invoice\" is missing in a product that lists and exports invoices, and \
+partial in one where one person approves them. Terms: what the project means by its words. A limit \
+that is as good or better covers the need. Do not assume what neither title nor text says. Answer \
+for every need, by its number.";
 
 /// Another one when the prompts or the entries change, so that kept answers are not used again.
-const VERSION: &str = "need-2";
+const VERSION: &str = "need-3";
+/// Raised when what was missing until then has to be compared again, see `Match::asked`.
+pub(super) const ASKED: u32 = 3;
 /// Needs in one request; fewer when their texts are long.
 pub const NEEDS_PER_CALL: usize = 30;
 /// Characters of a capability's text that are shown with a need.
@@ -128,7 +140,7 @@ impl How {
             },
             entry: "Need",
             most: NEEDS_PER_CALL,
-            part: crate::diagnostics::COMPARED,
+            part: COMPARED,
         }
     }
 
@@ -145,6 +157,10 @@ impl How {
 pub(super) struct NeedVerdict {
     /// The need's number
     n: u32,
+    /// What has to be done, in general words. It comes first in an answer, whose fields are in the
+    /// order of the alphabet, so that the capabilities are judged by it.
+    #[serde(default)]
+    act: String,
     /// The capabilities that do it or a part of it
     #[serde(default)]
     by: Vec<Named>,
@@ -311,10 +327,26 @@ impl Target<'_> {
         }
     }
 
+    /// The capability of `near` that an answer means: by its key or its title, or else the only one
+    /// whose text has the quoted words.
+    fn meant(&self, a: &Asked, b: &Named) -> Option<usize> {
+        let of = |at: usize| self.offers[at].1;
+        let shown = || a.near.iter().map(|x| x.at);
+        let title = flat(&b.key).to_lowercase();
+        let titled = |at: &usize| flat(&of(*at).text).to_lowercase() == title;
+        shown()
+            .find(|at| is_named(&of(*at).key, &b.key))
+            .or_else(|| shown().find(titled))
+            .or_else(|| {
+                let mut saying = shown().filter(|at| is_quoted(&b.quote, of(*at)));
+                saying.next().filter(|_| saying.next().is_none())
+            })
+    }
+
     /// What the AI says about a need, with capabilities it was shown. None: nothing usable.
     pub fn read(&self, a: &Asked, v: &NeedVerdict) -> Option<Finding> {
         let said = v.verdict.trim().to_lowercase().replace([' ', '-'], "_");
-        let mut status = match said.as_str() {
+        let status = match said.as_str() {
             "covered" | "fully_covered" => COVERED,
             "partial" | "partly" | "partially" | "partially_covered" | "partly_covered" => PARTIAL,
             "missing" | "not_covered" => MISSING,
@@ -322,18 +354,20 @@ impl Target<'_> {
             _ => return None,
         };
         let mut by: Vec<(usize, String)> = Vec::new();
+        let meant: Vec<Option<usize>> = v.by.iter().map(|b| self.meant(a, b)).collect();
         for x in &a.near {
-            let key = &self.offers[x.at].1.key;
-            let mut quotes = v.by.iter().filter(|b| is_named(key, &b.key));
+            let of = v.by.iter().zip(&meant).filter(|(_, m)| **m == Some(x.at));
+            let mut quotes = of.map(|(b, _)| b);
             if let Some(first) = quotes.next() {
                 let mut quote = first.quote.trim().trim_matches('"').to_string();
                 quotes.for_each(|b| quote = format!("{quote} … {}", b.quote.trim()));
                 by.push((x.at, clip(&quote, 300)));
             }
         }
-        // "covered" by nothing that exists is not covered
+        // provided by nothing that was shown is no result: neither that it is there nor that it is not
         if (status == COVERED || status == PARTIAL) && by.is_empty() {
-            status = MISSING;
+            count(COMPARED, "Provided, but by no known capability", 1);
+            return None;
         }
         if status == MISSING || status == OWN {
             by.clear();
@@ -445,6 +479,12 @@ impl Target<'_> {
                 let c = self.offers[*at].1;
                 m.caps.insert(c.id.clone(), c.hash.clone());
                 quotes.extend(Some(quote.as_str()).filter(|q| !q.is_empty()));
+            }
+            if f.status == MISSING && f.how == "ai" {
+                m.asked = ASKED;
+                let of = a.near.iter().map(|x| self.offers[x.at]);
+                let mine = of.filter(|(at, _)| *at == w);
+                m.seen = mine.map(|(_, c)| c.id.clone()).collect();
             }
             m.quote = clip(&quotes.join(" … "), 300);
             if shared {
@@ -628,16 +668,16 @@ mod tests {
         let f = read(&a, f).unwrap();
         assert_eq!((f.status, f.kind), (PARTIAL, "limit"));
         assert_eq!(f.delta, "Contactless is missing.");
-        // it was not shown, or nothing is named
+        // named by its title, or only by its words
+        for key in ["Card  payment", "the second one"] {
+            let by = json!([{"key": key, "quote": "customers pay by credit card"}]);
+            let f = read(&a, json!({"n": 1, "verdict": "covered", "by": by})).unwrap();
+            assert_eq!((f.status, f.by[0].0), (COVERED, 2), "{key}");
+        }
+        // it was not shown, or nothing is named: that does not say that it is missing
         a.near.pop();
-        let f = read(&a, json!({"n": 1, "verdict": "covered", "by": pay})).unwrap();
-        assert_eq!((f.status, f.by.len()), (MISSING, 0));
-        assert_eq!(
-            read(&a, json!({"n": 1, "verdict": "partial"}))
-                .unwrap()
-                .status,
-            MISSING
-        );
+        assert!(read(&a, json!({"n": 1, "verdict": "covered", "by": pay})).is_none());
+        assert!(read(&a, json!({"n": 1, "verdict": "partial"})).is_none());
         let own = json!({"n": 1, "verdict": "own", "by": [{"key": "S-1"}]});
         assert!(read(&a, own).unwrap().by.is_empty());
         assert!(read(&a, json!({"n": 1, "verdict": "maybe"})).is_none());
@@ -715,6 +755,14 @@ mod tests {
             states(&t.records(&a, &t.read(&a, &says(v)).unwrap()).0)
         };
         assert_eq!(of("Payment"), [(0, ELSEWHERE.into()), (1, MISSING.into())]);
+        // what it was compared with stays known
+        let v = says(json!({"n": 1, "verdict": "missing", "delta": "No NFC."}));
+        let (r, _) = t.records(&a, &t.read(&a, &v).unwrap());
+        assert_eq!(
+            (r[0].1.seen.len(), r[1].1.seen.as_slice()),
+            (2, &["P-1".to_string()][..])
+        );
+        assert_eq!(r[0].1.asked, ASKED);
         assert_eq!(
             of("something else"),
             [(0, MISSING.into()), (1, MISSING.into())]

@@ -546,8 +546,12 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
 - **Terms** (`terms.rs`): the glossary of the project, then those of the products it uses. The terms a need mentions, in any form of their words, are told
   with it, and their meaning counts as part of its title for the similar words and the embedding. `Match::terms` keeps them: a need is stale
   when one of its terms is new or means something else. Terms from standards are not used here.
-- **Question** (`judge.rs`): `NEED_SYSTEM` asks for the capabilities with a quote first, then the delta and its type, and the verdict last,
-  so that the model decides after it has looked. `proof.rs` checks the quotes; a match without one, or with a text that
+- **Question** (`judge.rs`): `NEED_SYSTEM` asks what has to be done in general words first (`act`), then for the capabilities with a quote, the
+  delta and its type, and the verdict last, so that the model decides after it has looked. What separates partial from missing is what the
+  project has to build: the rest, or the act itself. A name the product does not know is no reason for missing. `Target::meant` finds the
+  capabilities an answer means by key, title or quote; "covered" or "partial" by none that was shown is no answer, so the need stays `check`.
+  Of a missing need, `Match::seen` keeps what the AI was shown, for the page of the requirement, and `Match::asked` how it was asked: raising
+  `ASKED` has what is missing compared again. `proof.rs` checks the quotes; a match without one, or with a text that
   is not alike, is asked once more with the named capabilities only (`DOUBT_SYSTEM`). Still without a quote it is
   `how: unproven`, which stands as `check` and is not asked again until a text changes. The same text word for word is
   a match without the AI (`how: same`). A need that takes several products is `partial` for each (`how: shared`), and

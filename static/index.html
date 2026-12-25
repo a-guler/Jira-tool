@@ -2951,7 +2951,8 @@ function relationMap(all) {
     m.nodes.forEach(x => { x.el.classList.toggle("sel", x === n); x.el.classList.toggle("lit", x === n || ends.has(x)); x.el.querySelector(".pfm-b").setAttribute("aria-pressed", String(x === n && !passing)); });
     m.units.forEach(u => u.el?.classList.toggle("lit", u.nodes.some(x => x === n || ends.has(x))));
     m.lines.forEach(e => { for (const c of ["on", "via"]) { e.line.classList.toggle(c, lit.get(e) === c); e.tip?.classList.toggle(c, lit.get(e) === c); } });
-    fill(chips, m.lines.filter(e => n ? lit.has(e) && (m.labels || lit.get(e) === "on") : m.labels).map(e => {
+    // the pointer may already be on an entry before the lines are drawn
+    fill(chips, m.lines.filter(e => e.mid || e.ends).filter(e => n ? lit.has(e) && (m.labels || lit.get(e) === "on") : m.labels).map(e => {
       // beside the entry at the other end, where each line stands alone
       const [x, y, cls] = e.arc ? [...e.mid, " mid"] : !n || m.labels || e.a === n ? [...e.ends[1], " right"] : [...e.ends[0], " left"];
       return el("button", { type: "button", class: "pfm-p" + cls, style: `left:${x}px;top:${y}px`, translate: "no", title: `${words(e)}\n${tr1(e.rels.length > 1 ? "Show each entry" : "Show requirements and deltas")}`, onclick: () => open(e) }, share(e));
@@ -3422,6 +3423,8 @@ async function needPage() {
     p.delta && !x.joint && p.delta !== x.delta ? el("div", { class: "pf-sub" }, el("span", { class: "muted" }, "Delta:"), " ", el("span", { translate: "no" }, p.delta)) : null);
   const capRow = ([p, c]) => el("tr", {}, el("td", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text)), el("td", { translate: "no" }, c.area || "–"), el("td", { translate: "no" }, p.name),
     el("td", {}, c.waits ? el("span", { class: "f-latx" }, capWaits(c)) : c.from_version ? el("span", {}, `from version ${c.from_version}`) : el("span", {}, "available")));
+  const seen = x.status === "missing" ? o.products.flatMap(p => p.seen.map(c => [p, c])) : [], seenRow = ([p, c]) => el("tr", { "data-seen": c.key }, el("td", {}, jk(c.key), " ", el("span", { translate: "no" }, c.text)), el("td", { translate: "no" }, c.area || "–"), el("td", { translate: "no" }, p.name),
+    listed ? el("td", {}, el("button", { type: "button", class: "small", title: "The product does provide it, completely or in part", onclick: () => decideFit([x.id], { to: p.to, cap: c.id }) }, "Provides it…")) : null);
   const testRow = (t, of) => el("tr", {}, el("td", {}, jk(t.key), " ", el("span", { translate: "no" }, t.summary || "")), el("td", of ? { translate: "no" } : {}, of || "This project"), el("td", {}, of ? ran(t.result) : el("span", { class: "muted" }, "–")), el("td", {}, ran(t.here)));
   const theirs = new Map(caps.flatMap(([p, c]) => c.tests.map(t => [t.key, testRow(t, p.name)]))), tests = [...o.tests.map(t => testRow(t)), ...theirs.values()];
   const issueRow = ([t, of]) => el("tr", {}, el("td", {}, el("span", { class: "run " + (t.kind === "ncr" ? "fail" : "other") }, t.kind === "ncr" ? "NCR" : "Bug"), " ", jk(t.key), " ", el("span", { translate: "no" }, t.summary)), el("td", of ? { translate: "no" } : {}, of || "This project"), el("td", { translate: "no" }, t.severity || "–"),
@@ -3438,6 +3441,7 @@ async function needPage() {
       x.delta ? el("p", {}, el("b", {}, "Delta:"), " ", el("span", { translate: "no" }, x.delta)) : null),
     card("Reason for the result", o.joint ? (o.joint.how === "manual" ? "Several products provide it together: set manually." : "Several products provide it together: assessed by the AI.") : null, o.products.length ? o.products.map(product) : el("p", { class: "muted" }, "This project uses no product.")),
     caps.length ? card("Capabilities of the product", null, table(["Capability", "Capability group", "Product", "In the version in use"], caps.map(capRow))) : null,
+    seen.length ? card("Compared capabilities", "The most likely ones of the product. According to the AI, none of them provides this requirement.", table(["Capability", "Capability group", "Product", ...(listed ? [""] : [])], seen.map(seenRow))) : null,
     card("Tests", DECIDES[tests.length ? o.decides : "bare"], tests.length ? table(["Test", "Belongs to", "Result in the product", "Result in this project"], tests) : null,
       o.drafts.length ? el("div", { class: "pf-dr" }, el("span", { class: "muted" }, "Test drafts:"), el("ul", {}, o.drafts.map(d => el("li", {}, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openNeedDrafts(o.project, x.story) }, d.title), d.status === "approved" ? [" ", el("span", { class: "muted" }, "approved")] : null)))) : null),
     issues.length ? card("NCRs and bugs", null, table(["Issue", "Belongs to", "Severity", "Status"], issues.map(issueRow))) : null,
@@ -3493,11 +3497,12 @@ async function fitForm(o) {
   });
   if (r) putFit(r);
 }
-function decideFit(ids) {
-  const v = PF.needs, rows = v.needs.filter(x => ids.includes(x.id)), first = rows[0], cur = first.joint ? { to: "*", status: first.status === "partial" ? "partial" : "covered", caps: [], delta: first.delta } : first.by[0], to = PF.only || cur?.to || v.products[0].id, joint = rows.every(x => x.together.length);
+// `by`: a capability the user has chosen on the page: { to, cap }.
+function decideFit(ids, by = null) {
+  const v = PF.needs, rows = v.needs.filter(x => ids.includes(x.id)), first = rows[0], cur = first.joint ? { to: "*", status: first.status === "partial" ? "partial" : "covered", caps: [], delta: first.delta } : first.by[0], to = by?.to || PF.only || cur?.to || v.products[0].id, joint = rows.every(x => x.together.length);
   return fitForm({ title: rows.length === 1 ? `Result for ${first.key}` : `Result for ${rows.length} requirements`, from: v.id, to, products: joint ? [...v.products, { id: "*", name: tr1("All products together") }] : v.products, needs: ids, kind: first.kind,
-    status: ["covered", "partial", "missing", "own"].includes(cur?.status) ? cur.status : "covered", states: ["covered", "partial", "missing", "own"].map(s => [s, FIT[s][0]]),
-    caps: cur?.to === to ? cur.caps.map(c => c.id) : [], delta: rows.length === 1 ? cur?.delta || "" : "", capLabel: "Capabilities that provide it", deltaLabel: "Delta (what the project adds or changes)",
+    status: by ? "partial" : ["covered", "partial", "missing", "own"].includes(cur?.status) ? cur.status : "covered", states: ["covered", "partial", "missing", "own"].map(s => [s, FIT[s][0]]),
+    caps: by ? [by.cap] : cur?.to === to ? cur.caps.map(c => c.id) : [], delta: rows.length === 1 ? cur?.delta || "" : "", capLabel: "Capabilities that provide it", deltaLabel: "Delta (what the project adds or changes)",
     hint: "The manual result is retained in later comparisons until the text of the requirement changes." });
 }
 

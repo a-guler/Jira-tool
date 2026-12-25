@@ -13,6 +13,11 @@ use jira_test_assistant::jira::{JiraApi, JiraClient};
 
 /// A Jira whose search answers 429 to the first `busy` requests (all of them if `busy` is None).
 async fn jira(busy: Option<usize>) -> (String, Arc<AtomicUsize>) {
+    jira_asking(busy, "0.2").await
+}
+
+/// `wait`: what it says in Retry-After.
+async fn jira_asking(busy: Option<usize>, wait: &'static str) -> (String, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
     let c = calls.clone();
     let app = Router::new()
@@ -25,7 +30,7 @@ async fn jira(busy: Option<usize>) -> (String, Arc<AtomicUsize>) {
                     let n = c.fetch_add(1, Ordering::SeqCst);
                     if busy.is_none_or(|b| n < b) {
                         let mut h = HeaderMap::new();
-                        h.insert("retry-after", "0.2".parse().unwrap());
+                        h.insert("retry-after", wait.parse().unwrap());
                         return (
                             StatusCode::TOO_MANY_REQUESTS,
                             h,
@@ -54,6 +59,21 @@ fn client(url: String) -> JiraClient {
     s.severity_field.clear();
     s.acceptance_criteria_field.clear();
     JiraClient::new(&s).unwrap()
+}
+
+/// Jira Data Center says "0", but goes on for a while.
+#[tokio::test]
+async fn waits_longer_each_time_when_asked_to_wait_for_nothing() {
+    let (url, calls) = jira_asking(Some(4), "0").await;
+    let t = Instant::now();
+    assert_eq!(
+        client(url).search("project = P", 10).await.unwrap().len(),
+        1
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
+    // 0.1 + 0.2 + 0.4 + 0.8 s
+    let took = t.elapsed();
+    assert!(took >= Duration::from_millis(1500), "{took:?}");
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::read::{Ability, Side, Trouble};
 use super::ready::waits_for;
 use super::views::{since, Stand, World};
-use super::{is_whole, pair, requests::ALL};
+use super::{is_whole, pair, requests::ALL, MISSING};
 
 impl World {
     /// The requirement `need` of an item.
@@ -62,8 +62,16 @@ impl World {
                 "tests": tests, "issues": issues(c),
             })
         });
+        // of a missing one: what the AI was shown, so that the user can tell whether it is right
+        let side = self.side(to);
+        let seen = s.hit.into_iter().filter(|_| s.status == MISSING);
+        let seen = seen
+            .flat_map(|m| &m.seen)
+            .filter_map(|id| side?.ability(id));
+        let seen = seen.map(|c| json!({"id": c.id, "key": c.key, "text": c.text, "area": c.area}));
         json!({
             "to": to, "name": self.name(to), "version": s.relation.version,
+            "seen": seen.collect::<Vec<_>>(),
             "status": s.status,
             "how": s.hit.map(|m| m.how.as_str()), "quote": s.hit.map(|m| m.quote.as_str()),
             "terms": s.hit.map(|m| &m.terms),

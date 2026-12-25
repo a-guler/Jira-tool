@@ -28,6 +28,9 @@ const QUICK_WAIT: Duration = Duration::from_secs(3);
 /// Tries of a request that only reads, when a proxy failed or the connection broke.
 const READ_TRIES: u32 = 3;
 const READ_WAIT: Duration = Duration::from_millis(400);
+/// Shortest wait for a busy server, which doubles with each try: Jira Data Center often says
+/// "Retry-After: 0", and all tries would be over before it accepts requests again.
+const BUSY_WAIT: Duration = Duration::from_millis(100);
 /// Longest single wait.
 const MAX_WAIT: Duration = Duration::from_secs(60);
 
@@ -181,7 +184,7 @@ impl Gate {
             }
             let backoff = self.first_wait * 2u32.pow(attempt.min(5));
             let wait = retry_after(&resp)
-                .map(|w| w.max(Duration::from_millis(100)))
+                .map(|w| w.max(BUSY_WAIT * 2u32.pow(attempt.min(6))))
                 .unwrap_or(backoff)
                 .min(longest);
             tracing::warn!(

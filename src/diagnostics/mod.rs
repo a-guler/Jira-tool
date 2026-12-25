@@ -360,6 +360,14 @@ impl Run {
                 "Open a requirement that a product should provide: its page shows the capabilities it was compared with. Names of the project can be explained under Terms…",
             );
         }
+        let nameless = n(COMPARED, "Provided, but by no known capability");
+        if nameless > 0 {
+            say(
+                Note,
+                format!("Unusable AI answers: {nameless}. The AI called a requirement provided, but named no capability it was shown."),
+                "They are asked again at the next comparison. If there are many, please send the report, so that the app can read these answers.",
+            );
+        }
         let open = n(RESULT, "To be checked");
         if open * 4 >= compared {
             say(
@@ -601,6 +609,7 @@ mod tests {
             (LISTED, "With a likely capability", 30),
             (RESULT, "In the product", 12),
             (RESULT, "To be checked", 2),
+            (COMPARED, "Provided, but by no known capability", 0),
         ];
         let good = run("portfolio", "compare", &facts);
         assert_eq!((good.verdict(), good.findings().len()), ("ok", 0));
@@ -610,6 +619,7 @@ mod tests {
         facts[5].2 = 0;
         facts[6].2 = 0;
         facts[7].2 = 30;
+        facts[8].2 = 4;
         let r = run("portfolio", "compare", &facts);
         assert_eq!(r.verdict(), "notes");
         let t = texts(&r);
@@ -618,6 +628,7 @@ mod tests {
             "no likely capability",
             "None of the 40",
             "for 30 of 40",
+            "Unusable AI answers: 4",
         ] {
             assert!(t.contains(part), "{part}: {t}");
         }
