@@ -13,7 +13,7 @@ const OWN: [&str; 2] = [
 
 /// Words of servers and libraries when something goes wrong.
 const TECHNICAL: &str = "
-    abort aborted accept accepted acknowledged address allowed array authenticate authentication
+    abort aborted bounds len slice overflowed divide accept accepted acknowledged address allowed array authenticate authentication
     authorization backend bad blocking body boolean broken buffer builder byte bytes canceled captcha cause
     certificate chain channel char chars chunk chunked client closed closing column completions compressed
     conflict connect connected connecting connection constraint content context cookie cors corrupt
@@ -217,6 +217,8 @@ mod tests {
         // the user's own language of the page is one of the app's
         assert_eq!(p("Proje yok"), "Proje yok");
         assert_eq!(p("Jira's answer: 502"), "Jira's answer: 502");
+        let t = "index out of bounds: the len is 0 but the index is 191";
+        assert_eq!(p(t), t);
     }
 
     #[test]

@@ -2859,6 +2859,7 @@ window.I18N_TR = {
     [/^(\S+) did not accept the access token \(401\)\. It may have expired: enter a new one in Settings → (.+)\.$/, "$1 erişim token'ını kabul etmedi (401). Süresi dolmuş olabilir: Ayarlar → $2 bölümüne yeni bir token girin."],
     [/^(\S+) asks for a CAPTCHA after failed sign-ins \(403\)\. Sign in to \S+ once in the browser, then try again\.$/, "Başarısız girişlerden sonra $1 CAPTCHA istiyor (403). Tarayıcıda bir kez $1 oturumu açın, ardından yeniden deneyin."],
     [/^This address answers with a web page instead of data from (\S+)\. Enter the start address of \S+\. If it is correct, a sign-in page may be in between: ask your administrator whether \S+ can be read with an access token\.$/, "Bu adres, $1 verileri yerine bir web sayfası döndürüyor. $1 başlangıç adresini girin. Adres doğruysa arada bir oturum açma sayfası olabilir: $1 verilerinin erişim token'ı ile okunup okunamayacağını yöneticinize sorun."],
+    [/^(\S+) answered with a message instead of data: (.+)$/, "$1 veri yerine bir mesaj döndürdü: $2"],
     [/^(\S+) answered with a web page instead of data, usually a sign-in page\. Check the address in Settings → (.+), and whether your network requires a sign-in\.$/, "$1 veri yerine bir web sayfası döndürdü; bu genellikle bir oturum açma sayfasıdır. Ayarlar → $2 bölümündeki adresi ve ağınızın oturum açmayı gerektirip gerektirmediğini kontrol edin."],
     [/^(\S+) did not allow this \(403\)(?:\.|: ([\s\S]+?)) The owner of the token may lack the permission\.$/, (m, s, w) => `${s} buna izin vermedi (403)${w ? `: ${w}` : "."} Token sahibinin yetkisi olmayabilir.`],
     [/^(\S+) was not found at this address \(404\)\. Enter the start address of \S+, without the name of a page\.$/, "Bu adreste $1 bulunamadı (404). Sayfa adı olmadan $1 başlangıç adresini girin."],
@@ -3400,5 +3401,6 @@ window.I18N_TR = {
     [/^(.+) \(released\)$/, "$1 (yayınlandı)"],
     [/^([A-Z][A-Z0-9_]+): (.+)$/, (m, k, r) => `${k}: ${tr1(r)}`],
     [/^Remove ([^.?…]{1,40})$/, "Kaldır: $1"],
+    [/^([⚠✕]) (.+): (.+)$/, (m, mark, a, b) => `${mark} ${tr1(a)}: ${tr1(b)}`],
   ],
 };

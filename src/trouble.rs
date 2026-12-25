@@ -242,6 +242,7 @@ impl Refused {
             Kind::Token if testing => format!("{s} did not accept the access token (401). Check that it was copied completely and has not expired."),
             Kind::Token => format!("{s} did not accept the access token (401). It may have expired: enter a new one in Settings → {s}."),
             Kind::Captcha => format!("{s} asks for a CAPTCHA after failed sign-ins (403). Sign in to {s} once in the browser, then try again."),
+            Kind::Page if !self.said.is_empty() => format!("{s} answered with a message instead of data: {}", self.said),
             Kind::Page if testing => format!("This address answers with a web page instead of data from {s}. Enter the start address of {s}. If it is correct, a sign-in page may be in between: ask your administrator whether {s} can be read with an access token."),
             Kind::Page => format!("{s} answered with a web page instead of data, usually a sign-in page. Check the address in Settings → {s}, and whether your network requires a sign-in."),
             Kind::Access => format!("{s} did not allow this {} The owner of the token may lack the permission.", why(status)),
@@ -307,6 +308,10 @@ impl Reached for reqwest::Result<Response> {
     }
 }
 
+/// Xray Server: "The search did not return any execution results or you do not have permissions
+/// to view them."
+const NOTHING_FOUND: &str = "The search did not return any";
+
 /// The JSON of an answer (Null when empty), or why there is none.
 pub async fn json_of(server: &'static str, resp: Response) -> Result<Value> {
     let (status, url) = (resp.status(), resp.url().clone());
@@ -321,6 +326,10 @@ pub async fn json_of(server: &'static str, resp: Response) -> Result<Value> {
         }
         if let Ok(v) = serde_json::from_str(&text) {
             return Ok(v);
+        }
+        // Xray says so in words where a list ends, or where it has nothing
+        if text.trim_start().starts_with(NOTHING_FOUND) {
+            return Ok(Value::Null);
         }
     }
     let r = Refused::answer(server, &url, status, captcha, text);

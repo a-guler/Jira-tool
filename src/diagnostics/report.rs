@@ -444,12 +444,22 @@ impl Report<'_> {
             return;
         }
         self.head("Detailed recording, the last lines");
-        let all = &self.of.lines;
-        let mut out = String::new();
-        for l in &all[all.len().saturating_sub(LINES)..] {
+        // what is said several times in a row is one line, so that more of the others are left
+        let mut all: Vec<(&str, String, usize)> = Vec::new();
+        for l in &self.of.lines {
             let text = self.safe(&l.text).replace('\n', " ");
-            let time = l.at.get(11..23).unwrap_or(&l.at);
-            let _ = writeln!(out, "{time} {} {} {text}", l.level, l.place);
+            let said = format!("{} {} {text}", l.level, l.place);
+            match all.last_mut().filter(|(_, last, _)| *last == said) {
+                Some((.., n)) => *n += 1,
+                None => all.push((l.at.get(11..23).unwrap_or(&l.at), said, 1)),
+            }
+        }
+        let mut out = String::new();
+        for (time, said, n) in &all[all.len().saturating_sub(LINES)..] {
+            let _ = match n {
+                1 => writeln!(out, "{time} {said}"),
+                n => writeln!(out, "{time} {said} (× {n})"),
+            };
         }
         self.out.push_str(&out);
     }
@@ -541,6 +551,8 @@ mod tests {
             lines: vec![
                 line("warn", "zoe@acme.example is not allowed on 10.1.2.3"),
                 line("debug", "GET /rest/api/2/issue/HRB-7 answered 200 in 0.2 s"),
+                line("debug", "field \"Zorblax\" not found in Jira"),
+                line("debug", "field \"harbour\" not found in Jira"),
             ],
             check: json!({"at": "2026-01-01T00:00:00Z", "parts": [
                 {"name": "Jira", "ok": true, "message": "Connected. 2 project(s) visible: HRB, K-9000"},
@@ -586,6 +598,7 @@ mod tests {
             "the server cannot enforce the form of an answer",
             "GET /rest/api/2/issue/(issue) answered 200 in 0.2 s",
             "- AI server: FAILED.",
+            "field \"…\" not found in Jira (× 2)",
             "language tr",
         ] {
             assert!(r.contains(part), "{part} not in:\n{r}");

@@ -150,7 +150,9 @@ impl<'a> List<'a> {
         let (mut text, mut room) = (String::new(), most);
         for (id, places) in shelf {
             let of = |t: &'a Target| t.with.iter().position(|w| w.relation.to == *id);
-            let Some((t, w)) = targets.iter().find_map(|t| Some((t, of(t)?))) else {
+            // one that asks about nothing has not got its texts ready
+            let mut asking = targets.iter().filter(|t| !t.asked.is_empty());
+            let Some((t, w)) = asking.find_map(|t| Some((t, of(t)?))) else {
                 continue;
             };
             let (offers, start) = (t.with[w].offers, t.start(w));
@@ -551,6 +553,17 @@ mod tests {
             t.shelf(&t.asked[0]),
             Shelf::from([("MAP", BTreeSet::from([2]))])
         );
+    }
+
+    #[test]
+    fn a_project_without_open_needs_does_not_matter() {
+        let (none, case) = (Case::new(0), Case::new(2));
+        let mut done = none.target(&[0]);
+        done.bodies.clear();
+        let targets = [done, case.target(&[0])];
+        let all = groups(&targets, LIST);
+        let list = List::new(&all[0].shelf, &targets, LIST);
+        assert_eq!(list.of.len(), 3);
     }
 
     #[test]

@@ -237,6 +237,10 @@ fn act(
             let run =
                 |i| json!({"testKey": format!("T-{i}"), "finishedOnIso": "2026-12-01T10:00:00Z"});
             let page: Vec<Value> = (0..w.runs).skip(from).take(limit).map(run).collect();
+            // where the list ends Xray says so in words, not with an empty list
+            if page.is_empty() {
+                return "The search did not return any execution results or you do not have permissions to view them.".into_response();
+            }
             Json(page).into_response()
         }
         "agile/1.0/board" => {

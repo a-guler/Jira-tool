@@ -387,7 +387,7 @@ impl Analyzer {
         if targets.is_empty() {
             bail!("{}", notes.join("\n"));
         }
-        count_read(&targets, &sides);
+        count_read(&map, &targets, &sides);
         tracker.stage(Stage::Embed);
         self.look_for_candidates(&mut targets, again, tracker)
             .await?;
@@ -1087,15 +1087,20 @@ impl Analyzer {
 const REPEAT_KEY: &str = "portfolio:repeat";
 
 /// Count what was read for the comparison.
-fn count_read(targets: &[Target], sides: &HashMap<String, Side>) {
+fn count_read(map: &Map, targets: &[Target], sides: &HashMap<String, Side>) {
     let mut needs = 0;
     let mut products: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for t in targets.iter().filter(|t| t.how == How::Uses) {
         needs += t.needs.len();
         for w in &t.with {
             let id = w.relation.to.as_str();
-            let ready = |c: &&Ability| sides.get(id).is_some_and(|s| super::ready::is_ready(s, c));
-            let ready = || w.offers.iter().filter(ready).count();
+            // by the rule the user has chosen for it
+            let ready = || {
+                let mut side = sides.get(id).cloned().unwrap_or_default();
+                side.follow(map.rule(w.item));
+                let is_ready = |c: &&Ability| super::ready::is_ready(&side, c);
+                side.offers(w.item).iter().filter(is_ready).count()
+            };
             products
                 .entry(id)
                 .or_insert_with(|| (w.offers.len(), ready()));

@@ -170,7 +170,10 @@ fn of_check(Json(v): Json<Value>) -> Json<Value> {
     let told = |r: &&Value| {
         let of = |f: &str| r[f].as_str().unwrap_or_default().to_string();
         let mark = if r["state"] == "bad" { "✕" } else { "⚠" };
-        format!("{mark} {}: {}", of("name"), of("text"))
+        // a field that is needed has a type and a name of its own
+        let about = ["name", "type", "field", "text"].map(of);
+        let about: Vec<String> = about.into_iter().filter(|x| !x.is_empty()).collect();
+        format!("{mark} {}", about.join(": "))
     };
     Json(json!({
         "ok": bad == 0,

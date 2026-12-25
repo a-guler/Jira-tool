@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.98.1
+- Portfolio, comparison: no longer stops with an internal error when one project or product has nothing new to compare and another one has, for example after a project was added.
+- Test runs: when a test execution has exactly 50, 100, 150 … tests, Xray Server ends its list with a sentence. This was read as an error and the dates of the runs were lost. It is now read as the end of the list.
+- Diagnostics: "Capabilities available" follows the rule under Availability. A check that needs attention names the issue type and the field, and repeated lines of the recording are shown once with their number.
+
+### Türkçe
+- Portföy, karşılaştırma: bir projede veya üründe karşılaştırılacak yeni bir şey yokken bir diğerinde olduğunda, örneğin bir proje eklendikten sonra, artık dahili hatayla durmaz.
+- Test koşumları: bir test koşumunda tam 50, 100, 150 … test olduğunda Xray Server listeyi bir cümleyle bitirir. Bu cümle hata olarak okunuyor ve koşumların tarihleri kayboluyordu. Artık listenin sonu olarak okunur.
+- Tanılama: "Kullanılabilir yetenekler" sayısı kullanılabilirlik ölçütüne uyar. Dikkat gerektiren bir kontrol kayıt türünü ve alanı belirtir; kaydın yinelenen satırları sayılarıyla birlikte bir kez gösterilir.
+
 ## 0.98.0
 - Diagnostics: a new section in Settings shows for each task whether it worked, what is unusual about the result and what to do about it. Open a task to see the numbers of each step: what was read from Jira, what the AI was asked, what it found and what failed.
 - Diagnostics after a task: when a comparison, analysis or grouping ends with something unusual, this is now shown directly below the result, for example "None of the 40 requirements was matched with a capability". Details → What happened… opens the whole record.

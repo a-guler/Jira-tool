@@ -261,6 +261,29 @@ async fn a_repeated_comparison_asks_the_ai_again() {
     assert_eq!(calls(), 4 * first, "it is finished now");
 }
 
+/// A project that was compared before asks about nothing, next to one that is new.
+#[tokio::test]
+async fn a_project_is_added_to_one_that_was_compared() {
+    let c = Client::compared().await;
+    let pin = json!({"pin": {"key": "PORTAL", "name": "Demo Customer Portal", "pinned": true}});
+    c.send("PUT", "/api/prefs", pin).await;
+    c.run(json!({})).await;
+    c.relate(&["KIOSK", "PORTAL"]).await;
+    let p = c.run(json!({"compare": true})).await;
+    assert_eq!(p["state"], "done", "{p}");
+    let d = c.get("/api/diagnostics").await;
+    let run = &d["runs"][0];
+    let asked = n(run, "Search for similar texts", "Requirements to compare");
+    assert!(asked > 0 && asked < n(run, "Found in Jira", "Requirements"));
+    // the rule of the user counts here as well
+    let rules = json!({"all": {"by": "always"}, "items": {}});
+    c.send("PUT", "/api/portfolio/available", rules).await;
+    c.run(json!({"compare": true})).await;
+    let d = c.get("/api/diagnostics").await;
+    let of = |what| n(&d["runs"][0], "Found in Jira", what);
+    assert_eq!(of("Capabilities available"), of("Capabilities"));
+}
+
 #[tokio::test]
 async fn what_goes_wrong_is_recorded() {
     let c = Client::compared().await;
@@ -333,6 +356,9 @@ async fn the_connections_are_checked_together() {
     assert_ne!(of("Settings for the current project"), Value::Null);
     let d = c.get("/api/diagnostics").await;
     assert_eq!(d["check"], v);
+    let project = with(&v["parts"], "name", "Settings for the current project");
+    let mut lines = project["lines"].as_array().into_iter().flatten();
+    assert!(!lines.any(|l| l.as_str().unwrap().contains(" : ")), "{v}");
     let text = c.report(json!({})).await;
     assert!(text.contains("- Jira: ok. Connected."), "{text}");
     assert!(!text.contains("SHOP"), "{text}");
