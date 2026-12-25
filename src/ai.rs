@@ -866,6 +866,24 @@ impl Entries<'_> {
         may_omit: bool,
         split: fn(T) -> Vec<(String, V)>,
     ) -> Each<V> {
+        self.each_of(may_omit, false, split).await
+    }
+
+    /// Like [`Self::each`], with every field of an entry asked for: some models leave out all that
+    /// the schema does not call required, also what the instructions ask for.
+    pub async fn each_whole<T: DeserializeOwned + JsonSchema, V>(
+        &self,
+        split: fn(T) -> Vec<(String, V)>,
+    ) -> Each<V> {
+        self.each_of(false, true, split).await
+    }
+
+    async fn each_of<T: DeserializeOwned + JsonSchema, V>(
+        &self,
+        may_omit: bool,
+        whole: bool,
+        split: fn(T) -> Vec<(String, V)>,
+    ) -> Each<V> {
         let mut out = Each {
             found: BTreeMap::new(),
             silent: BTreeSet::new(),
@@ -887,7 +905,10 @@ impl Entries<'_> {
                 open.push((b.to_vec(), again, halved));
                 open.push((a.to_vec(), again, halved));
             };
-            let user = self.text(&batch);
+            let mut user = self.text(&batch);
+            if whole && again {
+                user.push_str("\n\n===\nAn earlier answer said nothing about these, or left fields out. Fill in every field of every entry.");
+            }
             if several && self.learned.too_long(&user) {
                 halves(halved);
                 continue;
@@ -897,7 +918,7 @@ impl Entries<'_> {
                 self.system,
                 &user,
                 &[],
-                false,
+                whole,
                 answer::read,
                 if several { Of::Each } else { Of::One },
             )

@@ -3,11 +3,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::Result;
+use async_trait::async_trait;
 use axum::http::StatusCode;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
+use jira_test_assistant::ai::Ai;
+use jira_test_assistant::analyzer::Analyzer;
 use jira_test_assistant::config::{JiraDeployment, Settings};
+use jira_test_assistant::demo::DemoAi;
 use jira_test_assistant::server::{nightly_pass, router, App};
 use jira_test_assistant::store::Store;
 
@@ -231,6 +236,67 @@ async fn needs_deltas_and_scope() {
         .try_send("GET", "/api/portfolio/items/NOPE/needs", json!({}))
         .await;
     assert_eq!(status, 404);
+}
+
+/// A model that says no more than it has to: what the schema does not require is left out.
+struct Terse {
+    /// Not even what is required, only the number and the verdict
+    always: bool,
+}
+
+#[async_trait]
+impl Ai for Terse {
+    async fn complete(&self, system: &str, user: &str, schema: Option<&Value>) -> Result<String> {
+        let said = DemoAi.complete(system, user, schema).await?;
+        let mut v: Value = serde_json::from_str(&said)?;
+        let schema = schema.cloned().unwrap_or_default();
+        let required = &schema["properties"]["items"]["items"]["required"];
+        for x in v["items"].as_array_mut().into_iter().flatten() {
+            let all = x.as_object_mut().unwrap();
+            all.retain(|k, _| match self.always {
+                true => k == "n" || k == "verdict",
+                false => list(required).iter().any(|r| r == k),
+            });
+        }
+        Ok(v.to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_leaves_fields_out() {
+    let status = |v: &Value| -> Vec<(String, String)> {
+        let of = |n: &Value, f: &str| n[f].as_str().unwrap().to_string();
+        let all = list(&v["needs"]).iter();
+        all.map(|n| (of(n, "key"), of(n, "status"))).collect()
+    };
+    let c = Client::compared().await;
+    let normal = status(&c.get("/api/portfolio/items/KIOSK/needs").await);
+    for always in [false, true] {
+        let c = Client::start().await;
+        let a = c.2.get();
+        c.2.set_analyzer(Analyzer {
+            s: a.s.clone(),
+            jira: a.jira.clone(),
+            ai: Arc::new(Terse { always }),
+            store: a.store.clone(),
+            embedder: a.embedder.clone(),
+        });
+        c.run(json!({})).await;
+        c.send("PUT", "/api/portfolio", map()).await;
+        c.run(json!({"compare": true})).await;
+        let got = status(&c.get("/api/portfolio/items/KIOSK/needs").await);
+        if !always {
+            assert_eq!(got, normal, "all of it is asked for");
+            continue;
+        }
+        // "missing" without a word about why is no result
+        let count = |s: &str| got.iter().filter(|x| x.1 == s).count();
+        assert!(count("check") > count("missing"), "{got:?}");
+        let was = |k: &str| &normal.iter().find(|x| x.0 == k).unwrap().1;
+        for (k, s) in got.iter().filter(|x| x.1 == "missing") {
+            assert_eq!(was(k), s, "{k}");
+        }
+    }
 }
 
 /// What the AI is shown for one requirement and what it answers can be followed, and nothing is
@@ -1366,7 +1432,7 @@ impl jira_test_assistant::ai::Ai for Seer {
                 .filter(|(k, _)| need.contains(&format!("[{k}]")));
             let line = of.filter_map(|(_, t)| list.lines().find(|l| l.contains(t)));
             let by: Vec<&str> = line.filter_map(|l| l.split(' ').next()).collect();
-            json!({"n": i + 1, "act": "", "by": by})
+            json!({"n": i + 1, "act": "what it says", "by": by})
         };
         let needs = needs.split("=== Need ").enumerate();
         Ok(json!({"items": needs.map(answer).collect::<Vec<_>>()}).to_string())

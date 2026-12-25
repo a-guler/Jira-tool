@@ -65,7 +65,8 @@ Judge by what is done, not by the words:
   neither says.
 - [linked] means that the team linked the two: a hint, not a proof. Terms: what the project means \
   by its words.
-Answer for every need, by its number.";
+Answer for every need, by its number, and always with all fields: act and alike also when the \
+verdict is missing.";
 
 pub const DOUBT_SYSTEM: &str = "You are a systems engineer who checks the result of a comparison. \
 For each numbered need of a project, capabilities of products were named that are said to do it, \
@@ -97,7 +98,7 @@ What the need asks for beyond the general capability is the delta. But what is d
 same: \"two people approve an invoice\" is missing in a product that lists and exports invoices, and \
 partial in one where one person approves them. Terms: what the project means by its words. A limit \
 that is as good or better covers the need. Do not assume what neither title nor text says. Answer \
-for every need, by its number.";
+for every need, by its number, and always with all fields.";
 
 /// Another one when the prompts or the entries change, so that kept answers are not used again.
 const VERSION: &str = "need-3";
@@ -223,6 +224,11 @@ impl Numbered for NeedVerdict {
     }
     fn number(&mut self) -> &mut u32 {
         &mut self.n
+    }
+    fn is_bare(&self) -> bool {
+        let empty = |t: &str| t.trim().is_empty();
+        let words = [&self.act, &self.alike, &self.delta];
+        self.by.is_empty() && words.iter().all(|t| empty(t))
     }
 }
 

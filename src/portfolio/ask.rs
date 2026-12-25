@@ -20,6 +20,11 @@ pub(super) trait Numbered: Sized {
     type All: DeserializeOwned + JsonSchema + Send;
     fn each(all: Self::All) -> Vec<Self>;
     fn number(&mut self) -> &mut u32;
+    /// It has a result, but nothing of what the result has to be based on: it is asked again, and
+    /// does not count if that does not help.
+    fn is_bare(&self) -> bool {
+        false
+    }
 }
 
 /// A kind of question.
@@ -60,7 +65,8 @@ pub(super) struct Said<T> {
 /// The answers with the numbers of their entries.
 fn named<T: Numbered>(all: T::All) -> Vec<(String, T)> {
     let numbered = |mut v: T| (v.number().to_string(), v);
-    T::each(all).into_iter().map(numbered).collect()
+    let whole = T::each(all).into_iter().filter(|v| !v.is_bare());
+    whole.map(numbered).collect()
 }
 
 impl Analyzer {
@@ -135,7 +141,7 @@ impl Analyzer {
                     learned,
                     stop: &stop,
                 };
-                let call = question.each(false, named::<T>);
+                let call = question.each_whole(named::<T>);
                 let found = tokio::select! {
                     r = call => r,
                     _ = wait_cancelled(tracker) => return (vec![], None),

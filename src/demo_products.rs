@@ -261,7 +261,7 @@ pub fn glance(user: &str) -> String {
     let numbers = user.split("=== Need ").skip(1);
     let numbers = numbers.filter_map(|b| b.split_whitespace().next()?.parse::<u32>().ok());
     let items: Vec<_> = numbers
-        .map(|n| json!({"n": n, "act": "", "by": []}))
+        .map(|n| json!({"n": n, "act": "what the title says", "by": []}))
         .collect();
     json!({ "items": items }).to_string()
 }
@@ -457,7 +457,7 @@ pub fn fit(user: &str) -> String {
             kind_of(key)
         };
         items.push(
-            json!({"n": n, "act": "", "alike": alike, "alike_is": alike_is, "by": by,
+            json!({"n": n, "act": "what the title says", "alike": alike, "alike_is": alike_is, "by": by,
             "delta": delta, "kind": kind, "verdict": verdict, "product": product}),
         );
     }

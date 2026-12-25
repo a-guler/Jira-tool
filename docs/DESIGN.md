@@ -564,6 +564,11 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   stays as Jira said it and a new rule needs neither Jira nor the AI. `waits_for` says what a capability lacks (`status` or `version`),
   `World::usage` counts why capabilities are not in use, `World::overlooked` finds products where Jira calls nothing done although the names
   of the statuses sound finished. `POST /api/portfolio/available/preview` counts with a rule that is not saved.
+- **Whole answers**: some models leave out every field that the schema does not call required, whatever the instructions
+  say. `ask_about` therefore calls all of them required (`Entries::each_whole`), and an answer without a reason
+  (`Numbered::is_bare`: no act and no capability) is asked again. Still bare, it is no answer: "To be checked".
+- **Step by step** (`steps.rs`): the comparison of one requirement as it was asked, with the texts read again, as they are
+  not kept. It writes no result.
 - **Requests to the AI** (`ask.rs`): `ask_about` puts the entries of all projects into the same requests (30 needs or
   30,000 tokens), sends `ai_concurrency` at once, asks equal texts once, and keeps each answer by itself, so a cancelled
   run costs nothing twice. The same is used for products together and conflicts.

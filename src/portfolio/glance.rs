@@ -35,10 +35,10 @@ is done (enter, draw, show, calculate, send, store, warn) and to what kind of th
 line, a position, a value, a message, a list, a file), not the words. A general capability also \
 does every special kind of it, whatever it is called. Terms: what the project means by its words. \
 Products: only these are used there.
-Answer for every need, by its number.";
+Answer for every need, by its number, and always with both fields.";
 
 /// Another one when the prompt or the entries change, so that kept answers are not used again.
-const VERSION: &str = "glance-1";
+const VERSION: &str = "glance-2";
 /// Needs in one request.
 pub const GLANCES_PER_CALL: usize = 60;
 /// Characters of a need's text, and of a capability's title.
@@ -79,6 +79,9 @@ impl Numbered for Likely {
     }
     fn number(&mut self) -> &mut u32 {
         &mut self.n
+    }
+    fn is_bare(&self) -> bool {
+        self.act.trim().is_empty() && self.by.is_empty()
     }
 }
 

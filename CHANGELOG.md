@@ -4,6 +4,7 @@ The app shows this list under "What's new". Each version has its changes in Engl
 
 ## 0.98.2
 - Portfolio, comparison: too many requirements were reported as Not in the product. A general capability, for example drawing shapes on a map, now also counts for a special kind of it, such as an assembly area. What the project adds, for example a fixed colour, is the delta. The next comparison checks all requirements that are not in the product again.
+- Portfolio, comparison: some AI models return only the fields that are marked as required. The matching capabilities were not marked, so they were left out and nothing was matched, above all with a low thinking level. All fields are now required, and an answer that gives no reason is asked for again.
 - Portfolio, page of a requirement: when no product provides it, the closest capability and all others it was compared with are listed. If one of them does provide it, select it with Provides it…
 - Portfolio, page of a requirement: Step by step… shows how a result comes about: what was read, which capabilities the AI was given and why, what it answered, and how the app used the answer. Copy without texts copies only keys, numbers and results.
 - Portfolio, comparison: when an answer of the AI contradicts itself or names no known capability, the result is now To be checked instead of Not in the product.
@@ -13,6 +14,7 @@ The app shows this list under "What's new". Each version has its changes in Engl
 
 ### Türkçe
 - Portföy, karşılaştırma: çok fazla gereksinim Üründe yok olarak gösteriliyordu. Genel bir yetenek, örneğin haritada şekil çizme, artık onun özel bir türü için de geçerlidir, örneğin bir toplanma bölgesi. Projenin eklediği şey, örneğin sabit bir renk, farktır. Sonraki karşılaştırma, üründe olmayan tüm gereksinimleri yeniden kontrol eder.
+- Portföy, karşılaştırma: bazı yapay zekâ modelleri yalnızca zorunlu olarak işaretlenen alanları döndürür. Eşleşen yetenekler işaretli olmadığından yanıta eklenmiyor ve, özellikle düşük düşünme düzeyinde, hiçbir şey eşleşmiyordu. Artık tüm alanlar zorunludur ve gerekçesi olmayan bir yanıt yeniden istenir.
 - Portföy, gereksinim sayfası: gereksinimi hiçbir ürün karşılamıyorsa en yakın yetenek ve karşılaştırıldığı diğer yetenekler listelenir. İçlerinden biri karşılıyorsa Karşılıyor… ile seçin.
 - Portföy, gereksinim sayfası: Adım adım… bir sonucun nasıl oluştuğunu gösterir: neyin okunduğu, yapay zekâya hangi yeteneklerin neden verildiği, ne yanıtladığı ve uygulamanın yanıtı nasıl kullandığı. Metinler olmadan kopyala yalnızca anahtarları, sayıları ve sonuçları kopyalar.
 - Portföy, karşılaştırma: yapay zekânın yanıtı kendisiyle çelişirse veya bilinen bir yetenek belirtmezse sonuç artık Üründe yok yerine Kontrol edilmeli olur.
