@@ -3449,7 +3449,7 @@ async function needPage() {
     o.also.length ? card("Similar requirements of other projects", "Same text or same capability of the product", table(["Requirement", "Project", "Result", "Tests"], o.also.map(alsoRow))) : null);
 }
 // The comparison of one requirement step by step. It changes no result.
-const READ = { ok: ["The answer could be used.", ""], contradiction: ["The answer contradicts itself: a capability does the same or a part of it, but the result is Not in the product. It is shown as To be checked.", "s-mid"], nameless: ["The answer says that the product provides it, but names none of the capabilities given. It is shown as To be checked.", "s-mid"], none: ["The AI gave no usable answer.", "s-bad"] };
+const READ = { ok: ["The answer could be used.", ""], contradiction: ["The answer contradicts itself: a capability does the same, but the result is Not in the product. It is shown as To be checked.", "s-mid"], nameless: ["The answer says that the product provides it, but names none of the capabilities given. It is shown as To be checked.", "s-mid"], none: ["The AI gave no usable answer.", "s-bad"] };
 const SAME = { same: "the same function", part: "a part of it", other: "another function" };
 async function needSteps(id, need) {
   const body = el("div", { class: "dg-body" }, el("p", { class: "muted" }, "Comparing this requirement. This can take a few minutes…"));

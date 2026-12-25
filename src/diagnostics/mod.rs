@@ -357,7 +357,7 @@ impl Run {
             say(
                 Note,
                 format!("None of the {compared} requirements was matched with a capability."),
-                "Open a requirement that a product should provide: its page shows the capabilities it was compared with. Names of the project can be explained under Terms…",
+                "Open a requirement that a product should provide: Step by step… on its page shows what the AI was given and what it answered. Names of the project can be explained under Terms…",
             );
         }
         let nameless = n(COMPARED, "Provided, but by no known capability")

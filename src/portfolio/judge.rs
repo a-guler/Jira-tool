@@ -194,11 +194,12 @@ pub(super) struct NeedVerdict {
 }
 
 impl NeedVerdict {
-    /// "It does the same" and "nothing does it".
+    /// "It does the same" and "nothing does it". A part of it can be there when what matters, such
+    /// as the warning, is not.
     pub fn contradicts(&self) -> bool {
-        let is = |t: &str, of: &[&str]| of.iter().any(|x| t.trim().eq_ignore_ascii_case(x));
-        is(&self.verdict, &["missing", "not covered", "not_covered"])
-            && is(&self.alike_is, &["same", "part"])
+        let is = |t: &str, x: &str| t.trim().replace([' ', '-'], "_").eq_ignore_ascii_case(x);
+        (is(&self.verdict, "missing") || is(&self.verdict, "not_covered"))
+            && is(&self.alike_is, "same")
     }
 }
 
@@ -400,6 +401,13 @@ impl Target<'_> {
         if v.contradicts() {
             count(COMPARED, "Not provided, but a capability does it", 1);
             return None;
+        }
+        if status == MISSING && v.alike_is.trim().eq_ignore_ascii_case("part") {
+            count(
+                COMPARED,
+                "Not provided, but a capability does a part of it",
+                1,
+            );
         }
         if status == MISSING || status == OWN {
             by.clear();
@@ -720,7 +728,7 @@ mod tests {
             "verdict": verdict, "by": pay})
         };
         assert!(read(&a, v("same", "missing")).is_none());
-        assert!(read(&a, v("Part", "missing")).is_none());
+        assert_eq!(read(&a, v("Part", "missing")).unwrap().status, MISSING);
         let f = read(&a, v("other", "missing")).unwrap();
         assert_eq!((f.status, f.alike.as_str()), (MISSING, "P-1: pays"));
         for (alike, doubtful) in [("same", false), ("", false), ("other", true)] {
