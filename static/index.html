@@ -118,7 +118,6 @@
   .star.on { color:var(--star-on); }
   input.search { min-width:200px; }
   a.drafts-link { display:inline-block; margin-top:6px; font-size:13px; }
-  .set-layout { display:grid; grid-template-columns:200px minmax(0,1fr); gap:18px; align-items:start; }
   .lr-wide { grid-column:1 / -1; } .lr-dia { overflow-x:auto; border:1px solid var(--line); border-radius:8px; padding:14px 14px 8px; margin-bottom:10px; background:var(--subtle); }
   .lr-svg { display:block; width:100%; height:auto; margin:0 auto; } .lr-svg text { font-size:12px; fill:var(--ink); } .lr-n rect { fill:var(--card); stroke:var(--field-line); } .lr-n text { font-weight:600; }
   .lr-e { cursor:pointer; outline:none; } .lr-line { fill:none; stroke:var(--muted); stroke-width:1.4; stroke-dasharray:5 4; } .lr-e.must .lr-line { stroke-dasharray:none; stroke-width:1.7; } .lr-hit { fill:none; stroke:transparent; stroke-width:14; }
@@ -128,18 +127,16 @@
   .lr-phrase { color:var(--accent); } .lr-sub { display:flex; gap:4px 10px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted); margin-top:2px; }
   .lr-check { display:flex; gap:8px; align-items:flex-start; margin:8px 0; } .lr-check input { margin-top:3px; } .lr-check small { display:block; } .lr-only { display:flex; gap:8px; margin:0 0 8px 24px; } .lr-only[hidden] { display:none; } .lr-only input { flex:1; } .lr-sugs { max-height:50vh; overflow:auto; }
   .lnk-rules tbody tr { cursor:pointer; } .lnk-rules tbody tr:hover, .lnk-rules tbody tr.on { background:var(--accent-soft); } .lnk-open { display:inline-flex; gap:4px; align-items:center; } .lnk-sub { font-size:12px; } .lnk-defs { margin:6px 0 0; padding-left:18px; }
-  .set-nav { position:sticky; top:56px; display:flex; flex-direction:column; gap:2px; }
-  .set-nav input { min-width:0; width:100%; margin-bottom:8px; }
-  .set-nav a { color:var(--muted); text-decoration:none; padding:3px 10px; border-radius:6px; }
-  .set-nav .su-open { margin-bottom:8px; text-align:left; }
-  .set-nav a:hover { background:var(--accent-soft); color:var(--accent); }
-  @media (max-width:900px) { .set-layout { grid-template-columns:1fr; } .set-nav { position:static; flex-direction:row; flex-wrap:wrap; } .set-nav input { width:auto; flex:1 0 100%; } }
+  .set-main { max-width:940px; } .set-main [hidden] { display:none !important; } .set-where { margin-left:auto; font-size:12px; }
   .step-edit { width:100%; } .step-edit td { vertical-align:top; padding:4px 6px; } .step-edit td:first-child { width:28px; padding-top:10px; }
   .step-edit textarea { width:100%; min-height:34px; resize:vertical; font:inherit; overflow:hidden; }
   .step-tools { white-space:nowrap; width:1%; } .step-tools button { padding:2px 7px; } button.danger:hover { color:var(--bad); }
   .editor-row { display:flex; gap:12px; align-items:flex-end; } .editor-row .grow { flex:1; }
   .export { font-size:13px; color:var(--muted); display:inline-flex; gap:8px; }
   /* Home */
+  .pf-tiles.kpis > .kpi { flex:1 1 150px; } .prj-next { list-style:none; margin:0; padding:0; } .prj-next li { display:flex; align-items:center; gap:12px; padding:6px 0; border-top:1px solid var(--line); } .prj-next li:first-child { border-top:none; } .prj-next button { margin-left:auto; min-width:150px; } .prj-last { margin:8px 0 0; font-size:12px; }
+  .prj-start { padding:20px 24px; } .prj-start p { max-width:640px; } .prj-all { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap:12px; align-items:start; } .prj-all .card { margin:0; padding:10px 6px 6px; } .prj-all h3 { padding:0 10px; font-size:13px; color:var(--muted); }
+  .prj-go { display:block; width:100%; text-align:left; border:none; background:none; padding:6px 10px; } .prj-go b { color:var(--accent); font-weight:600; } .prj-go > span:last-child { display:block; font-size:12px; color:var(--muted); } .prj-go:hover { background:var(--neutral-soft); }
   .home { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:14px; align-items:start; } .home h2 { margin:0 6px 0 0; font-size:14px; } @media (max-width:1180px) { .home { grid-template-columns:minmax(0,1fr); } }
   .card.nw-g { padding:0; overflow:hidden; } .nw-g > .nw-gh + .nw { border-top:none; } .nw-gh { display:flex; gap:8px; align-items:center; padding:5px 14px; background:var(--subtle); min-height:30px; } .nw-gh .grow { flex:1; } .nw-gh .linkish { font-size:12px; }
   .nw { border-top:1px solid var(--line); } .fold-b > .nw:first-child { border-top:none; } .nw-h { display:flex; gap:10px; align-items:center; padding:5px 10px 5px 6px; cursor:pointer; } .nw-h:hover { background:var(--subtle); }
@@ -174,27 +171,31 @@
   .conf > div { height:100%; background:var(--accent); }
   .ftype { font-size:11px; padding:0 6px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); white-space:nowrap; }
   /* the frame: a side menu (project picker, every group of pages), a slim page head with the pages of the group */
-  .shell { display:grid; grid-template-columns:208px minmax(0,1fr); align-items:start; min-height:100vh; }
-  .side { position:sticky; top:0; z-index:20; height:100vh; display:flex; flex-direction:column; gap:2px; padding:12px 10px; background:var(--card); border-right:1px solid var(--line); overflow-y:auto; }
-  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; padding:2px 8px 10px; white-space:nowrap; }
-  .nav { display:flex; align-items:center; gap:9px; width:100%; text-align:left; white-space:nowrap; border:none; background:none; border-radius:6px; padding:5px 8px; color:var(--ink); }
-  .nav svg { flex:none; color:var(--muted); } .nav:hover { background:var(--neutral-soft); }
-  .nav.active { color:var(--accent); background:var(--accent-soft); font-weight:600; } .nav.active svg { color:var(--accent); }
-  .count { font-size:11px; font-weight:600; min-width:18px; padding:0 5px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); text-align:center; } .nav .count { margin-left:auto; }
-  .nav.active .count, .ptab.active .count { background:var(--card); color:var(--accent); }
-  .proj[hidden] { display:none !important; } .proj { display:flex; flex-direction:column; gap:6px; margin:8px 0 4px; padding-top:10px; border-top:1px solid var(--line); }
-  .proj .picker .lbl b { font-weight:600; } .split { display:flex; } .split > button { flex:1; border-radius:6px 0 0 6px; } .split .menu > button { border-radius:0 6px 6px 0; border-left-color:color-mix(in srgb, var(--on-accent) 35%, var(--accent)); padding:4px 8px; height:100%; }
-  #nav-all { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
-  .side-foot { margin-top:auto; padding-top:10px; display:flex; flex-direction:column; gap:2px; } #mode { display:flex; gap:4px; flex-wrap:wrap; padding:0 8px 4px; } #mode:empty { display:none; }
-  .hbtns { display:flex; gap:6px; padding:6px 8px 0; } .hbtns button { white-space:nowrap; }
-  .pages { width:100%; max-width:1480px; padding:0 20px 48px; min-width:0; }
-  #page-head { position:sticky; top:0; z-index:15; background:var(--bg); margin:0 -20px 12px; padding:0 20px; border-bottom:1px solid var(--line); }
-  .ph { display:flex; align-items:center; gap:4px 18px; flex-wrap:wrap; min-height:44px; } .ph h1 { font-size:15px; margin:0; white-space:nowrap; }
-  .ptabs { display:flex; gap:2px; align-self:stretch; } .ptab { border:none; background:none; border-radius:0; padding:0 9px; min-height:44px; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; display:flex; align-items:center; gap:6px; white-space:nowrap; }
-  .ptab:hover { color:var(--ink); } .ptab.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
-  .ph-r { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); } .icon-b { border:none; background:none; padding:3px 7px; color:var(--muted); font-size:14px; line-height:1.3; } .icon-b:hover:not(:disabled) { background:var(--neutral-soft); color:var(--ink); }
+  .shell { display:grid; grid-template:48px minmax(0,1fr) / 224px minmax(0,1fr); align-items:start; min-height:100vh; } .shell.bare { grid-template-columns:minmax(0,1fr); } .shell.bare .side { display:none; }
+  .top { grid-column:1 / -1; position:sticky; top:0; z-index:25; height:48px; display:flex; align-items:center; gap:14px; padding:0 14px 0 16px; background:var(--card); border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; white-space:nowrap; } #side-btn { display:none; }
+  #nav-places, #nav-tools { display:flex; gap:2px; align-self:stretch; } #nav-places { margin-left:10px; }
+  .place { display:flex; align-items:center; gap:7px; align-self:stretch; height:48px; border:none; border-radius:0; background:none; padding:0 14px; font-size:14px; color:var(--muted); white-space:nowrap; border-bottom:3px solid transparent; border-top:3px solid transparent; }
+  .place:hover { color:var(--ink); background:var(--subtle); } .place.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; } .place.tool { font-size:13px; padding:0 9px; }
+  .top-r { margin-left:auto; display:flex; align-items:center; gap:4px; } .hbtns { display:flex; gap:6px; padding:0 4px; } .hbtns button { white-space:nowrap; }
+  #mode { display:flex; gap:4px; } #mode:empty { display:none; }
+  .side { position:sticky; top:48px; z-index:20; height:calc(100vh - 48px); padding:12px 10px 20px; background:var(--card); border-right:1px solid var(--line); overflow-y:auto; }
+  .nav-g + .nav-g { margin-top:8px; } .nav-h { display:flex; align-items:center; width:100%; border:none; background:none; padding:2px 8px; min-height:24px; font-size:11px; font-weight:600; color:var(--muted); text-align:left; } .nav-h i { margin-left:auto; font-style:normal; font-size:10px; opacity:0; } .nav-h:hover i, .nav-h:focus-visible i, .nav-h[aria-expanded=false] i { opacity:1; }
+  .nav { display:flex; align-items:center; gap:9px; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:4px 8px; color:var(--ink); }
+  .nav:hover { background:var(--neutral-soft); } .nav.active { color:var(--accent); background:var(--accent-soft); font-weight:600; box-shadow:inset 3px 0 0 var(--accent); }
+  .count { font-size:11px; font-weight:600; min-width:18px; padding:0 5px; border-radius:9px; background:var(--neutral-soft); color:var(--muted); text-align:center; } .nav .count { margin-left:auto; } .nav.active .count, .place.active .count { background:var(--accent-soft); color:var(--accent); } .nav.active .count { background:var(--card); }
+  .side .su-open { width:100%; margin-bottom:10px; } .proj[hidden] { display:none !important; } .proj { display:flex; flex-direction:column; gap:6px; margin:0 0 10px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+  .proj .picker .lbl b { font-weight:600; } #analyze { width:100%; }
+  .pages { width:100%; max-width:1480px; padding:0 24px 48px; min-width:0; } .shell.bare .pages { margin:0 auto; }
+  #page-head { position:sticky; top:48px; z-index:15; background:var(--bg); margin:0 -24px 12px; padding:0 24px; border-bottom:1px solid var(--line); }
+  .ph { display:flex; align-items:center; gap:6px 12px; min-height:52px; padding:6px 0; } .ph h1 { font-size:17px; line-height:1.3; margin:0; overflow-wrap:anywhere; } .ph-t { min-width:0; } .ph-1 { display:flex; align-items:baseline; gap:2px 7px; flex-wrap:wrap; }
+  .ph-say { margin:1px 0 0; font-size:12.5px; color:var(--muted); } .crumb { border:none; background:none; padding:0; min-height:0; color:var(--accent); font-size:13px; } .crumb:hover { text-decoration:underline; } .crumb-s { color:var(--muted); }
+  .ph-back { flex:none; display:inline-flex; align-items:center; gap:3px; padding:3px 10px 3px 5px; }
+  .ph-r { margin-left:auto; display:flex; align-items:center; gap:6px; flex:none; font-size:12px; color:var(--muted); } .icon-b { border:none; background:none; padding:3px 7px; color:var(--muted); font-size:14px; line-height:1.3; } .icon-b:hover:not(:disabled) { background:var(--neutral-soft); color:var(--ink); }
   .icon-b[aria-expanded=true] { background:var(--accent-soft); color:var(--accent); }
   .page-help { font-size:13px; color:var(--muted); padding:0 0 10px; max-width:920px; } .page-help p { margin:0 0 6px; } .page-help p:last-child { margin:0; }
+  .acts { display:flex; gap:4px; justify-content:flex-end; } .acts > * { white-space:nowrap; } .go-row { cursor:pointer; } .go-row:hover > td { background:var(--subtle); } .cmp { display:grid; gap:10px; margin:4px 0 6px; } .cmp-o { display:flex; gap:10px; align-items:flex-start; } .cmp-o input { margin-top:3px; }
+  .kpi.go .l::after, .kpi.go > .l::after { content:" ›"; color:var(--accent); font-weight:700; }
   .menu { position:relative; display:inline-flex; } .menu-list { position:absolute; z-index:30; top:calc(100% + 4px); left:0; min-width:200px; max-width:340px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px var(--shadow); padding:4px; }
   .menu-list hr { border:none; border-top:1px solid var(--line); margin:4px 0; }
   .menu-list > a, .menu-list > button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:6px 10px; color:var(--ink); text-decoration:none; font-weight:400; white-space:normal; min-height:0; }
@@ -281,11 +282,11 @@
   .bug-btn { margin-top:2px; white-space:nowrap; }
   .dupes { border-left:3px solid var(--warn-line); } .dupes ul { margin:6px 0 0; padding-left:18px; } .dupes li { margin-bottom:8px; } .dupe-keys { margin-top:2px; font-size:13px; }
   .pub-run { margin:0 0 12px; } .pub-run .bar { margin-top:8px; }
+  @media (max-width:1080px) { .brand > span:last-child, .place.tool span { display:none; } .brand + #nav-places { margin-left:0; } }
   @media (max-width:899px) {
-    .shell { display:block; } .side { position:static; height:auto; flex-direction:row; flex-wrap:wrap; align-items:center; padding:8px 12px; border-right:none; border-bottom:1px solid var(--line); }
-    .brand { padding:0 6px 0 0; } .proj { flex-direction:row; margin:0; padding:0; border:none; flex:1 1 360px; } .proj .picker { flex:1; min-width:0; }
-    #nav-top, #nav-project, #nav-all, #nav-foot { display:flex; flex-wrap:wrap; margin:0; padding:0; border:none; } .nav { width:auto; } .side-foot { margin:0; padding:0; flex-direction:row; align-items:center; } .hbtns { padding:0; }
-    .pages { padding:0 12px 40px; } #page-head { position:static; margin:0 -12px 12px; padding:0 12px; }
+    .shell, .shell.bare { grid-template-columns:minmax(0,1fr); } .shell:not(.bare) #side-btn { display:block; } .top { gap:6px; padding:0 8px; } .place { padding:0 9px; } #mode, #theme-btn .tw { display:none; }
+    .side { display:none; position:fixed; top:48px; left:0; bottom:0; width:270px; height:auto; box-shadow:0 8px 24px var(--shadow); } .side-open .side { display:block; }
+    .pages { padding:0 12px 40px; } #page-head { position:static; margin:0 -12px 12px; padding:0 12px; } .ph { flex-wrap:wrap; }
   }
   /* the page's figures: one strip */
   .kpis { display:flex; flex-wrap:wrap; background:var(--card); border:1px solid var(--line); border-radius:8px; margin-bottom:10px; overflow:hidden; }
@@ -320,6 +321,8 @@
   .dgroup > summary::-webkit-details-marker { display:none; }
   .dgroup > summary::before { content:"▸"; color:var(--muted); width:10px; transition:transform .12s; }
   .dgroup[open] > summary::before { transform:rotate(90deg); }
+  .dr-open { border:none; background:none; padding:0; min-height:0; font:inherit; font-weight:600; text-align:left; color:inherit; } .dr-open i { font-style:normal; display:inline-block; width:14px; color:var(--muted); font-size:11px; } .dr-open:hover { color:var(--accent); }
+  .rep-s { display:flex; gap:4px; align-items:baseline; } .rep tr > td { vertical-align:middle; } .rep-more > td { background:var(--subtle); } .rep-d { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:4px 28px; padding:2px 0 8px 22px; } .rep-d h4 { margin:8px 0 4px; font-size:12px; color:var(--muted); } .rep-d ul { margin:4px 0; padding-left:18px; } .rep-d p { margin:0; } .rep-a { text-align:right; white-space:nowrap; } .rep-a > * + * { margin-left:8px; }
   .dg-key { font-weight:700; } .dg-title { font-weight:500; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:520px; }
   .dg-count { font-size:12px; white-space:nowrap; } .dgroup > summary button { margin-left:auto; flex:none; }
   .step-edit th.col-data, .step-edit td.col-data { width:24%; } .steps td.step-data { color:var(--muted); font-family:ui-monospace, monospace; font-size:12px; }
@@ -379,7 +382,7 @@
   .et-runs { display:flex; justify-content:space-between; gap:8px; font-size:12px; } .exec-tile .runs.big { margin:4px 0 0; height:10px; }
   .exec-open { display:flex; gap:6px; } .exec-open input { width:230px; }
   .run-grid { display:grid; grid-template-columns:minmax(250px, 320px) minmax(0, 1fr); gap:14px; align-items:start; } .run-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .run-side { display:flex; flex-direction:column; gap:8px; position:sticky; top:56px; max-height:calc(100vh - 70px); margin:0; } .run-side .modes button { padding:4px 9px; font-size:12px; display:inline-flex; gap:5px; } .run-side input { width:100%; }
+  .run-side { display:flex; flex-direction:column; gap:8px; position:sticky; top:112px; max-height:calc(100vh - 126px); margin:0; } .run-side .modes button { padding:4px 9px; font-size:12px; display:inline-flex; gap:5px; } .run-side input { width:100%; }
   #run-list { overflow:auto; display:flex; flex-direction:column; gap:2px; min-height:60px; } #run-main { margin:0; display:flex; flex-direction:column; gap:12px; min-width:0; }
   .run-item { display:flex; gap:8px; align-items:flex-start; text-align:left; border:1px solid transparent; background:none; border-radius:8px; padding:6px 8px; font-size:13px; width:100%; content-visibility:auto; contain-intrinsic-size:auto 52px; }
   .run-item:hover { background:var(--subtle); } .run-item.on { background:var(--accent-soft); border-color:var(--accent); } .run-item[hidden] { display:none; }
@@ -447,7 +450,7 @@
   .fitfs { display:flex; flex-wrap:wrap; gap:5px; } .fitf { display:inline-flex; align-items:center; gap:6px; font-size:12px; border-radius:14px; padding:2px 10px; min-height:26px; color:var(--muted); } .fitf b { color:var(--ink); font-variant-numeric:tabular-nums; } .fitf.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); } .fitf.on b { color:var(--accent); }
   .kind-tag.k-product { background:var(--accent-soft); color:var(--accent); }
   .pf-grid { align-items:start; }
-  .pfm-bar { position:sticky; top:45px; z-index:4; display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; min-height:40px; padding:5px 0; margin-bottom:6px; background:var(--card); border-bottom:1px solid var(--line); font-size:13px; } .pfm-bar .pfm-name { font-size:14px; } .pfm-bar .grow { flex:1; } .pfm-acts { display:flex; gap:6px; align-items:center; margin-left:auto; } .pfm-f { white-space:nowrap; color:var(--muted); } .pfm-f b { color:var(--ink); font-variant-numeric:tabular-nums; }
+  .pfm-bar { position:sticky; top:104px; z-index:4; display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; min-height:40px; padding:5px 0; margin-bottom:6px; background:var(--card); border-bottom:1px solid var(--line); font-size:13px; } .pfm-bar .pfm-name { font-size:14px; } .pfm-bar .grow { flex:1; } .pfm-acts { display:flex; gap:6px; align-items:center; margin-left:auto; } .pfm-f { white-space:nowrap; color:var(--muted); } .pfm-f b { color:var(--ink); font-variant-numeric:tabular-nums; }
   .pfm-stage { position:relative; } .pfm-stage > svg { position:absolute; inset:0; } .pfm-hd { position:absolute; top:0; display:flex; justify-content:space-between; font-size:12px; color:var(--muted); padding:0 11px 0 10px; } .pfm-hd b { font-weight:600; }
   .pfm-n { position:absolute; box-sizing:border-box; display:flex; background:var(--card); border:1px solid var(--field-line); border-radius:7px; border-left:4px solid var(--cross); transition:opacity .12s; } .pfm-n.k-product { border-left-color:var(--accent); } .pfm-n.many { box-shadow:3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--field-line); } .pfm-n:hover { border-color:var(--accent); } .pfm-n.sel { border-color:var(--accent); background:var(--accent-soft); box-shadow:0 0 0 1px var(--accent); }
   .pfm-b { flex:1; min-width:0; min-height:0; border:none; background:none; color:inherit; font:inherit; text-align:left; padding:0 10px 0 8px; display:flex; flex-direction:column; justify-content:center; gap:3px; border-radius:6px; } .pfm-b:hover { background:none; } .pfm-t { display:flex; align-items:baseline; gap:6px; font-size:13px; line-height:16px; } .pfm-t b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; } .pfm-t small { color:var(--muted); font-size:11px; } .pfm-v { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:600; } .k-product .pfm-v { color:var(--muted); }
@@ -557,7 +560,7 @@
   .std-name { font-weight:600; text-align:left; } #standards .gap-head select { max-width:240px; } #standards .gap-head > .sp-info { flex:1 1 220px; font-size:12px; } #standards h3 { margin:0 0 6px; font-size:13px; } #standards h3:not(:first-child) { margin-top:12px; }
   .std-ways { display:flex; flex-wrap:wrap; gap:4px 18px; } .std-ways .check, .std-rel, .std-head .check { display:inline-flex; gap:6px; align-items:center; font-size:13px; } .std-set { display:grid; grid-template-columns:1fr 1fr; gap:20px; } .std-set .std-ways { flex-direction:column; } @media (max-width:760px) { .std-set { grid-template-columns:1fr; } }
   .std-grid { display:grid; grid-template-columns:minmax(200px, 290px) minmax(0, 1fr); gap:12px; align-items:start; } .std-grid.with-page { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } @media (max-width:900px) { .std-grid, .std-grid.with-page { grid-template-columns:minmax(0, 1fr); } }
-  .std-tree { padding:8px; position:sticky; top:52px; max-height:calc(100vh - 64px); overflow:auto; } .std-tree input[type=search] { width:100%; } .std-all { text-align:right; } @media (max-width:900px) { .std-tree { position:static; max-height:300px; } }
+  .std-tree { padding:8px; position:sticky; top:112px; max-height:calc(100vh - 124px); overflow:auto; } .std-tree input[type=search] { width:100%; } .std-all { text-align:right; } @media (max-width:900px) { .std-tree { position:static; max-height:300px; } }
   .std-ch { display:flex; align-items:center; gap:6px; border-radius:6px; padding:0 4px; } .std-ch.l2 { padding-left:18px; } .std-ch.l3 { padding-left:32px; } .std-ch.on { background:var(--accent-soft); } .std-ch:not(.on):hover { background:var(--subtle); } .std-nocb { width:13px; flex:none; }
   .std-chb { flex:1; min-width:0; display:flex; gap:6px; align-items:center; border:none; background:none; padding:3px 0; text-align:left; font-size:13px; min-height:0; } .std-chb > span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .std-ch.l1 .std-chb { font-weight:600; } .std-ch.info .std-chb { color:var(--muted); font-weight:400; }
   .std-head { display:flex; gap:8px; align-items:center; margin:2px 0 8px; font-size:14px; } .linkish + .std-pg { margin-left:6px; } .std-pg { border:1px solid var(--line); background:var(--card); border-radius:5px; padding:0 5px; font-size:11px; min-height:18px; line-height:16px; color:var(--muted); white-space:nowrap; } .std-pg:hover { border-color:var(--accent); color:var(--accent); }
@@ -565,7 +568,7 @@
   .std-text { font-size:13px; margin-top:4px; white-space:pre-line; overflow-wrap:anywhere; } .std-text mark { color:inherit; background:none; box-shadow:inset 0 -2px 0 var(--bad); } .std-text mark.std-should { box-shadow:inset 0 -2px 0 var(--warn); } .std-text mark.std-may { box-shadow:inset 0 -2px 0 var(--line); }
   .std-tbl { overflow:auto; max-height:480px; margin-top:6px; border:1px solid var(--line); border-radius:6px; } .std-tbl table { border:none; } .std-tbl th { position:sticky; top:0; z-index:1; } .std-tbl td, .std-tbl th { font-size:12px; padding:3px 8px; vertical-align:top; white-space:pre-line; } .std-role { font-weight:400; font-size:11px; opacity:.85; } .std-skip { opacity:.55; } .std-group td { background:var(--subtle); font-weight:600; }
   .std-pen { padding:0 !important; opacity:0; min-height:0 !important; line-height:1; font-size:12px !important; } tr:hover .std-pen, .std-pen:focus { opacity:1; } .std-sign { display:block; max-width:110px; max-height:80px; background:#fff; border-radius:3px; } .std-fig { display:block; max-width:100%; max-height:420px; margin-top:6px; background:#fff; border:1px solid var(--line); border-radius:6px; }
-  .std-page { position:sticky; top:52px; max-height:calc(100vh - 64px); overflow:auto; padding:8px; } .std-page img { width:100%; background:#fff; border:1px solid var(--line); } .std-warn { background:var(--warn-soft); color:var(--warn-ink); border-color:transparent; font-size:13px; } .std-warn > div { margin-top:4px; }
+  .std-page { position:sticky; top:112px; max-height:calc(100vh - 124px); overflow:auto; padding:8px; } .std-page img { width:100%; background:#fff; border:1px solid var(--line); } .std-warn { background:var(--warn-soft); color:var(--warn-ink); border-color:transparent; font-size:13px; } .std-warn > div { margin-top:4px; }
   .std-hit { padding:8px 14px; border-top:1px solid var(--line); font-size:13px; } .std-small { font-size:12px; color:var(--muted); margin-top:2px; } .std-clamp { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; } .std-test { font-size:12px; margin:0 0 3px; min-width:200px; }
   .std-cases { margin-top:8px; font-size:13px; } .std-cases > summary { cursor:pointer; font-weight:600; } .std-src { margin-top:8px; font-size:13px; } .std-pics { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; align-items:center; } .std-pics img { max-width:180px; max-height:110px; background:#fff; border:1px solid var(--line); border-radius:4px; display:block; }
   .std-ai { display:inline-flex !important; gap:6px; align-items:center; margin-left:10px; vertical-align:middle; }
@@ -600,7 +603,7 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
   #msg:empty { display:none; }
   .empty { padding:28px 20px; text-align:center; color:var(--muted); }
-  .pages .card, .pages .dgroup { scroll-margin-top:56px; } .jk, .jkey { white-space:nowrap; } .cats { display:flex; flex-wrap:wrap; gap:4px; } .bar-r { display:flex; gap:8px; align-items:center; margin-left:auto; }
+  .pages .card, .pages .dgroup { scroll-margin-top:112px; } a.jk::after { content:"↗"; font-size:.8em; margin-left:2px; color:var(--muted); font-weight:400; } .jk, .jkey { white-space:nowrap; } .cats { display:flex; flex-wrap:wrap; gap:4px; } .bar-r { display:flex; gap:8px; align-items:center; margin-left:auto; }
   .cat { display:inline-flex; gap:6px; align-items:center; border-radius:14px; padding:2px 10px; color:var(--muted); font-size:12px; } .cat i { width:8px; height:8px; border-radius:50%; background:var(--c); } .cat:hover { border-color:var(--field-hover); }
   .cat.active { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); font-weight:600; }
   .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 14%, var(--card)); }
@@ -835,26 +838,28 @@
 </head>
 <body>
 <div class="shell">
-  <nav class="side" aria-label="Pages">
+  <header class="top">
+    <button type="button" id="side-btn" class="icon-b" aria-label="Show the menu" title="Show the menu"></button>
     <div class="brand"><span class="ny-logo"><img src="/logo.svg" alt="" width="22" height="22"></span><span>Jira Test Assistant</span></div>
-    <div id="nav-top"></div>
+    <nav id="nav-places" aria-label="Places"></nav>
+    <div id="mode"></div>
+    <div class="top-r">
+      <div id="nav-tools"></div>
+      <div class="hbtns"><button type="button" id="lang-btn" translate="no"></button><button type="button" id="theme-btn"></button><button type="button" id="snow-btn" hidden>❄</button></div>
+      <button type="button" class="place tool" id="sign-out" title="Sign out of this server" hidden></button>
+    </div>
+  </header>
+  <nav class="side" aria-label="Pages">
     <div class="proj">
       <div class="picker" id="picker">
         <button type="button" id="project-btn" aria-haspopup="listbox" title="Choose a project (search by key or name)"><span class="lbl" id="project-label">Choose a project</span><span aria-hidden="true">▾</span></button>
         <button type="button" id="pin-btn" class="star" hidden></button>
         <div id="picker-panel" hidden></div>
       </div>
-      <div class="split"><button type="button" class="primary" id="analyze">Analyze project</button><span id="analyze-more"></span></div>
+      <button type="button" class="primary" id="analyze" title="The AI compares the stories of the project with its tests and drafts the missing tests. Only new and changed stories are sent.">Analyze project</button>
     </div>
     <input type="hidden" id="project">
-    <div id="nav-project"></div>
-    <div id="nav-all"></div>
-    <div class="side-foot">
-      <div id="mode"></div>
-      <div id="nav-foot"></div>
-      <button type="button" class="nav" id="sign-out" title="Sign out of this server" hidden></button>
-      <div class="hbtns"><button type="button" id="lang-btn" translate="no"></button><button type="button" id="theme-btn"></button><button type="button" id="snow-btn" hidden>❄</button></div>
-    </div>
+    <div id="nav-pages"></div>
   </nav>
   <main class="pages">
   <div id="page-head"></div>
@@ -863,6 +868,7 @@
   <div id="job"></div>
   <div id="page-error" role="alert"></div>
   <section id="overview" hidden></section>
+  <section id="project-home" hidden></section>
   <section id="report" hidden><div class="empty">Select a project and click <b>Analyze project</b>.</div></section>
   <section id="drafts" hidden></section>
   <section id="stories" hidden></section>
@@ -1508,45 +1514,62 @@ function setLang(l, { save = true } = {}) {
 }
 
 // ------------------------------------------------------------ pages
-// Every page belongs to one entry of the side menu; the pages of an entry are tabs in the page head.
+// Three places on top (Home, Project, Portfolio) and two on the right (Jira changes, Settings). The
+// pages of a place are in the menu at the left: one level, one name each, no tabs on the pages.
 const ICONS = {
-  home: "M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5M6.7 13V9.5h2.6V13", coverage: "M3 13V8M6.5 13V4M10 13V6.5M13.3 13V9.5M2 13.6h12.5",
-  stories: "M3.5 2.8h6.4l2.6 2.6v7.8h-9zM5.5 7h5M5.5 9.8h5", tests: "M3 2.8h10v10.4H3zM5.4 8.2l1.9 1.9 3.4-4",
-  release: "M4 14V2.6M4 3.2h8.2l-1.7 2.7 1.7 2.7H4", ncrs: "M8 2.6 14.2 13H1.8zM8 6.6v3M8 11.2v.2",
-  knowledge: "M8 2.2a4 4 0 0 0-2.2 7.3V11h4.4V9.5A4 4 0 0 0 8 2.2zM6.3 13.4h3.4", portfolio: "M2.6 2.6h4.5v4.5H2.6zM8.9 2.6h4.5v4.5H8.9zM2.6 8.9h4.5v4.5H2.6zM8.9 8.9h4.5v4.5H8.9z",
+  overview: "M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5M6.7 13V9.5h2.6V13", project: "M2.6 2.6h10.8v3.6H2.6zM2.6 8.4h4.6v5H2.6zM9.4 8.4h4v5h-4z", portfolio: "M2.6 2.6h4.5v4.5H2.6zM8.9 2.6h4.5v4.5H8.9zM2.6 8.9h4.5v4.5H2.6zM8.9 8.9h4.5v4.5H8.9z",
   jlog: "M8 2.4a5.6 5.6 0 1 1 0 11.2A5.6 5.6 0 0 1 8 2.4zM8 5v3.2l2.2 1.4", settings: "M2 4.6h7M12 4.6h2M2 11.4h2M7 11.4h7M10.5 3a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM5.5 9.8a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z",
-  out: "M9.5 3H3.5v10h6M7 8h7M11.6 5.4 14.2 8l-2.6 2.6",
+  out: "M9.5 3H3.5v10h6M7 8h7M11.6 5.4 14.2 8l-2.6 2.6", menu: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11", back: "M9.5 3.5 5 8l4.5 4.5",
 };
 const icon = id => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
   for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", stroke: "currentColor", "stroke-width": 1.4, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
   p.setAttribute("d", ICONS[id]); s.append(p); return s; };
-// [id, name, place in the menu, pages: [page, name in the head]]
-const NAV = [
-  ["home", "Home", "top", [["overview"]]],
-  ["coverage", "Coverage", "project", [["report", "Report"], ["fields", "Field suggestions"], ["links", "Links"]]],
-  ["stories", "Stories", "project", [["specs", "Specifications"], ["standards", "Standards"], ["stories", "Missing stories"], ["epics", "Epic grouping"]]],
-  ["tests", "Tests", "project", [["drafts", "Drafts"], ["suite", "Health checks"], ["automation", "Automation"], ["sets", "Test sets"]]],
-  ["release", "Sprint & release", "project", [["sprint", "Sprint"], ["tracking", "Test executions"], ["release", "Regression set"], ["signoff", "Sign-off"], ["compare", "Compare releases"]]],
-  ["ncrs", "NCRs", "project", [["ncrs", "To verify & open"], ["ncr", "Check resolved"]]],
-  ["knowledge", "Project knowledge", "project", [["knowledge"]]],
-  ["portfolio", "Portfolio", "all", [["lead-portfolio", "Overview"], ["lead-caps", "Products"], ["lead-needs", "Projects"], ["lead-status", "Test status"],
-    // views of "Products", "Projects" and "Test status"
-    ["lead-requests", "Project requests", "lead-caps"], ["lead-impact", "Impact", "lead-caps"], ["lead-customers", "Customers", "lead-needs"], ["lead-family", "Families", "lead-needs"], ["lead-plans", "Team & test runs", "lead-status"], ["lead-releases", "Releases", "lead-status"], ["lead-report", "Status report", "lead-status"]]],
-  ["jlog", "Jira changes", "foot", [["jlog"]]],
-  ["settings", "Settings", "foot", [["settings"]]],
-];
-// what a page with views is called among them
-const FIRST_VIEW = { "lead-caps": "Products", "lead-needs": "Projects", "lead-status": "Summary" };
-const navOf = page => NAV.find(n => n[3].some(([p]) => p === page)) || NAV[0];
+// place: [name, groups of the menu: [title, [[page, name, what the page is for]]]]
+const PLACES = {
+  home: ["Home", [["", [["overview", "Home", "What changed in your projects and what waits for you."]]]]],
+  project: ["Project", [
+    ["", [["project", "Overview", "Where the project stands and what to do next."]]],
+    ["Requirements", [["specs", "Specifications", "Turn a specification into requirements, stories and tests."], ["standards", "Standards", "Import a standard and test the project against its clauses."],
+      ["stories", "Missing stories", "Find behavior that no story describes, and draft the stories."], ["epics", "Stories without an epic", "Assign stories to an existing or a new epic."]]],
+    ["Tests", [["report", "Test coverage", "See which stories have tests and what the tests leave out."], ["drafts", "Test drafts", "Review the tests the AI has written, then add them to Jira."], ["sets", "Test sets", "Group the tests of the project into sets."],
+      ["suite", "Test maintenance", "Find tests that fail often, are never run or are not linked."], ["automation", "Automation", "See which tests are worth automating, and draft the scripts."]]],
+    ["Test runs and releases", [["sprint", "Sprint", "Check whether the stories of a sprint are ready and tested."], ["tracking", "Test executions", "Run tests, record results and report bugs."], ["release", "Tests for a release", "Choose which existing tests to run for a release."],
+      ["signoff", "Release sign-off", "Check whether a release can go out, and record the decision."], ["compare", "Compare releases", "Compare the test figures of several releases."]]],
+    ["NCRs", [["ncrs", "Open and resolved NCRs", "Open NCRs, and resolved ones whose fix is not verified."], ["ncr", "NCR closure check", "Check whether closed NCRs were closed correctly."]]],
+    ["Project data", [["knowledge", "Project knowledge", "What the AI knows about the project, and its questions."], ["fields", "Field corrections", "Find wrong or missing components, priorities and labels."], ["links", "Missing links", "Find issues whose links do not follow your link rules."]]]]],
+  portfolio: ["Portfolio", [
+    ["", [["lead-portfolio", "Overview", "All products and projects at a glance."]]],
+    ["Products and projects", [["lead-caps", "Products", "What each product can do and which project uses it."], ["lead-needs", "Projects", "What each project needs and how much of it the products provide."],
+      ["lead-family", "Families", "What the variants of a product or project have in common."], ["lead-customers", "Customers", "All projects of a customer together."]]],
+    ["Between projects", [["lead-requests", "Requests to products", "What projects need that no product provides."], ["lead-impact", "Impact of problems", "Which projects are affected by a problem in a product."]]],
+    ["Test status", [["lead-status", "Status summary", "Which products and projects need attention."], ["lead-plans", "Team and test runs", "Who tests what, and what is overdue."], ["lead-releases", "Releases", "Upcoming releases and how far their tests are."],
+      ["lead-report", "Status report", "A report to copy, send or download."]]]]],
+  jlog: ["Jira changes", [["", [["jlog", "Jira changes", "Everything this app changed in Jira. Most of it can be undone here."]]]]],
+  // [part of the page, name]: the title of a part of the form, or the id of its card
+  settings: ["Settings", [
+    ["General", [["language & start page", "Language and start page"], ["notifications", "Notifications"], ["#update-card", "Version and updates"], ["mode", "Demo mode"]]],
+    ["Jira", [["jira", "Jira connection"], ["issue links", "Issue links"], ["statuses and versions", "Statuses and versions"], ["test plans & executions", "Test plans and executions"], ["publishing to jira", "Creating issues in Jira"], ["confluence", "Confluence"]]],
+    ["AI", [["ai server", "AI server"], ["embedding model (optional)", "Embedding model"], ["privacy", "Privacy"], ["limits", "Limits"], ["automatic analysis", "Automatic analysis"], ["#usage-card", "AI usage"]]],
+    ["Tests", [["test style", "Test style"], ["coverage groups", "Coverage groups"]]],
+    ["Data and support", [["#diag-card", "Diagnostics"], ["#data-card", "Stored data"], ["#backup-card", "Backup"]]]]],
+};
+// every page: { place, name, say }
+const PAGES = Object.fromEntries(Object.entries(PLACES).flatMap(([place, [label, groups]]) => place === "settings" ? [["settings", { place, name: label, say: "" }]]
+  : groups.flatMap(([, l]) => l.map(([id, name, say]) => [id, { place, name, say }]))));
+const placeOf = page => (PAGES[page] || PAGES.overview).place;
+const firstPage = place => place === "settings" ? "settings" : PLACES[place][1][0][1][0][0];
+// the part of the settings that is shown
+let SETSEC = "language & start page";
+const setName = () => PLACES.settings[1].flatMap(g => g[1]).find(x => x[0] === SETSEC)?.[1] || "Settings";
 // pages that are a view of another page's section
-const SECTION = { epics: "stories", automation: "suite", compare: "signoff", ncrs: "tracking" };
+const SECTION = { project: "project-home", epics: "stories", automation: "suite", compare: "signoff", ncrs: "tracking" };
 const VIEW = { stories: () => stState.mode = "gaps", epics: () => stState.mode = "epics", suite: () => suiState.view = "health", automation: () => suiState.view = "automation",
   signoff: () => sgnState.compare = false, compare: () => sgnState.compare = true, tracking: () => trkState.view = "exec", ncrs: () => trkState.view = "ncr" };
 // What each page loads when it is opened.
 const TAB_LOAD = {
-  overview: () => loadOverview(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), links: () => loadLinks(), ncr: () => loadVerify(),
+  overview: () => loadOverview(), project: () => loadProject(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), links: () => loadLinks(), ncr: () => loadVerify(),
   sprint: () => loadSprint(), suite: () => loadSuite(), automation: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
-  sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => loadSettings(),
+  sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => setDirty && $("#settings").childElementCount ? filterSettings() : loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-customers": () => loadCustomers(), "lead-requests": () => loadRequests(), "lead-impact": () => loadImpact(), "lead-status": () => loadStatus(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 // What a page is for and how it works: behind the "?" in the page head.
@@ -1606,25 +1629,72 @@ const HELP = {
   "lead-plans": ["Assignment of test plans and executions, overdue items and test run progress."],
   "lead-report": ["For management and team reporting: copy the report into an email, Confluence or Teams, or send the Excel file."],
 };
-let PAGE = "overview", helpOpen = false;
-const lastPage = {}, COUNTS = {}, READS = {};
+let PAGE = "overview", helpOpen = false, SHOWN = false;
+const COUNTS = {}, READS = {};
+// ---- the way back: every page, project or item that was open is kept with what was chosen on it.
+// "Back" on the page and the back button of the browser or mouse go the same way.
+const SPOTS = [];
+let AT = 0, CLICKED = null;
+const PF_SPOT = ["item", "need", "only", "mode", "area", "state", "kind", "dstate", "cap", "capMode", "capShow", "capArea", "capUser", "family", "famMode", "famShow", "famArea", "customer", "of", "impMode", "impItem", "impWho", "impWhat", "impArea", "reqOf", "projLevel"];
+const spot = () => ({ page: PAGE, project: project(), sec: SETSEC, name: headWords().title, y: scrollY, pf: Object.fromEntries(PF_SPOT.map(k => [k, PF[k]])), drafts: { ...draftFilter }, cat: catFilter,
+  exec: trkState.exec, std: stdState.id, stdView: stdState.view, rel: relState.version, sgn: sgnState.version });
+const sameSpot = (a, b) => a.page === b.page && (a.page !== "settings" || a.sec === b.sec) && (placeOf(a.page) !== "project" || a.project === b.project) && a.exec === b.exec && a.std === b.std && (placeOf(a.page) !== "portfolio" || PF_SPOT.every(k => a.pf[k] === b.pf[k]));
+// what was open before a click changes anything
+document.addEventListener("click", () => { CLICKED = SHOWN ? spot() : null; }, true);
+// Called after something else was opened: the page before it is one step back.
+function leave() {
+  const from = CLICKED; CLICKED = null;
+  if (!from || sameSpot(from, spot())) return false;
+  SPOTS[AT++] = from; SPOTS.length = AT;
+  try { history.pushState({ at: AT }, ""); } catch {}
+  return true;
+}
+async function goTo(s) {
+  CLICKED = null;
+  if (s.project !== project()) setProject(s.project);
+  Object.assign(PF, s.pf, { needs: null, one: null, caps: null, impact: null, fam: null, tests: null, picked: new Set() });
+  draftFilter = { ...s.drafts }; catFilter = s.cat; SETSEC = s.sec;
+  if (trkState.exec !== s.exec) Object.assign(trkState, { exec: s.exec, execData: null, running: false });
+  if (stdState.id !== s.std) Object.assign(stdState, { id: s.std, doc: null, view: s.stdView });
+  if (s.page === "settings" && onPage("settings")) return openSettings(s.sec);
+  if (s.page === "release" && relState.version !== s.rel) Object.assign(relState, { version: s.rel, set: null });
+  if (s.page === "signoff" && sgnState.version !== s.sgn) Object.assign(sgnState, { version: s.sgn, data: null });
+  await showTab(s.page); scrollTo(0, s.y);
+}
+try { history.replaceState({ at: 0 }, ""); } catch {}
+addEventListener("popstate", e => {
+  const to = e.state?.at ?? 0;
+  if (to === AT || !SPOTS[to]) return;
+  document.querySelectorAll("dialog[open]").forEach(d => d.close());
+  SPOTS[AT] = spot(); AT = to; goTo(SPOTS[to]);
+});
 function showTab(name, load = true) {
   if (!TAB_LOAD[name]) name = "overview";
   if (name !== PAGE) helpOpen = false;
-  PAGE = name; lastPage[navOf(name)[0]] = name;
+  PAGE = name; SHOWN = true;
   document.querySelectorAll(".pages > section").forEach(s => { s.hidden = s.id !== (SECTION[name] || name); });
   VIEW[name]?.();
+  if (leave()) scrollTo(0, 0);
   drawNav(); drawHead();
   fill($("#page-error"));
-  if (load) loadPage(name);
+  if (load) return loadPage(name);
+}
+// Opened from the menu: the page itself, not the item that was open on it last.
+function menuTo(page) {
+  if (page.startsWith("lead-")) Object.assign(PF, { item: "", need: "", only: "", mode: "sum", area: null, state: "", kind: "", dstate: "", needs: null, one: null, cap: "", capMode: "groups", capShow: "", capArea: null, capUser: "", caps: null, famMode: "sum", famShow: "", famArea: null, of: "", impact: null, impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, reqOf: "" });
+  if (page === "tracking") Object.assign(trkState, { exec: null, execData: null, running: false });
+  if (page === "standards") Object.assign(stdState, { id: null, doc: null });
+  if (page === "drafts") draftFilter = { cat: "", story: "", view: draftFilter.view };
+  $(".shell").classList.remove("side-open");
+  return showTab(page);
 }
 // Reads and draws a page. If that fails, the page says so in place of an empty page or, worse, the
 // content of the project shown before.
 async function loadPage(name) {
   const box = $("#page-error"), sec = document.getElementById(SECTION[name] || name), say = (...what) => { if (PAGE === name) { sec.hidden = true; fill(box, el("div", { class: "empty" }, what)); } };
-  if (navOf(name)[2] === "project" && !project()) return say("Select a project first.");
+  if (placeOf(name) === "project" && !project()) return say(el("p", {}, "Select a project first."), el("button", { type: "button", class: "primary", onclick: openPicker }, "Choose a project"));
   if (PAGE === name) { fill(box); sec.hidden = false; }
-  try { await TAB_LOAD[name](); } catch (e) {
+  try { await TAB_LOAD[name](); if (PAGE === name) drawHead(); } catch (e) {
     if (e.stopped) return;
     say(el("p", {}, el("b", {}, "This page could not be loaded.")), el("p", {}, /fetch|network/i.test(e.message) ? "The app does not answer. Check that it is still running." : e.message), el("button", { type: "button", onclick: () => loadPage(name) }, "Try again"));
     if (e instanceof ReferenceError || (e instanceof TypeError && !/fetch|network/i.test(e.message))) setTimeout(() => { throw e; });
@@ -1632,28 +1702,47 @@ async function loadPage(name) {
 }
 // The page is shown now (a section can hold two pages).
 const onPage = name => PAGE === name;
+const navShut = new Set((localStorage.getItem("nav-shut") || "").split("|").filter(Boolean));
 function drawNav() {
-  const cur = navOf(PAGE)[0];
-  $(".side .proj").hidden = cur === "portfolio"; // it is about all projects
-  for (const place of ["top", "project", "all", "foot"])
-    fill($("#nav-" + place), NAV.filter(n => n[2] === place).map(([id, name, , pages]) => {
-      const n = pages.reduce((a, [p]) => a + (COUNTS[p] || 0), 0);
-      return el("button", { type: "button", class: "nav" + (id === cur ? " active" : ""), "data-nav": id, "aria-current": id === cur ? "page" : null, onclick: () => showTab(id === cur ? PAGE : lastPage[id] || pages[0][0]) },
-        icon(id), el("span", {}, name), n ? el("span", { class: "count" }, n) : null);
-    }));
+  const place = placeOf(PAGE), groups = PLACES[place][1], shell = $(".shell"), count = n => n ? el("span", { class: "count" }, n) : null;
+  shell.dataset.place = place;
+  shell.classList.toggle("bare", groups.length < 2);
+  $(".side .proj").hidden = place !== "project";
+  fill($("#nav-places"), ["home", "project", "portfolio"].map(id => el("button", { type: "button", class: "place" + (id === place ? " active" : ""), "data-place": id, "aria-current": id === place ? "page" : null, onclick: () => menuTo(firstPage(id)) },
+    icon(firstPage(id) === "lead-portfolio" ? "portfolio" : firstPage(id)), el("span", {}, PLACES[id][0]), id === "home" ? count(COUNTS.overview) : null)));
+  fill($("#nav-tools"), ["jlog", "settings"].map(id => el("button", { type: "button", class: "place tool" + (id === place ? " active" : ""), "data-place": id, title: id === "jlog" ? PAGES.jlog.say : null, "aria-current": id === place ? "page" : null, onclick: () => id === "settings" ? openSettings() : menuTo(id) }, icon(id), el("span", {}, PLACES[id][0]))));
+  const entry = ([id, name, say]) => {
+    const set = place === "settings", on = set ? id === SETSEC && !settingsQuery : id === PAGE;
+    return id === "links" && !CFG.link_rules && !on ? null : el("button", { type: "button", class: "nav" + (on ? " active" : ""), "data-tab": set ? null : id, "data-sec": set ? id : null, title: say || null, "aria-current": on ? "page" : null, onclick: () => set ? openSettings(id) : menuTo(id) }, el("span", {}, name), count(COUNTS[id]));
+  };
+  fill($("#nav-pages"), place === "settings" ? el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "Setup assistant") : null, groups.length < 2 ? null : groups.map(([title, l]) => {
+    const shut = title && navShut.has(place + title) && !l.some(([id]) => id === (place === "settings" ? SETSEC : PAGE));
+    return el("div", { class: "nav-g" }, title ? el("button", { type: "button", class: "nav-h", "aria-expanded": String(!shut), onclick: () => { shut ? navShut.delete(place + title) : navShut.add(place + title); try { localStorage.setItem("nav-shut", [...navShut].join("|")); } catch {} drawNav(); } }, el("span", {}, title), el("i", { "aria-hidden": "true" }, shut ? "▸" : "▾")) : null, shut ? null : l.map(entry));
+  }));
+}
+// The name of what is open, and the way to it: [[name, open it, is it a name from Jira]]
+function headWords() {
+  const p = PAGES[PAGE] || PAGES.overview, all = () => menuTo(PAGE), item = id => PF.data?.items.find(i => i.id === id)?.name || id;
+  const way = p.place === "project" ? (PAGE === "project" || !project() ? [] : [[project(), () => menuTo("project"), true]]) : p.place === "portfolio" && PAGE !== "lead-portfolio" ? [["Portfolio", () => menuTo("lead-portfolio")]] : [];
+  const deep = (title, more = []) => ({ way: [...way, [p.name, all], ...more], title, own: true });
+  if (PAGE === "settings") return { way: [["Settings", () => openSettings()]], title: setName() };
+  if (PAGE === "project") return { way: [], title: PROJECTS.find(x => x.key === project())?.name || project() || p.name, own: !!project() };
+  if (PAGE === "lead-needs" && PF.item) return PF.need ? deep(PF.one?.need.key || PF.need, [[item(PF.item), () => { Object.assign(PF, { need: "", one: null }); showTab("lead-needs"); }, true]]) : deep(item(PF.item));
+  if (PAGE === "lead-caps" && PF.cap) return deep(item(PF.cap));
+  if (PAGE === "tracking" && trkState.exec) return deep(trkState.exec);
+  if (PAGE === "standards" && stdState.id) return deep(stdState.doc?.name || "…");
+  return { way, title: PAGE === "lead-portfolio" ? "Portfolio" : p.name, say: p.say };
 }
 function drawHead() {
-  const [, name, , pages] = navOf(PAGE), read = READS[PAGE], help = HELP[PAGE];
-  // a page can be a view of another one: they share a tab and are chosen in a row below it
-  const tab = pages.find(([p]) => p === PAGE)?.[2] || PAGE, views = pages.filter(([p, , up]) => up === tab);
-  fill($("#page-head"), el("div", { class: "ph" }, el("h1", {}, name),
-      pages.length > 1 ? el("div", { class: "ptabs", role: "tablist" }, pages.filter(([p, , up]) => !up && (p !== "links" || CFG.link_rules || p === PAGE)).map(([p, l]) => el("button", { type: "button", role: "tab", class: "ptab" + (p === tab ? " active" : ""), "aria-selected": String(p === tab), "data-tab": p, onclick: () => showTab(p) },
-        el("span", {}, l), COUNTS[p] ? el("span", { class: "count" }, COUNTS[p]) : null))) : null,
+  const read = READS[PAGE], help = HELP[PAGE], { way, title, own, say } = headWords(), last = SPOTS[AT - 1];
+  fill($("#page-head"), el("div", { class: "ph" },
+      AT ? el("button", { type: "button", class: "ph-back", title: last ? `${tr1("Back to")}: ${tr1(last.name)}` : "Back", onclick: () => history.back() }, icon("back"), el("span", {}, "Back")) : null,
+      el("div", { class: "ph-t" }, el("div", { class: "ph-1" }, way.map(([name, go, mine]) => [el("button", { type: "button", class: "crumb", ...(mine ? { translate: "no" } : {}), onclick: go }, name), el("span", { class: "crumb-s", "aria-hidden": "true" }, "›")]), el("h1", own ? { translate: "no" } : {}, title)),
+        say && PAGE !== "overview" ? el("p", { class: "ph-say" }, say) : null),
       el("div", { class: "ph-r" }, PAGE === "overview" ? nyWish() : null,
         read ? [read.busy ? el("span", {}, "Reading Jira…") : read.at ? el("span", {}, `Read ${ago(read.at)}`) : null,
-          read.again ? el("button", { type: "button", class: "icon-b", id: "read-again", title: "Read Jira again", "aria-label": "Read Jira again", ...(read.busy ? { disabled: "" } : {}), onclick: read.again }, "↻") : null] : null,
-        help ? el("button", { type: "button", class: "icon-b", title: "About this page", "aria-label": "About this page", "aria-expanded": String(helpOpen), onclick: () => { helpOpen = !helpOpen; drawHead(); } }, "?") : null)),
-    views.length ? el("div", { class: "pviews" }, el("div", { class: "modes", role: "group", "aria-label": "View" }, [[tab, FIRST_VIEW[tab]], ...views].map(([p, l]) => el("button", { type: "button", class: p === PAGE ? "on" : "", "aria-pressed": String(p === PAGE), "data-tab": p, onclick: () => showTab(p) }, l)))) : null,
+          read.again ? el("button", { type: "button", class: "small", id: "read-again", title: "Read Jira again", ...(read.busy ? { disabled: "" } : {}), onclick: read.again }, "↻ ", el("span", {}, "Refresh")) : null] : null,
+        help ? el("button", { type: "button", class: "small", "aria-expanded": String(helpOpen), onclick: () => { helpOpen = !helpOpen; drawHead(); } }, "? ", el("span", {}, "Help")) : null)),
     helpOpen && help ? el("div", { class: "page-help" }, help.map(t => el("p", {}, t))) : null);
 }
 // The number of open items of a page, on its tab and its menu entry.
@@ -1689,6 +1778,15 @@ function menuBtn(label, items, { cls = "", title = null, aria = null } = {}) {
   const box = el("div", { class: "menu" }, btn, list);
   return box;
 }
+// What can be done with an entry: the first actions as buttons, the rest under "More".
+function actions(items, { show = 1, cls = "small" } = {}) {
+  const l = items.filter(Boolean), n = l.filter(i => i !== "-").length <= show + 1 ? l.length : show, more = l.slice(n).filter((i, k) => k || i !== "-");
+  const one = i => i.href ? el("a", { class: "button " + cls, href: i.href, download: i.download ?? null, target: i.target || null, title: i.hint || null }, i.label)
+    : el("button", { type: "button", class: cls + (i.danger ? " danger" : ""), title: i.hint || null, ...(i.disabled ? { disabled: "" } : {}), onclick: i.onclick }, i.label);
+  return l.length ? el("div", { class: "acts" }, l.slice(0, n).filter(i => i !== "-").map(one), more.length ? menuBtn("More ▾", more, { cls }) : null) : null;
+}
+// A row that opens what it shows, wherever it is clicked beside its buttons and links.
+const opens = go => ({ class: "go-row", onclick: e => { if (!e.target.closest("a, button, input, select, summary, label") && !getSelection().toString()) go(); } });
 // Lists that fold, a line each in one card; what was opened or closed stays so.
 const foldOpen = {};
 function foldRow(id, title, n, hint, body, open = false) {
@@ -1702,6 +1800,8 @@ function setMode(m) {
   return api("/api/prefs", { method: "PUT", body: JSON.stringify({ mode: MODE }) }).then(p => { PREFS = p; }).catch(() => {});
 }
 fill($("#sign-out"), icon("out"), el("span", {}, "Sign out"));
+fill($("#side-btn"), icon("menu"));
+$("#side-btn").onclick = () => $(".shell").classList.toggle("side-open");
 
 $("#sign-out").onclick = async () => {
   try { await api("/api/sign-out", { method: "POST", body: "{}" }); location.reload(); }
@@ -1923,9 +2023,9 @@ async function init(page) {
   $("#project").onchange = () => {
     lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view };
     fieldsState.sel.clear(); relState.set = null; setState.view = null;
-    for (const o of [READS, COUNTS]) for (const p of Object.keys(o)) if (navOf(p)[2] === "project") delete o[p];
+    for (const o of [READS, COUNTS]) for (const p of Object.keys(o)) if (placeOf(p) === "project") delete o[p];
     countProject(); updatePinBtn(); drawNav(); drawHead(); resumeJob(); countFields(); countVerify(); countKnowledge();
-    if (navOf(PAGE)[2] === "project" || PAGE === "jlog") { VIEW[PAGE]?.(); loadPage(PAGE); }
+    if (placeOf(PAGE) === "project" || PAGE === "jlog") { VIEW[PAGE]?.(); loadPage(PAGE); }
   };
   if (!CFG.jira_configured || !CFG.ai_configured) {
     PREFS = await api("/api/prefs").catch(() => PREFS);
@@ -2300,6 +2400,28 @@ function drawHome() {
   fill($("#overview"), el("div", { class: "home" }, news, side));
   if (at) $(`#overview [aria-label="${at}"]`)?.focus();
 }
+// ------------------------------------------------------------ a project: where it stands, what is next, and all its pages
+const NEXT = { ncr: "Check the NCRs", ncrs: "See the NCRs", report: "See the tests", drafts: "Review the drafts", knowledge: "Answer the questions", fields: "Check the fields", sets: "See the test sets" };
+const prjState = { key: "", data: null, timer: null };
+async function loadProject() {
+  const key = project(), box = $("#project-home");
+  if (prjState.key !== key) { Object.assign(prjState, { key, data: null }); fill(box, loadingBox()); }
+  const o = await api(`/api/overview?project=${encodeURIComponent(key)}`);
+  if (key !== project() || !onPage("project")) return;
+  const p = prjState.data = o.projects[0], t = p.latest?.totals, a = p.attention || {}, by = p.latest?.categories || {}, bare = by.no_tests?.count || 0;
+  clearTimeout(prjState.timer);
+  if (p.running) prjState.timer = setTimeout(() => { if (onPage("project")) loadProject(); }, 3000);
+  const go = (tab, cat = null) => () => { if (tab === "report") catFilter = cat; menuTo(tab); };
+  const next = [bare ? { cls: "bad", text: `${plural(bare, "story", "stories")} without a test`, tab: "report", label: "See the stories", go: go("report", "no_tests") } : null, ...todo(p).map(x => ({ ...x, label: NEXT[x.tab], go: go(x.tab) }))].filter(Boolean);
+  const start = el("div", { class: "card prj-start" }, el("h3", {}, "This project has not been analyzed yet"), el("p", {}, "The AI compares the stories of the project with its tests, shows what is not tested, and drafts the missing tests. Nothing is changed in Jira."),
+    el("button", { type: "button", class: "primary", ...(p.running ? { disabled: "" } : {}), onclick: () => analyze(false) }, p.running ? "Analysing…" : "Analyze project"));
+  fill(box, t ? el("div", { class: "kpis pf-tiles" }, kpiTile(`${Math.round(t.coverage_pct)}%`, "stories with a test", { cls: scoreClass(t.coverage_pct), go: go("report") }), kpiTile(p.drafts?.draft || 0, "test drafts to review", { go: go("drafts") }),
+      kpiTile(a.open_ncrs || 0, "open NCRs", { cls: a.open_ncrs ? "s-mid" : "", go: go("ncrs") }), kpiTile(a.questions || 0, "questions from the AI", { go: go("knowledge") })) : start,
+    t ? el("div", { class: "card" }, el("h3", {}, "What to do next"), next.length ? el("ul", { class: "prj-next" }, next.map(x => el("li", {}, el("span", { class: x.cls ? "s-" + x.cls : null }, x.text), el("button", { type: "button", class: "small", onclick: x.go }, x.label)))) : el("p", { class: "muted" }, "✓ Nothing is waiting."),
+      el("p", { class: "muted prj-last" }, el("span", {}, `Analyzed ${ago(p.latest.created_at)}.`), " ", el("button", { type: "button", class: "linkish", ...(p.running ? { disabled: "" } : {}), title: "Also the stories that have not changed, e.g. after changing the model", onclick: () => again() }, "Analyze all stories again…"))) : null,
+    el("div", { class: "prj-all" }, PLACES.project[1].filter(g => g[0]).map(([title, l]) => el("section", { class: "card" }, el("h3", {}, title), l.filter(([id]) => id !== "links" || CFG.link_rules).map(([id, name, say]) => el("button", { type: "button", class: "prj-go", onclick: go(id) }, el("b", {}, name), COUNTS[id] ? [" ", el("span", { class: "count" }, COUNTS[id])] : null, el("span", {}, say)))))));
+  const again = async () => { if (await ask(["All stories are sent to the AI again, also those that have not changed.", "This is useful after changing the model or the test style. Your drafts are kept."], { title: "Analyze all stories again?", ok: "Analyze" })) analyze(true); };
+}
 function homeProjects(o) {
   if (!o) return el("div", { class: "card muted" }, "Loading…");
   if (o.error) return errorBox(o.error);
@@ -2335,7 +2457,7 @@ const leadName = key => LEAD.by?.get(key)?.name || key;
 const lvl = l => el("span", { class: "lvl " + (l || "unknown") }, LVL[l] || LVL.unknown);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 // One project's page.
-function openProject(key, tab = "report") { if (project() !== key) setProject(key); showTab(tab); }
+function openProject(key, tab = "project") { if (project() !== key) setProject(key); showTab(tab); }
 const fmtDay = d => d ? new Date(d + "T00:00:00").toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" }) : "–";
 // ---- dates of plans and executions: Jira's due date, a planned end date field (Xray "End Date",
 // "Target end"), your own date (kept in the app), else the release date
@@ -2605,9 +2727,9 @@ function aiCalls({ items = [], family = "", again = false } = {}) {
   const stories = items.length ? 0 : again ? d.families.filter(f => !family || f.name === family).reduce((n, f) => n + f.counts.total, 0) : variantsToCompare(family);
   return Math.ceil(needs / per) + Math.ceil(stories / per);
 }
-async function comparePf(body = {}) {
+async function comparePf(body = {}, sure = false) {
   const n = aiCalls(body);
-  if (n >= 50 && !await ask([`This comparison sends about ${n} requests to the AI and can take a long time. You can continue working in the meantime.`, "Results are kept as they arrive. A cancelled comparison continues where it stopped.", "To compare only some projects, select Compare selected projects… in the menu next to Compare."], { title: "Start the comparison?", ok: "Compare" })) return;
+  if (!sure && n >= 50 && !await ask([`This comparison sends about ${n} requests to the AI and can take a long time. You can continue working in the meantime.`, "Results are kept as they arrive. A cancelled comparison continues where it stopped."], { title: "Start the comparison?", ok: "Compare" })) return;
   return runPf({ ...body, compare: true });
 }
 // What uses a product has requirements to compare.
@@ -2623,20 +2745,24 @@ async function compareSome() {
     if (!chosen.size) { fill(wrong, "Select at least one project."); wrong.hidden = false; return null; }
     return { items: [...chosen], again: again.checked };
   });
-  if (r) comparePf(r);
+  if (r) comparePf(r, true);
 }
 // How much a comparison would look at: needs of all or of some items, stories of the variants.
 const toCompare = ids => PF.data.items.filter(i => !ids?.length || ids.includes(i.id)).reduce((n, i) => n + i.to_compare, 0);
 const variantsToCompare = name => PF.data.families.filter(f => !name || f.name === name).reduce((n, f) => n + f.to_compare, 0);
-function compareBtn({ items = [], family = "" } = {}) {
-  const needs = family ? 0 : toCompare(items), stories = items.length ? 0 : variantsToCompare(family), n = needs + stories, cls = n ? "primary" : "";
-  const calls = again => `Up to about ${plural(aiCalls({ items, family, again }), "AI request")}.`;
-  const label = !n ? "Compare" : !stories ? `Compare ${plural(n, "requirement")}` : !needs ? `Compare ${plural(n, "story", "stories")}` : `Compare ${n} entries`;
-  return el("div", { class: "split" }, el("button", { type: "button", class: cls, title: family ? "Compares the stories of the variants. Only new and changed stories are sent to the AI." : "Compares project requirements with the capabilities of the products in use. Only new and changed requirements are sent to the AI.", onclick: () => comparePf({ items, family }) }, label),
-    menuBtn("▾", [{ label: "Compare new and changed entries", hint: "Unchanged entries retain their result. " + calls(false), onclick: () => comparePf({ items, family }) },
-      { label: "Repeat the full comparison", hint: "Asks the AI about every requirement again. Manual results are retained. " + calls(true), onclick: () => comparePf({ items, family, again: true }) },
-      !items.length && !family && comparable().length > 1 ? { label: "Compare selected projects…", hint: "Only the projects and products you select", onclick: () => compareSome() } : null,
-      items.length === 1 ? { label: "Terms…", hint: "What names in Jira mean in general words, for the comparison", onclick: () => editTerms(items[0]) } : null], { cls, title: "More ways to compare", aria: "More ways to compare" }));
+function compareBtn(of = {}) {
+  const { items = [], family = "" } = of, needs = family ? 0 : toCompare(items), stories = items.length ? 0 : variantsToCompare(family), n = needs + stories;
+  const what = !stories ? plural(n, "new requirement") : !needs ? plural(n, "new story", "new stories") : plural(n, "new entry", "new entries");
+  return el("button", { type: "button", class: n ? "primary" : "", title: family ? "The AI compares the stories of the variants with each other" : "The AI compares the requirements of the projects with the capabilities of the products they use", onclick: () => compareDlg({ items, family }, n) }, n ? `Compare ${what}…` : "Compare again…");
+}
+async function compareDlg({ items, family }, n) {
+  const name = "cmp-" + Date.now(), calls = again => `Up to about ${plural(aiCalls({ items, family, again }), "AI request")}.`, some = !items.length && !family && comparable().length > 1;
+  const pick = (v, label, hint, on, off) => el("label", { class: "check cmp-o" }, el("input", { type: "radio", name, value: v, ...(on ? { checked: "" } : {}), ...(off ? { disabled: "" } : {}) }), el("div", {}, el("b", {}, label), el("div", { class: "muted" }, hint)));
+  const box = el("div", { class: "cmp" }, pick("new", "Only what is new or changed", n ? [el("span", {}, `${n} to compare. The other results are kept.`), " ", el("span", {}, calls(false))] : "Nothing has changed since the last comparison.", !!n, !n),
+    pick("all", "Everything again", [el("span", {}, "Results you set yourself are kept."), " ", el("span", {}, calls(true))], !n), some ? pick("some", "Only certain projects", "You choose the projects in the next step.") : null);
+  const r = await askForm({ title: family ? "Compare the variants" : "Compare with the products", message: "You can continue working while the comparison runs. Results are kept as they arrive.", ok: "Continue", focus: "input:checked" }, [box], () => box.querySelector("input:checked")?.value || null);
+  if (r === "some") return compareSome();
+  if (r) comparePf({ items, family, again: r === "all" }, true);
 }
 
 // ---- overview
@@ -2663,8 +2789,8 @@ function renderPortfolio() {
   const facts = [plural(count("product"), "product"), plural(count("project"), "project"), fam ? plural(fam, "family", "families") : null, customers ? plural(customers, "customer") : null].filter(Boolean);
   fill(box, PF_JOB,
     el("div", { class: "toolbar" }, rel ? el("span", { class: "muted" }, facts.map((f, i) => [i ? " · " : "", el("span", {}, f)])) : null, el("span", { class: "grow" }),
-      el("button", { "aria-expanded": String(!!LEAD.chooserOpen), onclick: () => { LEAD.chooserOpen = !LEAD.chooserOpen; renderPortfolio(); } }, "Choose projects"),
-      rel || fam ? el("button", { onclick: () => editPf() }, "Products and relations") : null, rel || fam ? compareBtn() : null),
+      el("button", { "aria-expanded": String(!!LEAD.chooserOpen), onclick: () => { LEAD.chooserOpen = !LEAD.chooserOpen; renderPortfolio(); } }, "Choose projects…"),
+      rel || fam ? el("button", { onclick: () => editPf() }, "Types and relations…") : null, rel || fam ? compareBtn() : null),
     LEAD.chooserOpen ? projectChooser(false) : null, pfNotes(d),
     rel ? null : pfGuide(d), rel ? pfSuggestions(d) : null, rel ? pfTiles(d) : null,
     rel ? [el("div", { class: "card", id: "pf-att" }, pfPoints(d)), el("div", { class: "card", id: "pf-rel" })] : null);
@@ -2691,10 +2817,11 @@ const howMany = ids => { const n = ids.filter(id => pfItem(id)?.kind !== "produc
 const numCell = (n, cls = "") => el("td", { class: "num" }, n ? el("span", { class: cls || null }, n) : el("span", { class: "muted" }, "0"));
 // A few names of many, the others in the title.
 const someNames = (l, most = 2) => l.length ? el("span", { translate: "no", title: l.length > most ? l.join("\n") : null }, l.slice(0, most).join(", ") + (l.length > most ? ` +${l.length - most}` : "")) : el("span", { class: "muted" }, "–");
-const pfMenu = i => menuBtn("⋯", [i.used_by.length || i.kind === "product" ? { label: "Capabilities", onclick: () => openCaps(i.id, "matrix") } : null, i.counts ? { label: "Requirements and deltas", onclick: () => openNeeds(i.id, "", "", "needs") } : null,
-  i.counts ? { label: i.kind === "product" ? "Compare this product" : "Compare this project", hint: i.to_compare ? `${i.to_compare} of ${plural(i.needs, "requirement")} to compare` : "no changes since the last comparison", onclick: () => comparePf({ items: [i.id] }) } : null,
-  i.counts ? { label: "Test scope", hint: "Applicable product tests and the additional tests the project requires", onclick: () => openNeeds(i.id, "", "", "scope") } : null, i.family ? { label: "Variants", onclick: () => openFamily(i.family) } : null,
-  { label: "Status report", onclick: () => openReport((i.kind === "product" ? "product:" : "project:") + i.id) }, { label: "Excel", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-", LEAD.by?.get(i.id) ? { label: "Analyze with AI", hint: LEAD.by.get(i.id).last_analysed ? `Last analysed ${ago(LEAD.by.get(i.id).last_analysed)}` : "Never analysed", disabled: !!LEAD.by.get(i.id).running, onclick: () => analyzeNow(i.project) } : null, { label: "Terms…", hint: "What names in Jira mean in general words, for the comparison", onclick: () => editTerms(i.id) }, { label: "Type and relations…", onclick: () => editPf(i.id) }, { label: "Open the project", onclick: () => openProject(i.project) }], { cls: "small", title: "Actions", aria: "Actions" });
+// What else can be done with a product or project: on its page.
+const pfMore = (i, here) => menuBtn("More ▾", [here !== "caps" && (i.used_by.length || i.kind === "product") ? { label: "Capabilities", hint: "What it offers to other projects", onclick: () => openCaps(i.id) } : null,
+  here !== "needs" && i.counts ? { label: "Requirements", hint: "What it needs from the products", onclick: () => openNeeds(i.id) } : null, i.family ? { label: "Variants", hint: "Comparison with the other variants of its family", onclick: () => openFamily(i.family) } : null,
+  { label: "Status report", hint: "Status, releases and test runs", onclick: () => openReport((i.kind === "product" ? "product:" : "project:") + i.id) }, { label: "Excel", hint: "Requirements, deltas and tests", href: `/api/portfolio/items/${encodeURIComponent(i.id)}/portfolio.xlsx` }, "-",
+  { label: "Terms…", hint: "What names in Jira mean in general words, for the comparison", onclick: () => editTerms(i.id) }, { label: "Type and relations…", hint: "Product or project, products in use, customer and family", onclick: () => editPf(i.id) }, { label: "Open the project", hint: "Its stories, tests and test runs", onclick: () => openProject(i.project) }]);
 const kpiTile = (v, label, { sub, cls, go, bar } = {}) => el(go ? "button" : "div", { type: go ? "button" : null, class: "kpi dk" + (go ? " go" : ""), onclick: go || null },
   el("div", { class: "v " + (cls || "") }, v), el("div", { class: "l" }, label), bar || null, sub ? el("div", { class: "sub" }, sub) : null);
 const shareBar = (n, all) => all ? el("div", { class: "fitbar", role: "img", "aria-label": `${n} of ${all}` }, n ? el("div", { class: "f-lat", style: `flex:${n}` }) : null, all > n ? el("div", { class: "f-opn", style: `flex:${all - n}` }) : null) : null;
@@ -2747,8 +2874,9 @@ function pfPoints(d) {
   const compared = d.relations.length && d.relations.every(r => r.checked_at);
   if (compared) add(0, "Not used by any project", d.items.filter(isOffer).flatMap(i => !i.used_by.length ? [[i.name, "", () => openCaps(i.id)]] : i.groups.filter(g => g.name && !g.used).map(g => [g.name, i.name, () => openGroup(i.id, g.name), true])));
   const names = l => [l.slice(0, 3).map(([name, note, go, own], i) => [i ? el("span", { class: "muted" }, " · ") : "", el("button", { type: "button", class: "linkish", translate: "no", onclick: go }, name), note ? [" ", el("span", { class: "muted", ...(own ? { translate: "no" } : {}) }, note)] : null]), l.length > 3 ? el("span", { class: "muted", translate: "no", title: l.slice(3).map(x => x[0]).join("\n") }, ` +${l.length - 3}`) : null];
-  return [el("h3", { class: "dash-h" }, "Key points"),
-    out.length ? el("ul", { class: "att pf-pts pf-pts3" }, out.map(a => el("li", { class: "sev" + (a.sev || 1) }, el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, names(a.list))), a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
+  const order = [...out].sort((a, b) => b.sev - a.sev), shown = PF.allPts ? order : order.slice(0, 6), more = order.length - 6;
+  return [el("h3", { class: "dash-h" }, "Key points", more > 0 ? [el("span", { class: "grow" }), el("button", { type: "button", class: "linkish dash-hint", onclick: () => { PF.allPts = !PF.allPts; fill($("#pf-att"), pfPoints(d)); } }, PF.allPts ? "Show fewer" : `Show all ${order.length}`)] : null),
+    out.length ? el("ul", { class: "att pf-pts pf-pts3" }, shown.map(a => el("li", { class: "sev" + (a.sev || 1) }, el("div", { class: "att-main" }, el("div", { class: "att-label" }, a.label), el("div", { class: "att-what" }, names(a.list))), a.action ? el("button", { class: "small", onclick: a.action[1] }, a.action[0]) : null)))
       : el("p", { class: "muted" }, "✓ The products provide all project requirements, and no open problems affect the projects.")];
 }
 // A table of a summary: `heads` in brackets are numbers.
@@ -3066,8 +3194,8 @@ function editPf(focus) {
       el("td", {}, el("input", { value: i.kind === "product" ? "" : i.customer, maxlength: 100, disabled: i.kind === "product" ? "" : null, "aria-label": tr1("Customer"), translate: "no", oninput: e => { i.customer = e.target.value; } })),
       el("td", {}, el("input", { value: i.family, maxlength: 100, list: "pf-fam-names", "aria-label": tr1("Family"), translate: "no", oninput: e => { i.family = e.target.value; }, onchange: names })),
       el("td", {}, usesCell(i)),
-      el("td", { class: "pt-go" }, menuBtn("⋯", [...Object.entries(basis).map(([v, l]) => ({ label: ((i.basis === "specs" ? "specs" : "") === v ? "✓ " : "") + tr1("Compare by") + ": " + tr1(l), onclick: () => { i.basis = v; draw(); } })), "-",
-        whole ? { label: "Divide by component…", hint: "Divides a Jira project that contains several products or projects by component", onclick: () => part(i) } : { label: "Remove", danger: true, onclick: () => remove(i) }], { cls: "small", title: "Actions", aria: "Actions" })));
+      el("td", { class: "pt-go" }, actions([...Object.entries(basis).map(([v, l]) => ({ label: ((i.basis === "specs" ? "specs" : "") === v ? "✓ " : "") + tr1("Compare by") + ": " + tr1(l), onclick: () => { i.basis = v; draw(); } })), "-",
+        whole ? { label: "Divide by component…", hint: "Divides a Jira project that contains several products or projects by component", onclick: () => part(i) } : { label: "Remove", danger: true, onclick: () => remove(i) }], { show: 0 })));
   };
   // many: a search, a filter, and one step for all rows shown
   const FILTERS = [["", "All", () => true], ["unset", "Not set", i => !i.kind], ["product", "Products", i => i.kind === "product"], ["project", "Projects", i => i.kind === "project"], ["alone", "Without relations", i => !linked(i)]];
@@ -3199,14 +3327,15 @@ const deltaTitle = n => Object.keys(DELTA_STATE).filter(s => n?.[s]).map(s => `$
 function standingRow(rel, customer = true) {
   return i => {
     const f = LEAD.by?.get(i.id)?.facts, uses = i.uses.map(pfName), sub = [customer && i.customer, uses.slice(0, 2).join(", ") + (uses.length > 2 ? ` +${uses.length - 2}` : "")].filter(Boolean).join(" · ");
-    return el("tr", { "data-project": i.id, class: "lvl-" + levelOf(i.id) },
+    const row = opens(() => i.uses.length ? openNeeds(i.id) : openProject(i.project));
+    return el("tr", { ...row, "data-project": i.id, class: `lvl-${levelOf(i.id)} ${row.class}` },
       el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => i.uses.length ? openNeeds(i.id) : openProject(i.project) }, i.name), i.kind ? null : [" ", kindTag(i.kind)], sub ? el("div", { class: "muted pf-sub pf-cut", translate: "no", title: [i.customer, ...uses].filter(Boolean).join("\n") }, sub) : null),
       el("td", {}, statusCell(i.id)),
       rel ? [el("td", {}, i.counts ? coverCell(i.counts) : el("span", { class: "muted" }, i.read_at ? "uses no product" : "…")),
         el("td", { class: "num" }, openDeltas(i.deltas) ? el("button", { type: "button", class: "linkish", title: deltaTitle(i.deltas), onclick: () => openNeeds(i.id, "", "", "needs", "todo") }, openDeltas(i.deltas)) : el("span", { class: "muted" }, i.counts ? "0" : "–"))] : null,
       el("td", {}, testCell(i.tested)),
       el("td", { class: "num" }, i.open_issues ? el("button", { type: "button", class: "linkish s-mid", title: f ? [plural(f.open_ncrs, "open NCR"), plural(f.open_bugs, "open bug")].map(tr1).join("\n") : null, onclick: () => openProject(i.project, "ncrs") }, i.open_issues) : el("span", { class: "muted" }, i.read_at ? "0" : "…")),
-      el("td", {}, releaseCell(i.project)), el("td", { class: "pt-go" }, pfMenu(i)));
+      el("td", {}, releaseCell(i.project)));
   };
 }
 // Every project, on request by family or customer with the figures of each.
@@ -3216,7 +3345,7 @@ function renderProjects() {
   const twice = f => { const l = list.map(f).filter(Boolean); return new Set(l).size < l.length; }, groups = [["none", "Not grouped"], ["family", "By family"], ["customer", "By customer"]].filter(([k]) => k === "none" || twice(by[k]));
   if (!groups.some(g => g[0] === PF.projBy)) PF.projBy = "none";
   const total = (name, l, cls) => { const c = sumFit(l.map(i => i.counts).filter(Boolean)), n = sumDeltas(l.map(i => i.deltas)); return el("tr", { class: cls }, el("th", { scope: "row", class: "pf-who" }, name, " ", el("small", { class: "muted" }, plural(l.length, "project"))), el("td", { class: "pf-sub" }, levelWords(l.map(i => i.id))),
-    rel ? [el("td", {}, coverCell(c)), el("td", { class: "num", title: deltaTitle(n) || null }, openDeltas(n))] : null, el("td", {}, testCell(sumTests(l.map(i => i.tested)))), numCell(l.reduce((n, i) => n + i.open_issues, 0)), el("td"), el("td")); };
+    rel ? [el("td", {}, coverCell(c)), el("td", { class: "num", title: deltaTitle(n) || null }, openDeltas(n))] : null, el("td", {}, testCell(sumTests(l.map(i => i.tested)))), numCell(l.reduce((n, i) => n + i.open_issues, 0)), el("td")); };
   const low = i => i.counts?.pct ?? 101, urgent = (a, b) => LEVELS[levelOf(a.id)] - LEVELS[levelOf(b.id)], due = i => { const { next, late } = nextReleases([i.project]); return late.length ? late[0].days_left : next?.days_left ?? Infinity; }, soon = (a, b) => { const x = due(a), y = due(b); return x === y ? 0 : x - y; };
   const order = { status: (a, b) => urgent(a, b) || soon(a, b) || low(a) - low(b), release: (a, b) => soon(a, b) || urgent(a, b), cover: (a, b) => low(a) - low(b), issues: (a, b) => b.open_issues - a.open_issues, name: () => 0 };
   const draw = () => {
@@ -3225,7 +3354,7 @@ function renderProjects() {
     const chip = (l, label) => { const n = l ? found.filter(i => levelOf(i.id) === l).length : found.length; return l && !n && PF.projLevel !== l ? null : el("button", { type: "button", class: "fitf" + ((PF.projLevel || "") === l ? " on" : ""), "aria-pressed": String((PF.projLevel || "") === l), onclick: () => { PF.projLevel = l; draw(); } }, el("span", {}, label), " ", el("b", {}, n)); };
     fill(chips, list.length > 3 ? [chip("", "All"), chip("risk", "At risk"), chip("watch", "Watch"), chip("good", "On track"), chip("unknown", "Not read")] : null);
     const parts = [...new Set(shown.map(by[PF.projBy]))].sort((a, b) => !a - !b || a.localeCompare(b)).map(k => [k, shown.filter(i => by[PF.projBy](i) === k)]);
-    fill(body, shown.length ? el("div", { class: "card pt-card" }, sumTable(["Project", "Status", ...(rel ? ["Provided by products", ["Open deltas"]] : []), "Tested successfully", ["NCRs, bugs"], "Next release", ""],
+    fill(body, shown.length ? el("div", { class: "card pt-card" }, sumTable(["Project", "Status", ...(rel ? ["Provided by products", ["Open deltas"]] : []), "Tested successfully", ["NCRs, bugs"], "Next release"],
       [shown.length > 1 ? el("tbody", {}, total(el("b", {}, shown.length < list.length ? "Found projects" : "All projects"), shown, "pf-total")) : null, parts.map(([name, l]) => el("tbody", {}, PF.projBy === "none" ? null : total(name ? el("b", { translate: "no" }, name) : el("b", {}, PF.projBy === "family" ? "No family" : "No customer"), l, "pf-total pf-part"), l.map(standingRow(rel))))], "pf-stand")) : el("div", { class: "empty" }, "No projects match the filter."),
       el("div", { class: "pf-keys" }, rel ? fitLegend() : null, testLegend()), statusRule());
   };
@@ -3254,7 +3383,7 @@ function renderNeeds() {
   fill(box, PF_JOB,
     el("div", { class: "toolbar" }, projectSel(v.id),
       el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("needs", "Requirements and deltas", v.counts.total), seg("scope", "Test scope"), seg("alike", "Similar projects"), seg("base", "Baselines")),
-      el("span", { class: "grow" }), menuBtn("Reports ▾", [{ label: "Status report", hint: "Status, releases and test runs of this project", onclick: () => openReport("project:" + v.id) }, { label: "Excel", hint: "Requirements, deltas and tests", href: `/api/portfolio/items/${encodeURIComponent(v.id)}/portfolio.xlsx` }]), compareBtn({ items: [v.id] })),
+      el("span", { class: "grow" }), pfMore(pfItem(v.id), "needs"), compareBtn({ items: [v.id] })),
     basisNote(v), pfNotes({ notes: open && v.counts.open === v.counts.total ? ["These requirements have not been compared with the products yet. Select Compare to start the analysis."] : [] }),
     PF.mode === "sum" ? [needsSummary(v), sinceLine(v.id), alikeLine(v.id)] : null, PF.mode === "sum" ? el("div", { class: "pf-prods" }, v.products.map(product)) : null,
     PF.mode === "scope" ? scopeView(v) : PF.mode === "alike" ? alikeView(v) : PF.mode === "base" ? baselineView(v) : PF.mode === "needs" ? needsList(v) : needsAreas(v));
@@ -3308,7 +3437,7 @@ function baselineView(v) {
       el("td", {}, r.was?.status != null ? el("div", { class: "pf-from" }, fitChip(r.was.status), el("span", { class: "muted" }, "→")) : null, fitChip(r.status)),
       el("td", { class: "pf-delta" }, r.delta ? el("div", { translate: "no" }, r.delta) : el("span", { class: "muted" }, "–"), r.was?.delta ? el("div", { class: "pf-sub muted" }, el("span", {}, "Before:"), " ", el("span", { translate: "no" }, r.was.delta)) : null, r.was?.state ? el("div", { class: "pf-from pf-tags" }, el("span", { class: "run " + DELTA_STATE[r.was.state][1] }, DELTA_STATE[r.was.state][0]), el("span", { class: "muted" }, "→")) : null, deltaTags(r)),
       el("td", {}, r.was?.verified != null ? el("div", { class: "pf-from" }, verChip(r.was.verified), el("span", { class: "muted" }, "→")) : null, verChip(r.verified)));
-    fill(box, el("div", { class: "toolbar" }, pick, el("span", { class: "grow" }), saveBtn, menuBtn("⋯", [{ label: "Excel", href: `${url}/${b.id}/changes.xlsx` }, "-", { label: "Delete the baseline…", danger: true, onclick: () => drop(b) }], { title: "Actions", aria: "Actions" })),
+    fill(box, el("div", { class: "toolbar" }, pick, el("span", { class: "grow" }), saveBtn, actions([{ label: "Excel", href: `${url}/${b.id}/changes.xlsx` }, "-", { label: "Delete the baseline…", danger: true, onclick: () => drop(b) }])),
       el("div", { class: "kpis dash-kpis" },
         kpiTile(d.now.total, "requirements", { sub: [was(d.then.total), d.counts.new || d.counts.removed ? [" · ", el("span", {}, `${d.counts.new} new, ${d.counts.removed} removed`)] : null] }),
         kpiTile(pctText(d.now), "requirements provided by products", { cls: up ? up > 0 ? "s-ok" : "s-bad" : "", sub: was(pctText(d.then)) }), kpiTile(d.now.open_deltas, "open deltas", n("open_deltas", -1)),
@@ -3366,6 +3495,8 @@ function upgradeNote(p) {
 }
 // The area the details are limited to, and the way out of it.
 const withinTag = (area, drop) => area == null ? null : el("div", { class: "toolbar pf-within" }, el("span", { class: "chip" }, el("span", { class: "muted" }, "Area:"), el("b", area ? { translate: "no" } : {}, area || "Other"), el("button", { type: "button", title: "Remove the filter", "aria-label": "Remove the filter", onclick: drop }, "×")));
+// The product a manual result is for ("*": several together).
+const setBy = x => x.joint === "manual" ? "*" : x.by.find(b => b.how === "manual")?.to;
 function needsList(v) {
   if (PF.area != null && !v.needs.some(x => x.area === PF.area)) PF.area = null;
   const pool = PF.area == null ? v.needs : v.needs.filter(x => x.area === PF.area), n = s => pool.filter(x => x.status === s).length, shown = pool.filter(x => (!PF.state || x.status === PF.state || (PF.state === "changed" && x.by.some(b => b.cap_changed || b.need_changed))) && (!PF.kind || (x.state && x.kind === PF.kind)) && (!PF.dstate || x.state === PF.dstate || (PF.dstate === "todo" && x.state && x.state !== "tested")));
@@ -3374,8 +3505,8 @@ function needsList(v) {
   const picked = [...PF.picked].filter(id => v.needs.some(x => x.id === id)), likely = x => x.status === "check" && x.by.some(b => b.status === "check" && b.caps.length), all = f => picked.length && picked.every(id => f(v.needs.find(x => x.id === id))), sure = all(likely);
   const refine = (value, opts, key, label) => { const s = trkSel(value, opts, x => { PF[key] = x; renderNeeds(); }, label); return s; };
   const row = x => {
-    const by = x.by.filter(b => b.caps.length), best = x.by[0], whole = x.joint && x.status !== "partial", delta = x.delta, byHand = x.joint === "manual" ? "*" : x.by.find(b => b.how === "manual")?.to;
-    return el("tr", { "data-text": [x.key, x.text, x.area, delta, ...by.flatMap(b => [b.name, ...b.caps.flatMap(c => [c.key, c.text])])].join(" ").toLowerCase(), "data-need": x.id },
+    const by = x.by.filter(b => b.caps.length), whole = x.joint && x.status !== "partial", delta = x.delta, byHand = setBy(x);
+    return el("tr", { ...opens(() => openNeed(v.id, x.id)), "data-text": [x.key, x.text, x.area, delta, ...by.flatMap(b => [b.name, ...b.caps.flatMap(c => [c.key, c.text])])].join(" ").toLowerCase(), "data-need": x.id },
       el("td", { class: "ck" }, el("input", { type: "checkbox", "aria-label": `Select ${x.key}`, ...(PF.picked.has(x.id) ? { checked: "" } : {}), onchange: e => { e.target.checked ? PF.picked.add(x.id) : PF.picked.delete(x.id); renderNeeds(); } })),
       el("td", {}, pfKey(x), x.doc ? el("span", { class: "muted pf-sub", translate: "no" }, " " + x.doc) : null, needName(v.id, x)),
       el("td", {}, fitChip(x.status), x.status === "partial" && !x.joint && x.by.filter(b => b.status === "partial").every(b => b.coming) ? el("div", { class: "pf-sub f-latx" }, FIT[x.by.some(b => b.status === "partial" && b.unfinished) ? "unfinished" : "later"][0]) : null, whole ? el("div", { class: "muted pf-sub" }, "by several products together") : null, byHand ? el("div", { class: "muted pf-sub" }, "set manually") : x.status === "check" ? el("div", { class: "muted pf-sub", title: x.by.some(b => b.how === "through") ? BASIS.through : x.by.some(b => b.how === "unproven") ? "The AI named these capabilities, but nothing in their text shows that they do what the requirement asks for." : "The AI returned no result for this requirement. The listed capabilities have a similar text or are linked in Jira." }, x.by.some(b => b.how === "through") ? "found through another product" : x.by.some(b => b.how === "unproven") ? "not shown by the product's text" : by.length ? "similar text or link only" : "no AI result") : null),
@@ -3383,9 +3514,7 @@ function needsList(v) {
           b.quote && !isTitle(b) ? el("div", { class: "pf-sub muted pf-quote", title: "Text of the product that shows the match" }, el("q", { translate: "no" }, b.quote)) : null,
           b.from_version ? el("div", { class: "pf-sub f-latx" }, `from version ${b.from_version}, in use: ${b.used_version}`) : null, b.cap_changed ? el("div", { class: "pf-sub s-mid" }, "capability changed since the comparison") : null, b.need_changed ? el("div", { class: "pf-sub s-mid" }, "requirement changed since the comparison") : null)), by.length ? null : el("span", { class: "muted" }, "–")),
       el("td", { class: "pf-delta" }, delta ? el("div", { translate: "no" }, delta) : el("span", { class: "muted" }, "–"), deltaTags(x)),
-      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified !== "no_test" ? x.verified : whole ? "no_joint" : "no_delta", tr1("Last result of its tests")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)])), failedRuns(x)] : verChip("no_test"), draftsLink(v, x)),
-      el("td", { class: "pt-go" }, menuBtn("⋯", [{ label: "Details", hint: "Reason for the result, capabilities, tests, NCRs and bugs", onclick: () => openNeed(v.id, x.id) }, x.story ? { label: "Draft tests", hint: "For what the products do not show", onclick: () => draftTests(v, [x]) } : null, likely(x) ? { label: "Confirm the match", hint: "By the capabilities listed", onclick: () => confirmFit([x.id]) } : null, { label: "Set the result…", hint: "In the product, partly, not in the product or project-specific", onclick: () => decideFit([x.id]) }, matched(x) ? { label: "Reject the match", hint: "The product does not provide it", onclick: () => rejectFit([x.id]) } : null, byHand ? { label: "Remove the manual result", hint: "The next comparison decides.", onclick: () => putFit({ from: v.id, to: byHand, needs: [x.id], status: "auto" }) } : null,
-        null], { cls: "small", title: "Actions", aria: "Actions" })));
+      el("td", {}, x.tests + x.product_tests ? [verChip(x.verified !== "no_test" ? x.verified : whole ? "no_joint" : "no_delta", tr1("Last result of its tests")), el("div", { class: "muted pf-sub" }, [x.tests ? `${x.tests} own` : "", x.product_tests ? `${x.product_tests} of the product` : ""].filter(Boolean).map((t, i) => [i ? " · " : "", el("span", {}, t)])), failedRuns(x)] : verChip("no_test"), draftsLink(v, x)));
   };
   const waits = PF.state === "unfinished" ? el("p", { class: "muted pf-about" }, el("span", {}, "The products have these functions, but the stories do not count as finished."), " ", el("button", { type: "button", class: "linkish", onclick: () => editAvailable() }, "Choose what counts as finished…")) : null;
   const areas = v.areas.map(a => [a, shown.filter(x => x.area === a.name)]).filter(a => a[1].length);
@@ -3395,8 +3524,8 @@ function needsList(v) {
       searchBox("pf-need-q", "Search requirements…", "#lead-needs tr[data-need]", "#pf-need-hits"), el("span", { id: "pf-need-hits", class: "muted" })),
     waits, picked.length ? el("div", { class: "selbar on" }, el("b", {}, `${picked.length} selected`), sure ? el("button", { class: "small primary", onclick: () => confirmFit(picked) }, "Confirm the match") : null, all(matched) ? el("button", { class: "small", onclick: () => rejectFit(picked) }, "Reject the match") : null, el("button", { class: "small", onclick: () => decideFit(picked) }, "Set the result…"), el("button", { class: "small", onclick: () => draftTests(v, v.needs.filter(x => picked.includes(x.id))) }, "Draft tests…"), el("button", { class: "linkish", onclick: () => { PF.picked.clear(); renderNeeds(); } }, "Clear selection")) : null,
     shown.length ? el("div", { class: "card pt-card" }, el("div", { class: "tbl-scroll" }, el("table", { class: "pf ptable pf-needs" },
-      el("thead", {}, el("tr", {}, ["", "Requirement", "Result", "Capabilities of the product", "Delta", "Tests in this project", ""].map(h => el("th", {}, h)))),
-      areas.map(([a, rows]) => el("tbody", {}, v.areas.length > 1 ? el("tr", { class: "pf-area" }, el("th", { colspan: 7 }, el("div", {}, a.name ? el("b", { translate: "no" }, a.name) : el("b", {}, "Other"), el("span", { class: "muted" }, pctText(a.counts)), fitBar(a.counts)))) : null, rows.map(row)))))) : el("div", { class: "empty" }, v.needs.length ? "No requirements match the filter." : "No stories or requirements were found in this project.")];
+      el("thead", {}, el("tr", {}, ["", "Requirement", "Result", "Capabilities of the product", "Delta", "Tests in this project"].map(h => el("th", {}, h)))),
+      areas.map(([a, rows]) => el("tbody", {}, v.areas.length > 1 ? el("tr", { class: "pf-area" }, el("th", { colspan: 6 }, el("div", {}, a.name ? el("b", { translate: "no" }, a.name) : el("b", {}, "Other"), el("span", { class: "muted" }, pctText(a.counts)), fitBar(a.counts)))) : null, rows.map(row)))))) : el("div", { class: "empty" }, v.needs.length ? "No requirements match the filter." : "No stories or requirements were found in this project.")];
 }
 // The text of a requirement: opens all about it.
 const needName = (item, x) => el("button", { type: "button", class: "pf-tx", translate: "no", onclick: () => openNeed(item, x.id) }, x.text);
@@ -3421,11 +3550,10 @@ const DECIDES = { own: "The project's own tests determine the test result.", pro
 const MODES = { sum: "Summary", needs: "Requirements and deltas", scope: "Test scope", alike: "Similar projects", base: "Baselines" };
 async function needPage() {
   const box = $("#lead-needs"), v = PF.needs, id = PF.need;
-  const back = el("button", { type: "button", class: "small", onclick: () => { Object.assign(PF, { need: "", one: null }); renderNeeds(); } }, "← ", el("span", {}, MODES[PF.mode] || MODES.needs));
   if (PF.one?.id !== v.id || PF.one.need.id !== id) {
-    let one; try { one = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/requirement?need=${encodeURIComponent(id)}`); } catch (e) { return fill(box, PF_JOB, el("div", { class: "toolbar" }, back), errorBox(e.message)); }
+    let one; try { one = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/requirement?need=${encodeURIComponent(id)}`); } catch (e) { return fill(box, PF_JOB, errorBox(e.message)); }
     if (!onPage("lead-needs") || PF.need !== id) return;
-    PF.one = one;
+    PF.one = one; drawHead();
   }
   const o = PF.one, x = o.need, differs = x.state, table = (heads, rows) => sumTable(heads, el("tbody", {}, rows), "pf-slim pf-one");
   const likely = x.status === "check" && x.by.some(b => b.status === "check" && b.caps.length), listed = v.needs.some(n => n.id === x.id);
@@ -3450,10 +3578,11 @@ async function needPage() {
   const issues = [...o.issues.map(t => [t, ""]), ...new Map(caps.flatMap(([p, c]) => c.issues.map(t => [t.key, [t, p.name]]))).values()];
   const alsoRow = a => el("tr", {}, el("td", {}, pfKey(a), " ", needName(a.item, a)), el("td", { translate: "no" }, a.name), el("td", {}, fitChip(a.status)), el("td", {}, verChip(a.verified)));
   fill(box, PF_JOB,
-    el("div", { class: "toolbar" }, back, el("b", { translate: "no" }, v.name), el("span", { class: "grow" }),
+    el("div", { class: "toolbar" },
       listed && likely ? el("button", { class: "small primary", onclick: () => confirmFit([x.id]) }, "Confirm the match") : null, listed && matched(x) ? el("button", { class: "small", onclick: () => rejectFit([x.id]) }, "Reject the match") : null,
       listed && ["missing", "partial", "check"].includes(x.status) ? el("button", { class: "small", title: "The product has it under another name? State what the name in this requirement means, and it is compared again.", onclick: () => editTerms(v.id, x.text) }, "Explain a term…") : null,
       o.products.length ? el("button", { class: "small", title: "Which capabilities the AI was given, what it answered, and how the app used the answer", onclick: () => needSteps(v.id, x.id) }, "Step by step…") : null,
+      listed && setBy(x) ? el("button", { class: "small", title: "The next comparison decides.", onclick: () => putFit({ from: v.id, to: setBy(x), needs: [x.id], status: "auto" }) }, "Remove the manual result") : null,
       listed ? el("button", { class: "small", onclick: () => decideFit([x.id]) }, "Set the result…") : null, el("button", { class: "small" + (likely || o.decides === "own" ? "" : " primary"), onclick: () => draftTests(v, [x]) }, "Draft tests")),
     el("div", { class: "card pf-need1" }, el("div", { class: "muted pf-sub" }, pfKey(x), x.doc ? [" ", el("span", { translate: "no" }, x.doc)] : null, x.area ? [" · ", el("span", { translate: "no" }, x.area)] : null, x.status_jira ? [" · ", el("span", { translate: "no" }, x.status_jira)] : null, x.doc && x.stories.length ? [" · ", x.stories.map((s, i) => [i ? ", " : "", jk(s)])] : null),
       el("h2", { translate: "no" }, x.text), el("div", { class: "pf-tags" }, fitChip(x.status), verChip(x.verified !== "no_test" || !(x.tests + x.product_tests) ? x.verified : x.joint ? "no_joint" : "no_delta", tr1("Last result of its tests")), differs ? [...deltaTags(x).childNodes] : null),
@@ -4125,7 +4254,7 @@ function renderCustomers(all) {
   const loose = PF.data.items.filter(i => isProject(i) && !i.customer).length;
   const row = c => { const s = customerSum(c); return el("tr", { "data-customer": c.name }, el("td", { class: "pf-who" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openCustomer(c.name) }, c.name), el("div", { class: "muted pf-sub", translate: "no", title: c.items.map(i => i.name).join("\n") }, c.items.slice(0, 2).map(i => i.name).join(", ") + (c.items.length > 2 ? ` +${c.items.length - 2}` : ""))),
     el("td", { class: "pf-sub" }, levelWords(c.items.map(i => i.id))), el("td", {}, coverCell(s.cover)), el("td", { class: "num", title: deltaTitle(s.deltas) || null }, openDeltas(s.deltas)), el("td", {}, testCell(s.tested)), numCell(s.issues), el("td", { class: "num" }, s.minutes ? hoursText(s.minutes) : el("span", { class: "muted" }, "–")), el("td", {}, releaseCell(...new Set(c.items.map(i => i.project)))),
-    el("td", { class: "pt-go" }, menuBtn("⋯", [{ label: "Status report", onclick: () => openReport("customer:" + c.name) }], { cls: "small", title: "Actions", aria: "Actions" }))); };
+    el("td", { class: "pt-go" }, actions([{ label: "Status report", onclick: () => openReport("customer:" + c.name) }]))); };
   fill($("#lead-customers"), PF_JOB, el("div", { class: "toolbar" }, customerSel("", all), el("span", { class: "grow" }), el("button", { onclick: () => editPf() }, "Products and relations")),
     el("div", { class: "card pt-card" }, sumTable(["Customer", "Status", "Provided by products", ["Open deltas"], "Tested successfully", ["NCRs, bugs"], ["Test effort left"], "Next release", ""], el("tbody", {}, all.map(row)), "pf-stand")),
     loose ? el("p", { class: "muted" }, `${plural(loose, "project")} without a customer.`) : null, el("div", { class: "pf-keys" }, fitLegend(), testLegend()));
@@ -4144,7 +4273,7 @@ function renderCustomer(all) {
       kpiTile(testPct(s.tested), "requirements tested successfully", { bar: testBar(s.tested), sub: testCount(s.tested) ? `${s.tested.passed} of ${testCount(s.tested)}` : null }),
       kpiTile(s.issues, "open NCRs and bugs", { cls: s.issues ? "s-mid" : "" }),
       rel ? kpiTile(hoursText(s.minutes), "test effort left", { sub: el("span", {}, daysText(s.minutes)) }) : null),
-    el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Projects", " ", el("span", { class: "seg-n" }, c.items.length))), sumTable(["Project", "Status", ...(rel ? ["Provided by products", ["Open deltas"]] : []), "Tested successfully", ["NCRs, bugs"], "Next release", ""], el("tbody", {}, c.items.map(standingRow(rel, false))), "pf-stand")),
+    el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Projects", " ", el("span", { class: "seg-n" }, c.items.length))), sumTable(["Project", "Status", ...(rel ? ["Provided by products", ["Open deltas"]] : []), "Tested successfully", ["NCRs, bugs"], "Next release"], el("tbody", {}, c.items.map(standingRow(rel, false))), "pf-stand")),
     products.length ? el("div", { class: "card pf-list" }, el("div", { class: "toolbar" }, el("h3", { class: "dash-h" }, "Products in use", " ", el("span", { class: "seg-n" }, products.length))), sumTable(["Product", "Used in", "Open problems affect", ["Conflicting requests"]], el("tbody", {}, products.map(productRow)))) : null,
     clashes.length ? [el("div", { class: "pf-req-h" }, el("h3", { class: "dash-h" }, "Conflicting requests", " ", el("span", { class: "seg-n" }, clashes.length))), el("div", { class: "lr-list card pf-asks" }, clashes.map(x => clashRow(x, { product: true })))] : null,
     el("div", { class: "pf-keys" }, rel ? fitLegend() : null, testLegend()), statusRule());
@@ -4209,7 +4338,7 @@ function renderFamily() {
   const areas = [...new Set(shown.map(r => r.area))].sort((a, b) => !a - !b), cols = v.variants.length + 4;
   const row = r => el("tr", { "data-row": r.text, "data-text": `${r.text} ${r.area} ${r.cells.flatMap(x => x ? x.items.map(h => h.key + " " + h.text) : []).join(" ")}`.toLowerCase() }, el("td", { translate: "no" }, r.text), el("td", {}, famChip(r.state)), v.variants.map((_, k) => cell(r, k)),
     el("td", {}, r.issues.length ? [r.issues.map(issue), r.concerns_others ? el("div", { class: "s-mid pf-sub" }, "verify in the other variants") : null] : el("span", { class: "muted" }, "–")),
-    el("td", { class: "pt-go" }, acts(r).length ? menuBtn("⋯", acts(r), { cls: "small", title: "Actions", aria: "Actions" }) : null));
+    el("td", { class: "pt-go" }, actions(acts(r), { show: 0 })));
   fill(box, PF_JOB,
     el("div", { class: "toolbar" }, familySel(v.name), el("div", { class: "modes", role: "group" }, seg("sum", "Summary"), seg("rows", "Capabilities", v.rows.length)), el("span", { class: "grow" }), el("button", { onclick: () => openReport("family:" + v.name) }, "Status report"), el("a", { class: "button", href: `/api/portfolio/family.xlsx?name=${encodeURIComponent(v.name)}`, download: "" }, "Excel"), compareBtn({ family: v.name })),
     pfNotes({ notes: v.to_compare && !v.checked_at ? ["These variants have not been compared yet. Select Compare to start the analysis."] : [] }),
@@ -4469,10 +4598,10 @@ function renderReleases() {
       share(x.done, x.stories), share(x.with_tests, x.stories),
       el("td", {}, x.runs ? runsLine(x.runs) : el("span", { class: "muted pf-sub" }, x.runs_error ? "Results could not be read" : x.executions.length ? "no results read" : "No test execution yet")),
       numCell(x.open_ncrs.length + x.open_bugs.length, "s-mid"),
-      el("td", { class: "pt-go" }, menuBtn("⋯", [
+      el("td", { class: "pt-go" }, actions([
         { label: "Sign-off", hint: "Exit criteria, what is still open, and a sign-off decision for this release", onclick: () => { Object.assign(sgnState, { project: x.project, versions: null, version: x.version, data: null, error: "" }); openProject(x.project, "signoff"); } },
         { label: "Regression set", hint: "Which existing tests to run for this release", onclick: () => { Object.assign(relState, { project: x.project, version: x.version, versions: null, set: null }); openProject(x.project, "release"); } },
-        { label: "Coverage report", hint: "The project's coverage report", onclick: () => openProject(x.project) }], { cls: "small", title: "Actions", aria: "Actions" }))), on ? details(x) : null];
+        { label: "Coverage report", hint: "The project's coverage report", onclick: () => openProject(x.project) }]))), on ? details(x) : null];
   };
   const groups = [["Overdue", x => x.days_left < 0], ["Next 14 days", x => x.days_left >= 0 && x.days_left <= 14], ["Later", x => x.days_left > 14], ["No release date", x => x.days_left == null]].map(([l, test]) => [l, shown.filter(x => (x.days_left == null) === (l === "No release date") && test(x))]).filter(g => g[1].length);
   const at = focus ? shown.findIndex(x => idOf(x) === focus) : -1, most = LEAD.relShown = Math.max(LEAD.relShown || REL_PAGE, at + 1);
@@ -5288,6 +5417,8 @@ async function openExecution(execKey, force) {
   const prev = { exec: trkState.exec, execData: trkState.execData, execFilter: trkState.execFilter };
   if (trkState.exec !== execKey) trkState.running = false;
   trkState.view = "exec"; trkState.exec = execKey;
+  if (leave()) scrollTo(0, 0);
+  drawHead();
   if (!force && trkState.execData?.key === execKey) return renderTracking();
   if (trkState.execData?.key !== execKey) trkState.execFilter = "all";
   if (trkState.burn) delete trkState.burn[execKey];
@@ -5311,7 +5442,7 @@ async function loadTrackingData(key) {
   const q = `days=${trkState.days}` + (trkState.version ? `&version=${encodeURIComponent(trkState.version)}` : "");
   try { trkState.data = await api(`/api/projects/${key}/tracking?${q}`); trkState.data.read_at = new Date().toISOString(); } catch {}
 }
-function closeExecution() { trkState.running = false; trkState.exec = null; trkState.execData = null; renderTracking(); }
+function closeExecution() { trkState.running = false; trkState.exec = null; trkState.execData = null; renderTracking(); drawHead(); }
 
 // NCRs opened and closed per week: grouped bars, hover for the numbers, a table for reading.
 function ncrWeekChart(trend) {
@@ -5862,7 +5993,6 @@ function execView(x, execs) {
   const short = s => s.length > 60 ? s.slice(0, 58) + "…" : s;
   return [
     el("div", { class: "toolbar exec-nav" },
-      el("button", { onclick: closeExecution }, "← All executions"),
       others.length ? trkSel("", [["", "Switch to another execution…"], ...others.map(i => [i.key, `${i.key} · ${short(i.summary)}${i.done ? " (done)" : ""}`])], v => v && openExecution(v), "Switch execution") : null,
       ),
     el("div", { class: "card exec-head" },
@@ -7854,14 +7984,13 @@ function reqRow(doc, r) {
         : planned?.jira_key ? ((r.stories || []).some(s => s.key === planned.jira_key) ? null : jk(planned.jira_key))
         : planned ? el("button", { class: "linkish", onclick: () => goPlan("stories", planned.id) }, "In a draft story ›")
         : todo ? el("button", { class: "small find-btn", title: "Draft a story for this requirement. Nothing is created in Jira", onclick: () => draftFrom(doc, [r.id]) }, "Draft story") : null,
-      menuBtn("⋯", [
+      actions([
         { label: "Edit…", onclick: () => editReq(doc, r) }, { label: "Split…", hint: "Into several requirements", onclick: () => splitReq(doc, r) },
         { label: "Add one below…", onclick: () => editReq(doc, { section: r.section, after: r.id }) },
         { label: "Set the status…", hint: "Overrides the result: covered, not covered, not a requirement", onclick: () => judgeReqs(doc, [r.id]) },
         r.how === "manual" ? { label: "Restore the AI result", onclick: () => reqDo(doc, "PUT", { ids: [r.id], status: "auto" }) } : null,
         r.hand ? { label: "Revert to the document text", hint: "Discards your edit", onclick: () => reqDo(doc, "POST", { restore: r.id }) } : null,
-        { label: r.ignored ? "Restore" : "Ignore", hint: r.ignored ? "Include it in the counts again" : "Leave it out of the counts and the drafts", onclick: () => ignoreReqs(doc, [r.id], !r.ignored) }],
-        { cls: "small", title: "More", aria: "More" })));
+        { label: r.ignored ? "Restore" : "Ignore", hint: r.ignored ? "Include it in the counts again" : "Leave it out of the counts and the drafts", onclick: () => ignoreReqs(doc, [r.id], !r.ignored) }])));
 }
 // What can be done with the selected ones. Drawn by itself: a tick does not draw the whole list.
 function drawSel(doc) {
@@ -8318,7 +8447,7 @@ function renderSpecs() {
         el("button", { class: "find-btn" + (some ? "" : " primary"), onclick: () => planRun(doc, { steps: doc.checked_at ? PL_ALL.slice(1) : PL_ALL }), title: "Runs all steps in sequence: check against the stories, draft stories, tests and end-to-end tests, and group them. You review the drafts afterwards" }, some ? "Draft what is missing" : "Draft everything with AI"),
         menuBtn("Add a specification ▾", [{ label: "Upload a specification", hint: "PDF, Word (.docx), Excel, CSV, HTML or text. A new version of a document replaces the old one and shows what changed", ...(spState.busy ? { disabled: true } : {}), onclick: () => input.click() },
           { label: "Read from Confluence…", ...(spState.busy ? { disabled: true } : {}), onclick: pageDialog }, CFG.demo_mode ? { label: "Load a sample specification", onclick: sampleSpec } : null]),
-        menuBtn("⋯", [
+        actions([
           docs.some(x => x.checked_at) ? { label: "Coverage matrix (Excel)", hint: "Requirement → stories → tests, for every document, for reviews and audits", href: `/api/projects/${key}/specs.xlsx` } : null,
           doc.source?.url ? { label: "Open the page in Confluence", href: doc.source.url, target: "_blank" } : null,
           doc.source ? { label: "Read the page again", hint: "Requirements that changed are checked anew", ...(spState.busy ? { disabled: true } : {}), onclick: () => readPage(doc.source.page, doc.source.children) } : null,
@@ -8328,7 +8457,7 @@ function renderSpecs() {
           { label: "Remove from the app", danger: true, onclick: async () => {
             if (!(await ask(`Remove "${doc.name}" and its requirements from the app?`, { title: "Remove specification", ok: "Remove", danger: true }))) return;
             try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, ...SP_FRESH() }); } catch (e) { msg("Error: " + e.message); }
-            renderSpecs(); } }], { title: "More", aria: "More" })),
+            renderSpecs(); } }], { cls: "" })),
       pageNews(spState.changes[doc.id]),
       noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
       doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI finds the right stories more often.") : null),
@@ -8382,7 +8511,9 @@ async function readStd() {
 }
 function openStd(id, view = "contents") {
   Object.assign(stdState, { id, doc: null, view, ch: null, chap: null, page: 0, q: "", hits: null, prev: null, mx: null, mf: "", cmp: null, full: {} });
-  id ? readStd() : renderStandards();
+  if (leave()) scrollTo(0, 0);
+  drawHead();
+  id ? readStd().then(drawHead) : renderStandards();
 }
 // After a change of the scope, the corrections or what may be sent: what depends on it is read again.
 async function stdChanged() { Object.assign(stdState, { chap: null, prev: null, mx: null }); await readStd(); }
@@ -8477,7 +8608,7 @@ function stdLibrary(box) {
 }
 function stdMenu(s) {
   const others = (stdState.list?.standards || []).filter(x => x.id !== s.id);
-  return menuBtn("⋯", [
+  return actions([
     s.applies ? { label: "Conformance matrix (Excel)", hint: "Clause → tests → latest result, with open questions and exclusions", href: `/api/projects/${project()}/standards/${s.id}/matrix.xlsx` } : null,
     s.tests ? { label: "Test cases for automation (JSON)", hint: "The case tables of all designed tests, for data-driven tests", href: `/api/projects/${project()}/standards/${s.id}/cases.json` } : null,
     others.length ? { label: "Compare with another standard…", hint: "Lists changed, added and removed clauses, e.g. between two editions", onclick: () => pickCompare(s, others) } : null,
@@ -8485,7 +8616,7 @@ function stdMenu(s) {
       try { const t = (await api(`/api/standards/${s.id}/shape`)).text; if (navigator.clipboard) { await navigator.clipboard.writeText(t); msg("Copied."); } else copyBox(t); } catch (e) { msg("Error: " + e.message); } } },
     s.file_here ? { label: "Read the document again", hint: "After an update of the app. Your corrections, scope and tests are kept", onclick: async () => { try { await post(`/api/standards/${s.id}/reread`, {}); watchStd(); } catch (e) { msg("Error: " + e.message); } } } : null,
     { label: "Replace the file…", hint: "Reads this standard from another file. Your corrections, scope and tests are kept", onclick: () => { const i = stdFile(f => importStd(f, s.id)); document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000); } },
-    { label: "Remove from the app…", danger: true, onclick: () => removeStd(s) }], { title: "More", aria: "More" });
+    { label: "Remove from the app…", danger: true, onclick: () => removeStd(s) }], { show: 0 });
 }
 async function removeStd(s) {
   try {
@@ -8543,7 +8674,6 @@ function renderStandards() {
     el("span", { class: "pl-n" }, n), el("span", { class: "pl-l" }, label), el("span", { class: "pl-s" + (cls ? " " + cls : "") }, state));
   const at = document.activeElement?.id, cur = document.activeElement?.selectionStart;
   fill(box, el("div", { class: "card" }, el("div", { class: "gap-head" },
-      el("button", { class: "linkish", onclick: () => openStd(null) }, "‹ All standards"),
       list.length > 1 ? stdSel(list.map(s => [s.id, s.name]), d.id, { "aria-label": tr1("Standard"), translate: "no", onchange: e => openStd(e.target.value, stdState.view === "compare" ? "contents" : stdState.view) }) : el("b", { translate: "no" }, d.name),
       el("span", { class: "muted sp-info" }, el("span", { translate: "no" }, d.title), d.edition ? [" · ", el("span", { translate: "no" }, d.edition)] : null, d.pages ? [" · ", el("span", {}, plural(d.pages, "page"))] : null, " · ", el("span", {}, `imported ${ago(d.added_at)}`)),
       stdMenu({ ...d, applies, tests }))),
@@ -8660,10 +8790,10 @@ function stdItem(d, i) {
       el("b", { translate: "no" }, [i.number, i.title].filter(Boolean).join(" ") || "–"), stdPageBtn(i.page), i.was ? el("span", { class: "muted std-small", title: "Kept when the document is read again" }, "Corrected") : null,
       i.checks?.length ? el("span", { class: "bchip", title: "The tests of these clauses are based on it" }, el("span", {}, "Test method for"), " ", el("span", { translate: "no" }, i.checks.slice(0, 3).join(", ") + (i.checks.length > 3 ? " …" : ""))) : null,
       el("span", { class: "bar-r" }, i.kind === "definition" ? el("span", { class: "bchip" }, "Definition") : stdSel(STD_TYPE, i.content, { title: "Type of content: determines how its tests are designed", "aria-label": "Type of content", onchange: e => stdDo(() => post(stdPath(`/items/${i.id}`), { content: e.target.value }, "PATCH")) }),
-        menuBtn("⋯", [{ label: "Correct…", hint: "Number, title and text", onclick: () => editStdItem(d, i) },
+        actions([{ label: "Correct…", hint: "Number, title and text", onclick: () => editStdItem(d, i) },
           i.table ? { label: "Table as Excel", href: stdPath(`/items/${i.id}/table`) } : null,
           i.table ? { label: "Replace the table from Excel or CSV…", onclick: () => up(false) } : null, i.table ? { label: "Add missing rows from Excel or CSV…", hint: "Existing rows stay as they are", onclick: () => up(true) } : null,
-          tested && on ? { label: "Design its tests again", hint: "Replaces its drafts that nobody has edited or approved", onclick: () => designStd([i.id]) } : null], { title: "More", aria: "More" }))),
+          tested && on ? { label: "Design its tests again", hint: "Replaces its drafts that nobody has edited or approved", onclick: () => designStd([i.id]) } : null], { show: 0 }))),
     i.text ? stdText(i) : null,
     i.place && d.file_here ? el("a", { href: stdPic(d.id, i.page, i.place, 3), target: "_blank", rel: "noopener", title: "Open enlarged" }, el("img", { loading: "lazy", class: "std-fig", alt: "", src: stdPic(d.id, i.page, i.place, 1.5) })) : null,
     i.table ? stdTable(d, i) : null);
@@ -8738,7 +8868,7 @@ function stdAbout(u, w) {
   const o = u.overview, line = (l, t) => t ? el("p", {}, el("span", { class: "muted" }, l), " ", el("span", { translate: "no" }, t)) : null;
   const tests = a => Object.keys(u.tests).filter(k => k.startsWith(`all|aspect|${a.id}|`)).length;
   const again = async () => { if (await ask(["Read the standard again and design its tests across clauses again?", "Their drafts that nobody has edited or approved are replaced. Tests of single clauses stay."], { title: "Design the tests of the whole standard again", ok: "Design again" })) designStd([], true, "again"); };
-  return el("div", { class: "card folds std-about" }, el("div", { class: "fold-b" }, el("div", { class: "std-head" }, el("h3", {}, "About this standard"), w?.sendable ? el("span", { class: "bar-r" }, menuBtn("⋯", [{ label: "Read and design again…", hint: "Replaces its drafts across clauses that nobody has edited or approved", onclick: again }], { title: "More", aria: "More" })) : null),
+  return el("div", { class: "card folds std-about" }, el("div", { class: "fold-b" }, el("div", { class: "std-head" }, el("h3", {}, "About this standard"), w?.sendable ? el("span", { class: "bar-r" }, actions([{ label: "Read and design again…", hint: "Replaces its drafts across clauses that nobody has edited or approved", onclick: again }])) : null),
       line("Purpose:", o.purpose), line("Applies to:", o.applies_to), line("Conformance:", o.conformance)),
     o.principles.length ? foldRow("std-principles", "Rules that hold everywhere", o.principles.length, "Included when the tests of the clauses are written.", el("ul", { translate: "no" }, o.principles.map(p => el("li", {}, p)))) : null,
     o.aspects.length ? foldRow("std-aspects", "Aspects tested across clauses", o.aspects.length, null, o.aspects.map(a => el("div", { class: "std-hit" }, el("b", { translate: "no" }, a.title), " ", el("span", { class: "bchip" }, STD_ASPECT[a.kind] || a.kind), " ",
@@ -8770,9 +8900,9 @@ function stdMatrix(d) {
         r.changed ? el("div", { class: "s-mid std-small" }, "The clause was changed after its tests were designed") : null),
       el("td", {}, s ? el("span", { class: "bchip " + s[1] }, s[0]) : null), el("td", {}, el("span", { class: "bchip " + c }, l)),
       el("td", {}, stdTestList(r, t => t.status === "linked" ? [" ", el("button", { class: "linkish", title: "Removes the assignment in this app only. Jira is not changed", onclick: () => stdDo(() => post(stdUse("/link"), { item: r.item, key: t.key, on: false })) }, "Remove")] : null)),
-      el("td", { class: "sp-acts" }, menuBtn("⋯", [{ label: "Assign an existing test…", hint: "Uses the results of a test that is already in Jira. Jira is not changed", onclick: async () => { const k = await askText("Key of the test in Jira that verifies this clause:", "", { title: "Assign an existing test", ok: "Assign", input: { required: true, placeholder: "e.g. SHOP-12" } }); if (k) stdDo(() => post(stdUse("/link"), { item: r.item, key: k, on: true })); } },
+      el("td", { class: "sp-acts" }, actions([{ label: "Assign an existing test…", hint: "Uses the results of a test that is already in Jira. Jira is not changed", onclick: async () => { const k = await askText("Key of the test in Jira that verifies this clause:", "", { title: "Assign an existing test", ok: "Assign", input: { required: true, placeholder: "e.g. SHOP-12" } }); if (k) stdDo(() => post(stdUse("/link"), { item: r.item, key: k, on: true })); } },
         { label: r.tests.length ? "Design its tests again" : "Design its tests", hint: r.tests.length ? "Replaces its drafts that nobody has edited or approved" : null, onclick: () => designStd([r.item]) },
-        { label: "Does not apply", onclick: () => stdDo(() => post(stdUse("/scope"), { items: [r.item], on: false })) }], { title: "More", aria: "More" }))); }, { page: 60 });
+        { label: "Does not apply", onclick: () => stdDo(() => post(stdUse("/scope"), { items: [r.item], on: false })) }], { show: 0 }))); }, { page: 60 });
   return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All", n), Object.entries(STD_STATE).filter(([k]) => m.totals[k]).map(([k, [l]]) => seg(k, l, m.totals[k])), m.changed ? seg("changed", "Changed", m.changed) : null),
       must.length ? el("span", { class: "muted" }, `${ok} of ${must.length} mandatory clauses passed`) : null,
       el("span", { class: "bar-r" }, el("a", { href: stdUse("/matrix.xlsx"), download: "" }, el("button", { tabindex: "-1" }, "Excel")))),
@@ -9449,15 +9579,15 @@ async function saveUpdatePrefs(patch) {
 }
 
 // `section`: the title of the part to show
-async function openSettings(section) {
+async function openSettings(section, keep = false) {
   closePicker();
-  showTab("settings");
-  if (!section) return;
-  for (let i = 0; i < 60; i++) {
-    const at = document.querySelector(`#settings .set-sec[data-title="${section.toLowerCase()}"]`);
-    if (at) return at.scrollIntoView({ block: "start" });
-    await new Promise(r => setTimeout(r, 100));
-  }
+  if (!keep) settingsQuery = "";
+  if (section) SETSEC = PLACES.settings[1].flatMap(g => g[1]).some(([id]) => id === section.toLowerCase()) ? section.toLowerCase() : SETSEC;
+  $(".shell").classList.remove("side-open");
+  const there = onPage("settings") && $("#settings").childElementCount;
+  const loaded = showTab("settings", !there);
+  if (there) { const q = $("#set-q"); if (q && !keep) q.value = ""; filterSettings(); scrollTo(0, 0); }
+  await loaded;
 }
 
 // ------------------------------------------------------------ setup assistant
@@ -10141,14 +10271,16 @@ function filterSettings() {
       const ok = !words.length || titleHit || words.every(w => f.dataset.text.includes(w));
       f.style.display = ok ? "" : "none"; shown += ok;
     });
-    sec.style.display = shown ? "" : "none";
-    const link = document.querySelector(`#settings .set-nav a[data-sec="${sec.id.slice(4)}"]`);
-    if (link) link.style.display = shown ? "" : "none";
-    any ||= !!shown;
+    sec.hidden = words.length ? !shown : sec.dataset.title !== SETSEC;
+    any ||= !sec.hidden;
   });
-  const upd = $("#update-card"); if (upd) upd.style.display = words.length ? "none" : "";
-  if ($("#settings-none")) $("#settings-none").style.display = any ? "none" : "";
+  document.querySelectorAll("#settings .set-card").forEach(c => { c.hidden = !!words.length || "#" + c.id !== SETSEC; any ||= !c.hidden; });
+  if ($("#settings-none")) $("#settings-none").hidden = any;
+  // the cards save by themselves
+  const bar = $("#settings .savebar"); if (bar) bar.hidden = SETSEC.startsWith("#") && !words.length && !CFG.settings_need_token && !setDirty;
 }
+// Something was entered and not saved yet: it stays when another part or page is opened.
+let setDirty = false;
 // "Write tests in": English, Türkçe, or any other language typed in
 function langPicker(value, onChange) {
   const cur = (value || "").trim();
@@ -10253,6 +10385,7 @@ async function checkJira(headers, collect) {
 }
 async function loadSettings() {
   const cur = await api("/api/settings");
+  setDirty = false;
   clearSecrets = new Set();
   const inputs = {};
   const modelLoaders = [], picks = [], pickNotes = [];
@@ -10386,31 +10519,21 @@ async function loadSettings() {
       await loadSettings();
       scrollTo(0, at);
       $("#settings-status").textContent = CFG.jira_configured && CFG.ai_configured
-        ? "✓ Saved. Go to Coverage report to analyze a project."
+        ? "✓ Saved"
         : "✓ Saved. Still missing: " + [!CFG.jira_configured && "Jira address/token", !CFG.ai_configured && "AI server address"].filter(Boolean).join(", ");
     } catch (e) { msg(""); $("#settings-status").textContent = "Not saved: " + e.message; }
   };
 
-  const nav = el("nav", { class: "set-nav" },
-    el("input", { type: "search", class: "search", placeholder: "Search settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); } }),
-    el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "Setup assistant"),
-    el("a", { href: "#update-card", onclick: e => jump(e, "update-card") }, "About & updates"),
-    SETTINGS_FORM.map((sec, i) => el("a", { href: "#sec-" + i, "data-sec": i, onclick: e => jump(e, "sec-" + i) }, sec.title)),
-    el("a", { href: "#usage-card", onclick: e => jump(e, "usage-card") }, "AI usage"),
-    el("a", { href: "#diag-card", onclick: e => jump(e, "diag-card") }, "Diagnostics"),
-    el("a", { href: "#data-card", onclick: e => jump(e, "data-card") }, "Stored data"),
-    el("a", { href: "#backup-card", onclick: e => jump(e, "backup-card") }, "Backup"));
-  const jump = (e, id) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   // saved settings this version could not use: named, so they can be entered again
   const labelOf = k => SETTINGS_FORM.flatMap(x => x.fields).find(f => f.k === k)?.label || k;
   const leftOut = (cur.left_out || []).length ? el("div", { class: "banner" }, el("b", {}, "Some saved settings could not be used and have their default value: "),
     cur.left_out.map((k, i) => [i ? ", " : "", el("span", {}, labelOf(k))]), ". ", el("span", {}, "Check them below and save.")) : null;
-  fill($("#settings"), el("div", { class: "set-layout" }, nav, el("div", { class: "set-main" }, leftOut,
-    el("div", { class: "card", id: "update-card" }),
-    el("p", { class: "muted" }, "Values saved here override the .env file and apply immediately. ",
-      "Tokens and API keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."),
-    el("div", { id: "settings-none", class: "empty", style: "display:none" }, "No setting matches."),
-    ...SETTINGS_FORM.map((sec, i) => el("div", { class: "card set-sec", id: "sec-" + i, "data-title": sec.title.toLowerCase() },
+  const touched = () => { if (!setDirty) { setDirty = true; filterSettings(); } $("#settings-status").textContent = "Not saved yet"; };
+  fill($("#settings"), el("div", { class: "set-main" }, leftOut,
+    el("div", { class: "toolbar" }, el("input", { type: "search", id: "set-q", class: "search", placeholder: "Search all settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); drawNav(); } })),
+    el("div", { class: "card set-card", id: "update-card" }),
+    el("div", { id: "settings-none", class: "empty", hidden: "" }, "No setting matches."),
+    ...SETTINGS_FORM.map((sec, i) => el("div", { class: "card set-sec", id: "sec-" + i, "data-title": sec.title.toLowerCase(), oninput: touched, onchange: touched },
       el("h3", {}, sec.title),
       sec.note ? el("p", { class: "muted", style: "margin-top:-4px" }, sec.note) : null,
       sec.fields.some(f => f.pick) ? (n => { pickNotes.push(n); return n; })(el("p", { class: "muted jp-note" })) : null,
@@ -10421,14 +10544,14 @@ async function loadSettings() {
         sec.test === "ai" ? [" ", el("button", { type: "button", title: "Both analyze the same stories; you see the answers side by side", onclick: () => compareModels(cur, useModel) }, "Compare two models…")] : null,
         result[sec.test]) : null,
       sec.extra?.(headers, collect))),
-    el("div", { class: "card", id: "usage-card" }),
-    el("div", { class: "card", id: "diag-card" }),
-    el("div", { class: "card", id: "data-card" }),
-    el("div", { class: "card", id: "backup-card" }),
+    el("div", { class: "card set-card", id: "usage-card" }),
+    el("div", { class: "card set-card", id: "diag-card" }),
+    el("div", { class: "card set-card", id: "data-card" }),
+    el("div", { class: "card set-card", id: "backup-card" }),
     el("div", { class: "savebar" },
       CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
       el("button", { class: "primary", onclick: save }, "Save settings"),
-      el("span", { id: "settings-status", class: "muted" })))));
+      el("span", { id: "settings-status", class: "muted" }), el("span", { class: "muted set-where", title: "Values saved here override the .env file and apply immediately." }, "Tokens and keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."))));
   filterSettings();
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
@@ -10935,11 +11058,6 @@ async function analyze(all) {
   watchJob(key);
 }
 $("#analyze").onclick = () => analyze(false);
-fill($("#analyze-more"), menuBtn("▾", [
-  { label: "Analyze new and changed stories", hint: "Stories that have not changed since the last run keep that result.", onclick: () => analyze(false) },
-  { label: "Analyze every story again", hint: "Also the unchanged ones, e.g. after changing the model.", onclick: () => analyze(true) }],
-  { cls: "primary", title: "More ways to analyze", aria: "More ways to analyze" }));
-
 function watchJob(key) {
   clearTimeout(jobTimer); jobProject = key;
   const tick = async () => {
@@ -11022,6 +11140,8 @@ const CATS = {
   not_analysed: { label: "Not analysed",              d: "AI request failed; see the reason" },
 };
 let lastReport = null, catFilter = null;
+// Stories opened in the table.
+const repOpen = new Set();
 const badge = c => el("span", { class: "badge c-" + c }, (CATS[c] || { label: c }).label);
 
 // Which acceptance criteria of a story the tests check, and by which test
@@ -11044,29 +11164,38 @@ function renderReport(r) {
   const rows = r.requirements.filter(q => !catFilter || q.category === catFilter);
   const th = r.thresholds || {};
   // one row per story; the table is drawn a page at a time and searched in the data
-  const reportRow = q => el("tr", {},
-        el("td", {}, jk(q.key), " ", el("span", { class: "muted" }, `[${q.type}]`), el("div", { translate: "no" }, q.summary),
-          (q.related_ncrs || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Related NCRs:"),
-            q.related_ncrs.map(n => el("div", { class: "maybe-row", title: n.summary },
-              jk(n.key, "ncr-tag" + (n.open ? " open" : "")), el("span", { class: "muted" }, n.status)))) : null),
-        el("td", {}, badge(q.category), q.earlier_result ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The last analysis of this story failed; the previous result is shown. Analyze the project again to update it." }, "Earlier result") : null),
-        el("td", {}, q.linked_tests.length ? linkedTests(q) : el("span", { class: "s-bad" }, "none"),
-          (q.tests_to_review || []).length ? el("div", { class: "s-mid", style: "font-size:12px;margin-top:4px", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + q.tests_to_review.join(", ")) : null,
-          (q.possible_tests || []).length ? el("div", { class: "maybe" }, el("div", { class: "muted" }, "Possibly covered by (not linked):"),
-            q.possible_tests.map(t => el("div", { class: "maybe-row" },
-              el("span", { title: t.summary }, `${t.key} `, el("span", { class: "muted" }, `${Math.round(t.similarity * 100)}%`)),
-              el("button", { class: "small", title: `Link ${t.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, t, q) }, "Link")))) : null),
-        el("td", { class: "score " + scoreClass(q.coverage_score) }, q.coverage_score),
-        el("td", {}, criteriaOf(q), q.missing_scenarios.length ? el("ul", { translate: "no" }, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("span", { class: "muted" }, "–"),
-          (q.suggested_titles || []).length ? el("a", { href: "#", class: "drafts-link", title: q.suggested_titles.join("\n"), onclick: e => { e.preventDefault(); openDrafts(q.key); } },
-            `${q.suggested_titles.length} test draft${q.suggested_titles.length === 1 ? "" : "s"} to review →`) : null));
+  const reportRow = q => {
+    const drafts = (q.suggested_titles || []).length, maybe = q.possible_tests || [], stale = q.tests_to_review || [], ncrs = (q.related_ncrs || []).filter(n => n.open).length;
+    const row = el("tr", {}), more = el("tr", { class: "rep-more", hidden: "" }), box = el("tbody", { class: "rep" }, row, more);
+    const part = (title, ...body) => el("div", {}, el("h4", {}, title), body);
+    const details = () => el("td", { colspan: 6 }, el("div", { class: "rep-d" },
+      part("Not tested yet", criteriaOf(q), q.missing_scenarios.length ? el("ul", { translate: "no" }, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("p", { class: "muted" }, "Nothing is missing.")),
+      part("Linked tests", q.linked_tests.length ? linkedTests(q) : el("p", { class: "muted" }, "No test is linked with this story."), stale.length ? el("div", { class: "s-mid", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + stale.join(", ")) : null,
+        maybe.length ? [el("h4", {}, "Possibly covered by (not linked)"), maybe.map(m => el("div", { class: "maybe-row" }, jk(m.key), el("span", { translate: "no" }, m.summary), el("span", { class: "muted" }, `${Math.round(m.similarity * 100)}%`),
+          el("button", { class: "small", title: `Link ${m.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, m, q) }, "Link…")))] : null),
+      (q.related_ncrs || []).length ? part("Related NCRs", q.related_ncrs.map(n => el("div", { class: "maybe-row" }, jk(n.key), el("span", { translate: "no" }, n.summary), el("span", { class: "muted" }, n.status)))) : null));
+    const turn = () => { const on = more.hidden; if (on && !more.childElementCount) more.append(details()); more.hidden = !on; on ? repOpen.add(q.key) : repOpen.delete(q.key); draw(); };
+    const draw = () => {
+      const act = opens(turn); row.className = act.class; row.onclick = act.onclick;
+      fill(row, el("td", {}, el("div", { class: "rep-s" }, el("button", { type: "button", class: "gr-tw", "aria-expanded": String(!more.hidden), "aria-label": tr1("Details"), onclick: turn }, more.hidden ? "▸" : "▾"), el("div", {}, jk(q.key), " ", el("span", { class: "kind-tag" }, q.type), " ", el("span", { translate: "no" }, q.summary)))),
+        el("td", {}, badge(q.category), q.earlier_result ? el("div", { class: "s-mid pf-sub", title: "The last analysis of this story failed; the previous result is shown. Analyze the project again to update it." }, "Earlier result") : null),
+        el("td", { class: "num score " + scoreClass(q.coverage_score) }, q.coverage_score),
+        el("td", { class: "num" }, q.linked_tests.length || el("span", { class: "s-bad" }, "0"), stale.length ? el("span", { class: "s-mid", title: "The story changed after these tests were last edited" }, " ⚠") : null, !q.linked_tests.length && maybe.length ? el("div", { class: "muted pf-sub" }, plural(maybe.length, "possible test")) : null),
+        el("td", { class: "num" }, q.missing_scenarios.length || el("span", { class: "muted" }, "0")),
+        el("td", { class: "rep-a" }, ncrs ? el("span", { class: "s-mid pf-sub" }, plural(ncrs, "open NCR")) : null, drafts ? el("button", { type: "button", class: "small", title: q.suggested_titles.join("\n"), onclick: () => openDrafts(q.key) }, `Review ${plural(drafts, "draft")}`) : null));
+    };
+    if (repOpen.has(q.key)) { more.append(details()); more.hidden = false; }
+    draw();
+    return box;
+  };
   const rowText = q => [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.criteria || []).map(c => c.text), ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase();
-  const tbody = el("tbody"), foot = el("div", { class: "more-rows" });
+  const tbody = el("table", { id: "report-table" }), foot = el("div", { class: "more-rows" });
   const texts = new Map();
   function showRows() {
     const words = searchWords("report-search");
     const list = words.length ? rows.filter(q => { if (!texts.has(q)) texts.set(q, rowText(q)); return words.every(w => texts.get(q).includes(w)); }) : rows;
     pagedList(tbody, list, reportRow, { foot });
+    tbody.prepend(el("thead", {}, el("tr", {}, ["Story", "Result", ["Score"], ["Tests"], ["Not tested yet"], ""].map(h => Array.isArray(h) ? el("th", { class: "num" }, h[0]) : el("th", {}, h)))));
     const h = $("#report-hits"); if (h) h.textContent = words.length ? `${list.length} of ${rows.length} match` : "";
   }
   const tk = t.tokens, dl = `/api/projects/${r.project}`;
@@ -11089,9 +11218,7 @@ function renderReport(r) {
       el("span", { class: "bar-r" }, el("span", { id: "report-hits", class: "muted" }), dataSearch("report-search", "Search stories, tests, scenarios…", () => showRows()),
       menuBtn("Export ▾", [{ label: "Coverage report (Markdown)", hint: catFilter ? CATS[catFilter].label : null, href: `${dl}/report?format=md${catFilter ? "&category=" + catFilter : ""}`, target: "_blank" },
         { label: "Traceability matrix (Excel)", hint: "Requirements, tests and NCRs with coverage, for audits", href: `${dl}/traceability.xlsx` }]))),
-    rows.length ? [el("table", { id: "report-table" },
-      el("thead", {}, el("tr", {}, ["Story", "Status", "Linked tests", "Score", "Missing scenarios"].map(h => el("th", {}, h)))),
-      tbody), foot] :
+    rows.length ? [tbody, foot] :
       el("div", { class: "empty" }, "No stories in this group."),
     (r.skipped_duplicates || []).length ? el("div", { style: "height:10px" }) : null,
     (r.skipped_duplicates || []).length ? folds(foldRow("dups", "Suggestions skipped as duplicates", r.skipped_duplicates.length, "too similar to an existing test or draft",
@@ -11321,8 +11448,8 @@ async function loadDrafts() {
       el("button", { class: "linkish", title: "Select the drafts shown (after filters and search) to change them together", onclick: () => {
         const open = searched().filter(d => d.status !== "published");
         const all = open.every(d => draftSel.has(d.id));
-        open.forEach(d => all ? draftSel.delete(d.id) : draftSel.add(d.id)); loadDrafts(); } }, "Select shown"),
-      ds.some(d => d.status === "draft") ? el("button", { class: "linkish", title: "Approve the drafts shown (after filters and search) that are awaiting review", onclick: () => bulk(searched(), "approve") }, "Approve shown pending") : null) : null,
+        open.forEach(d => all ? draftSel.delete(d.id) : draftSel.add(d.id)); loadDrafts(); } }, "Select all shown"),
+      ds.some(d => d.status === "draft") ? el("button", { class: "linkish", title: "Approve the drafts shown (after filters and search) that are awaiting review", onclick: () => bulk(searched(), "approve") }, "Approve all shown") : null) : null,
     pubRun ? el("div", { class: "card pub-run", role: "status" },
       el("b", {}, `Creating test cases in Jira: ${pubRun.done} of ${pubRun.total}`), pubRun.key === project() ? null : el("span", { class: "muted", translate: "no" }, ` ${pubRun.key}`),
       el("div", { class: "bar" }, el("div", { style: `width:${Math.max(3, 100 * pubRun.done / pubRun.total)}%` }))) : null,
@@ -11617,15 +11744,17 @@ async function createAnyway(btn, key, d) {
   } catch (e) { btn.disabled = false; msg("Error: " + e.message); }
 }
 const draftText = d => { const t = d.test; return [t.title, t.covers, t.source?.name, t.source?.clause, t.scenario, t.type, t.preconditions, d.jira_key, ...t.steps.flatMap(s => [s.action, s.expected])].join(" ").toLowerCase(); };
+// Drafts opened in a list of titles.
+const draftOpen = new Set();
 function draftCard(d, cat, compact) {
   const t = d.test;
-  const locked = d.status === "published", on = "test:" + d.id, talks = !locked && fbState.open.has(on);
-  if (talks) compact = false;
+  const locked = d.status === "published", on = "test:" + d.id, talks = !locked && fbState.open.has(on), folds = compact, turn = () => { draftOpen.has(d.id) ? draftOpen.delete(d.id) : draftOpen.add(d.id); loadDrafts(); };
+  if (talks || draftOpen.has(d.id)) compact = false;
   const card = el("div", { class: "card dcard draft-" + d.status, "data-text": draftText(d) },
-    el("div", { class: "draft-head" },
+    el("div", { class: "draft-head" + (folds ? " go-row" : ""), onclick: e => { if (folds && !e.target.closest("a, button, input, textarea") && !getSelection().toString()) turn(); } },
       el("div", {},
         el("h3", {}, locked ? null : el("input", { type: "checkbox", class: "dsel", title: "Select for changing several drafts at once", ...(draftSel.has(d.id) ? { checked: "" } : {}),
-          onchange: e => { e.target.checked ? draftSel.add(d.id) : draftSel.delete(d.id); loadDrafts(); } }), t.title),
+          onchange: e => { e.target.checked ? draftSel.add(d.id) : draftSel.delete(d.id); loadDrafts(); } }), folds ? el("button", { type: "button", class: "dr-open", "aria-expanded": String(!compact), title: compact ? "Show the steps" : "Hide the steps", onclick: turn }, el("i", { "aria-hidden": "true" }, compact ? "▸" : "▾"), t.title) : t.title),
         (t.labels || []).length || (t.components || []).length || t.assignee?.id || t.test_set?.key ? el("div", { class: "dmeta" },
           t.assignee?.id ? el("span", { class: "ftype", title: "Assignee in Jira" }, "👤 ", el("span", { translate: "no" }, t.assignee.name || t.assignee.id)) : null,
           t.test_set?.key ? el("span", { class: "ftype", title: "Test set it joins in Jira" }, "▣ ", el("span", { translate: "no" }, `${t.test_set.key} ${t.test_set.name || ""}`.trim())) : null,
@@ -11638,8 +11767,7 @@ function draftCard(d, cat, compact) {
         t.scenario && !compact ? el("div", {}, "Scenario: " + t.scenario) : null,
         (t.criteria || []).length && !compact ? el("div", {}, el("span", {}, t.criteria.length === 1 ? "Checks the criterion:" : "Checks the criteria:"), " ", el("span", { translate: "no" }, t.criteria.join(" · "))) : null),
       locked ? null : el("div", { class: "actions" },
-        el("button", { onclick: () => edit(d, card) }, "Edit"),
-        fbButton(on, d.feedback, loadDrafts),
+        compact ? null : [el("button", { onclick: () => edit(d, card) }, "Edit"), fbButton(on, d.feedback, loadDrafts)],
         d.status === "draft" ? [
           el("button", { onclick: e => askReject(d, e.target.closest(".actions")) }, "Reject"),
           el("button", { class: "primary", onclick: () => review(d.id, "approve") }, "Approve")]

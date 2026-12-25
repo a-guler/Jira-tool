@@ -1420,11 +1420,30 @@ async fn news_done(State(app): State<AppState>, Json(b): Json<NewsDone>) -> ApiR
     Ok(Json(json!({"ok": true})))
 }
 
-/// One card per pinned project: latest numbers, what changed, drafts waiting, running analysis.
-async fn overview(State(app): State<AppState>) -> ApiResult<Json<Value>> {
-    let prefs = app.prefs();
+#[derive(Deserialize)]
+struct OverviewOf {
+    /// Only this project, pinned or not.
+    project: Option<String>,
+}
+
+/// One card per pinned project, or for the one asked for: latest numbers, what changed, drafts
+/// waiting, running analysis.
+async fn overview(
+    State(app): State<AppState>,
+    Query(q): Query<OverviewOf>,
+) -> ApiResult<Json<Value>> {
+    let mut shown = app.prefs().pinned;
+    if let Some(key) = q.project {
+        shown.retain(|p| p.key == key);
+        if shown.is_empty() {
+            shown.push(PinnedProject {
+                key,
+                name: String::new(),
+            });
+        }
+    }
     let mut out = Vec::new();
-    for p in &prefs.pinned {
+    for p in &shown {
         let long = app.store.history(&p.key, 12)?;
         let hist = &long[long.len().saturating_sub(2)..];
         let latest = hist.last().cloned();
