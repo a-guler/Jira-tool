@@ -92,6 +92,55 @@ pub fn execution_stats(items: &[Value]) -> Value {
     })
 }
 
+/// The issues linked with an NCR, once each.
+fn links_of(n: &Issue) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let new = n.links.iter().filter(|l| seen.insert(&l.key));
+    new.map(|l| json!({"key": l.key, "type": l.issue_type}))
+        .collect()
+}
+
+/// Say of each listed NCR which story it is linked with and which tests show that it is fixed: those
+/// linked with it, else those of its story. Titles come from the last report.
+fn with_story_and_tests(ncrs: &mut Value, report: Option<&Value>, test_type: &str) {
+    let rows = report.and_then(|r| r["requirements"].as_array());
+    let rows = || rows.into_iter().flatten();
+    let tests = || rows().filter_map(|r| r["linked_test_info"].as_array());
+    let titles: HashMap<&str, &str> = tests()
+        .flatten()
+        .filter_map(|t| Some((t["key"].as_str()?, t["summary"].as_str()?)))
+        .collect();
+    let named = |k: &str| json!({"key": k, "summary": titles.get(k)});
+    for list in ["to_verify", "open_list"] {
+        for n in ncrs[list].as_array_mut().into_iter().flatten() {
+            let links = n["links"].take();
+            let links = || links.as_array().into_iter().flatten();
+            let key = |l: &Value| l["key"].as_str().unwrap_or_default().to_string();
+            let is_test = |l: &&Value| l["type"].as_str().is_some_and(|t| norm(t) == test_type);
+            let own: Vec<String> = links().filter(is_test).map(key).collect();
+            let stories: Vec<&Value> = rows()
+                .filter(|r| links().any(|l| l["key"] == r["key"]))
+                .collect();
+            let about = |l: &Value| {
+                let row = stories.iter().find(|r| r["key"] == l["key"]);
+                json!({"key": l["key"], "summary": row.map(|r| r["summary"].clone())})
+            };
+            n["linked"] = links().filter(|l| !is_test(l)).map(about).collect();
+            let of_story = stories
+                .iter()
+                .filter_map(|r| r["linked_tests"].as_array())
+                .flatten()
+                .filter_map(|t| t.as_str().map(String::from));
+            let tests: std::collections::BTreeSet<String> = match own.is_empty() {
+                true => of_story.collect(),
+                false => own.into_iter().collect(),
+            };
+            n["tests"] = tests.iter().map(|k| named(k)).collect();
+            n.as_object_mut().map(|o| o.remove("links"));
+        }
+    }
+}
+
 /// NCR figures over the last `days`: opened, closed and verified, a weekly trend, open ones by
 /// severity and the oldest open ones, and the state of the last verification check.
 pub fn ncr_stats(
@@ -164,6 +213,7 @@ pub fn ncr_stats(
             .take(NCR_LIST)
             .map(|n| {
                 json!({
+                    "links": links_of(n), "fix_versions": n.release_versions(),
                     "key": n.key, "summary": n.summary, "status": n.status, "severity": n.severity,
                     "components": n.components, "assignee": n.assignee, "age_days": age(n),
                     "created": n.created.get(..10).unwrap_or_default(),
@@ -219,6 +269,7 @@ pub fn ncr_stats(
                 "resolved": n.resolved.get(..10).unwrap_or_default(),
                 "days_since": resolved(n).map(|r| days_between(r, today)),
                 "check": check_status.get(n.key.as_str()),
+                "links": links_of(n), "fix_versions": n.release_versions(),
             })
         })
         .collect();
@@ -309,6 +360,10 @@ impl Analyzer {
         let (ncrs, ncr_note) = ncrs?;
         let verification = self.last_verification(project)?;
         let marks = self.store.ncr_marks(project)?;
+        let mut ncrs = ncr_stats(&ncrs, verification.as_ref(), &marks, days, today);
+        let report = self.store.latest_report(project)?;
+        let test_type = norm(&self.s.test_issue_type);
+        with_story_and_tests(&mut ncrs, report.as_ref(), &test_type);
         Ok(json!({
             "project": project,
             "days": days,
@@ -316,7 +371,7 @@ impl Analyzer {
             "today": today.to_string(),
             "execution": exec,
             "items": items,
-            "ncrs": ncr_stats(&ncrs, verification.as_ref(), &marks, days, today),
+            "ncrs": ncrs,
             "ncr_note": ncr_note,
         }))
     }
@@ -580,7 +635,7 @@ impl Analyzer {
         from: &str,
         summary: &str,
         tests: &[String],
-        plan: &str,
+        more: &crate::release::ExecChoices,
     ) -> Result<Value> {
         let _writing = self
             .store
@@ -598,7 +653,7 @@ impl Analyzer {
             tests.len(),
             if tests.len() == 1 { "" } else { "s" }
         );
-        self.create_execution_in(project, &versions, summary, &description, tests, plan)
+        self.create_execution_in(project, &versions, summary, &description, tests, more)
             .await
     }
 }
@@ -621,6 +676,33 @@ mod tests {
             severity: severity.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn an_ncr_names_its_story_and_tests() {
+        let link = |key: &str, ty: &str| crate::models::Link {
+            link_type: "Relates".into(),
+            direction: "outward".into(),
+            key: key.into(),
+            issue_type: ty.into(),
+        };
+        let mut own = ncr("N-1", "2026-01-01", "2026-01-05", "2");
+        own.links = vec![link("S-1", "Story"), link("T-9", "Test")];
+        let mut by_story = ncr("N-2", "2026-01-01", "", "2");
+        by_story.links = vec![link("S-1", "Story")];
+        let report = json!({"requirements": [{"key": "S-1", "summary": "Cart", "linked_tests": ["T-1"],
+            "linked_test_info": [{"key": "T-1", "summary": "Add to cart"}]}]});
+        let none = HashMap::new();
+        let mut v = ncr_stats(&[own, by_story], None, &none, 30, d("2026-01-10"));
+        with_story_and_tests(&mut v, Some(&report), "test");
+        let (a, b) = (&v["to_verify"][0], &v["open_list"][0]);
+        assert_eq!(a["linked"], json!([{"key": "S-1", "summary": "Cart"}]));
+        assert_eq!(a["tests"][0]["key"], "T-9");
+        // without a test of its own: those of its story
+        assert_eq!(
+            b["tests"],
+            json!([{"key": "T-1", "summary": "Add to cart"}])
+        );
     }
 
     #[test]

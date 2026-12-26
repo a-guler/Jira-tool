@@ -144,6 +144,55 @@ async fn regression_execution_and_jira_log() {
 }
 
 #[tokio::test]
+async fn tests_go_into_an_execution_with_assignee_and_date() {
+    let base = serve().await;
+    let c = jira_test_assistant::http::client();
+    let post = |body: Value| {
+        let r = c.post(format!("{base}/api/projects/SHOP/executions"));
+        r.json(&body).send()
+    };
+    let r = post(
+        json!({"tests": ["SHOP-102"], "summary": "New tests", "version": "2.4",
+        "assignee": {"id": "u-ayse", "name": "Ayşe Demir"}, "due": "2020-01-10"}),
+    );
+    let r = r.await.unwrap();
+    assert_eq!(r.status(), 200);
+    let r: Value = r.json().await.unwrap();
+    assert_eq!(r["assign_error"], Value::Null);
+    let key = r["key"].as_str().unwrap().to_string();
+    let e = get_json(&c, format!("{base}/api/projects/SHOP/executions/{key}")).await;
+    assert_eq!(e["assignee"], "Ayşe Demir");
+    assert_eq!(
+        (&e["due_date"], &e["due_source"]),
+        (&json!("2020-01-10"), &json!("mine"))
+    );
+    // it is past its date: that waits now
+    let w = get_json(&c, format!("{base}/api/waiting?project=SHOP")).await;
+    let late = w["SHOP"]["overdue"].as_array().unwrap();
+    assert!(late.iter().any(|k| k == key.as_str()), "{w}");
+    // another test joins the same execution
+    let r: Value = post(json!({"tests": ["SHOP-103"], "into": key}))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        (r["key"].as_str(), &r["added"]),
+        (Some(key.as_str()), &json!(true))
+    );
+    let e = get_json(&c, format!("{base}/api/projects/SHOP/executions/{key}")).await;
+    assert_eq!(e["tests"].as_array().unwrap().len(), 2, "{e}");
+    // a date that is none, and no tests
+    for bad in [
+        json!({"tests": ["SHOP-102"], "due": "soon"}),
+        json!({"tests": []}),
+    ] {
+        assert_eq!(post(bad).await.unwrap().status(), 400);
+    }
+}
+
+#[tokio::test]
 async fn bulk_edit_drafts_and_create_anyway() {
     let base = serve().await;
     let c = jira_test_assistant::http::client();

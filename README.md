@@ -155,7 +155,12 @@ menu level, and a page has the same name everywhere.
 | **Settings** | one page per topic, with a search over all of them |
 
 - The **Overview of a project** shows how many stories have a test and what to do next, with one button for each item.
-  **Analyze all stories again…** is there too.
+  **Analyze all stories again…** is there too. Failed tests, overdue test executions and a release that is near, late or
+  at risk are read from Jira a moment after the page is shown.
+- After an action that has a natural next step, a line above the page offers it: new tests → **Add to a test execution…**
+  (a new or an open one), a new test execution → **Run now**, results sent → **Report…** for failed tests without a bug or NCR.
+- A story counts as tested as soon as a test is created for it or linked with it in the app; the next analysis then checks
+  what the test covers.
 - A page shows one headline, one list and the next step. A list has one line per entry: click it for the details. Filters that
   are needed less often are behind **Filter** (the number shows how many are set), and sections at the end of a page are closed.
 - The project is chosen at the top of the menu, with **Analyze project** below it. A number next to a page counts what is
@@ -470,12 +475,13 @@ Each test shows why it was picked, whether it may need updating first, and its *
 (passed / failed, and in which execution), wherever it was run (see *Which result counts*).
 A test that **did not pass in its last run is a must**, whatever it covers.
 
-**Create test execution**: tick the tiers (must, should, could), name it and click
-*Create test execution with N tests*. The app creates a Test Execution issue with the release as
+**Create test execution**: tick the tiers (must, should, could) and click
+*Create test execution with N tests…*. The dialog asks for the name and, if you like, the assignee, the due
+date (kept in the app) and the test plan. The app creates a Test Execution issue with the release as
 fix version and adds the tests: as Xray test runs (Xray on Data Center / Server, or Xray Cloud with
 its API key), otherwise as issue links. The button then shows *✓ Created KEY* and stays off for the
-same tests and name, so a second click cannot create the execution twice; change the tiers or the
-name to create another. With **Test plan**, the execution is put into an open Xray test plan of the project,
+same tests, so a second click cannot create the execution twice; change the tiers to create another.
+**Run now** opens it for running. With **Test plan**, the execution is put into an open Xray test plan of the project,
 and tests that the plan lacks are added to it; when Jira refuses that, the execution stays and the reason
 is shown. You can still copy the JQL (`key in (…)`) or download the
 list as CSV. Stories in the release without any test are listed separately.

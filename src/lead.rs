@@ -794,6 +794,60 @@ pub fn plan_dates(store: &crate::store::Store) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Set (or with "" remove) the own date of a plan or execution. False: too many are kept.
+pub fn keep_date(store: &crate::store::Store, issue: &str, date: &str) -> Result<bool> {
+    let mut kept = true;
+    store.change_setting("plan_dates", |old| {
+        let mut dates = match old {
+            Some(Value::Object(m)) => m,
+            _ => Default::default(),
+        };
+        if date.is_empty() {
+            dates.remove(issue);
+        } else if !dates.contains_key(issue) && dates.len() >= 5000 {
+            kept = false;
+        } else {
+            dates.insert(issue.to_string(), json!(date));
+        }
+        Ok(Value::Object(dates))
+    })?;
+    Ok(kept)
+}
+
+/// Days before its date that a release is named among what waits.
+const RELEASE_NEAR: i64 = 14;
+
+/// What waits in a project's test runs and releases: the tests that failed and have not passed
+/// since, the open executions past their date, and the next release when it is near, late or at
+/// risk.
+pub fn waiting(plans: &[Value], releases: &[Value]) -> Value {
+    let execs = || plans.iter().filter(|i| i["kind"] == "execution");
+    let keys = |l: Vec<&Value>| -> Vec<Value> { l.iter().map(|i| i["key"].clone()).collect() };
+    let failed = |e: &Value| -> BTreeSet<String> {
+        let l = e["runs"]["failed_tests"].as_array().into_iter().flatten();
+        l.filter_map(|t| t.as_str().map(String::from)).collect()
+    };
+    let tests: BTreeSet<String> = execs().flat_map(failed).collect();
+    let of = execs().filter(|e| !failed(e).is_empty()).collect();
+    let late = execs().filter(|e| e["overdue"] == true).collect();
+    let next = releases.iter().find(|r| {
+        let near = r["days_left"].as_i64().is_some_and(|d| d <= RELEASE_NEAR);
+        near || r["level"] == "risk"
+    });
+    json!({
+        "failed_tests": tests.len(),
+        "failed_in": keys(of),
+        "overdue": keys(late),
+        "open": execs().filter(|e| e["done"] != true)
+            .map(|e| json!({"key": e["key"], "summary": e["summary"]}))
+            .collect::<Vec<_>>(),
+        "release": next.map(|r| json!({
+            "name": r["version"], "days_left": r["days_left"], "level": r["level"],
+            "reason": r["reasons"][0],
+        })),
+    })
+}
+
 /// The date a plan or execution is judged by, with where it came from: Jira's due date, else a
 /// planned end date field, else the lead's own date, else its release's date (with the release).
 pub fn target_date(
@@ -1608,6 +1662,26 @@ pub fn status_xlsx(
 mod tests {
     use super::*;
     use crate::models::{Link, Version};
+
+    #[test]
+    fn what_waits_in_the_runs() {
+        let exec = |key: &str, failed: &[&str], overdue: bool| json!({"key": key, "kind": "execution", "overdue": overdue, "runs": {"failed_tests": failed}});
+        let plans = [
+            exec("E-1", &["T-1", "T-2"], true),
+            exec("E-2", &["T-1"], false),
+            exec("E-3", &[], false),
+            json!({"key": "P-1", "kind": "plan", "overdue": true}),
+        ];
+        let release = |name: &str, days: i64, level: &str| json!({"version": name, "days_left": days, "level": level, "reasons": ["why"]});
+        let far = release("3.0", 60, "ok");
+        let w = waiting(&plans, &[far.clone(), release("2.4", 3, "watch")]);
+        assert_eq!(w["failed_tests"], 2);
+        assert_eq!(w["failed_in"], json!(["E-1", "E-2"]));
+        assert_eq!(w["overdue"], json!(["E-1"]));
+        assert_eq!(w["release"]["name"], "2.4");
+        // a release that is far away and well is not something that waits
+        assert_eq!(waiting(&[], &[far])["release"], Value::Null);
+    }
 
     #[test]
     fn newest_created_first() {

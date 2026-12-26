@@ -669,6 +669,8 @@ struct NewExecution {
     version: String,
     /// The similar project the tests are taken over from; empty: they are of the products
     of: String,
+    #[serde(flatten)]
+    more: crate::release::ExecChoices,
 }
 
 /// Create a test execution in the project with tests of the products it uses.
@@ -722,14 +724,23 @@ async fn execution(
             tests.len()
         ),
     };
+    let more = exec_choices(b.more)?;
     let a = app.get();
     let _writing = a
         .store
         .begin_write(&item.project, "creating a test execution")?;
-    Ok(Json(
-        a.create_execution_in(&item.project, &versions, &summary, &description, &tests, "")
-            .await?,
-    ))
+    let made = a
+        .create_execution_in(
+            &item.project,
+            &versions,
+            &summary,
+            &description,
+            &tests,
+            &more,
+        )
+        .await?;
+    app.plans_changed();
+    Ok(Json(made))
 }
 
 #[derive(Deserialize)]

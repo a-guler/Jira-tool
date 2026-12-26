@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 0.99.2
+- After an action: the app now offers the next step. New tests can be added to a test execution, a new test execution can be run at once, and after results are sent, failed tests without a bug or NCR are named with a button to report them.
+- Test coverage: a story counts as tested as soon as a test is created for it or linked with it in the app, in the coverage, the overviews and the Portfolio. A new analysis is not needed. Undoing the link takes it back.
+- Test coverage: "Review drafts" is only shown for drafts that still wait, not for those already in Jira.
+- What to do next: also lists failed tests, overdue test executions and a release that is near, late or at risk, on the project page and on Home.
+- New test executions: assignee, due date and test plan can be chosen when creating one. New tests can also join an open test execution.
+- NCRs: the details name the linked issues and the tests. A resolved NCR can be tested again or marked as verified from there, and "Check resolved NCRs" starts the check at once.
+- Running tests: one Back button, which leads to the test execution.
+
+### Türkçe
+- Bir işlemden sonra: uygulama artık sonraki adımı öneriyor. Yeni testler bir test koşumuna eklenebilir, yeni bir test koşumu hemen koşulabilir; sonuçlar gönderildikten sonra hata veya NCR kaydı olmayan başarısız testler, bildirme düğmesiyle birlikte gösterilir.
+- Test kapsamı: uygulamada bir hikâye için test oluşturulduğunda veya bağlandığında hikâye kapsamda, genel bakışlarda ve Portföy'de hemen testli sayılır. Yeni bir analiz gerekmez. Bağlantı geri alınırsa bu da geri alınır.
+- Test kapsamı: "Taslakları incele" yalnızca hâlâ bekleyen taslaklar için gösterilir, Jira'da olanlar için gösterilmez.
+- Sıradaki işler: proje sayfasında ve Ana sayfada başarısız testler, geciken test koşumları ve yaklaşan, geciken veya risk altındaki sürüm de listelenir.
+- Yeni test koşumları: oluştururken atanan kişi, bitiş tarihi ve test planı seçilebilir. Yeni testler açık bir test koşumuna da eklenebilir.
+- NCR'ler: ayrıntılarda bağlı kayıtlar ve testler gösterilir. Çözülmüş bir NCR buradan yeniden test edilebilir veya doğrulandı olarak işaretlenebilir; "Çözülen NCR'leri kontrol et" kontrolü hemen başlatır.
+- Test koşma: test koşumuna dönen tek bir Geri düğmesi var.
+
 ## 0.99.1
 - Simpler pages: each page shows one headline, one list and the next step. Figures and explanations that are not needed to decide what to do are in the details of a row, behind "Filter", or in a closed section at the end of the page.
 - Lists: one line per entry with its title, status and next step. Click a line for the details.

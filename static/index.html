@@ -589,6 +589,9 @@
   .cat.active { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); font-weight:600; }
   .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; white-space:nowrap; color:var(--c); background:color-mix(in srgb, var(--c) 14%, var(--card)); }
   .c-no_tests { --c:var(--c-no_tests); } .c-unlinked { --c:var(--c-unlinked); } .c-weak { --c:var(--c-weak); } .c-improvable { --c:var(--c-improvable); } .c-good { --c:var(--c-good); } .c-not_analysed { --c:var(--c-not_analysed); }
+  .ln-more .acts { justify-content:flex-start; margin-top:8px; }
+  .step-bar { display:flex; align-items:center; gap:10px; background:var(--accent-soft); border:1px solid var(--line); border-radius:8px; padding:9px 12px; margin-bottom:10px; } .step-t { flex:1; min-width:0; } .step-t .muted { font-size:12px; }
+  .ln:has(> .ln-more:not([hidden])) .one-l > .t { white-space:normal; } .exec-more { display:flex; flex-wrap:wrap; gap:0 14px; } .exec-more > label { flex:1 1 200px; }
   .banner { background:var(--warn-soft); border:1px solid var(--warn-line); color:var(--warn-ink); border-radius:8px; padding:7px 12px; margin-bottom:10px; }
   .form { display:grid; grid-template-columns:minmax(180px, 260px) 1fr; gap:10px 16px; align-items:start; }
   .form label.k, .form div.k { padding-top:6px; font-weight:500; }
@@ -844,6 +847,7 @@
   </nav>
   <main class="pages">
   <div id="page-head"></div>
+  <div id="next-step" role="status"></div>
   <div id="update-banner"></div>
   <div id="token-banner"></div>
   <div id="job"></div>
@@ -1435,6 +1439,58 @@ function planPicker(versions = [], on) {
   }).catch(() => {});
   return { box, get: () => pick.value, text: () => pick.value ? `It is put into the test plan ${pick.value}. Tests that this plan does not contain yet are added to it.` : "" };
 }
+// Who runs a new test execution, by when, and the plan it goes into: { box, get }. The date is
+// kept in the app like the other dates that are set here.
+function execChoices(versions = [], withPlan = true) {
+  let who = { mode: "none" };
+  const at = el("span"), due = el("input", { type: "date", "aria-label": "Due date" }), plan = withPlan ? planPicker(versions) : null;
+  const draw = () => fill(at, personSelect(who, null, "Assignee", c => { who = c; draw(); }));
+  draw();
+  Promise.all([pubPanel.team ?? api("/api/team").catch(() => []), pubPanel.me ?? api("/api/jira/me").catch(() => ({}))]).then(([team, me]) => { Object.assign(pubPanel, { team, me }); if (who.mode === "none") draw(); });
+  const box = el("div", { class: "exec-more" }, askField("Assignee", at), askField("Due date", due, "Kept in this app; Jira is not changed."), plan?.box);
+  return { box, get: () => ({ plan: plan?.get() || "", due: due.value, ...(who.mode === "set" ? { assignee: { id: who.id, name: who.name } } : {}) }) };
+}
+// What is said of a created test execution, and the button that goes on with it.
+function execMade(r, version = "") {
+  if (r.dry_run) return msg(`Dry run: Jira was not changed (${plural(r.tests, "test")}).`);
+  trkState.data = null; delete WAIT[project()];
+  if (r.error) return msg(el("span", {}, el("span", {}, "Error:"), " ", jk(r.key), " ", el("span", {}, "was created, but the tests could not be added:"), " ", el("span", {}, r.error)));
+  const more = [r.how === "links" ? "The tests are linked to it as issue links: Xray's API was not available." : "", planDone(r), r.assign_error ? `Not assigned: ${r.assign_error}` : ""].filter(Boolean);
+  nextStep(r.added ? `${plural(r.tests, "test")} added to ${r.key}.` : `${r.key} created with ${plural(r.tests, "test")}${version ? ` for ${version}` : ""}.`,
+    [{ label: "Run now", onclick: () => runNow(r.key) }, { label: "Open", onclick: () => openExecution(r.key, true) }], more.map(m => [el("span", {}, m), " "]));
+}
+async function runNow(key) {
+  await openExecution(key, true);
+  const x = trkState.execData;
+  if (x?.key !== key) return;
+  if (x.results && x.tests.length) return startRun(x);
+  msg(x.note || "The tests of this execution could not be read.");
+}
+// Put tests into a test execution: one that is open, or a new one. `tests` are keys.
+async function toExecution(tests, { version = "", name = "", title = "Add to a test execution" } = {}) {
+  const key = project(), what = plural(tests.length, "test");
+  const [open, versions] = await Promise.all([api("/api/waiting?project=" + key).then(w => w[key]?.open || []).catch(() => []), api(`/api/projects/${key}/versions`).catch(() => [])]);
+  if (key !== project()) return;
+  let into = "";
+  if (open.length) {
+    const pick = el("select", {}, el("option", { value: "" }, "New test execution"), open.map(e => el("option", { value: e.key, translate: "no" }, `${e.key} · ${e.summary}`.slice(0, 90))));
+    let btn; const word = () => { btn.textContent = tr1(pick.value ? "Add in Jira" : "Continue"); };
+    pick.addEventListener("change", word);
+    if (!(await ask(`${what}: ${tests.slice(0, 8).join(", ")}${tests.length > 8 ? ", …" : ""}`, { title, ok: "Continue", button: b => { btn = b; }, extra: askField("Test execution", pick) }))) return;
+    into = pick.value;
+  }
+  let body = { tests, into };
+  if (!into) {
+    const ver = trkSel(version, [["", "No version"], ...versions.filter(v => !v.released || v.name === version).reverse().map(v => [v.name, v.name])], () => {}, "Fix version"), more = execChoices(version ? [version] : []);
+    const summary = await ask(`Creates a test execution with ${what} in Jira.`, { title: "Create test execution", ok: "Create in Jira", needs: { kinds: ["execution"], project: key },
+      input: { label: "Name", required: true, value: name }, extra: el("div", {}, askField("Fix version", ver), more.box) });
+    if (!summary) return;
+    body = { tests, summary, version: ver.value, ...more.get() };
+  }
+  try { execMade(await api(`/api/projects/${key}/executions`, { method: "POST", body: JSON.stringify(body) }), body.version); } catch (e) { msg("Error: " + e.message); }
+}
+// Plan the tests of a resolved NCR, to confirm that the fix is effective.
+const retestNcr = (o, tests) => toExecution(tests, { version: o.fix_versions?.[0] || "", name: `${tr1("Re-test")}: ${o.key} ${o.summary}`.slice(0, 250), title: `Test ${o.key} again` });
 const planDone = r => r.plan ? `Test plan: ${r.plan.key}${r.plan.tests_added ? ` (${plural(r.plan.tests_added, "test")} added to it)` : ""}.` : r.plan_error ? `Not put into the test plan: ${r.plan_error}` : "";
 const askText = (message, value = "", o = {}) => dialogBox({ ...o, message, input: { ...(o.input || {}), value } });
 // A form in a dialog: `fields` are elements with their own labels, `read` returns the answer or
@@ -1618,8 +1674,8 @@ const SPOTS = [];
 let AT = 0, CLICKED = null;
 const PF_SPOT = ["item", "need", "only", "mode", "area", "state", "kind", "dstate", "cap", "capMode", "capShow", "capArea", "capUser", "family", "famMode", "famShow", "famArea", "customer", "of", "impMode", "impItem", "impWho", "impWhat", "impArea", "reqOf", "projLevel"];
 const spot = () => ({ page: PAGE, project: project(), sec: SETSEC, name: headWords().title, y: scrollY, pf: Object.fromEntries(PF_SPOT.map(k => [k, PF[k]])), drafts: { ...draftFilter }, cat: catFilter,
-  exec: trkState.exec, std: stdState.id, stdView: stdState.view, rel: relState.version, sgn: sgnState.version });
-const sameSpot = (a, b) => a.page === b.page && (a.page !== "settings" || a.sec === b.sec) && (placeOf(a.page) !== "project" || a.project === b.project) && a.exec === b.exec && a.std === b.std && (placeOf(a.page) !== "portfolio" || PF_SPOT.every(k => a.pf[k] === b.pf[k]));
+  exec: trkState.exec, run: PAGE === "tracking" && !!trkState.running, std: stdState.id, stdView: stdState.view, rel: relState.version, sgn: sgnState.version });
+const sameSpot = (a, b) => a.page === b.page && (a.page !== "settings" || a.sec === b.sec) && (placeOf(a.page) !== "project" || a.project === b.project) && a.exec === b.exec && a.run === b.run && a.std === b.std && (placeOf(a.page) !== "portfolio" || PF_SPOT.every(k => a.pf[k] === b.pf[k]));
 // what was open before a click changes anything
 document.addEventListener("click", () => { CLICKED = SHOWN ? spot() : null; }, true);
 // Called after something else was opened: the page before it is one step back.
@@ -1632,6 +1688,7 @@ function leave() {
 }
 async function goTo(s) {
   CLICKED = null;
+  if (trkState.running && !s.run) { await flushRun(); if (trkState.stale) trkState.execData = null; Object.assign(trkState, { running: false, stale: false }); }
   if (s.project !== project()) setProject(s.project);
   Object.assign(PF, s.pf, { needs: null, one: null, caps: null, impact: null, fam: null, tests: null, picked: new Set() });
   draftFilter = { ...s.drafts }; catFilter = s.cat; SETSEC = s.sec;
@@ -1640,7 +1697,9 @@ async function goTo(s) {
   if (s.page === "settings" && onPage("settings")) return openSettings(s.sec);
   if (s.page === "release" && relState.version !== s.rel) Object.assign(relState, { version: s.rel, set: null });
   if (s.page === "signoff" && sgnState.version !== s.sgn) Object.assign(sgnState, { version: s.sgn, data: null });
-  await showTab(s.page); scrollTo(0, s.y);
+  await showTab(s.page);
+  if (s.run && trkState.execData) await startRun(trkState.execData);
+  scrollTo(0, s.y);
 }
 try { history.replaceState({ at: 0 }, ""); } catch {}
 addEventListener("popstate", e => {
@@ -1710,11 +1769,23 @@ function headWords() {
   if (PAGE === "project") return { way: [], title: PROJECTS.find(x => x.key === project())?.name || project() || p.name, own: !!project() };
   if (PAGE === "lead-needs" && PF.item) return PF.need ? deep(PF.one?.need.key || PF.need, [[item(PF.item), () => { Object.assign(PF, { need: "", one: null }); showTab("lead-needs"); }, true]]) : deep(item(PF.item));
   if (PAGE === "lead-caps" && PF.cap) return deep(item(PF.cap));
-  if (PAGE === "tracking" && trkState.exec) return deep(trkState.exec);
+  if (PAGE === "tracking" && trkState.exec) return trkState.running ? { ...deep("Run tests", [[trkState.exec, leaveRun, true]]), own: false } : deep(trkState.exec);
   if (PAGE === "standards" && stdState.id) return deep(stdState.doc?.name || "…");
   return { way, title: PAGE === "lead-portfolio" ? "Portfolio" : p.name, say: p.say };
 }
+// What can be done after an action, above the page until it is closed or another page is opened:
+// what happened, and one or two buttons that go on from there.
+let STEP = null;
+function nextStep(text, items = [], more = null) {
+  STEP = { at: PAGE + project() };
+  const btns = items.filter(Boolean);
+  fill($("#next-step"), el("div", { class: "step-bar" }, el("div", { class: "step-t" }, el("b", {}, text), more ? el("div", { class: "muted" }, more) : null),
+    btns.map((b, i) => el("button", { type: "button", class: i ? "" : "primary", title: b.hint || null, onclick: () => { if (!b.stay) endStep(); b.onclick(); } }, b.label)),
+    el("button", { type: "button", class: "linkish ban-x", "aria-label": "Close", title: "Close", onclick: endStep }, "✕")));
+}
+function endStep() { STEP = null; fill($("#next-step")); }
 function drawHead() {
+  if (STEP && STEP.at !== PAGE + project()) endStep();
   const read = READS[PAGE], help = HELP[PAGE], { way, title, own, say } = headWords(), last = SPOTS[AT - 1];
   fill($("#page-head"), el("div", { class: "ph" },
       AT ? el("button", { type: "button", class: "ph-back", title: last ? `${tr1("Back to")}: ${tr1(last.name)}` : "Back", onclick: () => history.back() }, icon("back"), el("span", {}, "Back")) : null,
@@ -2304,10 +2375,20 @@ const NACT = {
 };
 const NLEVEL = [["now", "Action required", i => i.level >= 3], ["next", "Next", i => i.level === 2], ["know", "For information", i => i.level < 2]];
 
+// What waits in the test runs and releases, by project: read from Jira after the page is drawn.
+const WAIT = {};
+async function readWaiting(key) {
+  try { for (const [k, v] of Object.entries(await api("/api/waiting" + (key ? "?project=" + encodeURIComponent(key) : "")))) WAIT[k] = { ...v, at: Date.now() }; return true; } catch { return false; }
+}
+const releaseDays = r => r.days_left == null ? `Release ${r.name} is at risk` : r.days_left < 0 ? `Release ${r.name} is overdue by ${plural(-r.days_left, "day")}` : r.days_left === 0 ? `Release ${r.name} is due today` : `Release ${r.name} in ${plural(r.days_left, "day")}`;
 // What waits in a pinned project: each item opens the page where it is handled.
 function todo(p) {
-  const a = p.attention || {}, n = (v, one, many) => `${v} ${v === 1 ? one : many}`, d = p.drafts || {};
+  const a = p.attention || {}, n = (v, one, many) => `${v} ${v === 1 ? one : many}`, d = p.drafts || {}, w = WAIT[p.key] || {}, r = w.release, late = w.overdue || [], failed = w.failed_in || [];
+  const runs = (l, more) => () => l.length === 1 ? openExec(p.key, l[0]) : (more?.(), openProject(p.key, "tracking"));
   return [
+    [r, r?.level === "risk" || r?.days_left < 0 ? "bad" : "mid", r ? releaseDays(r) : "", "signoff", () => { if (project() !== p.key) setProject(p.key); if (sgnState.version !== r.name) Object.assign(sgnState, { project: p.key, versions: null, version: r.name, data: null }); showTab("signoff"); }],
+    [w.failed_tests, "bad", n(w.failed_tests, "test failed in its last run", "tests failed in their last run"), "tracking", runs(failed, () => { foldOpen["trk:fail"] = true; })],
+    [late.length, "bad", n(late.length, "test execution is overdue", "test executions are overdue"), "tracking", runs(late)],
     [a.ncrs_to_check, "bad", n(a.ncrs_to_check, "resolved NCR needs attention", "resolved NCRs need attention"), "ncr"],
     [a.open_ncrs, "mid", n(a.open_ncrs, "open NCR", "open NCRs"), "ncrs"],
     [a.tests_to_update, "mid", n(a.tests_to_update, "test may need updating", "tests may need updating"), "report"],
@@ -2316,13 +2397,14 @@ function todo(p) {
     [a.questions, "", n(a.questions, "question from the AI", "questions from the AI"), "knowledge"],
     [a.field_suggestions, "", n(a.field_suggestions, "field suggestion", "field suggestions"), "fields"],
     [a.test_set_suggestions, "", n(a.test_set_suggestions, "test set suggestion", "test set suggestions"), "sets"],
-  ].filter(([v]) => v).map(([, cls, text, tab]) => ({ project: p.key, cls, text, tab }));
+  ].filter(([v]) => v).map(([, cls, text, tab, open]) => ({ project: p.key, cls, text, tab, open: open || (() => openProject(p.key, tab)) }));
 }
 
 async function loadOverview(fresh) {
   const st = homeState;
   api("/api/overview").then(o => { st.over = o; countProject(); drawHome();
     if (o.projects.some(p => p.running)) { clearTimeout(loadOverview.t); loadOverview.t = setTimeout(() => { if (onPage("overview")) loadOverview(); }, 3000); }
+    if (o.projects.length && !st.waits) { st.waits = true; readWaiting().then(ok => { st.waits = false; if (ok) drawHome(); }); }
   }, e => { st.over = { projects: [], error: e.message }; drawHome(); });
   st.busy = true; drawHome();
   const ask = loadOverview.n = (loadOverview.n || 0) + 1;
@@ -2415,7 +2497,7 @@ function drawHome() {
       el("ul", { class: "h-list" }, mineShown.map(i => el("li", {}, el("div", { class: "h-t" }, jk(i.key), " ", el("span", { translate: "no", title: i.summary }, i.summary)),
         el("div", { class: "muted" }, el("span", { translate: "no" }, i.type), " · ", el("span", { translate: "no" }, i.status), i.due ? [" · ", el("span", { class: i.days < 0 ? "s-bad" : "" }, dueText(i.days))] : null)))), more(mine, 6, "allMine")) : null,
     wait.length ? el("div", { class: "card" }, el("h3", {}, "Waiting in the app"),
-      el("ul", { class: "h-list" }, waitShown.map(w => el("li", {}, el("button", { type: "button", class: "h-go", onclick: () => openProject(w.project, w.tab) }, el("span", { class: w.cls ? "s-" + w.cls : null }, w.text), el("span", { class: "muted", translate: "no" }, w.project), el("span", { "aria-hidden": "true" }, "›"))))), more(wait, 8, "allWait")) : null,
+      el("ul", { class: "h-list" }, waitShown.map(w => el("li", {}, el("button", { type: "button", class: "h-go", onclick: w.open }, el("span", { class: w.cls ? "s-" + w.cls : null }, w.text), el("span", { class: "muted", translate: "no" }, w.project), el("span", { "aria-hidden": "true" }, "›"))))), more(wait, 8, "allWait")) : null,
     homeProjects(o));
   // the focus stays on the control that was used
   const at = document.activeElement?.closest("#overview select, #overview input")?.getAttribute("aria-label");
@@ -2423,18 +2505,19 @@ function drawHome() {
   if (at) $(`#overview [aria-label="${at}"]`)?.focus();
 }
 // ------------------------------------------------------------ a project: where it stands, what is next, and all its pages
-const NEXT = { ncr: "Check the NCRs", ncrs: "See the NCRs", report: "See the tests", drafts: "Review the drafts", knowledge: "Answer the questions", fields: "Check the fields", sets: "See the test sets" };
+const NEXT = { signoff: "Check the release", tracking: "See the test runs", ncr: "Check the NCRs", ncrs: "See the NCRs", report: "See the tests", drafts: "Review the drafts", knowledge: "Answer the questions", fields: "Check the fields", sets: "See the test sets" };
 const prjState = { key: "", data: null, timer: null };
 async function loadProject() {
   const key = project(), box = $("#project-home");
   if (prjState.key !== key) { Object.assign(prjState, { key, data: null }); fill(box, loadingBox()); }
   const o = await api(`/api/overview?project=${encodeURIComponent(key)}`);
   if (key !== project() || !onPage("project")) return;
+  if (!WAIT[key] || Date.now() - WAIT[key].at > 60000) readWaiting(key).then(ok => { if (ok && key === project() && onPage("project")) loadProject(); });
   const p = prjState.data = o.projects[0], t = p.latest?.totals, by = p.latest?.categories || {}, bare = by.no_tests?.count || 0;
   clearTimeout(prjState.timer);
   if (p.running) prjState.timer = setTimeout(() => { if (onPage("project")) loadProject(); }, 3000);
   const go = (tab, cat = null) => () => { if (tab === "report") catFilter = cat; menuTo(tab); };
-  const next = [bare ? { cls: "bad", text: `${plural(bare, "story", "stories")} without a test`, tab: "report", label: "See the stories", go: go("report", "no_tests") } : null, ...todo(p).map(x => ({ ...x, label: NEXT[x.tab], go: go(x.tab) }))].filter(Boolean);
+  const next = [bare ? { cls: "bad", text: `${plural(bare, "story", "stories")} without a test`, tab: "report", label: "See the stories", go: go("report", "no_tests") } : null, ...todo(p).map(x => ({ ...x, label: NEXT[x.tab], go: ["signoff", "tracking"].includes(x.tab) ? x.open : go(x.tab) }))].filter(Boolean);
   const start = el("div", { class: "card prj-start" }, el("h3", {}, "This project has not been analyzed yet"), el("p", {}, "The AI compares the stories of the project with its tests, shows what is not tested, and drafts the missing tests. Nothing is changed in Jira."),
     el("button", { type: "button", class: "primary", ...(p.running ? { disabled: "" } : {}), onclick: () => analyze(false) }, p.running ? "Analysing…" : "Analyze project"));
   fill(box, t ? [
@@ -3759,12 +3842,12 @@ async function editRates(r) {
   again({}); msg("Saved.");
 }
 async function makeExecution(v, tests, title = "Product tests in", of = "") {
-  const vs = pfItem(v.id)?.versions || [], ver = trkSel("", [["", "No version"], ...vs.map(x => [x, x])], () => {}, "Fix version");
+  const vs = pfItem(v.id)?.versions || [], ver = trkSel("", [["", "No version"], ...vs.map(x => [x, x])], () => {}, "Fix version"), more = execChoices([], false);
   const summary = await ask(`Creates a test execution with ${plural(tests.length, "test")} in the Jira project ${v.project}.`, { title: "Create test execution", ok: "Create in Jira", needs: { kinds: ["execution"], project: v.project },
-    input: { label: "Name", required: true, value: tr1(title) + ` ${v.name}` }, extra: askField("Fix version", ver) });
+    input: { label: "Name", required: true, value: tr1(title) + ` ${v.name}` }, extra: el("div", {}, askField("Fix version", ver), more.box) });
   if (!summary) return;
   try {
-    const r = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/execution`, { method: "POST", body: JSON.stringify({ summary, tests, version: ver.value, of }) });
+    const r = await api(`/api/portfolio/items/${encodeURIComponent(v.id)}/execution`, { method: "POST", body: JSON.stringify({ summary, tests, version: ver.value, of, ...more.get() }) });
     if (r.dry_run) return msg(`Dry run: a test execution with ${plural(tests.length, "test")} would be created. Nothing was changed in Jira.`);
     if (r.error) return msg("Error: " + r.error);
     msg(el("span", {}, el("span", {}, "Created:"), " ", jk(r.key)));
@@ -5093,7 +5176,7 @@ async function watchVerify() {
   if (running) verifyState.timer = setTimeout(watchVerify, 1500);
   else if (p.state === "done" && !verifyState.shown[key + p.started_at]) {
     verifyState.shown[key + p.started_at] = true;
-    countVerify(); loadVerify();
+    trkState.data = null; countVerify(); loadVerify();
   }
 }
 
@@ -5105,6 +5188,24 @@ function commentText(n) {
   return lines.join("\n");
 }
 
+// Mark a resolved NCR as verified, with a note, and change its status in Jira when that is chosen.
+async function markVerified(n, reload) {
+  const key = project();
+  const warn = { recurred: `${n.key}: the problem recurred after this NCR was closed (${(n.recurrences || []).map(x => x.key || x).join(", ") || "a later report"}). Mark it verified anyway?`,
+    weak_action: `${n.key}: the corrective action was rated as weak. Mark it verified anyway?`,
+    no_test: `${n.key} has no linked verification test. Mark it verified anyway?` }[n.status];
+  const ok = warn ? "Mark verified anyway" : "Mark verified"; let btn;
+  const st = statusPicker(n.key, "Leave it unchanged", w => { btn.textContent = w ? `Mark verified and set ${w.to} in Jira` : ok; });
+  const note = await askText([warn, "Enter the test that passed and the date. The note is stored with the verification."], "", {
+    title: `Mark ${n.key} verified`, ok, extra: st.box, valid: st.valid, button: b => { btn = b; },
+    input: { placeholder: `e.g. ${(n.tests || [])[0] || "SHOP-201"} passed in 2.4.1 on ${new Date().toISOString().slice(0, 10)}` } });
+  if (note === null) return;
+  await api(`/api/projects/${key}/verify/${n.key}/mark`, { method: "POST", body: JSON.stringify({ note }) }).then(async () => {
+    const change = st.get();
+    if (change) await setStatus(n.key, change).then(msg, e => msg(`${n.key} is marked verified, but its status in Jira was not changed: ${e.message}`));
+  }, e => msg(e.message));
+  reload();
+}
 async function loadVerify() {
   const key = project();
   if (!key) return;
@@ -5115,22 +5216,7 @@ async function loadVerify() {
   const attention = n => ["recurred", "weak_action", "no_test"].includes(n.status);
   const rows = all.filter(n => st.filter === "" || (st.filter === "attention" ? attention(n) : n.status === st.filter));
   const reload = () => { loadVerify(); countVerify(); };
-  const mark = async n => {
-    const warn = { recurred: `${n.key}: the problem recurred after this NCR was closed (${(n.recurrences || []).map(x => x.key || x).join(", ") || "a later report"}). Mark it verified anyway?`,
-      weak_action: `${n.key}: the corrective action was rated as weak. Mark it verified anyway?`,
-      no_test: `${n.key} has no linked verification test. Mark it verified anyway?` }[n.status];
-    const ok = warn ? "Mark verified anyway" : "Mark verified"; let btn;
-    const st = statusPicker(n.key, "Leave it unchanged", w => { btn.textContent = w ? `Mark verified and set ${w.to} in Jira` : ok; });
-    const note = await askText([warn, "Enter the test that passed and the date. The note is stored with the verification."], "", {
-      title: `Mark ${n.key} verified`, ok, extra: st.box, valid: st.valid, button: b => { btn = b; },
-      input: { placeholder: `e.g. ${(n.tests || [])[0] || "SHOP-201"} passed in 2.4.1 on ${new Date().toISOString().slice(0, 10)}` } });
-    if (note === null) return;
-    await api(`/api/projects/${key}/verify/${n.key}/mark`, { method: "POST", body: JSON.stringify({ note }) }).then(async () => {
-      const change = st.get();
-      if (change) await setStatus(n.key, change).then(msg, e => msg(`${n.key} is marked verified, but its status in Jira was not changed: ${e.message}`));
-    }, e => msg(e.message));
-    reload();
-  };
+  const mark = n => markVerified(n, reload);
   const status = async n => {
     const st = statusPicker(n.key, null);
     if (!(await ask("The status is changed in Jira.", { title: `Change the status of ${n.key}`, ok: "Change status", extra: st.box, valid: st.valid }))) return;
@@ -5185,6 +5271,7 @@ async function loadVerify() {
           n.mark ? [el("button", { class: "small", onclick: () => unmark(n) }, "Undo verified"), el("button", { class: "small", onclick: () => status(n), title: "Change the status of this NCR in Jira" }, "Change status…")]
                  : el("button", { class: "small" + (n.status === "unconfirmed" ? " primary" : ""), onclick: () => mark(n),
                      title: n.status === "unconfirmed" ? "The verification test passed after the fix" : "Requires confirmation: this NCR has open findings" }, "Mark verified"),
+          !n.mark && n.tests?.length ? el("button", { class: "small", title: "Plan the tests of this NCR in a test execution, to confirm that the fix is effective", onclick: () => retestNcr(n, n.tests) }, "Test again…") : null,
           el("button", { class: "small", onclick: () => comment(n), title: "Add these findings as a comment on the NCR in Jira" }, "Comment in Jira"))))))) :
       el("div", { class: "empty" }, st.filter === "attention" ? "Nothing needs attention." : "No items match this filter."));
   watchVerify();
@@ -5260,32 +5347,26 @@ const runLabel = st => ({ PASS: "Passed", PASSED: "Passed", FAIL: "Failed", FAIL
 function execCard(key, s) {
   const tiers = relState.execTiers || (relState.execTiers = new Set(["must", "should"]));
   const chosen = () => s.tests.filter(t => tiers.has(t.tier)).map(t => t.key);
-  const name = el("input", { "aria-label": "Name", value: relState.execName || `Regression ${s.version}`, style: "min-width:200px", oninput: e => { relState.execName = e.target.value; update(); } });
-  const count = el("b"), plan = planPicker([s.version], () => update());
   const btn = el("button", { class: "primary" });
-  // once created, the same set cannot be created twice by a second click: change the tiers or the name first
-  const sig = () => [key, s.version, name.value.trim(), ...chosen()].join("|");
+  // once created, the same set cannot be created twice by a second click: change the tiers first
+  const sig = () => [key, s.version, ...chosen()].join("|");
   const update = () => {
     const n = chosen().length, done = relState.execDone?.sig === sig() ? relState.execDone.key : null;
-    count.textContent = plural(n, "test");
-    btn.textContent = done ? `✓ Created ${done}` : `Create test execution with ${plural(n, "test")}`;
-    btn.title = done ? "This set is already a test execution in Jira. Change the tiers or the name to create another one." : "";
+    btn.textContent = done ? `✓ Created ${done}` : `Create test execution with ${plural(n, "test")}…`;
+    btn.title = done ? "This set is already a test execution in Jira. Change the tiers to create another one." : "";
     n && !done ? btn.removeAttribute("disabled") : btn.setAttribute("disabled", "");
   };
-  const result = el("div");
   btn.onclick = async () => {
-    const tests = chosen();
-    if (!(await ask([`Create a test execution "${name.value.trim() || "Regression " + s.version}" in Jira for ${s.version} with ${plural(tests.length, "test")}?`, plan.text()],
-      { title: "Create test execution", ok: "Create", needs: { kinds: ["execution"], project: key } }))) return;
+    const tests = chosen(), more = execChoices([s.version]);
+    const summary = await ask(`Creates a test execution with ${plural(tests.length, "test")} for ${s.version} in Jira.`, { title: "Create test execution", ok: "Create in Jira", needs: { kinds: ["execution"], project: key },
+      input: { label: "Name", required: true, value: `Regression ${s.version}` }, extra: more.box });
+    if (!summary) return;
     btn.setAttribute("disabled", "");
     try {
-      const r = await api(`/api/projects/${key}/regression/execution`, { method: "POST", body: JSON.stringify({ version: s.version, tests, summary: name.value, plan: plan.get() }) });
+      const r = await api(`/api/projects/${key}/regression/execution`, { method: "POST", body: JSON.stringify({ version: s.version, tests, summary, ...more.get() }) });
       if (!r.dry_run && r.key) relState.execDone = { sig: sig(), key: r.key };
-      fill(result, r.dry_run ? el("div", { class: "test-result ok" }, `Dry run: Jira was not changed (${plural(r.tests, "test")}).`)
-        : r.error ? el("div", { class: "test-result bad" }, jk(r.key), " ", el("span", {}, "Created, but adding the tests failed: " + r.error))
-        : el("div", { class: "test-result ok" }, "✓ ", jk(r.key), " ", el("span", {}, `Created (${r.issue_type}) with ${plural(r.tests, "test")}`
-            + (r.how === "links" ? " as issue links (Xray's API was not available)" : "") + (r.fix_version ? `, fix version ${r.fix_version}` : "") + "."), r.plan || r.plan_error ? [" ", el("span", { class: r.plan_error ? "s-bad" : "" }, planDone(r))] : null));
-    } catch (e) { fill(result, el("div", { class: "test-result bad" }, e.message)); }
+      execMade(r, s.version);
+    } catch (e) { msg("Error: " + e.message); }
     update();
   };
   const box = (t, label) => el("label", { class: "check" }, el("input", { type: "checkbox", ...(tiers.has(t) ? { checked: "" } : {}),
@@ -5293,8 +5374,7 @@ function execCard(key, s) {
   update();
   return el("div", { class: "card exec-card" },
     el("div", { class: "exec-row", title: `The execution gets fix version ${s.version}. With Xray the tests are added to it as test runs; without Xray they are linked to it.` },
-      el("b", {}, "Run the set"), box("must", "Must"), box("should", "Should"), box("could", "Could"), name, plan.box, btn),
-    result);
+      el("b", {}, "Run the set"), box("must", "Must"), box("should", "Should"), box("could", "Could"), el("span", { class: "grow" }), btn));
 }
 
 // ------------------------------------------------------------ changes in Jira (audit trail)
@@ -5932,15 +6012,14 @@ function execView(x, execs) {
   };
   const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => copyBox(t)); };
   const retest = async () => {
-    const plan = planPicker(x.fix_versions || []);
+    const more = execChoices(x.fix_versions || []);
     const summary = await askText(`Create a new test execution with the ${plural(failed.length, "failed or blocked test")} of ${x.key}${(x.fix_versions || []).length ? ` (fix version ${x.fix_versions.join(", ")})` : ""}.`, `Re-test: ${x.summary}`.slice(0, 250),
-      { title: "Re-test", ok: "Create test execution", needs: { kinds: ["execution"] }, input: { label: "Name", required: true }, extra: el("div", {}, plan.box) });
+      { title: "Re-test", ok: "Create test execution", needs: { kinds: ["execution"] }, input: { label: "Name", required: true }, extra: more.box });
     if (summary === null) return;
     try {
-      const res = await api(`/api/projects/${project()}/executions/${x.key}/retest`, { method: "POST", body: JSON.stringify({ tests: failed, summary, plan: plan.get() }) });
-      if (res.dry_run) msg(`Dry run: would create a test execution with ${plural(res.tests, "test")}. Nothing was changed in Jira.`);
-      else if (res.error) msg(`Error: ${res.key} was created, but the tests could not be added: ${res.error}`);
-      else { msg([`${res.key} created with ${plural(res.tests, "test")}.`, planDone(res)].filter(Boolean).map(tr1).join(" ")); trkState.data = null; await loadTrackingData(project()); renderTracking(); }
+      const res = await api(`/api/projects/${project()}/executions/${x.key}/retest`, { method: "POST", body: JSON.stringify({ tests: failed, summary, ...more.get() }) });
+      execMade(res);
+      if (res.key) { await loadTrackingData(project()); renderTracking(); }
     } catch (e) { msg(`Error: ${e.message}`); }
   };
   const short = s => s.length > 60 ? s.slice(0, 58) + "…" : s;
@@ -6110,7 +6189,8 @@ const statusKind = (list, name) => list.find(s => s.name === name)?.kind || (nam
 async function startRun(x, test) {
   trkState.running = true;
   Object.assign(runState, { exec: x.key, over: null, test: null, data: null, rec: null, error: "", filter: "all", report: null, sending: "", saved: "" });
-  renderTracking();
+  if (leave()) scrollTo(0, 0);
+  drawHead(); renderTracking();
   try { runState.over = await api(runBase()); } catch (e) { runState.error = e.message; return renderTracking(); }
   if (!trkState.running || runState.exec !== x.key) return;
   setFileLimit(runState.over.file_limit);
@@ -6166,6 +6246,8 @@ async function leaveRun() {
   const x = trkState.execData;
   if (x) x.unsent = runUnsent().length;
   renderTracking();
+  if (leave()) scrollTo(0, 0);
+  drawHead();
 }
 
 // The result that follows from the steps ("" = not clear yet).
@@ -6192,14 +6274,13 @@ const resultBtns = (list, cur, pick, label) => el("div", { class: "res-btns", ro
 
 function runView(x) {
   const r = runState;
-  if (!r.over) return [el("div", { class: "toolbar exec-nav" }, el("button", { onclick: leaveRun }, `← ${x.key}`)),
-    r.error ? errorBox(r.error) : el("div", { class: "empty" }, "Reading the tests…")];
+  if (!r.over) return [r.error ? errorBox(r.error) : el("div", { class: "empty" }, "Reading the tests…")];
   const main = el("div", { id: "run-main", class: "card" });
   dropFiles(main, l => addRunFiles(l));
   setTimeout(() => { drawRunList(); drawRunMain(); });
   return [
     el("div", { class: "toolbar exec-nav" },
-      el("button", { onclick: leaveRun }, `← ${x.key}`), el("b", { translate: "no", class: "run-title" }, x.summary),
+      el("b", { translate: "no", class: "run-title" }, x.summary),
       el("span", { class: "grow" }), el("span", { id: "run-count", class: "muted" }),
       el("button", { id: "run-auto", onclick: () => chooseResults(x), title: "Import the results of automated tests from a JUnit XML file. You review them before anything is recorded." }, "Import automated results…"),
       el("button", { id: "run-send", class: "primary", onclick: () => sendRun(x), title: "Write the results you recorded to the test runs in Xray. You see what is sent first." })),
@@ -6305,7 +6386,7 @@ function drawRunMain() {
     el("div", { class: "bug-f" }, el("span", {}, "Screenshots and logs"),
       filesBox(d.files, { add: l => addRunFiles(l), remove: dropRunFile, hint: "Paste a screenshot with Ctrl+V, or drop files here. They are added to the test run when you send the result." })),
     el("div", { class: "bug-actions run-acts" },
-      kind === "fail" || kind === "other" ? el("button", { onclick: report, title: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files" }, "Report a bug or NCR…") : null,
+      kind === "fail" || kind === "other" ? el("button", { id: "run-bug", onclick: report, title: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files" }, "Report a bug or NCR…") : null,
       (rec.defects || []).length ? el("span", {}, el("span", { class: "muted" }, "Reported:"), " ", rec.defects.map((k, i) => [i ? ", " : "", jk(k)])) : null,
       d.recorded ? el("button", { class: "linkish", onclick: unsent ? discard : again }, unsent ? "Discard result" : "Run again") : !notRun({ result: d.kind }) ? el("button", { class: "linkish", onclick: again }, "Run again") : null,
       el("span", { class: "grow" }), el("span", { id: "run-saved", class: "muted" }, r.saved || (d.sent_at ? "Sent to Xray." : unsent ? "Kept in the app, not sent to Xray yet." : "")),
@@ -6480,9 +6561,18 @@ async function sendRun(x) {
   if (rep.sent) trkState.stale = true;
   if (!here()) return msg(`${x.key}: ${plural(rep.sent, "result")} sent to Xray.${rep.errors.length ? ` ${rep.errors.length} not sent: ${rep.errors[0].error}` : ""}`);
   r.report = rep.errors.length || rep.warnings.length || rep.kept.length ? rep : null;
-  if (!r.report) msg(`${plural(rep.sent, "result")} sent to Xray.`);
   try { r.over = await api(runBase()); } catch (e) { msg("Error: " + e.message); }
+  if (rep.sent) { delete WAIT[key]; afterSend(x, rep.sent); }
   drawRunList(); pickRunTest(r.test);
+}
+// After results are sent: failed tests that nobody reported yet, else the next thing to do.
+function afterSend(x, sent) {
+  const said = `${plural(sent, "result")} sent to Xray.`, bare = runState.over.recorded.filter(o => o.sent_at && o.kind === "fail" && !(o.defects || []).length && !(x.tests.find(t => t.test === o.test)?.defects || []).length);
+  const left = x.tests.filter(t => notRun(t)).length, rel = x.fix_versions?.[0];
+  if (bare.length) return nextStep(said, [{ label: bare.length === 1 ? `Report ${bare[0].test}…` : "Report the first one…", hint: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files",
+    onclick: async () => { await pickRunTest(bare[0].test); $("#run-bug")?.click(); } }], `${plural(bare.length, "failed test")} without a bug or NCR: ${bare.map(o => o.test).join(", ")}.`);
+  if (left) return nextStep(said, [], `${plural(left, "test")} left to run.`);
+  nextStep(said, [rel ? { label: "Check the release", onclick: () => { Object.assign(sgnState, { project: project(), versions: null, version: rel, data: null }); showTab("signoff"); } } : null, { label: "Back to the execution", onclick: leaveRun }], "All tests of this execution have a result.");
 }
 
 // ------------------------------------------------------------ test suite: health checks and automation
@@ -7127,18 +7217,22 @@ function ncrView(d) {
   const order = sevOrder([...open, ...toVerify].map(o => o.severity).concat(Object.keys(n.open_by_severity || {})));
   const sevs = [...order, ...(open.some(o => isUnset(o.severity)) ? [""] : [])];
   const openShown = open.filter(o => !trkState.ncrSev || (o.severity || "-") === trkState.ncrSev);
-  const more = (o, l, ...kids) => () => [el("div", { translate: "no" }, o.summary), facts([...l, ["Component", own(o.components.join(", "))]]), kids];
+  const issues = l => l?.length ? l.map((x, i) => [i ? ", " : "", el("span", { title: x.summary || null }, jk(x.key))]) : null;
+  const more = (o, l, ...kids) => () => [facts([...l, ["Component", own(o.components.join(", "))], ["Linked with", issues(o.linked)], ["Tests", issues(o.tests) || el("span", {}, "none")]]), el("div", { class: "acts" }, kids)];
+
   const words = o => [o.key, o.summary, o.severity, o.status, o.assignee, o.components.join(" ")].join(" ");
   const since = o => o.days_since == null ? "–" : o.days_since === 0 ? "today" : `${plural(o.days_since, "day")} ago`;
   return [
     d.ncr_note ? el("div", { class: "banner" }, d.ncr_note) : null,
     el("div", { class: "toolbar" }, searchBox("ncr-open-q", "Search NCRs…", "#tracking tbody[data-text]"),
       filters("ncrs", trkState.ncrSev ? 1 : 0, sevs.length > 1 ? trkSel(trkState.ncrSev, [["", "Every severity"], ...sevs.map(s => [s || "-", sevName(s, order)])], val => { trkState.ncrSev = val; renderTracking(); }, "Severity") : null, trkPeriod()),
-      el("span", { class: "grow" }), el("button", { class: toVerify.length ? "primary" : "", title: v.counts ? `Last checked ${ago(v.checked_at)}.` : null, onclick: () => showTab("ncr") }, v.counts ? "Open the check" : "Check resolved NCRs")),
+      el("span", { class: "grow" }), toVerify.length || v.counts ? el("button", { class: toVerify.length ? "primary" : "", title: v.counts ? `Last checked ${ago(v.checked_at)}.` : "Starts the check: were they closed correctly, and is the fix effective?", onclick: () => { showTab("ncr"); if (!v.counts) startVerify(); } }, v.counts ? "See the check" : "Check resolved NCRs") : null),
     el("h3", { class: "sec-h", title: "Resolved NCRs: confirm with a test that the fix is effective, then mark them as verified." }, "Resolved, fix not verified", " ", el("span", { class: "count" }, toVerify.length)),
     toVerify.length ? el("table", { class: "lines", id: "ncr-verify" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Resolved"].map(h => el("th", {}, h)))),
         toVerify.filter(o => !trkState.ncrSev || (o.severity || "-") === trkState.ncrSev).map(o => lineRow("ncr:" + o.key, [[lineName(o.key, o.summary), o.check ? el("span", { class: "vs " + o.check, title: VSTATUS[o.check]?.[1] || "" }, VSTATUS[o.check]?.[0] || o.check) : null], sevChip(o.severity, order), since(o)],
-          more(o, [["Resolved", fmtDay(o.resolved)], ["Last check", el("span", {}, o.check ? VSTATUS[o.check]?.[0] || o.check : "not checked yet")]]), { text: words(o) })))
+          more(o, [["Resolved", fmtDay(o.resolved)], ["Last check", el("span", {}, o.check ? VSTATUS[o.check]?.[0] || o.check : "not checked yet")]],
+            o.tests?.length ? el("button", { class: "small primary", title: "Plan the tests of this NCR in a test execution, to confirm that the fix is effective", onclick: () => retestNcr(o, o.tests.map(t => t.key)) }, "Test again…") : [el("span", { class: "muted" }, v.counts ? "No test is linked with it." : "No test shows that it is fixed. The check drafts one."), v.counts ? el("button", { class: "small", onclick: () => openDrafts(o.key) }, "See the test draft") : null],
+            el("button", { class: "small", onclick: () => markVerified({ key: o.key, status: o.check || (o.tests?.length ? "unconfirmed" : "no_test"), tests: (o.tests || []).map(t => t.key) }, () => loadTracking(true)) }, "Mark as verified…")), { text: words(o) })))
       : el("p", { class: "muted" }, "✓ Every resolved NCR is verified."),
     el("h3", { class: "sec-h" }, "Open", " ", el("span", { class: "count" }, open.length)),
     openShown.length ? el("table", { class: "lines", id: "ncr-open" }, el("thead", {}, el("tr", {}, ["NCR", "Severity", "Open for"].map(h => el("th", {}, h)))),
@@ -11080,12 +11174,12 @@ function renderReport(r) {
   const rows = r.requirements.filter(q => !catFilter || q.category === catFilter);
   // one row per story; the table is drawn a page at a time and searched in the data
   const reportRow = q => {
-    const drafts = (q.suggested_titles || []).length, maybe = q.possible_tests || [], stale = q.tests_to_review || [];
+    const titles = q.waiting || [], drafts = titles.length, since = q.since || [], maybe = q.possible_tests || [], stale = q.tests_to_review || [];
     const row = el("tr", {}), more = el("tr", { class: "rep-more", hidden: "" }), box = el("tbody", { class: "ln rep" }, row, more);
     const part = (title, ...body) => el("div", {}, el("h4", {}, title), body);
     const details = () => el("td", { colspan: 4 }, facts([["Type", own(q.type)], ["Coverage score (0–100)", el("b", { class: scoreClass(q.coverage_score) }, q.coverage_score)], ["Linked tests", el("b", {}, q.linked_tests.length)]]), el("div", { class: "rep-d" },
       part("Not tested yet", criteriaOf(q), q.missing_scenarios.length ? el("ul", { translate: "no" }, q.missing_scenarios.map(m => el("li", {}, m.replace(/^Not tested:\s*/i, "")))) : el("p", { class: "muted" }, "Nothing is missing.")),
-      part("Linked tests", q.linked_tests.length ? linkedTests(q) : el("p", { class: "muted" }, "No test is linked with this story."), stale.length ? el("div", { class: "s-mid", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + stale.join(", ")) : null,
+      part("Linked tests", q.linked_tests.length ? linkedTests(q) : el("p", { class: "muted" }, "No test is linked with this story."), since.length ? el("p", { class: "muted" }, el("span", {}, "New since the last analysis:"), " ", since.map((k, i) => [i ? ", " : "", jk(k)]), ". ", el("span", {}, "The next analysis checks what they cover.")) : null, stale.length ? el("div", { class: "s-mid", title: "The story changed after these tests were last edited" }, "⚠ May need updating: " + stale.join(", ")) : null,
         maybe.length ? [el("h4", {}, "Possibly covered by (not linked)"), maybe.map(m => el("div", { class: "maybe-row" }, jk(m.key), el("span", { translate: "no" }, m.summary), el("span", { class: "muted" }, `${Math.round(m.similarity * 100)}%`),
           el("button", { class: "small", title: `Link ${m.key} to ${q.key} in Jira (${CFG.link_type})`, onclick: e => linkTest(e.target, m, q) }, "Link…")))] : null),
       (q.related_ncrs || []).length ? part("Related NCRs", q.related_ncrs.map(n => el("div", { class: "maybe-row" }, jk(n.key), el("span", { translate: "no" }, n.summary), el("span", { class: "muted" }, n.status)))) : null));
@@ -11095,13 +11189,13 @@ function renderReport(r) {
       fill(row, el("td", { class: "main" }, el("div", { class: "one-l" }, el("button", { type: "button", class: "gr-tw", "aria-expanded": String(!more.hidden), "aria-label": tr1("Details"), onclick: turn }, more.hidden ? "▸" : "▾"), lineName(q.key, q.summary))),
         el("td", {}, badge(q.category), q.earlier_result ? el("span", { class: "s-mid", title: "The last analysis of this story failed; the previous result is shown. Analyze the project again to update it." }, " ⚠") : null),
         el("td", { class: "num" }, q.missing_scenarios.length || el("span", { class: "muted" }, "0")),
-        el("td", { class: "acts-c" }, drafts ? el("button", { type: "button", class: "small", title: q.suggested_titles.join("\n"), onclick: () => openDrafts(q.key) }, `Review ${plural(drafts, "draft")}`) : null));
+        el("td", { class: "acts-c" }, drafts ? el("button", { type: "button", class: "small", title: titles.join("\n"), onclick: () => openDrafts(q.key) }, `Review ${plural(drafts, "draft")}`) : null));
     };
     if (repOpen.has(q.key)) { more.append(details()); more.hidden = false; }
     draw();
     return box;
   };
-  const rowText = q => [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.criteria || []).map(c => c.text), ...(q.suggested_titles || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase();
+  const rowText = q => [q.key, q.summary, q.type, ...q.linked_tests, ...q.missing_scenarios, ...(q.criteria || []).map(c => c.text), ...(q.waiting || []), ...(q.related_ncrs || []).map(n => n.key)].join(" ").toLowerCase();
   const tbody = el("table", { id: "report-table", class: "lines" }), foot = el("div", { class: "more-rows" });
   const texts = new Map();
   function showRows() {
@@ -11253,7 +11347,8 @@ async function linkTest(btn, t, q) {
   try {
     const r = await api(`/api/projects/${project()}/links`, { method: "POST", body: JSON.stringify({ test: t.key, requirement: q.key }) });
     btn.textContent = r.dry_run ? "Dry run ✓" : "Linked ✓";
-    msg(r.dry_run ? "Dry run: nothing written." : `Linked ${t.key} to ${q.key}. Run the analysis again to update the scores.`);
+    msg(r.dry_run ? "Dry run: nothing written." : `${t.key} is linked to ${q.key} and counts as its test now.`);
+    if (!r.dry_run) { lastReport = null; if (onPage("report")) loadReport(); }
   } catch (e) { btn.disabled = false; btn.textContent = "Link"; msg("Error: " + e.message); }
 }
 
@@ -11407,7 +11502,7 @@ async function loadPubSuggestions(again) {
 function pubPeople(extra) {
   const S = pubPanel.sugg || {}, out = [], seen = new Set();
   const add = (u, note) => { if (u?.id && !seen.has(u.id)) { seen.add(u.id); out.push({ id: u.id, name: u.name || u.id, note }); } };
-  add(S.me, "you");
+  add(S.me || pubPanel.me, "you");
   (pubPanel.team || []).forEach(m => add(m, m.role || "your team"));
   (S.people || []).forEach(u => add(u, plural(u.tests, "test")));
   pubPanel.found.forEach(u => add(u, ""));
@@ -11846,7 +11941,7 @@ async function publishApproved() {
     const who = [...new Set(c.map(x => x.assignee).filter(Boolean))], sets = [...new Set(c.map(x => x.test_set).filter(Boolean))];
     const pre = [...new Set(c.map(x => x.preconditions).filter(Boolean))];
     const warn = c.flatMap(x => x.warnings.map(w => `${x.jira_key}: ${w}`));
-    msg(pubRun.dry ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
+    const said = (pubRun.dry ? `Dry run: ${c.length} would be created${vers.length ? " with fix version " + vers.join(", ") : ""}.`
       : [`Created ${c.length}${failed.length ? `, failed ${failed.length}` : ""}.`,
          steps.length ? "Steps: " + steps.map(x => ({ xray: "as Xray test steps", zephyr: "as Zephyr test steps", description: "in the description" }[x] || x)).join(" / ") + "." : "",
          vers.length ? `Fix version: ${vers.join(", ")}.` : "",
@@ -11856,6 +11951,9 @@ async function publishApproved() {
          failed.length ? "Failed: " + failed.map(f => f.error).join("; ") : "",
          left ? `${left} more approved tests are pending: click Add again.` : ""].filter(Boolean).map(x => tr1(x))
         .concat(warn.length ? ["⚠ " + warn.map(w => tr1(w)).join("; ")] : []).join(" "));
+    const made = c.map(x => x.jira_key).filter(Boolean);
+    if (pubRun.dry || !made.length || key !== project()) msg(said);
+    else { lastReport = null; msg(""); nextStep(`${plural(made.length, "test")} created in Jira.`, [{ label: "Add to a test execution…", hint: "Plan the run of the new tests", onclick: () => toExecution(made, { version: vers.length === 1 ? vers[0] : "", name: tr1("New tests") + (vers.length === 1 ? ` ${vers[0]}` : ""), title: "Add the new tests to a test execution" }) }, { label: "See the coverage", onclick: () => openProject(key, "report") }], el("span", { translate: "no" }, failed.length ? said : said.replace(/^[^.]*\.\s*/, ""))); }
   } catch (e) { msg("Error: " + e.message); }
   pubRun = null;
   loadDrafts();

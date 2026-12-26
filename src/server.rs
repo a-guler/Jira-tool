@@ -74,6 +74,14 @@ pub struct App {
 }
 
 impl App {
+    /// Test executions changed: the plans read before are out of date (the per-project copies
+    /// stay as a fallback).
+    fn plans_changed(&self) {
+        self.lead_cache
+            .locked()
+            .retain(|k, _| !(k.starts_with("plans:") && !k.contains(":project:")));
+    }
+
     /// Start from environment settings plus any saved in the database.
     pub fn new(
         env_settings: Settings,
@@ -433,6 +441,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects", get(projects))
         .route("/api/prefs", get(get_prefs).put(put_prefs))
         .route("/api/overview", get(overview))
+        .route("/api/waiting", get(waiting))
         .route("/api/news", get(news))
         .route("/api/news/done", post(news_done))
         .route("/api/lead/portfolio", get(lead_portfolio))
@@ -441,6 +450,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/lead/report", get(lead_report))
         .route("/api/team", get(team_get).put(team_put))
         .route("/api/jira/users", get(jira_users))
+        .route("/api/jira/me", get(jira_me))
         .route(
             "/api/projects/{key}/issues/{issue}/date",
             put(set_plan_date),
@@ -698,6 +708,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/bugs", post(create_bug))
         .route("/api/projects/{key}/tracking", get(tracking))
+        .route("/api/projects/{key}/executions", post(execution_for))
         .route("/api/projects/{key}/executions/{exec}", get(execution))
         .route(
             "/api/projects/{key}/executions/{exec}/retest",
@@ -1564,6 +1575,12 @@ async fn jira_users(
     Ok(Json(json!(app.get().jira.find_users(&q).await?)))
 }
 
+/// The Jira user of the app's token ({} when Jira does not say).
+async fn jira_me(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+    let me = app.get().jira.myself().await?;
+    Ok(Json(me.map_or(json!({}), |u| json!(u))))
+}
+
 #[derive(Deserialize)]
 struct AssignBody {
     /// Jira id of the user; empty = unassign
@@ -1596,10 +1613,7 @@ async fn assign_issue(
         return Ok(Json(json!({"ok": true, "dry_run": true})));
     }
     a.jira.assign(&issue, id, name).await?;
-    // the plans read before are out of date (the per-project copies stay as a fallback)
-    app.lead_cache
-        .locked()
-        .retain(|k, _| !(k.starts_with("plans:") && !k.contains(":project:")));
+    app.plans_changed();
     Ok(Json(
         json!({"ok": true, "dry_run": false, "issue": issue, "assignee": if id.is_empty() { "" } else { name }}),
     ))
@@ -1627,22 +1641,7 @@ async fn set_plan_date(
             "the date must be YYYY-MM-DD".into(),
         ));
     }
-    let mut full = false;
-    app.store.change_setting("plan_dates", |old| {
-        let mut dates = match old {
-            Some(Value::Object(m)) => m,
-            _ => Default::default(),
-        };
-        if date.is_empty() {
-            dates.remove(&issue);
-        } else if !dates.contains_key(&issue) && dates.len() >= 5000 {
-            full = true;
-        } else {
-            dates.insert(issue.clone(), json!(date));
-        }
-        Ok(Value::Object(dates))
-    })?;
-    if full {
+    if !crate::lead::keep_date(&app.store, &issue, date)? {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "too many dates saved".into(),
@@ -1779,7 +1778,12 @@ const LEAD_CACHE_SECS: u64 = 300;
 /// `what` ("releases" or "plans") for every pinned project, from the cache when fresh enough.
 /// Projects Jira could not be read for are listed under `errors`.
 async fn lead_data(app: &App, what: &str, fresh: bool) -> Value {
-    let keys: Vec<String> = app.prefs().pinned.into_iter().map(|p| p.key).collect();
+    let keys = app.prefs().pinned.into_iter().map(|p| p.key).collect();
+    lead_data_of(app, what, keys, fresh).await
+}
+
+/// The same for these projects.
+async fn lead_data_of(app: &App, what: &str, keys: Vec<String>, fresh: bool) -> Value {
     // a new analysis changes the coverage of releases: read again after one
     let analysed = app.store.last_analysed().unwrap_or_default();
     let stamps: Vec<&str> = keys
@@ -1972,6 +1976,35 @@ fn needs_work(app: &App, key: &str) -> anyhow::Result<Value> {
     }))
 }
 
+/// What waits in the test runs and releases of a project, or of every pinned one: failed tests,
+/// test executions past their date and the next release. Read from Jira (kept for a few minutes),
+/// so the pages ask for it after they are drawn.
+async fn waiting(
+    State(app): State<AppState>,
+    Query(q): Query<OverviewOf>,
+) -> ApiResult<Json<Value>> {
+    let keys: Vec<String> = match q.project {
+        Some(key) => vec![key],
+        None => app.prefs().pinned.into_iter().map(|p| p.key).collect(),
+    };
+    let (plans, releases) = tokio::join!(
+        lead_data_of(&app, "plans", keys.clone(), false),
+        lead_data_of(&app, "releases", keys.clone(), false)
+    );
+    let out: serde_json::Map<String, Value> = keys
+        .into_iter()
+        .map(|k| {
+            let of = |v: &Value| -> Vec<Value> {
+                let l = v.as_array().into_iter().flatten();
+                l.filter(|i| i["project"] == k).cloned().collect()
+            };
+            let v = crate::lead::waiting(&of(&plans["items"]), &of(&releases["releases"]));
+            (k, v)
+        })
+        .collect();
+    Ok(Json(Value::Object(out)))
+}
+
 #[derive(Deserialize)]
 struct HistoryQuery {
     limit: Option<usize>,
@@ -2122,6 +2155,7 @@ async fn report(
             "No report yet - run an analysis first".into(),
         )
     })?;
+    crate::since::add_waiting(&a.store, &key, &mut rep)?;
     if let Some(cats) = q.category.as_deref().filter(|c| !c.is_empty()) {
         let wanted: Vec<&str> = cats.split(',').map(str::trim).collect();
         if let Some(bad) = wanted.iter().find(|c| Category::parse(c).is_none()) {
@@ -3182,7 +3216,27 @@ async fn link_test(
     }
     make_test_link(&a, &req.test, &req.requirement).await?;
     tracing::info!("linked {} to {}", req.test, req.requirement);
+    let test = crate::since::Linked {
+        key: &req.test,
+        summary: &possible_test(&a, &key, &req.test),
+        draft: None,
+    };
+    crate::since::linked(&a.store, &a.s, &key, &[(&req.requirement, test)]);
     Ok(Json(json!({"ok": true, "dry_run": false})))
+}
+
+/// The title of a test that the last report offered as possibly covering a story.
+fn possible_test(a: &Analyzer, project: &str, key: &str) -> String {
+    let rep = a.store.latest_report(project).ok().flatten();
+    let rows = rep.as_ref().and_then(|r| r["requirements"].as_array());
+    let mut all = rows
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["possible_tests"].as_array())
+        .flatten();
+    let found = all.find(|t| t["key"] == key);
+    let title = found.and_then(|t| t["summary"].as_str());
+    title.unwrap_or_default().to_string()
 }
 
 /// Link a test with what it covers, as the link rules or the setting say.
@@ -5513,11 +5567,12 @@ async fn send_results(
             format!("choose 1 to {} tests", crate::runs::MAX_SEND),
         ));
     }
-    Ok(Json(
-        app.get()
-            .send_results(&key, &exec, &tests, &replace)
-            .await?,
-    ))
+    let sent = app
+        .get()
+        .send_results(&key, &exec, &tests, &replace)
+        .await?;
+    app.plans_changed();
+    Ok(Json(sent))
 }
 
 #[derive(Deserialize)]
@@ -5557,8 +5612,8 @@ struct RetestBody {
     tests: Vec<String>,
     #[serde(default)]
     summary: String,
-    #[serde(default)]
-    plan: String,
+    #[serde(flatten)]
+    more: crate::release::ExecChoices,
 }
 
 /// Create a test execution that runs tests of an execution again (usually the failed ones).
@@ -5576,12 +5631,91 @@ async fn execution_retest(
         "" => format!("Re-test of {exec}"),
         s => s.chars().take(250).collect(),
     };
-    let plan = any_key(&b.plan)?;
-    Ok(Json(
-        app.get()
-            .create_retest(&key, &exec, &summary, &tests, &plan)
-            .await?,
-    ))
+    let more = exec_choices(b.more)?;
+    let made = app
+        .get()
+        .create_retest(&key, &exec, &summary, &tests, &more)
+        .await?;
+    app.plans_changed();
+    Ok(Json(made))
+}
+
+/// What was chosen for a new test execution, checked.
+fn exec_choices(
+    mut c: crate::release::ExecChoices,
+) -> Result<crate::release::ExecChoices, ApiError> {
+    c.plan = any_key(&c.plan)?;
+    c.due = c.due.trim().to_string();
+    let bad = |m: &str| Err(ApiError(StatusCode::BAD_REQUEST, m.into()));
+    if !c.due.is_empty() && (c.due.len() != 10 || crate::dates::day(&c.due).is_none()) {
+        return bad("the date must be YYYY-MM-DD");
+    }
+    c.assignee = c.assignee.filter(|u| !u.id.trim().is_empty());
+    let long = |u: &crate::models::JiraUser| u.id.len() > 200 || u.name.chars().count() > 200;
+    if c.assignee.as_ref().is_some_and(long) {
+        return bad("user id or name too long");
+    }
+    Ok(c)
+}
+
+#[derive(Deserialize)]
+struct ExecutionFor {
+    tests: Vec<String>,
+    /// The open test execution they are added to; empty: a new one
+    #[serde(default)]
+    into: String,
+    #[serde(default)]
+    summary: String,
+    /// The fix version of a new one ("": none)
+    #[serde(default)]
+    version: String,
+    #[serde(flatten)]
+    more: crate::release::ExecChoices,
+}
+
+/// Put tests into a test execution: a new one, or one that is open. For tests that were just
+/// created, and to test a resolved NCR again.
+async fn execution_for(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<ExecutionFor>,
+) -> ApiResult<Json<Value>> {
+    let tests = b
+        .tests
+        .iter()
+        .map(|t| issue_key(t))
+        .collect::<Result<Vec<_>, _>>()?;
+    if tests.is_empty() || tests.len() > crate::tracking::EXEC_TESTS {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "no tests chosen".into()));
+    }
+    let a = app.get();
+    if !b.into.trim().is_empty() {
+        let into = exec_key(&key, &b.into)?;
+        let _writing = a.store.begin_write(&key, "adding tests to an execution")?;
+        let added = a.add_to_execution(&into, &tests).await?;
+        app.plans_changed();
+        return Ok(Json(added));
+    }
+    let summary: String = match b.summary.trim() {
+        "" => "Test execution".into(),
+        s => s.chars().take(250).collect(),
+    };
+    let versions: Vec<String> = match b.version.trim() {
+        "" => vec![],
+        v => vec![v.to_string()],
+    };
+    let description = format!(
+        "Test execution with {} test{}, created by Jira Test Assistant.",
+        tests.len(),
+        if tests.len() == 1 { "" } else { "s" }
+    );
+    let more = exec_choices(b.more)?;
+    let _writing = a.store.begin_write(&key, "creating a test execution")?;
+    let made = a
+        .create_execution_in(&key, &versions, &summary, &description, &tests, &more)
+        .await?;
+    app.plans_changed();
+    Ok(Json(made))
 }
 
 #[derive(Deserialize)]
@@ -5590,9 +5724,8 @@ struct ExecutionBody {
     tests: Vec<String>,
     #[serde(default)]
     summary: String,
-    /// The test plan it goes into ("": none)
-    #[serde(default)]
-    plan: String,
+    #[serde(flatten)]
+    more: crate::release::ExecChoices,
 }
 
 /// Create a test execution in Jira for a release with the chosen regression tests.
@@ -5613,13 +5746,14 @@ async fn regression_execution(
         "" => format!("Regression {version}"),
         s => s.chars().take(250).collect(),
     };
-    let plan = any_key(&b.plan)?;
+    let more = exec_choices(b.more)?;
     let a = app.get();
     let _writing = a.store.begin_write(&key, "creating a test execution")?;
-    Ok(Json(
-        a.create_execution(&key, version, &summary, &tests, &plan)
-            .await?,
-    ))
+    let made = a
+        .create_execution(&key, version, &summary, &tests, &more)
+        .await?;
+    app.plans_changed();
+    Ok(Json(made))
 }
 
 #[derive(Deserialize)]
@@ -5699,6 +5833,13 @@ async fn undo_change(State(app): State<AppState>, Path(id): Path<i64>) -> ApiRes
     let _writing = a.store.begin_write(&project, "undoing a change")?;
     let done = crate::audit::undo(a.jira.as_ref(), &u).await?;
     app.store.mark_undone(id)?;
+    if let ("unlink", Some(x), Some(y)) = (
+        u["kind"].as_str().unwrap_or_default(),
+        u["a"].as_str(),
+        u["b"].as_str(),
+    ) {
+        crate::since::unlinked(&app.store, &a.s, &project, x, y);
+    }
     Ok(Json(json!({ "ok": true, "done": done })))
 }
 

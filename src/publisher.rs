@@ -485,6 +485,7 @@ async fn run_all(
             Finished::Failed(f) => res.failed.push(f),
         }
     }
+    count_in_report(&res.created, &notes, project, s, store);
     // the new tests join their sets, one change per set
     for (set, at) in joins {
         let keys: Vec<String> = at
@@ -525,6 +526,42 @@ async fn run_all(
         }
     }
     Ok(res)
+}
+
+/// The stories of the new tests have a test now: the report says so without a new analysis.
+fn count_in_report(
+    created: &[Created],
+    notes: &[(i64, Vec<String>)],
+    project: &str,
+    s: &Settings,
+    store: &Store,
+) {
+    let mut made: Vec<(String, Draft)> = vec![];
+    for (c, (_, note)) in created.iter().zip(notes) {
+        let ok = !note.iter().any(|p| is_link_failure(p));
+        if let (true, Some(key), Ok(Some(d))) = (ok, &c.jira_key, store.get_draft(c.draft)) {
+            made.push((key.clone(), d));
+        }
+    }
+    let links: Vec<(&str, crate::since::Linked)> =
+        made.iter().flat_map(|(key, d)| links_of(key, d)).collect();
+    crate::since::linked(store, s, project, &links);
+}
+
+/// A test with each story it was created for.
+fn links_of<'a>(
+    key: &'a str,
+    d: &'a Draft,
+) -> impl Iterator<Item = (&'a str, crate::since::Linked<'a>)> {
+    let all = std::iter::once(&d.test.covers).chain(&d.test.also_covers);
+    all.filter(|k| !k.trim().is_empty()).map(move |k| {
+        let t = crate::since::Linked {
+            key,
+            summary: &d.test.title,
+            draft: Some(&d.test),
+        };
+        (k.as_str(), t)
+    })
 }
 
 /// Whether this part of a published draft's note says that a link was not made.
@@ -610,6 +647,13 @@ pub async fn link_again(
             .collect();
         parts.extend(notes);
         store.set_status(d.id, "published", None, Some(&parts.join(" · ")))?;
+        let done = |k: &str| {
+            [&res["linked"], &res["there"]]
+                .iter()
+                .any(|l| l.as_array().is_some_and(|l| l.iter().any(|x| x == k)))
+        };
+        let links: Vec<_> = links_of(&key, d).filter(|(k, _)| done(k)).collect();
+        crate::since::linked(store, s, &d.project, &links);
     }
     Ok(res)
 }

@@ -329,14 +329,20 @@ async fn an_execution_goes_into_a_plan_with_its_tests() {
     let all = ["SHOP-101", "SHOP-102", "SHOP-103", "SHOP-104", "SHOP-105"].map(String::from);
     let new = all.iter().filter(|t| !before.contains(t)).count();
     assert!(new > 0);
-    let r = a.create_execution("SHOP", "2.4", "Regression", &all, plan);
+    let choose = |plan: &str| jira_test_assistant::release::ExecChoices {
+        plan: plan.into(),
+        ..Default::default()
+    };
+    let more = choose(plan);
+    let r = a.create_execution("SHOP", "2.4", "Regression", &all, &more);
     let r = r.await.unwrap();
     assert_eq!(r["plan"], json!({"key": plan, "tests_added": new}));
     assert_eq!(r["plan_error"], Value::Null);
     let there = jira.plan_tests(plan).await.unwrap().unwrap();
     assert!(all.iter().all(|t| there.contains(t)));
     // a plan that does not take it is said; the execution is there
-    let r = a.create_execution("SHOP", "2.4", "Regression 2", &all, "SHOP-9999");
+    let more = choose("SHOP-9999");
+    let r = a.create_execution("SHOP", "2.4", "Regression 2", &all, &more);
     let r = r.await.unwrap();
     assert!(r["key"].is_string() && r["plan_error"].is_string(), "{r}");
 }

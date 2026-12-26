@@ -383,6 +383,17 @@ pub fn to_csv(set: &Value) -> String {
     out.join("\r\n") + "\r\n"
 }
 
+/// What is chosen for a new test execution beside its tests.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct ExecChoices {
+    /// The test plan it goes into ("": none)
+    pub plan: String,
+    pub assignee: Option<crate::models::JiraUser>,
+    /// When it is due (YYYY-MM-DD, "": not said). Kept in the app, like every date set here.
+    pub due: String,
+}
+
 impl Analyzer {
     /// The regression set for `version` of `project`.
     pub async fn regression_for(&self, project: &str, version: &str) -> Result<Value> {
@@ -528,7 +539,7 @@ impl Analyzer {
         version: &str,
         summary: &str,
         tests: &[String],
-        plan: &str,
+        more: &ExecChoices,
     ) -> Result<Value> {
         let description = format!(
             "Regression tests for {version} ({} tests), chosen by Jira Test Assistant: tests of the stories in the release, \
@@ -541,9 +552,20 @@ impl Analyzer {
             summary,
             &description,
             tests,
-            plan,
+            more,
         )
         .await
+    }
+
+    /// Add tests to an open test execution.
+    pub async fn add_to_execution(&self, exec: &str, tests: &[String]) -> Result<Value> {
+        if self.s.dry_run {
+            tracing::info!("[dry-run] would add {} tests to {exec}", tests.len());
+            return Ok(json!({"dry_run": true, "tests": tests.len(), "key": exec}));
+        }
+        let link = &self.s.test_link_type;
+        self.jira.add_tests_to_execution(exec, tests, link).await?;
+        Ok(json!({"key": exec, "tests": tests.len(), "added": true}))
     }
 
     /// The project's open test plans, the newest first.
@@ -590,7 +612,7 @@ impl Analyzer {
         summary: &str,
         description: &str,
         tests: &[String],
-        plan: &str,
+        more: &ExecChoices,
     ) -> Result<Value> {
         let (_, execs) = self.plan_types_for(project).await;
         let Some(ty) = execs.first().cloned() else {
@@ -612,11 +634,23 @@ impl Analyzer {
             description: description.into(),
             labels: self.s.test_labels.clone(),
             fix_versions: versions.to_vec(),
+            assignee: more.assignee.clone(),
             ..Default::default()
         };
         let made = self.jira.create(&new).await?;
         let key = made.key.clone();
         self.store.just_made(&what, &key);
+        if !more.due.is_empty() {
+            crate::lead::keep_date(&self.store, &key, &more.due)?;
+        }
+        let mut assign_error = Value::Null;
+        if let Some(u) = more.assignee.as_ref().filter(|_| !made.assigned) {
+            if let Err(e) = self.jira.assign(&key, &u.id, &u.name).await {
+                tracing::warn!("{key}: assigning to {} failed: {e:#}", u.name);
+                assign_error = json!(crate::trouble::text(&e));
+            }
+        }
+        let plan = more.plan.as_str();
         let how = match self
             .jira
             .add_tests_to_execution(&key, tests, &self.s.test_link_type)
@@ -641,7 +675,7 @@ impl Analyzer {
         }
         Ok(json!({
             "key": key, "issue_type": ty, "how": how, "tests": tests.len(),
-            "plan": planned, "plan_error": plan_error,
+            "plan": planned, "plan_error": plan_error, "assign_error": assign_error,
             "fix_version": (!made.lacks("fixVersions") && !versions.is_empty()).then(|| versions.join(", ")),
         }))
     }

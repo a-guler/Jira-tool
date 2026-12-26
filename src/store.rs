@@ -1720,10 +1720,21 @@ impl Store {
 
     /// Overwrite the latest report of a project (small corrections such as a reviewed test).
     pub fn replace_latest_report(&self, project: &str, report: &Value) -> Result<()> {
-        self.db.locked().execute(
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        tx.execute(
             "UPDATE reports SET body = ?2 WHERE id = (SELECT MAX(id) FROM reports WHERE project = ?1)",
             params![project, report.to_string()],
         )?;
+        // the summary that the overview and the Portfolio read
+        tx.execute(
+            &format!(
+                "UPDATE report_history SET summary = (SELECT {SUMMARY_SQL} FROM reports WHERE id = report_id) \
+                 WHERE report_id = (SELECT MAX(id) FROM reports WHERE project = ?1)"
+            ),
+            [project],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
