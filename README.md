@@ -9,13 +9,13 @@ A small Rust service that works through a Jira project for your QA team:
 
    | Group | Meaning |
    |---|---|
-   | **Stories without tests** | no test case linked |
-   | **Possibly covered** | nothing linked, but the embedding model found tests that look like they cover it (one-click **Link**) |
-   | **Not covered well** | tests exist, score below `COVERAGE_WEAK_BELOW` (60) |
-   | **Test cases could be added** | score between the two thresholds: covered, but gaps remain |
+   | **No test** | no test case is linked and none looks like it covers the story |
+   | **Tests not linked** | nothing linked, but the embedding model found tests that look like they cover it (one-click **Link**) |
+   | **Weakly covered** | tests exist, score below `COVERAGE_WEAK_BELOW` (60) |
+   | **Partly covered** | score between the two thresholds: covered, but gaps remain |
    | **Well covered** | score at or above `COVERAGE_GOOD_FROM` (85) |
 
-   In the UI, click a group to filter; each story lists its missing scenarios and the test cases that could be added.
+   The app uses these names on every page (coverage, sprint, sign-off, Portfolio). In the UI, select a group to filter; each story lists its missing scenarios and the test cases that could be added.
    **The score comes from the acceptance criteria**: the app numbers the criteria of a story (from their own field, or
    from a section "Acceptance criteria" / "Kabul kriterleri" in the description), the AI says for each one whether the
    tests check it, and which test. A criterion that is checked counts 1, one that is partly checked counts ½. *2 of 5
@@ -149,14 +149,17 @@ menu level, and a page has the same name everywhere.
 | Place | Pages |
 |---|---|
 | **Home** | what changed in your projects and what waits for you |
-| **Project** | **Overview** · *Requirements:* Specifications, Standards, Missing stories, Stories without an epic · *Tests:* Test coverage, Test drafts, Test sets, Test maintenance, Automation · *Test runs and releases:* Sprint, Test executions, Tests for a release, Release sign-off, Compare releases · *NCRs:* Open and resolved NCRs, NCR closure check · *Project data:* Project knowledge, Field corrections, Missing links (when link rules are defined) |
-| **Portfolio** | **Overview** · *Products and projects:* Products, Projects, Families, Customers · *Between projects:* Requests to products, Impact of problems · *Test status:* Status summary, Team and test runs, Releases, Status report |
+| **Project** | **Overview** · *Define:* Specifications, Standards, Missing stories, Project knowledge · *Design tests:* Test coverage, Test drafts, Test sets, Test maintenance · *Run tests:* Sprint, Test executions, NCRs · *Release:* Tests for a release, Release sign-off · *More* (closed at first): Stories without an epic, Automation, Compare releases, Field corrections, Missing links (when link rules are defined) |
+| **Portfolio** | **Overview** · *Releases and testing:* Releases, Team and test runs, Status report · *Products and projects:* Products, Projects, Families, Customers · *Between projects:* Requests to products, Impact of problems |
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
 
 - The **Overview of a project** shows how many stories have a test and what to do next, with one button for each item.
   **Analyze all stories again…** is there too. Failed tests, overdue test executions and a release that is near, late or
   at risk are read from Jira a moment after the page is shown.
+- The menu of a project follows the work: define what to build, design the tests, run them, release.
+- **From a story to its release**: open a story in *Test coverage* or *Sprint* to see its tests with their last results, the NCRs and
+  bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** puts its tests into a test execution.
 - After an action that has a natural next step, a line above the page offers it: new tests → **Add to a test execution…**
   (a new or an open one), a new test execution → **Run now**, results sent → **Report…** for failed tests without a bug or NCR.
 - A story counts as tested as soon as a test is created for it or linked with it in the app; the next analysis then checks
@@ -360,7 +363,8 @@ types**: each NCR is then analysed like a bug (it is not used as related knowled
 
 ## NCR verification: were resolved NCRs closed properly?
 
-**NCR closure check** → **Check resolved NCRs**. For every resolved or closed NCR:
+**NCRs** lists the resolved NCRs whose fix is not verified, and the open ones. **Check resolved NCRs** checks every resolved
+or closed one; what it found is then in the line of the NCR and its details. **Filter** limits the list to one result of the check:
 
 | Check | How |
 |---|---|
@@ -569,7 +573,7 @@ extra copies and click *Handled*; a new copy later shows the group again.
 ## Execution & NCR tracking
 
 Two pages for the person running the tests: **Test executions** and
-**Open and resolved NCRs**. No AI is used, except to draft a bug report.
+**NCRs**. No AI is used, except to draft a bug report and for the check of resolved NCRs.
 
 **▶ Test executions**
 
@@ -862,8 +866,8 @@ of the same document.
 stories and tests with their steps.
 Up to 10 documents per project, 30 MB each.
 
-Portfolio → Status summary shows, per project, the missing stories to do and how many requirements
-of its specifications the stories describe.
+Portfolio → Overview names, under *Needs attention*, the projects with possible missing stories and with
+requirements that no story describes.
 
 ## Standards: clauses → tests → conformance
 
@@ -1186,10 +1190,16 @@ of the requirement changes.
 
 Each page starts with the general picture; single requirements and issues are one step further.
 
-- **Overview**: five figures (requirements provided by products, capabilities in use, capabilities tested
-  successfully, products with problems that affect projects, capabilities common to all variants), the
-  **key points** (which products, projects and families stand out, and why) and the relations as a map or a
-  matrix; the choice is remembered. All products and projects are listed on their own pages.
+- **Overview**: will the next releases be ready? The first line says how many releases of the next 30 days are at risk. Below it:
+  - four figures: projects and products on track, stories with a test, the pass rate of open test runs, open NCRs. Each opens the page behind it.
+  - **Next releases**: the nearest ones with their status, the main reason and the test runs. Select one for all reasons.
+  - **Needs attention**, most urgent first: recurring NCRs, failed tests in open executions, overdue test executions, projects, products
+    and releases at risk, problems of products that affect projects, drafts to review, possible missing stories. Each is one line with the names concerned.
+  - **Products and projects**: the share of requirements provided by products and tested successfully, products with open problems, and
+    the relations as a map or a matrix; the choice is remembered.
+  - **Trend** and **How the status is decided** (closed, see [below](#status-and-trend)).
+
+  All products and projects are listed on their own pages.
   - *Map*: products on the left with the number of their users, projects on the right with the share provided. The
     width of a line is the share of the project's requirements that the product provides. Selecting an entry
     highlights what it is connected to, directly and through other products, and shows its key figures with
@@ -1281,14 +1291,9 @@ Each page starts with the general picture; single requirements and issues are on
   to repeat.
 - **Excel** on these pages exports what they show. The status report has a section *Products and projects*.
 
-The menu has these under **Test status**: Status summary, Team and test runs, Releases and Status report.
+### Status and trend
 
-- **Status summary**: the test work of all products and projects.
-  - The figures: projects and products on track (with a bar of all levels), stories with a test, the pass rate
-    of open test runs, and open NCRs. Each is a button that opens the page behind it.
-  - **Needs your attention**, most urgent first: recurring NCRs, failed tests in open executions, projects,
-    products and releases at risk, test drafts to review, tests to update, possible missing stories and
-    requirements without a story. Each is one line with the names concerned.
+- **Status of the test work** of all products and projects, at the end of the Overview:
   - **Trend**: stories with a test, tests passed and open NCRs over the last month, 3 months or year, together and by
     product and project. Jira does not keep these figures, so the app records them on each day the Portfolio is
     read: the first comparison is available the day after the first reading. What was added after the first day of the period is left out, so
@@ -1495,7 +1500,7 @@ Ask your gateway team for the base URL, the auth header name and the model names
 With an embedding model (any OpenAI-compatible `/v1/embeddings` endpoint: Ollama, vLLM, LM Studio, llama.cpp, TEI, gateways)
 the tool also:
 
-- **finds tests that are not linked** to their story and shows them as *Possibly covered*, with a **Link** button
+- **finds tests that are not linked** to their story and shows them as *Tests not linked*, with a **Link** button
   (writes the link to Jira only when you click it; respects dry run),
 - **skips suggested tests that duplicate** an existing test or an earlier draft (listed under *Suggestions skipped as duplicates*),
 - **gives the AI the likely-related tests** for each story as context.

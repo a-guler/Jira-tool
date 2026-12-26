@@ -686,6 +686,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{key}/sprints", get(sprint_list))
         .route("/api/projects/{key}/sprints/{id}", get(sprint_view))
+        .route("/api/projects/{key}/stories/{id}/chain", get(story_chain))
         .route(
             "/api/projects/{key}/readiness/{story}",
             post(check_readiness),
@@ -6095,6 +6096,16 @@ async fn sprint_list(
 }
 
 /// A sprint's stories from the tester's side ("open": the stories not done yet).
+/// From a story to its release: its tests with their last result, NCRs, bugs and versions.
+async fn story_chain(
+    State(app): State<AppState>,
+    Path((key, story)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let story = issue_key(&story)?;
+    let today = crate::dates::today();
+    Ok(Json(app.get().chain(&key, &story, today).await?))
+}
+
 async fn sprint_view(
     State(app): State<AppState>,
     Path((key, id)): Path<(String, String)>,

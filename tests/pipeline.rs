@@ -343,9 +343,9 @@ async fn report_groups_stories_by_category() {
 
     let md = report_to_markdown(&rep);
     for h in [
-        "## Stories without tests (3)",
-        "## Stories not covered well (1)",
-        "## Test cases could be added (1)",
+        "## No test (3)",
+        "## Weakly covered (1)",
+        "## Partly covered (1)",
         "## Well covered (1)",
     ] {
         assert!(md.contains(h), "missing heading {h}\n{md}");

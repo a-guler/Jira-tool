@@ -2,6 +2,22 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.0.0
+- Menu of a project: follows the work: Define, Design tests, Run tests, Release. Pages that are needed rarely are under "More", which is closed at first.
+- NCRs: one page in place of two. It lists the resolved NCRs whose fix is not verified and the open ones; after "Check resolved NCRs" the findings and the verification tests are in the details of each NCR.
+- Stories: open a story in Test coverage or Sprint to see its tests with their last results, its NCRs and bugs, and its release side by side. "Plan a test run…" puts its tests into a test execution.
+- Portfolio overview: starts with the question whether the next releases will be ready, with the next releases, what needs attention and the figures of the former status summary. The relations of products and projects follow below.
+- Names: the state of a story has the same name on every page: No test, Tests not linked, Weakly covered, Partly covered, Well covered.
+- Release sign-off: the list of stories without a test says which of them have tests that are only not linked.
+
+### Türkçe
+- Proje menüsü: işin akışını izler: Tanımla, Testleri tasarla, Testleri koş, Sürüm. Seyrek kullanılan sayfalar, başta kapalı olan "Diğer" başlığı altındadır.
+- NCR'ler: iki sayfa yerine tek sayfa. Çözülmüş ama düzeltmesi doğrulanmamış NCR'leri ve açık olanları listeler; "Çözülen NCR'leri kontrol et" sonrasında bulgular ve doğrulama testleri her NCR'nin ayrıntılarında yer alır.
+- Hikâyeler: Test kapsamı veya Sprint sayfasında bir hikâyeyi açtığınızda testleri son sonuçlarıyla, NCR ve hataları ve sürümü yan yana görünür. "Test koşumu planla…" testlerini bir test koşumuna ekler.
+- Portföy genel bakışı: sıradaki sürümlerin hazır olup olmayacağı sorusuyla başlar; sıradaki sürümleri, ilgilenilmesi gerekenleri ve önceki durum özetinin rakamlarını gösterir. Ürün ve proje ilişkileri bunların altındadır.
+- Adlar: bir hikâyenin durumu her sayfada aynı adı taşır: Test yok, Testler bağlı değil, Zayıf kapsanmış, Kısmen kapsanmış, İyi kapsanmış.
+- Sürüm onayı: testi olmayan hikâyeler listesi, hangilerinin testlerinin yalnızca bağlı olmadığını belirtir.
+
 ## 0.99.2
 - After an action: the app now offers the next step. New tests can be added to a test execution, a new test execution can be run at once, and after results are sent, failed tests without a bug or NCR are named with a button to report them.
 - Test coverage: a story counts as tested as soon as a test is created for it or linked with it in the app, in the coverage, the overviews and the Portfolio. A new analysis is not needed. Undoing the link takes it back.

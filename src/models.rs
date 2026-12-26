@@ -515,12 +515,12 @@ impl Category {
 
     pub fn label(self) -> &'static str {
         match self {
-            Category::NoTests => "Stories without tests",
-            Category::Unlinked => "Possibly covered (tests not linked)",
-            Category::Weak => "Stories not covered well",
-            Category::Improvable => "Test cases could be added",
+            Category::NoTests => "No test",
+            Category::Unlinked => "Tests not linked",
+            Category::Weak => "Weakly covered",
+            Category::Improvable => "Partly covered",
             Category::Good => "Well covered",
-            Category::NotAnalysed => "Not analysed (error)",
+            Category::NotAnalysed => "Not analysed",
         }
     }
 

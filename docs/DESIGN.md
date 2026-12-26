@@ -128,7 +128,7 @@ The same code ships two ways:
    - For each issue: summary, description, acceptance-criteria custom field (optional), components, labels, parent/epic, issue links.
 2. **Project brief** (1 AI call) – the model gets a compact listing of epics/stories and returns: domain summary, main modules, user roles, key risks. Cached per project and reused in every later prompt so the model "knows" the project.
 3. **Coverage map** (no AI) – a story is covered by every Test issue linked to it. Output: `uncovered`, `covered` lists.
-3b. **Similarity (optional, embedding model)** – stories and tests are embedded; for each story the unlinked tests above the match threshold are kept as *possibly covering* tests (top 3). They are shown with a one-click Link button and given to the AI as context.
+3b. **Similarity (optional, embedding model)** – stories and tests are embedded; for each story the unlinked tests above the match threshold are kept as *Tests not linked* (top 3). They are shown with a one-click Link button and given to the AI as context.
 4. **Gap analysis** (AI, batched e.g. 8 stories per call, `AI_CONCURRENCY` calls at a time) – for each story the model receives the story text, acceptance criteria and the titles + steps of its existing tests, and returns:
    - `criteria`: for each acceptance criterion `covered`, `partial` or `missing`, and the tests that check it,
    - `coverage_score` 0–100 and `missing_scenarios` (what is not tested and why it matters),
@@ -136,7 +136,7 @@ The same code ships two ways:
    The app finds and numbers the criteria itself (`criteria.rs`: field or section of the description; lists, tables,
    Given/When/Then) and works the score out from the verdicts (1, ½, 0). The AI's own `coverage_score` counts only when it judged
    fewer than half of them. Tests the story does not have are removed from the answer.
-5. **Classify** – each requirement gets a group: *no tests* (nothing linked), *possibly covered* (nothing linked, but similar tests found), *not covered well* (score < `COVERAGE_WEAK_BELOW`, default 60), *test cases could be added* (between the thresholds), *well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *not analysed* when the AI call failed and there is no earlier result. A story the AI failed on keeps the result of the earlier analysis (`earlier_result`, *Earlier result* in the table); when the AI answers for no story at all, the run fails and the last report stays.
+5. **Classify** – each requirement gets a group: *No test* (nothing linked), *Tests not linked* (nothing linked, but similar tests found), *Weakly covered* (score < `COVERAGE_WEAK_BELOW`, default 60), *Partly covered* (between the thresholds), *Well covered* (score ≥ `COVERAGE_GOOD_FROM`, default 85), or *Not analysed* when the AI call failed and there is no earlier result. A story the AI failed on keeps the result of the earlier analysis (`earlier_result`, *Earlier result* in the table); when the AI answers for no story at all, the run fails and the last report stays.
    Results are cached per story under a fingerprint of the exact AI input (story, tests, similar tests, model, instructions;
    the AI-written brief is left out so it does not invalidate everything). Unchanged stories re-use the cached result; only new or
    changed stories go to the AI. Results are written after each batch, so cancelled or crashed runs resume. The run reports its
@@ -666,7 +666,7 @@ Routes: `GET /api/projects/{key}/knowledge/export`, `POST …/knowledge/import`
   is a test execution (`create_execution_in`), which the page asks to confirm and dry run respects.
 
 ### Test status (`lead.rs`)
-Pages over the pinned projects, under Portfolio → Test status.
+Pages over the pinned projects: the Portfolio overview (`loadPortfolio`, with `/api/lead/releases` for *Next releases*) and Portfolio → Releases and testing.
 - **Status** reads only the store, one row per item of the Portfolio: its `Facts` (`World::facts`: stories,
   tests, results, open NCRs and bugs of its `Side`; else those of the latest analysis), the history summaries
   (latest, previous, trend), what waits (`needs_work`), the last NCR verification and draft counts.
@@ -821,7 +821,8 @@ Three parts: the bar at the top (`header.top`: the places, Jira changes, Setting
 name, used in the menu, the head, links and texts. There are no tabs over pages: one menu level, and inside a page at most one row
 of views (`seg`) for the same item. `showTab(name)` shows a page and loads it (`TAB_LOAD`); `menuTo(page)` opens the page itself,
 without the item that was open on it. Some pages share a section: `SECTION` maps a page to its section, `VIEW` sets which half is
-shown (epics in *stories*, automation in *suite*, compare in *signoff*, ncrs in *tracking*).
+shown (epics in *stories*, automation in *suite*, compare in *signoff*, ncrs in *tracking*). `MOVED` maps the names of removed pages to the page that has their contents now.
+The groups of a project follow the work: Define, Design tests, Run tests, Release, and *More* (closed at first) for pages needed rarely.
 
 **Way back.** A click first keeps where it happened (`CLICKED = spot()`: page, project, item, filters, scroll position). When it opens
 something else, `leave()` adds that spot to `SPOTS` and an entry to the browser history; `popstate` goes back to it (`goTo`), so the
@@ -844,6 +845,12 @@ need a reason to be on the page itself. `#side-btn` hides the menu (kept in the 
 
 **Settings** are one form and some cards (`.set-sec`, `.set-card`), of which `filterSettings` shows the part in `SETSEC`, or
 everything that matches the search. What was entered stays when another part or page is opened (`setDirty`) until it is saved.
+
+**From the story to the release** (`chain.rs`, `GET /api/projects/{key}/stories/{id}/chain`): the tests of a story with their last
+results, the NCRs and bugs linked with it or with its tests (`by`: the test that found it), and its fix versions with the days left. It is read
+from Jira when a story is opened in *Test coverage* or *Sprint* (`chainBox`), kept for a minute, and cleared after a change.
+
+**NCRs** (`ncrView`): the list comes from the tracking data, the findings from `GET …/verify`; both are joined per NCR.
 
 `loadProject` is the start page of a project: the share of stories with a test and what is next (`todo`). It reads
 `GET /api/overview?project=KEY`, which also answers for a project that is not pinned. `folds(foldRow(…))` are lines that open; a

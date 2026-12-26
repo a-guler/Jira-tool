@@ -1674,7 +1674,7 @@ pub fn report_to_markdown(rep: &Value) -> String {
                 })
                 .collect();
             if !maybe.is_empty() {
-                out.push("**Possibly covered by (not linked in Jira):**".into());
+                out.push("**Tests not linked:**".into());
                 out.extend(maybe.iter().map(|m| format!("- {m}")));
             }
             let ncrs: Vec<String> = r["related_ncrs"]

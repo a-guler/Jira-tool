@@ -625,7 +625,7 @@ impl SettingsPatch {
             s.coverage_good_from = g.min(100);
         }
         if s.coverage_weak_below > s.coverage_good_from {
-            bail!("'Not covered well' limit must not be above the 'Well covered' limit");
+            bail!("'Weakly covered' limit must not be above the 'Well covered' limit");
         }
         if s.requirement_types.is_empty() {
             bail!("At least one story issue type is needed");

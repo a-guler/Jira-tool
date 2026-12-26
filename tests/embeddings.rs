@@ -65,7 +65,7 @@ async fn finds_unlinked_tests_and_skips_duplicate_suggestions() {
     assert!(!r4["suggested_titles"].to_string().contains("expired code"));
 
     let md = report_to_markdown(&rep);
-    assert!(md.contains("Possibly covered (tests not linked) (1)"));
+    assert!(md.contains("Tests not linked (1)"));
     assert!(md.contains("SHOP-106 Expired discount code"));
     assert!(md.contains(&format!(
         "Suggestions skipped as duplicates ({})",

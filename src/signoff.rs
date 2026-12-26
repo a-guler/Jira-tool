@@ -559,7 +559,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
         )
     } else {
         format!(
-            "- Stories: {} ({} done), {} without tests\n",
+            "- Stories: {} ({} done), {} without a test\n",
             n(&st["total"]),
             n(&st["done"]),
             without.len()
@@ -708,7 +708,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
             2,
             &format!(
                 "{} ({})",
-                t("Stories without tests", "Testi olmayan hikâyeler"),
+                t("Stories without a test", "Testi olmayan hikâyeler"),
                 without.len()
             ),
         ));
@@ -1011,7 +1011,10 @@ impl Analyzer {
                 .iter()
                 .any(|l| l.issue_type.to_lowercase() == test_type);
             if !crate::lead::has_test(linked, cat) {
-                without.push(json!({"key": s.key, "summary": s.summary, "status": s.status}));
+                let tests = if cat == "unlinked" { cat } else { "no_tests" };
+                without.push(
+                    json!({"key": s.key, "summary": s.summary, "status": s.status, "tests": tests}),
+                );
             }
         }
         let stale: Vec<Value> = report
