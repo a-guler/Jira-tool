@@ -99,10 +99,7 @@ impl Cached {
         }
     }
 
-    fn kept<T: Clone + 'static>(&self, key: &str) -> Option<T>
-    where
-        T: Send + Sync,
-    {
+    fn kept<T: Clone + Send + Sync + 'static>(&self, key: &str) -> Option<T> {
         let m = self.entries.locked();
         let (at, ttl, v) = m.get(key)?;
         (at.elapsed() < *ttl).then(|| v.downcast_ref::<T>().cloned())?
