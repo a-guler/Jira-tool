@@ -133,7 +133,7 @@ async fn merge(
     m.drop = project_keys(&key, &[m.drop])?.remove(0);
     m.stories = project_keys(&key, &m.stories)?;
     for (set, _) in &mut m.sets {
-        *set = project_keys(&key, &[set.clone()])?.remove(0);
+        *set = project_keys(&key, std::slice::from_ref(set))?.remove(0);
     }
     let a = app.get();
     let (keep, stories) = (m.keep.clone(), m.stories.clone());
