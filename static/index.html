@@ -301,7 +301,7 @@
   .dec-go .di { background:var(--ok); } .dec-go_with_risks .di { background:var(--warn); } .dec-no_go .di { background:var(--bad); }
   .sgn-warn:not(:empty) { margin:0 0 8px; font-size:13px; color:var(--warn-ink); }
   .rel-top { padding:10px 14px; } .rel-top > b { font-size:16px; } .rel-top.no > b { color:var(--bad-ink); } .rel-top.ok > b { color:var(--ok-ink); }
-  .rel-t col.rl-n { width:30%; } .rel-t col.rl-w { width:20%; } .rel-t col.rl-g { width:170px; } .rel-t .prj-go button { white-space:nowrap; } .rel-t td { white-space:normal; } .rel-t .rel-c { overflow-wrap:anywhere; } .rel-t .ci { display:inline-block; width:20px; font-weight:700; } .prj-t col.c-s { width:17%; } @media (max-width:900px) { .prj-t.six col.c-n { width:21%; } .prj-t.six col.c-b { width:14%; } .prj-t.six col.c-r { width:15%; } .prj-t.six col.c-g { width:84px; } .prj-t.six th { white-space:normal; } } #rel-failed .spr-n { min-width:240px; }
+  .rel-t col.rl-n { width:30%; } .rel-t col.rl-w { width:20%; } .rel-t col.rl-g { width:170px; } .rel-t .prj-go button { white-space:nowrap; } .rel-t td { white-space:normal; } .rel-t .rel-c { overflow-wrap:anywhere; } .rel-t .ci { display:inline-block; width:20px; font-weight:700; } .prj-t col.c-s { width:16%; } .prj-t.six col.c-n { width:22%; } .prj-t.six col.c-b, .prj-t.six col.c-r { width:16%; } @media (max-width:900px) { .prj-t.six col.c-n { width:21%; } .prj-t.six col.c-b { width:14%; } .prj-t.six col.c-r { width:15%; } .prj-t.six col.c-g { width:84px; } .prj-t.six th { white-space:normal; } } #rel-failed .spr-n { min-width:240px; }
   .sgn-signed { border-left:4px solid var(--line); } .sgn-signed.dec-go { border-left-color:var(--ok); } .sgn-signed.dec-go_with_risks { border-left-color:var(--warn); } .sgn-signed.dec-no_go { border-left-color:var(--bad); }
   .sgn-snotes { white-space:pre-wrap; margin:8px 0 0 36px; } .sgn-acts { display:flex; margin-top:10px; gap:8px; flex-wrap:wrap; align-items:center; } .sgn-signed .grow { flex:1; }
   .sgn-pill { white-space:nowrap; font-size:12px; font-weight:600; }
@@ -2760,7 +2760,7 @@ function drawFinished() {
     return el("div", { class: "card prj-c", id: "fin-" + id }, el("table", { class: "prj-t" + (release ? " six" : "") }, prjCols(...(release ? ["n", "b", "r", "", "s", "g"] : ["n", "b", "r", "", "g"])), el("thead", {}, el("tr", {}, [title, "Stories with a test", "Test results", "Still open", release ? "Sign-off" : null, ""].filter(h => h != null).map((h, i) => el("th", i ? {} : { class: "prj-h" }, h)))), el("tbody", {}, [...rows, ...(open ? more : [])].map(x => row(x, release, () => go(x))))),
       more.length ? el("button", { type: "button", class: "prj-more", "aria-expanded": String(!!open), onclick: () => { prjState.open["fin-" + id] = !open; drawFinished(); } }, open ? "▾ " : "▸ ", el("b", {}, `${more.length} earlier`)) : null); };
   const sp = v.sprints, none = !sp.sprints.length && !v.releases.length;
-  fill(box, prjViews(), list("sprints", "Finished sprints", sp.sprints, sp.more, false, x => openSprintPage(x.id)), list("releases", "Released versions", v.releases, v.more, true, x => openReleasePage(x.name)), prjOld(s),
+  fill(box, prjViews(), sp.unread ? prjWait("fin-sprints", "Finished sprints", "The sprints could not be read. They need Jira Software boards.") : list("sprints", "Finished sprints", sp.sprints, sp.more, false, x => openSprintPage(x.id)), list("releases", "Released versions", v.releases, v.more, true, x => openReleasePage(x.name)), prjOld(s),
     none ? el("div", { class: "empty" }, "No sprint has ended and no version was released yet.") : el("p", { class: "muted prj-line" }, "The figures are those of now: a test that was run again after the release counts with its last result."));
 }
 // The pinned projects with what needs attention in each: one line, the rest on the project's own page.
@@ -5860,6 +5860,8 @@ function relWhy(d) {
   const c = Object.fromEntries(d.criteria.map(x => [x.id, x.ok])), t = d.tests, crit = d.bugs.filter(b => b.critical).length, ncrs = d.bugs.filter(b => b.ncr && !b.critical).length, none = (d.stories.without_tests || []).length, unread = d.executions.filter(x => x.unread).length;
   const l = [!d.executions.length ? "No test run exists for it" : null, crit ? `${crit} critical ${crit === 1 ? "NCR or bug is" : "NCRs or bugs are"} open` : null, unread ? `the results of ${plural(unread, "test run")} could not be read` : null, t.failed && !c.pass_rate ? `${plural(t.failed, "test")} failed` : null,
     none ? `${plural(none, "story has", "stories have")} no test` : null, d.executions.length && t.not_run ? `${plural(t.not_run, "test")} ${t.not_run === 1 ? "has" : "have"} not run yet` : null, ncrs && !crit ? `${plural(ncrs, "NCR")} ${ncrs === 1 ? "is" : "are"} open` : null].filter(Boolean).slice(0, 3);
+  if (!l.length) l.push("No test has a result yet");
+  l[0] = l[0][0].toUpperCase() + l[0].slice(1);
   return l.map((x, i) => [i ? i === l.length - 1 ? [" ", el("span", {}, "and"), " "] : ", " : "", el("span", {}, x)]).concat(".");
 }
 const relPlan = d => openPlan({ src: "scope", scope: "release:" + d.version });

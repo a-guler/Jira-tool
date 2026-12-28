@@ -2654,6 +2654,7 @@ window.I18N_TR = {
     "None to check": "Kontrol edilecek test yok",
     "See the failed tests": "Başarısız testleri gör",
     "Their story changed after the tests were last edited": "Testler en son düzenlendikten sonra hikâyeleri değişti",
+    "No test has a result yet": "Henüz hiçbir testin sonucu yok",
     "No test run exists for it": "Bu sürüm için test koşumu yok",
     "Reading the release's stories, their tests and results…": "Sürümün hikâyeleri, testleri ve sonuçları okunuyor…",
     "No stories in this release.": "Bu sürümde hikâye yok.",
@@ -3213,7 +3214,7 @@ window.I18N_TR = {
   patterns: [
     // 1.10: nine project pages
     [/^(\d+) (?:NCR or bug is|NCRs or bugs are) open$/, "$1 NCR veya hata açık"], [/^(\d+) critical (?:NCR or bug is|NCRs or bugs are) open$/, "$1 kritik NCR veya hata açık"], [/^(\d+) NCRs? (?:is|are) open$/, "$1 NCR açık"],
-    [/^the results of (\d+) test runs? could not be read$/, "$1 test koşumunun sonuçları okunamadı"], [/^(\d+) (?:story has|stories have) no test$/, "$1 hikâyenin testi yok"], [/^(\d+) tests? (?:has|have) not run yet$/, "$1 test henüz koşulmadı"],
+    [/^[Tt]he results of (\d+) test runs? could not be read$/, "$1 test koşumunun sonuçları okunamadı"], [/^(\d+) (?:story has|stories have) no test$/, "$1 hikâyenin testi yok"], [/^(\d+) tests? (?:has|have) not run yet$/, "$1 test henüz koşulmadı"],
     [/^(\d+) waits? for a fix$/, "$1 test düzeltme bekliyor"], [/^(\d+) can be tested again$/, "$1 test yeniden koşulabilir"], [/^(\d+) not reported yet$/, "$1 test henüz raporlanmadı"], [/^(\d+) in an open test run$/, "$1 test açık bir koşumda"],
     [/^(\d+) test runs? not read$/, "$1 test koşumu okunamadı"], [/^At least (\d+)% of the tests passed$/, "Testlerin en az %$1'i başarılı"], [/^Re-test (\d+)…$/, "$1 testi yeniden koş…"], [/^(\d+) (?:person|people)$/, "$1 kişi"],
     [/^(\d+) of (\d+) requirements? passed$/, "$2 gereksinimden $1 tanesi başarılı"], [/^(\d+) of (\d+) clauses? passed$/, "$2 maddeden $1 tanesi başarılı"], [/^(\d+) earlier$/, "Daha önceki $1 kayıt"],
