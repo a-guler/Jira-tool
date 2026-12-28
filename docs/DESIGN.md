@@ -881,14 +881,15 @@ Three parts: the bar at the top (`header.top`: the places, Jira changes, Setting
 (`nav.side`) and `main.pages`. `PLACES` lists the places with their groups and pages (`[id, name, what it is for]`); a page has one
 name, used in the menu, the head, links and texts. There are no tabs over pages: one menu level, and inside a page at most one row
 of views (`seg`) for the same item. `showTab(name)` shows a page and loads it (`TAB_LOAD`); `menuTo(page)` opens the page itself,
-without the item that was open on it. A project has nine pages in three groups without titles.
+without the item that was open on it. A project has nine pages in three groups without titles, the Portfolio five.
 
 **Names of pages.** `showTab` takes the name of a page or of a view of a page. `VIEWS` says to which page of the menu a view belongs
 (`signoff`, `sprint`, `finished` and `compare` to *Overview*, `specs` and `standards` to *Documents*, `stories` and `epics` to *Stories*, `links` to *Check
-Jira data*); `menuOf` marks its entry, and `headWords` shows the way to it. `MOVED` has the names of pages that are gone, with what is chosen on the page
+Jira data*; of the Portfolio `lead-report` to *Overview*, `lead-family` and `lead-customers` to *Projects*, `lead-requests` and `lead-impact` to *Products*); `menuOf` marks its entry, and `headWords` shows the way to it. `MOVED` has the names of pages that are gone, with what is chosen on the page
 that shows it now. `pageFor(name)` is the one place that knows all names: links, notifications (`notices::job_name`), kept spots and
 `openProject(key, name)` go through it, so a name is never dropped (a test in `notices.rs` checks this). A document is shown when one is open,
-otherwise the list. `viewBar` draws the views of a page. Some views share a section: `SECTION` maps a name to its section, `VIEW` sets which half is shown.
+otherwise the list; a family or customer when one is chosen, otherwise *Projects* grouped by them. `productBar` draws the three views of *Products*
+and keeps the product when the view changes (`productOf`, `PRODUCT_VIEW`). `viewBar` draws the views of a page. Some views share a section: `SECTION` maps a name to its section, `VIEW` sets which half is shown.
 
 **Way back.** A click first keeps where it happened (`CLICKED = spot()`: page, project, item, filters, scroll position). When it opens
 something else, `leave()` adds that spot to `SPOTS` and an entry to the browser history; `popstate` goes back to it (`goTo`), so the
@@ -1119,6 +1120,30 @@ stories are read when their view is opened: `sprint_view` takes `release:<versio
 a line for each criterion; a criterion without one is shown with its own text. `GET …/work/finished` reads the last sprints that ended and the
 last released versions (`MOST_FINISHED` each) with the figures of now; the others are only named.
 
+### Requirements and standards of a release (`release_docs.rs`)
+`release_documents` counts, for the sign-off, the requirements and clauses that count for a release. It works nothing out itself: the state
+of a requirement comes from `spec_way`, that of a clause from the conformance matrix, both through `steps::state_now`, so the page of the
+document and the sign-off say the same. A requirement counts when one of its story keys (named by the comparison, created from the plan, or
+created from its gap under No story yet) is a story of the release by Fix Version/s. Rows without a story key are counted apart (`without_story`), the others
+are `elsewhere`. A standard counts when clauses apply (`standards_in_use`), except where `release_docs:<project>` in the settings lists it for
+the version (`PUT …/signoff/standards`). `checks` turns the sums (`Verified`) into two criteria, `requirements` and `clauses`: advisory, unless a
+test failed. A project without documents gets neither, and reports kept before 1.11.0 have none (`Counts::of` reads them as `None`).
+
+The report needs the last results of the documents' tests. `signoff_with` takes them as a future and reads them beside the release:
+the server passes what the overview keeps (`server/work.rs`, `results`), so a page opened after the overview asks Jira for nothing
+more. Read from nothing it is one search more (the project's recent executions) and the runs of those that are not of the release (at most 15); without
+documents nothing. Tests: `tests/work.rs` counts the requests.
+
+### The status on one page (`one_page/`)
+`content.rs` makes a `Page` (verdict, one sentence, at most eight figures, sections with rows) from the report of a release or from the parts
+of the status report; `docx.rs` and `pdf.rs` write it. Its words are made from the figures in both languages, as the reasons kept with a
+release are English. The Word file is a zip with the few parts Word needs, written as text. The PDF is written by hand as well: one page with
+text, lines and boxes, and Noto Sans (Regular and Bold, a subset with Latin, Greek and Cyrillic letters, 34 KB each, `static/fonts`, OFL)
+embedded as Identity-H with a ToUnicode map, so Turkish letters show, print and can be copied. No new library: `flate2` and `ttf-parser` were in the tree
+already. A letter the font does not have is a question mark in the PDF; the Word file has every letter. It is always one page: the
+number of rows is fixed and `fitted` cuts every text to its column with the widths of the font, for both files. A test fills everything with the longest texts.
+Routes: `GET …/signoff?format=docx|pdf`, `GET /api/lead/report?format=docx|pdf&scope=`.
+
 ### Release sign-off and burndown (`signoff.rs`)
 `signoff_report` reads the issues of the release once (`models::release_jql`: Fix Version/s or
 Affects Version/s) and sorts them: bugs and NCRs (by type), executions and plans
@@ -1131,7 +1156,7 @@ when the report does not cover it. The executions' runs are read
 newest first; each test keeps its newest result, an older one when the newer run has not started.
 Open bugs are those in the release plus those linked to its stories and failing tests; critical is a
 severity in the top two of `severity_scale` or a priority of Highest / Blocker / Critical / Urgent / 1.
-`criteria` gives seven exit criteria (`done` and `stale` advisory) and `decide` the suggestion:
+`criteria` gives seven exit criteria (`done` and `stale` advisory), up to two about documents (above), and `decide` the suggestion:
 `no_go` with an open critical bug or NCR, no execution or a pass rate under 80% (`PASS_RATE_FLOOR`), `go`
 when every non-advisory criterion is met (pass rate goal `PASS_RATE_GOAL` 95%), else `go_with_risks`.
 `sign_off` stores the decision, notes, signer and a copy of the report in `signoffs`; `render`
@@ -1603,7 +1628,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `POST /api/projects/{key}/executions` `{tests, into?, summary, version, plan, assignee, due}`, `GET /api/waiting?project=`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, tests into a new or open execution, what waits in runs and releases, changes made in Jira |
 | `POST …/repository/folders`, `POST …/repository/suggest`, `GET …/repository/find`, `POST …/repository/change`, `POST …/repository/merge`, `POST …/repository/ai`, `POST …/repository/tests/{test}/ai`, `GET/PUT …/repository/tests/{test}` | Test repository: folders, search in steps, one test |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
-| `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
+| `GET/POST …/signoff` (`?format=md\|docx\|pdf`), `PUT …/signoff/standards` `{version, standard, out}`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, one page for managers, a standard left out of a release, sign-off and its documents, execution burndown |
 | `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |
 | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` | In-app updates (desktop app only) |
 | `POST /api/privacy/preview`, `GET/DELETE /api/privacy/sent`, `GET /api/privacy/sent/{id}`, `GET /api/ai/pictures`, `GET /api/ai/wait`, `GET /api/ai/usage?days=`, `GET/POST /api/projects/{key}/ai-compare` | What would be sent, what was sent, whether the model reads images |

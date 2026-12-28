@@ -66,7 +66,7 @@ fn release() -> serde_json::Value {
 
 #[test]
 fn a_release_on_one_page() {
-    let p = of_release(Lang::En, &release(), "Demo Web Shop", None, today());
+    let p = of_release(Lang::En, &release(), "Demo Web Shop", &[], today());
     assert_eq!((p.verdict.as_str(), p.tone), ("Not ready yet", Tone::Bad));
     assert_eq!(
         p.why,
@@ -113,7 +113,7 @@ fn a_release_on_one_page() {
     let mut before = release();
     before["tests"]["pass_rate"] = json!(90.0);
     let so = json!({"decision": "no_go", "signed_by": "Ayşe", "signed_at": "2026-12-20T10:00:00Z", "report": before});
-    let p = of_release(Lang::Tr, &release(), "Demo Web Shop", Some(&so), today());
+    let p = of_release(Lang::Tr, &release(), "Demo Web Shop", &[so], today());
     assert_eq!(p.verdict, "Henüz hazır değil");
     assert_eq!(p.why, "1 kritik NCR veya hata açık, 1 test başarısız ve 1 hikâyenin testi yok. Onaylayan: Ayşe, 20 Aralık 2026: Yayına çıkamaz.");
     let t = &p.sections[2];
@@ -130,7 +130,7 @@ fn a_release_on_one_page() {
     // ready, with something the documents leave open
     let mut r = release();
     r["suggested"] = json!("go");
-    let p = of_release(Lang::En, &r, "Shop", None, today());
+    let p = of_release(Lang::En, &r, "Shop", &[], today());
     assert_eq!((p.verdict.as_str(), p.tone), ("Ready", Tone::Good));
     assert_eq!(
         p.why,
@@ -227,7 +227,7 @@ fn the_portfolio_on_one_page() {
 
 #[test]
 fn turkish_letters_are_in_both_files() {
-    let p = of_release(Lang::Tr, &release(), "Çığ Şöförü İğdır", None, today());
+    let p = of_release(Lang::Tr, &release(), "Çığ Şöförü İğdır", &[], today());
     let docx = file(&p, Format::Word).unwrap();
     let text = words(&docx);
     for t in [
@@ -271,7 +271,7 @@ fn full() -> Page {
     r["documents"]["clauses"] = json!({"total": 1234, "passed": 1000, "failed": 200});
     r["next"] = json!((0..20).map(|n| json!({"version": format!("{n} {long}"), "release_date": "2027-02-01", "days_left": 35})).collect::<Vec<_>>());
     let so = json!({"decision": "go_with_risks", "signed_by": "Ayşe ".repeat(60), "signed_at": "2026-12-20T10:00:00Z", "report": r});
-    of_release(Lang::Tr, &r, &long, Some(&so), today())
+    of_release(Lang::Tr, &r, &long, &[so], today())
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn whatever_it_says_it_is_one_page() {
     if let Ok(at) = std::env::var("ONE_PAGE_OUT") {
         std::fs::write(format!("{at}/full.pdf"), &pdf).unwrap();
         std::fs::write(format!("{at}/full.docx"), file(&p, Format::Word).unwrap()).unwrap();
-        let p = of_release(Lang::Tr, &release(), "Demo Web Shop", None, today());
+        let p = of_release(Lang::Tr, &release(), "Demo Web Shop", &[], today());
         std::fs::write(format!("{at}/release.pdf"), file(&p, Format::Pdf).unwrap()).unwrap();
         std::fs::write(
             format!("{at}/release.docx"),

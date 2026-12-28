@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.11.0
+- Five Portfolio pages in place of ten: Overview, Releases, Projects, Products and Team. Nothing is gone: old links, notifications and saved places open the right page and view.
+- Projects are grouped by family or by customer, or listed one by one. "Families" and "Customers" are not pages of the menu any more: select the name of a family or a customer in the list for its own page, with everything it had.
+- Products has three views, for all products or for one: Capabilities, Requests (was "Requests to products") and Problems (was "Impact of problems"). The selected product stays when you change the view.
+- "Status report" is now a button on the Overview and on Projects. "Team and test runs" is now called "Team". The key figures of the Overview are one line that opens.
+- The page of a release has two new checks. "Requirements are verified" counts the requirements of your specifications that have a story in this release. "Standards are met" counts the clauses that apply. Both only advise, except when one of their tests failed.
+- Requirements without any story are named and not counted. A standard counts for every release of the project; "Leave out" takes it out of one release. The sign-off report has the figures of each document.
+- The status on one page, for managers: is it ready and why, the key figures, what is in the way and who has it, the next releases, and what changed. As Word or PDF, in English or Turkish, for a release (Report) and for the Portfolio, a product, project, family or customer (Status report, Download).
+
+### Türkçe
+- On yerine beş Portföy sayfası: Genel bakış, Sürümler, Projeler, Ürünler ve Ekip. Hiçbir şey kaybolmadı: eski bağlantılar, bildirimler ve kayıtlı yerler doğru sayfayı ve görünümü açar.
+- Projeler aileye veya müşteriye göre gruplanır ya da tek tek listelenir. "Aileler" ve "Müşteriler" artık menüde ayrı sayfa değil: listede bir ailenin veya müşterinin adını seçince, önceki içeriğinin tamamıyla kendi sayfası açılır.
+- Ürünler sayfasının, tüm ürünler ya da tek bir ürün için üç görünümü var: Yetenekler, İstekler (önceden "Ürünlerden istekler") ve Sorunlar (önceden "Sorunların etkisi"). Görünüm değişince seçilen ürün korunur.
+- "Durum raporu" artık Genel bakışta ve Projeler sayfasında bir düğme. "Ekip ve test koşumları" sayfasının adı artık "Ekip". Genel bakışın temel göstergeleri, açılan tek bir satırda.
+- Sürüm sayfasında iki yeni kontrol var. "Gereksinimler doğrulandı", şartnamelerinizin bu sürümde hikâyesi olan gereksinimlerini sayar. "Standartlar sağlandı", geçerli maddeleri sayar. Testlerinden biri başarısız olmadıkça ikisi de yalnızca tavsiye niteliğindedir.
+- Hiç hikâyesi olmayan gereksinimler ayrıca belirtilir, sayılmaz. Bir standart projenin her sürümü için sayılır; "Kapsam dışı bırak" onu tek bir sürümden çıkarır. Onay raporunda her belgenin sayıları yer alır.
+- Yöneticiler için tek sayfada durum: hazır mı ve neden, temel göstergeler, engeller ve kimde oldukları, sıradaki sürümler ve nelerin değiştiği. Word veya PDF olarak, İngilizce ya da Türkçe; bir sürüm için (Rapor) ve Portföy, bir ürün, proje, aile veya müşteri için (Durum raporu, İndir).
+
 ## 1.10.0
 - Nine project pages in place of 17: Overview, To review, Documents, Stories, Tests, Test runs, NCRs, Knowledge and Check Jira data. Nothing is gone: old links, notifications and saved places open the right page and view.
 - Overview has three views: what is in work, what is finished (ended sprints and released versions with their figures and sign-off), and "Compare releases". A sprint or a release opens on its own page below it.

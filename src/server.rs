@@ -5945,7 +5945,7 @@ async fn signoff_report(
             let lang = crate::signoff::Lang::of(&a.s.output_language);
             let name = project_name(&a, &key).await;
             let signed = app.store.signoffs(&key, &q.version, true)?;
-            let page = crate::one_page::of_release(lang, &r, &name, signed.first(), today);
+            let page = crate::one_page::of_release(lang, &r, &name, &signed, today);
             let file = format!("release-status-{key}-{}", file_part(&q.version));
             Ok(one_page_file(&file, &page, f)?)
         }

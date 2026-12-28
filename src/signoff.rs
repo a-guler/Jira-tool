@@ -418,7 +418,9 @@ pub fn why(lang: Lang, r: &Value) -> Vec<String> {
     let ncrs = ncrs.filter(|b| b["ncr"] == true && b["critical"] != true);
     let ncrs = ncrs.count();
     let rate_met = k.ran > 0 && 100.0 * k.passed as f64 / k.ran as f64 >= PASS_RATE_GOAL;
-    let bad = |v: Option<Verified>| v.map_or(0, |v| v.failed);
+    let failed = if rate_met { 0 } else { failed };
+    // the same failure is not told twice
+    let bad = |v: Option<Verified>| v.filter(|_| failed == 0).map_or(0, |v| v.failed);
     let (reqs, clauses) = (bad(k.requirements), bad(k.clauses));
     let mut out = vec![];
     let mut say = |n: usize, en: String, now: String| {
@@ -449,7 +451,7 @@ pub fn why(lang: Lang, r: &Value) -> Vec<String> {
         format!("{} test koşumunun sonuçları okunamadı", k.unread),
     );
     say(
-        if rate_met { 0 } else { failed },
+        failed,
         s(failed, "test failed", "tests failed"),
         format!("{failed} test başarısız"),
     );

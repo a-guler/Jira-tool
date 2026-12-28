@@ -150,7 +150,7 @@ menu level, and a page has the same name everywhere.
 |---|---|
 | **Home** | your work now, what changed in your projects, and what needs attention in each of them |
 | **Project** | **Overview** (in work, finished, compare releases; from here to the page of a sprint or a release) · **To review** (all drafts) · **Documents** (specifications and standards) · **Stories** (test coverage, no story yet, no epic) · **Tests** · **Test runs** · **NCRs** · **Knowledge** · **Check Jira data** (field corrections, missing links) |
-| **Portfolio** | **Overview** · *Releases and testing:* Releases, Team and test runs, Status report · *Products and projects:* Products, Projects, Families, Customers · *Between projects:* Requests to products, Impact of problems |
+| **Portfolio** | **Overview** (with the status report) · **Releases** · **Projects** (by family or customer; from here to the page of a family, a customer or a project) · **Products** (capabilities, requests, problems) · **Team** |
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
 
@@ -191,6 +191,10 @@ menu level, and a page has the same name everywhere.
 | Compare releases | **Overview** → *Compare releases* |
 | Project knowledge | **Knowledge**, with the open questions of standards and specifications |
 | Field corrections, Missing links | **Check Jira data** |
+| Portfolio: Families, Customers | **Projects**, grouped by family or customer → the name of the family or customer |
+| Portfolio: Requests to products, Impact of problems | **Products** → *Requests*, *Problems* |
+| Portfolio: Status report | **Overview** → *Status report* |
+| Portfolio: Team and test runs | **Team** |
 
 - **From a story to its release**: open a story in *Stories* or on the page of a sprint or release to see its tests with their last results, the NCRs and
   bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** opens the plan with its tests.
@@ -281,7 +285,7 @@ click a suggestion such as **More steps** or **Add test data**.
   click it to take it, or **✦ Use all suggestions**. The suggestions read the project's tests and
   test sets from Jira once when the panel opens (**Refresh** reads them again). The labels every
   new test gets anyway (*Settings → Creating tests in Jira → Labels for new tests*) are not suggested.
-- People to choose from: you, your team (*Portfolio → Team and test runs*), the people the project's tests are
+- People to choose from: you, your team (*Portfolio → Team*), the people the project's tests are
   assigned to, or **Another person…** to search Jira.
 
 Each test is then created as a test issue, linked to its story, and:
@@ -599,13 +603,22 @@ execution lists' version filter count executions the same way.
   rate reaches 95%; no open critical bug or NCR (severity in the top two of your scale, or priority
   Highest / Blocker / Critical); no open NCR in the release (its stories, failed tests and test executions). Two more are advisory (!):
   all stories done, and no test waiting for a check after its story changed.
+- **Requirements are verified** (when the project has a specification): of the requirements that count for the release, those whose
+  tests have all passed. A requirement counts when one of its stories is in the release by **Fix Version/s**, also a story created from it
+  in this app. One whose stories are all in other releases does not count. One without any story is not counted either, but named, as
+  nobody can say yet to which release it belongs.
+- **Standards are met** (when a standard is in use): of the clauses that apply, those whose tests have all passed. A standard has no
+  version, so it counts for every release of the project. **Leave out** under *Requirements and standards* takes it out of this release; only
+  this app keeps the choice.
+- Both are advisory (!). Only when a test of a requirement or clause *failed* is the check not met (✗), like other failed tests. The
+  last result of each test counts, wherever it was run, as on the page of the document. Without a specification or standard in use these lines are left out.
 - **Suggested decision**: *No go* while a critical bug or NCR is open, nothing ran or under 80% of the run
   tests pass; *Go* when every criterion that is not advisory is met; otherwise *Go with known risks*.
 - Stories done, stories with tests, tests run, pass rate, open critical bugs and NCRs.
 - **Burndown**: test runs still to do per day, from the first execution of the release to its
   release date, against a straight plan line. Dates come from Xray's run dates (Data Center / Server
   and Cloud); where Xray gives none, from the counts the app read each day an execution was opened.
-- Below the checks, in lists that fold: the burndown, failed tests with what each one needs, tests not run, tests to check after a
+- Below the checks, in lists that fold: the specifications and standards with what of them counts and what failed, the burndown, failed tests with what each one needs, tests not run, tests to check after a
   story change, and earlier sign-offs.
 
 **Sign off…**: choose the decision (the suggestion is preselected), write the known issues and the
@@ -615,12 +628,17 @@ download (for email, Confluence or Teams), and **Post the sign-off to Jira…** 
 release's test plan or an execution, in Jira's own formatting (logged under Jira changes; dry run
 respected). Earlier sign-offs of the release stay listed. **Download the report** gives the report before anyone signs.
 
+**Report ▾ → Status on one page** is for managers, as Word or PDF, on one A4 page: is the release ready and why in one sentence, the key
+figures, what is in the way and who has it in Jira, the next releases of the project, and what changed since the last sign-off (or, without
+one, in the last 7 days of its test runs). The Word file can be edited before it is sent. The Portfolio has the same page under
+[Status report](#status-and-trend). Both files are made on this computer, and nothing is sent anywhere.
+
 **Overview → Compare releases** shows up to six releases side by side, by release date: stories,
 stories done and with tests, coverage score, tests, tests run and pass rate, bugs and NCRs found (critical,
 still open, found after the release), the suggested decision and the sign-off. ▲ and ▼ compare each release
 with the one to its left. It only reads Jira.
 
-The documents (Markdown, wiki text and the Jira comment) are written in Turkish when **Settings →
+The documents (Markdown, wiki text, the Jira comment, Word and PDF) are written in Turkish when **Settings →
 Writing tests → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), and in English otherwise. A sign-off
 kept earlier is written in the language set when you copy, download or post it. Jira's own values
 (summaries, statuses, types) stay as Jira has them.
@@ -1316,15 +1334,15 @@ of the requirement changes.
 Each page starts with the general picture; single requirements and issues are one step further.
 
 - **Overview**: will the next releases be ready? The first line says how many releases of the next 30 days are at risk. Below it:
-  - four figures: projects and products on track, stories with a test, the pass rate of open test runs, open NCRs. Each opens the page behind it.
   - **Next releases**: the nearest ones with their status, the main reason and the test runs. Select one for all reasons.
   - **Needs attention**, most urgent first: recurring NCRs, failed tests in open executions, overdue test executions, projects, products
     and releases at risk, problems of products that affect projects, drafts to review, possible missing stories. Each is one line with the names concerned.
   - **Products and projects**: the share of requirements provided by products and tested successfully, products with open problems, and
     the relations as a map or a matrix; the choice is remembered.
-  - **Trend** and **How the status is decided** (closed, see [below](#status-and-trend)).
+  - Three lines that open: **Key figures** (projects and products on track, stories with a test, the pass rate of open test runs, open
+    NCRs; each opens the page behind it), **Trend** and **How the status is decided** (see [below](#status-and-trend)).
 
-  All products and projects are listed on their own pages.
+  **Status report** at the top opens the [report](#status-and-trend). All products and projects are listed on their own pages.
   - *Map*: products on the left with the number of their users, projects on the right with the share provided. The
     width of a line is the share of the project's requirements that the product provides. Selecting an entry
     highlights what it is connected to, directly and through other products, and shows its key figures with
@@ -1337,7 +1355,9 @@ Each page starts with the general picture; single requirements and issues are on
     Green and red are only used for test results.
 - **Projects**: one table with all projects: status and why, requirements provided by products, open deltas, share tested
   successfully, open NCRs and bugs, and the next release, with an overdue one in red. The most urgent are first, of
-  equal status the nearest release; the table can be sorted otherwise (**Next release first**), filtered by status, searched, and grouped by family or customer.
+  equal status the nearest release; the table can be sorted otherwise (**Next release first**), filtered by status (both under **Filter**) and searched.
+  **Group by** *Family*, *Customer* or *None* is remembered. The heading of a family or customer has the figures of its projects together, for a
+  family also how much its variants have in common; the group with the most urgent project is first. Select the name in the heading for the page of the family or customer.
   A row opens the page of the project, with **More ▾** for its status report, Excel file, terms, type and relations. The page has:
   - *Summary*: its figures, the share per product and the requirements by area. Select an area for the
     requirements in it.
@@ -1370,15 +1390,24 @@ Each page starts with the general picture; single requirements and issues are on
   - Results count for the product version in use. When the version of a product is changed under *Types and relations*, tests that
     passed before are *to be repeated* for the requirements that use this product. The day since when the version is in use
     is shown next to it and can be changed. A failed test stays failed.
-- **Products**: what the products provide and which projects use it.
-  - *Capability groups*: all products with their groups in rows and the projects in columns, for example
+  - *The page of a family*: its summary compares the variants by area, *Capabilities* lists
+    those in all variants, with differences, in some or in
+    one variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
+    can be put into a test execution of that variant. Issues of a shared capability are marked for the other
+    variants.
+  - *The page of a customer*: all its projects together: status, open deltas, tests, test effort left, next
+    release, the products in use with their versions and open problems, and conflicting requests. The customer is
+    entered under *Types and relations*.
+- **Products**: what the products provide, what is requested from them, and which problems they have, in three views for all products or for
+  one. The selected product stays when the view changes.
+  - *Capabilities*, by group: all products with their groups in rows and the projects in columns, for example
     Routing, Map layers and Offline maps of a map application. A cell shows how many capabilities of the group
     the project uses ("5/12"), and each group shows its tests, failed tests and open NCRs and bugs. Select a
     group, or a cell, for the capabilities behind it. The search takes a group, product, project or customer.
   - The groups are the components or epics of the stories. Where these do not provide a meaningful structure,
     **Group with AI** groups the capabilities by function. **Edit groups** renames, merges and adds groups and
     moves capabilities. Both are kept in the app only. New capabilities are assigned on request.
-  - *Capabilities*: one product against its projects, as a matrix, with filters for unused and untested
+  - *Capabilities*, details: one product against its projects, as a matrix, with filters for unused and untested
     capabilities. *In use* counts the capabilities that match a requirement, are finished and are in the project's version of the
     product. ↑ marks what is only in a later version, … what is not finished. Where nothing is in use, the page says why
     (for example *0 of 40 · 25 matched but not finished*).
@@ -1392,28 +1421,20 @@ Each page starts with the general picture; single requirements and issues are on
     The statuses of a project also decide when a delta is *implemented*. The matches are kept, no AI requests are needed and nothing
     is changed in Jira. The Overview points out products whose stories may be finished although Jira does not say so.
     The version each project uses is still selected under *Types and relations*.
-- **Requests to products**: what projects request beyond the capabilities of the products, for all products or for one. The comparison determines the lists:
-  - *Conflicting requests*: projects request different things of the same capability. *Conflict*: one behavior of the
-    product cannot meet all of them, so it needs a setting or a variant. *Different values*: a product that meets the
-    strictest request meets all. A project that uses the capability as it is counts as well. **No conflict** removes
-    a wrong result until one of the texts changes.
-  - *Developed in several projects*: the same requirement that no product provides, developed by two or more projects.
-    It can be added to the missing stories of a product.
-  - *Not provided by the product* (with a product selected): all requirements that its projects implement themselves, grouped
-    when several projects need the same.
-- **Customers**: all projects of a customer together: status, open deltas, tests, test effort left, next
-  release, the products in use with their versions and open problems, and conflicting requests. The customer is
-  entered under *Types and relations*.
-- **Families**: all families with how much their variants have in common. Select one for its summary, which
-  compares the variants by area, or for *Capabilities*: those in all variants, with differences, in some or in
-  one variant only. **Reusable tests** cover a shared capability in one variant and are missing in another; they
-  can be put into a test execution of that variant. Issues of a shared capability are marked for the other
-  variants.
-- **Impact of problems**: which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and
-  which projects they affect, *by product* or *by project*. *Details* lists the capabilities with their issues,
-  with filters for the reason, the product and the project. Enter a story, test, NCR or bug of a product to see
-  which requirements, projects, customers and variants it affects, also through other products, and which tests
-  to repeat.
+  - *Requests*: what projects request beyond the capabilities of the products, as figures per product, or with *Details* and for one product one by one. The comparison determines the lists:
+    - *Conflicting requests*: projects request different things of the same capability. *Conflict*: one behavior of the
+      product cannot meet all of them, so it needs a setting or a variant. *Different values*: a product that meets the
+      strictest request meets all. A project that uses the capability as it is counts as well. **No conflict** removes
+      a wrong result until one of the texts changes.
+    - *Developed in several projects*: the same requirement that no product provides, developed by two or more projects.
+      It can be added to the missing stories of a product.
+    - *Not provided by the product* (with a product selected): all requirements that its projects implement themselves, grouped
+      when several projects need the same.
+  - *Problems*: which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and
+    which projects they affect, *by product* or *by project*. *Details* lists the capabilities with their issues,
+    with filters for the reason, the product and the project. Enter a story, test, NCR or bug of a product to see
+    which requirements, projects, customers and variants it affects, also through other products, and which tests
+    to repeat.
 - **Excel** on these pages exports what they show. The status report has a section *Products and projects*.
 
 ### Status and trend
@@ -1442,9 +1463,9 @@ Each page starts with the general picture; single requirements and issues are on
   (Settings) count as stories, never NCRs, bugs, epics or sub-tasks. *At risk* when it is overdue, more than 30% of
   its stories have no test, or it is a week away with untested stories, open NCRs or bugs, or failed test runs.
   *Watch* when more than 10% have no test, stories are weakly covered, 5 or more NCRs or bugs are open, 5% of the
-  test runs failed, or, a week before, test runs are missing. **Sign-off** opens the release sign-off of that version, **More ▾** the
-  tests for the release or the project.
-- **Team and test runs**: **＋ Add your team** (later **Manage team**): find people by name or email in
+  test runs failed, or, a week before, test runs are missing. **Sign-off** opens the page of the release; its details also have the
+  tests for the release and the project.
+- **Team**: **＋ Add your team** (later **Manage team**): find people by name or email in
   Jira and add them, with an optional role. The team is kept in the app;
   removing someone changes nothing in Jira. *Your team* then shows a card per member, also those with
   nothing open (**Free**), followed by other assignees (*not in your team*) and unassigned work. With a
@@ -1472,7 +1493,9 @@ Each page starts with the general picture; single requirements and issues are on
   project; *With test executions* lists them. The list at the top limits the report to one customer, family, product
   (with the projects that use it) or project; **Status report** in the menus of these opens it that way. It also
   says what changed since last month. **Copy (Markdown)** for email, Confluence or Teams, or
-  **Download Excel** (sheets for products and projects, Releases with run counts, Test plans).
+  **Download ▾**: Excel (sheets for products and projects, Releases with run counts, Test plans), Markdown, and **Status on one page** as Word
+  or PDF. That page is for managers and has, for everything or for the scope chosen: are the releases of the next 30 days on track and why, the key
+  figures, what is in the way and who has it (releases at risk, failed and overdue test executions), the next releases, and the trend since last month.
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at
 once). The figures of products and projects are read every night, once a day when you open the Portfolio, or with the button

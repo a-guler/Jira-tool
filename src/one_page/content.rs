@@ -196,8 +196,9 @@ fn trend(
 }
 
 /// The page of a release, from its report ([`crate::analyzer::Analyzer::signoff_report`]).
-/// `name`: what the project is called; `last`: the last sign-off of the release, with its report.
-pub fn of_release(lang: Lang, r: &Value, name: &str, last: Option<&Value>, today: Day) -> Page {
+/// `name`: what the project is called; `signed`: the sign-offs of the release with their reports,
+/// the last one first.
+pub fn of_release(lang: Lang, r: &Value, name: &str, signed: &[Value], today: Day) -> Page {
     let say = Say(lang);
     let (st, ts) = (&r["stories"], &r["tests"]);
     let without: Vec<&Value> = list(&st["without_tests"]).collect();
@@ -281,7 +282,7 @@ pub fn of_release(lang: Lang, r: &Value, name: &str, last: Option<&Value>, today
         }
         false => sentence(lang, &why(lang, r)),
     };
-    if let Some(so) = last {
+    if let Some(so) = signed.first() {
         let (by, d) = (
             text(&so["signed_by"]),
             decision_text(text(&so["decision"]), lang),
@@ -404,7 +405,11 @@ pub fn of_release(lang: Lang, r: &Value, name: &str, last: Option<&Value>, today
         say.t("Tests passed", "Başarılı testler"),
         say.t("Open NCRs and bugs", "Açık NCR ve hatalar"),
     ];
-    let before = last.filter(|so| so["report"]["tests"].is_object());
+    // one of today says nothing about what changed
+    let before = signed.iter().find(|so| {
+        let on = day(text(&so["signed_at"]));
+        so["report"]["tests"].is_object() && on.is_some_and(|d| d < today)
+    });
     sections.extend(match before {
         Some(so) => {
             let (a, b) = (of(&so["report"]), of(r));
@@ -632,10 +637,7 @@ pub fn of_portfolio(lang: Lang, d: &Portfolio, today: Day) -> Page {
         ),
         fig(
             say.of(ran, total),
-            say.t(
-                "Tests run in open executions",
-                "Açık koşumlarda koşulan testler",
-            ),
+            say.t("Tests run in open runs", "Açık koşumlarda koşulan"),
         ),
         Figure {
             value: say.share(runs("pass"), ran),
@@ -669,11 +671,13 @@ pub fn of_portfolio(lang: Lang, d: &Portfolio, today: Day) -> Page {
     // ---- what is in the way
     let mut rows = vec![];
     for r in soon.iter().filter(|r| r["level"] == "risk") {
+        let mut why = release_why(&say, r);
+        why.truncate(2);
         let at = format!(
             "{} {}: {}",
             named(&r["project"]),
             text(&r["version"]),
-            release_why(&say, r).join(", ")
+            why.join(", ")
         );
         rows.push(vec![
             Cell::toned(say.t("Release at risk", "Riskteki sürüm"), Tone::Bad),
@@ -691,6 +695,11 @@ pub fn of_portfolio(lang: Lang, d: &Portfolio, today: Day) -> Page {
             (1, _) => "1 failed test".into(),
             (n, _) => format!("{n} failed tests"),
         };
+        let late = match i["overdue"] == true {
+            true => say.t(", overdue", ", gecikti"),
+            false => String::new(),
+        };
+        let what = format!("{what}{late}");
         rows.push(vec![
             Cell::toned(what, Tone::Bad),
             issue(&i["key"], &i["summary"]),
