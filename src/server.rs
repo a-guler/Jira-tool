@@ -726,6 +726,10 @@ pub fn router(state: AppState) -> Router {
             get(run_test).put(record_result).delete(drop_result),
         )
         .route(
+            "/api/projects/{key}/executions/{exec}/run/{test}/report",
+            get(run_report).put(keep_report).delete(drop_report),
+        )
+        .route(
             "/api/projects/{key}/executions/{exec}/run/{test}/files",
             post(add_run_file).layer(axum::extract::DefaultBodyLimit::max(
                 crate::runs::MAX_FILE + 4096,
@@ -5462,6 +5466,44 @@ async fn drop_result(
     Ok(Json(json!({"ok": true})))
 }
 
+/// The draft of a bug or NCR report left for later while running a test.
+async fn run_report(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    let kept = app.store.run_reports(&key, &exec)?.remove(&test);
+    kept.map(Json).ok_or_else(|| {
+        ApiError(
+            StatusCode::NOT_FOUND,
+            "this report draft is not there any more".into(),
+        )
+    })
+}
+
+/// Keep the draft as the page has it; nothing goes to Jira.
+async fn keep_report(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+    Json(v): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    if !v["d"]["draft"].is_object() {
+        return Err(bad_request(anyhow::anyhow!("no draft given")));
+    }
+    app.store.put_run_report(&key, &exec, &test, &v)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn drop_report(
+    State(app): State<AppState>,
+    Path((key, exec, test)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
+    let (exec, test) = (exec_key(&key, &exec)?, issue_key(&test)?);
+    app.store.drop_run_report(&key, &exec, &test)?;
+    Ok(Json(json!({"ok": true})))
+}
+
 #[derive(Deserialize)]
 struct FileQuery {
     name: String,
@@ -6370,7 +6412,12 @@ async fn create_bug(
             "too many steps or components".into(),
         ));
     }
-    Ok(Json(app.get().create_bug(&key, &b).await?))
+    let made = app.get().create_bug(&key, &b).await?;
+    if made["key"].is_string() {
+        // it is in Jira now: the draft left for later is done
+        app.store.drop_run_report(&key, &b.execution, &b.test)?;
+    }
+    Ok(Json(made))
 }
 
 #[derive(Deserialize)]

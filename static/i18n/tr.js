@@ -2537,6 +2537,21 @@ window.I18N_TR = {
     "Comparing requirements with capabilities": "Gereksinimler yeteneklerle karşılaştırılıyor",
     "Comparison of products and projects": "Ürün ve proje karşılaştırması",
     "no relation to compare: define the products in use first": "karşılaştırılacak ilişki yok: önce kullanılan ürünleri tanımlayın",
+    // 1.6: reports left for later
+    "Open the draft": "Taslağı aç",
+    "Keep the draft in the app and finish the test first": "Taslağı uygulamada saklayın ve önce testi bitirin",
+    "The draft is kept. Open it again when the test is done.": "Taslak saklandı. Test bittiğinde yeniden açabilirsiniz.",
+    "The draft stays as it was kept before.": "Taslak, son saklandığı hâliyle kalır.",
+    "New report": "Yeni bildirim",
+    "Delete the draft": "Taslağı sil",
+    "Delete the draft?": "Taslak silinsin mi?",
+    "The draft of this report is deleted. The result of the test and its files stay.": "Bu bildirimin taslağı silinir. Testin sonucu ve dosyaları kalır.",
+    "The AI's report was incomplete. Check all fields.": "Yapay zekânın bildirimi eksikti. Tüm alanları kontrol edin.",
+    "Show all fields": "Tüm alanları göster",
+    "The bug or NCR you left for later": "Sonraya bıraktığınız hata veya NCR",
+    "Open the report draft…": "Bildirim taslağını aç…",
+    "Open NCR draft": "NCR taslağını aç",
+    "this report draft is not there any more": "bu bildirim taslağı artık yok",
     // 1.5: the small window
     "The results are kept in the app. Xray gets them when you send them.": "Sonuçlar uygulamada saklanır. Xray'e siz gönderdiğinizde gider.",
     "Small window": "Küçük pencere",
@@ -2955,6 +2970,8 @@ window.I18N_TR = {
   },
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    // 1.6: reports left for later
+    [/^(\d+) bug or NCR drafts? left for later$/, "Sonraya bırakılan $1 hata veya NCR taslağı"], [/^step (\d+)$/, "$1. adım"],
     // 1.5: the small window
     [/^Step (\d+) of (\d+)$/, "Adım $1 / $2"], [/^Test (\d+) of (\d+)$/, "Test $1 / $2"], [/^(\d+) of (\d+) done$/, "$2 testten $1 tanesi tamam"], [/^All (\d+) tests? have a result$/, "$1 testin hepsinin sonucu var"],
     [/^(\d+) tests? left to run$/, "Koşulacak $1 test kaldı"], [/^(\d+) blocked or other$/, "$1 engellenen veya diğer"], [/^(\d+) steps? without a result\.$/, "$1 adımın sonucu yok."],

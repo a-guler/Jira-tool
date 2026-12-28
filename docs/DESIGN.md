@@ -1260,6 +1260,9 @@ instead of `init`, and `drawSmall` in place of `drawRunMain`, on the same `runSt
 talk to the shell by going to `/__small?do=open|end|close|line|shot`, which `on_navigation` cancels; the
 work is done on a thread of its own, because WebView2 waits for ever when a window is made in the event.
 `window.desktopApp` (an initialization script) says that this works, and whether pictures can be taken.
+The NCR panel is `bugDialog` with another layout. A draft left for later is in `run_reports`, one per test, as
+the page had it (`GET / PUT / DELETE …/run/{test}/report`; `reports` in the run overview). Creating the
+issue or discarding the result of the test deletes it.
 The big window shows only a notice for this execution while the small one is open, so a test is not
 written by both; `window.smallClosed(back)` then reads the results again. Closing the window calls
 `window.smallLeave()`, which saves what was typed last; after two seconds it is closed anyway.

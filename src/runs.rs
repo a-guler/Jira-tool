@@ -261,9 +261,18 @@ impl Analyzer {
                 })
             })
             .collect();
+        let reports = self.store.run_reports(project, exec)?;
+        let reports: Vec<Value> = reports
+            .into_iter()
+            .map(|(test, r)| {
+                json!({"test": test, "summary": r["d"]["draft"]["summary"], "type": r["d"]["issue_type"]})
+            })
+            .collect();
         Ok(json!({
             "execution": exec,
             "recorded": recorded,
+            // bugs and NCRs drafted and left for later
+            "reports": reports,
             "statuses": {"run": named(&statuses.run), "step": named(&statuses.step)},
             "file_limit": limit,
         }))

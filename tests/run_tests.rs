@@ -158,6 +158,64 @@ async fn results_are_kept_until_they_are_sent() {
 }
 
 #[tokio::test]
+async fn a_report_left_for_later_is_there_until_it_is_created() {
+    let up = serve(false).await;
+    let at = |t: &str| format!("{RUN}/{t}/report");
+    let left = || async {
+        let o = up.get(RUN).await["reports"].take();
+        serde_json::from_value::<Vec<Value>>(o).unwrap()
+    };
+    assert_eq!(up.call("GET", &at("SHOP-103"), json!({})).await.0, 404);
+    let ask = json!({"test": "SHOP-103", "execution": "SHOP-401", "step": 2, "actual": "still signed in", "manual": true});
+    let (code, d) = up.call("POST", "/api/projects/SHOP/bugs/draft", ask).await;
+    assert_eq!(code, 200, "{d}");
+    let mut kept = json!({"step": 2, "actual": "still signed in", "environment": "", "d": d});
+    kept["d"]["draft"]["summary"] = json!("The session stays open");
+    kept["d"]["issue_type"] = json!("NCR");
+    for t in ["SHOP-103", "SHOP-104"] {
+        assert_eq!(up.call("PUT", &at(t), kept.clone()).await.0, 200);
+    }
+    // without a draft there is nothing to keep
+    let none = up.call("PUT", &at("SHOP-101"), json!({"step": 1})).await;
+    assert_eq!(none.0, 400);
+    assert_eq!(up.get(&at("SHOP-103")).await, kept);
+    let l = left().await;
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[0]["summary"], "The session stays open");
+    assert_eq!(
+        (&l[0]["test"], &l[0]["type"]),
+        (&json!("SHOP-103"), &json!("NCR"))
+    );
+
+    // creating it ends the draft; so does discarding the result of the test
+    let mut b = kept["d"]["draft"].clone();
+    b["test"] = json!("SHOP-103");
+    b["execution"] = json!("SHOP-401");
+    let (code, made) = up.call("POST", "/api/projects/SHOP/bugs", b).await;
+    assert_eq!(code, 200, "{made}");
+    let l = left().await;
+    assert_eq!((l.len(), &l[0]["test"]), (1, &json!("SHOP-104")));
+    let gone = up
+        .call("DELETE", &format!("{RUN}/SHOP-104"), json!({}))
+        .await;
+    assert_eq!(gone.0, 200);
+    assert!(left().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_dry_run_keeps_the_report_draft() {
+    let up = serve(true).await;
+    let at = format!("{RUN}/SHOP-103/report");
+    let kept =
+        json!({"step": 1, "actual": "x", "environment": "", "d": {"draft": {"summary": "s"}}});
+    up.call("PUT", &at, kept.clone()).await;
+    let b = json!({"test": "SHOP-103", "execution": "SHOP-401", "summary": "s", "steps": ["a"], "expected": "b", "actual": "x"});
+    let (code, made) = up.call("POST", "/api/projects/SHOP/bugs", b).await;
+    assert_eq!((code, &made["dry_run"]), (200, &json!(true)), "{made}");
+    assert_eq!(up.get(&at).await, kept);
+}
+
+#[tokio::test]
 async fn the_result_of_somebody_else_is_not_overwritten() {
     let up = serve(false).await;
     up.record("SHOP-104", "PASS", &[("PASS", "")]).await;

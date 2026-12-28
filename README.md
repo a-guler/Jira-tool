@@ -675,7 +675,8 @@ Two pages for the person running the tests: **Test executions** and
   are on a failed step belongs to that step).
 - **Everything is kept on this computer until you send it**, also when you close the app. The execution
   says how many results are not sent yet.
-- **Report a bug or NCR…** starts from the failed step: the step, your note and the files are filled in.
+- **Report a bug or NCR…** starts from the failed step: the step, your note and the files are filled in. **Later**
+  keeps the draft; the page lists the drafts left for later, and the small window shows the same ones.
 - **Send N results to Xray…** lists what will be written and asks first. The result, step results, notes
   and files go to the test's run in Xray. A test is **not** sent, and you are told so, when its steps were
   changed in Jira since you ran it, or when somebody else recorded another result meanwhile (you can
@@ -692,7 +693,11 @@ stays above the others, so you can use your product beside it:
 - **Screenshot** opens the snipping tool of Windows; the part you cut out is added to the step. The small window
   is not on the picture. Ctrl+V adds a picture as well.
 - **⤡** makes it one line, **All tests** lists the tests of the execution, **All steps** the steps of the test.
-- At the end it shows the totals and **Send N results to Xray…**, which lists what will be written and asks first.
+- **Report NCR…** after a failed step opens the report in the same window. The AI fills it in from the step and your
+  sentence; the pictures are attached. You see the title, type, severity and what happened; version, labels, links and
+  the rest are under **Show all fields**. **Create … in Jira…** asks first. **Later** keeps the draft in the app, so you
+  can finish the test; there is one draft per test. Going back or closing the window keeps it too.
+- At the end it shows the totals, the drafts left for later and **Send N results to Xray…**, which lists what will be written and asks first.
 - The big window is minimized meanwhile and comes back when you close the small one. Both use the same results, so
   you can go on in either. The small window opens where it was last.
 - A program that runs in *exclusive* full screen can cover it: use a normal or borderless window there.

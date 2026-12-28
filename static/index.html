@@ -408,7 +408,10 @@
   .sw-files { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } .sw-files > div { position:relative; } .sw-files .file-pic img { width:78px; height:52px; } .sw-files .rm { position:absolute; top:-6px; right:-6px; width:20px; height:20px; min-height:0; padding:0; border-radius:50%; font-size:13px; line-height:1; background:var(--card); }
   .sw-res { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; padding:10px 14px; border-top:1px solid var(--line); } .sw-res > button, .sw-res .menu > button { padding:10px 12px; font-weight:600; font-size:15px; } .sw-res .on.res-pass { background:var(--ok-soft); color:var(--ok-ink); border-color:var(--ok); } .sw-res .on.res-fail { background:var(--bad-soft); color:var(--bad-ink); border-color:var(--bad); } .sw-res .on.res-other { background:var(--warn-soft); color:var(--warn-ink); border-color:var(--warn); }
   .sw-foot { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; padding:9px 14px; border-top:1px solid var(--line); background:var(--subtle); font-size:13px; min-height:32px; } .sw-foot .linkish { font-size:13px; padding:0; }
-  .sw-next { display:flex; align-items:center; gap:10px; flex-basis:100%; min-height:30px; } body:has(#small) #msg { bottom:96px; max-width:92vw; white-space:normal; }
+  .sw-next { display:flex; align-items:center; gap:10px; flex-basis:100%; min-height:30px; } body:has(#small) #msg { left:12px; right:12px; bottom:158px; transform:none; max-width:none; white-space:normal; }
+  dialog.sw-dlg[open] { display:flex; flex-direction:column; width:100vw; height:100vh; max-width:none; max-height:none; margin:0; padding:0; border:none; border-radius:0; overflow:hidden; } .sw-dlg .bug-body { flex:1; min-height:0; overflow:auto; padding:12px 14px 0; border-top:1px solid var(--line); font-size:14px; }
+  .sw-dlg .bug-grid2 { grid-template-columns:1fr 1fr; align-items:start; } .sw-dlg .bug-actions { flex:none; position:sticky; bottom:0; margin:auto -14px 0; padding:9px 14px; min-height:38px; background:var(--subtle); border-top:1px solid var(--line); } .sw-dlg .bug-actions .grow { flex:1; } .sw-all > summary { color:var(--accent); cursor:pointer; } .sw-all > * + * { margin-top:12px; } .sw-dlg .bug-similar > summary { cursor:pointer; }
+  .run-draft { display:flex; gap:10px; align-items:center; margin-top:6px; } .run-draft .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
   .sw-list { display:flex; flex-direction:column; gap:2px; } .sw-list .run-item { content-visibility:visible; } .sw-body input[type=search], .sw-body > input { width:100%; box-sizing:border-box; margin-bottom:8px; } .sw-end { font-size:17px; margin:4px 0 10px; } .sw-sum { display:flex; height:8px; gap:2px; border-radius:4px; overflow:hidden; margin-bottom:10px; } .sw-sum div { background:var(--track); } .sw-sum .pass { background:var(--ok); } .sw-sum .fail { background:var(--bad); } .sw-sum .other { background:var(--warn); }
   .sw-line { display:flex; align-items:center; gap:7px; height:100vh; padding:0 8px 0 12px; box-sizing:border-box; } .sw-line .one { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .sw-line small { display:block; color:var(--muted); font-size:11px; } .sw-line button { padding:7px 11px; font-weight:600; }
   .rsteps { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:8px; } .rstep { display:grid; grid-template-columns:26px minmax(0, 1fr) auto; gap:10px; padding:10px 12px; border-left:3px solid transparent; }
@@ -6340,7 +6343,8 @@ function drawRunList() {
   const btn = $("#run-send");
   btn.disabled = !ready || !!r.sending;
   btn.textContent = r.sending || (ready ? `Send ${plural(ready, "result")} to Xray…` : "Send results to Xray…");
-  fill($("#run-report"), r.report ? runReport(r.report) : null);
+  const n = (r.over.reports || []).length;
+  fill($("#run-report"), r.report ? runReport(r.report) : null, n ? el("div", { class: "banner" }, `${plural(n, "bug or NCR draft", "bug or NCR drafts")} left for later`, runDrafts()) : null);
 }
 const runReport = p => el("div", { class: "banner" + (p.errors.length ? " bad" : "") },
   el("button", { class: "linkish ban-x", "aria-label": "Close", title: "Close", onclick: () => { runState.report = null; drawRunList(); } }, "✕"),
@@ -6373,9 +6377,7 @@ function drawRunMain() {
     r.over.recorded = r.over.recorded.filter(o => o.test !== r.test);
     drawRunList(); pickRunTest(r.test);
   };
-  const report = () => bugDialog(x, { test: r.test, summary: d.summary }, {
-    step: failedStep + 1, actual: (failedStep >= 0 ? rec.steps[failedStep].note : "") || rec.comment, files: d.files,
-    done: key => { rec.defects = [...(rec.defects || []), key]; trkState.stale = true; keepRun(true); drawRunMain(); } });
+  const draft = runDraft(r.test);
   const step = (s, i) => {
     const m = rec.steps[i], k = statusKind(st.step, m.status);
     return el("li", { class: "rstep" + (k ? " is-" + k : ""), "data-step": i },
@@ -6410,12 +6412,31 @@ function drawRunMain() {
     el("div", { class: "bug-f" }, el("span", {}, "Screenshots and logs"),
       filesBox(d.files, { add: l => addRunFiles(l), remove: dropRunFile, hint: "Paste a screenshot with Ctrl+V, or drop files here. They are added to the test run when you send the result." })),
     el("div", { class: "bug-actions run-acts" },
-      kind === "fail" || kind === "other" ? el("button", { id: "run-bug", onclick: report, title: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files" }, "Report a bug or NCR…") : null,
+      draft ? el("button", { id: "run-bug", onclick: reportFromRun, title: "The bug or NCR you left for later" }, "Open the report draft…")
+        : kind === "fail" || kind === "other" ? el("button", { id: "run-bug", onclick: reportFromRun, title: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files" }, "Report a bug or NCR…") : null,
       (rec.defects || []).length ? el("span", {}, el("span", { class: "muted" }, "Reported:"), " ", rec.defects.map((k, i) => [i ? ", " : "", jk(k)])) : null,
       d.recorded ? el("button", { class: "linkish", onclick: unsent ? discard : again }, unsent ? "Discard result" : "Run again") : !notRun({ result: d.kind }) ? el("button", { class: "linkish", onclick: again }, "Run again") : null,
       el("span", { class: "grow" }), el("span", { id: "run-saved", class: "muted" }, r.saved || (d.sent_at ? "Sent to Xray." : unsent ? "Kept in the app, not sent to Xray yet." : "")),
       next && next.test !== r.test ? el("button", { class: rec.status ? "primary" : "", onclick: () => pickRunTest(next.test) }, "Next test →") : null));
 }
+// The report on the test that is open: a new one, or the draft left for later.
+const runDraft = test => (runState.over?.reports || []).find(o => o.test === test);
+async function reportFromRun() {
+  const x = trkState.execData, r = runState, d = r.data, rec = r.rec, test = r.test, bad = s => !!s && ["fail", "other"].includes(statusKind(r.over.statuses.step, s.status));
+  if (!d) return;
+  const i = SMALL && bad(rec.steps[SM.step]) ? SM.step : rec.steps.findIndex(bad);
+  let kept = null;
+  try { if (runDraft(test)) kept = await api(`${runBase()}/${test}/report`); } catch (e) { return msg("Error: " + e.message); }
+  const keep = v => { r.over.reports = (r.over.reports || []).filter(o => o.test !== test).concat(v ? [{ test, summary: v.d.draft.summary, type: v.d.issue_type }] : []); drawRunMain(); drawRunList(); };
+  bugDialog(x, { test, summary: d.summary }, { run: true, ncr: SMALL, kept, steps: d.steps, files: d.files, step: i + 1, actual: (i >= 0 ? rec.steps[i].note : "") || rec.comment, keep,
+    done: key => { rec.defects = [...(rec.defects || []), key]; trkState.stale = true; keepRun(true); keep(null); } });
+}
+async function openRunDraft(test) {
+  if (SMALL) SM.view = "step";
+  if (runState.test !== test) await pickRunTest(test);
+  return reportFromRun();
+}
+const runDrafts = () => (runState.over?.reports || []).map(o => el("div", { class: "run-draft" }, el("span", { class: "grow" }, el("b", { translate: "no" }, o.test), " ", el("span", { translate: "no" }, o.summary)), el("button", { type: "button", class: "small", onclick: () => openRunDraft(o.test) }, "Open the draft")));
 async function addRunFiles(list, pasted) {
   const r = runState, d = r.data, test = r.test;
   if (!d || !list.length) return;
@@ -6451,7 +6472,7 @@ document.addEventListener("paste", e => {
 // one step at a time. It is this page with `?small=1`; what is recorded is kept the same way as on
 // the page "Run tests", and the big window reads it again when the small one is closed.
 const SMALL = new URLSearchParams(location.search).get("small") === "1";
-const SM = { view: "step", step: 0, of: null, line: false, note: false, shot: false, sent: 0 };
+const SM = { view: "step", step: 0, of: null, line: false, note: false, shot: false, sent: 0, keep: null };
 const askSmall = (what, more = {}) => { location.href = "/__small?" + new URLSearchParams({ do: what, ...more }); };
 const smallNow = () => ({ project: project(), exec: runState.exec || "", test: runState.test || "" });
 async function openSmall(x) {
@@ -6479,13 +6500,12 @@ window.smallClosed = async back => {
   if (+back?.sent) await openExecution(exec, true);
   if (!trkState.execData || !trkState.running) return;
   await startRun(trkState.execData, back?.test);
-  if (back?.report) $("#run-bug")?.click();
 };
 // called by the desktop app in the small window before it is closed
-window.smallLeave = async (more = {}) => {
-  await flushRun();
+window.smallLeave = async () => {
+  await Promise.all([flushRun(), SM.keep?.()]);
   if (!window.desktopApp) return location.assign("/");
-  askSmall("close", { ...smallNow(), sent: SM.sent, ...more });
+  askSmall("close", { ...smallNow(), sent: SM.sent });
 };
 async function initSmall() {
   const q = new URLSearchParams(location.search), exec = q.get("exec") || "";
@@ -6546,6 +6566,7 @@ function drawSmall() {
         r.report ? runReport(r.report) : null,
         el("div", { class: "sw-sum", "aria-hidden": "true" }, Object.entries(n).filter(([, v]) => v).map(([k, v]) => el("div", { class: k, style: `flex:${v}` }))),
         el("p", {}, [[n.pass, "passed"], [n.fail, "failed"], [n.other, "blocked or other"]].filter(([v]) => v).map(([v, w], i) => [i ? " · " : "", el("span", {}, `${v} ${w}`)])),
+        r.over.reports?.length ? el("div", { class: "banner" }, `${plural(r.over.reports.length, "bug or NCR draft", "bug or NCR drafts")} left for later`, runDrafts()) : null,
         el("p", { class: "muted" }, ready ? "The results are kept in the app. Xray gets them when you send them." : SM.sent ? "Xray has all results." : null), n.todo ? link("All tests", () => show("tests")) : null),
       el("div", { class: "sw-foot" }, home, el("span", { class: "grow" }), send));
   }
@@ -6599,7 +6620,7 @@ function drawSmall() {
   const files = mine.length ? el("div", { class: "sw-files" }, mine.map(f => el("div", {}, isPicture(f) ? el("button", { type: "button", class: "file-pic", title: "Show the picture", "aria-label": `Show ${f.name}`, onclick: () => showPicture(f) }, el("img", { src: fileUrl(f), alt: "" })) : el("span", { class: "file", translate: "no" }, f.name),
     f.sent_at ? null : el("button", { type: "button", class: "rm", title: "Remove", "aria-label": "Remove " + f.name, onclick: () => dropRunFile(f) }, "×")))) : null;
   const shot = window.desktopApp?.shot ? link("Screenshot", e => { SM.shot = true; e.target.disabled = true; askSmall("shot"); }, "Cut out a part of the screen. Ctrl+V adds a picture as well.") : [input, link("Add picture…", () => input.click(), "Ctrl+V adds a picture as well.")];
-  const report = (s ? bad : ["fail", "other"].includes(rk)) ? el("button", { type: "button", id: "sm-report", onclick: () => smallReport() }, "Report NCR…") : null;
+  const report = runDraft(r.test) || (s ? bad : ["fail", "other"].includes(rk)) ? el("button", { type: "button", id: "sm-report", onclick: reportFromRun }, runDraft(r.test) ? "Open NCR draft" : "Report NCR…") : null;
   const again = async () => {
     if (!(await ask("Your results and notes for this test are removed. Files are kept.", { title: "Start again?", ok: "Start again", danger: true }))) return;
     r.rec = structuredClone(d.start); r.rec.defects = rec.defects; r.rec.steps.forEach(o => { o.status = ""; }); r.rec.status = ""; d.outdated = false;
@@ -6630,7 +6651,6 @@ function drawSmall() {
   if (SM.shot) box.querySelectorAll(".sw-foot .linkish").forEach(b => { if (b.title.startsWith("Cut")) b.disabled = true; });
 }
 function smallLine(on) { Object.assign(SM, { line: on, view: "step" }); if (window.desktopApp) askSmall("line", { on: on ? 1 : 0 }); drawSmall(); }
-const smallReport = () => window.smallLeave({ report: 1 });
 
 // Results of automated tests: a JUnit file is read, its cases are matched to the tests, the
 // tester reviews that, and what they accept is recorded like results by hand.
@@ -7754,20 +7774,38 @@ async function checkReadiness(list, btn) {
 // test, its steps and story; the tester checks it against similar bugs, edits it and creates it.
 // `pre`: what is known already (the failed step, what happened, files), and done(key) afterwards.
 async function bugDialog(x, t, pre = {}) {
+  // pre.run: opened while the test is run, so the draft can be left for later; pre.kept: such a draft
   const key = project(), st = { step: pre.step || 0, actual: pre.actual || "", environment: "", files: [...(pre.files || [])] };
-  const body = el("div", { class: "bug-body" });
-  const dlg = el("dialog", { class: "bugdlg", "aria-label": `Report a bug found by ${t.test}` });
+  if (pre.kept) Object.assign(st, { step: pre.kept.step, actual: pre.kept.actual, environment: pre.kept.environment });
+  const body = el("div", { class: "bug-body" }), keptAt = `/api/projects/${key}/executions/${x.key}/run/${t.test}/report`;
+  const dlg = el("dialog", { class: "bugdlg" + (SMALL ? " sw-dlg" : ""), "aria-label": `Report a bug found by ${t.test}` });
+  let draftNow = null;  // the draft as it is on the page, once there is one
+  const keep = async () => { if (draftNow) { const v = draftNow(); await api(keptAt, { method: "PUT", body: JSON.stringify(v) }); pre.keep(v); } };
+  const later = async () => {
+    try { await keep(); } catch (e) { return msg("Error: " + e.message); }
+    draftNow = null; dlg.close(); msg("The draft is kept. Open it again when the test is done.");
+  };
   const dirty = () => !!(st.actual !== (pre.actual || "") || st.files.some(f => f.blob) || [...body.querySelectorAll("textarea")].some(a => a.value.trim()));
-  const close = () => dlg.close();
+  // in the small window, going back never loses a draft
+  const close = () => SMALL && draftNow ? later() : dlg.close();
+  if (SMALL) SM.keep = () => keep().catch(() => {});
   dlg.addEventListener("cancel", e => {
+    if (SMALL) { e.preventDefault(); return close(); }
     if (!dirty()) return;
     e.preventDefault();
-    ask("Your description and the draft are lost.", { title: "Discard this bug report?", ok: "Discard", danger: true }).then(y => y && dlg.close());
+    ask(pre.kept ? "The draft stays as it was kept before." : "Your description and the draft are lost.", { title: "Discard this bug report?", ok: "Discard", danger: true }).then(y => y && dlg.close());
   });
-  dlg.addEventListener("close", () => { freeFiles(st.files); dlg.remove(); });
+  dlg.addEventListener("close", () => { SM.keep = null; if (!pre.run) freeFiles(st.files); dlg.remove(); });
   // screenshots and logs, in both steps of the dialog
   const filesAt = el("div", { class: "bug-f" });
-  const addFiles = (l, pasted) => { st.files.push(...takeFiles(l, st.files.map(f => f.name), pasted)); drawFiles(); };
+  const known = new Set((pre.files || []).map(f => f.id));
+  const addFiles = async (l, pasted) => {
+    if (pre.run) {  // they are kept with the test
+      await addRunFiles(l, pasted);
+      for (const f of runState.data?.files || []) if (!known.has(f.id)) { known.add(f.id); st.files.push(f); }
+    } else st.files.push(...takeFiles(l, st.files.map(f => f.name), pasted));
+    drawFiles();
+  };
   function drawFiles() {
     fill(filesAt, el("span", {}, "Screenshots and logs (optional)"), filesBox(st.files.map(f => ({ ...f, sent_at: null, from: f })), { add: addFiles, remove: f => { st.files = st.files.filter(y => y !== f.from); drawFiles(); },
       hint: "Paste a screenshot with Ctrl+V, or drop files here. They are attached when the issue is created." }));
@@ -7775,16 +7813,21 @@ async function bugDialog(x, t, pre = {}) {
   drawFiles();
   dropFiles(dlg, addFiles);
   dlg.addEventListener("paste", e => { const l = pastedFiles(e); if (l.length) { e.preventDefault(); addFiles(l, true); } });
-  dlg.append(
+  if (SMALL) dlg.append(el("div", { class: "sw-top" }, el("button", { type: "button", class: "linkish", onclick: close }, "‹ Back to the test")),
+    el("div", { class: "sw-title" }, el("span", {}, "New report"), " · ", jk(t.test), st.step ? [", ", el("span", {}, `step ${st.step}`)] : null), body);
+  else dlg.append(
     el("div", { class: "bug-top" }, el("h2", {}, "Report a bug or NCR"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
     el("p", { class: "muted bug-of" }, el("span", {}, "Failed test:"), " ", jk(t.test), " ", el("span", { translate: "no" }, t.summary || ""), " · ", el("span", {}, "Execution:"), " ", jk(x.key)),
     body);
   document.body.append(dlg);
   dlg.showModal();
-  fill(body, el("div", { class: "empty" }, "Reading the test's steps…"));
-  let steps = [];
-  try { const s = await api(`/api/projects/${key}/bugs/steps?test=${encodeURIComponent(t.test)}`); steps = s.steps || []; setFileLimit(s.file_limit); drawFiles(); } catch (e) { /* steps are optional */ }
+  let steps = pre.steps || [];
+  if (pre.kept) return review(pre.kept.d);
+  if (!pre.steps) fill(body, el("div", { class: "empty" }, "Reading the test's steps…"));
+  if (!pre.steps) try { const s = await api(`/api/projects/${key}/bugs/steps?test=${encodeURIComponent(t.test)}`); steps = s.steps || []; setFileLimit(s.file_limit); drawFiles(); } catch (e) { /* steps are optional */ }
   tell();
+  // what happened is known already: the AI starts at once
+  if (SMALL && st.actual) body.querySelector("button.primary").click();
 
   // 1. what happened
   function tell() {
@@ -7795,6 +7838,7 @@ async function bugDialog(x, t, pre = {}) {
     async function draft(manual) {
       st.actual = what.value.trim(); st.environment = env.value.trim();
       if (!st.actual) { what.focus(); return msg("Enter what happened first."); }
+      draftNow = null;
       go.disabled = own.disabled = true; bad.hidden = true; if (!manual) go.textContent = "Drafting…";
       try {
         review(await api(`/api/projects/${key}/bugs/draft`, { method: "POST", ai: manual ? "" : "The AI is drafting the report…",
@@ -7806,7 +7850,7 @@ async function bugDialog(x, t, pre = {}) {
     }
     const pickStep = n => e => { st.step = n; body.querySelectorAll(".bug-step").forEach(l => l.classList.toggle("on", l.contains(e.target))); };
     fill(body,
-      steps.length ? el("fieldset", { class: "bug-steps" }, el("legend", {}, "Which step failed?"),
+      SMALL && (st.step || !steps.length) ? null : steps.length ? el("fieldset", { class: "bug-steps" }, el("legend", {}, "Which step failed?"),
         [[0, null], ...steps.map((s, i) => [i + 1, s])].map(([n, s]) => el("label", { class: "bug-step" + (st.step === n ? " on" : "") },
           el("input", { type: "radio", name: "bugstep", ...(st.step === n ? { checked: "" } : {}), onchange: pickStep(n) }),
           s ? el("span", {}, el("b", {}, `${n}. `), el("span", { translate: "no" }, s.action), s.expected ? el("span", { class: "muted", translate: "no" }, " → " + s.expected) : null)
@@ -7815,13 +7859,14 @@ async function bugDialog(x, t, pre = {}) {
       el("label", { class: "bug-f" }, el("span", {}, "What happened?"), what),
       el("label", { class: "bug-f" }, el("span", {}, "Environment (optional)"), env),
       filesAt, bad,
-      el("div", { class: "bug-actions" }, go, own, el("button", { onclick: close }, "Cancel"),
+      el("div", { class: "bug-actions" }, go, own, SMALL ? null : el("button", { onclick: close }, "Cancel"),
         el("span", { class: "muted" }, "Nothing is written to Jira until you check the report and click Create.")));
     what.focus();
   }
 
   // 2. check and create
   function review(d) {
+    if (pre.ncr && !pre.kept && d.ncr_types?.length) d.issue_type = d.ncr_types[0];
     const dr = d.draft, comps = new Set(dr.components);
     const labels = [...(d.labels || [])], affects = [...(d.affects_versions || [])];
     const opts = (list, cur, none) => [...(none ? [["", none]] : []), ...list.map(v => [v, v])]
@@ -7922,7 +7967,7 @@ async function bugDialog(x, t, pre = {}) {
         const r = await api(`/api/projects/${key}/bugs`, { method: "POST", body: JSON.stringify(b) });
         if (r.dry_run) { idle(); return msg(`Dry run: would create ${r.type} "${r.summary}" linked to ${r.links.join(", ")}. Nothing was changed in Jira.`); }
         const attached = st.files.length ? await attachWithRetry(r.key, st.files, (i, all) => { create.textContent = `Attaching ${i} of ${all}…`; }) : 0;
-        st.actual = pre.actual || ""; body.querySelectorAll("textarea").forEach(a => { a.value = ""; }); close();
+        draftNow = null; dlg.close();
         msg(`${r.key} created and linked to ${r.linked.join(", ")}.` +
           (r.in_run ? ` Added to the run of ${t.test} in ${x.key}.` : ` Add it to the test run in Xray if you need it there.`) +
           (attached > 0 ? ` ${plural(attached, "file")} attached.` : "") +
@@ -7930,6 +7975,15 @@ async function bugDialog(x, t, pre = {}) {
         if (pre.done) pre.done(r.key); else openExecution(x.key, true);
       } catch (e) { msg("Error: " + e.message); idle(); }
     }
+    if (pre.run) draftNow = () => ({ step: st.step, actual: st.actual, environment: st.environment, d: { ...d, timing: null, issue_type: f.type.value, labels: [...labels], affects_versions: [...affects],
+      draft: { ...dr, ...now(), summary: f.summary.value.trim(), severity: f.severity ? f.severity.value : dr.severity, components: [...comps] } } });
+    const drop = async () => {
+      if (!(await ask("The draft of this report is deleted. The result of the test and its files stay.", { title: "Delete the draft?", ok: "Delete", danger: true }))) return;
+      try { await api(keptAt, { method: "DELETE" }); } catch (e) { return msg("Error: " + e.message); }
+      draftNow = null; pre.keep(null); dlg.close();
+    };
+    const wait = pre.run ? el("button", { type: "button", onclick: later, title: "Keep the draft in the app and finish the test first" }, "Later") : null;
+    const gone = pre.run && (pre.kept || SMALL) ? el("button", { type: "button", class: "linkish", onclick: drop }, "Delete the draft") : null;
     // feedback: the draft is only in this dialog, so the page keeps the versions
     const chat = { v: { messages: [], undo: null }, past: [] };
     const now = () => ({ summary: f.summary.value, steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean), expected: f.expected.value, actual: f.actual.value,
@@ -7955,27 +8009,34 @@ async function bugDialog(x, t, pre = {}) {
     const field = (label, input, hint) => el("label", { class: "bug-f" }, el("span", {}, label), input, hint ? el("small", { class: "muted", translate: "no" }, hint) : null);
     // what the AI left out was taken from the test and the tester's words
     const left = (d.filled || []).map(k => ({ steps: "Steps to reproduce", expected: "Expected result", actual: "Actual result", summary: "Summary" })[k]).filter(Boolean);
+    const comp = d.components.length ? el("div", { class: "bug-f" }, el("span", {}, "Components"),
+      el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
+        el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null;
+    const talkBox = d.manual ? null : el("div", { class: "bug-f" }, el("span", {}, "Feedback for the AI"), feedbackChat({ on, kind: "report", talk }));
+    const alike = d.similar.length ? el("ul", {}, d.similar.map(s => el("li", {}, jk(s.key), " ", el("span", { translate: "no" }, s.summary), " ",
+      el("span", { class: "muted" }, `${s.type} · ${s.done ? "resolved" : s.status || "open"} · ${Math.round(s.similarity * 100)}% similar`)))) : null;
+    const linksLine = el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", linksAt, d.story ? null : [" ", el("span", {}, "(no story found)")],
+      " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)"));
+    // the small window shows what is needed; the rest is one click away
+    if (SMALL) return fill(body,
+      left.length ? el("div", { class: "bug-similar bug-filled" }, "The AI's report was incomplete. Check all fields.") : null,
+      alike ? el("details", { class: "bug-similar" }, el("summary", {}, `Possibly already reported: ${plural(d.similar.length, "similar bug or NCR", "similar bugs or NCRs")}`), alike) : null,
+      field("Title", f.summary), el("div", { class: "bug-grid2" }, field("Type", f.type), sevAt), field("What happened", f.actual), filesAt,
+      el("details", { class: "sw-all", ...(left.length ? { open: "" } : {}) }, el("summary", {}, "Show all fields"),
+        field("Steps to reproduce (one per line)", f.steps), field("Expected result", f.expected), field("Environment", f.environment), f.priority ? field("Priority", f.priority) : null, comp, meta, linksLine, talkBox, gone),
+      el("div", { class: "bug-actions" }, wait, el("span", { class: "grow" }), create));
     fill(body,
       left.length ? el("div", { class: "bug-similar bug-filled" }, el("b", {}, "The AI's report was incomplete."), " ",
         el("span", {}, "These fields were filled in from the test and your description, so check them:"), " ",
         left.map((l, i) => [i ? ", " : "", el("span", {}, l)])) : null,
-      d.similar.length ? el("div", { class: "bug-similar" }, el("b", {}, `Possibly already reported: ${plural(d.similar.length, "similar bug or NCR", "similar bugs or NCRs")}:`),
-        el("ul", {}, d.similar.map(s => el("li", {}, jk(s.key), " ", el("span", { translate: "no" }, s.summary), " ",
-          el("span", { class: "muted" }, `${s.type} · ${s.done ? "resolved" : s.status || "open"} · ${Math.round(s.similarity * 100)}% similar`)))),
+      alike ? el("div", { class: "bug-similar" }, el("b", {}, `Possibly already reported: ${plural(d.similar.length, "similar bug or NCR", "similar bugs or NCRs")}:`), alike,
         el("span", {}, "If one of them describes the same problem, cancel and add a comment there instead.")) : null,
       el("div", { class: "bug-grid" }, field("Summary", f.summary), field("Type", f.type)),
       field("Steps to reproduce (one per line)", f.steps),
       el("div", { class: "bug-grid2" }, field("Expected result", f.expected), field("Actual result", f.actual)),
       el("div", { class: "bug-grid3" }, sevAt, f.priority ? field("Priority", f.priority) : null, field("Environment", f.environment)),
-      d.components.length ? el("div", { class: "bug-f" }, el("span", {}, "Components"),
-        el("div", { class: "bug-comps", translate: "no" }, d.components.map(c => el("label", {},
-          el("input", { type: "checkbox", ...(comps.has(c) ? { checked: "" } : {}), onchange: e => e.target.checked ? comps.add(c) : comps.delete(c) }), " ", c)))) : null,
-      d.manual ? null : el("div", { class: "bug-f" }, el("span", {}, "Feedback for the AI"), feedbackChat({ on, kind: "report", talk })),
-      meta,
-      filesAt,
-      el("p", { class: "muted bug-links" }, el("span", {}, "Will be linked to:"), " ", linksAt, d.story ? null : [" ", el("span", {}, "(no story found)")],
-        " · ", el("span", {}, "Also added to the test's run in:"), " ", jk(x.key), " ", el("span", {}, "(where Xray allows it)")),
-      el("div", { class: "bug-actions" }, create, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"),
+      comp, talkBox, meta, filesAt, linksLine,
+      el("div", { class: "bug-actions" }, create, wait, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"), gone,
         el("span", { class: "muted" }, d.manual ? "Filled in from the test and your description, without the AI: complete it before creating it." : "Drafted by the AI from your description and the test: review it before creating it.")),
       d.timing && !d.manual ? el("p", { class: "muted bug-time" }, `Drafted in ${d.timing.total_s.toFixed(1)}s: Jira ${d.timing.jira_s.toFixed(1)}s · AI ${d.timing.ai_s.toFixed(1)}s · similar issues ${d.timing.similar_s.toFixed(1)}s`) : null);
     f.summary.focus();

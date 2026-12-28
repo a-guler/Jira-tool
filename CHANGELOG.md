@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.6.0
+- Small window, report an NCR beside your product: "Report NCR…" after a failed step opens the report in the small window. The AI fills it in from the step and your sentence, and your pictures are attached.
+- It shows the title, type, severity and what happened. The other fields are under "Show all fields". The app asks before it creates the NCR in Jira.
+- "Later" keeps the draft so that you can finish the test first. Drafts left for later are listed at the end of the run, and on the page "Run tests" in the big window.
+
+### Türkçe
+- Küçük pencere, ürününüzün yanında NCR bildirme: başarısız bir adımdan sonra "NCR bildir…", bildirimi küçük pencerede açar. Yapay zekâ onu adımdan ve cümlenizden doldurur, resimleriniz eklenir.
+- Başlığı, türü, önem derecesini ve ne olduğunu gösterir. Diğer alanlar "Tüm alanları göster" altındadır. Uygulama, NCR'yi Jira'da oluşturmadan önce sorar.
+- "Daha sonra" taslağı saklar; böylece önce testi bitirebilirsiniz. Sonraya bırakılan taslaklar koşumun sonunda ve büyük penceredeki "Testleri koş" sayfasında listelenir.
+
 ## 1.5.0
 - Small window for running tests: on the page "Run tests", "Small window" opens a window that stays above the others, so you can use your product beside it. It is part of the desktop app.
 - It shows one step at a time with its test data and expected result. "Pass" goes to the next step, "Fail" asks what happened. It can be made as small as one line.

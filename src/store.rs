@@ -147,6 +147,15 @@ CREATE TABLE IF NOT EXISTS run_files (
     added_at TEXT NOT NULL,
     sent_at TEXT
 );
+-- Drafts of bug and NCR reports left for later while running a test (`data`: as the page has them).
+CREATE TABLE IF NOT EXISTS run_reports (
+    project TEXT NOT NULL,
+    execution TEXT NOT NULL,
+    test TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project, execution, test)
+);
 CREATE INDEX IF NOT EXISTS run_files_test ON run_files(project, execution, test);
 -- What reviewers told the AI about a draft and what it changed. `draft` names the draft:
 -- test:12, story:<gap>, plan:<document>:<item>.
@@ -253,6 +262,7 @@ const PROJECT_DATA: &[(&str, &str)] = &[
     ("signoffs", "signoffs WHERE project = ?1"),
     ("run_results", "run_results WHERE project = ?1"),
     ("run_files", "run_files WHERE project = ?1"),
+    ("run_reports", "run_reports WHERE project = ?1"),
     ("draft_feedback", "draft_feedback WHERE project = ?1"),
     ("standard_use", "standard_use WHERE project = ?1"),
 ];
@@ -1068,7 +1078,50 @@ impl Store {
         Ok(())
     }
 
-    /// Forget a recorded result with its files that were not sent.
+    /// Keep the draft of a report for a test of an execution; there is one per test.
+    pub fn put_run_report(
+        &self,
+        project: &str,
+        execution: &str,
+        test: &str,
+        data: &Value,
+    ) -> Result<()> {
+        self.db.locked().execute(
+            "INSERT OR REPLACE INTO run_reports(project, execution, test, data, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project, execution, test, data.to_string(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// The drafts of reports left for later in an execution, by test.
+    pub fn run_reports(
+        &self,
+        project: &str,
+        execution: &str,
+    ) -> Result<std::collections::BTreeMap<String, Value>> {
+        let db = self.db.locked();
+        let mut st =
+            db.prepare("SELECT test, data FROM run_reports WHERE project = ?1 AND execution = ?2")?;
+        let rows = st.query_map(params![project, execution], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = std::collections::BTreeMap::new();
+        for r in rows {
+            let (test, data) = r?;
+            out.insert(test, serde_json::from_str(&data).unwrap_or_default());
+        }
+        Ok(out)
+    }
+
+    pub fn drop_run_report(&self, project: &str, execution: &str, test: &str) -> Result<()> {
+        self.db.locked().execute(
+            "DELETE FROM run_reports WHERE project = ?1 AND execution = ?2 AND test = ?3",
+            params![project, execution, test],
+        )?;
+        Ok(())
+    }
+
+    /// Forget a recorded result with its files that were not sent and its report draft.
     pub fn drop_run_result(&self, project: &str, execution: &str, test: &str) -> Result<()> {
         let db = self.db.locked();
         let key = params![project, execution, test];
@@ -1078,6 +1131,10 @@ impl Store {
         )?;
         db.execute(
             "DELETE FROM run_files WHERE project = ?1 AND execution = ?2 AND test = ?3 AND sent_at IS NULL",
+            key,
+        )?;
+        db.execute(
+            "DELETE FROM run_reports WHERE project = ?1 AND execution = ?2 AND test = ?3",
             key,
         )?;
         Ok(())
