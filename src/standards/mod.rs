@@ -240,7 +240,7 @@ fn hash_of(bytes: &[u8]) -> String {
 }
 
 /// Lower case for a search, also of "İ" and "I".
-fn plain(t: &str) -> String {
+pub(crate) fn plain(t: &str) -> String {
     t.to_lowercase().replace('\u{307}', "").replace('ı', "i")
 }
 

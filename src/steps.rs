@@ -111,6 +111,9 @@ pub struct Way {
     pub questions: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub news: Option<News>,
+    /// Read from a page of Confluence
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub confluence: bool,
 }
 
 impl Way {
@@ -377,6 +380,7 @@ pub fn of_spec(doc: &Value, c: &SpecCounts, rows: &[Value], r: &Results) -> Way 
             kept: c.requirements.saturating_sub(changed),
             removed: n("removed"),
         }),
+        confluence: doc["source"]["url"].is_string(),
         ..Default::default()
     }
     .at()
@@ -466,14 +470,23 @@ impl Analyzer {
             let tests = rows.iter().filter_map(|r| r["tests"].as_array()).flatten();
             out.push((way, keys_of(&tests.collect::<Vec<_>>())));
         }
-        let standards = self.store.all_standards()?;
-        let library: Library = standards.iter().map(|s| s.id.clone()).collect();
-        for s in standards {
+        for s in self.standards_in_use(project, today)? {
             let u = self.store.the_use(project, &s.id)?;
-            if in_use(&s, &u, &library, today) {
-                let m = self.store.matrix(project, &s.id, &r.last)?;
-                let tests = keys_of(&tests_of(&m));
-                out.push((of_standard(&s, &u, &m, r), tests));
+            let m = self.store.matrix(project, &s.id, &r.last)?;
+            let tests = keys_of(&tests_of(&m));
+            out.push((of_standard(&s, &u, &m, r), tests));
+        }
+        Ok(out)
+    }
+
+    /// The standards of the library that a project works with.
+    pub fn standards_in_use(&self, project: &str, today: Day) -> Result<Vec<Standard>> {
+        let all = self.store.all_standards()?;
+        let library: Library = all.iter().map(|s| s.id.clone()).collect();
+        let mut out = vec![];
+        for s in all {
+            if in_use(&s, &self.store.the_use(project, &s.id)?, &library, today) {
+                out.push(s);
             }
         }
         Ok(out)
@@ -484,7 +497,7 @@ impl Analyzer {
         let all = self.documents(project, r, today)?;
         let (done, open): (Vec<Way>, Vec<Way>) =
             all.into_iter().map(|d| d.0).partition(|w| w.finished);
-        Ok(json!({ "documents": open, "finished": done.len(), "note": r.note }))
+        Ok(json!({ "documents": open, "finished": done.len(), "done": done, "note": r.note }))
     }
 
     /// Where one document stands. A specification comes with what the tests of each requirement

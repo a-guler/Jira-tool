@@ -1479,10 +1479,13 @@ async fn overview(
             .filter(|t| t.running())
             .map(|t| json!(t.snapshot()));
         let attention = needs_work(&app, &p.key)?;
+        let (stories, tests) = app.get().other_drafts_open(&p.key)?;
         out.push(json!({
             "key": p.key,
             "name": p.name,
             "latest": latest,
+            // drafts to review that are no test drafts of an analysis or a standard
+            "others": {"stories": stories, "tests": tests},
             "previous": (hist.len() == 2).then(|| hist[0].clone()),
             "trend": long.iter().map(|h| h["totals"]["coverage_pct"].clone()).collect::<Vec<_>>(),
             "score_trend": long.iter().map(|h| h["totals"]["avg_coverage_score"].clone()).collect::<Vec<_>>(),
@@ -6150,7 +6153,7 @@ async fn sprint_view(
     State(app): State<AppState>,
     Path((key, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    if id != "open" && id.parse::<u64>().is_err() {
+    if id != "open" && id.parse::<u64>().is_err() && !id.starts_with(crate::sprints::RELEASE) {
         return Err(ApiError(StatusCode::NOT_FOUND, "no such sprint".into()));
     }
     let today = crate::dates::today();

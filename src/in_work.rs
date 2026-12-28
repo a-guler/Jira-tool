@@ -13,6 +13,8 @@ use crate::dates::{day, days_between, Day};
 
 /// Active sprints that are read; more are named only.
 pub const MOST_SPRINTS: usize = 8;
+/// Finished sprints and releases that are read; the others are named only.
+pub const MOST_FINISHED: usize = 5;
 /// Sprints read at the same time.
 const AT_ONCE: usize = 3;
 /// A release nothing changed in for so many days is quiet.
@@ -109,14 +111,17 @@ pub fn release_row(r: &Value, signed: bool, today: Day) -> Value {
     })
 }
 
+/// Sprints that are only named.
+fn names(l: &[Value]) -> Vec<Value> {
+    let one =
+        |s: &Value| json!({"id": s["id"], "name": s["name"], "board": s["board"], "end": s["end"]});
+    l.iter().map(one).collect()
+}
+
 impl Analyzer {
-    /// The active sprints of the project's boards. One that could not be read says why.
-    pub async fn sprints_in_work(&self, project: &str, today: Day) -> Result<Value> {
-        let list = self.sprint_list(project).await?;
-        let all = list["sprints"].as_array().cloned().unwrap_or_default();
-        let active: Vec<Value> = all.into_iter().filter(|s| s["state"] == "active").collect();
-        let some = active.iter().take(MOST_SPRINTS).cloned();
-        let rows: Vec<Value> = stream::iter(some)
+    /// The figures of these sprints; one that could not be read says why.
+    async fn read_sprints(&self, project: &str, l: Vec<Value>, today: Day) -> Vec<Value> {
+        stream::iter(l)
             .map(|s| async move {
                 let id = s["id"].to_string();
                 match self.sprint_view(project, &id, today).await {
@@ -129,14 +134,31 @@ impl Analyzer {
             })
             .buffered(AT_ONCE)
             .collect()
-            .await;
-        let more = active.iter().skip(MOST_SPRINTS);
-        let more: Vec<Value> = more
-            .map(|s| json!({"id": s["id"], "name": s["name"], "board": s["board"]}))
-            .collect();
+            .await
+    }
+
+    /// The active sprints of the project's boards. One that could not be read says why.
+    pub async fn sprints_in_work(&self, project: &str, today: Day) -> Result<Value> {
+        let list = self.sprint_list(project).await?;
+        let all = list["sprints"].as_array().cloned().unwrap_or_default();
+        let active: Vec<Value> = all.into_iter().filter(|s| s["state"] == "active").collect();
+        let some = active.iter().take(MOST_SPRINTS).cloned().collect();
+        let rows = self.read_sprints(project, some, today).await;
+        let more = names(active.get(MOST_SPRINTS..).unwrap_or_default());
         let boards: BTreeSet<&str> = active.iter().filter_map(|s| s["board"].as_str()).collect();
         // a project without boards has no sprints; one whose boards cannot be read says so
         Ok(json!({"sprints": rows, "more": more, "boards": boards, "unread": list["unread"]}))
+    }
+
+    /// The sprints that ended last, with their figures as they are now, and the others by name.
+    pub async fn finished_sprints(&self, project: &str, today: Day) -> Result<Value> {
+        let list = self.sprint_list(project).await?;
+        let all = list["sprints"].as_array().cloned().unwrap_or_default();
+        let done = all.into_iter().filter(|s| s["state"] == "closed");
+        let mut done: Vec<Value> = done.collect();
+        let rest = done.split_off(done.len().min(MOST_FINISHED));
+        let rows = self.read_sprints(project, done, today).await;
+        Ok(json!({"sprints": rows, "more": names(&rest), "unread": list["unread"]}))
     }
 
     /// Unreleased versions besides those in `read`: later ones, and those without a date or work.

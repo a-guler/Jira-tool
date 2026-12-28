@@ -11,6 +11,7 @@ use crate::analyzer::Analyzer;
 use crate::lead::{days_until, run_kind};
 use crate::models::{Issue, TestRun};
 use crate::release::is_result;
+use crate::story_state::Failed;
 use crate::types::match_types;
 
 /// The pass rate the release should reach (of the tests that ran), in percent.
@@ -1014,7 +1015,7 @@ impl Analyzer {
             if !crate::lead::has_test(linked, cat) {
                 let tests = if cat == "unlinked" { cat } else { "no_tests" };
                 without.push(
-                    json!({"key": s.key, "summary": s.summary, "status": s.status, "tests": tests}),
+                    json!({"key": s.key, "summary": s.summary, "status": s.status, "tests": tests, "assignee": s.assignee}),
                 );
             }
         }
@@ -1062,7 +1063,7 @@ impl Analyzer {
                     tracing::warn!("runs of {} not read: {err:#}", e.key);
                     unread.push(e.key.clone());
                     exec_rows.push(json!({
-                        "key": e.key, "summary": e.summary, "status": e.status, "done": e.done,
+                        "key": e.key, "summary": e.summary, "status": e.status, "done": e.done, "assignee": e.assignee,
                         "total": 0, "pass": 0, "fail": 0, "todo": 0, "other": 0, "unread": true,
                     }));
                     continue;
@@ -1070,7 +1071,7 @@ impl Analyzer {
             };
             let k = |kind: &str| runs.iter().filter(|r| run_kind(&r.status) == kind).count();
             exec_rows.push(json!({
-                "key": e.key, "summary": e.summary, "status": e.status, "done": e.done,
+                "key": e.key, "summary": e.summary, "status": e.status, "done": e.done, "assignee": e.assignee,
                 "total": runs.len(), "pass": k("pass"), "fail": k("fail"),
                 "todo": k("todo") + k("executing"), "other": k("other"),
             }));
@@ -1183,12 +1184,35 @@ impl Analyzer {
             .iter()
             .map(|b| {
                 json!({"key": b.key, "summary": b.summary, "type": b.issue_type, "status": b.status,
-                       "severity": b.severity, "priority": b.priority, "critical": critical(b),
+                       "severity": b.severity, "priority": b.priority, "critical": critical(b), "assignee": b.assignee,
                        "ncr": is_ncr(&b.issue_type)})
             })
             .collect();
         let n_critical = open.iter().filter(|b| critical(b)).count();
         let n_ncrs = open.iter().filter(|b| is_ncr(&b.issue_type)).count();
+
+        // what each failed test waits for: the tests and most of their bugs are read already
+        let bad = latest.iter().filter(|(_, (s, _))| run_kind(s) == "fail");
+        let bad: Vec<Failed> = bad
+            .map(|(t, (_, e))| Failed {
+                test: t.clone(),
+                execution: e.clone(),
+                created: execs
+                    .iter()
+                    .find(|x| &x.key == e)
+                    .map(|x| x.created.clone())
+                    .unwrap_or_default(),
+            })
+            .collect();
+        let known = bad.iter().filter_map(|f| tests.get(&f.test)).chain(&bugs);
+        let mut known: BTreeMap<String, Issue> =
+            known.map(|i| (i.key.clone(), i.clone())).collect();
+        let needs = self.after_failures(&bad, &mut known).await;
+        let closed = execs.iter().filter(|e| e.done).map(|e| e.key.clone());
+        let recent = crate::release::RecentRuns {
+            done: closed.collect(),
+            ..recent
+        };
 
         let summary = |t: &str| tests.get(t).map(|i| i.summary.clone()).unwrap_or_default();
         let failing: Vec<Value> = latest
@@ -1206,7 +1230,8 @@ impl Analyzer {
                                "done": b.is_some_and(|b| b.done)})
                     })
                     .collect();
-                json!({"test": t, "summary": summary(t), "status": s, "execution": e, "bugs": bugs})
+                json!({"test": t, "summary": summary(t), "status": s, "execution": e, "bugs": bugs,
+                       "need": needs.get(t), "again_in": recent.waiting_in(t)})
             })
             .collect();
         let not_run_rows: Vec<Value> = latest
@@ -1282,7 +1307,7 @@ impl Analyzer {
                 "coverage_score": (!scores.is_empty())
                     .then(|| (scores.iter().sum::<f64>() / scores.len() as f64).round()),
                 "not_done": stories.iter().filter(|s| !s.done)
-                    .map(|s| json!({"key": s.key, "summary": s.summary, "status": s.status})).collect::<Vec<_>>(),
+                    .map(|s| json!({"key": s.key, "summary": s.summary, "status": s.status, "assignee": s.assignee})).collect::<Vec<_>>(),
             },
             "tests": {
                 "total": latest.len(), "passed": passed, "failed": failed, "other": other,

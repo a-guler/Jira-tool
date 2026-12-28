@@ -598,6 +598,39 @@ impl Analyzer {
         today: Day,
     ) -> Result<Vec<Value>> {
         let versions = self.jira.versions(project).await?;
+        let list = self.in_order(project, &versions).await;
+        self.read_releases(project, list, Some(days), today).await
+    }
+
+    /// The released versions of the project, the newest first, with their figures as they are now:
+    /// `most` of them. The second list has the names and dates of the others.
+    pub async fn finished_releases(
+        &self,
+        project: &str,
+        most: usize,
+        today: Day,
+    ) -> Result<(Vec<Value>, Vec<Value>)> {
+        let versions = self.jira.versions(project).await?;
+        let mut done: Vec<&Version> = versions.iter().filter(|v| v.released).collect();
+        // Jira lists its versions in their order: of two without a date the later one is newer
+        done.reverse();
+        done.sort_by(|a, b| b.release_date.cmp(&a.release_date));
+        let rest = done.split_off(done.len().min(most));
+        let rest = rest.iter();
+        let rest = rest.map(|v| json!({"name": v.name, "date": v.release_date}));
+        let rest = rest.collect();
+        Ok((self.read_releases(project, done, None, today).await?, rest))
+    }
+
+    /// These versions with their figures: those due within `days` and a few without a date, or
+    /// (without `days`) all of them.
+    async fn read_releases(
+        &self,
+        project: &str,
+        list: Vec<&Version>,
+        days: Option<i64>,
+        today: Day,
+    ) -> Result<Vec<Value>> {
         let rows: Option<BTreeMap<String, Value>> = self.store.latest_report(project)?.map(|r| {
             r["requirements"]
                 .as_array()
@@ -620,10 +653,10 @@ impl Analyzer {
         let mut out = Vec::new();
         let mut undated = 0;
         let mut planned: Vec<Vec<String>> = Vec::new();
-        for v in self.in_order(project, &versions).await {
-            match days_until(&v.release_date, today) {
-                Some(d) if d > days => continue,
-                None if undated >= MOST_UNDATED => continue,
+        for v in list {
+            match (days_until(&v.release_date, today), days) {
+                (Some(d), Some(days)) if d > days => continue,
+                (None, Some(_)) if undated >= MOST_UNDATED => continue,
                 _ => {}
             }
             let mut issues = self
@@ -634,7 +667,7 @@ impl Analyzer {
                 )
                 .await?;
             self.unlink_obsolete(project, &mut issues).await;
-            if v.release_date.is_empty() {
+            if v.release_date.is_empty() && days.is_some() {
                 if issues.is_empty() {
                     continue;
                 }

@@ -210,6 +210,9 @@ pub fn test_state(tests: usize, unlinked: bool, pass: usize, fail: usize) -> &'s
     }
 }
 
+/// The stories of a release have the id "release:2.4" in place of a sprint.
+pub const RELEASE: &str = "release:";
+
 /// Issues of a sprint that are read.
 const SPRINT_ISSUES: usize = 500;
 
@@ -262,7 +265,8 @@ impl Analyzer {
         }
     }
 
-    /// One sprint (`id`) or, with "open", the project's stories not done yet.
+    /// One sprint (`id`), a release ([`RELEASE`] and its name) or, with "open", the project's
+    /// stories not done yet.
     pub async fn sprint_view(&self, project: &str, id: &str, today: Day) -> Result<Value> {
         let req_types = self.requirement_types_for(project).await;
         let (sprint, issues): (Option<Sprint>, Vec<Issue>) = if id == "open" {
@@ -277,6 +281,15 @@ impl Analyzer {
             );
             let mut l = self.jira.search(&q, 300).await?;
             l.retain(|i| !i.done);
+            (None, l)
+        } else if let Some(version) = id.strip_prefix(RELEASE) {
+            // the same issues as for its sign-off; a story is its work by Fix Version/s only
+            let q = crate::models::release_jql(project, version);
+            let mut l = self
+                .jira
+                .search(&q, crate::lead::MAX_RELEASE_ISSUES)
+                .await?;
+            l.retain(|i| !i.affects_only(version));
             (None, l)
         } else {
             let n: u64 = id.parse().map_err(|_| anyhow!("no such sprint"))?;
@@ -446,6 +459,7 @@ impl Analyzer {
             "project": project,
             "sprint": sprint_json,
             "open": id == "open",
+            "release": id.strip_prefix(RELEASE),
             "stories": out,
             "bugs": bugs.iter().map(|b| json!({"key": b.key, "summary": b.summary, "type": b.issue_type,
                 "status": b.status, "done": b.done, "priority": b.priority, "assignee": b.assignee})).collect::<Vec<_>>(),

@@ -343,7 +343,7 @@ const PACE: &str = "specplan_pace";
 pub const STEPS: [&str; 5] = ["check", "stories", "tests", "e2e", "groups"];
 
 /// Whether an item counts: written and not rejected.
-fn live(status: &str) -> bool {
+pub(crate) fn live(status: &str) -> bool {
     matches!(status, "draft" | "approved" | "created")
 }
 
@@ -457,7 +457,7 @@ impl Plan {
         self.last += 1;
         format!("{letter}{}", self.last)
     }
-    fn story(&self, id: &str) -> Option<&PlanStory> {
+    pub(crate) fn story(&self, id: &str) -> Option<&PlanStory> {
         self.stories.iter().find(|s| s.id == id)
     }
     fn test(&self, id: &str) -> Option<&PlanTest> {
@@ -471,7 +471,7 @@ impl Plan {
         }
     }
     /// Whether a test can still be made: its story (for end-to-end: two of them) is not rejected.
-    fn wanted(&self, t: &PlanTest) -> bool {
+    pub(crate) fn wanted(&self, t: &PlanTest) -> bool {
         let there = |s: &&String| self.story(s).map_or(s.contains('-'), |x| live(&x.status));
         let n = t.stories.iter().filter(there).count();
         live(&t.status) && n >= if t.kind == "e2e" { 2 } else { 1 }
@@ -2508,7 +2508,7 @@ pub struct Ready {
     pub waiting: usize,
 }
 
-fn ready(p: &Plan, most: usize) -> Ready {
+pub(crate) fn ready(p: &Plan, most: usize) -> Ready {
     let mut out = Ready::default();
     for s in p.stories.iter().filter(|s| s.status == "approved") {
         out.stories.push(s.id.clone());

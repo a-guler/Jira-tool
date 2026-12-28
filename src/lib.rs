@@ -30,6 +30,7 @@ pub mod export;
 pub mod feedback;
 pub mod fit;
 pub mod gateway;
+pub mod gathered;
 pub mod gherkin;
 pub mod http;
 pub mod hygiene;

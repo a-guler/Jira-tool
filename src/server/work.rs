@@ -12,6 +12,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/projects/{key}/work/sprints", get(sprints))
         .route("/api/projects/{key}/work/releases", get(releases))
         .route("/api/projects/{key}/work/documents", get(documents))
+        .route("/api/projects/{key}/work/finished", get(finished))
+        .route("/api/projects/{key}/documents/search", get(find_text))
+        .route("/api/projects/{key}/other-drafts", get(other_drafts))
+        .route("/api/projects/{key}/questions", get(questions))
         .route("/api/projects/{key}/documents/{kind}/{id}", get(document))
         .route("/api/projects/{key}/standards/{id}/fits", post(fits))
         .route("/api/jobs", get(jobs))
@@ -98,6 +102,71 @@ async fn releases(State(app): State<AppState>, Path(key): Path<String>) -> ApiRe
         keep(&app, at, changes, &v);
     }
     Ok(Json(v))
+}
+
+/// The sprints that ended and the versions that were released last, with how they were signed off.
+async fn finished(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    let at = format!("work:finished:{key}");
+    let with_signoffs = |mut v: Value| -> ApiResult<Json<Value>> {
+        // a sign-off is recorded in the app: it is never older than now
+        for r in v["releases"].as_array_mut().into_iter().flatten() {
+            let name = r["name"].as_str().unwrap_or_default();
+            r["signed"] = json!(app.store.signoffs(&key, name, false)?.first());
+        }
+        Ok(Json(v))
+    };
+    if let Some(v) = kept(&app, &at) {
+        return with_signoffs(v);
+    }
+    let a = app.get();
+    let changes = a.jira.changes();
+    let today = crate::dates::today();
+    let most = crate::in_work::MOST_FINISHED;
+    let (sprints, releases) = tokio::join!(
+        a.finished_sprints(&key, today),
+        a.finished_releases(&key, most, today)
+    );
+    let (read, more) = releases.map_err(|e| unread(&e))?;
+    let rows = read.iter();
+    let rows: Vec<Value> = rows
+        .map(|r| crate::in_work::release_row(r, true, today))
+        .collect();
+    let v = json!({
+        "sprints": sprints.map_err(|e| unread(&e))?, "releases": rows, "more": more,
+        "read_at": crate::dates::stamp_exact(),
+    });
+    keep(&app, at, changes, &v);
+    with_signoffs(v)
+}
+
+#[derive(Deserialize)]
+struct Words {
+    #[serde(default)]
+    q: String,
+}
+
+/// The requirements and clauses with these words, in all documents of the project.
+async fn find_text(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<Words>,
+) -> ApiResult<Json<Value>> {
+    let a = app.get();
+    let today = crate::dates::today();
+    Ok(Json(a.search_documents(&key, &q.q, today)?))
+}
+
+/// The drafts of specifications and missing stories, for the list of all drafts.
+async fn other_drafts(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().other_drafts(&key)?))
+}
+
+/// The open questions of the documents.
+async fn questions(State(app): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(app.get().document_questions(&key)?))
 }
 
 /// The last results of these tests: kept for a few minutes, as the pages of documents ask for
