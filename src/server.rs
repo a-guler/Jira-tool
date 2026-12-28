@@ -3244,17 +3244,7 @@ fn possible_test(a: &Analyzer, project: &str, key: &str) -> String {
 
 /// Link a test with what it covers, as the link rules or the setting say.
 async fn make_test_link(a: &Analyzer, test: &str, to: &str) -> anyhow::Result<()> {
-    let keys = [to.to_string()].into();
-    let kinds = crate::linkrules::types_of(a.jira.as_ref(), &a.s.link_rules, &keys).await;
-    crate::linkrules::connect(
-        a.jira.as_ref(),
-        &a.s.link_rules,
-        &["covers", "verifies", "other"],
-        (test, &a.s.test_issue_type),
-        (to, kinds.get(to).map(String::as_str).unwrap_or_default()),
-        &a.s.test_link_type,
-    )
-    .await
+    a.link_test(test, to).await
 }
 
 // ---------------------------------------------------------------- field review

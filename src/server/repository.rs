@@ -1,12 +1,14 @@
 //! The test repository (`crate::repository`): its folders, and one test to look at and change.
 use super::*;
-use crate::repository::{change_folders, Change, Edit};
+use crate::repository::{change_folders, Change, Edit, Many, Merge};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/projects/{key}/repository/folders", post(folders))
         .route("/api/projects/{key}/repository/suggest", post(suggest))
         .route("/api/projects/{key}/repository/find", get(find))
+        .route("/api/projects/{key}/repository/change", post(change))
+        .route("/api/projects/{key}/repository/merge", post(merge))
         .route(
             "/api/projects/{key}/repository/tests/{test}",
             get(one).put(save),
@@ -92,6 +94,65 @@ async fn save(
     let r = r.map_err(told)?;
     if let (Some(s), Some(false)) = (&b.stale, r["dry_run"].as_bool()) {
         not_stale(&app, &key, s)?;
+    }
+    Ok(Json(r))
+}
+
+/// Tests changed with one call: the page sends more in parts and shows how far it is.
+const MAX_AT_ONCE: usize = 50;
+
+#[derive(Deserialize)]
+struct ManyTests {
+    tests: Vec<String>,
+    #[serde(flatten)]
+    change: Many,
+}
+
+/// Change several tests in the same way in Jira, as approved.
+async fn change(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<ManyTests>,
+) -> ApiResult<Json<Value>> {
+    let tests = project_keys(&key, &b.tests)?;
+    if tests.is_empty() || tests.len() > MAX_AT_ONCE {
+        let why = format!("choose 1 to {MAX_AT_ONCE} tests");
+        return Err(ApiError(StatusCode::BAD_REQUEST, why));
+    }
+    let r = app.get().edit_tests(&key, &tests, &b.change).await;
+    Ok(Json(r.map_err(told)?))
+}
+
+/// Merge two tests in Jira, as approved.
+async fn merge(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(mut m): Json<Merge>,
+) -> ApiResult<Json<Value>> {
+    m.keep = project_keys(&key, &[m.keep])?.remove(0);
+    m.drop = project_keys(&key, &[m.drop])?.remove(0);
+    m.stories = project_keys(&key, &m.stories)?;
+    for (set, _) in &mut m.sets {
+        *set = project_keys(&key, &[set.clone()])?.remove(0);
+    }
+    let a = app.get();
+    let (keep, stories) = (m.keep.clone(), m.stories.clone());
+    let r = a.merge_tests(&key, m).await.map_err(told)?;
+    let linked = r["done"]
+        .as_array()
+        .is_some_and(|l| l.iter().any(|x| x == "stories"));
+    if linked {
+        let summary = a.issue(&keep).await.map(|i| i.summary).unwrap_or_default();
+        let of = stories.iter().map(|s| {
+            let test = crate::since::Linked {
+                key: &keep,
+                summary: &summary,
+                draft: None,
+            };
+            (s.as_str(), test)
+        });
+        let of: Vec<_> = of.collect();
+        crate::since::linked(&a.store, &a.s, &key, &of);
     }
     Ok(Json(r))
 }

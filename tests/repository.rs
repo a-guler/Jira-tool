@@ -210,3 +210,93 @@ async fn obsolete_tests_are_hidden_and_cover_nothing() {
     let chain = s.get("/stories/SHOP-2/chain").await;
     assert!(!chain["tests"].to_string().contains("SHOP-102"), "{chain}");
 }
+
+#[tokio::test]
+async fn several_tests_are_changed_at_once() {
+    let s = Served::new(Settings::demo()).await;
+    let change = |v: Value| s.send(false, "/repository/change", v);
+    let labels = |v: &Value, k: &str| row(v, k)["labels"].clone();
+    let before = s.get("/suite").await;
+    let (code, r) = change(
+        json!({"tests": ["SHOP-101", "shop-102", "SHOP-999", "SHOP-2"],
+        "priority": "High", "add_labels": ["smoke"], "remove_labels": ["regresion"]}),
+    )
+    .await;
+    assert_eq!(code, 200, "{r}");
+    let done: Vec<&str> = {
+        let l = r["changed"].as_array().unwrap().iter();
+        l.map(|c| c["test"].as_str().unwrap()).collect()
+    };
+    assert_eq!(done, ["SHOP-101", "SHOP-102"]);
+    // what is no test, or not there, is told and does not stop the others
+    let refused = r["failed"].as_array().unwrap();
+    assert_eq!(refused.len(), 2, "{r}");
+    assert_eq!(refused[1]["test"], "SHOP-2");
+    let v = s.get("/suite").await;
+    for k in ["SHOP-101", "SHOP-102"] {
+        let l = labels(&v, k).to_string();
+        assert!(l.contains("smoke") && !l.contains("regresion"), "{k} {l}");
+        assert_eq!(row(&v, k)["priority"], "High");
+        // everything else stays
+        assert_eq!(row(&v, k)["summary"], row(&before, k)["summary"]);
+        assert_eq!(row(&v, k)["components"], row(&before, k)["components"]);
+    }
+    assert_eq!(labels(&v, "SHOP-103"), labels(&before, "SHOP-103"));
+
+    // no longer used, and used again: the other labels stay
+    let set = |on: bool| json!({"tests": ["SHOP-101"], "obsolete": on});
+    assert_eq!(change(set(true)).await.0, 200);
+    let (_, again) = change(set(true)).await;
+    assert_eq!(again["same"], json!(["SHOP-101"]));
+    let v = s.get("/suite").await;
+    assert_eq!(
+        (&v["tests"], &row(&v, "SHOP-101")["old"]),
+        (&json!(8), &json!(true))
+    );
+    assert_eq!(change(set(false)).await.0, 200);
+    let v = s.get("/suite").await;
+    assert_eq!(row(&v, "SHOP-101")["old"], false);
+    assert!(labels(&v, "SHOP-101").to_string().contains("smoke"));
+
+    let none: Vec<String> = vec![];
+    assert_eq!(
+        change(json!({"tests": none, "obsolete": true})).await.0,
+        400
+    );
+    let many: Vec<String> = (1..=51).map(|n| format!("SHOP-{n}")).collect();
+    assert_eq!(
+        change(json!({"tests": many, "obsolete": true})).await.0,
+        400
+    );
+}
+
+#[tokio::test]
+async fn two_tests_are_merged() {
+    let s = Served::new(Settings::demo()).await;
+    let kept = s.get("/repository/tests/SHOP-101").await;
+    let mut steps = kept["steps"].as_array().unwrap().clone();
+    let n = steps.len();
+    steps.push(json!({"action": "Log in again", "data": "", "expected": "dashboard shown"}));
+    let body = json!({"keep": "SHOP-101", "drop": "SHOP-102", "steps_were": kept["steps"],
+        "steps": steps, "stories": ["SHOP-2"], "sets": [["SHOP-300", true]]});
+    let (code, r) = s.send(false, "/repository/merge", body.clone()).await;
+    assert_eq!(code, 200, "{r}");
+    assert_eq!(
+        r["done"],
+        json!(["steps", "stories", "sets", "link", "obsolete"])
+    );
+    let v = s.get("/suite").await;
+    let (keep, gone) = (row(&v, "SHOP-101"), row(&v, "SHOP-102"));
+    assert!(keep["stories"].to_string().contains("SHOP-2"), "{keep}");
+    assert_eq!(keep["sets"], json!(["SHOP-300"]));
+    assert_eq!((&gone["old"], &gone["sets"]), (&json!(true), &json!([])));
+    let now = s.get("/repository/tests/SHOP-101").await;
+    assert_eq!(now["steps"].as_array().unwrap().len(), n + 1);
+    // the other test keeps its steps and results
+    let old = s.get("/repository/tests/SHOP-102").await;
+    assert!(!old["steps"].as_array().unwrap().is_empty());
+    // with the steps as they were before, nothing is written over
+    assert_eq!(s.send(false, "/repository/merge", body).await.0, 400);
+    let one = json!({"keep": "SHOP-101", "drop": "SHOP-101"});
+    assert_eq!(s.send(false, "/repository/merge", one).await.0, 400);
+}

@@ -486,6 +486,75 @@ pub struct Edit {
     pub steps: Option<Vec<TestStep>>,
 }
 
+impl Edit {
+    /// Nothing changed yet.
+    fn same(f: Fields) -> Edit {
+        Edit {
+            was: f.clone(),
+            now: f,
+            ..Edit::default()
+        }
+    }
+}
+
+/// The label the app sets on a test that is no longer used.
+const RETIRED: &str = "obsolete";
+
+/// What is changed on several tests at once. Everything else on them stays.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Many {
+    pub priority: String,
+    pub add_labels: Vec<String>,
+    pub remove_labels: Vec<String>,
+    pub add_components: Vec<String>,
+    pub remove_components: Vec<String>,
+    /// true: no longer used; false: used again
+    pub obsolete: Option<bool>,
+}
+
+impl Many {
+    fn on(&self, was: &Fields) -> Result<Fields> {
+        let list = |have: &[String], add: &[String], remove: &[String]| {
+            let gone = |x: &&String| !remove.iter().any(|r| r.trim() == x.as_str());
+            let mut out: Vec<String> = have.iter().filter(gone).cloned().collect();
+            out.extend(add.iter().cloned());
+            out
+        };
+        let mut now = was.clone();
+        now.components = list(
+            &was.components,
+            &self.add_components,
+            &self.remove_components,
+        );
+        now.labels = list(&was.labels, &self.add_labels, &self.remove_labels);
+        match self.obsolete {
+            Some(true) if !obsolete(&now.labels) => now.labels.push(RETIRED.into()),
+            Some(false) => now.labels.retain(|l| !obsolete(std::slice::from_ref(l))),
+            _ => {}
+        }
+        if !self.priority.trim().is_empty() {
+            now.priority = self.priority.clone();
+        }
+        now.clean()
+    }
+}
+
+/// Two tests that check the same thing, made one.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Merge {
+    pub keep: String,
+    pub drop: String,
+    pub steps_were: Vec<TestStep>,
+    /// The steps of the kept test with those taken over; none: they stay as they are
+    pub steps: Option<Vec<TestStep>>,
+    /// Stories that only the other test verifies
+    pub stories: Vec<String>,
+    /// Test sets of the other test, and whether the kept one is in them already
+    pub sets: Vec<(String, bool)>,
+}
+
 /// Where the steps of a test are and whether the app can write them.
 enum Steps {
     /// In the test tool, or none yet
@@ -657,6 +726,146 @@ impl Analyzer {
             }
         }
         Ok(json!({"dry_run": self.s.dry_run, "saved": saved, "failed": failed}))
+    }
+
+    /// Change several tests in the same way. What Jira refuses for one test does not stop the
+    /// others: `failed` says why.
+    pub async fn edit_tests(&self, project: &str, tests: &[String], m: &Many) -> Result<Value> {
+        let q = format!("key in ({})", tests.join(", "));
+        let found = self.jira.search(&q, tests.len()).await?;
+        let _writing = self.store.begin_write(project, "changing tests")?;
+        let (mut changed, mut same, mut failed) = (vec![], vec![], vec![]);
+        for key in tests {
+            let is = |i: &&Issue| {
+                &i.key == key
+                    && i.issue_type
+                        .eq_ignore_ascii_case(self.s.test_issue_type.trim())
+            };
+            let Some(issue) = found.iter().find(is) else {
+                failed.push(json!({"test": key, "why": "the test was not found in Jira"}));
+                continue;
+            };
+            let was = Fields::of(issue);
+            let now = m.on(&was)?;
+            let changes = was.changes(&now);
+            if changes.is_empty() {
+                same.push(key);
+                continue;
+            }
+            let mut refused = None;
+            for c in &changes {
+                if self.s.dry_run {
+                    tracing::info!("[dry-run] would change the {} of {key}", c.name());
+                } else if let Err(e) = self.jira.set_field(key, c).await {
+                    refused = Some(format!("{}: {e:#}", c.name()));
+                    break;
+                }
+            }
+            match refused {
+                Some(why) => failed.push(json!({"test": key, "why": why})),
+                None => changed.push(json!({"test": key, "fields": now})),
+            }
+        }
+        Ok(json!({"dry_run": self.s.dry_run, "changed": changed, "same": same, "failed": failed}))
+    }
+
+    /// Link a test with what it covers, as the link rules or the setting say.
+    pub async fn link_test(&self, test: &str, to: &str) -> Result<()> {
+        let keys = [to.to_string()].into();
+        let kinds = crate::linkrules::types_of(self.jira.as_ref(), &self.s.link_rules, &keys).await;
+        crate::linkrules::connect(
+            self.jira.as_ref(),
+            &self.s.link_rules,
+            &["covers", "verifies", "other"],
+            (test, &self.s.test_issue_type),
+            (to, kinds.get(to).map(String::as_str).unwrap_or_default()),
+            &self.s.test_link_type,
+        )
+        .await
+    }
+
+    /// The link type for "is the same as", if Jira has one.
+    async fn same_link(&self) -> Option<String> {
+        let kinds = self.jira.link_kinds().await.unwrap_or_default();
+        let named = |w: &str| {
+            let of = kinds
+                .iter()
+                .find(|k| k.name.to_lowercase().starts_with(w) || k.outward.starts_with(w));
+            of.map(|k| k.name.clone())
+        };
+        named("duplicate").or_else(|| named("relate"))
+    }
+
+    /// Merge two tests. The kept one takes over the approved steps, the stories and the test sets
+    /// of the other one, which gets the label for obsolete tests last: when something before is
+    /// refused, both tests are still in use. `done` tells what was written.
+    pub async fn merge_tests(&self, project: &str, m: Merge) -> Result<Value> {
+        let (keep, drop) = (m.keep.as_str(), m.drop.as_str());
+        if keep == drop {
+            bail!("choose two different tests");
+        }
+        let drop_steps = m.steps.is_some();
+        if let Some(steps) = m.steps {
+            let e = Edit {
+                steps_were: m.steps_were,
+                steps: Some(steps),
+                ..Edit::same(Fields::of(&self.issue(keep).await?))
+            };
+            self.edit_test(project, keep, e).await?;
+        }
+        let mut done = vec![];
+        if drop_steps {
+            done.push("steps");
+        }
+        let dry = self.s.dry_run;
+        let result = |done: Vec<&str>, failed: Option<String>| json!({"dry_run": dry, "done": done, "failed": failed});
+        if dry {
+            tracing::info!("[dry-run] would merge {drop} into {keep}");
+            return Ok(result(done, None));
+        }
+        {
+            let _writing = self.store.begin_write(project, "merging tests")?;
+            for s in &m.stories {
+                if let Err(e) = self.link_test(keep, s).await {
+                    return Ok(result(done, Some(format!("{s}: {e:#}"))));
+                }
+            }
+            if !m.stories.is_empty() {
+                done.push("stories");
+            }
+            let gone = [drop.to_string()];
+            for (set, there) in &m.sets {
+                let add = if *there {
+                    vec![]
+                } else {
+                    vec![keep.to_string()]
+                };
+                let r = self.jira.change_test_set(set, &add, &gone);
+                if let Err(e) = r.await {
+                    return Ok(result(done, Some(format!("{set}: {e:#}"))));
+                }
+            }
+            if !m.sets.is_empty() {
+                done.push("sets");
+            }
+            // only a hint for the reader in Jira: the merge does not depend on it
+            if let Some(kind) = self.same_link().await {
+                match self.jira.link(drop, keep, &kind).await {
+                    Ok(()) => done.push("link"),
+                    Err(e) => tracing::warn!("{drop} not linked with {keep}: {e:#}"),
+                }
+            }
+        }
+        let old = Many {
+            obsolete: Some(true),
+            ..Many::default()
+        };
+        let r = self.edit_tests(project, &[drop.to_string()], &old).await?;
+        if let Some(why) = r["failed"][0]["why"].as_str() {
+            return Ok(result(done, Some(format!("{drop}: {why}"))));
+        }
+        done.push("obsolete");
+        Ok(result(done, None))
     }
 
     /// Give a test without steps its first ones: in the test tool, else in its description.

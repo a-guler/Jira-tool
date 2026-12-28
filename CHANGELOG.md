@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.2.0
+- Test repository, several tests at once: select tests in the list, then move them to a folder, add them to a test set, change priority, labels or components, or mark them as obsolete.
+- Merge two tests: choose the test to keep and tick the steps it takes over. It also gets the stories and test sets of the other test, which is marked as obsolete. Nothing is deleted.
+- Mark as obsolete: one button on a test sets the label in Jira after you confirm. The app names the stories that no other test verifies. "Use again…" removes the label.
+
+### Türkçe
+- Test deposu, birden fazla test: listede testleri seçin, ardından klasöre taşıyın, test setine ekleyin, öncelik, etiket veya bileşenlerini değiştirin ya da geçersiz olarak işaretleyin.
+- İki testi birleştirme: kalacak testi seçin ve devralacağı adımları işaretleyin. Kalan test, diğer testin hikâyelerini ve test setlerini de alır; diğer test geçersiz olarak işaretlenir. Hiçbir şey silinmez.
+- Geçersiz olarak işaretleme: testteki tek düğme, onayınızdan sonra Jira'da etiketi ekler. Uygulama, başka hiçbir testin doğrulamadığı hikâyeleri belirtir. "Yeniden kullan…" etiketi kaldırır.
+
 ## 1.1.0
 - New page "Test repository": all tests of the project in one place, to find, edit and maintain them. It replaces Test sets, Test maintenance and Automation in the menu.
 - Folders: kept in the app, so no permission in Xray is needed. The app suggests folders from the components and epics of your tests. Colleagues get them with the project knowledge file.

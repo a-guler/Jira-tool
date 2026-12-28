@@ -436,7 +436,14 @@ Project → **Test repository** lists all tests of the project, one line per tes
   and **Still correct** takes the test off the list.
 - **New test** saves a draft; it is added to Jira from *Test drafts* like any other.
 - **Obsolete tests:** tests with the label `obsolete` are hidden and count for no story's coverage.
-  They stay in Jira.
+  They stay in Jira. **Mark as obsolete…** sets the label, on the test's page or for all selected
+  tests; it names the stories that no other test verifies. **Use again…** removes it.
+- **Several tests at once:** select tests in the list, then move them to a folder, add them to a test
+  set, change priority, labels or components, or mark them as obsolete. The dialog shows what will be
+  written before anything changes in Jira. What Jira refuses for one test does not stop the others.
+- **Merging two tests:** select two tests (or use **Compare…** under *Needs attention*) and choose
+  the one to keep. Tick the steps it takes over. It also gets the stories and test sets of the other
+  test, which is linked as a duplicate and marked as obsolete. Nothing is deleted.
 
 **Needs attention** reads the project's tests, test sets and the results of its test executions of the
 last 120 days (at most 15), and list the tests that need attention:
@@ -1841,6 +1848,8 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/repository/folders` | change the folders (`{"do": "create" \| "rename" \| "move" \| "delete" \| "put" \| "fill", …}`) |
 | POST | `/api/projects/{key}/repository/suggest` | folders suggested from components and epics (changes nothing) |
 | GET | `/api/projects/{key}/repository/find?q=` | tests with these words in the title or steps |
+| POST | `/api/projects/{key}/repository/change` | change up to 50 tests in the same way (`{"tests", "priority", "add_labels", "remove_labels", "add_components", "remove_components", "obsolete"}`) |
+| POST | `/api/projects/{key}/repository/merge` | merge two tests (`{"keep", "drop", "steps_were", "steps", "stories", "sets": [[set, kept test is in it]]}`) |
 | GET/PUT | `/api/projects/{key}/repository/tests/{test}` | one test; change it in Jira (`{"was","now","steps_were","steps"}`) |
 | POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
 | GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / the test readiness of a sprint |

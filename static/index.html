@@ -248,6 +248,9 @@
   .rp-note { background:var(--warn-soft); border-radius:8px; padding:9px 12px; margin:0 0 12px; display:flex; gap:10px; align-items:flex-start; font-size:13px; } .rp-note .grow { min-width:0; } .rp-note .diff { margin-top:4px; }
   .rp-2 { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:24px; align-items:start; } .rp-2 .card.folds { margin-top:14px; } .rp-meta { font-size:13px; } .rp-k { font-size:12px; color:var(--muted); margin:12px 0 2px; } .rp-k:first-child { margin-top:0; } .rp-chips { display:flex; gap:5px; flex-wrap:wrap; align-items:center; } .rp-chips select, .rp-lab { width:auto; max-width:120px; font-size:12px; padding:2px 6px; } .rp-desc, .rp-pre { white-space:pre-wrap; overflow-wrap:anywhere; }
   .rp-c { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .rp-c > .empty { grid-column:1/-1; } .rp-c > div:not(.empty) { border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:13px; min-width:0; } .rp-c ol { margin:8px 0; padding-left:20px; } .rp-c li { margin:4px 0; overflow-wrap:anywhere; } .rp-c .same { color:var(--muted); } .askdlg.rp-cmp, .askdlg.rp-new { width:min(860px, 94vw); max-width:none; } .rp-new .ask-label input { width:100%; } .rp-new .ask-label { margin-bottom:8px; } .rp-new .editor label { display:block; }
+  .lines th.rp-x, .lines td.rp-x { width:30px; padding-right:0; cursor:default; } .rp-x input { margin:0; vertical-align:middle; } .rp-list tr.sel td { background:var(--accent-soft); } .rp-bar { background:var(--accent-soft); border-radius:6px; padding:3px 10px; } .rp-bar[hidden], .rp-top[hidden] { display:none; }
+  .rp-names { font-size:13px; margin:0 0 12px; } .rp-names .one-l { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .rp-fields { display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; } .rp-fields .ask-label { margin:0; }
+  .rp-c > .keep { border-color:var(--accent) !important; } .rp-c li.add { color:var(--accent); } .rp-c li .check { align-items:flex-start; } .rp-will { font-size:13px; margin:12px 0 0; } .rp-will ul { margin:0; padding-left:18px; }
   @media (max-width:899px) { .rp, .rp-2, .rp-c { grid-template-columns:minmax(0,1fr); } .rp-side { border-right:none; padding-right:0; border-bottom:1px solid var(--line); padding-bottom:8px; } .rp-tree { max-height:30vh; } .rp-h, .rp-note { flex-wrap:wrap; } }
   .sui-code { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; max-height:52vh; overflow:auto; font-size:12.5px; line-height:1.45; white-space:pre; }
   .sui-notes { margin:0; padding-left:18px; font-size:13px; } .sui-notes li { margin-bottom:3px; }
@@ -1652,7 +1655,7 @@ const HELP = {
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
   drafts: ["Test cases drafted by AI. Edit them, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts."],
   suite: ["All tests of the project. Folders are kept in this app and shared with your team through the project knowledge file: Jira and Xray are not changed. The list at the left can also show test sets, components or stories.",
-    "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
+    "Tick several tests to move them, change fields or mark them as obsolete together. Tick two to compare and merge them.", "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
     "Needs attention lists tests whose story changed, that fail or change their result repeatedly, are nearly identical, have no steps or are not linked to a story. No data is sent to the AI for this.",
     "Tests with the label obsolete are hidden and cover no story. Filter → Obsolete tests shows them; Filter → Worth automating ranks tests by the expected benefit of automation."],
   sprint: ["Test readiness of the stories in a sprint: quality of the story text, available tests and their results."],
@@ -6575,7 +6578,7 @@ function afterSend(x, sent) {
 // ------------------------------------------------------------ test repository
 // All tests of the project in folders (kept in this app), by test set, component or story; one test
 // to look at and change; and what needs attention.
-const repState = { project: null, data: null, by: localStorage.getItem("rep-by") || "folders", at: "all", test: null, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: "" }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map() };
+const repState = { project: null, data: null, by: localStorage.getItem("rep-by") || "folders", at: "all", test: null, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: "" }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map(), sel: new Set() };
 const setState = { sugg: null, project: null, timer: null, shown: {}, closed: null, sel: {} };
 const suiteFw = () => { try { return localStorage.getItem("automation-fw") || "playwright-ts"; } catch { return "playwright-ts"; } };
 const REP_BY = [["folders", "Folders"], ["sets", "Test sets"], ["comps", "Components"], ["stories", "Stories"]];
@@ -6622,7 +6625,7 @@ function repView(name) {
 async function loadSuite(force) {
   const key = project();
   if (!key) return;
-  if (repState.project !== key) Object.assign(repState, { project: key, data: null, at: "all", test: repState.project ? null : repState.test, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: repState.project ? "" : repState.f.show }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map() });
+  if (repState.project !== key) Object.assign(repState, { project: key, data: null, at: "all", test: repState.project ? null : repState.test, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: repState.project ? "" : repState.f.show }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map(), sel: new Set() });
   if (setState.project !== key) Object.assign(setState, { project: key, sugg: null, sel: {} });
   if (!repState.data || force) {
     if (!repState.data) fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
@@ -6667,7 +6670,7 @@ const repBase = () => repState.data.all.filter(t => repState.f.show === "old" ? 
 const repPath = id => { const F = repState.data.folders.folders, out = []; for (let f = F.find(x => x.id === id); f && !out.includes(f); f = F.find(x => x.id === f.parent)) out.unshift(f); return out.map(f => f.name).join(" / "); };
 const REP_NONE = { folders: "In no folder", sets: "In no test set", comps: "Without a component", stories: "Without a story" };
 
-function repGo(at) { Object.assign(repState, { at, all: false }); $(".shell").classList.remove("side-open"); renderRep(); }
+function repGo(at) { Object.assign(repState, { at, all: false }); repState.sel.clear(); $(".shell").classList.remove("side-open"); renderRep(); }
 
 function repSide(groups) {
   const d = repState.data, base = repBase(), by = repState.by, inOne = new Set(groups.flatMap(g => g.tests)), none = base.filter(t => !inOne.has(t)).length, need = d.all.filter(t => !t.old && repNeeds(t)).length;
@@ -6683,7 +6686,7 @@ function repSide(groups) {
   const rows = groups.filter(g => { if (g.depth > shut) return false; shut = repState.shut.has(g.id) ? g.depth : Infinity; return true; });
   const waits = (setState.sugg?.suggestions || []).filter(s => s.status === "open").length;
   return el("div", { class: "rp-side" },
-    el("select", { "aria-label": "Group the tests by", onchange: e => { try { localStorage.setItem("rep-by", e.target.value); } catch {} Object.assign(repState, { by: e.target.value, at: "all", all: false }); loadSuite(); } }, REP_BY.map(([v, l]) => el("option", { value: v, ...(v === by ? { selected: "" } : {}) }, l))),
+    el("select", { "aria-label": "Group the tests by", onchange: e => { try { localStorage.setItem("rep-by", e.target.value); } catch {} Object.assign(repState, { by: e.target.value, at: "all", all: false }); repState.sel.clear(); loadSuite(); } }, REP_BY.map(([v, l]) => el("option", { value: v, ...(v === by ? { selected: "" } : {}) }, l))),
     row("all", "All tests", base.length), row("need", "⚠ Needs attention", need), el("hr"),
     el("div", { class: "rp-tree" }, rows.map(g => row(g.id, g.name, g.tests.length, { depth: g.depth, parts: g.parts, own: true, tip: by === "sets" ? `${g.id} ${g.name}` : g.name }))),
     none || by === "folders" ? row("none", REP_NONE[by], none) : null,
@@ -6698,7 +6701,10 @@ async function repFolder(change, done) {
   try { const f = await api(`/api/projects/${key}/repository/folders`, { method: "POST", body: JSON.stringify(change) }); if (repState.project !== key) return false; repState.data.folders = f; if (done) msg(done); renderRep(); return true; }
   catch (e) { msg("Error: " + e.message); return false; }
 }
-const repPut = (key, folder) => { repState.drag = null; return repFolder({ do: "put", tests: [key], folder }, folder ? `${key} is in ${repPath(folder)} now.` : `${key} is in no folder now.`); };
+const repPut = async (keys, folder) => {
+  repState.drag = null; const one = keys.length === 1 ? keys[0] : plural(keys.length, "test"), are = keys.length === 1 ? "is" : "are";
+  if (await repFolder({ do: "put", tests: keys, folder }, folder ? `${one} ${are} in ${repPath(folder)} now.` : `${one} ${are} in no folder now.`)) { repState.sel.clear(); renderRep(); }
+};
 // all folders to choose from, but not `but` and what is in it
 function folderPick(at, but) {
   const F = repState.data.folders.folders, inside = f => { for (let x = f, n = 0; x && n < 20; x = F.find(y => y.id === x.parent), n++) if (x.id === but) return true; return false; };
@@ -6712,10 +6718,10 @@ async function repNewFolder(parent = "") {
   const had = new Set(repState.data.folders.folders.map(f => f.id));
   if (await repFolder({ do: "create", ...v })) { const f = repState.data.folders.folders.find(x => !had.has(x.id)); if (f && v.parent) repState.shut.delete(v.parent); renderRep(); }
 }
-async function repMoveTest(key) {
-  const to = folderPick(repState.data.folders.tests[key] || "");
-  const v = await askForm({ title: `Move ${key} to a folder`, ok: "Move" }, [askField("Folder", to)], () => to.value);
-  if (v != null) repPut(key, v);
+async function repMoveTest(...keys) {
+  const to = folderPick(repState.data.folders.tests[keys[0]] || "");
+  const v = await askForm({ title: `Move ${keys.length === 1 ? keys[0] : plural(keys.length, "test")} to a folder`, ok: "Move", message: "Folders are kept in this app: nothing changes in Jira." }, [askField("Folder", to)], () => to.value);
+  if (v != null) repPut(keys, v);
 }
 function folderMenu(id) {
   const f = repState.data.folders.folders.find(x => x.id === id), n = repGroups().find(g => g.id === id)?.tests.length || 0;
@@ -6764,38 +6770,54 @@ function repMain(groups) {
   const here = g ? [...new Set(g.tests)] : at === "none" ? repBase().filter(t => !inOne.has(t)) : repBase();
   const score = new Map(d.automation.candidates.map(c => [c.key, c])), auto = f.show === "auto";
   const res = t => t.last?.kind || "none", uniq = l => [...new Set(l)].sort((a, b) => a.localeCompare(b, LOC()));
-  const set = (k, v) => { f[k] = v; repState.all = false; renderRep(); };
+  const set = (k, v) => { f[k] = v; repState.all = false; repState.sel.clear(); renderRep(); };
   const inSet = by === "sets" && g ? d.sets.find(s => s.key === g.id) : null;
   const count = (l, k) => l.filter(k).length;
   const draw = () => {
     const words = repState.q.toLowerCase().split(/\s+/).filter(Boolean), hit = t => { const s = `${t.key} ${t.summary}`.toLowerCase(); return words.every(w => s.includes(w)); };
     const l = here.filter(t => (!f.res || res(t) === f.res) && (!f.comp || repComps(t).includes(f.comp)) && (!f.label || t.labels.includes(f.label)) && (!auto || score.has(t.key)) && (!words.length || hit(t) || repState.found?.has(t.key)));
     if (auto) l.sort((a, b) => score.get(b.key).score - score.get(a.key).score);
-    const MAX = 50, shown = repState.all ? l : l.slice(0, MAX);
+    const MAX = 50, shown = repState.all ? l : l.slice(0, MAX), sel = repState.sel, boxes = [];
+    // what is selected and no longer listed is not changed by accident
+    for (const k of sel) if (!l.some(t => t.key === k)) sel.delete(k);
+    const allBox = el("input", { type: "checkbox", "aria-label": "Select all tests listed", title: "Select all tests listed", onchange: e => { sel.clear(); if (e.target.checked) l.forEach(t => sel.add(t.key)); picked(); } });
+    const picked = () => { allBox.checked = !!sel.size && sel.size === l.length; allBox.indeterminate = sel.size > 0 && sel.size < l.length; for (const [k, b, tr] of boxes) { b.checked = sel.has(k); tr.classList.toggle("sel", sel.has(k)); } drawBar(); };
     const deep = words.length && !repState.found && repState.q.trim().length > 2 ? el("button", { type: "button", class: "linkish", onclick: async e => {
       const q = repState.q.trim(), key = project(); e.target.disabled = true; e.target.textContent = tr1("Searching the steps…");
       try { const r = await api(`/api/projects/${key}/repository/find?q=${encodeURIComponent(q)}`); if (key !== project() || q !== repState.q.trim()) return; repState.found = new Set(r); } catch (x) { msg("Error: " + x.message); }
       draw();
     } }, "Search the steps too") : null;
     fill(box, l.length ? el("table", { class: "lines rp-list" + (auto ? " auto" : "") },
-        el("thead", {}, el("tr", {}, [...["Test", "Last result"], auto ? "Score" : null, auto || inSet ? "" : null].filter(x => x != null).map(h => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, el("th", { class: "rp-x" }, allBox), [...["Test", "Last result"], auto ? "Score" : null, auto || inSet ? "" : null].filter(x => x != null).map(h => el("th", {}, h)))),
         el("tbody", {}, shown.map(t => {
-          const why = f.show === "old" ? "" : repWhy(t), c = score.get(t.key), o = opens(() => openRepTest(t.key)), dirty = repDirty(t.key);
-          const tr = el("tr", { ...o, ...(by === "folders" ? { draggable: "true", ondragstart: e => { repState.drag = t.key; e.dataTransfer.setData("text/plain", t.key); }, ondragend: () => { repState.drag = null; } } : {}) },
+          const why = f.show === "old" ? "" : repWhy(t), c = score.get(t.key), x = el("input", { type: "checkbox", "aria-label": `Select ${t.key}`, onchange: e => { e.target.checked ? sel.add(t.key) : sel.delete(t.key); picked(); } }), o = opens(() => openRepTest(t.key)), dirty = repDirty(t.key);
+          const tr = el("tr", { ...o, ...(by === "folders" ? { draggable: "true", ondragstart: e => { repState.drag = sel.has(t.key) ? [...sel] : [t.key]; e.dataTransfer.setData("text/plain", t.key); }, ondragend: () => { repState.drag = null; } } : {}) },
+            el("td", { class: "rp-x", onclick: e => { e.stopPropagation(); if (e.target !== x) x.click(); } }, x),
             el("td", { class: "main" }, el("div", { class: "one-l" }, jk(t.key), el("button", { type: "button", class: "linkish t rp-t", translate: "no", title: t.summary, onclick: () => openRepTest(t.key) }, t.summary)),
               dirty ? el("div", { class: "rp-need" }, "Changes not saved to Jira yet") : words.length && !hit(t) ? el("div", { class: "muted rp-sub" }, "Found in the steps") : auto ? el("div", { class: "muted rp-sub" }, c.reasons.map((r, i) => [i ? " · " : "", el("span", {}, r)])) : why ? el("div", { class: "rp-need" }, why) : null),
             el("td", {}, repPill(t)), auto ? el("td", { class: "num" }, c.score) : null,
             auto ? el("td", { class: "acts-c" }, el("button", { type: "button", class: "small", title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data", onclick: () => scriptDialog(c, suiteFw()) }, "Draft script"))
               : inSet ? el("td", { class: "acts-c" }, el("button", { type: "button", class: "small", title: `Remove ${t.key} from ${inSet.key}`, "aria-label": `Remove ${t.key} from ${inSet.key}`, onclick: async () => { if (await ask(`Remove ${t.key} from ${inSet.key}?`, { title: "Remove from test set", ok: "Remove", danger: true })) changeSet(inSet.key, [], [t.key]); } }, "×")) : null);
+          boxes.push([t.key, x, tr]);
           return tr;
         }))) : el("div", { class: "empty" }, !here.length ? (at === "all" ? (f.show === "old" ? "No test has the label obsolete." : "The project has no test cases yet.") : "No tests here yet.") : auto && !words.length ? "No test qualifies for automation yet: tests need steps, and results from test executions improve the ranking." : "No test matches."),
       l.length || deep ? el("p", { class: "muted rp-foot" }, l.length < here.length || shown.length < l.length ? el("span", {}, `${shown.length} of ${here.length} tests shown`) : l.length ? el("span", {}, plural(l.length, "test")) : null,
         shown.length < l.length ? [" · ", el("button", { type: "button", class: "linkish", onclick: () => { repState.all = true; draw(); } }, "Show all")] : null, deep ? [" · ", deep] : null) : null);
+    picked();
+  };
+  // while tests are selected, what can be done with them takes the place of the search
+  const bar = el("div", { class: "toolbar rp-top rp-bar", hidden: "" }), top = el("div", { class: "toolbar rp-top" });
+  const drawBar = () => {
+    const l = [...repState.sel], n = l.length; bar.hidden = !n; top.hidden = !!n; if (!n) return;
+    const b = (name, go) => el("button", { type: "button", onclick: go }, name);
+    fill(bar, el("b", {}, `${n} selected`), b("Move to folder…", () => repMoveTest(...l)), d.sets.length ? b("Add to test set…", () => repToSet(l)) : null, b("Change fields…", () => repFields(l)),
+      n === 2 ? b("Compare…", () => compareTests(...l)) : null, f.show === "old" ? b("Use again…", () => repObsolete(l, false)) : b("Mark as obsolete…", () => repObsolete(l, true)),
+      el("span", { class: "grow" }), el("button", { type: "button", class: "linkish", onclick: () => { repState.sel.clear(); draw(); } }, "Clear"));
   };
   const q = el("input", { type: "search", placeholder: "Search title and steps…", "aria-label": "Search title and steps…", value: repState.q, oninput: e => { Object.assign(repState, { q: e.target.value, found: null }); draw(); } });
   draw();
   return [
-    el("div", { class: "toolbar rp-top" }, q,
+    bar, (fill(top, q,
       filters("rep", ["res", "comp", "label", "show"].filter(k => f[k]).length,
         pickOne(f.show, [["", "Tests in use"], ["auto", "Worth automating", count(here, t => score.has(t.key)) || null], ["old", "Obsolete tests", d.all.filter(t => t.old).length || null]], v => { repState.at = v === "old" ? "all" : repState.at; set("show", v); }, "Show"),
         pickOne(f.res, [["", "Any result"], ["pass", "Passed", count(here, t => res(t) === "pass")], ["fail", "Failed", count(here, t => res(t) === "fail")], ["other", "Blocked / other", count(here, t => res(t) === "other")], ["none", "Not run", count(here, t => res(t) === "none")]], v => set("res", v), "Last result"),
@@ -6804,7 +6826,7 @@ function repMain(groups) {
       by === "folders" && g ? folderMenu(g.id) : null,
       by === "folders" && at === "none" && here.length ? el("button", { type: "button", onclick: () => repSuggest(true) }, "Suggest folders") : null,
       inSet ? el("button", { type: "button", onclick: () => addToSet(inSet) }, "Add tests…") : null,
-      el("span", { class: "grow" }), el("button", { type: "button", class: "primary", onclick: () => newTest(by === "stories" && g ? g.id : "") }, "New test")),
+      el("span", { class: "grow" }), el("button", { type: "button", class: "primary", onclick: () => newTest(by === "stories" && g ? g.id : "") }, "New test")), top),
     inSet ? el("p", { class: "rp-p" }, jk(inSet.key), " ", el("b", { translate: "no" }, inSet.name), inSet.status ? [" ", el("span", { class: "status" }, inSet.status)] : null) : null,
     box];
 }
@@ -6860,19 +6882,56 @@ function repNeed() {
     quiet ? folds(foldRow("rep-notrun", quiet.title, quiet.n, "No result in the recent test executions of the project: still needed, or obsolete?", table(quiet, 20))) : null];
 }
 
-// Two tests beside each other; the steps both have are muted.
+// Two tests beside each other; the steps both have are muted. One of them can be kept with the
+// steps, stories and test sets of the other one, which is marked as obsolete.
+const stepWords = s => s.action.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// the steps of the kept test with `more` of the other one, each after the step it follows there
+function mergedSteps(keep, other, more) {
+  const out = keep.map(s => ({ ...s })), any = other.some(o => keep.some(s => stepWords(s) === stepWords(o))); let at = any ? -1 : out.length - 1;
+  for (const o of other) { const i = out.findIndex(s => !s.taken && stepWords(s) === stepWords(o)); if (i >= 0) at = Math.max(at, i); else if (more.has(o)) out.splice(++at, 0, { ...o, taken: true }); }
+  return out;
+}
 async function compareTests(a, b) {
-  const box = el("div", { class: "rp-c" }, el("div", { class: "empty" }, "Reading the tests' steps…")), dlg = el("dialog", { class: "askdlg wide rp-cmp", "aria-label": "Compare two tests" });
-  const open = k => { dlg.close(); openRepTest(k); };
+  const box = el("div", { class: "rp-c" }, el("div", { class: "empty" }, "Reading the tests' steps…")), dlg = el("dialog", { class: "askdlg wide rp-cmp", "aria-label": "Compare two tests" }), foot = el("div", { class: "rp-p rp-will" }), wrong = el("p", { class: "s-bad", role: "alert" });
+  const open = k => { dlg.close(); openRepTest(k); }, go = el("button", { type: "button", class: "primary", disabled: "" }, "Merge in Jira");
   dlg.addEventListener("close", () => dlg.remove());
-  dlg.append(el("h2", {}, "Compare two tests"), box, el("div", { class: "ask-acts" }, el("button", { type: "button", onclick: () => dlg.close() }, "Close")));
+  dlg.append(el("h2", {}, "Compare two tests"), box, foot, wrong, el("div", { class: "ask-acts" }, el("button", { type: "button", onclick: () => dlg.close() }, "Close"), go));
   document.body.append(dlg); dlg.showModal();
   let l; try { l = await Promise.all([a, b].map(readRepTest)); } catch (e) { return fill(box, errorBox(e.message)); }
-  const norm = s => s.action.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), has = l.map(t => new Set(t.steps.map(norm)));
-  fill(box, l.map((t, n) => { const row = repTest(t.key); return el("div", {}, el("div", { class: "rp-ch" }, jk(t.key), " ", el("b", { translate: "no" }, t.fields.title)),
-    el("div", { class: "muted" }, `${plural(t.runs.length, "result")} · ${plural(row?.sets.length || 0, "test set")}`, row?.stories.length ? [" · ", row.stories.join(", ")] : null),
-    t.steps.length ? el("ol", { translate: "no" }, t.steps.map(s => el("li", { class: has[1 - n].has(norm(s)) ? "same" : null }, s.action, s.expected ? el("div", { class: "muted" }, "→ " + s.expected) : null))) : el("p", { class: "muted" }, "No steps."),
-    el("button", { type: "button", class: "small", onclick: () => open(t.key) }, `Open ${t.key}`)); }));
+  const row = k => repTest(k) || { stories: [], sets: [] }, worth = t => t.runs.length * 4 + row(t.key).sets.length * 2 + row(t.key).stories.length * 2 + t.steps.length / 100;
+  let keep = null, more = new Set();
+  const draw = () => {
+    const has = l.map(t => new Set(t.steps.map(stepWords))), K = l.find(t => t.key === keep), D = K && l.find(t => t !== K);
+    fill(box, l.map((t, n) => { const r = row(t.key), kept = t === K, steps = kept ? mergedSteps(t.steps, D.steps, more) : t.steps, unsaved = repDirty(t.key);
+      return el("div", { class: kept ? "keep" : null }, el("label", { class: "check" }, el("input", { type: "radio", name: "rp-keep", ...(kept ? { checked: "" } : {}), onchange: () => { keep = t.key; more = new Set(); draw(); } }), " ", el("span", {}, `Keep ${t.key}`)),
+        el("div", { class: "rp-ch" }, el("b", { translate: "no" }, t.fields.title)),
+        el("div", { class: "muted" }, el("span", {}, `${plural(t.runs.length, "result")} · ${plural(r.sets.length, "test set")}`), r.stories.length ? [" · ", el("span", { translate: "no" }, r.stories.join(", "))] : null),
+        unsaved ? el("div", { class: "rp-need" }, "Changes not saved to Jira yet") : null,
+        steps.length ? el("ol", { translate: "no" }, steps.map(s => { const same = has[1 - n].has(stepWords(s)) && !s.taken, text = [s.action, s.data ? el("span", { class: "muted" }, " (" + s.data + ")") : null, s.expected ? el("div", { class: "muted" }, "→ " + s.expected) : null];
+          return el("li", { class: s.taken ? "add" : same ? "same" : null }, D === t && !same && !K.steps_fixed ? el("label", { class: "check" }, el("input", { type: "checkbox", title: `Take over to ${K.key}`, "aria-label": `Take over to ${K.key}`, ...(more.has(s) ? { checked: "" } : {}), onchange: e => { e.target.checked ? more.add(s) : more.delete(s); draw(); } }), " ", el("span", {}, text)) : text); })) : el("p", { class: "muted" }, "No steps."),
+        kept && t.steps_fixed ? el("p", { class: "muted" }, t.steps_fixed) : null,
+        el("button", { type: "button", class: "small", onclick: () => open(t.key) }, `Open ${t.key}`)); }));
+    go.disabled = !K || l.some(t => repDirty(t.key)); if (!K) return fill(foot, "Check the same thing? Choose the test to keep.");
+    const st = row(D.key).stories.filter(s => !row(K.key).stories.includes(s)), sets = row(D.key).sets.filter(s => !row(K.key).sets.includes(s)), own = D.steps.filter(s => !has[l.indexOf(K)].has(stepWords(s))).length;
+    fill(foot, el("ul", {}, own && !K.steps_fixed ? el("li", {}, more.size ? `${K.key} takes over ${plural(more.size, "step")} of ${D.key}.` : `No step of ${D.key} is taken over. Tick the steps to add.`) : null, st.length ? el("li", {}, `${K.key} is linked to ${st.join(", ")}.`) : null, sets.length ? el("li", {}, `${K.key} takes its place in ${sets.join(", ")}.`) : null,
+      el("li", {}, `${D.key} is not deleted: it is marked as obsolete. Its results stay.`)));
+    go.onclick = async () => {
+      go.disabled = true; wrong.textContent = "";
+      const p = project(), steps = more.size ? cleanSteps(mergedSteps(K.steps, D.steps, more).map(({ taken, ...s }) => s)) : null;
+      let r; try { r = await api(`/api/projects/${p}/repository/merge`, { method: "POST", body: JSON.stringify({ keep: K.key, drop: D.key, steps_were: K.steps, steps, stories: st, sets: row(D.key).sets.map(s => [s, row(K.key).sets.includes(s)]) }) }); }
+      catch (e) { go.disabled = false; wrong.textContent = tr1("Error: " + e.message); return; }
+      dlg.close(); if (r.dry_run) return msg("Dry run: nothing was changed in Jira.");
+      if (project() !== p) return;
+      for (const t of l) { repState.tests.delete(t.key); repState.edits.delete(t.key); } repState.sel.clear();
+      if (r.failed) { await dialogBox({ title: "The tests were not merged completely", message: `Both tests are still in use. Jira refused: ${r.failed}`, ok: "Close", cancel: null }); return loadSuite(true); }
+      const k = repTest(K.key), d = repTest(D.key);
+      if (k) { k.stories.push(...st); k.sets.push(...sets); if (k.stories.length) repFixed(K.key, "unlinked"); repFixed(K.key, "duplicates"); if (steps) repFixed(K.key, "empty"); }
+      if (d) { d.sets = []; repTook(D.key, { ...D.fields, labels: [...D.fields.labels, "obsolete"] }); }
+      repCount(); renderRep(); msg(`${D.key} was merged into ${K.key}.`);
+    };
+  };
+  keep = !row(a).old && !row(b).old ? [...l].sort((x, y) => worth(y) - worth(x))[0].key : null;
+  draw();
 }
 
 // ---- one test
@@ -6935,7 +6994,7 @@ function drawRepTest(box, t) {
   const last = t.runs[0];
   fill(box,
     el("div", { class: "rp-h" }, jk(key), title, t.status ? el("span", { class: "status", translate: "no" }, t.status) : null, drop, save),
-    row.old ? el("p", { class: "rp-p muted" }, "Labelled as obsolete: it is not listed with the other tests and covers no story.") : null, note,
+    row.old ? el("p", { class: "rp-p muted" }, el("span", {}, "Labelled as obsolete: it is not listed with the other tests and covers no story."), " ", el("button", { type: "button", class: "linkish", onclick: () => repObsolete([key], false) }, "Use again…")) : null, note,
     el("div", { class: "rp-2" }, el("div", {},
       t.steps_fixed ? [el("p", { class: "muted rp-p" }, t.steps_fixed), t.steps.length ? stepsTable(t.steps) : null] : ed.box,
       t.steps_in === "description" ? el("p", { class: "muted rp-foot" }, "The steps of this test are part of its description. Only that part of the description is changed.") : null,
@@ -6951,7 +7010,8 @@ function drawRepTest(box, t) {
         field("Priority", el("select", { "aria-label": "Priority", onchange: x => { e.now.priority = x.target.value; mark(); } }, [...new Set([e.now.priority, ...t.priorities])].map(v => el("option", { value: v, translate: "no", ...(v === e.now.priority ? { selected: "" } : {}) }, v || "–")))),
         field("Labels", el("datalist", { id: "rep-labels" }, known.map(l => el("option", { value: l }))), chips(e.now.labels, label)),
         t.preconditions.length ? field("Precondition", t.preconditions.map(x => el("div", { class: "rp-pre", translate: "no" }, x))) : null,
-        field("Automation", c ? el("div", { class: "muted" }, `Worth automating: ${c.score} of 100`) : null, el("button", { type: "button", class: "small", ...(t.steps.length ? {} : { disabled: "" }), title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data", onclick: () => scriptDialog({ key, summary: t.fields.title }, suiteFw()) }, "Draft script")))));
+        field("Automation", c ? el("div", { class: "muted" }, `Worth automating: ${c.score} of 100`) : null, el("button", { type: "button", class: "small", ...(t.steps.length ? {} : { disabled: "" }), title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data", onclick: () => scriptDialog({ key, summary: t.fields.title }, suiteFw()) }, "Draft script")),
+        row.old ? null : field("No longer needed?", el("button", { type: "button", class: "linkish", onclick: () => repObsolete([key], true) }, "Mark as obsolete…")))));
   ed?.draw(); fit(); mark();
   if (fold === "title") { title.focus(); title.select(); }
 }
@@ -6969,11 +7029,69 @@ async function saveRepTest(t, again) {
   for (const f of ["title", "priority", "components", "labels"]) if (r.saved.includes(f)) t.fields[f] = structuredClone(e.now[f]);
   if (r.saved.includes("title")) repFixed(key, "titles");
   if (!r.failed) repState.edits.delete(key);
-  const row = repTest(key); if (row) Object.assign(row, { summary: t.fields.title, priority: t.fields.priority, components: t.fields.components, labels: t.fields.labels, old: isOld(t.fields.labels) });
+  repTook(key, t.fields);
   repCount();
   msg(r.failed ? `Not everything was saved. The ${r.failed.field} was refused: ${r.failed.why}` : `${key} was changed in Jira.`);
   if (repState.test === key && onPage("suite")) again();
 }
+// The fields a test has in Jira now: in the list, and on its page where nothing else was entered.
+function repTook(key, f) {
+  const row = repTest(key), t = repState.tests.get(key), e = repState.edits.get(key), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (row) { Object.assign(row, { summary: f.title, priority: f.priority, components: f.components, labels: f.labels, old: isOld(f.labels) }); if (row.old) for (const id of [...row.flags]) repFixed(key, id); }
+  if (e && t) for (const k of Object.keys(f)) if (same(e.now[k], t.fields[k])) e.now[k] = structuredClone(f[k]);
+  if (t) t.fields = structuredClone(f);
+}
+
+// ---- several tests at once
+const repNames = (keys, max = 8) => el("div", { class: "rp-names" }, keys.slice(0, max).map(k => el("div", { class: "one-l", translate: "no" }, `${k} ${testSummary(k)}`)), keys.length > max ? el("div", { class: "muted" }, `and ${keys.length - max} more`) : null);
+// Writes an approved change to all of them, in parts; what was refused stays selected.
+async function repMany(keys, change, done) {
+  const key = project(), ok = [], bad = []; let dry = false;
+  for (let i = 0; i < keys.length; i += 20) {
+    if (keys.length > 20) msg(`Changing the tests in Jira: ${i} of ${keys.length}…`);
+    const part = keys.slice(i, i + 20);
+    try {
+      const r = await api(`/api/projects/${key}/repository/change`, { method: "POST", body: JSON.stringify({ tests: part, ...change }) });
+      dry = r.dry_run; if (repState.project !== key) continue;
+      for (const c of r.changed) { ok.push(c.test); if (!dry) repTook(c.test, c.fields); }
+      bad.push(...r.failed);
+    } catch (e) { bad.push(...keys.slice(i).map(test => ({ test, why: e.message }))); break; }
+  }
+  if (repState.project !== key) return;
+  if (dry) return msg("Dry run: nothing was changed in Jira.");
+  repState.sel = new Set(bad.map(b => b.test)); repCount(); renderRep();
+  if (!bad.length) return msg(ok.length ? done(ok.length === 1 ? ok[0] : plural(ok.length, "test")) : "The tests have these values already: nothing was changed.");
+  await dialogBox({ title: `${bad.length} of ${keys.length} tests were not changed`, message: "They stay selected, so you can try again.", cancel: null, ok: "Close", list: bad.slice(0, 12).map(b => [el("b", { translate: "no" }, b.test), " ", el("span", { translate: "no" }, b.why)]) });
+}
+async function repObsolete(keys, on) {
+  const one = keys.length === 1 ? keys[0] : plural(keys.length, "test"), S = repState.data;
+  // stories that would be left without a test
+  const gone = new Set(keys), left = on ? [...new Set(keys.flatMap(k => repTest(k)?.stories || []))].filter(s => !S.all.some(t => !t.old && !gone.has(t.key) && t.stories.includes(s))) : [];
+  if (!(await ask(on ? "They get the label obsolete in Jira. They are hidden here and cover no story any more. Nothing is deleted: steps and results stay." : "The label obsolete is removed in Jira. The tests are listed again and cover their stories.",
+    { title: on ? `Mark ${one} as obsolete in Jira?` : `Use ${one} again?`, ok: on ? "Mark as obsolete" : "Use again",
+      extra: el("div", {}, repNames(keys), left.length ? el("p", { class: "rp-need" }, "No other test verifies: ", el("span", { translate: "no" }, left.slice(0, 10).join(", ") + (left.length > 10 ? " …" : ""))) : null) }))) return;
+  await repMany(keys, { obsolete: on }, w => on ? `${w} marked as obsolete.` : `${w} used again.`);
+}
+async function repFields(keys) {
+  const l = keys.map(repTest).filter(Boolean), uniq = x => [...new Set(x)].sort((a, b) => a.localeCompare(b, LOC()));
+  let first; try { first = await readRepTest(keys[0]); } catch (e) { return msg("Error: " + e.message); }
+  const pick = (none, v) => el("select", {}, el("option", { value: "" }, none), v.map(x => el("option", { value: x, translate: "no" }, x)));
+  const prio = pick("No change", first.priorities), addC = pick("No change", first.components), delC = pick("No change", uniq(l.flatMap(t => t.components))), delL = pick("No change", uniq(l.flatMap(t => t.labels))), addL = el("input", { list: "rep-labels2" }), wrong = el("p", { class: "s-bad", role: "alert" });
+  const c = await askForm({ title: `Change ${plural(keys.length, "test")} in Jira`, ok: "Change in Jira", message: "Only what you choose here is changed. Each change can be undone under Jira changes." }, [repNames(keys, 4), el("datalist", { id: "rep-labels2" }, uniq(repState.data.all.flatMap(t => t.labels)).map(v => el("option", { value: v }))),
+    el("div", { class: "rp-fields" }, first.priorities.length ? askField("Priority", prio) : null, el("span"), askField("Add a label", addL), delL.length > 1 ? askField("Remove a label", delL) : el("span"), first.components.length ? askField("Add a component", addC) : el("span"), delC.length > 1 ? askField("Remove a component", delC) : null), wrong], () => {
+    const v = x => x.value.trim() ? [x.value.trim()] : [], r = { priority: prio.value, add_labels: v(addL).map(x => x.replace(/\s+/g, "_")), remove_labels: v(delL), add_components: v(addC), remove_components: v(delC) };
+    if (!r.priority && !["add_labels", "remove_labels", "add_components", "remove_components"].some(k => r[k].length)) { wrong.textContent = tr1("Choose what is to be changed."); return null; }
+    return r;
+  });
+  if (c) await repMany(keys, c, w => `${w} changed in Jira.`);
+}
+async function repToSet(keys) {
+  const to = el("select", {}, repState.data.sets.map(s => el("option", { value: s.key, translate: "no" }, `${s.key} ${s.name}`)));
+  const set = await askForm({ title: `Add ${plural(keys.length, "test")} to a test set`, ok: "Add in Jira" }, [askField("Test set", to), repNames(keys)], () => to.value); if (!set) return;
+  const add = keys.filter(k => !repTest(k).sets.includes(set)); if (!add.length) return msg("The tests are in this set already.");
+  await changeSet(set, add, []); repState.sel.clear(); renderRep();
+}
+
 // what changes in the steps, a line for each
 function stepDiff(a, b) {
   const text = s => [s.action, s.data, s.expected].filter(Boolean).join(" → "), A = cleanSteps(a).map(text), B = b.map(text);
