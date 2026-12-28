@@ -1255,6 +1255,17 @@ server's `{"detail"}` on error, then saves it through a `blob:` link. In the des
 `window.appDownloaded({ok, path, file, n})`; *Show in folder* navigates to `/__reveal?n=…`, which
 `on_navigation` turns into `reveal_item_in_dir` (only paths the app itself saved) and cancels.
 
+The small window (`src-tauri/src/small.rs`) is the same page with `?small=1&project&exec&test`: `initSmall`
+instead of `init`, and `drawSmall` in place of `drawRunMain`, on the same `runState` and routes. The pages
+talk to the shell by going to `/__small?do=open|end|close|line|shot`, which `on_navigation` cancels; the
+work is done on a thread of its own, because WebView2 waits for ever when a window is made in the event.
+`window.desktopApp` (an initialization script) says that this works, and whether pictures can be taken.
+The big window shows only a notice for this execution while the small one is open, so a test is not
+written by both; `window.smallClosed(back)` then reads the results again. Closing the window calls
+`window.smallLeave()`, which saves what was typed last; after two seconds it is closed anyway.
+`do=shot` opens `ms-screenclip:`, hides the window from the picture (`set_content_protected`) and waits
+for a new entry in the clipboard, which the page reads. Place and size are in `small-window.json`.
+
 Dialogs: the page never calls the browser's `confirm()` / `prompt()` (the desktop webview shows them
 as system boxes). `dialogBox({title, message, ok, cancel, danger, input})` opens a modal `<dialog>`
 and resolves to true / false, or to the text entered / null; `ask` and `askText` wrap it, `copyBox`

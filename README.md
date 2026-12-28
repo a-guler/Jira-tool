@@ -684,6 +684,19 @@ Two pages for the person running the tests: **Test executions** and
 - It needs Xray (Data Center / Server, or Cloud with its API key). The results offered are the ones
   set up in your Xray. Dry run is respected.
 
+**Small window** (desktop app, next to *Import automated results…*) runs the same tests in a small window that
+stays above the others, so you can use your product beside it:
+
+- It shows **one step at a time**: the action, the test data with **Copy**, and the expected result. **Pass** goes
+  to the next step. **Fail** asks what happened. *Blocked* and the other results are under **⋯**.
+- **Screenshot** opens the snipping tool of Windows; the part you cut out is added to the step. The small window
+  is not on the picture. Ctrl+V adds a picture as well.
+- **⤡** makes it one line, **All tests** lists the tests of the execution, **All steps** the steps of the test.
+- At the end it shows the totals and **Send N results to Xray…**, which lists what will be written and asks first.
+- The big window is minimized meanwhile and comes back when you close the small one. Both use the same results, so
+  you can go on in either. The small window opens where it was last.
+- A program that runs in *exclusive* full screen can cover it: use a normal or borderless window there.
+
 **Import automated results…** (next to *Send results to Xray*) takes the results of automated tests from a
 **JUnit XML** file, which nearly every test runner can write (Playwright, Cypress, pytest, JUnit, NUnit with a
 JUnit logger…):

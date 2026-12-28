@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.5.0
+- Small window for running tests: on the page "Run tests", "Small window" opens a window that stays above the others, so you can use your product beside it. It is part of the desktop app.
+- It shows one step at a time with its test data and expected result. "Pass" goes to the next step, "Fail" asks what happened. It can be made as small as one line.
+- "Screenshot" opens the snipping tool of Windows and adds the picture to the step. Ctrl+V works as well.
+- The small and the big window use the same results. Xray gets them when you send them, and the app asks first.
+
+### Türkçe
+- Test koşmak için küçük pencere: "Testleri koş" sayfasındaki "Küçük pencere", diğer pencerelerin üzerinde kalan bir pencere açar; ürününüzü yanında kullanabilirsiniz. Masaüstü uygulamasında bulunur.
+- Her seferinde tek bir adımı, test verisi ve beklenen sonucuyla gösterir. "Başarılı" sonraki adıma geçer, "Başarısız" ne olduğunu sorar. Tek satıra kadar küçültülebilir.
+- "Ekran görüntüsü" Windows'un ekran alıntısı aracını açar ve resmi adıma ekler. Ctrl+V de çalışır.
+- Küçük ve büyük pencere aynı sonuçları kullanır. Sonuçlar Xray'e siz gönderdiğinizde gider ve uygulama önce sorar.
+
 ## 1.4.0
 - Test repository, change several tests with one request: select the tests and choose "Change with AI…". Write once what should be different, for example that a button has a new name.
 - The changes of each test are shown first. Untick what you do not want, then save the rest to Jira together. Tests that need no change stay as they are.

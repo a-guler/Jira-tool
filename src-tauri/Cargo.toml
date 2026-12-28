@@ -22,3 +22,7 @@ tokio = { version = "1", features = ["sync", "time", "net"] }
 tracing = "0.1"
 # OS credential manager for tokens: Windows Credential Manager, macOS Keychain, Linux Secret Service.
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+
+# tells when the snipping tool has put a picture into the clipboard
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_DataExchange"] }

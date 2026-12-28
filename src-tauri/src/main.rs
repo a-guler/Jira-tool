@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod keychain;
+mod small;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -240,6 +241,16 @@ fn on_download(webview: tauri::Webview, event: tauri::webview::DownloadEvent<'_>
     }
 }
 
+/// Open a link in the system browser.
+fn open_outside(app: &AppHandle, url: &tauri::Url) {
+    use tauri_plugin_opener::OpenerExt;
+    if matches!(url.scheme(), "http" | "https") {
+        if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+            tracing::warn!("could not open {url}: {e}");
+        }
+    }
+}
+
 fn main() {
     jira_test_assistant::diagnostics::log::start();
 
@@ -292,10 +303,14 @@ fn main() {
             let opener = app.handle().clone();
             let revealer = app.handle().clone();
             app.manage(Saved::default());
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+            app.manage(small::Small::new(&data_dir));
+            let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .on_download(on_download)
                 // "Show in folder" after a download: /__reveal?n=<its number>, never loaded
                 .on_navigation(move |url| {
+                    if small::asked(&revealer, url) {
+                        return false;
+                    }
                     if url.path() != "/__reveal" {
                         return true;
                     }
@@ -322,18 +337,23 @@ fn main() {
                 })
                 // links that open a new tab (Jira issues, help pages) go to the system browser
                 .on_new_window(move |url, _| {
-                    use tauri_plugin_opener::OpenerExt;
-                    if matches!(url.scheme(), "http" | "https") {
-                        if let Err(e) = opener.opener().open_url(url.as_str(), None::<&str>) {
-                            tracing::warn!("could not open {url}: {e}");
-                        }
-                    }
+                    open_outside(&opener, &url);
                     tauri::webview::NewWindowResponse::Deny
                 })
+                .initialization_script(small::SAYS)
                 .title("Jira Test Assistant")
                 .inner_size(1360.0, 900.0)
                 .min_inner_size(900.0, 600.0)
                 .build()?;
+            // the app ends with its big window
+            let with = app.handle().clone();
+            main.on_window_event(move |e| {
+                if let (tauri::WindowEvent::Destroyed, Some(w)) =
+                    (e, with.get_webview_window("small"))
+                {
+                    let _ = w.close();
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())

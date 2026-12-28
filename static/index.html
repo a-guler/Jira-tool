@@ -398,6 +398,19 @@
   .ri-t { flex:1; min-width:0; overflow-wrap:anywhere; } .ri-s { display:flex; flex-direction:column; align-items:flex-end; gap:2px; white-space:nowrap; } .ri-s small { font-size:11px; }
   .run-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; } .run-h h3 { margin:0; font-size:16px; overflow-wrap:anywhere; }
   .run-pre { background:var(--subtle); border-radius:8px; padding:8px 12px; font-size:13px; white-space:pre-wrap; } #run-main .banner { margin:0; } .ban-x { float:right; }
+  /* the small window for running tests: one step, its result, and nothing else */
+  .shell[hidden] { display:none; } #small { display:flex; flex-direction:column; height:100vh; overflow:hidden; background:var(--card); font-size:14px; } #small .grow { flex:1; min-width:0; }
+  .sw-top { display:flex; align-items:center; gap:6px; padding:8px 12px 0; font-size:13px; } .sw-top .icon-btn { padding:2px 8px; font-size:16px; line-height:1.3; } .sw-title { padding:2px 14px 8px; font-weight:600; line-height:1.35; overflow-wrap:anywhere; max-height:4.2em; overflow:auto; }
+  .sw-dots { display:flex; gap:3px; padding:0 14px 10px; } .sw-dots button { flex:1; min-width:4px; height:14px; min-height:0; padding:4px 0; border:none; background:none; } .sw-dots button::before { content:""; display:block; height:6px; border-radius:3px; background:var(--track); }
+  .sw-dots .pass::before { background:var(--ok); } .sw-dots .fail::before { background:var(--bad); } .sw-dots .other::before { background:var(--warn); } .sw-dots .now::before { outline:2px solid var(--accent); outline-offset:1px; }
+  .sw-body { flex:1; min-height:0; overflow:auto; padding:12px 14px; border-top:1px solid var(--line); overflow-wrap:anywhere; } .sw-body .banner { margin:0 0 10px; } .sw-n { color:var(--muted); font-size:12px; font-weight:600; margin-bottom:4px; } .sw-act { font-size:16px; line-height:1.4; font-weight:500; white-space:pre-wrap; }
+  .sw-l { color:var(--muted); font-size:12px; font-weight:600; margin:12px 0 3px; } .sw-t { white-space:pre-wrap; } .sw-data { display:flex; gap:8px; align-items:flex-start; background:var(--subtle); border-radius:6px; padding:6px 10px; white-space:pre-wrap; } .sw-body textarea { width:100%; box-sizing:border-box; font-size:14px; }
+  .sw-files { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } .sw-files > div { position:relative; } .sw-files .file-pic img { width:78px; height:52px; } .sw-files .rm { position:absolute; top:-6px; right:-6px; width:20px; height:20px; min-height:0; padding:0; border-radius:50%; font-size:13px; line-height:1; background:var(--card); }
+  .sw-res { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; padding:10px 14px; border-top:1px solid var(--line); } .sw-res > button, .sw-res .menu > button { padding:10px 12px; font-weight:600; font-size:15px; } .sw-res .on.res-pass { background:var(--ok-soft); color:var(--ok-ink); border-color:var(--ok); } .sw-res .on.res-fail { background:var(--bad-soft); color:var(--bad-ink); border-color:var(--bad); } .sw-res .on.res-other { background:var(--warn-soft); color:var(--warn-ink); border-color:var(--warn); }
+  .sw-foot { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; padding:9px 14px; border-top:1px solid var(--line); background:var(--subtle); font-size:13px; min-height:32px; } .sw-foot .linkish { font-size:13px; padding:0; }
+  .sw-next { display:flex; align-items:center; gap:10px; flex-basis:100%; min-height:30px; } body:has(#small) #msg { bottom:96px; max-width:92vw; white-space:normal; }
+  .sw-list { display:flex; flex-direction:column; gap:2px; } .sw-list .run-item { content-visibility:visible; } .sw-body input[type=search], .sw-body > input { width:100%; box-sizing:border-box; margin-bottom:8px; } .sw-end { font-size:17px; margin:4px 0 10px; } .sw-sum { display:flex; height:8px; gap:2px; border-radius:4px; overflow:hidden; margin-bottom:10px; } .sw-sum div { background:var(--track); } .sw-sum .pass { background:var(--ok); } .sw-sum .fail { background:var(--bad); } .sw-sum .other { background:var(--warn); }
+  .sw-line { display:flex; align-items:center; gap:7px; height:100vh; padding:0 8px 0 12px; box-sizing:border-box; } .sw-line .one { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .sw-line small { display:block; color:var(--muted); font-size:11px; } .sw-line button { padding:7px 11px; font-weight:600; }
   .rsteps { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:8px; } .rstep { display:grid; grid-template-columns:26px minmax(0, 1fr) auto; gap:10px; padding:10px 12px; border-left:3px solid transparent; }
   .rstep + .rstep { border-top:1px solid var(--line); } .rstep.is-pass { border-left-color:var(--ok); } .rstep.is-fail { border-left-color:var(--bad); background:var(--bad-soft); } .rstep.is-other { border-left-color:var(--warn); background:var(--warn-soft); }
   .rs-n { font-weight:600; color:var(--muted); font-variant-numeric:tabular-nums; } .rs-t { display:flex; flex-direction:column; gap:4px; min-width:0; } .rs-a, .rs-x { white-space:pre-wrap; overflow-wrap:anywhere; } .rs-x { font-size:13px; } .rs-x b { color:var(--muted); font-weight:600; font-size:12px; }
@@ -1783,6 +1796,7 @@ async function loadPage(name) {
 const onPage = name => PAGE === name;
 const navShut = new Set((localStorage.getItem("nav-shut") || "").split("|").filter(Boolean));
 function drawNav() {
+  if (SMALL) return;
   const place = placeOf(PAGE), groups = PLACES[place][1], shell = $(".shell"), count = n => n ? el("span", { class: "count" }, n) : null;
   shell.dataset.place = place;
   shell.classList.toggle("bare", groups.length < 2);
@@ -1826,6 +1840,7 @@ function nextStep(text, items = [], more = null) {
 }
 function endStep() { STEP = null; fill($("#next-step")); }
 function drawHead() {
+  if (SMALL) return;
   if (STEP && STEP.at !== PAGE + project()) endStep();
   const read = READS[PAGE], help = HELP[PAGE], { way, title, own, say } = headWords(), last = SPOTS[AT - 1];
   fill($("#page-head"), el("div", { class: "ph" },
@@ -5942,6 +5957,7 @@ const runKeys = r => el("div", { class: "runkeys" }, [["pass", "Passed"], ["fail
   el("span", {}, el("i", { class: "rk rk-" + k }), `${l} ${r[k]}`)));
 
 function renderTracking() {
+  if (SMALL) return drawSmall();
   const d = trkState.data, box = $("#tracking");
   if (!d && !trkState.execData) return;
   const execs = d ? d.items.filter(i => i.kind === "execution") : [];
@@ -6278,6 +6294,7 @@ const resultBtns = (list, cur, pick, label) => el("div", { class: "res-btns", ro
 
 function runView(x) {
   const r = runState;
+  if (trkState.small === x.key) return [smallOpenView(x)];
   if (!r.over) return [r.error ? errorBox(r.error) : el("div", { class: "empty" }, "Reading the tests…")];
   const main = el("div", { id: "run-main", class: "card" });
   dropFiles(main, l => addRunFiles(l));
@@ -6286,6 +6303,7 @@ function runView(x) {
     el("div", { class: "toolbar exec-nav" },
       el("b", { translate: "no", class: "run-title" }, x.summary),
       el("span", { class: "grow" }), el("span", { id: "run-count", class: "muted" }),
+      window.desktopApp ? el("button", { id: "run-small", onclick: () => openSmall(x), title: "One step at a time in a small window that stays above the other windows" }, "Small window") : null,
       el("button", { id: "run-auto", onclick: () => chooseResults(x), title: "Import the results of automated tests from a JUnit XML file. You review them before anything is recorded." }, "Import automated results…"),
       el("button", { id: "run-send", class: "primary", onclick: () => sendRun(x), title: "Write the results you recorded to the test runs in Xray. You see what is sent first." })),
     el("div", { id: "run-report" }),
@@ -6297,6 +6315,7 @@ function runView(x) {
       main)];
 }
 function drawRunList() {
+  if (SMALL) return;
   const x = trkState.execData, r = runState, box = $("#run-list");
   if (!box || !r.over || !x) return;
   const todo = t => { const o = runRec(t.test); return o ? !o.sent_at && !o.status : notRun(t); };
@@ -6331,6 +6350,7 @@ const runReport = p => el("div", { class: "banner" + (p.errors.length ? " bad" :
   p.warnings.map(w => el("div", {}, el("b", { translate: "no" }, w.test), ": ", el("span", {}, w.text))));
 
 function drawRunMain() {
+  if (SMALL) return drawSmall();
   const x = trkState.execData, r = runState, box = $("#run-main");
   if (!box) return;
   const d = r.data, rec = r.rec;
@@ -6402,7 +6422,7 @@ async function addRunFiles(list, pasted) {
   // the step being written about, else the one that failed
   const st = r.over.statuses.step, here = document.activeElement?.closest("#run-main [data-step]")?.dataset.step;
   const failed = r.rec.steps.findIndex(s => ["fail", "other"].includes(statusKind(st, s.status)));
-  const step = here !== undefined ? +here + 1 : failed + 1;
+  const step = SMALL ? (SM.step < r.rec.steps.length ? SM.step + 1 : 0) : here !== undefined ? +here + 1 : failed + 1;
   for (const f of takeFiles(list, d.files.map(f => f.name), pasted)) {
     try {
       const got = await api(`${runBase()}/${test}/files?name=${encodeURIComponent(f.name)}&step=${step}`, { method: "POST", body: f.blob, headers: { "Content-Type": "application/octet-stream" } });
@@ -6421,10 +6441,196 @@ async function dropRunFile(f) {
   drawRunMain();
 }
 document.addEventListener("paste", e => {
-  if (!trkState.running || !$("#run-main")?.offsetParent || document.querySelector("dialog[open]")) return;
+  if (!trkState.running || !$(SMALL ? "#small" : "#run-main")?.offsetParent || document.querySelector("dialog[open]")) return;
   const l = pastedFiles(e);
   if (l.length) { e.preventDefault(); addRunFiles(l, true); }
 });
+
+// ------------------------------------------------------------ the small window
+// The desktop app shows the tests of an execution in a small window that stays above the others:
+// one step at a time. It is this page with `?small=1`; what is recorded is kept the same way as on
+// the page "Run tests", and the big window reads it again when the small one is closed.
+const SMALL = new URLSearchParams(location.search).get("small") === "1";
+const SM = { view: "step", step: 0, of: null, line: false, note: false, shot: false, sent: 0 };
+const askSmall = (what, more = {}) => { location.href = "/__small?" + new URLSearchParams({ do: what, ...more }); };
+const smallNow = () => ({ project: project(), exec: runState.exec || "", test: runState.test || "" });
+async function openSmall(x) {
+  await flushRun();
+  askSmall("open", { project: project(), exec: x.key, test: runState.test || "" });
+  Object.assign(runState, { data: null, rec: null });
+  trkState.small = x.key; renderTracking();
+}
+// shown in the big window meanwhile, so that a test is not recorded in both
+const smallOpenView = x => el("div", { class: "card empty", id: "small-open" },
+  el("p", {}, "The tests of this execution are open in the small window."),
+  el("div", { class: "acts", style: "justify-content:center" }, el("button", { type: "button", onclick: () => askSmall("open", smallNow()) }, "Show the small window"),
+    el("button", { type: "button", class: "primary", onclick: () => {
+      askSmall("end");
+      setTimeout(() => { if (trkState.small === x.key) window.smallClosed(null); }, 3000);
+    } }, "Go on here")));
+// called by the desktop app in the big window: `back` says what the small one showed last
+window.smallClosed = async back => {
+  const exec = trkState.small;
+  if (!exec) return;
+  trkState.small = null;
+  if (back?.error) msg("Error: The small window could not be opened.");
+  if (trkState.exec !== exec) return;
+  if (PAGE !== "tracking" || !trkState.running) { trkState.execData = null; if (PAGE === "tracking") openExecution(exec, true); return; }
+  if (+back?.sent) await openExecution(exec, true);
+  if (!trkState.execData || !trkState.running) return;
+  await startRun(trkState.execData, back?.test);
+  if (back?.report) $("#run-bug")?.click();
+};
+// called by the desktop app in the small window before it is closed
+window.smallLeave = async (more = {}) => {
+  await flushRun();
+  if (!window.desktopApp) return location.assign("/");
+  askSmall("close", { ...smallNow(), sent: SM.sent, ...more });
+};
+async function initSmall() {
+  const q = new URLSearchParams(location.search), exec = q.get("exec") || "";
+  document.querySelector(".shell").hidden = true;
+  document.body.append(el("div", { id: "small" }, el("div", { class: "empty" }, "Reading the tests…")));
+  document.title = exec;
+  $("#project").value = q.get("project") || "";
+  PAGE = "tracking"; trkState.exec = exec;
+  try {
+    [CFG, PREFS] = await Promise.all([api("/api/config"), api("/api/prefs")]);
+    applyTheme(PREFS.theme);
+    if (PREFS.lang && PREFS.lang !== LANG) setLang(PREFS.lang, { save: false });
+    trkState.execData = await api(`/api/projects/${project()}/executions/${encodeURIComponent(exec)}`);
+  } catch (e) { return fill($("#small"), el("div", { class: "sw-body" }, errorBox(e.message), el("button", { type: "button", onclick: () => window.smallLeave() }, "Back to the app"))); }
+  document.title = `${exec} ${trkState.execData.summary}`;
+  await startRun(trkState.execData, q.get("test") || undefined);
+}
+const smallTodo = t => { const o = runRec(t.test); return o ? !o.sent_at && !o.status : notRun(t); };
+const smallKind = t => { const o = runRec(t.test); return o && !o.sent_at ? o.kind || "executing" : t.result; };
+function smallPic(taken) {
+  SM.shot = false;
+  if (!taken) return drawSmall();
+  navigator.clipboard.read().then(async items => {
+    const l = [];
+    for (const i of items) { const type = i.types.find(t => t.startsWith("image/")); if (type) l.push(new File([await i.getType(type)], `image.${type.slice(6)}`, { type })); }
+    if (!l.length) throw new Error("no picture");
+    await addRunFiles(l, true);
+  }).catch(() => msg("Press Ctrl+V to add the picture.")).finally(drawSmall);
+}
+window.smallShot = smallPic;
+function drawSmall() {
+  const box = $("#small"), r = runState, x = trkState.execData, d = r.data, rec = r.rec;
+  if (!box) return;
+  const kept = box.querySelector(".sw-body"), key = `${SM.view} ${r.test} ${SM.step}`, y = kept?.dataset.of === key ? kept.scrollTop : 0;
+  const body = (...kids) => el("div", { class: "sw-body", "data-of": key }, kids);
+  const link = (label, onclick, title) => el("button", { type: "button", class: "linkish", title: title || null, onclick }, label);
+  const show = (view, step) => { Object.assign(SM, { view, note: false }); if (step !== undefined) SM.step = step; drawSmall(); };
+  const put = (...kids) => { fill(box, ...kids); const b = box.querySelector(".sw-body"); if (b) b.scrollTop = y; };
+  const back = el("div", { class: "sw-top" }, link("‹ Back to the test", () => show("step")));
+  if (!r.over) return put(r.error ? body(errorBox(r.error)) : el("div", { class: "empty" }, "Reading the tests…"));
+  const st = r.over.statuses, tests = x.tests, done = tests.filter(t => !smallTodo(t)).length, ready = runUnsent().filter(o => o.status).length;
+  const send = ready || r.sending ? el("button", { type: "button", class: "primary", ...(r.sending ? { disabled: "" } : {}), onclick: () => sendRun(x) }, r.sending || `Send ${plural(ready, "result")} to Xray…`) : null;
+  const home = el("button", { type: "button", onclick: () => window.smallLeave() }, "Back to the app");
+  if (SM.view === "tests") {
+    put(back, body(el("p", { class: "sw-n" }, `${done} of ${tests.length} done`), searchBox("small-q", "Search tests…", "#small .run-item"),
+      el("div", { class: "sw-list" }, tests.map(t => { const o = runRec(t.test), k = smallKind(t);
+        return el("button", { type: "button", class: "run-item" + (t.test === r.test ? " on" : ""), "data-text": `${t.test} ${t.summary}`.toLowerCase(), onclick: () => { SM.view = "step"; pickRunTest(t.test); } },
+          el("span", { class: "ri-t", translate: "no" }, el("b", {}, t.test), " ", t.summary),
+          el("span", { class: "ri-s" }, k === "executing" && o ? el("span", { class: "run executing" }, o.steps ? `${o.steps_done} of ${o.steps}` : "Started") : runPill(o && !o.sent_at ? o.status : t.status, k))); }))),
+      el("div", { class: "sw-foot" }, home, el("span", { class: "grow" }), send));
+    $("#small-q")?.dispatchEvent(new Event("input"));
+    return;
+  }
+  if (SM.view === "end") {
+    const n = { pass: 0, fail: 0, other: 0, todo: 0 };
+    for (const t of tests) { const k = smallKind(t); n[k in n ? k : "todo"]++; }
+    return put(back, body(el("h2", { class: "sw-end" }, n.todo ? `${plural(n.todo, "test")} left to run` : `All ${plural(tests.length, "test")} have a result`),
+        r.report ? runReport(r.report) : null,
+        el("div", { class: "sw-sum", "aria-hidden": "true" }, Object.entries(n).filter(([, v]) => v).map(([k, v]) => el("div", { class: k, style: `flex:${v}` }))),
+        el("p", {}, [[n.pass, "passed"], [n.fail, "failed"], [n.other, "blocked or other"]].filter(([v]) => v).map(([v, w], i) => [i ? " · " : "", el("span", {}, `${v} ${w}`)])),
+        el("p", { class: "muted" }, ready ? "The results are kept in the app. Xray gets them when you send them." : SM.sent ? "Xray has all results." : null), n.todo ? link("All tests", () => show("tests")) : null),
+      el("div", { class: "sw-foot" }, home, el("span", { class: "grow" }), send));
+  }
+  // ---- one test
+  if (d && SM.of !== `${r.exec} ${r.test}`) {
+    const first = rec.steps.findIndex(s => !s.status);
+    Object.assign(SM, { of: `${r.exec} ${r.test}`, step: first < 0 ? (rec.status ? rec.steps.length : 0) : first, note: false });
+  }
+  const at = tests.findIndex(t => t.test === r.test), t = tests[at] || {}, steps = d?.steps || [], i = Math.min(SM.step, steps.length), s = steps[i], m = rec?.steps[i];
+  const nextTest = [...tests.slice(at + 1), ...tests.slice(0, at)].find(smallTodo);
+  const goTest = k => { if (tests[k]) pickRunTest(tests[k].test); };
+  const next = () => show("step", i + 1);
+  const mark = (status, stay) => {
+    if (!s) { rec.status = rec.status === status ? "" : status; keepRun(true); return drawSmall(); }
+    const on = m.status !== status || !stay;
+    if (!stay) SM.step = i + 1;
+    SM.note = false;
+    setStep(i, on ? status : "");
+    if (stay && on && SM.line) smallLine(false);  // room to write what happened
+    if (stay && on) box.querySelector("textarea")?.focus();
+  };
+  const list = s ? st.step : st.run, cur = s ? m?.status : rec?.status, kind = statusKind(list, cur), of = k => list.find(o => o.kind === k)?.name;
+  const word = { pass: "Pass", fail: "Fail" }, dots = steps.map((_, n) => { const k = statusKind(st.step, rec.steps[n].status);
+    return el("button", { type: "button", class: [k, n === i ? "now" : ""].join(" "), title: `Step ${n + 1}`, "aria-label": `Step ${n + 1}`, onclick: () => show("step", n) }); });
+  const pair = d ? ["pass", "fail"].filter(of).map(k => el("button", { type: "button", class: `res-${k}` + (kind === k ? " on" : ""), "aria-pressed": kind === k, onclick: () => mark(of(k), k !== "pass") }, word[k])) : [];
+  if (SM.line) {
+    return put(el("div", { class: "sw-line" }, el("div", { class: "grow" }, el("small", {}, el("span", { translate: "no" }, r.test), " · ", el("span", {}, s ? `Step ${i + 1} of ${steps.length}` : "Result of the test")),
+        el("div", { class: "one", translate: "no", title: s?.action || t.summary }, (s?.action || t.summary || "").replace(/\s+/g, " "))),
+      s || !rec?.status || !nextTest ? pair : el("button", { type: "button", class: "primary", onclick: () => pickRunTest(nextTest.test) }, "Next test"),
+      el("button", { type: "button", class: "icon-btn", title: "Show the whole window", "aria-label": "Show the whole window", onclick: () => smallLine(false) }, "⤢")));
+  }
+  const top = [el("div", { class: "sw-top" },
+      el("button", { type: "button", class: "icon-btn", title: "Previous test", "aria-label": "Previous test", ...(at > 0 ? {} : { disabled: "" }), onclick: () => goTest(at - 1) }, "‹"),
+      el("span", { class: "muted" }, `Test ${at + 1} of ${tests.length}`),
+      el("button", { type: "button", class: "icon-btn", title: "Next test", "aria-label": "Next test", ...(at < tests.length - 1 ? {} : { disabled: "" }), onclick: () => goTest(at + 1) }, "›"),
+      el("span", { class: "grow" }), link("All tests", () => show("tests")),
+      el("button", { type: "button", class: "icon-btn", title: "Show one line only", "aria-label": "Show one line only", onclick: () => smallLine(true) }, "⤡")),
+    el("div", { class: "sw-title" }, jk(r.test), " ", el("span", { translate: "no" }, t.summary))];
+  if (!d) return put(top, r.error ? body(errorBox(r.error)) : el("div", { class: "empty" }, "Reading the test and its steps…"));
+  if (SM.view === "steps") {
+    const open = rec.steps.filter(o => !o.status).length, pass = st.step.find(o => o.kind === "pass")?.name;
+    return put(back, el("div", { class: "sw-title" }, jk(r.test), " ", el("span", { translate: "no" }, t.summary)), body(el("div", { class: "sw-list" }, steps.map((o, n) => { const p = rec.steps[n], k = statusKind(st.step, p.status);
+        return el("button", { type: "button", class: "run-item" + (n === i ? " on" : ""), onclick: () => show("step", n) }, el("b", {}, n + 1), el("span", { class: "ri-t", translate: "no" }, o.action), k ? el("span", { class: "run " + k }, statusWord({ name: p.status, kind: k })) : null); }))),
+      open && pass ? el("div", { class: "sw-foot" }, el("button", { type: "button", onclick: () => { rec.steps.forEach(o => { if (!o.status) o.status = pass; }); rec.status = resultOfSteps(rec.steps) || rec.status; keepRun(true); show("step", steps.length); } }, open === steps.length ? "All steps passed" : `Mark the other ${plural(open, "step")} as passed`)) : null);
+  }
+  const bad = kind === "fail" || kind === "other", failed = rec.steps.findIndex(o => ["fail", "other"].includes(statusKind(st.step, o.status)));
+  const rk = statusKind(st.run, rec.status), noted = s ? m : rec, field = s ? "note" : "comment";
+  const area = bad && s || noted[field] || SM.note ? [el("div", { class: "sw-l" }, s ? (kind === "fail" ? "What happened?" : "Note") : "Comment"),
+    el("textarea", { rows: 3, maxlength: 10000, "aria-label": s ? `Note for step ${i + 1}` : "Comment", placeholder: s ? (kind === "fail" ? "One sentence is enough" : "") : "e.g. staging, build 2.4.1", oninput: e => { noted[field] = e.target.value; keepRun(); } }, noted[field] || "")] : null;
+  const mine = d.files.filter(f => s ? f.step === i + 1 : true), input = el("input", { type: "file", multiple: "", hidden: "", onchange: e => addRunFiles([...e.target.files]) });
+  const files = mine.length ? el("div", { class: "sw-files" }, mine.map(f => el("div", {}, isPicture(f) ? el("button", { type: "button", class: "file-pic", title: "Show the picture", "aria-label": `Show ${f.name}`, onclick: () => showPicture(f) }, el("img", { src: fileUrl(f), alt: "" })) : el("span", { class: "file", translate: "no" }, f.name),
+    f.sent_at ? null : el("button", { type: "button", class: "rm", title: "Remove", "aria-label": "Remove " + f.name, onclick: () => dropRunFile(f) }, "×")))) : null;
+  const shot = window.desktopApp?.shot ? link("Screenshot", e => { SM.shot = true; e.target.disabled = true; askSmall("shot"); }, "Cut out a part of the screen. Ctrl+V adds a picture as well.") : [input, link("Add picture…", () => input.click(), "Ctrl+V adds a picture as well.")];
+  const report = (s ? bad : ["fail", "other"].includes(rk)) ? el("button", { type: "button", id: "sm-report", onclick: () => smallReport() }, "Report NCR…") : null;
+  const again = async () => {
+    if (!(await ask("Your results and notes for this test are removed. Files are kept.", { title: "Start again?", ok: "Start again", danger: true }))) return;
+    r.rec = structuredClone(d.start); r.rec.defects = rec.defects; r.rec.steps.forEach(o => { o.status = ""; }); r.rec.status = ""; d.outdated = false;
+    keepRun(true); SM.of = null; drawSmall();
+  };
+  const more = menuBtn("⋯", [...list.filter(o => o.kind === "other").map(o => ({ label: statusWord(o), onclick: () => mark(o.name, true) })),
+    cur ? { label: "Remove the result", onclick: () => { if (s) { SM.note = false; setStep(i, ""); } else { rec.status = ""; keepRun(true); drawSmall(); } } } : null,
+    s && failed >= 0 ? { label: "End this test here", hint: "The steps that are left keep no result", onclick: () => show("step", steps.length) } : null,
+    d.recorded || !notRun({ result: d.kind }) ? { label: "Run again…", onclick: again } : null], { title: "More results", aria: "More results" });
+  const nextStepBtn = s && cur ? el("button", { type: "button", class: "primary", onclick: next }, i + 1 < steps.length ? "Next step" : "Finish the test") : null;
+  const skip = s && !cur ? link(i + 1 < steps.length ? "Skip step" : "Finish the test", next) : null;
+  const goOn = !s && rec.status ? el("button", { type: "button", class: "primary", onclick: () => nextTest ? pickRunTest(nextTest.test) : show("end") }, nextTest ? "Next test" : "Finish") : !s && nextTest ? link("Next test", () => pickRunTest(nextTest.test)) : null;
+  const notes = [d.outdated ? el("div", { class: "banner" }, "The steps of this test have changed since you recorded its result.", " ", link("Start again…", again)) : null,
+    d.recorded && !d.sent_at && d.start.base !== rec.base && d.status !== rec.status ? el("div", { class: "banner" }, "Another user has recorded a result in Xray since you opened this test. Confirmation is required before it is replaced.") : null];
+  const about = i === 0 || !s ? [d.preconditions?.length ? el("details", { ...(i === 0 && s ? { open: "" } : {}) }, el("summary", { class: "sw-l" }, "Preconditions"), d.preconditions.map(p => el("div", { class: "sw-t", translate: "no" }, p))) : null,
+    !steps.length && d.description ? el("div", { class: "sw-t", translate: "no" }, d.description) : null, d.scenario && !s ? el("pre", { class: "sui-code", translate: "no" }, d.scenario) : null] : null;
+  put(top, dots.length ? el("div", { class: "sw-dots" }, dots) : null,
+    body(notes, i === 0 && s ? about : null,
+      s ? [el("div", { class: "sw-n" }, `Step ${i + 1} of ${steps.length}`), el("div", { class: "sw-act", translate: "no" }, s.action),
+        s.data ? [el("div", { class: "sw-l" }, "Test data"), el("div", { class: "sw-data" }, el("span", { class: "grow", translate: "no" }, s.data), link("Copy", () => navigator.clipboard?.writeText(s.data).then(() => msg("Copied."), () => copyBox(s.data))))] : null,
+        s.expected ? [el("div", { class: "sw-l" }, "Expected"), el("div", { class: "sw-t", translate: "no" }, s.expected)] : null]
+      : [el("div", { class: "sw-n" }, "Result of the test"), steps.length ? el("p", {}, failed >= 0 ? `Step ${failed + 1} did not pass.` : rec.steps.every(o => statusKind(st.step, o.status) === "pass") ? "All steps passed." : `${plural(rec.steps.filter(o => !o.status).length, "step")} without a result.`) : about],
+      area, files, (rec.defects || []).length ? el("p", {}, el("span", { class: "muted" }, "Reported:"), " ", rec.defects.map((k, n) => [n ? ", " : "", jk(k)])) : null),
+    el("div", { class: "sw-res", role: "group", "aria-label": s ? `Result of step ${i + 1}` : "Result of the test" }, pair, more),
+    el("div", { class: "sw-foot" }, i > 0 ? link("‹ Previous step", () => show("step", i - 1)) : null, steps.length ? link("All steps", () => show("steps")) : null, area ? null : link(s ? "+ Note" : "+ Comment", () => { SM.note = true; drawSmall(); box.querySelector("textarea")?.focus(); }), shot,
+      // always there, so that Pass and Fail stay at one place
+      el("div", { class: "sw-next" }, report, el("span", { class: "grow" }), nextStepBtn, skip, goOn)));
+  if (SM.shot) box.querySelectorAll(".sw-foot .linkish").forEach(b => { if (b.title.startsWith("Cut")) b.disabled = true; });
+}
+function smallLine(on) { Object.assign(SM, { line: on, view: "step" }); if (window.desktopApp) askSmall("line", { on: on ? 1 : 0 }); drawSmall(); }
+const smallReport = () => window.smallLeave({ report: 1 });
 
 // Results of automated tests: a JUnit file is read, its cases are matched to the tests, the
 // tester reviews that, and what they accept is recorded like results by hand.
@@ -6571,6 +6777,7 @@ async function sendRun(x) {
 }
 // After results are sent: failed tests that nobody reported yet, else the next thing to do.
 function afterSend(x, sent) {
+  if (SMALL) { SM.sent += sent; SM.view = "end"; return msg(`${plural(sent, "result")} sent to Xray.`); }
   const said = `${plural(sent, "result")} sent to Xray.`, bare = runState.over.recorded.filter(o => o.sent_at && o.kind === "fail" && !(o.defects || []).length && !(x.tests.find(t => t.test === o.test)?.defects || []).length);
   const left = x.tests.filter(t => notRun(t)).length, rel = x.fix_versions?.[0];
   if (bare.length) return nextStep(said, [{ label: bare.length === 1 ? `Report ${bare[0].test}…` : "Report the first one…", hint: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files",
@@ -12495,10 +12702,13 @@ async function publishApproved() {
   pubRun = null;
   loadDrafts();
 }
-init().catch(e => msg("Error: " + e.message));
-refreshUpdate();
-setTimeout(refreshUpdate, 5000);
-pollNotices();
+if (SMALL) initSmall();
+else {
+  init().catch(e => msg("Error: " + e.message));
+  refreshUpdate();
+  setTimeout(refreshUpdate, 5000);
+  pollNotices();
+}
 // automatic updates work in the background: look at their state now and then
 setInterval(() => { if (UPD?.supported && !updPoll) refreshUpdate(); }, 60000);
 </script>
