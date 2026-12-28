@@ -435,12 +435,15 @@ impl Ai for Forgetful {
             json!({"test": k, "title": "", "note": "Is the page right?",
                    "steps": [{"action": a, "data": "", "expected": "It opens"}]})
         };
+        // it saw what to change in SHOP-104 and then left the test out
+        let seen = json!([{"test": "SHOP-102", "change": "Open it"}, {"test": "SHOP-103"},
+                          {"test": "SHOP-104", "change": "the name"}]);
         let l = [
             one("shop-102", "Open it"),
             one("SHOP-102", "Close it"),
             one("SHOP-1", "No"),
         ];
-        Ok(json!({"tests": l, "unchanged": ["SHOP-103"]}).to_string())
+        Ok(json!({"checked": seen, "tests": l}).to_string())
     }
 }
 

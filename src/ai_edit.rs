@@ -50,7 +50,7 @@ use in Jira. They tell you once what should be different in SEVERAL tests, and y
 on its own and change those the message concerns.
 - Do what the message asks, completely, in every test it concerns, and nothing else. What it does not \
 concern stays exactly as it is, word for word, also when you would write it differently.
-- A test the message does not concern is not changed: put its key into `unchanged`.
+- A test the message does not concern is not changed.
 - They know the application and the project better than you: what they say about it is right, also \
 where a test or a story says something else.
 - Do not make up what neither they nor the texts below say (names of buttons, limits, messages).
@@ -67,10 +67,13 @@ steps.
 - A test without steps gets steps only when the message asks for them.
 
 THE ANSWER
-- tests: only the tests you changed, each as a WHOLE with the parts you did not change: test (its \
-key), title, preconditions, steps, and note (empty, or one short sentence when something about this \
-test is not known or has to be checked by the user).
-- unchanged: the keys of all other tests. Every test is in exactly one of the two lists.
+- checked: write this FIRST, one entry for every test in the order they are given: test (its key) \
+and change: the words in this test that the message concerns and what becomes of them, or empty when \
+there are none. Read the title, the preconditions and every action, data and expected result of each \
+test for this. A name may be written without quotation marks, in other letters or with an ending.
+- tests: every test whose change is not empty, each as a WHOLE with the parts you did not change: \
+test (its key), title, preconditions, steps, and note (empty, or one short sentence when something \
+about this test is not known or has to be checked by the user).
 - remember: what the user said that also holds for the other tests of this project, at most 3. Each \
 with text (one full sentence that is clear without this conversation) and kind (application: where \
 something is in the application or what it is called; test_rules: how test cases are to be written; \
@@ -84,6 +87,14 @@ const ROOM: usize = 60_000;
 
 const KEEP_LANGUAGE: &str = "Write a test in the language its steps have now, also when the \
 message or the story is in another one, unless the message asks for another language.";
+
+/// Turkish, when the steps are: small models translate them to the language of the message
+/// unless they are told.
+fn turkish(steps: &[TestStep]) -> Option<&'static str> {
+    const OWN: [char; 6] = ['ı', 'ğ', 'ş', 'İ', 'Ğ', 'Ş'];
+    let text = |s: &TestStep| s.action.contains(OWN) || s.expected.contains(OWN);
+    steps.iter().any(text).then_some("Turkish")
+}
 
 /// Steps a test can have to be changed here: as many as can be written.
 const MAX_STEPS: usize = 100;
@@ -113,9 +124,17 @@ pub struct EditedOne {
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Checked {
+    pub test: String,
+    #[serde(default)]
+    pub change: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 pub struct EditedTests {
+    /// What the message changes in each test: thought through before the tests are written
+    pub checked: Vec<Checked>,
     pub tests: Vec<EditedOne>,
-    pub unchanged: Vec<String>,
     #[serde(default)]
     pub remember: Vec<Remember>,
 }
@@ -301,7 +320,8 @@ impl Analyzer {
                 let key = &t.of.test;
                 let its = |k: &str| plain(k) == plain(key);
                 let Some(i) = r.tests.iter().position(|x| its(&x.test)) else {
-                    match r.unchanged.iter().any(|k| its(k)) {
+                    let mut of = r.checked.iter().filter(|c| its(&c.test));
+                    match of.next().is_some_and(|c| c.change.trim().is_empty()) {
                         true => same.push(key.clone()),
                         false => {
                             let why = "the AI did not answer about this test: try it again";
@@ -364,12 +384,16 @@ impl Analyzer {
             let mut d = t.draft.clone();
             d["test"] = json!(t.of.test);
             d["stories"] = json!(t.of.stories);
+            if let Some(l) = turkish(&t.steps) {
+                d["language"] = json!(l);
+            }
             user.push_str(&format!("{}\n", serde_json::to_string(&d)?));
         }
         user.push_str(&format!("\nTHE USER'S MESSAGE\n{text}\n"));
         let k = self.knowledge(project);
         let system = format!(
-            "{EDIT_MANY_SYSTEM}{}\n{}\n\n{KEEP_LANGUAGE}\nWrite `note` in the language of the \
+            "{EDIT_MANY_SYSTEM}{}\n{}\n\n{KEEP_LANGUAGE} It is named in \
+             `language` where it is known: write every step of that test in it.\nWrite `note` in the language of the \
              user's message.",
             k.system_text(),
             k.story_text(stories.first().copied().unwrap_or_default(), &user),
@@ -426,7 +450,10 @@ impl Analyzer {
     fn language_of(&self, t: &Shown) -> String {
         match t.steps.is_empty() {
             true => language_rule(&self.s.output_language),
-            false => KEEP_LANGUAGE.into(),
+            false => match turkish(&t.steps) {
+                Some(l) => format!("{KEEP_LANGUAGE} The steps are in {l}."),
+                None => KEEP_LANGUAGE.into(),
+            },
         }
     }
 }
@@ -484,5 +511,16 @@ mod tests {
         ];
         let new = [l[1].clone(), l[2].clone(), l[0].clone()];
         assert_eq!(origins(&l, &new), [Some(1), Some(2), Some(0)]);
+    }
+
+    #[test]
+    fn a_turkish_test_is_recognized() {
+        let of = |a: &str| {
+            let s: TestStep = serde_json::from_value(step(a, "")).unwrap();
+            turkish(&[s])
+        };
+        assert_eq!(of("Alanı seç"), Some("Turkish"));
+        assert_eq!(of("Click New zone"), None);
+        assert_eq!(of("Öffne die Übersicht"), None);
     }
 }

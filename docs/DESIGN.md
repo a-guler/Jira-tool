@@ -276,8 +276,9 @@ are part of it only when Jira has a text field for them (`JiraApi::precondition_
 
 `ai_edit_many` does the same for up to `MANY` tests in one question (more when their texts are longer
 than `ROOM`). It reads the tests from Jira itself and returns `was` and `steps_were`, so the page can
-save each one through `edit_test`. The answer names every test, as changed or as unchanged; a test it
-names nowhere is in `failed`, not in `same`. The page asks two questions at a time and saves one test
+save each one through `edit_test`. The answer starts with `checked`: for every test the words the message
+concerns, so that a small model does not overlook any. A test is in `same` only when it was checked and
+nothing in it changes; one the answer forgot is in `failed`. The page asks two questions at a time and saves one test
 after the other. A changed story counts as handled only after *Compare with the story*.
 
 ### Test sets (`testsets.rs`)
