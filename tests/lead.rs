@@ -169,7 +169,7 @@ async fn lead_view() {
     assert_eq!(x.status(), 200);
     assert!(x.bytes().await.unwrap().starts_with(b"PK"));
     let r = c
-        .get(format!("{base}/api/lead/report?format=pdf"))
+        .get(format!("{base}/api/lead/report?format=rtf"))
         .send()
         .await
         .unwrap();
