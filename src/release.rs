@@ -341,7 +341,7 @@ pub fn regression_set(
     json!({
         "version": version,
         "sprint": matches!(scope, Scope::Sprint(..)),
-        "stories": release.iter().map(|r| json!({"key": r.key, "summary": r.summary, "status": r.status})).collect::<Vec<_>>(),
+        "stories": release.iter().map(|r| json!({"key": r.key, "summary": r.summary, "status": r.status, "fix_versions": r.fix_versions})).collect::<Vec<_>>(),
         "components": comps,
         "counts": {
             "must": keys(&["must"]).len(), "should": keys(&["should"]).len(), "could": keys(&["could"]).len(),

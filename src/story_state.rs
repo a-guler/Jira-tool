@@ -74,6 +74,8 @@ pub struct Need {
     pub tests: Vec<String>,
     /// The execution where it is done, or where the test failed
     pub execution: String,
+    /// The NCRs and bugs it is about: those it waits for, those that are fixed, or those that were
+    /// closed before the test failed (again)
     pub problems: Vec<Problem>,
     /// The day the text changed
     pub at: String,
@@ -92,12 +94,14 @@ pub struct State {
     /// "now": something to do, "wait": waiting for a fix, "": nothing
     pub view: &'static str,
     pub need: Need,
+    /// More tests were drafted for it, and are to be reviewed
+    pub drafts: usize,
 }
 
 /// What a failed test says once its NCRs and bugs are looked at.
 enum After {
-    /// Nobody reported it yet.
-    New,
+    /// Nobody reported it yet; with the NCRs and bugs that were closed before it failed.
+    New(Vec<Problem>),
     Waits(Vec<Problem>),
     Fixed(Vec<Problem>),
 }
@@ -122,9 +126,10 @@ fn after(t: &TestNow, of_story: &[Problem]) -> After {
     if !open.is_empty() {
         return After::Waits(open);
     }
-    let fixed: Vec<Problem> = closed.into_iter().filter(|p| fixed_since(p, t)).collect();
+    let (fixed, old): (Vec<Problem>, Vec<Problem>) =
+        closed.into_iter().partition(|p| fixed_since(p, t));
     match fixed.is_empty() {
-        true => After::New,
+        true => After::New(old),
         false => After::Fixed(fixed),
     }
 }
@@ -153,7 +158,7 @@ pub fn state(f: &Facts) -> State {
     let (passed, failed) = (of("pass"), of("fail"));
     // failed and blocked tests, by what is known of the reason; those without a result
     let (mut new, mut waits, mut fixed, mut todo) = (vec![], vec![], vec![], vec![]);
-    let (mut open, mut closed) = (vec![], vec![]);
+    let (mut open, mut closed, mut before) = (vec![], vec![], vec![]);
     for t in &f.tests {
         match t.result.as_str() {
             "pass" => {}
@@ -167,8 +172,11 @@ pub fn state(f: &Facts) -> State {
                     fixed.push(t);
                 }
                 // a blocked test shows no failure: it is still to be run
-                After::New if t.result == "other" => todo.push(t),
-                After::New => new.push(t),
+                After::New(_) if t.result == "other" => todo.push(t),
+                After::New(old) => {
+                    add(&mut before, old);
+                    new.push(t);
+                }
             },
             _ => todo.push(t),
         }
@@ -206,6 +214,7 @@ pub fn state(f: &Facts) -> State {
         Need {
             tests: keys(&new),
             execution: same(new.iter().map(|t| t.execution.clone())),
+            problems: before,
             ..need("report", new.len())
         }
     } else if !todo.is_empty() {
@@ -214,10 +223,6 @@ pub fn state(f: &Facts) -> State {
             execution: open_run(&todo),
             ..need("run", todo.len())
         }
-    } else if f.drafts > 0 {
-        need("review", f.drafts)
-    } else if f.approved > 0 {
-        need("publish", f.approved)
     } else if !waits.is_empty() {
         Need {
             tests: keys(&waits),
@@ -225,6 +230,10 @@ pub fn state(f: &Facts) -> State {
             problems: open,
             ..need("wait", waits.len())
         }
+    } else if f.drafts > 0 {
+        need("review", f.drafts)
+    } else if f.approved > 0 {
+        need("publish", f.approved)
     } else {
         Need::default()
     };
@@ -256,6 +265,7 @@ pub fn state(f: &Facts) -> State {
             _ => "now",
         },
         need,
+        drafts: f.drafts,
     }
 }
 
@@ -665,6 +675,12 @@ mod tests {
             assert_eq!((s.need.act, s.end, s.view), ("retest", "fixed", "now"));
             assert_eq!(s.need.tests, ["T-1"]);
         }
+        // more tests were drafted meanwhile: it waits all the same
+        let mut f = facts(vec![t.clone()]);
+        f.tests[0].problems = vec![problem("N-1", true, "")];
+        f.drafts = 2;
+        let s = state(&f);
+        assert_eq!((s.view, s.drafts), ("wait", 2));
         // one of two NCRs is still open
         t.problems.push(problem("N-2", true, ""));
         assert_eq!(state(&facts(vec![t.clone()])).need.act, "wait");
@@ -678,7 +694,11 @@ mod tests {
         let mut t = test("T-1", "fail");
         t.day = "2026-12-24".into();
         t.problems = vec![problem("N-1", false, "2026-12-23T08:00:00.000+0000")];
-        assert_eq!(state(&facts(vec![t.clone()])).need.act, "report");
+        let s = state(&facts(vec![t.clone()]));
+        assert_eq!(
+            (s.need.act, s.need.problems[0].key.as_str()),
+            ("report", "N-1")
+        );
         // failed again on the day of the fix: the execution was created after it
         t.day = "2026-12-23".into();
         assert_eq!(state(&facts(vec![t.clone()])).need.act, "retest");
