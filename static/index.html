@@ -11229,6 +11229,7 @@ async function loadSettings() {
       fill(note, el("span", {}, `${r.models.length} model(s) from ${r.source}`), " · ", again());
     } catch (e) { fill(note, quiet ? null : [el("span", {}, "✗ " + e.message), " "], again()); }
   };
+  Object.entries(modelNotes).forEach(([kind, n]) => fill(n, el("button", { type: "button", class: "linkish", title: "Ask the server which models it has (GET /v1/models)", onclick: () => loadModels(kind) }, "↻ Load models")));
   const modelPick = (f, v) => { const p = jiraPick({ ...f, pick: f.models }, v); modelPicks[f.models].push(p); return p; };
   const helpOf = f => {
     if (!f.help && !f.more) return null;
