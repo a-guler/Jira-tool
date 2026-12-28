@@ -278,16 +278,25 @@ mod tests {
             let (what, tab) = job_name(job).unwrap();
             assert!(has(tab), "{what}: {tab}");
         }
-        // nine pages in the menu, and every view belongs to one of them
+        // the pages of the Portfolio until 1.10
+        let old = "portfolio needs caps family customers requests impact releases plans report";
+        for name in old.split_whitespace() {
+            assert!(has(&format!("lead-{name}")), "{name} is not in {known:?}");
+        }
+        // nine pages in the menu of a project and five in that of the Portfolio, and every view
+        // belongs to one of them
         let menu = page.split_once("  project: [\"Project\", [").unwrap().1;
-        let menu = menu.split_once("  portfolio: [").unwrap().0;
-        let entries = menu.matches("[\"").count() - 3;
-        assert_eq!(entries, 9, "{menu}");
+        let menu = menu.split_once("  jlog: [").unwrap().0;
+        let (own, all) = menu.split_once("  portfolio: [\"Portfolio\", [").unwrap();
+        assert_eq!(own.matches("[\"").count() - 3, 9, "{own}");
+        assert_eq!(all.matches("[\"").count() - 1, 5, "{all}");
         let views = page.split_once("const VIEWS = {").unwrap().1;
-        let views = views.split_once("};").unwrap().0;
+        let views = views.split_once("};").unwrap().0.replace('"', "");
         for v in names(page, "const VIEWS = {") {
-            let of = views.split_once(&format!("{v}: [\"")).unwrap().1;
-            let of = of.split_once('"').unwrap().0;
+            let of = views.split_once(&format!("{v}: [")).unwrap().1;
+            let of = of.split_once(',').unwrap().0;
+            // a view of the Portfolio is on one of its pages, a view of a project on one of its own
+            let menu = if v.starts_with("lead-") { all } else { own };
             assert!(menu.contains(&format!("[\"{of}\", \"")), "{v}: {of}");
         }
     }
