@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::analyzer::{coverage_map, Analyzer};
@@ -40,7 +41,7 @@ struct Pick {
 }
 
 /// A test's latest result.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LastRun {
     pub status: String,
     /// Empty: only the result itself is known (see [`Analyzer::last_results`])
@@ -59,6 +60,8 @@ pub struct RecentRuns {
     pub days: HashMap<(String, String), String>,
     /// What could not be read, for the page: results may be missing or older than they should be.
     pub note: Option<String>,
+    /// Executions that are finished: tests without a result in them wait no longer
+    pub done: std::collections::BTreeSet<String>,
 }
 
 /// "The results of P-20 and P-21 could not be read…", for a page that shows results.
@@ -509,6 +512,11 @@ impl Analyzer {
         let recent = RecentRuns {
             runs: out,
             note: unread_note(&unread),
+            done: list
+                .iter()
+                .filter(|e| e.done)
+                .map(|e| e.key.clone())
+                .collect(),
             ..Default::default()
         };
         self.with_days(recent).await

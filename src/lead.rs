@@ -14,10 +14,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::analyzer::Analyzer;
-use crate::models::{Issue, TestRun};
+use crate::models::{Issue, TestRun, Version};
 use crate::release::RecentRuns;
 use crate::store::Store;
 use crate::types::{jql_list, match_types};
+
+/// Unreleased versions without a date that are read per project.
+const MOST_UNDATED: usize = 3;
 
 /// A project analysed longer ago than this is "stale".
 pub const STALE_DAYS: i64 = 7;
@@ -617,10 +620,10 @@ impl Analyzer {
         let mut out = Vec::new();
         let mut undated = 0;
         let mut planned: Vec<Vec<String>> = Vec::new();
-        for v in versions.iter().filter(|v| !v.released) {
+        for v in self.in_order(project, &versions).await {
             match days_until(&v.release_date, today) {
                 Some(d) if d > days => continue,
-                None if undated >= 3 => continue,
+                None if undated >= MOST_UNDATED => continue,
                 _ => {}
             }
             let mut issues = self
@@ -647,6 +650,13 @@ impl Analyzer {
             issues.retain(|i| !is_exec(i));
             issues.extend(execs);
             let mut r = release_status(project, v, &issues, &kinds, rows.as_ref(), today);
+            r["changed_at"] = json!(issues.iter().map(|i| &i.updated).max());
+            let trouble = |i: &&Issue| {
+                let bug = is_type(i, &kinds.bugs) || crate::bugs::is_bug_name(&i.issue_type);
+                !i.done && (bug || is_type(i, &kinds.ncrs))
+            };
+            let worst = |i: &&Issue| crate::notices::is_critical(i, &self.s.critical_severities);
+            r["critical"] = json!(issues.iter().filter(trouble).filter(worst).count());
             let late: Vec<String> = issues
                 .iter()
                 .filter(|i| is_exec(i) && !i.done)
@@ -680,6 +690,28 @@ impl Analyzer {
             with_unread(r, &unread);
         }
         Ok(out)
+    }
+
+    /// The unreleased versions. Of those without a date only a few are read: where there are
+    /// more, the ones something changed in lately come first.
+    async fn in_order<'a>(&self, project: &str, all: &'a [Version]) -> Vec<&'a Version> {
+        let mut open: Vec<&Version> = all.iter().filter(|v| !v.released).collect();
+        if open.iter().filter(|v| v.release_date.is_empty()).count() <= MOST_UNDATED {
+            return open;
+        }
+        let q = format!(
+            "project = \"{project}\" AND fixVersion in unreleasedVersions(\"{project}\") AND updated >= -30d ORDER BY updated DESC"
+        );
+        let recent = self.jira.search(&q, 100).await.unwrap_or_else(|e| {
+            tracing::warn!("recent changes in the versions of {project} not read: {e:#}");
+            vec![]
+        });
+        let place = |v: &&Version| {
+            let its = |i: &Issue| i.fix_versions.contains(&v.name);
+            recent.iter().position(its).unwrap_or(usize::MAX)
+        };
+        open.sort_by_cached_key(place);
+        open
     }
 
     /// The run counts of these executions. A failed test that passed in a later run is not among

@@ -1152,6 +1152,21 @@ pub struct Use {
     /// What the standard is about as a whole, for this product
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overview: Option<whole::Overview>,
+    /// The edition whose scope and tests were taken over
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Before>,
+    /// The id of the edition that is used in its place
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub replaced: String,
+}
+
+/// What a newer edition took over: clauses that kept their tests, and those that are new or
+/// changed.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Before {
+    pub name: String,
+    pub kept: usize,
+    pub changed: usize,
 }
 
 fn should() -> Strength {
@@ -1236,6 +1251,10 @@ impl Store {
             return Err(wrong("This is not a Jira issue key."));
         }
         self.change_use(project, id, |u| {
+            // an edition that is chosen again is in use, whatever took its place
+            if c.on && (!chapters.is_empty() || !items.is_empty()) {
+                u.replaced.clear();
+            }
             for ch in chapters {
                 match c.on {
                     true => u.chapters.insert(ch),

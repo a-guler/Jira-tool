@@ -542,6 +542,9 @@ impl JiraApi for Audited {
     fn forget(&self) {
         self.inner.forget()
     }
+    fn changes(&self) -> u64 {
+        self.inner.changes()
+    }
     async fn list_projects(&self) -> Result<Vec<Project>> {
         self.inner.list_projects().await
     }

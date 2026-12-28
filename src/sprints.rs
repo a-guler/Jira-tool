@@ -401,6 +401,7 @@ impl Analyzer {
             out.push(json!({
                 "key": s.key, "summary": s.summary, "type": s.issue_type, "status": s.status,
                 "done": s.done, "assignee": s.assignee, "priority": s.priority, "components": s.components,
+                "fix_versions": s.fix_versions,
                 "criteria": criteria(s).len(),
                 "tests": tests, "runs": runs, "pass": pass, "fail": fail, "test_state": state,
                 "category": category, "coverage_score": row.map(|r| r["coverage_score"].clone()),

@@ -39,6 +39,11 @@ pub trait JiraApi: Send + Sync {
     /// Forget what was read from Jira and kept for a while (see [`crate::jira_cache`]), so the
     /// next reads ask Jira again ("Read Jira again").
     fn forget(&self) {}
+    /// Counts what the app changed in Jira, and every [`Self::forget`]: what was read before the
+    /// last one may be out of date.
+    fn changes(&self) -> u64 {
+        0
+    }
     async fn list_projects(&self) -> Result<Vec<Project>>;
     async fn search(&self, jql: &str, limit: usize) -> Result<Vec<Issue>>;
     /// The issues `jql` finds with their history and comments. Without a history (a connection

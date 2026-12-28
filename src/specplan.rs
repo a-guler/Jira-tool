@@ -17,6 +17,7 @@ use crate::analyzer::{clip, language_rule, wait_cancelled, Analyzer, BudgetReach
 use crate::models::{Issue, SuggestedTest, TestStep};
 use crate::progress::{Stage, Tracker};
 use crate::specdoc::same_text;
+use crate::steps::{of_spec, state_now, Results, SpecCounts, Way};
 use crate::store::Draft;
 use crate::stories::{Criterion, StoryDraft};
 
@@ -1711,6 +1712,111 @@ impl Analyzer {
         Ok(v)
     }
 
+    /// Where a specification stands ([`crate::steps`]), with what the tests of each requirement
+    /// show. `linked`: the tests of each story in Jira, as the last analysis found them.
+    pub(crate) fn spec_way(
+        &self,
+        project: &str,
+        doc: &Value,
+        linked: &HashMap<String, Vec<String>>,
+        results: &Results,
+    ) -> Result<(Way, Vec<Value>)> {
+        let p = self.spec_plan(project, field(doc, "id"))?;
+        let reqs = requirement_map(doc);
+        let result = |k: &str| {
+            let l = results.last.get(k);
+            json!({"key": k, "result": l.map(|l| &l.status), "execution": l.map(|l| &l.execution),
+                   "waits": results.open.get(k)})
+        };
+        let mut c = SpecCounts::default();
+        let mut rows = vec![];
+        for r in counted(doc) {
+            let id = field(r, "id");
+            let of = |ids: &[String]| ids.iter().any(|q| q == id);
+            let stories = keys(&r["stories"]);
+            let mine: Vec<&PlanTest> = p
+                .tests
+                .iter()
+                .filter(|t| p.wanted(t) && of(&t.reqs))
+                .collect();
+            let known = keys(&r["tests"]).into_iter();
+            let known = known.chain(
+                stories
+                    .iter()
+                    .filter_map(|s| linked.get(s))
+                    .flatten()
+                    .cloned(),
+            );
+            let known = known.chain(mine.iter().map(|t| t.jira_key.clone()));
+            let in_jira: BTreeSet<String> = known.filter(|k| !k.is_empty()).collect();
+            let mut tests: Vec<Value> = in_jira.iter().map(|k| result(k)).collect();
+            let title = |k: &Value| {
+                let t = mine.iter().find(|t| k["key"] == t.jira_key.as_str());
+                t.map(|t| t.test.title.clone())
+            };
+            for t in &mut tests {
+                t["title"] = json!(title(t));
+            }
+            tests.extend(
+                mine.iter()
+                    .filter(|t| t.jira_key.is_empty())
+                    .map(|t| json!({"id": t.id, "title": t.test.title, "status": t.status})),
+            );
+            let planned: Vec<&PlanStory> = p
+                .stories
+                .iter()
+                .filter(|s| of(&s.reqs) && live(&s.status) && s.jira_key.is_empty())
+                .collect();
+            // the tests of an earlier text say nothing about the text of now
+            let old = mine.iter().any(|t| !p.outdated_test(t, &reqs).is_empty());
+            let checked = matches!(field(r, "status"), "covered" | "partial" | "missing");
+            let as_of_now = checked && !old;
+            let open = match field(r, "status") {
+                "covered" => false,
+                "partial" | "missing" => {
+                    // one that was written and rejected is a decision; so is one drafted elsewhere
+                    let known = p
+                        .stories
+                        .iter()
+                        .any(|s| of(&s.reqs) && s.status == "rejected");
+                    planned.is_empty() && r["gap"].is_null() && !known
+                }
+                _ => {
+                    c.requirements += 1;
+                    rows.push(requirement_row(r, &stories, &planned, tests, as_of_now));
+                    continue;
+                }
+            };
+            c.requirements += 1;
+            c.checked += 1;
+            c.without_story += usize::from(open);
+            let told = !stories.is_empty() || !planned.is_empty();
+            c.without_test += usize::from(told && tests.is_empty());
+            rows.push(requirement_row(r, &stories, &planned, tests, as_of_now));
+        }
+        for s in &p.stories {
+            c.stories += usize::from(live(&s.status) || s.status == "planned");
+            c.stories_open += usize::from(matches!(s.status.as_str(), "draft" | "planned"));
+            c.created += usize::from(s.status == "created");
+            if live(&s.status) {
+                c.outdated += usize::from(!p.outdated(s, &reqs).is_empty());
+                c.questions += match s.status.as_str() {
+                    "created" => 0,
+                    _ => s.questions.len(),
+                };
+            }
+        }
+        for t in p.tests.iter().filter(|t| p.wanted(t)) {
+            c.tests += 1;
+            c.tests_open += usize::from(t.status == "draft");
+            c.created += usize::from(t.status == "created");
+            c.outdated += usize::from(!p.outdated_test(t, &reqs).is_empty());
+        }
+        let r = ready(&p, usize::MAX);
+        c.ready = r.stories.len() + r.tests.len();
+        Ok((of_spec(doc, &c, &rows, results), rows))
+    }
+
     /// Approve, reject or reopen items of the plan. What is in Jira stays as it is.
     pub fn review_spec_plan(
         &self,
@@ -2787,6 +2893,24 @@ fn matrix(doc: &Value, p: &Plan) -> Vec<Value> {
                    "tests": old + mine.len() - e2e, "e2e": e2e})
         })
         .collect()
+}
+
+/// A requirement with its stories and tests, and what the tests show; `as_of_now`: it was checked
+/// against the stories, and its tests were written for the text it has now.
+fn requirement_row(
+    r: &Value,
+    stories: &[String],
+    planned: &[&PlanStory],
+    tests: Vec<Value>,
+    as_of_now: bool,
+) -> Value {
+    let drafts = planned.iter().map(|s| match s.summary.is_empty() {
+        true => &s.title,
+        false => &s.summary,
+    });
+    json!({"id": r["id"], "section": r["section"], "text": r["text"], "status": r["status"],
+           "gap": r["gap"], "stories": stories, "drafts": drafts.collect::<Vec<_>>(),
+           "state": state_now(&tests, as_of_now), "tests": tests})
 }
 
 /// How many items are in each state.

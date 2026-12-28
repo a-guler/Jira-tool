@@ -190,6 +190,9 @@ impl JiraApi for Cached {
         self.entries.locked().clear();
         self.inner.forget();
     }
+    fn changes(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
+    }
     async fn list_projects(&self) -> Result<Vec<Project>> {
         let inner = self.inner.clone();
         self.meta(

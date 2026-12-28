@@ -35,6 +35,7 @@ mod reading;
 mod repository;
 pub use portfolio::nightly_pass;
 mod standards;
+mod work;
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
 /// Turkish interface text (see the language switch in the page).
@@ -78,9 +79,9 @@ impl App {
     /// Test executions changed: the plans read before are out of date (the per-project copies
     /// stay as a fallback).
     fn plans_changed(&self) {
-        self.lead_cache
-            .locked()
-            .retain(|k, _| !(k.starts_with("plans:") && !k.contains(":project:")));
+        self.lead_cache.locked().retain(|k, _| {
+            !(k.starts_with("plans:") && !k.contains(":project:")) && !k.starts_with("work:")
+        });
     }
 
     /// Start from environment settings plus any saved in the database.
@@ -512,6 +513,7 @@ pub fn router(state: AppState) -> Router {
         .merge(reading::routes())
         .merge(repository::routes())
         .merge(standards::routes())
+        .merge(work::routes())
         .route(
             "/api/projects/{key}/specs",
             get(specs_saved)

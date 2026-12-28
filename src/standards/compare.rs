@@ -384,6 +384,23 @@ impl Store {
                     });
                 }
             }
+            w.replaced.clear();
+            Ok(())
+        })?;
+        // how much of the new edition goes through the steps again
+        let m = self.matrix(project, new, &BTreeMap::new())?;
+        let rows = m["rows"].as_array().map_or(0, Vec::len);
+        let open = m["totals"][crate::steps::NONE].as_u64().unwrap_or(0) as usize;
+        self.change_use(project, new, |w| {
+            w.before = Some(super::Before {
+                name: a.name.clone(),
+                kept: rows - open.min(rows),
+                changed: open,
+            });
+            Ok(())
+        })?;
+        self.change_use(project, old, |w| {
+            w.replaced = new.to_string();
             Ok(())
         })?;
         Ok((n, left))
