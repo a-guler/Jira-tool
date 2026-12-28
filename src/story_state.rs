@@ -302,7 +302,12 @@ impl Kinds {
                 ncr: self.is_ncr(&p.issue_type),
                 open: !p.done,
                 since: p.created.get(..10).unwrap_or_default().to_string(),
-                closed: p.resolved.clone(),
+                // closed by a status of the team's own, Jira may not say when: not later than
+                // its last change
+                closed: match p.resolved.is_empty() && p.done {
+                    true => p.updated.clone(),
+                    false => p.resolved.clone(),
+                },
             })
             .collect()
     }

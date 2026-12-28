@@ -253,6 +253,29 @@ async fn from_the_plan_to_passed() {
     assert!(row(&up.get("/api/projects/SHOP/tracking").await).is_none());
 }
 
+/// An NCR counts as closed by its status in some teams, and Jira does not say when that was.
+#[tokio::test]
+async fn an_ncr_without_a_date_of_its_resolution() {
+    let up = Up::new(false).await;
+    let ncr = |change: &dyn Fn(&mut jira_test_assistant::models::Issue)| {
+        let mut all = up.jira.issues.lock().unwrap();
+        change(all.iter_mut().find(|i| i.key == "SHOP-11").unwrap());
+    };
+    // changed last after the test failed two days ago
+    let day = |d: i64| {
+        let day = jira_test_assistant::dates::plus_days(jira_test_assistant::dates::today(), d);
+        format!("{day}T12:00:00.000+0000")
+    };
+    let (before, after) = (day(-9), day(-1));
+    ncr(&|i| (i.resolved, i.updated) = (String::new(), after.clone()));
+    assert_eq!(need(&up.state("SHOP-2").await).0, "retest");
+    // and before it: the fix did not hold
+    ncr(&|i| i.updated = before.clone());
+    let s = up.state("SHOP-2").await;
+    assert_eq!(need(&s).0, "report");
+    assert_eq!(s["need"]["problems"][0]["key"], "SHOP-11");
+}
+
 #[tokio::test]
 async fn a_changed_story_asks_for_its_tests() {
     let up = Up::new(false).await;

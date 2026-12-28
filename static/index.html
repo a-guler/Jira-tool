@@ -2481,7 +2481,7 @@ async function loadOverview(fresh) {
     if (o.projects.some(p => p.running)) { clearTimeout(loadOverview.t); loadOverview.t = setTimeout(() => { if (onPage("overview")) loadOverview(); }, 3000); }
     if (o.projects.length && !st.waits) { st.waits = true; readWaiting().then(ok => { st.waits = false; if (ok) drawHome(); }); }
   }, e => { st.over = { projects: [], error: e.message }; drawHome(); });
-  if (fresh === true || !st.work || Date.now() - st.workAt > 30000) api("/api/my-work", { fresh: fresh === true }).then(w => { Object.assign(st, { work: w, workAt: Date.now(), workError: "" }); drawHome(); }, e => { st.workError = e.message; drawHome(); });
+  if (fresh === true || !st.work || Date.now() - st.workAt > 30000) api("/api/my-work" + (fresh === true ? "?fresh=true" : "")).then(w => { Object.assign(st, { work: w, workAt: Date.now(), workError: "" }); drawHome(); }, e => { st.workError = e.message; drawHome(); });
   st.busy = true; drawHome();
   const ask = loadOverview.n = (loadOverview.n || 0) + 1;
   try {
@@ -7985,7 +7985,8 @@ const VERDICT = { ready: ["Ready", "ok"], ok: ["Story text OK", "ok"], needs_wor
 const PKIND = { missing_criteria: "Missing criteria", vague: "Vague", missing_limit: "Missing limit", missing_error: "Error case missing", conflict: "Conflict", dependency: "Dependency", too_big: "Too large" };
 
 // ---- where a story stands: the server works it out, and every page shows it with these
-const sinceDays = d => { const n = d ? Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d + "T00:00:00")) / 86400000) : null; return n == null || n < 0 ? "" : n === 0 ? "since today" : `for ${plural(n, "day")}`; };
+// "was opened today", "has been open for 2 days"
+const openSince = d => { const n = d ? Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d + "T00:00:00")) / 86400000) : null; return n == null || n < 0 ? "is open" : n === 0 ? "was opened today" : `has been open for ${plural(n, "day")}`; };
 const CHAIN_WORDS = { changed: "Its text changed after the tests were written", missing: "Its text is not complete", check: "Tests to check", none: "Not yet" };
 function storyChain(x) {
   // the names of the steps: "Run" is no button here
@@ -8001,7 +8002,7 @@ function needWords(n) {
   const p = n.problems?.[0], of = p ? `${p.ncr ? "NCR" : "Bug"} ${p.key}` : "", more = (n.problems?.length || 0) - 1;
   switch (n.act) {
     case "retest": return more > 0 ? `${of} and ${more} more are fixed: test again` : `${of} is fixed: test again`;
-    case "wait": return more > 0 ? `${of} and ${more} more are open` : [`${of} is open`, sinceDays(p?.since)].filter(Boolean).join(" ");
+    case "wait": return more > 0 ? `${of} and ${more} more are open` : `${of} ${openSince(p?.since)}`;
     case "check": return n.at ? `The story changed on ${fmtDay(n.at.slice(0, 10))}: ${plural(n.n, "test")} to check` : `The story changed: ${plural(n.n, "test")} to check`;
     case "report": return p ? `${plural(n.n, "test")} failed again: ${of} is closed` : `${plural(n.n, "test")} failed, not reported yet`;
     case "run": return `${plural(n.n, "test")} to run`;

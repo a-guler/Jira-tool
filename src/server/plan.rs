@@ -99,9 +99,16 @@ async fn create(
     Ok(Json(made))
 }
 
+#[derive(Deserialize)]
+struct Again {
+    /// Read Jira again, also what is kept for a few minutes
+    #[serde(default)]
+    fresh: bool,
+}
+
 /// What is to do now in the pinned projects: your open test executions, your failed tests whose
 /// NCR or bug is fixed, and the drafts to review.
-async fn my_work(State(app): State<AppState>) -> ApiResult<Json<Value>> {
+async fn my_work(State(app): State<AppState>, Query(q): Query<Again>) -> ApiResult<Json<Value>> {
     let a = app.get();
     let prefs = app.prefs();
     let mut keys: Vec<String> = prefs.pinned.iter().map(|p| p.key.clone()).collect();
@@ -122,7 +129,7 @@ async fn my_work(State(app): State<AppState>) -> ApiResult<Json<Value>> {
     }
     let (me, plans) = tokio::join!(
         a.jira.myself(),
-        lead_data_of(&app, "plans", keys.clone(), false)
+        lead_data_of(&app, "plans", keys.clone(), q.fresh)
     );
     let me = me.unwrap_or_else(|e| {
         tracing::warn!("your Jira user not read: {e:#}");
