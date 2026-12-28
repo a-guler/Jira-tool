@@ -893,6 +893,20 @@ impl JiraApi for Audited {
     async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
         self.inner.transitions(key).await
     }
+    async fn edit_fields(&self, key: &str) -> Result<Vec<CreateField>> {
+        self.inner.edit_fields(key).await
+    }
+    async fn enter_fields(&self, key: &str, fields: &serde_json::Map<String, Value>) -> Result<()> {
+        self.inner.enter_fields(key, fields).await?;
+        let all = self.inner.fields().await.unwrap_or_default();
+        let name = |id: &String| {
+            let known = all.iter().find(|(i, _)| i == id);
+            known.map_or(id.clone(), |(_, name)| name.clone())
+        };
+        let names: Vec<String> = fields.keys().map(name).collect();
+        self.log("fields entered", key, names.join(", "));
+        Ok(())
+    }
     async fn change_status(
         &self,
         key: &str,

@@ -1406,10 +1406,11 @@ function needWidget(f) {
 // { box, valid, get }. `none`: the text of the choice that changes nothing (null: one is needed).
 function statusPicker(key, none, on) {
   const box = el("div", { class: "st-pick" }), at = el("div"); let ways = [], pick = null, need = [];
-  const way = () => ways.find(w => w.id === pick?.value);
+  let more = [];
+  const way = () => ways.find(w => w.id === pick?.value), row = x => el("label", { class: "ask-label" }, el("span", { translate: "no" }, x.f.name), x.w.box);
   const draw = () => {
-    need = (way()?.fields || []).map(f => ({ f, w: needWidget(f) }));
-    fill(at, need.map(x => el("label", { class: "ask-label" }, el("span", { translate: "no" }, x.f.name), x.w.box)));
+    [need, more] = ["fields", "more"].map(k => (way()?.[k] || []).map(f => ({ f, w: needWidget(f) })));
+    fill(at, need.map(row), more.length ? el("details", { class: "st-more" }, el("summary", {}, `Other fields (${more.length})`), more.map(row)) : null);
     on?.(way());
   };
   fill(box, el("div", { class: "muted" }, "Reading the possible changes of status from Jira…"));
@@ -1421,14 +1422,29 @@ function statusPicker(key, none, on) {
   }).catch(e => fill(box, el("div", { class: "s-mid" }, "The changes of status could not be read: ", el("span", {}, e.message))));
   const valid = () => {
     if (none == null && !way()) { pick?.focus(); return false; }
-    const miss = need.filter(x => { const v = x.w.get(), no = Array.isArray(v) ? !v.length : !v; x.w.box.classList.toggle("invalid", no); return no; });
-    miss[0]?.w.box.querySelector("input, select, textarea, button")?.focus();
-    return !miss.length;
+    return filledIn(need.filter(x => x.f.must));
   };
-  return { box, valid, get: () => way() && { id: way().id, to: way().to, fields: Object.fromEntries(need.map(x => [x.f.id, x.w.get()])) } };
+  return { box, valid, get: () => way() && { id: way().id, to: way().to, fields: enteredIn([...need, ...more]) } };
 }
+const noValue = v => Array.isArray(v) ? !v.length : !v;
+const enteredIn = l => Object.fromEntries(l.map(x => [x.f.id, x.w.get()]).filter(([, v]) => !noValue(v)));
+// Marks the fields without a value and goes to the first of them.
+function filledIn(l) {
+  const miss = l.filter(x => { const no = noValue(x.w.get()); x.w.box.classList.toggle("invalid", no); return no; });
+  miss[0]?.w.box.querySelector("input, select, textarea, button")?.focus();
+  return !miss.length;
+}
+// Changes the status. Jira may refuse it because a rule of its workflow asks for more fields:
+// they are asked for, and the change is sent again with them.
 async function setStatus(key, change) {
-  const r = await api(`/api/projects/${project()}/issues/${key}/status`, { method: "POST", body: JSON.stringify({ id: change.id, fields: change.fields }) });
+  const at = `/api/projects/${project()}/issues/${key}/status`; let fields = change.fields, r;
+  while ((r = await api(at, { method: "POST", body: JSON.stringify({ id: change.id, fields }) })).needs) {
+    const l = r.needs.map(f => ({ f, w: needWidget(f) }));
+    const ok = await ask([`Jira did not change the status yet. It asks for ${l.length === 1 ? "this field" : "these fields"}:`, /^( ?[^.]+ is required\.)+$/.test(r.said) ? null : r.said], { title: `Set ${key} to ${r.status}`, ok: `Set ${r.status} in Jira`, valid: () => filledIn(l),
+      extra: el("div", { class: "st-pick" }, l.map(x => el("label", { class: "ask-label" }, el("span", { translate: "no" }, x.f.name), x.w.box))) });
+    if (!ok) throw new Error(r.said);
+    fields = { ...fields, ...enteredIn(l) };
+  }
   return r.dry_run ? `Dry run: the status of ${key} was not changed in Jira.` : `${key}: status is now ${r.status}.`;
 }
 // The project's open test plans, to put a new execution into one; hidden while there is none.
@@ -5345,7 +5361,7 @@ function execCard(key, s) {
 
 // ------------------------------------------------------------ changes in Jira (audit trail)
 const JLOG_ACTIONS = { created: "Created", "test steps": "Test steps added", linked: "Linked", unlinked: "Link removed", "field changed": "Field changed",
-  commented: "Commented", "test set changed": "Test set changed", "status changed": "Status changed", "test steps changed": "Test steps changed", "test plan set": "Put into test plan", "tests added to plan": "Tests added to test plan", "tests added": "Tests added to execution", "defect added": "Defect added to run",
+  commented: "Commented", "test set changed": "Test set changed", "status changed": "Status changed", "fields entered": "Fields filled in", "test steps changed": "Test steps changed", "test plan set": "Put into test plan", "tests added to plan": "Tests added to test plan", "tests added": "Tests added to execution", "defect added": "Defect added to run",
   "result saved": "Result sent to Xray", "file attached": "File attached", assigned: "Assigned", "precondition added": "Pre-Condition added", "epic set": "Put under epic", "knowledge shared": "Knowledge shared", "knowledge removed": "Shared knowledge removed" };
 // Undo one change from the history (the undo is a change of its own, so it can be undone too).
 async function undoJira(r, btn) {

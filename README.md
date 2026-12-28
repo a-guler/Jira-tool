@@ -383,7 +383,9 @@ recurred, whose corrective action is weak or that has no test, the button is not
 asks you to confirm first.
 
 The same dialog can change the **status of the NCR in Jira**: it offers the changes your workflow allows
-now, and asks for the fields Jira requires for them (such as *Resolution*). *Leave it unchanged* is
+now, and asks for the fields Jira requires for them (such as *Resolution*). A rule of your workflow may require more
+fields, which Jira names only when it refuses the change: the app then asks for them, sends the change again, and asks for them
+from the start the next time. *Other fields* holds the rest of what Jira offers with the change. *Leave it unchanged* is
 preselected. For an NCR that is verified already, use **Change status…**.
 
 In **Field suggestions**, *Apply…* shows the issue, the field and the value before and after, and

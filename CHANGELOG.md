@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.0.1
+- Changing the status in Jira: when your Jira requires more fields than it announces (for example a verification method or comments), the app now asks for them and sends the change again. The next time they are in the dialog from the start.
+- Jira answers "429 Too Many Requests": the app now keeps to the rate that your Jira allows instead of asking again at once.
+- Fewer requests to Jira: pages that need the same data at the same time read it once.
+
+### Türkçe
+- Jira'da durum değiştirme: Jira'nız bildirdiğinden fazla alan istediğinde (örneğin doğrulama yöntemi veya yorumları) uygulama artık bu alanları soruyor ve değişikliği yeniden gönderiyor. Bir sonraki seferde bu alanlar pencerede baştan yer alıyor.
+- Jira "429 Too Many Requests" yanıtı verdiğinde uygulama artık hemen yeniden sormak yerine Jira'nızın izin verdiği hıza uyuyor.
+- Jira'ya daha az istek: aynı veriye aynı anda ihtiyaç duyan sayfalar bu veriyi bir kez okuyor.
+
 ## 1.0.0
 - Menu of a project: follows the work: Define, Design tests, Run tests, Release. Pages that are needed rarely are under "More", which is closed at first.
 - NCRs: one page in place of two. It lists the resolved NCRs whose fix is not verified and the open ones; after "Check resolved NCRs" the findings and the verification tests are in the details of each NCR.

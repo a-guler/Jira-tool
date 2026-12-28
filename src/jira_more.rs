@@ -33,19 +33,38 @@ pub struct Transition {
     /// The fields Jira requires for it (a resolution, say).
     #[serde(skip)]
     pub required: Vec<CreateField>,
+    /// The other fields on its screen. A rule of the workflow may ask for them all the same: Jira
+    /// says so only when the change is made without them.
+    #[serde(skip)]
+    pub optional: Vec<CreateField>,
 }
+
+/// On the screen of a change of status, but nothing to fill in here.
+const NOT_ENTERED: &[&str] = &[
+    "attachment",
+    "issuelinks",
+    "worklog",
+    "timetracking",
+    "project",
+    "issuetype",
+    "summary",
+    "description",
+];
 
 /// The changes of status in Jira's answer.
 pub fn parse_transitions(v: &Value) -> Vec<Transition> {
-    let of = |t: &Value| Transition {
-        id: str_at(t, &["id"]).to_string(),
-        name: str_at(t, &["name"]).to_string(),
-        to: str_at(t, &["to", "name"]).to_string(),
-        done: str_at(t, &["to", "statusCategory", "key"]) == "done",
-        required: parse_create_fields(t)
-            .into_iter()
-            .filter(|f| f.required)
-            .collect(),
+    let of = |t: &Value| {
+        let (required, optional) = parse_create_fields(t).into_iter().partition(|f| f.required);
+        let mut optional: Vec<CreateField> = optional;
+        optional.retain(|f| !NOT_ENTERED.contains(&f.id.as_str()) && !f.name.is_empty());
+        Transition {
+            id: str_at(t, &["id"]).to_string(),
+            name: str_at(t, &["name"]).to_string(),
+            to: str_at(t, &["to", "name"]).to_string(),
+            done: str_at(t, &["to", "statusCategory", "key"]) == "done",
+            required,
+            optional,
+        }
     };
     let all = v["transitions"].as_array().into_iter().flatten().map(of);
     all.filter(|t| !t.id.is_empty()).collect()
@@ -159,6 +178,11 @@ impl JiraClient {
         fields: &Map<String, Value>,
     ) -> Result<()> {
         let mut body = json!({"transition": {"id": id}});
+        let mut fields = fields.clone();
+        // a comment is added, not set
+        if let Some(text) = fields.remove("comment") {
+            body["update"] = json!({"comment": [{"add": {"body": text}}]});
+        }
         if !fields.is_empty() {
             body["fields"] = json!(fields);
         }

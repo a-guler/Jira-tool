@@ -23,6 +23,9 @@ use serde_json::{json, Value};
 struct World {
     steps: BTreeMap<u64, Value>,
     status: String,
+    /// The workflow asks for more than the fields of a change say
+    strict: bool,
+    revision: String,
     plan_of: Vec<String>,
     plan_tests: Vec<String>,
     /// The plan of the execution does not change, and nothing is said.
@@ -100,7 +103,10 @@ async fn answer(State(w): State<W>, method: Method, uri: Uri, body: Bytes) -> Re
                 json!({"id": "7", "name": "Verify", "to": {"name": "Verified", "statusCategory": {"key": "done"}},
                     "fields": {"resolution": {"required": true, "name": "Resolution", "schema": {"type": "resolution"},
                                "allowedValues": [{"id": "1", "name": "Fixed"}]},
-                               "comment": {"required": false, "name": "Comment"}}}),
+                               "comment": {"required": false, "name": "Comment"},
+                               "customfield_21": {"required": false, "name": "Checked by means of", "schema": {"type": "option"},
+                                   "allowedValues": [{"id": "31", "value": "Test"}]},
+                               "attachment": {"required": false, "name": "Attachment"}}}),
                 json!({"id": "8", "name": "Reopen", "to": {"name": "Resolved"}, "fields": {}}),
             ];
             all.retain(|t| t["to"]["name"] != w.status.as_str());
@@ -110,10 +116,33 @@ async fn answer(State(w): State<W>, method: Method, uri: Uri, body: Bytes) -> Re
             if sent["transition"]["id"] == "7" && sent["fields"]["resolution"]["id"] != "1" {
                 return StatusCode::BAD_REQUEST.into_response();
             }
+            // rules of the workflow, of which the fields say nothing
+            let mut errors = serde_json::Map::new();
+            if w.strict && sent["fields"]["customfield_21"]["id"] != "31" {
+                errors.insert("customfield_21".into(), json!("Checked by means of is required."));
+            }
+            if w.strict && w.revision.is_empty() {
+                errors.insert("customfield_22".into(), json!("Checked in is required."));
+            }
+            if w.strict && sent["update"]["comment"][0]["add"]["body"] != "Passed" {
+                errors.insert("comment".into(), json!("A comment is required."));
+            }
+            if sent["transition"]["id"] == "7" && !errors.is_empty() {
+                let e = json!({"errorMessages": [], "errors": errors});
+                return (StatusCode::BAD_REQUEST, Json(e)).into_response();
+            }
             w.status = match sent["transition"]["id"].as_str() {
                 Some("7") => "Verified".into(),
                 _ => "Resolved".into(),
             };
+            done
+        }
+        "api/2/issue/P-5/editmeta" => Json(json!({"fields": {
+            "customfield_22": {"required": false, "name": "Checked in", "schema": {"type": "string"}},
+        }}))
+        .into_response(),
+        "api/2/issue/P-5" if !get => {
+            w.revision = sent["fields"]["customfield_22"].as_str().unwrap().into();
             done
         }
         "api/2/issue/P-9" if get => {
@@ -160,6 +189,8 @@ async fn up() -> (Arc<dyn JiraApi>, Arc<Store>, W) {
     let w = Arc::new(Mutex::new(World {
         steps: [one(1, "Open"), one(2, "Search"), one(3, "Buy")].into(),
         status: "Resolved".into(),
+        strict: false,
+        revision: String::new(),
         plan_of: vec![],
         plan_tests: vec!["P-1".into()],
         plan_stays: false,
@@ -232,10 +263,8 @@ async fn steps_written_in_part_are_told_and_can_be_put_back() {
     assert_eq!(store.jira_log("P", 100).unwrap().len(), n);
 }
 
-#[tokio::test]
-async fn a_status_changes_with_what_jira_requires() {
-    let (jira, store, _) = up().await;
-    let a = Analyzer {
+fn analyzer(jira: &Arc<dyn JiraApi>, store: &Arc<Store>) -> Analyzer {
+    Analyzer {
         s: Settings {
             dry_run: false,
             jira_deployment: JiraDeployment::Server,
@@ -245,7 +274,64 @@ async fn a_status_changes_with_what_jira_requires() {
         ai: Arc::new(DemoAi),
         store: store.clone(),
         embedder: None,
+    }
+}
+
+/// A rule of the workflow asks for fields that Jira does not name before: the app asks for them,
+/// one of them not even on the screen of the change, and the next time from the start.
+#[tokio::test]
+async fn a_status_changes_with_what_a_rule_of_the_workflow_asks_for() {
+    let (jira, store, w) = up().await;
+    w.lock().unwrap().strict = true;
+    let a = analyzer(&jira, &store);
+    let ids = |v: &Value| -> Vec<String> {
+        let l = v.as_array().unwrap().iter();
+        l.map(|f| f["id"].as_str().unwrap().to_string()).collect()
     };
+    let now = a.status_changes("P-5").await.unwrap();
+    assert_eq!(ids(&now["changes"][0]["fields"]), ["resolution"]);
+    assert_eq!(
+        ids(&now["changes"][0]["more"]),
+        ["comment", "customfield_21"]
+    );
+    let fields = json!({"resolution": "1"});
+    let r = a.change_status_of("P-5", "7", fields.as_object().unwrap());
+    let r = r.await.unwrap();
+    assert_eq!(
+        ids(&r["needs"]),
+        ["comment", "customfield_21", "customfield_22"],
+        "{r}"
+    );
+    assert_eq!(r["needs"][0]["widget"], "area");
+    assert_eq!(r["needs"][1]["widget"], "select");
+    assert!(r["said"]
+        .as_str()
+        .unwrap()
+        .contains("Checked in is required"));
+    assert_eq!(w.lock().unwrap().status, "Resolved");
+    // asked for from the start now
+    let now = a.status_changes("P-5").await.unwrap();
+    let all = &now["changes"][0]["fields"];
+    let want = ["resolution", "comment", "customfield_21", "customfield_22"];
+    assert_eq!(ids(all), want);
+    assert_eq!(
+        (&all[0]["must"], &all[1]["must"]),
+        (&json!(true), &json!(false))
+    );
+    let fields = json!({"resolution": "1", "comment": "Passed", "customfield_21": "31", "customfield_22": "2.4"});
+    let r = a.change_status_of("P-5", "7", fields.as_object().unwrap());
+    assert_eq!(r.await.unwrap()["status"], "Verified");
+    let w = w.lock().unwrap();
+    assert_eq!(
+        (w.status.as_str(), w.revision.as_str()),
+        ("Verified", "2.4")
+    );
+}
+
+#[tokio::test]
+async fn a_status_changes_with_what_jira_requires() {
+    let (jira, store, _) = up().await;
+    let a = analyzer(&jira, &store);
     let now = a.status_changes("P-5").await.unwrap();
     assert_eq!(now["status"], "Resolved");
     assert_eq!(now["changes"].as_array().unwrap().len(), 1);

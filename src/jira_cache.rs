@@ -9,12 +9,15 @@
 //! - lists of issues and test results for [`READ_TTL`], and none of them after the app changes
 //!   anything in Jira.
 //!
+//! Two pages that ask for the same thing at the same time share one read.
+//!
 //! Reading one issue by key is never kept: it is cheap, and a change must start from what Jira
 //! has now (the Jira changes log records the value before it for Undo). "Read Jira again" in the
 //! app forgets everything ([`JiraApi::forget`]).
 use std::any::Any;
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -49,6 +52,10 @@ pub struct Cached {
     reading: Reading,
     ncr_types: Vec<String>,
     entries: Mutex<HashMap<String, Entry>>,
+    /// What is being read now: who asks for the same waits for that answer.
+    reading_now: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Counts the changes in Jira: an answer from before the last one is not kept.
+    changes: AtomicU64,
 }
 
 impl Cached {
@@ -87,7 +94,18 @@ impl Cached {
             reading: Reading::default(),
             ncr_types: vec![],
             entries: Mutex::new(HashMap::new()),
+            reading_now: Mutex::new(HashMap::new()),
+            changes: AtomicU64::new(0),
         }
+    }
+
+    fn kept<T: Clone + 'static>(&self, key: &str) -> Option<T>
+    where
+        T: Send + Sync,
+    {
+        let m = self.entries.locked();
+        let (at, ttl, v) = m.get(key)?;
+        (at.elapsed() < *ttl).then(|| v.downcast_ref::<T>().cloned())?
     }
 
     /// The answer kept under `key` while it is fresh, else `read`'s (kept when it succeeds).
@@ -96,14 +114,24 @@ impl Cached {
         T: Clone + Send + Sync + 'static,
         F: Future<Output = Result<T>>,
     {
-        if let Some((at, ttl, v)) = self.entries.locked().get(&key) {
-            if at.elapsed() < *ttl {
-                if let Some(v) = v.downcast_ref::<T>() {
-                    return Ok(v.clone());
-                }
-            }
+        if let Some(v) = self.kept(&key) {
+            return Ok(v);
         }
+        let turn = {
+            let mut now = self.reading_now.locked();
+            // those nobody waits for any more
+            now.retain(|_, t| Arc::strong_count(t) > 1);
+            now.entry(key.clone()).or_default().clone()
+        };
+        let _turn = turn.lock().await;
+        if let Some(v) = self.kept(&key) {
+            return Ok(v);
+        }
+        let before = self.changes.load(Ordering::SeqCst);
         let v = read.await?;
+        if self.changes.load(Ordering::SeqCst) != before {
+            return Ok(v);
+        }
         let mut m = self.entries.locked();
         if m.len() >= MAX_ENTRIES {
             m.retain(|_, (at, ttl, _)| at.elapsed() < *ttl);
@@ -125,6 +153,7 @@ impl Cached {
 
     /// After a change in Jira: lists and test results are read again.
     fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
         self.entries.locked().retain(|k, _| k.starts_with("meta:"));
     }
 
@@ -160,6 +189,7 @@ pub fn created_lately(project: &str, issue_type: &str, minutes: i64) -> String {
 #[async_trait]
 impl JiraApi for Cached {
     fn forget(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
         self.entries.locked().clear();
         self.inner.forget();
     }
@@ -474,6 +504,18 @@ impl JiraApi for Cached {
     }
     async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
         self.inner.transitions(key).await
+    }
+    async fn edit_fields(&self, key: &str) -> Result<Vec<CreateField>> {
+        self.inner.edit_fields(key).await
+    }
+    async fn enter_fields(
+        &self,
+        key: &str,
+        fields: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        let r = self.inner.enter_fields(key, fields).await;
+        self.changed();
+        r
     }
     async fn change_status(
         &self,

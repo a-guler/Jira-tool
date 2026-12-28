@@ -87,6 +87,9 @@ impl Kind {
 fn widget(f: &CreateField) -> &'static str {
     let custom = f.custom.rsplit(':').next().unwrap_or_default();
     let list = !f.options.is_empty();
+    if f.id == "comment" {
+        return "area";
+    }
     match f.kind.as_str() {
         "option-with-child" if list => "cascade",
         "array" if list => "multi",

@@ -801,7 +801,20 @@ status and resolution, and the versions. `Tally::figures` counts by any rules. `
 `PUT /api/reading` saves (admin token as for the settings) and says whether the Portfolio must be read again (`closed` and `cancelled`
 decide which issues it keeps).
 
+**Pace.** Jira Data Center gives a user a budget of requests that is filled up at a fixed rate and names both in every answer
+(`X-RateLimit-Remaining`, `-FillRate`, `-Interval-Seconds`), but often `Retry-After: 0`. When little of it is left, or after a 429,
+`Pace` sends one request per interval; without these headers it starts at 0.2 s and doubles while requests are refused. It goes back
+to full speed when the budget has recovered or after a run of good answers. A refusal is logged once, not for every request on its way.
+
+### Changing a status (`status_change.rs`)
+`expand=transitions.fields` names the fields a change requires, not those a workflow validator asks for. When Jira answers 400 and
+names fields of the change's screen (or, else, of the issue's edit screen, `editmeta`), `POST …/issues/{issue}/status` answers
+`{needs, said, status}` with nothing changed; the page asks for them (`setStatus`) and sends the change again. They are kept per project
+and change (`status-fields:KEY`) and offered from the start afterwards. Fields that are only on the edit screen are written before the change.
+
 ### Reading Jira once for several pages (`jira_cache.rs`)
+Requests for the same thing at the same time share one read; an answer that was on its way during a change in Jira is not kept.
+
 `build_backends` wraps the Jira client (and the demo) in `Cached`, under `Audited`. It keeps answers
 in a map of `key → (read at, ttl, Arc<dyn Any>)`: issue types, versions, components, priorities,
 severities, link types, fields, the precondition field, sprints, projects and you for `META_TTL`

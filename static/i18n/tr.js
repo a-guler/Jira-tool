@@ -2537,6 +2537,10 @@ window.I18N_TR = {
     "Comparing requirements with capabilities": "Gereksinimler yeteneklerle karşılaştırılıyor",
     "Comparison of products and projects": "Ürün ve proje karşılaştırması",
     "no relation to compare: define the products in use first": "karşılaştırılacak ilişki yok: önce kullanılan ürünleri tanımlayın",
+    // 1.0.1: fields a workflow asks for
+    "Jira did not change the status yet. It asks for this field:": "Jira durumu henüz değiştirmedi. Şu alanı istiyor:",
+    "Jira did not change the status yet. It asks for these fields:": "Jira durumu henüz değiştirmedi. Şu alanları istiyor:",
+    "Fields filled in": "Alanlar dolduruldu",
     // 1.0: from the story to the release
     "Define": "Tanımla",
     "Releases and testing": "Sürümler ve testler",
@@ -3628,6 +3632,7 @@ window.I18N_TR = {
     [/^(.+) copied\. Paste it into Jira's issue search, or into a Test Plan \/ Test Execution\.$/, "$1 kopyalandı. Jira'nın kayıt aramasına veya bir Test Plan / Test Execution'a yapıştırın."],
     // changes to existing issues: status, steps, test plan, links; the access token
     [/^Mark verified and set (.+) in Jira$/, "Doğrulandı olarak işaretle ve Jira'da $1 yap"], [/^Change the status of (\S+)$/, "Durumu değiştir: $1"],
+    [/^Set (\S+) to (.+)$/, "$1: durumu $2 yap"], [/^Set (.+) in Jira$/, "Jira'da $1 yap"], [/^Other fields \((\d+)\)$/, "Diğer alanlar ($1)"],
     [/^(\S+): status is now (.+)\.$/, "$1: yeni durum $2."], [/^Dry run: the status of (\S+) was not changed in Jira\.$/, "Deneme modu: $1 kaydının durumu Jira'da değiştirilmedi."],
     [/^(\S+) is marked verified, but its status in Jira was not changed: (.+)$/s, (m, k, e) => `${k} doğrulandı olarak işaretlendi ancak Jira'daki durumu değiştirilmedi: ${tr1(e)}`],
     [/^Jira does not offer this change of status for (\S+) any more\. Open the dialog again$/, "Jira $1 için bu durum değişikliğini artık sunmuyor. Pencereyi yeniden açın"],

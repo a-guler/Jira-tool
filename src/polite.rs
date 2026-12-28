@@ -5,6 +5,10 @@
 //! slow down, pauses every request for as long as the server asks (`Retry-After`, else a growing
 //! back-off) and tries again, so a page that reads many projects still gets its answers.
 //!
+//! Jira Data Center gives each user a budget of requests that is filled up at a fixed rate, and
+//! says both in every answer. When little is left, or after a 429, requests follow each other at
+//! that rate ([`Pace`]) in place of being refused and sent again.
+//!
 //! What is sent again depends on the request. One that only reads is also repeated when a proxy
 //! failed (502, 504) or the connection broke, so one lost page does not end a long analysis. One
 //! that creates something is repeated only after 429, which says that it was not handled: behind
@@ -31,6 +35,12 @@ const READ_WAIT: Duration = Duration::from_millis(400);
 /// Shortest wait for a busy server, which doubles with each try: Jira Data Center often says
 /// "Retry-After: 0", and all tries would be over before it accepts requests again.
 const BUSY_WAIT: Duration = Duration::from_millis(100);
+/// Between two requests after the first refusal, when the server does not name its rate. It
+/// doubles while requests are still refused, up to [`SLOWEST`].
+const SLOWER: Duration = Duration::from_millis(200);
+const SLOWEST: Duration = Duration::from_secs(5);
+/// Answers in a row without a refusal after which requests may follow twice as fast.
+const GOOD: u32 = 20;
 /// Longest single wait.
 const MAX_WAIT: Duration = Duration::from_secs(60);
 
@@ -43,8 +53,94 @@ pub async fn quick<F: std::future::Future>(work: F) -> F::Output {
     QUICK.scope((), work).await
 }
 
+/// How fast requests may follow each other.
+#[derive(Default)]
+struct Pace {
+    /// Time from one request to the next; zero: as they come.
+    every: Duration,
+    next: Option<Instant>,
+    /// When it was slowed down last: refusals of requests sent before that say nothing new.
+    slowed: Option<Instant>,
+    good: u32,
+}
+
+impl Pace {
+    /// Learn from an answer to a request sent at `began`. True: it was slowed down.
+    fn learn(&mut self, busy: bool, budget: Option<Budget>, began: Instant, now: Instant) -> bool {
+        if busy {
+            if self.slowed.is_some_and(|t| began <= t) {
+                return false;
+            }
+            self.every = match budget {
+                Some(b) => b.every,
+                None => (self.every * 2).clamp(SLOWER, SLOWEST),
+            };
+            (self.slowed, self.good) = (Some(now), 0);
+            return true;
+        }
+        match budget {
+            Some(b) if b.left <= MAX_PARALLEL as u64 => self.every = b.every,
+            Some(b) if b.left > 2 * MAX_PARALLEL as u64 => self.every = Duration::ZERO,
+            Some(_) => {}
+            None if self.every.is_zero() => {}
+            None => {
+                self.good += 1;
+                if self.good >= GOOD {
+                    self.good = 0;
+                    self.every /= 2;
+                    if self.every < SLOWER / 2 {
+                        self.every = Duration::ZERO;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// When the next request may be sent.
+    fn turn(&mut self, now: Instant) -> Instant {
+        if self.every.is_zero() {
+            self.next = None;
+            return now;
+        }
+        let at = self.next.map_or(now, |t| t.max(now));
+        self.next = Some(at + self.every);
+        at
+    }
+}
+
+/// What Jira Data Center says about the budget of requests of a user.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Budget {
+    left: u64,
+    /// The rate at which it is filled up, as the time for one request.
+    every: Duration,
+}
+
+impl Budget {
+    fn of(resp: &Response) -> Option<Self> {
+        let n = |name: &str| -> Option<f64> {
+            let v = resp.headers().get(name)?.to_str().ok()?;
+            v.trim().parse().ok().filter(|n: &f64| n.is_finite())
+        };
+        let (every, fill) = (
+            n("x-ratelimit-interval-seconds")?,
+            n("x-ratelimit-fillrate")?,
+        );
+        if every <= 0.0 || fill <= 0.0 {
+            return None;
+        }
+        let secs = (every / fill).min(SLOWEST.as_secs_f64());
+        Some(Self {
+            left: n("x-ratelimit-remaining")?.max(0.0) as u64,
+            every: Duration::from_secs_f64(secs),
+        })
+    }
+}
+
 pub struct Gate {
     slots: Semaphore,
+    pace: Mutex<Pace>,
     /// While the server is limiting: when requests may continue.
     paused_until: Mutex<Option<Instant>>,
     /// Times a request was retried after 429 / 503.
@@ -80,6 +176,7 @@ impl Gate {
     pub fn new(first_wait: Duration) -> Self {
         Self {
             slots: Semaphore::new(MAX_PARALLEL),
+            pace: Mutex::new(Pace::default()),
             paused_until: Mutex::new(None),
             retries: AtomicU64::new(0),
             first_wait,
@@ -97,6 +194,17 @@ impl Gate {
                 Some(t) if t > Instant::now() => tokio::time::sleep_until(t).await,
                 _ => return,
             }
+        }
+    }
+
+    /// Wait until this request may be sent.
+    async fn take_turn(&self) {
+        self.wait_if_paused().await;
+        let now = Instant::now();
+        let at = self.pace.locked().turn(now);
+        if at > now {
+            tokio::time::sleep_until(at).await;
+            self.wait_if_paused().await;
         }
     }
 
@@ -137,17 +245,17 @@ impl Gate {
             let (http, req) = req.build_split();
             let req = req?;
             let does = does.unwrap_or_else(|| Does::of(req.method(), req.url().path()));
-            let (began, asked) = (
-                Instant::now(),
-                format!("{} {}", req.method(), req.url().path()),
-            );
-            let got = {
+            let asked = format!("{} {}", req.method(), req.url().path());
+            let (began, got) = {
                 let _slot = self.slots.acquire().await.expect("gate closed");
-                match http.execute(req).await {
+                self.take_turn().await;
+                let began = Instant::now();
+                let got = match http.execute(req).await {
                     // with its body: a connection may break in the middle of it
                     Ok(r) if does == Does::Read && r.status().is_success() => whole(r).await,
                     r => r,
-                }
+                };
+                (began, got)
             };
             tracing::debug!(
                 "{asked} answered {} in {:.1} s",
@@ -179,6 +287,11 @@ impl Gate {
                 StatusCode::SERVICE_UNAVAILABLE => does != Does::Add,
                 _ => false,
             };
+            let (slowed, every) = {
+                let mut p = self.pace.locked();
+                let slowed = p.learn(busy, Budget::of(&resp), began, Instant::now());
+                (slowed, p.every)
+            };
             if !busy || attempt + 1 >= tries {
                 return Ok(resp);
             }
@@ -187,12 +300,16 @@ impl Gate {
                 .map(|w| w.max(BUSY_WAIT * 2u32.pow(attempt.min(6))))
                 .unwrap_or(backoff)
                 .min(longest);
-            tracing::warn!(
-                "{} answered {}: waiting {:.1} s before trying again",
-                resp.url().host_str().unwrap_or("the server"),
-                resp.status(),
-                wait.as_secs_f64()
-            );
+            // the others that were on their way are refused for the same reason: said once
+            if slowed {
+                tracing::warn!(
+                    "{} answered {}: waiting {:.1} s, then one request every {:.1} s",
+                    resp.url().host_str().unwrap_or("the server"),
+                    resp.status(),
+                    wait.as_secs_f64(),
+                    every.as_secs_f64()
+                );
+            }
             self.retries.fetch_add(1, Ordering::Relaxed);
             self.pause(wait);
             attempt += 1;
@@ -270,6 +387,41 @@ mod tests {
         assert_eq!(of(Method::POST, "/rest/api/2/issue"), Does::Add);
         let step = "/rest/raven/1.0/api/test/P-1/step";
         assert_eq!(of(Method::PUT, step), Does::Add);
+    }
+
+    #[test]
+    fn the_pace_follows_the_server() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let mut p = Pace::default();
+        assert_eq!(p.turn(t0), t0);
+        // six requests on their way are refused: slowed down once
+        assert!(p.learn(true, None, t0, t0 + ms(10)));
+        assert!(!p.learn(true, None, t0 + ms(5), t0 + ms(12)));
+        assert_eq!(p.every, SLOWER);
+        let t = t0 + ms(20);
+        assert_eq!((p.turn(t), p.turn(t)), (t, t + SLOWER));
+        // refused again at that rate, then not any more
+        assert!(p.learn(true, None, t, t + ms(5)));
+        assert_eq!(p.every, SLOWER * 2);
+        for _ in 0..3 * GOOD {
+            p.learn(false, None, t, t);
+        }
+        assert_eq!(p.every, Duration::ZERO);
+        // the server names its budget: slower before it is used up, free when it is full again
+        let b = |left| {
+            Some(Budget {
+                left,
+                every: ms(500),
+            })
+        };
+        p.learn(false, b(30), t, t);
+        assert_eq!(p.every, Duration::ZERO);
+        p.learn(false, b(4), t, t);
+        assert_eq!(p.every, ms(500));
+        p.learn(false, b(8), t, t);
+        assert_eq!(p.every, ms(500));
+        p.learn(false, b(40), t, t);
+        assert_eq!(p.every, Duration::ZERO);
     }
 
     #[test]

@@ -184,3 +184,71 @@ async fn portfolio_keeps_old_data_when_jira_is_limiting() {
     assert!(stale["error"].as_str().unwrap().contains("429"), "{stale}");
     assert!(stale["read_at"].is_string());
 }
+
+/// Jira Data Center: a budget of 10 requests, filled up with one every 0.1 s. It says so in every
+/// answer, and "Retry-After: 0" when the budget is used up.
+#[tokio::test]
+async fn keeps_to_the_rate_that_jira_names() {
+    use futures::StreamExt;
+    use std::sync::Mutex;
+    let budget = Arc::new(Mutex::new((10.0_f64, Instant::now())));
+    let refused = Arc::new(AtomicUsize::new(0));
+    let no = refused.clone();
+    let app = Router::new()
+        .route("/rest/api/2/field", get(|| async { Json(json!([])) }))
+        .route(
+            "/rest/api/2/search",
+            get(move || {
+                let (budget, no) = (budget.clone(), no.clone());
+                async move {
+                    let mut b = budget.lock().unwrap();
+                    b.0 = (b.0 + b.1.elapsed().as_secs_f64() * 10.0).min(10.0);
+                    b.1 = Instant::now();
+                    let ok = b.0 >= 1.0;
+                    if ok {
+                        b.0 -= 1.0;
+                    } else {
+                        no.fetch_add(1, Ordering::SeqCst);
+                    }
+                    let mut h = HeaderMap::new();
+                    h.insert("retry-after", "0".parse().unwrap());
+                    h.insert("x-ratelimit-interval-seconds", "1".parse().unwrap());
+                    h.insert("x-ratelimit-fillrate", "10".parse().unwrap());
+                    let left = (b.0 as u64).to_string();
+                    h.insert("x-ratelimit-remaining", left.parse().unwrap());
+                    let status = match ok {
+                        true => StatusCode::OK,
+                        false => StatusCode::TOO_MANY_REQUESTS,
+                    };
+                    (status, h, Json(json!({"total": 0, "issues": []})))
+                }
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let j = client(url);
+    let j = &j;
+    let all: Vec<_> = futures::stream::iter(0..40)
+        .map(|n| async move { j.search(&format!("project = P{n}"), 10).await })
+        .buffer_unordered(20)
+        .collect()
+        .await;
+    assert!(all.iter().all(Result::is_ok));
+    let n = refused.load(Ordering::SeqCst);
+    assert!(n <= 6, "{n} refused");
+}
+
+/// Two pages that need the same issues at the same time read them once.
+#[tokio::test]
+async fn the_same_read_is_shared() {
+    let (url, calls) = jira(Some(0)).await;
+    let j = jira_test_assistant::jira_cache::Cached::wrap(Arc::new(client(url)));
+    let q = "project = P AND issuetype = Story";
+    let (a, b, c) = tokio::join!(j.search(q, 10), j.search(q, 10), j.search(q, 10));
+    assert_eq!(
+        (a.unwrap().len(), b.unwrap().len(), c.unwrap().len()),
+        (1, 1, 1)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

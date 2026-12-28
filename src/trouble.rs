@@ -226,6 +226,19 @@ impl Refused {
         !matches!(self.kind, Kind::Access | Kind::Missing | Kind::Refused)
     }
 
+    /// The fields it complains about: their ids, and what it says in words (names them, maybe).
+    pub fn about_fields(&self) -> (Vec<String>, String) {
+        let v: Value = match self.status {
+            Some(StatusCode::BAD_REQUEST) => serde_json::from_str(&self.text).unwrap_or_default(),
+            _ => Value::Null,
+        };
+        let ids = v["errors"].as_object().into_iter().flatten();
+        let ids = ids.map(|(id, _)| id.clone()).collect();
+        let said = v["errorMessages"].as_array().into_iter().flatten();
+        let said = said.filter_map(Value::as_str).collect::<Vec<_>>();
+        (ids, said.join(" "))
+    }
+
     /// `testing`: for a connection test, where the address and the token are being entered.
     fn say(&self, testing: bool) -> String {
         let (s, host) = (self.server, &self.host);

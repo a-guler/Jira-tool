@@ -357,6 +357,18 @@ pub trait JiraApi: Send + Sync {
     async fn transitions(&self, _key: &str) -> Result<Vec<Transition>> {
         Ok(vec![])
     }
+    /// The fields that can be changed on an issue.
+    async fn edit_fields(&self, _key: &str) -> Result<Vec<CreateField>> {
+        Ok(vec![])
+    }
+    /// Give fields of an issue these values, by id.
+    async fn enter_fields(
+        &self,
+        _key: &str,
+        _fields: &serde_json::Map<String, Value>,
+    ) -> Result<()> {
+        anyhow::bail!("changing fields is not supported by this Jira connection")
+    }
     /// Make one of them. `fields`: the values of the fields Jira requires for it, by id.
     async fn change_status(
         &self,
@@ -3012,6 +3024,17 @@ impl JiraApi for JiraClient {
 
     async fn transitions(&self, key: &str) -> Result<Vec<Transition>> {
         self.read_transitions(key).await
+    }
+    async fn edit_fields(&self, key: &str) -> Result<Vec<CreateField>> {
+        let path = format!("/rest/api/2/issue/{key}/editmeta");
+        let v = self.send(self.req(reqwest::Method::GET, &path)).await?;
+        Ok(parse_create_fields(&v))
+    }
+    async fn enter_fields(&self, key: &str, fields: &serde_json::Map<String, Value>) -> Result<()> {
+        let path = format!("/rest/api/2/issue/{key}");
+        let put = self.req(reqwest::Method::PUT, &path);
+        self.send(put.json(&json!({ "fields": fields }))).await?;
+        Ok(())
     }
     async fn change_status(
         &self,

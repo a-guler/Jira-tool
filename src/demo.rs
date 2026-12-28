@@ -1201,6 +1201,7 @@ impl JiraApi for DemoJira {
                     "31" => vec![resolution.clone()],
                     _ => vec![],
                 },
+                optional: vec![],
             })
             .collect())
     }
