@@ -1517,17 +1517,6 @@ function planPicker(versions = [], on) {
   }).catch(() => {});
   return { box, get: () => pick.value, text: () => pick.value ? `It is put into the test plan ${pick.value}. Tests that this plan does not contain yet are added to it.` : "" };
 }
-// Who runs a new test execution, by when, and the plan it goes into: { box, get }. The date is
-// kept in the app like the other dates that are set here.
-function execChoices(versions = [], withPlan = true) {
-  let who = { mode: "none" };
-  const at = el("span"), due = el("input", { type: "date", "aria-label": "Due date" }), plan = withPlan ? planPicker(versions) : null;
-  const draw = () => fill(at, personSelect(who, null, "Assignee", c => { who = c; draw(); }));
-  draw();
-  Promise.all([pubPanel.team ?? api("/api/team").catch(() => []), pubPanel.me ?? api("/api/jira/me").catch(() => ({}))]).then(([team, me]) => { Object.assign(pubPanel, { team, me }); if (who.mode === "none") draw(); });
-  const box = el("div", { class: "exec-more" }, askField("Assignee", at), askField("Due date", due, "Kept in this app; Jira is not changed."), plan?.box);
-  return { box, get: () => ({ plan: plan?.get() || "", due: due.value, ...(who.mode === "set" ? { assignee: { id: who.id, name: who.name } } : {}) }) };
-}
 // What is said of a created test execution, and the button that goes on with it.
 function execMade(r, version = "") {
   if (r.dry_run) return msg(`Dry run: Jira was not changed (${plural(r.tests, "test")}).`);
@@ -8109,7 +8098,7 @@ function renderSprint() {
     view === "now" && wait.length ? el("div", { class: "spr-more" }, el("h3", { class: "sec-h" }, "Waiting for a fix", " ", el("span", { class: "count" }, wait.length)), table(wait)) : null,
     el("div", { style: "height:10px" }),
     folds(view !== "all" && calm.length ? foldRow("spr:calm", calm.length === 1 ? "One more story needs nothing now" : `${calm.length} more stories need nothing now`, null, null, table(calm)) : null,
-      d.bugs.length ? foldRow("spr:bugs", "Bugs of the sprint", open.length || d.bugs.length, open.length ? "open" : "All resolved: check the fixes", sprBugs(d.bugs)) : null,
+      d.bugs.length ? foldRow("spr:bugs", sp ? "Bugs of the sprint" : "Open bugs", open.length || d.bugs.length, open.length ? "open" : "All resolved: check the fixes", sprBugs(d.bugs)) : null,
       sp ? foldRow("spr:about", "About this sprint", null, `${k.done} of ${plural(k.stories, "story", "stories")} done`, [facts([["Goal", own(sp.goal)], ["Board", own(sp.board)], ["Dates", sp.start ? `${fmtDay(sp.start)} – ${fmtDay(sp.end)}` : null],
         ["Time used", sp.state === "active" && elapsed != null ? el("div", { class: "spr-time" }, meter(elapsed, `${elapsed}%`)) : null], ["Done", `${k.done} of ${k.stories}`]]),
         d.other ? el("p", { class: "muted spr-hint" }, `${plural(d.other, "other issue")} in the sprint (tasks and similar) are not shown.`) : null]) : null),
