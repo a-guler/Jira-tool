@@ -3661,7 +3661,7 @@ window.I18N_TR = {
     [/^(\S+) sent, (\S+) received$/, "$1 gönderildi, $2 alındı"], [/^(\d+) without an answer$/, "$1 yanıtsız"], [/^(\S+) of them from the server's cache$/, "$1 tanesi sunucunun önbelleğinden"], [/^(\S+) of them received$/, "$1 tanesi alınan"],
     [/^([\d.,]+) steps each$/, "test başına $1 adım"], [/^(\d+) judged differently$/, "$1 kriterde farklı"], [/^(\d+) of (\d+) answers$/, "$1/$2 yanıt"], [/^Compared on (.+)$/, "Karşılaştırma: $1"],
     [/^Both models gave the same verdict on (\d+) of (\d+) criteria\.$/, "İki model $2 kriterin $1 tanesinde aynı sonuca vardı."],
-    [/^Compared (.+) and (.+)\.$/, "$1 ve $2 karşılaştırıldı."], [/^Choose at most (\d+) stories\.$/, "En fazla $1 hikâye seçin."],
+    [/^Compared (?!with )(.+) and (.+)\.$/, "$1 ve $2 karşılaştırıldı."], [/^Choose at most (\d+) stories\.$/, "En fazla $1 hikâye seçin."],
     [/^Not among the stories of (\S+) that are analy[sz]ed: (.+)$/, "$1 projesinin analiz edilen hikâyeleri arasında yok: $2"], [/^(\S+) has no stories to compare the models with\.$/, "$1 projesinde modelleri karşılaştıracak hikâye yok."],
     [/^(✗ )?(.+) rejected the API key \(401\)\. Check the key, and the auth header and prefix\.([\s\S]*)$/, (m, x, w, d) => `${x || ""}${tr1(w)} API anahtarını reddetti (401). Anahtarı, auth header ve prefix değerlerini kontrol edin.${d.replace("Details:", "Ayrıntı:")}`],
     // 0.73 answers of Jira and Confluence in words (trouble.rs); D: the line for an administrator

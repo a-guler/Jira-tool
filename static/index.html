@@ -219,7 +219,7 @@
   .menu-list > a, .menu-list > button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; padding:6px 10px; color:var(--ink); text-decoration:none; font-weight:400; white-space:normal; min-height:0; }
   .menu-list > :is(a, button):hover:not(:disabled), .menu-list > :is(a, button):focus-visible { background:var(--neutral-soft); } .menu-list small { display:block; color:var(--muted); font-size:12px; } .menu-list > .danger { color:var(--bad); }
   .card.folds { padding:0; } .fold-b > .card { border:none; padding:0; margin:0; } .fold + .fold { border-top:1px solid var(--line); } .fold > summary { display:flex; gap:8px; align-items:center; padding:6px 14px; cursor:pointer; list-style:none; } .fold > summary:hover { background:var(--subtle); }
-  .fold > summary::before { content:"▸"; color:var(--muted); font-size:11px; transition:transform .12s; } .fold[open] > summary::before { transform:rotate(90deg); } .fold > summary::-webkit-details-marker { display:none; } .fold > summary > .muted { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fold > summary::before { content:"▸"; color:var(--muted); font-size:11px; transition:transform .12s; } .fold[open] > summary::before { transform:rotate(90deg); } .fold > summary::-webkit-details-marker { display:none; } .fold > summary > b { flex:0 0 auto; max-width:70%; } .fold > summary > .muted { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .fold-b { padding:2px 14px 12px; } .fold-b > table { border:none; border-radius:0; }
   /* where a story stands: text, tests, run, passed */
   .cs-l { display:inline-flex; gap:3px; } .cs { font-size:12px; line-height:18px; padding:1px 8px; border-radius:4px; background:var(--neutral-soft); color:var(--muted); } .cs.a { background:var(--accent-soft); color:var(--accent); } .cs.w { background:var(--warn-soft); color:var(--warn-ink); }
@@ -301,7 +301,7 @@
   .dec-go .di { background:var(--ok); } .dec-go_with_risks .di { background:var(--warn); } .dec-no_go .di { background:var(--bad); }
   .sgn-warn:not(:empty) { margin:0 0 8px; font-size:13px; color:var(--warn-ink); }
   .rel-top { padding:10px 14px; } .rel-top > b { font-size:16px; } .rel-top.no > b { color:var(--bad-ink); } .rel-top.ok > b { color:var(--ok-ink); }
-  .rel-t col.rl-n { width:30%; } .rel-t col.rl-w { width:20%; } .rel-t col.rl-g { width:170px; } .rel-t .prj-go button { white-space:nowrap; } .rel-t td { white-space:normal; } .rel-t .rel-c { overflow-wrap:anywhere; } .rel-t .ci { display:inline-block; width:20px; font-weight:700; } .prj-t col.c-s { width:15%; } #rel-failed .spr-n { min-width:240px; }
+  .rel-t col.rl-n { width:30%; } .rel-t col.rl-w { width:20%; } .rel-t col.rl-g { width:170px; } .rel-t .prj-go button { white-space:nowrap; } .rel-t td { white-space:normal; } .rel-t .rel-c { overflow-wrap:anywhere; } .rel-t .ci { display:inline-block; width:20px; font-weight:700; } .prj-t col.c-s { width:17%; } @media (max-width:900px) { .prj-t.six col.c-n { width:21%; } .prj-t.six col.c-b { width:14%; } .prj-t.six col.c-r { width:15%; } .prj-t.six col.c-g { width:84px; } .prj-t.six th { white-space:normal; } } #rel-failed .spr-n { min-width:240px; }
   .sgn-signed { border-left:4px solid var(--line); } .sgn-signed.dec-go { border-left-color:var(--ok); } .sgn-signed.dec-go_with_risks { border-left-color:var(--warn); } .sgn-signed.dec-no_go { border-left-color:var(--bad); }
   .sgn-snotes { white-space:pre-wrap; margin:8px 0 0 36px; } .sgn-acts { display:flex; margin-top:10px; gap:8px; flex-wrap:wrap; align-items:center; } .sgn-signed .grow { flex:1; }
   .sgn-pill { white-space:nowrap; font-size:12px; font-weight:600; }
@@ -1756,7 +1756,7 @@ async function goTo(s) {
   if (s.page === "specs" && (spState.doc !== s.doc || spState.project !== s.project)) { spProject(s.project); Object.assign(spState, { doc: s.doc, ...SP_FRESH(), step: s.docStep || "reqs" }); }
   if (s.page === "docs" && s.docs) Object.assign(docState, s.docs);
   if (s.page === "sprint" && sprState.id !== s.spr) Object.assign(sprState, { id: s.spr, data: null, view: "" });
-  if (s.page === "signoff") { Object.assign(relPage, s.rel); if (sgnState.version !== s.sgn) Object.assign(sgnState, { version: s.sgn, data: null }); }
+  if (s.page === "signoff") { Object.assign(relPage, s.rel, { want: s.rel?.view }); if (sgnState.version !== s.sgn) Object.assign(sgnState, { version: s.sgn, data: null }); }
   await showTab(s.page);
   if (s.run && trkState.execData) await startRun(trkState.execData);
   scrollTo(0, s.y);
@@ -1769,7 +1769,8 @@ addEventListener("popstate", e => {
   SPOTS[AT] = spot(); AT = to; goTo(SPOTS[to]);
 });
 // Names of pages that are gone: [the page or view that shows it now, what is chosen there].
-const MOVED = { ncr: ["ncrs"], "lead-status": ["lead-portfolio"], sets: ["suite", () => repView("sets")], automation: ["suite", () => repView("automation")], release: ["signoff", () => { relPage.view = "runs"; relPage.tests = true; }] };
+const MOVED = { ncr: ["ncrs"], "lead-status": ["lead-portfolio"], sets: ["suite", () => repView("sets")], automation: ["suite", () => repView("automation")], release: ["signoff", () => { relPage.view = "runs"; relPage.tests = true; }],
+  signoff: ["signoff", () => { if (!onPage("signoff")) relPage.view = relPage.want || "status"; relPage.want = ""; }] };
 // The one place that knows every name a page has or had: the page or view that is shown for it. A
 // document is shown when one is open, else the list of documents.
 function pageFor(name) {
@@ -2756,7 +2757,7 @@ function drawFinished() {
       x.error || x.stories == null ? el("td", { colspan: release ? 4 : 3, class: "muted" }, x.error ? el("span", { class: "s-mid" }, "Not read:", " ", x.error) : "") : [prjTested(x), prjRun(x), el("td", { class: "prj-w" }, open.length ? open.slice(0, 2).map(([c, t], i) => [i ? " · " : "", el("span", { class: c ? "s-" + c : null }, t)]) : el("span", { class: "muted" }, "Nothing")), release ? el("td", {}, sign(x)) : null],
       el("td", { class: "prj-go" }, el("button", { type: "button", class: "small", onclick: go }, "Open ›"))); };
   const list = (id, title, rows, more, release, go) => { if (!rows.length && !more.length) return null; const open = prjState.open["fin-" + id];
-    return el("div", { class: "card prj-c", id: "fin-" + id }, el("table", { class: "prj-t" }, prjCols(...(release ? ["n", "b", "r", "", "s", "g"] : ["n", "b", "r", "", "g"])), el("thead", {}, el("tr", {}, [title, "Stories with a test", "Test results", "Still open", release ? "Sign-off" : null, ""].filter(h => h != null).map((h, i) => el("th", i ? {} : { class: "prj-h" }, h)))), el("tbody", {}, [...rows, ...(open ? more : [])].map(x => row(x, release, () => go(x))))),
+    return el("div", { class: "card prj-c", id: "fin-" + id }, el("table", { class: "prj-t" + (release ? " six" : "") }, prjCols(...(release ? ["n", "b", "r", "", "s", "g"] : ["n", "b", "r", "", "g"])), el("thead", {}, el("tr", {}, [title, "Stories with a test", "Test results", "Still open", release ? "Sign-off" : null, ""].filter(h => h != null).map((h, i) => el("th", i ? {} : { class: "prj-h" }, h)))), el("tbody", {}, [...rows, ...(open ? more : [])].map(x => row(x, release, () => go(x))))),
       more.length ? el("button", { type: "button", class: "prj-more", "aria-expanded": String(!!open), onclick: () => { prjState.open["fin-" + id] = !open; drawFinished(); } }, open ? "▾ " : "▸ ", el("b", {}, `${more.length} earlier`)) : null); };
   const sp = v.sprints, none = !sp.sprints.length && !v.releases.length;
   fill(box, prjViews(), list("sprints", "Finished sprints", sp.sprints, sp.more, false, x => openSprintPage(x.id)), list("releases", "Released versions", v.releases, v.more, true, x => openReleasePage(x.name)), prjOld(s),
@@ -2798,7 +2799,7 @@ const leadName = key => LEAD.by?.get(key)?.name || key;
 const lvl = l => el("span", { class: "lvl " + (l || "unknown") }, LVL[l] || LVL.unknown);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 // One project's page.
-function openProject(key, tab = "project") { if (project() !== key) setProject(key); if (tab === "signoff") relPage.view = "status"; showTab(tab); }
+function openProject(key, tab = "project") { if (project() !== key) setProject(key); showTab(tab); }
 const fmtDay = d => d ? new Date(d + "T00:00:00").toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" }) : "–";
 // ---- dates of plans and executions: Jira's due date, a planned end date field (Xray "End Date",
 // "Target end"), your own date (kept in the app), else the release date
@@ -5786,7 +5787,7 @@ const sgnState = { project: "", versions: null, version: "", data: null, error: 
 const DECISIONS = { go: "Go", go_with_risks: "Go with known risks", no_go: "No go" };
 const DECISION_ICON = { go: "✓", go_with_risks: "!", no_go: "✗" };
 // The page of a release: its view, the filter of its stories, and whether the recommended tests are wanted.
-const relPage = { view: "status", of: "", tests: false, stories: null, st: { view: "" }, bugs: "" };
+const relPage = { view: "status", want: "", of: "", tests: false, stories: null, st: { view: "" }, bugs: "" };
 const DECISION_RANK = { no_go: 0, go_with_risks: 1, go: 2 };
 
 // The versions of the project, read once; the release that is shown when none was chosen.
@@ -5905,7 +5906,7 @@ function relBugs(d) {
   if (!d.bugs.length) return el("div", { class: "empty" }, "✓ No NCR and no bug is open.");
   return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All open"), seg("critical", "Critical"), seg("ncr", "NCRs"), seg("bug", "Bugs")), searchBox("rel-bugs-q", "Search NCRs and bugs…", "#rel-bugs tbody tr")),
     el("table", { class: "lines", id: "rel-bugs" }, el("thead", {}, el("tr", {}, ["Issue", "Severity · priority", "Status", "Assigned to", ""].map(h => el("th", {}, h)))), el("tbody", {}, l.map(b => { const go = seeProblem(b);
-      return el("tr", { "data-text": `${b.key} ${b.summary} ${b.type} ${b.status} ${b.assignee || ""}`.toLowerCase() }, el("td", { class: "main" }, el("div", { class: "one-l" }, lineName(b.key, b.summary))), el("td", {}, b.critical ? [el("span", { class: "tier must" }, "critical"), " "] : null, el("span", { translate: "no" }, [b.severity, b.priority].filter(Boolean).join(" · ") || "–")),
+      return el("tr", { "data-text": `${b.key} ${b.summary} ${b.type} ${b.status} ${b.assignee || ""}`.toLowerCase() }, el("td", { class: "main", title: b.type }, el("div", { class: "one-l" }, lineName(b.key, b.summary))), el("td", {}, b.critical ? [el("span", { class: "tier must" }, "critical"), " "] : null, el("span", { translate: "no" }, [b.severity, b.priority].filter(Boolean).join(" · ") || "–")),
         el("td", { translate: "no" }, b.status), el("td", { translate: b.assignee ? "no" : null }, b.assignee || el("span", { class: "muted" }, "–")), el("td", { class: "acts-c" }, go ? el("button", { type: "button", class: "small", onclick: go }, "See the NCR") : null)); }))), el("div", { style: "height:10px" })];
 }
 function renderSignoff(busy) {
@@ -6350,8 +6351,8 @@ const openSprintPage = id => { Object.assign(sprState, { project: project(), lis
 function openReleasePage(name, key = project(), view = "status") {
   if (project() !== key) setProject(key);
   const same = sgnState.project === key; Object.assign(sgnState, { project: key, versions: same ? sgnState.versions : null, version: name, data: same && sgnState.data?.version === name && Date.now() - new Date(sgnState.data.read_at) < 60000 ? sgnState.data : null, error: "", ...(same ? {} : { picked: null, numbers: {} }) });
-  Object.assign(relPage, { view, stories: null, st: { view: "" }, bugs: "", tests: view === "tests" });
-  if (view === "tests") relPage.view = "runs";
+  const at = view === "tests" ? "runs" : view;
+  Object.assign(relPage, { view: at, want: at, stories: null, st: { view: "" }, bugs: "", tests: view === "tests" });
   showTab("signoff");
 }
 // [{ id, name, when, go, runs }]: sprints in work, releases in work, what comes later, what is for neither, what is over.
@@ -10091,7 +10092,7 @@ function drawDocs(typing) {
         { label: "From Confluence…", hint: "A page and the pages below it, read like a specification", ...(spState.busy ? { disabled: true } : {}), onclick: pageDialog },
         ...(CFG.demo_mode ? ["-", { label: "Load a sample specification", onclick: sampleSpec }, { label: "Load a sample standard", onclick: sampleStd }] : [])], { cls: "primary" })),
     jobs, leftDraftsBar(),
-    el("div", { ...drop }, shown.length ? docTable("docs-list", "Document", shown) : q ? h && !h.hits.length ? el("div", { class: "empty" }, "No document matches the search.") : null : el("div", { class: "empty" }, el("p", {}, "No document is in work: every requirement and clause has passed."), el("button", { onclick: () => { st.view = "all"; drawDocs(); } }, "Show all documents"))),
+    el("div", { ...drop }, shown.length ? docTable("docs-list", "Documents", shown) : q ? h && !h.hits.length ? el("div", { class: "empty" }, "No document matches the search.") : null : el("div", { class: "empty" }, el("p", {}, "No document is in work: every requirement and clause has passed."), el("button", { onclick: () => { st.view = "all"; drawDocs(); } }, "Show all documents"))),
     v.note ? el("p", { class: "s-mid" }, v.note) : null,
     h?.hits.length ? el("div", { class: "card prj-c", id: "docs-hits" }, el("table", { class: "lines" }, el("thead", {}, el("tr", {}, ["Found in the text", "Document"].map(x => el("th", {}, x)))),
       el("tbody", {}, h.hits.map(x => el("tr", { class: "go-row", onclick: e => { if (!e.target.closest("button")) openHit(x); } }, el("td", { class: "main" }, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openHit(x) }, x.at), " ", el("span", { translate: "no" }, clip(x.text, 220))), el("td", { translate: "no" }, x.name))))),
@@ -13072,6 +13073,9 @@ function addToJira() {
 }
 function drawDrafts() {
   if (!onPage("drafts") || drState.key !== project()) return;
+  // what was read meanwhile waits until an open menu is closed
+  clearTimeout(drState.wait);
+  if ($("#drafts .menu-list:not([hidden])")) return void (drState.wait = setTimeout(drawDrafts, 400));
   const { all, other } = drState, f = draftFilter, st = f.status || "open", { groups, count, n, words } = draftGroups(), redraw = () => { f.shown = { n: 0 }; drawDrafts(); }, set = o => { draftFilter = { ...draftFilter, ...o }; redraw(); };
   const rows = groups.flatMap(g => g.rows), mine = rows.filter(r => r.d).map(r => r.d), some = all.length + other.specs.length + other.gaps.length;
   // titles only once the list gets long; the choice then decides
