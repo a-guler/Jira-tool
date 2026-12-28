@@ -1093,9 +1093,9 @@ impl Analyzer {
         let mut notes = vec![];
         if elsewhere > 0 {
             notes.push(if elsewhere == 1 {
-                "1 requirement already has a draft under Missing stories, so it is not planned again.".into()
+                "1 requirement already has a draft among the missing stories, so it is not planned again.".into()
             } else {
-                format!("{elsewhere} requirements already have a draft under Missing stories, so they are not planned again.")
+                format!("{elsewhere} requirements already have a draft among the missing stories, so they are not planned again.")
             });
         }
         if open.is_empty() {

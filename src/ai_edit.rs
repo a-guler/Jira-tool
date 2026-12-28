@@ -409,7 +409,7 @@ impl Analyzer {
             bail!("the test has more than {MAX_STEPS} steps: change it by hand");
         }
         if self.may_not_tell(project, test)? {
-            bail!("the text of this standard may not be sent to the AI server: release its chapter under Standards → Data sent to the AI, or change the test by hand");
+            bail!("the text of this standard may not be sent to the AI server: release its chapter on the page of the standard → Data sent to the AI, or change the test by hand");
         }
         let old = ask.now.draft();
         let about = self.about_test(project, test, ask).await?;

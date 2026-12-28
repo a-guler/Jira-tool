@@ -37,7 +37,7 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture.
 
 ```bash
 DEMO_MODE=true cargo run
-# open http://127.0.0.1:8787 → Project → Analyze project → Test drafts → Approve → Add to Jira
+# open http://127.0.0.1:8787 → Project → Analyze project → To review → Approve → Add to Jira
 ```
 
 Demo mode uses a fake "Demo Web Shop" Jira project and a rule-based fake AI.
@@ -149,7 +149,7 @@ menu level, and a page has the same name everywhere.
 | Place | Pages |
 |---|---|
 | **Home** | your work now, what changed in your projects, and what needs attention in each of them |
-| **Project** | **Overview** · *Define:* Specifications, Standards, Missing stories, Project knowledge · *Design tests:* Test coverage, Test drafts, Test repository · *Run tests:* Sprint, Test runs, NCRs · *Release:* Tests for a release, Release sign-off · *More* (closed at first): Stories without an epic, Automation, Compare releases, Field corrections, Missing links (when link rules are defined) |
+| **Project** | **Overview** (in work, finished, compare releases; from here to the page of a sprint or a release) · **To review** (all drafts) · **Documents** (specifications and standards) · **Stories** (test coverage, no story yet, no epic) · **Tests** · **Test runs** · **NCRs** · **Knowledge** · **Check Jira data** (field corrections, missing links) |
 | **Portfolio** | **Overview** · *Releases and testing:* Releases, Team and test runs, Status report · *Products and projects:* Products, Projects, Families, Customers · *Between projects:* Requests to products, Impact of problems |
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
@@ -160,6 +160,8 @@ menu level, and a page has the same name everywhere.
     are for. **Open** goes to its page. What needs nothing now, and releases nothing changed in for 30 days, are one line you can unfold. Dates are not required.
   - **Documents**: specifications and standards in work, with the step each one is at and what can be done now. **Continue** opens the document there.
   - **Also waiting**: everything else that waits for you, with one button for each item.
+  - **Finished**: the sprints that ended and the versions that were released, with their figures as they are now and how each release was signed off.
+  - **Compare releases**: up to six releases side by side (see [Sign-off](#the-page-of-a-release-is-it-ready)).
 
   Below them are the share of stories with a test and **Analyze all stories again…**. The lists are read from Jira a moment after the page is shown and
   kept for five minutes; **Refresh** reads them again.
@@ -168,8 +170,29 @@ menu level, and a page has the same name everywhere.
   with what needs attention in each. What is among your work is not listed again below.
 - **AI tasks** run in the background, also while you work on another page or project. *2 AI tasks* at the top shows them all with their progress;
   **Cancel** stops one and keeps what is finished.
-- The menu of a project follows the work: define what to build, design the tests, run them, release.
-- **From a story to its release**: open a story in *Test coverage* or *Sprint* to see its tests with their last results, the NCRs and
+- **To review** has everything the AI has drafted in one list, grouped by where it comes from: tests of standards, stories and tests of
+  specifications, missing stories, and tests of the analysis by story. The views are **All**, **Stories** and **Tests**; status, source and result are
+  under **Filter**. **Approve all** approves a group. A specification shows the same drafts on its own page. **Add n approved to Jira…** opens the
+  panel for the tests, or the step *Add to Jira* of the specification.
+- **Documents** lists specifications and standards with the step each one is at; **All** also shows the finished ones. The search looks in the
+  requirements and clauses as well. **Add a document** reads a specification, a standard or a page of Confluence; a file can also be dropped on the page.
+
+**Where the pages of version 1.9 and earlier are now**
+
+| Before | Now |
+|---|---|
+| Specifications, Standards | **Documents**; the library of standards is a line at the end of the page |
+| Missing stories, Stories without an epic | **Stories** → *No story yet*, *No epic* |
+| Test coverage | **Stories** |
+| Test drafts | **To review** |
+| Test repository | **Tests** |
+| Sprint | **Overview** → the sprint |
+| Tests for a release, Release sign-off | **Overview** → the release (*Recommended tests* is under its *Test runs*) |
+| Compare releases | **Overview** → *Compare releases* |
+| Project knowledge | **Knowledge**, with the open questions of standards and specifications |
+| Field corrections, Missing links | **Check Jira data** |
+
+- **From a story to its release**: open a story in *Stories* or on the page of a sprint or release to see its tests with their last results, the NCRs and
   bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** opens the plan with its tests.
 - After an action that has a natural next step, a line above the page offers it: new tests → **Plan a test run…**
   (a new or an open one), a new test run → **Run now**, results sent → **Report…** for failed tests without a bug or NCR.
@@ -178,8 +201,8 @@ menu level, and a page has the same name everywhere.
 - A page shows one headline, one list and the next step. A list has one line per entry: click it for the details. Filters that
   are needed less often are behind **Filter** (the number shows how many are set), and sections at the end of a page are closed.
 - The project is chosen at the top of the menu, with **Analyze project** below it. A number next to a page counts what is
-  open there; a heading of the menu folds its pages.
-- The head of a page shows where you are (*SHOP › Test runs › 2.4 regression run*). **Back** returns to what was open before,
+  open there.
+- The head of a page shows where you are (*Test runs › 2.4 regression run*, *Overview › Release 2.4*). **Back** returns to what was open before,
   also from an item, a filter or another place; the back button of the mouse does the same.
 - At the top right: when Jira was read, **Refresh** to read it again, and **Help** for how the page works.
 - A row of a table opens when you click it. **↗** marks a link that opens Jira. A button that ends in **…** asks or shows a
@@ -221,7 +244,7 @@ with the focus on *Cancel*.
 - **Steps / Gherkin** shows each draft's steps as a table or as a Gherkin scenario: preconditions
   become *Given*, actions *When*, expected results *Then* (test data is added as *using "…"*). The
   default follows *Settings → Creating tests in Jira → Test case format*.
-- Under **Field corrections**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
+- Under **Check Jira data → Field corrections**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
   about, to apply them together.
 
 ### Feedback: tell the AI what to change
@@ -237,7 +260,7 @@ click a suggestion such as **More steps** or **Add test data**.
   asks first.
 - A question (“why is the priority High?”) is answered without changing the draft.
 - **Remember for this project** appears when you say something that holds for other drafts too, such
-  as where a button is. One click adds it to *Project knowledge*; nothing is added by itself.
+  as where a button is. One click adds it to *Knowledge*; nothing is added by itself.
 - **Do the same for the other N drafts** sends your message to the other drafts of the same story.
 - A draft you had approved goes back to review, because its text is new. Nothing in Jira changes.
 - What you ask for also teaches the AI: see *Learning from rejected and corrected test drafts*.
@@ -316,7 +339,7 @@ execution and a test set.
 
 ## Field suggestions: component, severity, priority, labels, test links
 
-**Field corrections** finds issues that are classified wrongly. Click **Check fields** and the AI reads:
+**Check Jira data → Field corrections** finds issues that are classified wrongly. Click **Check fields** and the AI reads:
 - stories and bugs;
 - NCRs (non-conformance reports; their issue types are set in Settings → NCRs and severity → *NCR issue types*);
 - test cases.
@@ -405,7 +428,7 @@ field, old → new value) before anything is written. **Jira changes** can still
 
 ## Sprint: where each story stands
 
-**Sprint** shows the stories of a sprint (active, upcoming, or one of the last three closed ones of the
+**Overview → Open** on a sprint shows its stories (active, upcoming, or one of the last three closed ones of the
 project's scrum boards), or **Open stories** for every story not done yet. Without Jira Software boards the
 open stories are shown.
 
@@ -433,9 +456,9 @@ Every story goes **Text → Tests → Run → Passed**, and back:
 - **Plan a test run…** opens the plan with the tests of the sprint. **Bugs of the sprint** and **About this sprint** (goal, dates, time
   used, stories done) are closed at the end of the page.
 
-## Test repository: find, edit and maintain the tests
+## Tests: find, edit and maintain the tests
 
-Project → **Test repository** lists all tests of the project, one line per test with its last result.
+Project → **Tests** lists all tests of the project, one line per test with its last result.
 
 - **Left:** all tests, **Needs attention**, and the tests by folder. The list can also be grouped by
   test set, component or story.
@@ -458,7 +481,7 @@ Project → **Test repository** lists all tests of the project, one line per tes
   preconditions, and asks for what it does not know. A test without steps gets its first ones. Nothing
   reaches Jira before **Save to Jira…**. What you say about the application can be added to the project
   knowledge. Tests whose steps the app cannot write (e.g. Gherkin) are not changed.
-- **New test** saves a draft; it is added to Jira from *Test drafts* like any other.
+- **New test** saves a draft; it is added to Jira from *To review* like any other.
 - **Obsolete tests:** tests with the label `obsolete` are hidden and count for no story's coverage.
   They stay in Jira. **Mark as obsolete…** sets the label, on the test's page or for all selected
   tests; it names the stories that no other test verifies. **Use again…** removes it.
@@ -523,7 +546,7 @@ Every page uses the same rules for test results:
 
 ## Release regression set
 
-**Tests for a release**: select a fix version. No AI is used.
+**Overview → the release → Test runs → Recommended tests**. No AI is used.
 
 - **Must**: the tests of the stories in the release.
 - **Should**: tests of other stories in the same components when the story is high priority or the
@@ -540,7 +563,7 @@ A test that **did not pass in its last run is a must**, whatever it covers.
 ## Plan a test run
 
 The one place where a test execution is planned (**Test runs → Plan a test run…**). Every page that starts a run opens it with
-its tests chosen: Sprint, Tests for a release, a story, a failed run, an NCR, new tests, documents, the test repository, the Portfolio.
+its tests chosen: a sprint, a release, a story, a failed run, an NCR, new tests, documents, the page Tests, the Portfolio.
 
 1. **Which tests?**
    - *For a sprint or release*: **Its stories** (and tests that failed in their last run), **Likely affected** (tests of other stories in the
@@ -554,9 +577,17 @@ The last line says what will be created. The app asks, lists it, and only then c
 Xray test runs (Xray on Data Center / Server, or Xray Cloud with its API key), otherwise as issue links. With a test plan, tests that the
 plan lacks are added to it; when Jira refuses that, the execution stays and the reason is shown. **Run now** opens it for running.
 
-## Release sign-off: is the release ready?
+## The page of a release: is it ready?
 
-**Release sign-off**: select a version. The app reads its stories, tests, test executions and
+**Overview → Open** on a release. The first line says **Ready to sign off** or **Not ready yet**, with the reason in one sentence. The views are:
+
+- **Status**: every check with what is there now, whom the open issues are assigned to in Jira, and one button to go on. Failed tests are split
+  into those that wait for a fix, those that can be tested again (**Re-test…**), and those that are not reported yet.
+- **Stories**: the stories of the release with where each one stands and what it needs, as on the page of a sprint.
+- **Test runs**: the executions and test plans of the release, and **Recommended tests** (see *Release regression set*).
+- **NCRs and bugs**: what is open, with severity, status and the person it is assigned to.
+
+**Plan a test run…** opens the plan with the scope of this release. The app reads its stories, tests, test executions and
 open bugs from Jira (no AI) and shows the result below. What belongs to the release: stories with
 the version in **Fix Version/s**; test executions, test plans and bugs with it in **Fix Version/s or
 Affects Version/s** (many teams record the release under test, or the release a bug was found in,
@@ -574,19 +605,17 @@ execution lists' version filter count executions the same way.
 - **Burndown**: test runs still to do per day, from the first execution of the release to its
   release date, against a straight plan line. Dates come from Xray's run dates (Data Center / Server
   and Cloud); where Xray gives none, from the counts the app read each day an execution was opened.
-- What is still open, in lists that fold: failing tests (with their bugs), tests not run, open bugs
-  and NCRs, stories without tests (with a link to their test drafts), tests to check after a story
-  change, stories not done and the executions with their results.
+- Below the checks, in lists that fold: the burndown, failed tests with what each one needs, tests not run, tests to check after a
+  story change, and earlier sign-offs.
 
-**Sign off**: choose the decision (the suggestion is preselected), write the known issues and the
+**Sign off…**: choose the decision (the suggestion is preselected), write the known issues and the
 risks you accept, and your name. Choosing a better decision than the criteria suggest needs a note
-that says why. The sign-off keeps the report as it was at that moment. Then **Copy as Markdown**,
-**Download (.md)** (for email, Confluence or Teams), or **Post to Jira** as a comment on the
+that says why. The sign-off keeps the report as it was at that moment. Then **Report ▾** has it as Markdown to copy or
+download (for email, Confluence or Teams), and **Post the sign-off to Jira…** adds it as a comment on the
 release's test plan or an execution, in Jira's own formatting (logged under Jira changes; dry run
-respected). Earlier sign-offs of the release stay listed. **Download report (.md)** in the toolbar
-gives the report before anyone signs.
+respected). Earlier sign-offs of the release stay listed. **Download the report** gives the report before anyone signs.
 
-**Compare releases** shows up to six releases side by side, by release date: stories,
+**Overview → Compare releases** shows up to six releases side by side, by release date: stories,
 stories done and with tests, coverage score, tests, tests run and pass rate, bugs and NCRs found (critical,
 still open, found after the release), the suggested decision and the sign-off. ▲ and ▼ compare each release
 with the one to its left. It only reads Jira.
@@ -783,7 +812,7 @@ state, root cause, corrective action). Requirements of every status are included
 
 ## Test sets: editing and grouping suggestions
 
-**Test repository → Test sets** (list at the left) shows the project's test sets with their tests. You can take a test out (×),
+**Tests → Test sets** (list at the left) shows the project's test sets with their tests. You can take a test out (×),
 add one by key or words from its title, and create a new set. **Suggest groups** proposes:
 
 - **new sets** – tests grouped by feature or user flow within each component (AI);
@@ -804,7 +833,7 @@ if missing, a type named like a test set is used) and *Test set members* (automa
 
 ## Missing stories: behaviour that was never written down
 
-Project → **Missing stories** looks for behaviour that exists or is tested but has no story:
+Project → **Stories → No story yet** looks for behaviour that exists or is tested but has no story:
 
 - **tests linked to no story** (not *tests* a story and not linked to one);
 - **NCRs and bugs linked to no story** – they describe how the product must behave;
@@ -820,7 +849,7 @@ them instead of writing a new story. The rest are grouped by meaning and the AI 
 (*Wishlist: save products for later*) with the reason and the evidence keys.
 
 **How the list reads.** The gaps are grouped by where the story will go in Jira: one section per
-epic (*Epic SHOP-20 · Customer accounts*), then *No epic* (Stories without an epic can suggest one). Each
+epic (*Epic SHOP-20 · Customer accounts*), then *No epic* (the view *No epic* can suggest one). Each
 section says how many stories it holds, how many drafts wait for review and how many are still to
 draft. Stories split from one finding are indented together under its name (*Split · Wishlist: save
 products for later · 2 stories from one finding*), inside the section of their epic. Each story is
@@ -853,11 +882,11 @@ splits made inside it). In the split editor **⤒** merges a story with the one 
 split, **Merge with…** puts two of its stories together (evidence of both, a title you choose), and
 merging the last two brings the original back. A story of a split can be split again. A draft
 whose summary lists several features (*line, curve, arrow and ring*) or that the AI sees as several
-stories gets a *consider splitting* check. Project knowledge → **Story conventions** holds
+stories gets a *consider splitting* check. Knowledge → **Story conventions** holds
 your own rules (*one screen per story*, *name the role*…), used when gaps are named, split and drafted.
 
 
-**Epic grouping.** **Stories without an epic** → *Suggest epics*: the AI looks at stories
+**Epic grouping.** **Stories → No epic** → *Suggest epics*: the AI looks at stories
 that belong to no epic, and at the missing stories found here, and puts each under one of the
 project's epics or proposes a new epic for a group of them (*Shopping cart*, *Reports*…). Each
 suggestion shows the stories and why; untick what does not fit, rename a new epic, then *Create the
@@ -868,8 +897,8 @@ what its draft says (user story, description, acceptance criteria), not only by 
 *Find again* keeps the epic of the missing stories.
 ## Specifications: requirements → stories → tests
 
-Project → **Specifications**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /
-.xls / .ods`, `.csv / .tsv`, or `.txt / .md`; drop it on the page or click *Upload a specification*). An
+Project → **Documents → Add a document → Specification…**: upload a specification (PDF with text, Word `.docx`, Excel `.xlsx /
+.xls / .ods`, `.csv / .tsv`, or `.txt / .md`, or drop the file on the page). An
 `.xls` file that is really a web page, XML or text is read as well, for example Jira's export *Excel (HTML)*.
 The app reads its requirements by rule, not by AI:
 
@@ -957,7 +986,7 @@ requirements that no story describes.
 
 ## Standards: clauses → tests → conformance
 
-Project → **Standards** is for documents the product must comply with: military and NATO standards
+Project → **Documents → Add a document → Standard…** is for documents the product must comply with: military and NATO standards
 (MIL-STD, STANAG), ISO, NIST, W3C, RFC, industry standards, or the rules of your company. Import a PDF with text, a Word, Excel,
 CSV, HTML, Markdown or text file (up to 150 MB; a document of 1,170 pages takes a few seconds). The library is shared by all projects on the computer; the scope,
 the tests and the results belong to the project. In the demo, *Load a sample standard* imports a small made-up one, and a second
@@ -978,7 +1007,7 @@ click its next edition. *Remove from the app…* asks whether the test drafts of
    *Tests for the standard as a whole* go across the clauses: the AI reads the scope, the general chapters and the outline, says what the
    standard is about (*About this standard*), and designs tests of what no single clause shows, for example general rules, end-to-end use, consistency
    and errors. Without AI there are fixed ones: every part is implemented, the claimed level is met, an item keeps its content on its whole way.
-3. **Review**: the designed tests with their clauses. **Review the tests** opens those of this standard under *Test drafts*.
+3. **Review**: the designed tests with their clauses. **Review the tests** opens those of this standard under *To review*.
 4. **Add to Jira**: creates the approved tests of this standard, also while others are still to be reviewed.
 5. **Run**: the tests in Jira with their last results. **Add to a test execution…** plans the ones without a result.
 6. **Conformance**: every clause and the standard as a whole with their tests and latest results in Jira, also as Excel. An existing test can be
@@ -991,7 +1020,7 @@ applies has passed.
 **What is sent to the AI** is one line below the name of the standard: the entire text, only released chapters, or nothing. **Change** opens the choice; the
 default is in Settings → Privacy. If the document has a marking such as RESTRICTED, nothing is sent until someone permits it by name.
 
-The tests go to **Test drafts**, where you review and approve them like all others. In Jira, their description names the clause
+The tests go to **To review**, where you review and approve them like all others. In Jira, their description names the clause
 and page (*Checks: MIL-STD-2525C, 5.3.4.10, page 29*), the pictures of the standard are attached, and long case tables are attached as Excel.
 
 **Compare with another standard…** lists changed, added and removed clauses and rows of two editions, and *Take over scope and tests*
@@ -1002,9 +1031,11 @@ about the same subject.
 
 The document is stored in a folder next to the database and is not part of a backup; import the same file again after restoring.
 
-## Project knowledge: correct the AI and answer its questions
+## Knowledge: correct the AI and answer its questions
 
-**Project knowledge** shows what the AI knows about a project and lets you correct it:
+**Knowledge** starts with all **open questions**: those of the AI about the project, what a standard does not specify, and what a specification
+leaves open in a draft story. Answers for a standard are used the next time its tests are designed; a question of a specification is settled in its
+story. Below them, the page shows what the AI knows about a project and lets you correct it:
 
 - **Project brief**: the AI writes it at each analysis. A field you edit is yours from then on: later
   analyses keep it, and when the AI writes something else you see it as a proposal (*Use this* or
@@ -1027,7 +1058,7 @@ The document is stored in a folder next to the database and is not part of a bac
 - **Also post it as a comment in Jira**: off by default; per answer you choose whether the question
   and your answer are also added as a comment on the stories it concerns (not in dry run).
 
-- **Story conventions**: rules for *Missing stories* (naming, splitting, drafting); they do
+- **Story conventions**: rules for missing stories (naming, splitting, drafting); they do
   not change the analysis.
 
 - **Learning from rejected and corrected test drafts**: *Reject* on a test draft asks why in one click (duplicate,
@@ -1275,7 +1306,7 @@ uses C itself needs its own relation to C.
 **Terms…** (in the menu of **Compare** on the page of a project, and on the page of a product) explains names from Jira in general words, for example *Assembly area: area drawn on the
 map*. Use it where a requirement stays *Not in the product* although the product has the function under another name; the page of
 such a requirement has **Explain a term…**. Terms of a product apply to all projects that use it, and requirements with a new or
-changed term are compared again. The terms are the glossary of the [project knowledge](#project-knowledge).
+changed term are compared again. The terms are the glossary of the [project knowledge](#knowledge-correct-the-ai-and-answer-its-questions).
 
 A result can be set manually (on the page of the requirement, or for several selected rows), for a single product or for *all
 products together*; **Confirm the match** accepts the capabilities listed for what is to be checked, and
@@ -1449,7 +1480,7 @@ beside *Read … ago*.
 
 **Reading Jira once for several pages.** Pages ask Jira for the same things again and again: the
 project's issue types, versions, components and priorities, and the last test executions' results
-(Sprint, Test executions, Tests for a release and Release sign-off all use them). The app keeps what
+(the pages of sprints and releases, the test runs and the overview all use them). The app keeps what
 rarely changes (issue types, versions, components, priorities, severities, link types, fields,
 sprints) for 10 minutes, and lists of issues and test results for 90 seconds; the executions of a
 sign-off are read side by side. Any change the app makes in Jira, and every **Read Jira again**, reads

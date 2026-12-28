@@ -320,3 +320,135 @@ async fn a_specification_says_where_it_stands() {
     // its stories have failed tests in Jira: that comes first
     assert_eq!(w["now"][0]["what"], "failed", "{w}");
 }
+
+#[tokio::test]
+async fn finished_sprints_and_releases_keep_their_figures() {
+    let up = Up::new().await;
+    let v = up.ok("/api/projects/SHOP/work/finished").await;
+    let s = &v["sprints"]["sprints"][0];
+    assert_eq!(s["name"], "SHOP Sprint 14", "{v}");
+    assert_eq!((&s["stories"], &s["tested"]), (&json!(2), &json!(2)));
+    let names = |v: &Value| {
+        let l = v["releases"].as_array().unwrap().iter();
+        l.map(|r| r["name"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&v), [json!("2.3")], "2.4 is not released");
+    let r = &v["releases"][0];
+    assert_eq!((&r["stories"], &r["signed"]), (&json!(2), &Value::Null));
+    let asked = up.jira.take();
+    println!("{} requests:\n{}", asked.len(), asked.join("\n"));
+    assert!(asked.len() <= 14, "{}", asked.join("\n"));
+    // a sign-off shows at once, and Jira is not asked again for it
+    let sign = json!({"version": "2.3", "decision": "go", "signed_by": "Ayşe"});
+    up.post("/api/projects/SHOP/signoff", sign).await;
+    up.jira.take();
+    let v = up.ok("/api/projects/SHOP/work/finished").await;
+    let signed = &v["releases"][0]["signed"];
+    assert_eq!(
+        (&signed["decision"], &signed["signed_by"]),
+        (&json!("go"), &json!("Ayşe"))
+    );
+    assert_eq!(up.jira.take(), Vec::<String>::new());
+    // the newest first; a project without boards has no sprints
+    let v = up.ok("/api/projects/PAY/work/finished").await;
+    assert_eq!(names(&v), [json!("2.1"), json!("2.0")]);
+    assert_eq!(v["sprints"]["sprints"], json!([]));
+}
+
+/// The page of a release: the report, and its stories with the states of the page of a sprint.
+#[tokio::test]
+async fn the_page_of_a_release_reads_little() {
+    let up = Up::new().await;
+    let r = up.ok("/api/projects/SHOP/signoff?version=2.4").await;
+    let f = &r["failing"][0];
+    assert_eq!(f["test"], "SHOP-103");
+    // its NCR was closed before the test failed: a new report is needed
+    assert_eq!(
+        (&f["need"]["act"], &f["again_in"]),
+        (&json!("report"), &Value::Null)
+    );
+    assert_eq!(f["need"]["problems"][0]["key"], "SHOP-11");
+    // who has it in Jira, where Jira says so
+    assert_eq!(r["bugs"][0]["assignee"], "Demo Tester", "{}", r["bugs"]);
+    let who = |l: &Value, key: &str| {
+        let mut l = l.as_array().unwrap().iter();
+        l.find(|x| x["key"] == key).unwrap()["assignee"].clone()
+    };
+    assert_eq!(who(&r["executions"], "SHOP-401"), "Mehmet Kaya");
+    assert_eq!(who(&r["stories"]["without_tests"], "SHOP-3"), "");
+    let status = up.jira.take();
+    println!("status: {}\n{}", status.len(), status.join("\n"));
+    assert!(status.len() <= 14, "{}", status.join("\n"));
+
+    let v = up.ok("/api/projects/SHOP/sprints/release%3A2.4").await;
+    assert_eq!((&v["release"], &v["sprint"]), (&json!("2.4"), &Value::Null));
+    let keys: Vec<&str> = v["stories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["SHOP-2", "SHOP-3", "SHOP-4"]);
+    assert_eq!(v["stories"][0]["state"]["need"]["act"], "report");
+    let stories = up.jira.take();
+    println!("stories: {}\n{}", stories.len(), stories.join("\n"));
+    assert!(stories.len() <= 8, "{}", stories.join("\n"));
+}
+
+#[tokio::test]
+async fn drafts_questions_and_texts_of_documents_are_gathered() {
+    let up = Up::new().await;
+    let none = up.ok("/api/projects/SHOP/other-drafts").await;
+    assert_eq!(none, json!({"specs": [], "gaps": []}));
+    let d = up.post("/api/projects/SHOP/specs/sample", json!({})).await;
+    let id = d["id"].as_str().unwrap();
+    let run = json!({"steps": ["check", "stories", "tests", "e2e", "groups"]});
+    let plan = format!("/api/projects/SHOP/specs/{id}/plan");
+    up.post(&format!("{plan}/run"), run).await;
+    for _ in 0..400 {
+        let v = up.ok("/api/projects/SHOP/specs/progress").await;
+        if v["state"] != "running" {
+            assert_eq!(v["state"], "done", "{v}");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let v = up.ok("/api/projects/SHOP/other-drafts").await;
+    let items = v["specs"][0]["items"].as_array().unwrap().clone();
+    let of = |kind: &str| items.iter().filter(|x| x["kind"] == kind).count();
+    let (stories, tests) = (of("story"), of("test") + of("e2e"));
+    assert!(
+        stories > 1 && tests > stories,
+        "{stories} stories, {tests} tests"
+    );
+    assert_eq!(v["specs"][0]["ready"], 0);
+    // the numbers of the menu count the same
+    let o = up.ok("/api/overview?project=SHOP").await;
+    assert_eq!(
+        o["projects"][0]["others"],
+        json!({"stories": stories, "tests": tests})
+    );
+    // approved in the list is approved in the plan, and the other way round
+    let story = items.iter().find(|x| x["kind"] == "story").unwrap();
+    let one = |status: &str| json!({"ids": [story["id"]], "status": status});
+    up.post(&format!("{plan}/review"), one("approved")).await;
+    let v = up.ok("/api/projects/SHOP/other-drafts").await;
+    let now = v["specs"][0]["items"].as_array().unwrap().iter();
+    let now = now.filter(|x| x["status"] == "approved").count();
+    assert_eq!((now, &v["specs"][0]["ready"]), (1, &json!(1)));
+    // what its stories ask, with the story each question is about
+    let q = up.ok("/api/projects/SHOP/questions").await;
+    assert_eq!(
+        (&q[0]["kind"], &q[0]["id"]),
+        (&json!("spec"), &json!(id)),
+        "{q}"
+    );
+    let q = &q[0]["questions"][0];
+    assert!(items.iter().any(|x| x["id"] == q["story"]), "{q}");
+    // the text of the requirements is searched, all words of it
+    let find = |q: &str| format!("/api/projects/SHOP/documents/search?q={q}");
+    let h = up.ok(&find("LOCKED%20minutes")).await;
+    assert_eq!((&h["total"], &h["hits"][0]["doc"]), (&json!(1), &json!(id)));
+    assert_eq!(up.ok(&find("locked%20banana")).await["total"], 0);
+    assert_eq!(up.ok(&find("%20")).await["total"], 0);
+}

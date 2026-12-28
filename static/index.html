@@ -301,7 +301,7 @@
   .dec-go .di { background:var(--ok); } .dec-go_with_risks .di { background:var(--warn); } .dec-no_go .di { background:var(--bad); }
   .sgn-warn:not(:empty) { margin:0 0 8px; font-size:13px; color:var(--warn-ink); }
   .rel-top { padding:10px 14px; } .rel-top > b { font-size:16px; } .rel-top.no > b { color:var(--bad-ink); } .rel-top.ok > b { color:var(--ok-ink); }
-  .rel-t col.rl-n { width:30%; } .rel-t col.rl-w { width:20%; } .rel-t col.rl-g { width:170px; } .rel-t .prj-go button { white-space:nowrap; } .rel-t td { white-space:normal; } .rel-t .rel-c { overflow-wrap:anywhere; } .rel-t .ci { display:inline-block; width:20px; font-weight:700; } .prj-t col.c-s { width:15%; } .rel-rec { margin-top:8px; }
+  .rel-t col.rl-n { width:30%; } .rel-t col.rl-w { width:20%; } .rel-t col.rl-g { width:170px; } .rel-t .prj-go button { white-space:nowrap; } .rel-t td { white-space:normal; } .rel-t .rel-c { overflow-wrap:anywhere; } .rel-t .ci { display:inline-block; width:20px; font-weight:700; } .prj-t col.c-s { width:15%; } #rel-failed .spr-n { min-width:240px; }
   .sgn-signed { border-left:4px solid var(--line); } .sgn-signed.dec-go { border-left-color:var(--ok); } .sgn-signed.dec-go_with_risks { border-left-color:var(--warn); } .sgn-signed.dec-no_go { border-left-color:var(--bad); }
   .sgn-snotes { white-space:pre-wrap; margin:8px 0 0 36px; } .sgn-acts { display:flex; margin-top:10px; gap:8px; flex-wrap:wrap; align-items:center; } .sgn-signed .grow { flex:1; }
   .sgn-pill { white-space:nowrap; font-size:12px; font-weight:600; }
@@ -1659,13 +1659,16 @@ const TAB_LOAD = {
 const HELP = {
   project: ["What is in work in the project. A project has no fixed order: sprints and releases go on side by side, and a story of a sprint can also be one of a release, so the two lists are not added up.",
     "The sprints and releases that need something are shown in full: a failed test, a story without a test, tests to run. The others are in the line below them. The result of a test is its last one.",
-    "Documents are listed until every requirement or clause that applies has passed."],
+    "Documents are listed until every requirement or clause that applies has passed. Finished shows the sprints that ended and the versions that were released, with how each release was signed off."],
   overview: ["Your work now lists the open test executions that are assigned to you and still have tests to run, your failed tests whose NCR or bug is resolved, and the test drafts to review. It is not listed again under New and changed.",
     "Issues that others added or changed in your pinned projects, grouped by recommended action. Your own changes are excluded.",
     "An issue remains listed until you mark it as done and reappears when it is changed again. This affects only the list, not Jira."],
-  report: ["Test coverage of each story according to the last analysis, sorted by urgency. Select a group above the table to filter the list."],
+  report: ["The test coverage of each story according to the last analysis, sorted by urgency. The buttons above the table show one group of stories.",
+    "No story yet lists behavior that tests, NCRs, bugs and epics describe but no story does. No epic helps to assign stories to an epic."],
   fields: ["Identifies incorrect or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story.", "Every change requires your review before it is written to Jira."],
   links: ["Issues whose links are missing or differ from the link rules in Settings → Issue links.", "Issue keys mentioned in the text of an issue are offered as the linked issue. Every change requires your approval and can be undone under Jira changes."],
+  docs: ["Specifications and standards in one list, with the step each one is at. A document is in work until every requirement or clause that applies has passed; All shows the finished ones as well.",
+    "The search also looks in the requirements and clauses. The library at the end has all standards that were imported on this computer, for all projects."],
   specs: ["Takes a specification through the complete test process: coverage of its requirements by stories, draft stories for uncovered requirements, draft tests for every acceptance criterion, end-to-end tests, and grouping into epics and test sets. You review each step; nothing is created in Jira without your approval.",
     "Requirements are recognised as sentences with shall, must or should (-malıdır, -melidir), as items with a number or ID such as REQ-012, or as rows of a requirements table. Only the requirements are stored, not the file."],
   standards: ["Imports a standard that the product must comply with (for example MIL-STD or STANAG), with its rules, code tables, field formats, limits, procedures and figures. You select the chapters that apply; tests are designed for them with the clause and page they verify, and the conformance matrix shows the result of every clause.",
@@ -1673,7 +1676,8 @@ const HELP = {
   stories: ["Identifies behaviour that no story describes: tests, NCRs and bugs without a linked story, epics whose description goes beyond their stories, and quality aspects (error handling, security, limits) that no story of a component covers.",
     "Behaviour already described by a story is excluded. Stories are drafted only for the gaps you select, based on their evidence; nothing is created in Jira until you select Create in Jira."],
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
-  drafts: ["Test cases drafted by AI. Edit them, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts."],
+  drafts: ["Everything the AI has drafted: tests of the analysis and of standards, stories and tests of specifications, and missing stories. Edit the drafts, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts.",
+    "The stories and tests of a specification can also be reviewed on its page. Both places show the same drafts. A missing story is created in Jira directly from its draft; you are asked first."],
   suite: ["All tests of the project. Folders are kept in this app and shared with your team through the project knowledge file: Jira and Xray are not changed. The list at the left can also show test sets, components or stories.",
     "Open a test and write under its steps what the AI should change. The changes are shown first; Jira gets them when you save.", "Tick several tests to change them with one request to the AI, move them, change fields or mark them as obsolete together. Tick two to compare and merge them.", "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
     "Needs attention lists tests whose story changed, that fail or change their result repeatedly, are nearly identical, have no steps or are not linked to a story. No data is sent to the AI for this.",
@@ -1683,9 +1687,9 @@ const HELP = {
   tracking: ["The test executions of Jira, grouped by the sprint or release they are for: the one they were planned for here, their own sprint or fix version, or the one that the stories of all their tests share. Where that is not clear they are listed under Other test runs.",
     "Plan a test run is the one place to create a test execution: choose the tests, then who runs them and until when. The tests can be divided between several people; the tests of a story stay together. You are asked before anything is created in Jira.",
     "Failed tests lists every test whose last result is a failure, with its NCR or bug. Finished shows the runs finished in the period that is chosen under Filter."],
-  release: ["Existing tests recommended for a release: tests of its stories (must), tests of other stories in the same components, ranked by priority and NCR history (should and could), and regression tests for NCRs in those components. No data is sent to the AI."],
-  signoff: ["Release readiness. Stories are assigned by Fix Version; test executions, test plans and bugs by Fix Version or Affects Version.",
-    "Suggested decision: No go if a critical bug or NCR is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks."],
+  signoff: ["Whether the release can go out. Stories are assigned by Fix Version; test executions, test plans and bugs by Fix Version or Affects Version. A check marked with ! does not prevent the release.",
+    "Suggested decision: No go if a critical bug or NCR is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks.",
+    "Recommended tests under Test runs lists existing tests for the release: tests of its stories (must), tests of other stories in the same components, ranked by priority and NCR history (should and could), and regression tests for NCRs in those components. No data is sent to the AI."],
   compare: ["▲ and ▼ show the difference from the release to the left; percentages in points. Tests count with their latest result, stories with their current status in Jira."],
   ncrs: ["Open NCRs, and resolved ones until their fix is verified.", "The check looks at every resolved NCR: is there a verification test, is the root cause clear, is the corrective action specific, does a later NCR or bug report the same problem, and is a fix linked. A verification test is drafted for NCRs without one."],
   knowledge: ["Project information used in every analysis. Correct it, add information known only to the team and answer open questions; the next analysis takes it into account.",
@@ -1696,7 +1700,7 @@ const HELP = {
     "Arrows on the map lead from a product to the project that uses it. Project requirements are the stories of the project; on the project's page, its imported specifications can be chosen instead. Product capabilities are taken from the stories. Classifications, relations and results are stored in this app only; Jira remains unchanged."],
   "lead-needs": ["All projects with their status, the share of their requirements that products provide, open deltas, test results, open NCRs and bugs, and the next release. Select a project for its summary by product and area.",
     "The status is derived from the data read from Jira and does not require an AI analysis. A requirement counts as tested successfully when the latest results of all tests linked with it have passed, also of tests in other Jira projects. Product tests count for requirements without a test of their own that the product provides; a delta requires a test of the project.", "Requirements and deltas lists each requirement of the project with the product capabilities that provide it and the delta, which is what the project has to add or change. The result says whether a product provides the requirement; whether it is tested is shown under Tests in this project. A delta is open, implemented (the story of the project is done in Jira) or tested (all tests of the project for it have passed). Open deltas are all that are not tested yet.",
-    "Select a requirement for its own page with the reason for its result, the product capabilities, all tests with their results, NCRs and bugs, and similar requirements of other projects. Draft tests creates test drafts for what the products' tests do not show: for a delta, only the delta is tested. The drafts are saved under Test drafts of the project; nothing is created in Jira.",
+    "Select a requirement for its own page with the reason for its result, the product capabilities, all tests with their results, NCRs and bugs, and similar requirements of other projects. Draft tests creates test drafts for what the products' tests do not show: for a delta, only the delta is tested. The drafts are listed under To review of the project; nothing is created in Jira.",
     "The AI first selects, for each requirement, the likely capabilities from the list of everything the products can do, also where the project uses other names for the same function. It then assesses each requirement once, together with these, the capabilities with similar text and those linked in Jira. For every match the AI has to quote the text of the product that shows it, and the app verifies the quotation; doubtful matches are assessed a second time. Without a result or a valid quotation, the requirement is marked To be checked and does not count as provided. A requirement that one product provides is not counted for the other products. Several products that each provide a part of a requirement are assessed together. A capability whose story is neither done nor released does not count yet; cancelled, rejected and duplicate stories are ignored. Results can be set manually and are retained until the text of the requirement changes. Project-specific requirements, such as installation or training, are excluded from the percentage.",
     "Terms… explains names from Jira in general words, for example that an assembly area is an area drawn on the map. The comparison then recognizes a requirement although the product has another name for the function. Terms of a product apply to all projects that use it.",
     "The test scope is derived from the deltas: product tests for what the product provides, additional tests for deltas, and complete tests for functions the product does not provide. Results count for the product version in use: when the version is changed under Types and relations, tests that passed before are to be repeated.",
@@ -1811,7 +1815,8 @@ async function loadPage(name) {
 // The page is shown now (a section can hold two pages).
 const onPage = name => PAGE === name;
 // The name of a page: where the word alone means something else in the interface, the language has one for the page.
-const pageName = name => { const own = `${name} (page)`, t = tr1(own); return t === own ? el("span", {}, name) : el("span", { translate: "no" }, t); };
+const pageWord = name => { const own = `${name} (page)`, t = tr1(own); return t === own ? null : t; };
+const pageName = name => { const t = pageWord(name); return t ? el("span", { translate: "no" }, t) : el("span", {}, name); };
 const navShut = new Set((localStorage.getItem("nav-shut") || "").split("|").filter(Boolean));
 function drawNav() {
   if (SMALL) return;
@@ -1867,7 +1872,7 @@ function drawHead() {
   if (STEP && STEP.at !== PAGE + project()) endStep();
   const read = READS[PAGE], help = HELP[PAGE] || HELP[menuOf(PAGE)], { way, title, own, say, kind } = headWords(), last = SPOTS[AT - 1];
   fill($("#page-head"), el("div", { class: "ph" },
-      AT ? el("button", { type: "button", class: "ph-back", title: last ? `${tr1("Back to")}: ${tr1(last.name)}` : "Back", onclick: () => history.back() }, icon("back"), el("span", {}, "Back")) : null,
+      AT ? el("button", { type: "button", class: "ph-back", title: last ? `${tr1("Back to")}: ${pageWord(last.name) || tr1(last.name)}` : "Back", onclick: () => history.back() }, icon("back"), el("span", {}, "Back")) : null,
       el("div", { class: "ph-t" }, el("div", { class: "ph-1" }, way.map(([name, go, mine, cls]) => el("span", { class: cls || null }, el("button", { type: "button", class: "crumb", ...(mine ? { translate: "no" } : {}), onclick: go }, name), el("span", { class: "crumb-s", "aria-hidden": "true" }, "›"))), kind ? el("h1", {}, el("span", {}, kind), " ", el("span", { translate: "no" }, title)) : own ? el("h1", { translate: "no" }, title) : el("h1", {}, pageName(title))),
         say && PAGE !== "overview" ? el("p", { class: "ph-say" }, say) : null),
       el("div", { class: "ph-r" }, PAGE === "overview" ? nyWish() : null,
@@ -5874,7 +5879,7 @@ function relStatus(d) {
     return el("tr", { "data-check": c.id }, el("td", { class: "rel-c" }, el("span", { class: "ci " + (c.ok ? "s-ok" : c.advisory ? "s-mid" : "s-bad"), "aria-label": tr1(c.ok ? "Met" : c.advisory ? "Advisory" : "Not met") }, c.ok ? "✓" : c.advisory ? "!" : "✕"), el("span", { title: c.advisory ? "Does not prevent the release" : null }, ask)), el("td", {}, now), el("td", {}, c.ok ? null : who), el("td", { class: "prj-go" }, c.ok ? null : btn())); };
   return [last ? signedCard(last) : null,
     el("div", { class: "card rel-top " + (ready ? "ok" : "no") }, el("b", {}, ready ? last ? "Ready" : "Ready to sign off" : d.released && !last ? "Released without a sign-off" : "Not ready yet"), el("div", {}, ready ? "Every check that is required is met." : relWhy(d))),
-    el("div", { class: "card prj-c" }, el("table", { class: "prj-t rel-t", id: "rel-checks" }, el("colgroup", {}, ["", "n", "w", "g"].map(c => el("col", c ? { class: "rl-" + c } : {}))), el("thead", {}, el("tr", {}, ["Check", "Now", "Assigned to", ""].map(h => el("th", {}, h)))), el("tbody", {}, [...d.criteria].sort((a, b) => rank(a) - rank(b)).map(row)))),
+    el("div", { class: "card prj-c" }, el("table", { class: "prj-t rel-t", id: "rel-checks" }, el("colgroup", {}, ["", "n", "w", "g"].map(c => el("col", c ? { class: "rl-" + c } : {}))), el("thead", {}, el("tr", {}, ["Checks", "Now", "Assigned to", ""].map(h => el("th", {}, h)))), el("tbody", {}, [...d.criteria].sort((a, b) => rank(a) - rank(b)).map(row)))),
     relMore(d)];
 }
 function relStories(d) {
@@ -8307,7 +8312,7 @@ async function bugDialog(x, t, pre = {}) {
   // 1. what happened
   function tell() {
     const what = el("textarea", { rows: 4, maxlength: 4000, placeholder: "e.g. The total stays at 10 € after the discount code is applied; no error is shown." }, st.actual);
-    const env = el("input", { maxlength: 500, value: st.environment, placeholder: "e.g. staging, build 2.4.1, Chrome (empty: the environments in Project knowledge)" });
+    const env = el("input", { maxlength: 500, value: st.environment, placeholder: "e.g. staging, build 2.4.1, Chrome (empty: the environments in the project knowledge)" });
     const go = el("button", { class: "primary", onclick: () => draft(false) }, "Draft the report with AI"), own = el("button", { onclick: () => draft(true), title: "The report is filled in with the test's steps and your description, without the AI" }, "Write it yourself");
     const bad = el("div", { class: "test-result bad", hidden: "", role: "alert" });
     async function draft(manual) {
@@ -9413,13 +9418,15 @@ async function watchSpecs() {
     jobRow(p, { done: "✓ Finished", cancelled: "Cancelled", failed: "✗ Failed" }, [], `/api/projects/${key}/specs/cancel`, () => { spState.closed = key + p.started_at; fill(box); }));
   document.querySelectorAll("#specs .find-btn").forEach(b => b.disabled = running);
   if (running) {
-    spState.timer = setTimeout(watchSpecs, 1200);
+    spState.ran = p.started_at; spState.timer = setTimeout(watchSpecs, 1200);
     // what is written so far, every few seconds and only for the document that is open
     const at = `${p.started_at} ${p.stage} ${p.done}`, d = !onPage("docs") && specDoc();
     if (d && d.id === p.about && spState.seen !== at && Date.now() - (spState.seenAt || 0) > 4000) { spState.seen = at; spState.seenAt = Date.now(); loadPlan(d, true); }
   } else if (!spState.shown[key + p.started_at]) {
     // also a run that failed or was cancelled leaves what it had done
     spState.shown[key + p.started_at] = true;
+    // a run that ended before is in the list already
+    if (onPage("drafts") && spState.ran !== p.started_at) return;
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch {}
     if (onPage("docs")) return loadDocs();
     if (spState.filter !== "changes") spState.filter = null;
@@ -9526,7 +9533,7 @@ function reqRow(doc, r) {
     el("td", {}, (r.tests || []).length ? plKeyList(r.tests) : st === "covered" ? el("span", { class: "s-mid", style: "font-size:12px" }, "no test") : null),
     el("td", { style: "font-size:13px", translate: "no" }, r.missing || ""),
     el("td", { class: "sp-acts" },
-      r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "In Missing stories ›")
+      r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "Open the missing story ›")
         : planned?.jira_key ? ((r.stories || []).some(s => s.key === planned.jira_key) ? null : jk(planned.jira_key))
         : planned ? el("button", { class: "linkish", onclick: () => goPlan("stories", planned.id) }, "In a draft story ›")
         : todo ? el("button", { class: "small find-btn", title: "Draft a story for this requirement. Nothing is created in Jira", onclick: () => draftFrom(doc, [r.id]) }, "Draft story") : null,
@@ -9679,7 +9686,7 @@ function specResult(doc, v, w) {
   const all = w.rows, n = k => all.filter(r => r.state === k).length, f = spState.rf && n(spState.rf) ? spState.rf : "", c = v.counts, pct = x => c.requirements ? Math.round(100 * x / c.requirements) : 0;
   const seg = (k, l, x) => x || !k ? el("button", { type: "button", class: f === k ? "on" : "", "aria-pressed": String(f === k), onclick: () => { spState.rf = k; renderSpecs(); } }, l, " ", el("span", { class: "seg-n" }, x)) : null;
   // drafted under Missing stories: not without a story
-  const story = r => r.stories.length ? plKeyList(r.stories) : r.drafts.length ? [el("span", { translate: "no" }, r.drafts.join(", ")), " ", el("span", { class: "muted" }, "(draft)")] : r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "In Missing stories ›") : el("span", { class: "s-mid" }, "none");
+  const story = r => r.stories.length ? plKeyList(r.stories) : r.drafts.length ? [el("span", { translate: "no" }, r.drafts.join(", ")), " ", el("span", { class: "muted" }, "(draft)")] : r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "Open the missing story ›") : el("span", { class: "s-mid" }, "none");
   const body = el("tbody", {}), foot = pagedList(body, f ? all.filter(r => r.state === f) : all, r => el("tr", {}, el("td", { translate: "no", class: "sp-id" }, r.id), el("td", { class: "sp-text", translate: "no" }, r.text), el("td", {}, story(r)),
     el("td", {}, r.tests.length ? wayTests(r.tests) : el("span", { class: "s-mid" }, "none")), el("td", {}, el("span", { class: SPEC_SHOWS[r.state][1] ? "s-" + SPEC_SHOWS[r.state][1] : null }, SPEC_SHOWS[r.state][0]))), { page: 50, shown: spState.drawn["result " + f] ||= {} });
   return [el("p", { class: "sum-l" }, el("b", {}, `${n("passed")} of ${all.length}`), " ", el("span", {}, "requirements passed"), el("span", { class: "muted" }, " · ", el("span", {}, `${pct(c.with_story)}% have a story`), " · ", el("span", {}, `${pct(c.with_test)}% have a test`), " · ", el("span", {}, `${pct(c.with_e2e)}% are in an end-to-end test`))),
@@ -12124,7 +12131,7 @@ async function loadReport() {
 const knState = { data: null, docs: [], edit: null, busy: null, answers: {}, imp: null, openQ: null, showAnswers: false };
 const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
 const KN_LISTS = [
-  ["story_rules", "Story conventions", "Your team's rules for the scope and wording of user stories, used by Missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
+  ["story_rules", "Story conventions", "Your team's rules for the scope and wording of user stories, used to find and draft missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
   ["test_rules", "Test case conventions", "Your team's rules for test cases, e.g. “Check messages as a step of the functional test, not as a separate test”. Accepted rules from rejected drafts are added here."],
   ["rules", "Business rules", "Rules that stories assume without stating them, e.g. “Orders over 500 EUR need a manager's approval”."],
   ["application", "Screens and controls", "Names and locations of screens, buttons and fields, e.g. “Export is in the toolbar of the order list”. Feedback on a draft can also be added here."],
@@ -12171,7 +12178,7 @@ async function knImportApply(mode) {
     knState.data = d; knState.imp = null;
     const words = knChanges(d.imported || {});
     const nf = d.imported?.folders || 0; repState.data = null;
-    msg([words ? `Imported: ${words}.` : nf ? "" : "Imported: nothing changed.", nf ? "The folders of the test repository were imported." : ""].filter(Boolean).map(x => tr1(x)).join(" "));
+    msg([words ? `Imported: ${words}.` : nf ? "" : "Imported: nothing changed.", nf ? "The folders of the tests were imported." : ""].filter(Boolean).map(x => tr1(x)).join(" "));
   } catch (e) { msg("Error: " + e.message); }
   knState.busy = null; renderKnowledge();
 }
@@ -12205,7 +12212,7 @@ function knImportPreview() {
       f.exported_at ? el("span", {}, ` · exported ${ago(f.exported_at)}`) : null,
       el("span", {}, ` · ${plural(f.entries, "entry", "entries")}`)),
     p.other_project ? el("p", { class: "kn-imp-warn" }, `⚠ This file contains the knowledge of project ${f.project}, not ${key}.`) : null,
-    p.folders ? el("p", {}, "The file also has folders of the test repository that are not here. They are added; tests that are in a folder here stay there.") : null,
+    p.folders ? el("p", {}, "The file also has folders of tests that are not here. They are added; tests that are in a folder here stay there.") : null,
     p.same ? el("p", { class: "kn-ok" }, "✓ The file matches the current knowledge.")
       : !p.changes ? el("p", {}, "The file contains nothing new.")
       : [el("p", {}, el("b", {}, `Changes on import: ${knChanges(m)}.`), m.conflicts ? el("span", { class: "muted" }, ` ${plural(m.conflicts, "entry", "entries")} changed on both sides; your version is kept.`) : null),
@@ -12228,7 +12235,7 @@ function knShareBar(fileInput) {
     s.unshared && (ex || im) ? el("span", { class: "s-mid" }, "Some changes have not been exported yet.") : null,
     el("span", { class: "grow" }), fileInput,
     menuBtn("Share with the team ▾", [
-      { label: "Export knowledge file", hint: "A file to send through your team's usual channel: Teams, email or a shared folder. It also has the folders of the test repository.", href: `/api/projects/${key}/knowledge/export`, download: "", onclick: refresh },
+      { label: "Export knowledge file", hint: "A file to send through your team's usual channel: Teams, email or a shared folder. It also has the folders of the tests.", href: `/api/projects/${key}/knowledge/export`, download: "", onclick: refresh },
       { label: "Import knowledge file…", hint: "Merges a team member's file into this project. You review all changes before they are applied.", onclick: () => fileInput.click() }]));
 }
 
@@ -13428,7 +13435,7 @@ function draftCard(d, cat, compact) {
     el("div", { class: "draft-head" + (folds ? " go-row" : ""), onclick: e => { if (folds && !e.target.closest("a, button, input, textarea") && !getSelection().toString()) turn(); } },
       el("div", {},
         el("h3", {}, locked ? null : el("input", { type: "checkbox", class: "dsel", title: "Select for changing several drafts at once", ...(draftSel.has(d.id) ? { checked: "" } : {}),
-          onchange: e => { e.target.checked ? draftSel.add(d.id) : draftSel.delete(d.id); drawDrafts(); } }), folds ? el("button", { type: "button", class: "dr-open", "aria-expanded": String(!compact), title: compact ? "Show the steps" : "Hide the steps", onclick: turn }, el("i", { "aria-hidden": "true" }, compact ? "▸" : "▾"), el("span", { class: "t", title: t.title }, folds ? draftName(t) : t.title)) : t.title),
+          onchange: e => { e.target.checked ? draftSel.add(d.id) : draftSel.delete(d.id); drawDrafts(); } }), folds ? el("button", { type: "button", class: "dr-open", "aria-expanded": String(!compact), title: compact ? "Show the steps" : "Hide the steps", onclick: turn }, el("i", { "aria-hidden": "true" }, compact ? "▸" : "▾"), el("span", { class: "t", translate: "no", title: t.title }, folds ? draftName(t) : t.title)) : el("span", { translate: "no" }, t.title)),
         compact ? (d.jira_key ? jk(d.jira_key) : null) : [(t.labels || []).length || (t.components || []).length || t.assignee?.id || t.test_set?.key ? el("div", { class: "dmeta" },
           t.assignee?.id ? el("span", { class: "ftype", title: "Assignee in Jira" }, "👤 ", el("span", { translate: "no" }, t.assignee.name || t.assignee.id)) : null,
           t.test_set?.key ? el("span", { class: "ftype", title: "Test set it joins in Jira" }, "▣ ", el("span", { translate: "no" }, `${t.test_set.key} ${t.test_set.name || ""}`.trim())) : null,

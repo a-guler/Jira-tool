@@ -449,7 +449,7 @@ Each key is saved at once. A test waits when one of its stories could not be cre
 A standard is a library entry of the whole app (`standards`: metadata, chapters, notices, markings; `standard_items`: one row per clause,
 table, figure or definition). What a project uses of it is a row in `standard_use` (`Use`: ways, chapters, exceptions, designed tests, questions).
 The file is kept beside the database (`{db}-standards/{id}.pdf`), not in it. When a standard is removed, its drafts that are not in Jira go
-with it as far as the user chooses (`leftover`); drafts a newer edition has taken over stay. Drafts whose standard is gone are named under Test drafts.
+with it as far as the user chooses (`leftover`); drafts a newer edition has taken over stay. Drafts whose standard is gone are named under To review and Documents.
 
 - **Reading** (`page` → `layout` → `tables` → `read`): a PDF is read with `hayro` as words, ruled lines and drawings at their places. Repeated
   headers and footers are removed (they give name and marking), turned pages are read upright, tables are built from their lines and continued over pages, numbers are
@@ -881,9 +881,14 @@ Three parts: the bar at the top (`header.top`: the places, Jira changes, Setting
 (`nav.side`) and `main.pages`. `PLACES` lists the places with their groups and pages (`[id, name, what it is for]`); a page has one
 name, used in the menu, the head, links and texts. There are no tabs over pages: one menu level, and inside a page at most one row
 of views (`seg`) for the same item. `showTab(name)` shows a page and loads it (`TAB_LOAD`); `menuTo(page)` opens the page itself,
-without the item that was open on it. Some pages share a section: `SECTION` maps a page to its section, `VIEW` sets which half is
-shown (epics in *stories*, automation in *suite*, compare in *signoff*, ncrs in *tracking*). `MOVED` maps the names of removed pages to the page that has their contents now.
-The groups of a project follow the work: Define, Design tests, Run tests, Release, and *More* (closed at first) for pages needed rarely.
+without the item that was open on it. A project has nine pages in three groups without titles.
+
+**Names of pages.** `showTab` takes the name of a page or of a view of a page. `VIEWS` says to which page of the menu a view belongs
+(`signoff`, `sprint`, `finished` and `compare` to *Overview*, `specs` and `standards` to *Documents*, `stories` and `epics` to *Stories*, `links` to *Check
+Jira data*); `menuOf` marks its entry, and `headWords` shows the way to it. `MOVED` has the names of pages that are gone, with what is chosen on the page
+that shows it now. `pageFor(name)` is the one place that knows all names: links, notifications (`notices::job_name`), kept spots and
+`openProject(key, name)` go through it, so a name is never dropped (a test in `notices.rs` checks this). A document is shown when one is open,
+otherwise the list. `viewBar` draws the views of a page. Some views share a section: `SECTION` maps a name to its section, `VIEW` sets which half is shown.
 
 **Way back.** A click first keeps where it happened (`CLICKED = spot()`: page, project, item, filters, scroll position). When it opens
 something else, `leave()` adds that spot to `SPOTS` and an entry to the browser history; `popstate` goes back to it (`goTo`), so the
@@ -913,7 +918,7 @@ that names a page ("Settings → Speed and limits") gets a button to it in error
 
 **From the story to the release** (`chain.rs`, `GET /api/projects/{key}/stories/{id}/chain`): the tests of a story with their last
 results, the NCRs and bugs linked with it or with its tests (`by`: the test that found it), and its fix versions with the days left. It is read
-from Jira when a story is opened in *Test coverage* or *Sprint* (`chainBox`), kept for a minute, and cleared after a change.
+from Jira when a story is opened in a list of stories (`chainBox`), kept for a minute, and cleared after a change.
 
 **NCRs** (`ncrView`): the list comes from the tracking data, the findings from `GET …/verify`; both are joined per NCR.
 
@@ -1096,6 +1101,23 @@ a `gherkin` field; the export takes `format=feature`. With `test_format = gherki
 and *Cucumber Test Type* = Scenario when the fields exist (found by name) and then removes the
 scenario from the description; elsewhere it returns false and the description keeps it. Steps are
 not written as test steps then.
+
+### All drafts, all questions, all documents (`gathered.rs`)
+**To review** (`loadDrafts`, `drawDrafts`) joins three sources: the table of test drafts (analysis, standards), the plans of the specifications and
+the missing stories that were drafted. `GET …/other-drafts` gives the last two as light rows (title, state, a text to search in); the editor of a row
+is the one of the page it belongs to (`planStoryRow`, `planTestRow`, `gapRow`), and every change goes to the same endpoint, so the list and the
+page always agree. `renderSpecs` and `renderStories` draw the list again when it is the page that is open. A plan test that was sent to Jira is a test
+draft too and is listed once. Groups are drawn when they are opened, their rows 25 at a time; with more than 40 rows only the first group is open.
+`GET /api/overview` counts the other drafts (`others`) for the menu. `GET …/questions` lists what standards and draft stories leave open, beside the
+questions of `knowledge.rs`. `GET …/documents/search?q=` finds requirements and clauses with all words. `GET …/work/documents` has the finished documents
+under `done`.
+
+### The page of a release (`signoff.rs`, `sprints.rs`)
+`relStatus`, `relStories`, `relRuns` and `relBugs` draw the views of `signoff_report`, read once. Each failed test comes with `need`
+(`story_state::after_failures`: `wait`, `retest`, `report`) and `again_in`, the open execution where it waits; issues come with their assignee. The
+stories are read when their view is opened: `sprint_view` takes `release:<version>` in place of a sprint, and `storyTable` draws both. `relChecks` has
+a line for each criterion; a criterion without one is shown with its own text. `GET …/work/finished` reads the last sprints that ended and the
+last released versions (`MOST_FINISHED` each) with the figures of now; the others are only named.
 
 ### Release sign-off and burndown (`signoff.rs`)
 `signoff_report` reads the issues of the release once (`models::release_jql`: Fix Version/s or

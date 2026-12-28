@@ -235,6 +235,63 @@ impl Analyzer {
 mod tests {
     use super::*;
 
+    /// The names of an object of the page: "name: …" at its first level.
+    fn names(page: &str, start: &str) -> Vec<String> {
+        let from = page.split_once(start).expect(start).1;
+        let (mut depth, mut out, mut word) = (0, vec![], String::new());
+        let mut text = false;
+        for c in from.chars() {
+            match c {
+                '"' => text = !text,
+                '{' | '[' | '(' if !text => depth += 1,
+                '}' if !text && depth == 0 => break,
+                '}' | ']' | ')' if !text => depth -= 1,
+                ':' if !text && depth == 0 => out.push(std::mem::take(&mut word)),
+                ',' | '\n' | ' ' if depth == 0 => word.clear(),
+                _ if depth == 0 => word.push(c),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Links, notifications, the way back and saved places name pages. A page that became a part
+    /// of another one keeps its name, and one place in the page knows them all.
+    #[test]
+    fn every_name_a_page_had_is_known() {
+        let page = include_str!("../static/index.html");
+        let mut known = names(page, "const TAB_LOAD = {");
+        known.extend(names(page, "const MOVED = {"));
+        let has = |n: &str| known.iter().any(|k| k == n);
+        // the pages of a project until 1.9, and the names that were older then
+        let old =
+            "project specs standards stories knowledge report drafts suite sprint tracking ncrs \
+            release signoff epics compare fields links ncr sets automation lead-status";
+        for name in old
+            .split_whitespace()
+            .chain(["overview", "jlog", "settings"])
+        {
+            assert!(has(name), "{name} is not in {known:?}");
+        }
+        let jobs = "analysis review verify stories specs standards library testsets portfolio";
+        for job in jobs.split_whitespace().chain(["ai-compare"]) {
+            let (what, tab) = job_name(job).unwrap();
+            assert!(has(tab), "{what}: {tab}");
+        }
+        // nine pages in the menu, and every view belongs to one of them
+        let menu = page.split_once("  project: [\"Project\", [").unwrap().1;
+        let menu = menu.split_once("  portfolio: [").unwrap().0;
+        let entries = menu.matches("[\"").count() - 3;
+        assert_eq!(entries, 9, "{menu}");
+        let views = page.split_once("const VIEWS = {").unwrap().1;
+        let views = views.split_once("};").unwrap().0;
+        for v in names(page, "const VIEWS = {") {
+            let of = views.split_once(&format!("{v}: [\"")).unwrap().1;
+            let of = of.split_once('"').unwrap().0;
+            assert!(menu.contains(&format!("[\"{of}\", \"")), "{v}: {of}");
+        }
+    }
+
     fn ncr(key: &str, severity: &str, created: &str) -> Issue {
         Issue {
             key: key.into(),

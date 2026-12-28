@@ -250,7 +250,7 @@ mod tests {
         );
         assert_eq!(
             (&rows[0]["questions"], &rows[0]["tests"]),
-            (&json!(1), &json!(1))
+            (&json!(1), &json!(2))
         );
         assert_eq!(rows[2]["stories"], json!(["Show areas"]));
         assert!(field(&rows[2], "text").contains("Open the map"));

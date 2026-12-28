@@ -678,7 +678,7 @@ impl Analyzer {
                     bail!("this test is already in Jira");
                 }
                 if !self.store.may_tell(&d.test) {
-                    bail!("the text of this standard may not be sent to the AI server: release its chapter under Standards → Data sent to the AI, or edit the draft by hand");
+                    bail!("the text of this standard may not be sent to the AI server: release its chapter on the page of the standard → Data sent to the AI, or edit the draft by hand");
                 }
                 let stories = std::iter::once(&d.covers).chain(&d.test.also_covers);
                 let stories: Vec<&String> = stories.filter(|k| !k.is_empty()).collect();

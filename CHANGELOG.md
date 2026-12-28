@@ -2,6 +2,28 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.10.0
+- Nine project pages in place of 17: Overview, To review, Documents, Stories, Tests, Test runs, NCRs, Knowledge and Check Jira data. Nothing is gone: old links, notifications and saved places open the right page and view.
+- Overview has three views: what is in work, what is finished (ended sprints and released versions with their figures and sign-off), and "Compare releases". A sprint or a release opens on its own page below it.
+- One page for a release, in place of "Tests for a release" and "Release sign-off". The first line says "Ready to sign off" or "Not ready yet" and why. Each check shows what is there now, whom the open issues are assigned to in Jira, and one button. Failed tests are split into those that wait for a fix and those that can be tested again.
+- The release page also shows its stories with what each one needs, its test runs with the recommended tests, and its open NCRs and bugs. "Sign off…", "Plan a test run…" and the reports are at the top.
+- To review, in place of "Test drafts": everything the AI has drafted in one list, grouped by where it comes from. This includes the stories and tests of specifications and missing stories. A specification shows the same drafts on its own page.
+- Documents, in place of "Specifications" and "Standards": one list with the step each document is at, a search in the text of all documents, and "Add a document". The library of standards is at the end of the page.
+- Stories, in place of "Test coverage", "Missing stories" and "Stories without an epic": the coverage of every story, with "No story yet" and "No epic" as views.
+- Knowledge lists all open questions in one place: those of the AI about the project, what a standard does not specify, and what a specification leaves open.
+- Check Jira data has "Field corrections" and "Missing links" as two views. The test repository is now called "Tests".
+
+### Türkçe
+- 17 yerine dokuz proje sayfası: Genel bakış, İncelenecekler, Belgeler, Hikâyeler, Testler, Test koşumları, NCR'ler, Proje bilgisi ve Jira verilerini kontrol et. Hiçbir şey kaybolmadı: eski bağlantılar, bildirimler ve kayıtlı yerler doğru sayfayı ve görünümü açar.
+- Genel bakışın üç görünümü var: üzerinde çalışılanlar, bitenler (sayıları ve onaylarıyla sona eren sprint'ler ve yayımlanan sürümler) ve "Sürümleri karşılaştır". Bir sprint veya sürüm, bunun altında kendi sayfasında açılır.
+- "Sürüm için testler" ve "Sürüm onayı" yerine tek sürüm sayfası. İlk satır "Onaya hazır" veya "Henüz hazır değil" der ve nedenini belirtir. Her kontrol şu anki durumu, açık kayıtların Jira'da kime atandığını ve tek bir düğme gösterir. Başarısız testler, düzeltme bekleyenler ve yeniden koşulabilecekler olarak ayrılır.
+- Sürüm sayfası ayrıca hikâyelerini her birinin ihtiyacıyla, test koşumlarını önerilen testlerle ve açık NCR'leri ile hatalarını gösterir. "Onayla…", "Test koşumu planla…" ve raporlar üsttedir.
+- "Test taslakları" yerine İncelenecekler: yapay zekânın yazdığı her şey, geldiği yere göre gruplanmış tek listede. Şartnamelerin hikâye ve testleri ile eksik hikâyeler de buradadır. Bir şartname aynı taslakları kendi sayfasında da gösterir.
+- "Şartnameler" ve "Standartlar" yerine Belgeler: her belgenin bulunduğu adımı gösteren tek liste, tüm belgelerin metninde arama ve "Belge ekle". Standart kitaplığı sayfanın sonundadır.
+- "Test kapsamı", "Eksik hikâyeler" ve "Epiği olmayan hikâyeler" yerine Hikâyeler: her hikâyenin kapsamı; "Hikâyesi yok" ve "Epik yok" birer görünümdür.
+- Proje bilgisi tüm açık soruları tek yerde listeler: yapay zekânın proje hakkındaki soruları, bir standardın belirtmedikleri ve bir şartnamenin açık bıraktıkları.
+- Jira verilerini kontrol et sayfasında "Alan düzeltmeleri" ve "Eksik bağlantılar" iki görünümdür. Test deposunun adı artık "Testler".
+
 ## 1.9.0
 - Sprint page: every story shows where it stands (text, tests, run, passed) and the one thing it needs next, with its button. When the text of a story changes, its tests are to be checked; this is noticed when the page is opened, without a new analysis.
 - After a failed test the story waits until its NCR or bug is resolved. Then the sprint page and Home say "test again". Stories that wait for a fix and stories that need nothing are listed separately.
