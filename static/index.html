@@ -1686,7 +1686,8 @@ const HELP = {
   tracking: ["The test executions of Jira, grouped by the sprint or release they are for: the one they were planned for here, their own sprint or fix version, or the one that the stories of all their tests share. Where that is not clear they are listed under Other test runs.",
     "Plan a test run is the one place to create a test execution: choose the tests, then who runs them and until when. The tests can be divided between several people; the tests of a story stay together. You are asked before anything is created in Jira.",
     "Failed tests lists every test whose last result is a failure, with its NCR or bug. Finished shows the runs finished in the period that is chosen under Filter."],
-  signoff: ["Whether the release can go out. Stories are assigned by Fix Version; test executions, test plans and bugs by Fix Version or Affects Version. A check marked with ! does not prevent the release.",
+  signoff: ["Requirements are verified counts the requirements of the specifications that have a story in this release, and those of them whose tests have all passed. Requirements without any story are named and not counted. Standards are met counts the clauses that apply; a standard counts for every release until you take it out of one under Requirements and standards. Both are advice; a failed test of them is not.",
+    "Whether the release can go out. Stories are assigned by Fix Version; test executions, test plans and bugs by Fix Version or Affects Version. A check marked with ! does not prevent the release.",
     "Suggested decision: No go if a critical bug or NCR is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks.",
     "Recommended tests under Test runs lists existing tests for the release: tests of its stories (must), tests of other stories in the same components, ranked by priority and NCR history (should and could), and regression tests for NCRs in those components. No data is sent to the AI."],
   compare: ["▲ and ▼ show the difference from the release to the left; percentages in points. Tests count with their latest result, stories with their current status in Jira."],
@@ -1719,7 +1720,7 @@ const HELP = {
   "lead-impact": ["Shows which products have open NCRs, bugs, failed tests or changes in capabilities that projects use, and which projects are affected, including those affected indirectly through other products. Details lists the capabilities with their issues.", "Enter an issue key to determine the impact of a story, test, NCR or bug, and create a test execution for the required retests."],
   "lead-releases": ["Upcoming and overdue releases with their test progress. Select a release for the stories without a test, open NCRs and bugs, and test executions."],
   "lead-plans": ["Assignment of test plans and executions, overdue items and test run progress."],
-  "lead-report": ["For management and team reporting: copy the report into an email, Confluence or Teams, or send the Excel file."],
+  "lead-report": ["Status on one page, under Download, is for managers: is it ready and why, the key figures, what is in the way and who has it, the next releases and the trend. As Word it can be edited before it is sent.", "For management and team reporting: copy the report into an email, Confluence or Teams, or send the Excel file."],
 };
 let PAGE = "overview", helpOpen = false, SHOWN = false;
 const COUNTS = {}, READS = {};
@@ -3143,7 +3144,7 @@ function productBar(...more) {
   const d = PF.data, of = productOf(), order = { product: 0, project: 1, "": 2 }, list = [...d.items].sort((a, b) => (b.used_by.length > 0) - (a.used_by.length > 0) || order[a.kind] - order[b.kind]);
   const asked = d.conflicts.filter(c => !of || c.product === of).length + (!of ? d.repeated : PF.caps?.id === of ? PF.caps.asks.length : 0), hit = d.reach.filter(x => !of || x.item === of).reduce((n, x) => n + x.capabilities, 0);
   const view = (page, name, n) => [page, name, n, { on: PAGE === page, go: () => PRODUCT_VIEW[page](of) }];
-  return el("div", { class: "toolbar" }, viewBar([view("lead-caps", "Capabilities"), view("lead-requests", "Requests", asked), view("lead-impact", "Problems", hit)], "Products"),
+  return el("div", { class: "toolbar" }, viewBar([view("lead-caps", "Capabilities"), view("lead-requests", pageName("Requests"), asked), view("lead-impact", "Problems", hit)], "Products"),
     itemSel(of, [{ id: "", name: tr1("All products") }, ...list], id => PRODUCT_VIEW[PAGE](id), "Product"), more);
 }
 // The capabilities of one group (""; those without one), and of these what a project uses.
@@ -5198,7 +5199,7 @@ async function loadLeadReport(fresh) {
         reportScopes().map(([group, l]) => el("optgroup", { label: tr1(group) }, l.map(([v, name]) => el("option", { value: v, translate: "no", ...(LEAD.reportScope === v ? { selected: "" } : {}) }, name))))),
       el("div", { class: "modes", role: "group", "aria-label": "Status report" }, [[false, "Summary"], [true, "With test executions"]].map(([v, l]) => el("button", { type: "button", class: !!LEAD.reportFull === v ? "on" : "", "aria-pressed": String(!!LEAD.reportFull === v), onclick: () => { LEAD.reportFull = v; loadLeadReport(); } }, l))),
       el("span", { class: "grow" }),
-      menuBtn("Download ▾", [{ label: "Excel", href: "/api/lead/report?format=xlsx" + scope() }, { label: "Markdown (.md)", href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `test-status-${day}.md` }]),
+      menuBtn("Download ▾", [{ label: "Status on one page (Word)", hint: "For managers: is it ready and why, key figures, what is in the way and who has it", href: "/api/lead/report?format=docx" + scope(), download: "" }, { label: "Status on one page (PDF)", href: "/api/lead/report?format=pdf" + scope(), download: "" }, "-", { label: "Excel", href: "/api/lead/report?format=xlsx" + scope() }, { label: "Markdown (.md)", href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `test-status-${day}.md` }]),
       el("button", { class: "primary", onclick: async () => { try { await navigator.clipboard.writeText(md); msg("Report copied as Markdown."); } catch { msg("Could not copy: select the text below instead."); } } }, "Copy (Markdown)")),
     el("div", { class: "card md" }, mdToHtml(md)));
 }
@@ -5876,8 +5877,12 @@ function relChecks(d) {
   const small = (label, onclick, title = null) => el("button", { type: "button", class: "small", title, onclick }, label), stories = view => () => relGo("stories", { st: { view } });
   const plan = tests => () => openPlan({ src: "pick", tests, name: `${tr1("Re-test")}: ${d.version}`, version: d.version });
   const parts = [f.wait.length ? `${f.wait.length} ${f.wait.length === 1 ? "waits" : "wait"} for a fix` : null, f.retest.length ? `${f.retest.length} can be tested again` : null, f.report.length ? `${f.report.length} not reported yet` : null, f.again.length ? `${f.again.length} in an open test run` : null].filter(Boolean);
-  const its = (l, keys) => keys.map(k => l.find(x => x.key === k));
+  const its = (l, keys) => keys.map(k => l.find(x => x.key === k)), docs = d.documents || {};
+  const met = (v, none) => [el("span", {}, v.total ? `${v.passed} of ${v.total}` : none), v.failed ? [" · ", el("span", { class: "s-bad" }, `${v.failed} failed`)] : null, v.without_story ? el("div", { class: "muted" }, `${plural(v.without_story, "more requirement has", "more requirements have")} no story`) : null];
+  const seeDocs = () => small("See the documents", () => { foldOpen["sgn:docs"] = true; renderSignoff(); $("#rel-docs")?.scrollIntoView({ block: "center" }); });
   return {
+    ...(docs.requirements ? { requirements: ["Requirements are verified", met(docs.requirements, "None in this release"), null, seeDocs] } : {}),
+    ...(docs.clauses ? { clauses: ["Standards are met", met(docs.clauses, "–"), null, seeDocs] } : {}),
     critical_bugs: ["No critical NCR or bug is open", crit.length ? el("span", { class: "s-bad" }, `${crit.length} open`) : "None", relWho(crit), () => small("See them", () => relGo("bugs", { bugs: "critical" }))],
     ncrs: ["No NCR is open", ncrs.length ? `${ncrs.length} open` : "None", relWho(ncrs), () => small("See them", () => relGo("bugs", { bugs: "ncr" }))],
     coverage: ["Every story has a test", st.total ? `${st.total - none.length} of ${st.total}` : "No stories", relWho(none), () => none.length ? small("See the stories", stories("none")) : null],
@@ -5889,33 +5894,45 @@ function relChecks(d) {
     stale: ["All tests are up to date", d.stale.length ? `${d.stale.length} to check` : "None to check", null, () => small("Check the tests", () => { foldOpen.stale = true; catFilter = null; showTab("report"); }, "Their story changed after the tests were last edited")],
   };
 }
-// Why a release is not ready, in one sentence.
-function relWhy(d) {
-  const c = Object.fromEntries(d.criteria.map(x => [x.id, x.ok])), t = d.tests, crit = d.bugs.filter(b => b.critical).length, ncrs = d.bugs.filter(b => b.ncr && !b.critical).length, none = (d.stories.without_tests || []).length, unread = d.executions.filter(x => x.unread).length;
-  const l = [!d.executions.length ? "No test run exists for it" : null, crit ? `${crit} critical ${crit === 1 ? "NCR or bug is" : "NCRs or bugs are"} open` : null, unread ? `the results of ${plural(unread, "test run")} could not be read` : null, t.failed && !c.pass_rate ? `${plural(t.failed, "test")} failed` : null,
-    none ? `${plural(none, "story has", "stories have")} no test` : null, d.executions.length && t.not_run ? `${plural(t.not_run, "test")} ${t.not_run === 1 ? "has" : "have"} not run yet` : null, ncrs && !crit ? `${plural(ncrs, "NCR")} ${ncrs === 1 ? "is" : "are"} open` : null].filter(Boolean).slice(0, 3);
-  if (!l.length) l.push("No test has a result yet");
-  l[0] = l[0][0].toUpperCase() + l[0].slice(1);
-  return l.map((x, i) => [i ? i === l.length - 1 ? [" ", el("span", {}, "and"), " "] : ", " : "", el("span", {}, x)]).concat(".");
+// Parts of a sentence that come with the report: why a release is not ready, and what one that is ready leaves open.
+function relSay(parts) {
+  const l = parts.map((x, i) => i ? x : x[0].toUpperCase() + x.slice(1));
+  return l.map((x, i) => [i ? i === l.length - 1 ? [" ", el("span", {}, "and"), " "] : ", " : "", el("span", {}, x)]).concat(l.length ? "." : []);
 }
 const relPlan = d => openPlan({ src: "scope", scope: "release:" + d.version });
+// The specifications and standards of the project, with what of them counts for this release.
+function relDocs(d) {
+  const leave = async (x, out) => {
+    try { await api(`/api/projects/${project()}/signoff/standards`, { method: "PUT", body: JSON.stringify({ version: d.version, standard: x.id, out }) }); } catch (e) { return msg("Error: " + e.message); }
+    foldOpen["sgn:docs"] = true; sgnState.data = null; await loadSignoff();
+    msg(out ? el("span", {}, el("span", {}, "The standard does not count for this release."), " ", el("button", { class: "linkish", onclick: () => leave(x, false) }, "Undo")) : "Saved.");
+  };
+  const bar = x => el("div", { class: "runs tst", role: "img", "aria-label": `${x.passed} of ${x.total}` }, [["pass", x.passed], ["fail", x.failed], ["none", x.open]].filter(p => p[1]).map(([c, n]) => el("div", { class: c, style: `flex:${n}` })));
+  const more = x => [x.without_story ? `${x.without_story} without a story` : "", x.elsewhere ? `${x.elsewhere} in other releases` : "", x.whole ? `${plural(x.whole, "check")} of the standard as a whole open` : ""].filter(Boolean);
+  const row = x => el("tr", { "data-doc": x.id }, el("td", { class: "main" }, el("button", { type: "button", class: "linkish", translate: "no", title: x.title || x.name, onclick: () => openWay(x, "result", { failed: x.failed > 0 }) }, x.name)),
+    el("td", {}, x.out ? el("span", { class: "muted" }, "Does not count for this release") : [x.total ? el("div", { class: "pf-fig2" }, el("b", {}, `${x.passed} of ${x.total}`), bar(x)) : el("span", { class: "muted" }, "None in this release"), more(x).length ? el("div", { class: "muted pf-sub" }, more(x).map((t, i) => [i ? " · " : "", el("span", {}, t)])) : null]),
+    el("td", {}, x.out || !x.bad.length ? null : x.bad.slice(0, 3).map(b => el("div", {}, el("span", { class: "s-bad" }, "Failed"), " ", own(b.id), b.tests.length ? [" ", el("span", { class: "muted", translate: "no" }, b.tests.map(t => t.key).join(", "))] : null)), x.out || x.bad.length <= 3 ? null : el("div", { class: "muted" }, `+${x.bad.length - 3}`)),
+    el("td", { class: "acts-c" }, x.kind !== "standard" ? null : el("button", { type: "button", class: "small", title: "Only this app keeps the choice. The standard counts for the other releases as before.", onclick: () => leave(x, !x.out) }, x.out ? "Count again" : "Do not count")));
+  return el("div", { id: "rel-docs" }, d.documents.note ? el("div", { class: "banner" }, d.documents.note) : null, el("table", { class: "lines" }, el("thead", {}, el("tr", {}, ["Document", "Passed", "Failed", ""].map(h => el("th", {}, h)))), el("tbody", {}, d.documents.list.map(row))),
+    el("p", { class: "muted pf-sub", style: "margin:8px 0 0" }, "A requirement counts when one of its stories is in this release. The clauses of a standard count for every release of the project until it is not counted for one."));
+}
 // The parts of the view Status below the checks.
 function relMore(d) {
   const tbl = (head, rows) => el("table", {}, el("thead", {}, el("tr", {}, head.map(h => el("th", {}, h)))), el("tbody", {}, rows)), again = () => loadSignoff(true);
   const burn = d.executions.length ? burnChart(d.burndown, "Burndown: test runs still to do, per day", "Still to do", { extra: "Every test of every execution in the release counts, so a test in two executions counts twice; an execution counts from the day it was created." }) : null;
   const failed = d.failing.map(f => ({ ...f, executions: f.execution ? [f.execution] : [] }));
-  return folds(burn ? foldRow("sgn:burn", "Burndown", null, null, burn) : null,
+  return folds(d.documents ? foldRow("sgn:docs", "Requirements and standards", d.documents.list.length, null, relDocs(d)) : null, burn ? foldRow("sgn:burn", "Burndown", null, null, burn) : null,
     failed.length ? foldRow("sgn:failed", "Failed tests", failed.length, null, failedList(failed, { failing: failed, failing_total: failed.length }, "rel-failed", again)) : null,
     d.not_run.length ? foldRow("sgn:open", "Not run yet", d.not_run.length, null, tbl(["Test", "Test run"], d.not_run.map(r => el("tr", {}, el("td", {}, jk(r.test), " ", own(r.summary)), el("td", {}, r.execution ? el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openExecution(r.execution) }, r.execution) : el("span", { class: "s-mid" }, "in the test plan only")))))) : null,
     d.stale.length ? foldRow("sgn:stale", "Tests to check: their story changed", d.stale.length, null, tbl(["Test", "Story", "Story changed"], d.stale.map(s => el("tr", {}, el("td", {}, jk(s.test), " ", own(s.test_summary)), el("td", {}, jk(s.story), " ", own(s.story_summary)), el("td", {}, (s.changed_at || "").slice(0, 10) || "–"))))) : null,
     d.signoffs.length > 1 ? sgnHistory(d) : null);
 }
 function relStatus(d) {
-  const last = d.signoffs[0], ready = d.suggested === "go", checks = relChecks(d), order = ["critical_bugs", "results", "coverage", "pass_rate", "executed", "ncrs", "done", "stale"], rank = c => (c.ok ? 200 : c.advisory ? 100 : 0) + order.indexOf(c.id);
+  const last = d.signoffs[0], ready = d.suggested === "go", checks = relChecks(d), order = ["critical_bugs", "results", "coverage", "pass_rate", "executed", "ncrs", "requirements", "clauses", "done", "stale"], rank = c => (c.ok ? 200 : c.advisory ? 100 : 0) + order.indexOf(c.id);
   const row = c => { const [ask, now, who, btn] = checks[c.id] || [c.text, "", null, () => null];
     return el("tr", { "data-check": c.id }, el("td", { class: "rel-c" }, el("span", { class: "ci " + (c.ok ? "s-ok" : c.advisory ? "s-mid" : "s-bad"), "aria-label": tr1(c.ok ? "Met" : c.advisory ? "Advisory" : "Not met") }, c.ok ? "✓" : c.advisory ? "!" : "✕"), el("span", { title: c.advisory ? "Does not prevent the release" : null }, ask)), el("td", {}, now), el("td", {}, c.ok ? null : who), el("td", { class: "prj-go" }, c.ok ? null : btn())); };
   return [last ? signedCard(last) : null,
-    el("div", { class: "card rel-top " + (ready ? "ok" : "no") }, el("b", {}, ready ? last ? "Ready" : "Ready to sign off" : d.released && !last ? "Released without a sign-off" : "Not ready yet"), el("div", {}, ready ? "Every check that is required is met." : relWhy(d))),
+    el("div", { class: "card rel-top " + (ready ? "ok" : "no") }, el("b", {}, ready ? last ? "Ready" : "Ready to sign off" : d.released && !last ? "Released without a sign-off" : "Not ready yet"), el("div", {}, ready ? [el("span", {}, "Every check that is required is met."), " ", relSay(d.still_open || [])] : relSay(d.why))),
     el("div", { class: "card prj-c" }, el("table", { class: "prj-t rel-t", id: "rel-checks" }, el("colgroup", {}, ["", "n", "w", "g"].map(c => el("col", c ? { class: "rl-" + c } : {}))), el("thead", {}, el("tr", {}, ["Checks", "Now", "Assigned to", ""].map(h => el("th", {}, h)))), el("tbody", {}, [...d.criteria].sort((a, b) => rank(a) - rank(b)).map(row)))),
     relMore(d)];
 }
@@ -5952,7 +5969,8 @@ function renderSignoff(busy) {
   const pick = vers.length > 1 ? el("select", { "aria-label": "Release", title: "Another release", onchange: e => openReleasePage(e.target.value, key, relPage.view) }, [...vers].reverse().map(v => el("option", { value: v.name, translate: "no", ...(v.name === sgnState.version ? { selected: "" } : {}) },
       `${v.name}${v.released ? ` (${tr1("released")})` : ""}${v.release_date ? " · " + fmtDay(v.release_date) : ""}`))) : null;
   const seg = (id, label, n) => [id, label, n, { on: view === id, go: () => relGo(id) }];
-  const report = d ? menuBtn("Report ▾", [{ label: "Download the report (Markdown)", hint: "The release as it is now, not signed off", href: `/api/projects/${key}/signoff?version=${encodeURIComponent(d.version)}&format=md` },
+  const file = f => `/api/projects/${key}/signoff?version=${encodeURIComponent(d.version)}&format=${f}`;
+  const report = d ? menuBtn("Report ▾", [{ label: "Status on one page (Word)", hint: "For managers: is it ready and why, key figures, what is in the way and who has it", href: file("docx"), download: "" }, { label: "Status on one page (PDF)", href: file("pdf"), download: "" }, "-", { label: "Download the report (Markdown)", hint: "The release as it is now, not signed off", href: file("md") },
     ...(last ? ["-", { label: "Copy the sign-off as Markdown", onclick: () => sgnCopy(last) }, { label: "Download the sign-off (.md)", href: `${sgnDoc(last)}?format=md` }, { label: "Post the sign-off to Jira…", hint: "As a comment on a test plan or a test execution of the release", onclick: () => sgnPost(d, last) }] : [])]) : null;
   const bar = el("div", { class: "toolbar" }, viewBar([seg("status", "Status"), seg("stories", "Stories", d?.stories.total), seg("runs", "Test runs", d?.executions.length), seg("bugs", "NCRs and bugs", d?.bugs.length)], "Show"), el("span", { class: "grow" }), pick, report,
     d ? [el("button", { type: "button", onclick: () => relPlan(d) }, "Plan a test run…"), el("button", { type: "button", class: "primary", title: "Records your decision with the report as it is now", onclick: () => signForm(d) }, last ? "Sign off again…" : "Sign off…")] : null);

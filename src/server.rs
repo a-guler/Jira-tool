@@ -677,6 +677,7 @@ pub fn router(state: AppState) -> Router {
             "/api/projects/{key}/signoff",
             get(signoff_report).post(sign_off),
         )
+        .route("/api/projects/{key}/signoff/standards", put(leave_out))
         .route("/api/projects/{key}/signoff/{id}", get(signoff_doc))
         .route(
             "/api/projects/{key}/signoff/{id}/comment",
@@ -1929,6 +1930,20 @@ async fn lead_report(
             ),
         )
             .into_response(),
+        f @ ("docx" | "pdf") => {
+            let more = portfolio::report_parts(&app, scope.as_ref())?;
+            let d = crate::one_page::Portfolio {
+                projects: &p,
+                releases: &r,
+                plans: &t,
+                more: &more,
+                scope: &q.scope,
+            };
+            let lang = crate::signoff::Lang::of(&app.get().s.output_language);
+            let page = crate::one_page::of_portfolio(lang, &d, today);
+            let f = crate::one_page::Format::of(f).unwrap_or(crate::one_page::Format::Pdf);
+            one_page_file(&format!("test-status-{stamp}"), &page, f)?
+        }
         "xlsx" => {
             let a = app.get();
             let browse = (!a.s.demo_mode && !a.s.jira_base_url.is_empty())
@@ -1953,7 +1968,7 @@ async fn lead_report(
         _ => {
             return Err(ApiError(
                 StatusCode::BAD_REQUEST,
-                "format must be md or xlsx".into(),
+                "format must be md, xlsx, docx or pdf".into(),
             ))
         }
     })
@@ -5893,7 +5908,8 @@ struct SignoffQuery {
     format: Option<String>,
 }
 
-/// A release's sign-off report (JSON, or `format=md` as a Markdown file).
+/// A release's sign-off report (JSON, `format=md` as a Markdown file, or `docx` / `pdf` as the
+/// status on one page).
 async fn signoff_report(
     State(app): State<AppState>,
     Path(key): Path<String>,
@@ -5907,7 +5923,8 @@ async fn signoff_report(
         ));
     }
     let today = crate::dates::today();
-    let Some(r) = a.signoff_report(&key, &q.version, today).await? else {
+    let docs = work::results(&app, &key, a.document_tests(&key, today)?);
+    let Some(r) = a.signoff_with(&key, &q.version, today, docs).await? else {
         return Err(ApiError(
             StatusCode::NOT_FOUND,
             format!("{key} has no version {}", q.version),
@@ -5923,6 +5940,15 @@ async fn signoff_report(
                 crate::signoff::Lang::of(&a.s.output_language),
             ),
         )),
+        Some(f @ ("docx" | "pdf")) => {
+            let f = crate::one_page::Format::of(f).unwrap_or(crate::one_page::Format::Pdf);
+            let lang = crate::signoff::Lang::of(&a.s.output_language);
+            let name = project_name(&a, &key).await;
+            let signed = app.store.signoffs(&key, &q.version, true)?;
+            let page = crate::one_page::of_release(lang, &r, &name, signed.first(), today);
+            let file = format!("release-status-{key}-{}", file_part(&q.version));
+            Ok(one_page_file(&file, &page, f)?)
+        }
         // for comparing releases
         Some("numbers") => Ok(Json(crate::signoff::in_numbers(&r)).into_response()),
         _ => Ok(Json(r).into_response()),
@@ -5963,17 +5989,36 @@ async fn sign_off(
             "decision must be go, go_with_risks or no_go".into(),
         ));
     }
-    match app
-        .get()
-        .sign_off(&key, &b.version, &b.decision, &b.notes, by)
-        .await
-    {
+    let a = app.get();
+    let docs = work::results(&app, &key, a.document_tests(&key, crate::dates::today())?);
+    let signed = a.sign_off(&key, &b.version, &b.decision, &b.notes, by, docs);
+    match signed.await {
         Ok(v) => Ok(Json(v)),
         Err(e) if format!("{e:#}").starts_with(&format!("{key} has no version ")) => {
             Err(ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))
         }
         Err(e) => Err(e.into()),
     }
+}
+
+#[derive(Deserialize)]
+struct LeaveOut {
+    version: String,
+    standard: String,
+    /// It does not count for this release; false: it counts again
+    out: bool,
+}
+
+/// Leave a standard out of one release, or count it again. Kept in the app only.
+async fn leave_out(
+    State(app): State<AppState>,
+    Path(key): Path<String>,
+    Json(b): Json<LeaveOut>,
+) -> ApiResult<Json<Value>> {
+    app.store.the_standard(&b.standard)?;
+    app.store
+        .leave_standard_out(&key, &b.version, &b.standard, b.out)?;
+    Ok(Json(json!({"ok": true})))
 }
 
 #[derive(Deserialize)]
@@ -6069,6 +6114,27 @@ fn markdown_file(name: &str, body: String) -> Response {
         body,
     )
         .into_response()
+}
+
+/// The one-page status as a file.
+fn one_page_file(
+    name: &str,
+    page: &crate::one_page::Page,
+    f: crate::one_page::Format,
+) -> anyhow::Result<Response> {
+    let name = format!("attachment; filename=\"{name}.{}\"", f.ending());
+    let head = [
+        (header::CONTENT_TYPE, f.mime().to_string()),
+        (header::CONTENT_DISPOSITION, name),
+    ];
+    Ok((head, crate::one_page::file(page, f)?).into_response())
+}
+
+/// What a project is called in Jira; its key when that cannot be read.
+async fn project_name(a: &Analyzer, key: &str) -> String {
+    let all = a.jira.list_projects().await.unwrap_or_default();
+    let name = all.into_iter().find(|p| p.key == key).map(|p| p.name);
+    name.unwrap_or_else(|| key.to_string())
 }
 
 /// A version name as part of a file name.

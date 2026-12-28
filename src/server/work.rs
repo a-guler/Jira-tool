@@ -171,7 +171,7 @@ async fn questions(State(app): State<AppState>, Path(key): Path<String>) -> ApiR
 
 /// The last results of these tests: kept for a few minutes, as the pages of documents ask for
 /// them after every change.
-async fn results(app: &App, key: &str, tests: Vec<String>) -> Results {
+pub(super) async fn results(app: &App, key: &str, tests: Vec<String>) -> Results {
     let at = format!("work:results:{key}");
     let known = kept(app, &at).and_then(|v| serde_json::from_value::<Results>(v).ok());
     if let Some(r) = known.filter(|r| tests.iter().all(|t| r.asked.contains(t))) {

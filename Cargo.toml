@@ -30,6 +30,9 @@ html-escape = "0.2"
 # time zones inside the program: a slim container has none
 jiff = { version = "1", features = ["tzdb-bundle-always"] }
 pdf-extract = "0.12"
+# both are in the tree through pdf-extract; for the one-page status as PDF
+flate2 = "1"
+ttf-parser = "0.25"
 png = "0.18"
 quick-xml = "0.42"
 regex = "1"

@@ -346,6 +346,7 @@ pub(super) fn report_parts(
         scope: scope.map(|s| s.title.clone()),
         products: crate::portfolio::export::markdown(&w, ids),
         trend: crate::portfolio::trend::line(&v),
+        changes: v,
         brief: false,
     })
 }

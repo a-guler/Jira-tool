@@ -1202,8 +1202,9 @@ pub struct ReportParts {
     pub scope: Option<String>,
     /// The lines about products and projects (`crate::portfolio::export::markdown`)
     pub products: Vec<String>,
-    /// What changed since last month (`crate::portfolio::trend::line`)
+    /// What changed since last month (`crate::portfolio::trend::line`), and its figures
     pub trend: Option<String>,
+    pub changes: Value,
     /// The general picture, with counts per project in place of single test executions
     pub brief: bool,
 }

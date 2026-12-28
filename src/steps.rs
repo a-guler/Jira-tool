@@ -431,7 +431,11 @@ impl Analyzer {
     }
 
     /// The tests of each story, as the last analysis found them.
-    fn tests_by_story(&self, project: &str, wanted: bool) -> Result<HashMap<String, Vec<String>>> {
+    pub(crate) fn tests_by_story(
+        &self,
+        project: &str,
+        wanted: bool,
+    ) -> Result<HashMap<String, Vec<String>>> {
         if !wanted {
             return Ok(HashMap::new());
         }

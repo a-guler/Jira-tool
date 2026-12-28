@@ -2421,6 +2421,7 @@ dependencies = [
  "calamine",
  "dotenvy",
  "encoding_rs",
+ "flate2",
  "futures",
  "hayro",
  "hayro-font",
@@ -2441,6 +2442,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "ttf-parser",
  "zip",
 ]
 

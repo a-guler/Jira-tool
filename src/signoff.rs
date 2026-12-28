@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 use crate::analyzer::Analyzer;
 use crate::lead::{days_until, run_kind};
 use crate::models::{Issue, TestRun};
-use crate::release::is_result;
+use crate::release::{is_result, LastRun};
+use crate::release_docs::{checks, Verified};
+use crate::steps::Results;
 use crate::story_state::Failed;
 use crate::types::match_types;
 
@@ -133,6 +135,10 @@ pub struct Counts {
     pub stale: usize,
     /// Test executions whose results could not be read.
     pub unread: usize,
+    /// The requirements of the specifications that count for the release, and the clauses of the
+    /// standards. None: the project uses none, or the report is older than these checks.
+    pub requirements: Option<Verified>,
+    pub clauses: Option<Verified>,
 }
 
 impl Counts {
@@ -161,6 +167,8 @@ impl Counts {
             unread: r["executions"]
                 .as_array()
                 .map_or(0, |a| a.iter().filter(|e| e["unread"] == true).count()),
+            requirements: Verified::of(&r["documents"]["requirements"]),
+            clauses: Verified::of(&r["documents"]["clauses"]),
         }
     }
 }
@@ -194,7 +202,7 @@ pub fn criteria(
             critical,
             ncrs,
             stale,
-            unread: 0,
+            ..Default::default()
         },
     )
 }
@@ -363,6 +371,7 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
         ),
     ];
     out.extend(unread);
+    out.extend(checks(lang, k.requirements, k.clauses));
     out
 }
 
@@ -397,6 +406,139 @@ pub fn decision_text(d: &str, lang: Lang) -> &'static str {
         "no_go" => lang.pick("No go", "Yayına çıkamaz"),
         _ => lang.pick("Not decided", "Karar verilmedi"),
     }
+}
+
+/// Why a release is not ready, the worst first: at most three reasons, each a part of a sentence.
+pub fn why(lang: Lang, r: &Value) -> Vec<String> {
+    let k = Counts::of(r);
+    let tr = lang == Lang::Tr;
+    let s = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let failed = r["tests"]["failed"].as_u64().unwrap_or(0) as usize;
+    let ncrs = r["bugs"].as_array().into_iter().flatten();
+    let ncrs = ncrs.filter(|b| b["ncr"] == true && b["critical"] != true);
+    let ncrs = ncrs.count();
+    let rate_met = k.ran > 0 && 100.0 * k.passed as f64 / k.ran as f64 >= PASS_RATE_GOAL;
+    let bad = |v: Option<Verified>| v.map_or(0, |v| v.failed);
+    let (reqs, clauses) = (bad(k.requirements), bad(k.clauses));
+    let mut out = vec![];
+    let mut say = |n: usize, en: String, now: String| {
+        if n > 0 {
+            out.push(if tr { now } else { en });
+        }
+    };
+    say(
+        usize::from(k.executions == 0),
+        "no test run exists for it".into(),
+        "bu sürüm için test koşumu yok".into(),
+    );
+    say(
+        k.critical,
+        s(
+            k.critical,
+            "critical NCR or bug is open",
+            "critical NCRs or bugs are open",
+        ),
+        format!("{} kritik NCR veya hata açık", k.critical),
+    );
+    say(
+        k.unread,
+        format!(
+            "the results of {} could not be read",
+            s(k.unread, "test run", "test runs")
+        ),
+        format!("{} test koşumunun sonuçları okunamadı", k.unread),
+    );
+    say(
+        if rate_met { 0 } else { failed },
+        s(failed, "test failed", "tests failed"),
+        format!("{failed} test başarısız"),
+    );
+    say(
+        reqs,
+        format!(
+            "the tests of {} failed",
+            s(reqs, "requirement", "requirements")
+        ),
+        format!("{reqs} gereksinimin testi başarısız"),
+    );
+    say(
+        clauses,
+        format!(
+            "the tests of {} failed",
+            s(clauses, "clause of a standard", "clauses of standards")
+        ),
+        format!("{clauses} standart maddesinin testi başarısız"),
+    );
+    say(
+        k.without_tests,
+        s(k.without_tests, "story has no test", "stories have no test"),
+        format!("{} hikâyenin testi yok", k.without_tests),
+    );
+    say(
+        if k.executions > 0 { k.not_run } else { 0 },
+        s(k.not_run, "test has not run yet", "tests have not run yet"),
+        format!("{} test henüz koşulmadı", k.not_run),
+    );
+    say(
+        if k.critical > 0 { 0 } else { ncrs },
+        s(ncrs, "NCR is open", "NCRs are open"),
+        format!("{ncrs} NCR açık"),
+    );
+    if out.is_empty() {
+        out.push(
+            lang.pick("no test has a result yet", "henüz hiçbir testin sonucu yok")
+                .into(),
+        );
+    }
+    out.truncate(3);
+    out
+}
+
+/// What a release that is ready leaves open: requirements and clauses that are not verified yet.
+pub fn still_open(lang: Lang, r: &Value) -> Vec<String> {
+    let k = Counts::of(r);
+    let s = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let open = |v: Option<Verified>| v.map_or(0, |v| v.open());
+    let (reqs, clauses) = (open(k.requirements), open(k.clauses));
+    let mut out = vec![];
+    if reqs > 0 {
+        out.push(match lang {
+            Lang::En => s(
+                reqs,
+                "requirement is not verified yet",
+                "requirements are not verified yet",
+            ),
+            Lang::Tr => format!("{reqs} gereksinim henüz doğrulanmadı"),
+        });
+    }
+    if clauses > 0 {
+        out.push(match lang {
+            Lang::En => s(
+                clauses,
+                "clause of a standard is not verified yet",
+                "clauses of standards are not verified yet",
+            ),
+            Lang::Tr => format!("{clauses} standart maddesi henüz doğrulanmadı"),
+        });
+    }
+    out
+}
+
+/// These parts as one sentence.
+pub fn sentence(lang: Lang, parts: &[String]) -> String {
+    let and = lang.pick(" and ", " ve ");
+    let text = match parts {
+        [] => return String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{}{and}{last}", first.join(", ")),
+    };
+    let mut c = text.chars();
+    let first = match c.next() {
+        Some('i') if lang == Lang::Tr => "İ".to_string(),
+        Some(f) => f.to_uppercase().collect(),
+        None => String::new(),
+    };
+    format!("{first}{}.", c.as_str())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -436,6 +578,82 @@ fn table(f: Fmt, head: &[&str], rows: &[Vec<String>]) -> String {
             }
         }
     }
+    out
+}
+
+/// The part of the report about the specifications and standards: figures per document, and what
+/// failed by its number. Their texts stay in the app.
+fn documents(f: Fmt, lang: Lang, docs: &Value) -> String {
+    let t = |en: &'static str, tr: &'static str| lang.pick(en, tr);
+    let list: Vec<&Value> = docs["list"].as_array().into_iter().flatten().collect();
+    if list.is_empty() {
+        return String::new();
+    }
+    let n = |v: &Value| v.as_u64().unwrap_or(0).to_string();
+    let title = t("Requirements and standards", "Gereksinimler ve standartlar");
+    let mut out = match f {
+        Fmt::Markdown => format!("## {title}\n\n"),
+        Fmt::Wiki => format!("h2. {title}\n"),
+    };
+    let row = |d: &&Value| {
+        let bad = d["bad"].as_array().into_iter().flatten().map(|b| {
+            let keys = b["tests"].as_array().into_iter().flatten();
+            let keys: Vec<&str> = keys.filter_map(|t| t["key"].as_str()).collect();
+            let id = b["id"].as_str().unwrap_or("–");
+            match keys.is_empty() {
+                true => id.to_string(),
+                false => format!("{id} ({})", keys.join(", ")),
+            }
+        });
+        let bad: Vec<String> = bad.collect();
+        let out = d["out"] == true;
+        let count = |k: &str| if out { "–".into() } else { n(&d[k]) };
+        let note = match (out, d["without_story"].as_u64().unwrap_or(0)) {
+            (true, _) => t(
+                "does not count for this release",
+                "bu sürüm için sayılmıyor",
+            )
+            .into(),
+            (_, 0) => bad.join("; "),
+            (_, w) => {
+                let w = match lang {
+                    Lang::Tr => format!("hikâyesi olmayan: {w}"),
+                    Lang::En => format!("without a story: {w}"),
+                };
+                bad.iter()
+                    .cloned()
+                    .chain([w])
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            }
+        };
+        vec![
+            d["name"].as_str().unwrap_or_default().to_string(),
+            count("total"),
+            count("passed"),
+            count("failed"),
+            count("open"),
+            note,
+        ]
+    };
+    let rows: Vec<Vec<String>> = list.iter().map(row).collect();
+    out.push_str(&table(
+        f,
+        &[
+            t("Document", "Belge"),
+            t("Counted", "Sayılan"),
+            t("Passed", "Başarılı"),
+            t("Failed", "Başarısız"),
+            t("Not verified yet", "Henüz doğrulanmadı"),
+            t("Note", "Not"),
+        ],
+        &rows,
+    ));
+    out.push('\n');
+    out.push_str(t(
+        "A requirement counts when one of its stories is in the release; the clauses of a standard count for every release.\n\n",
+        "Bir gereksinim, hikâyelerinden biri sürümdeyse sayılır; bir standardın maddeleri her sürüm için sayılır.\n\n",
+    ));
     out
 }
 
@@ -604,6 +822,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
         bugs.iter().filter(|x| x["critical"] == true).count(),
         t("critical", "kritik")
     ));
+    out.push_str(&documents(f, lang, &r["documents"]));
     if let Some(so) = signed {
         let notes = s(&so["notes"]);
         if !notes.trim().is_empty() {
@@ -820,6 +1039,31 @@ pub fn in_numbers(r: &Value) -> Value {
     })
 }
 
+/// The open releases of the project after this one, by date; those without a date come last.
+fn later(
+    versions: &[crate::models::Version],
+    v: &crate::models::Version,
+    today: Day,
+) -> Vec<Value> {
+    let from = day(&v.release_date).unwrap_or(today);
+    let open = versions.iter().filter(|x| !x.released && x.name != v.name);
+    let mut out: Vec<(Option<Day>, &crate::models::Version)> =
+        open.map(|x| (day(&x.release_date), x)).collect();
+    out.retain(|(d, _)| d.is_none_or(|d| d >= from));
+    out.sort_by_key(|(d, _)| (d.is_none(), *d));
+    out.iter()
+        .take(20)
+        .map(|(_, x)| {
+            json!({"version": x.name, "release_date": x.release_date,
+                   "days_left": days_until(&x.release_date, today)})
+        })
+        .collect()
+}
+
+/// The report of a release without its checks, its stories, and the last result of each test
+/// (status, execution).
+type ReleaseFacts = (Value, BTreeSet<String>, BTreeMap<String, (String, String)>);
+
 impl Analyzer {
     /// An execution's progress: run dates from the test tool, else the days this app recorded.
     /// The tests of these test plans. The executions of the plans that carry no version are added
@@ -947,6 +1191,54 @@ impl Analyzer {
         version: &str,
         today: Day,
     ) -> Result<Option<Value>> {
+        let tests = self.document_tests(project, today)?;
+        let docs = self.results_of(project, &tests);
+        self.signoff_with(project, version, today, docs).await
+    }
+
+    /// [`Self::signoff_report`] with the last results of the tests of the project's documents,
+    /// which are read beside it or were kept.
+    pub async fn signoff_with(
+        &self,
+        project: &str,
+        version: &str,
+        today: Day,
+        docs: impl std::future::Future<Output = Results>,
+    ) -> Result<Option<Value>> {
+        let (facts, mut docs) = tokio::join!(self.release_facts(project, version, today), docs);
+        let Some((mut r, stories, latest)) = facts? else {
+            return Ok(None);
+        };
+        // a result of the release that is not among the last ones of the project
+        for (test, (status, execution)) in latest {
+            if is_result(&status) && docs.asked.contains(&test) {
+                docs.last.entry(test).or_insert(LastRun {
+                    status,
+                    execution,
+                    ..Default::default()
+                });
+            }
+        }
+        r["documents"] = self.release_documents(project, version, &stories, &docs, today)?;
+        let k = Counts::of(&r);
+        let met = criteria_in(Lang::En, &k);
+        r["suggested"] = json!(decide(&met, k.passed, k.ran, k.executions));
+        r["criteria"] = json!(met);
+        // the first line of the page, which has the Turkish words for it
+        let ready = r["suggested"] == "go";
+        r["why"] = json!(if ready { vec![] } else { why(Lang::En, &r) });
+        r["still_open"] = json!(still_open(Lang::En, &r));
+        Ok(Some(r))
+    }
+
+    /// What is known of a release, with its stories and the last result of each of its tests
+    /// (status, execution).
+    async fn release_facts(
+        &self,
+        project: &str,
+        version: &str,
+        today: Day,
+    ) -> Result<Option<ReleaseFacts>> {
         let versions = self.jira.versions(project).await?;
         let Some(v) = versions.iter().find(|x| x.name == version) else {
             return Ok(None);
@@ -1188,8 +1480,6 @@ impl Analyzer {
                        "ncr": is_ncr(&b.issue_type)})
             })
             .collect();
-        let n_critical = open.iter().filter(|b| critical(b)).count();
-        let n_ncrs = open.iter().filter(|b| is_ncr(&b.issue_type)).count();
 
         // what each failed test waits for: the tests and most of their bugs are read already
         let bad = latest.iter().filter(|(_, (s, _))| run_kind(s) == "fail");
@@ -1257,24 +1547,6 @@ impl Analyzer {
             .iter()
             .filter_map(|s| rows.get(&s.key)?["coverage_score"].as_f64())
             .collect();
-        let crit = criteria_in(
-            Lang::En,
-            &Counts {
-                stories: stories.len(),
-                without_tests: without.len(),
-                not_done: stories.len() - done,
-                executions: execs.len(),
-                tests: latest.len(),
-                not_run,
-                passed,
-                ran,
-                critical: n_critical,
-                ncrs: n_ncrs,
-                stale: stale.len(),
-                unread: unread.len(),
-            },
-        );
-        let suggested = decide(&crit, passed, ran, execs.len());
         let mut notes = vec![];
         if let Some(n) = crate::release::unread_note(&unread) {
             notes.push(format!(
@@ -1296,7 +1568,7 @@ impl Analyzer {
                     .to_string(),
             );
         }
-        Ok(Some(json!({
+        let report = json!({
             "project": project,
             "version": v.name,
             "release_date": v.release_date,
@@ -1321,13 +1593,14 @@ impl Analyzer {
             "bugs": bug_rows,
             "found": found_counts,
             "stale": stale,
-            "criteria": crit,
-            "suggested": suggested,
             "burndown": burndown(&progress, day(&v.release_date), today),
+            "next": later(&versions, v, today),
             "notes": notes,
             "signoffs": self.store.signoffs(project, version, false)?,
             "read_at": crate::store::now(),
-        })))
+        });
+        let stories = stories.iter().map(|s| s.key.clone()).collect();
+        Ok(Some((report, stories, latest)))
     }
 
     /// Sign the release off: the report as it is now, the decision and the tester's notes.
@@ -1338,13 +1611,14 @@ impl Analyzer {
         decision: &str,
         notes: &str,
         signed_by: &str,
+        docs: impl std::future::Future<Output = Results>,
     ) -> Result<Value> {
         if !DECISIONS.contains(&decision) {
             bail!("decision must be go, go_with_risks or no_go");
         }
         let today = crate::dates::today();
         let mut report = self
-            .signoff_report(project, version, today)
+            .signoff_with(project, version, today, docs)
             .await?
             .ok_or_else(|| anyhow!("{project} has no version {version}"))?;
         if let Some(o) = report.as_object_mut() {

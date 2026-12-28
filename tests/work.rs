@@ -452,3 +452,220 @@ async fn drafts_questions_and_texts_of_documents_are_gathered() {
     assert_eq!(up.ok(&find("locked%20banana")).await["total"], 0);
     assert_eq!(up.ok(&find("%20")).await["total"], 0);
 }
+
+/// The requirements and clauses that count for a release are two checks of its sign-off. They
+/// need no request to Jira when the overview has read the results shortly before.
+#[tokio::test]
+async fn a_release_is_checked_against_its_requirements_and_standards() {
+    let up = Up::new().await;
+    let release = "/api/projects/SHOP/signoff?version=2.4";
+    let check = |r: &Value, id: &str| {
+        let l = r["criteria"].as_array().unwrap().iter();
+        l.clone().find(|c| c["id"] == id).cloned()
+    };
+    let r = up.ok(release).await;
+    let alone = up.jira.take().len();
+    // the project has no document: no line and no request more
+    assert_eq!(r["documents"], Value::Null);
+    assert!(check(&r, "requirements").is_none() && check(&r, "clauses").is_none());
+    let before = r["suggested"].clone();
+    let sign = json!({"version": "2.4", "decision": "no_go", "signed_by": "Ayşe"});
+    let old = up.post("/api/projects/SHOP/signoff", sign.clone()).await;
+
+    // a specification that nobody compared with the stories: it has requirements without a story
+    let d = up.post("/api/projects/SHOP/specs/sample", json!({})).await;
+    let id = d["id"].as_str().unwrap();
+    let r = up.ok(release).await;
+    let c = check(&r, "requirements").unwrap();
+    assert_eq!((&c["ok"], &c["advisory"]), (&json!(false), &json!(true)));
+    assert_eq!(
+        c["text"],
+        "No requirement is in this release; 11 more requirements have no story"
+    );
+    assert_eq!(r["suggested"], before, "advice does not change it");
+
+    let r =
+        up.c.post(format!("{}/api/projects/SHOP/specs/{id}/check", up.base));
+    assert_eq!(r.send().await.unwrap().status().as_u16(), 202);
+    for _ in 0..200 {
+        let v = up.ok("/api/jobs").await;
+        if v["running"] == json!([]) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    // only requirements whose stories are in 2.4 count; those of other releases do not
+    let way = up
+        .ok(&format!("/api/projects/SHOP/documents/spec/{id}"))
+        .await;
+    let rows = way["rows"].as_array().unwrap();
+    let of = |r: &Value| -> Vec<String> {
+        let l = r["stories"].as_array().unwrap().iter();
+        l.map(|s| s.as_str().unwrap().to_string()).collect()
+    };
+    let here = |r: &&Value| {
+        of(r)
+            .iter()
+            .any(|s| s == "SHOP-2" || s == "SHOP-3" || s == "SHOP-4")
+    };
+    let counted: Vec<&Value> = rows.iter().filter(here).collect();
+    let bare = rows.iter().filter(|r| of(r).is_empty()).count();
+    let failed = counted.iter().filter(|r| r["state"] == "failed").count();
+    assert!(!counted.is_empty() && failed > 0 && counted.len() + bare < rows.len());
+    up.jira.take();
+    let r = up.ok(release).await;
+    let asked = up.jira.take();
+    println!("read shortly before: {} instead of {alone}", asked.len());
+    // from nothing, as "Read Jira again" does it: the test executions of the project once more
+    let again = up.c.get(format!("{}{release}", up.base));
+    let again = again.header("X-Jira-Fresh", "1").send().await.unwrap();
+    assert_eq!(again.status().as_u16(), 200);
+    let asked = up.jira.take();
+    println!("with a document: {} instead of {alone}", asked.len());
+    println!("{}", asked.join("\n"));
+    assert!(asked.len() <= alone + 3, "{}", asked.join("\n"));
+    let v = &r["documents"]["requirements"];
+    assert_eq!(v["total"], counted.len());
+    assert_eq!(
+        (&v["failed"], &v["without_story"]),
+        (&json!(failed), &json!(bare))
+    );
+    let c = check(&r, "requirements").unwrap();
+    // its test failed: that is told like other failed tests
+    assert_eq!((&c["ok"], &c["advisory"]), (&json!(false), &json!(false)));
+    let one = &r["documents"]["list"][0];
+    assert_eq!(one["elsewhere"], rows.len() - counted.len() - bare);
+    assert_eq!(one["bad"][0]["tests"][0]["key"], "SHOP-103", "{one}");
+
+    // a standard: imported, nothing of it applies yet, so it does not count
+    let (name, body) = jira_test_assistant::demo::SAMPLE_STANDARD;
+    let url = format!(
+        "{}/api/standards?name={name}&project=SHOP&ways=shows",
+        up.base
+    );
+    let r = up.c.post(url).body(body.to_vec()).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 202);
+    for _ in 0..400 {
+        if up.ok("/api/standards/progress").await["state"] != "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(check(&up.ok(release).await, "clauses").is_none());
+    let all = up.ok("/api/standards?project=SHOP").await;
+    let std = all["standards"][0]["id"].as_str().unwrap().to_string();
+    let v = up.ok(&format!("/api/standards/{std}?project=SHOP")).await;
+    let chapters: Vec<&Value> = v["chapters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["id"])
+        .collect();
+    let its = format!("/api/projects/SHOP/standards/{std}");
+    up.post(
+        &format!("{its}/scope"),
+        json!({"chapters": chapters, "on": true}),
+    )
+    .await;
+    let r = up.ok(release).await;
+    let c = check(&r, "clauses").unwrap();
+    assert_eq!((&c["ok"], &c["advisory"]), (&json!(false), &json!(true)));
+    let total = r["documents"]["clauses"]["total"].as_u64().unwrap();
+    assert!(
+        total > 2 && c["text"].as_str().unwrap().starts_with("0 of "),
+        "{c}"
+    );
+    // one clause has a test that passed, another one that failed
+    let m = up.ok(&format!("{its}/matrix")).await;
+    let link = |n: usize, key: &str| json!({"item": m["rows"][n]["item"], "key": key, "on": true});
+    up.post(&format!("{its}/link"), link(0, "SHOP-101")).await;
+    let v = &up.ok(release).await["documents"]["clauses"];
+    assert_eq!((&v["passed"], &v["failed"]), (&json!(1), &json!(0)), "{v}");
+    up.post(&format!("{its}/link"), link(1, "SHOP-103")).await;
+    let r = up.ok(release).await;
+    let v = &r["documents"]["clauses"];
+    assert_eq!((&v["passed"], &v["failed"]), (&json!(1), &json!(1)), "{v}");
+    assert_eq!(check(&r, "clauses").unwrap()["advisory"], false);
+    // every other release has the standard as well, until it is left out of one
+    let leave = |version: &str, out: bool| {
+        let to = format!("{}/api/projects/SHOP/signoff/standards", up.base);
+        let b = json!({"version": version, "standard": std, "out": out});
+        up.c.put(to).json(&b).send()
+    };
+    assert!(leave("2.4", true).await.unwrap().status().is_success());
+    let r = up.ok(release).await;
+    assert!(check(&r, "clauses").is_none(), "left out");
+    let l = r["documents"]["list"].as_array().unwrap();
+    assert_eq!(
+        l.iter().find(|d| d["kind"] == "standard").unwrap()["out"],
+        true
+    );
+    let next = up.ok("/api/projects/SHOP/signoff?version=2.3").await;
+    assert!(check(&next, "clauses").is_some(), "only of 2.4");
+    // the document says it, without the texts of the requirements
+    let md = up.c.get(format!("{}{release}&format=md", up.base));
+    let md = md.send().await.unwrap().text().await.unwrap();
+    assert!(md.contains("## Requirements and standards"), "{md}");
+    assert!(md.contains("does not count for this release"), "{md}");
+    assert!(md.contains("(SHOP-103)"), "{md}");
+    let text = rows[0]["text"].as_str().unwrap();
+    assert!(!md.contains(text), "{text}");
+    assert!(leave("2.4", false).await.unwrap().status().is_success());
+    assert!(check(&up.ok(release).await, "clauses").is_some());
+
+    // what was signed off before stays as it was
+    let was = up
+        .ok(&format!("/api/projects/SHOP/signoff/{}", old["id"]))
+        .await;
+    assert!(was["report"]["documents"].is_null());
+    let new = up.post("/api/projects/SHOP/signoff", sign).await;
+    assert!(new["report"]["documents"]["clauses"]["total"].is_u64());
+    // a failed read of the results is no reason to say that something passed
+    assert_eq!(
+        up.ok("/api/projects/SHOP/signoff?version=2.4").await["suggested"],
+        before
+    );
+}
+
+/// The status on one page, of a release and of the Portfolio, as Word and PDF, in the language
+/// that documents are written in.
+#[tokio::test]
+async fn the_status_on_one_page_is_a_file() {
+    let up = Up::new().await;
+    for (key, name) in [
+        ("SHOP", "Demo Web Shop"),
+        ("PORTAL", "Demo Customer Portal"),
+    ] {
+        let pin = json!({"pin": {"key": key, "name": name, "pinned": true}});
+        let r = up.c.put(format!("{}/api/prefs", up.base)).json(&pin);
+        assert!(r.send().await.unwrap().status().is_success());
+    }
+    for (path, name) in [
+        (
+            "/api/projects/SHOP/signoff?version=2.4",
+            "release-status-SHOP-2.4",
+        ),
+        ("/api/lead/report?scope=project:PORTAL", "test-status-"),
+    ] {
+        for (f, start) in [("docx", &b"PK"[..]), ("pdf", &b"%PDF-"[..])] {
+            let r = up.c.get(format!("{}{path}&format={f}", up.base));
+            let r = r.send().await.unwrap();
+            assert_eq!(r.status().as_u16(), 200, "{path} {f}");
+            let said = r.headers()["content-disposition"].to_str().unwrap();
+            assert!(said.starts_with(&format!("attachment; filename=\"{name}")));
+            assert!(said.ends_with(&format!(".{f}\"")), "{said}");
+            let body = r.bytes().await.unwrap();
+            assert!(body.starts_with(start) && body.len() > 2000);
+            if f == "pdf" {
+                let pages = pdf_extract::extract_text_from_mem_by_pages(&body).unwrap();
+                assert_eq!(pages.len(), 1);
+                let of = |t: &str| pages[0].contains(t);
+                assert!(of("What is in the way") && of("Demo "), "{}", pages[0]);
+            }
+        }
+    }
+    let r = up
+        .get("/api/projects/SHOP/signoff?version=9&format=pdf")
+        .await;
+    assert_eq!(r.0, 404);
+}
