@@ -6631,7 +6631,8 @@ async function loadSuite(force) {
     catch (e) { setRead("suite", null, () => loadSuite(true)); return key === project() && onPage("suite") ? fill($("#suite"), errorBox(e.message)) : null; }
     if (key !== project()) return;
     const first = !repState.data;
-    repState.data = d; repState.tests = new Map();
+    const edited = [...repState.tests].filter(([k]) => repDirty(k));
+    repState.data = d; repState.tests = new Map(edited); // changes not saved yet stay
     // no folders yet: the suggested ones are shown first
     if (first && repState.by === "folders" && repState.at === "all" && !repState.f.show && !d.folders.folders.length && d.all.length > 4 && !localStorage.getItem("rep-nosugg:" + key)) repState.at = "none";
   }
@@ -10905,7 +10906,7 @@ async function knImportApply(mode) {
     knState.data = d; knState.imp = null;
     const words = knChanges(d.imported || {});
     const nf = d.imported?.folders || 0; repState.data = null;
-    msg([words ? `Imported: ${words}.` : nf ? "" : "Imported: nothing changed.", nf ? "The folders of the test repository were taken over." : ""].filter(Boolean).map(x => tr1(x)).join(" "));
+    msg([words ? `Imported: ${words}.` : nf ? "" : "Imported: nothing changed.", nf ? "The folders of the test repository were imported." : ""].filter(Boolean).map(x => tr1(x)).join(" "));
   } catch (e) { msg("Error: " + e.message); }
   knState.busy = null; renderKnowledge();
 }

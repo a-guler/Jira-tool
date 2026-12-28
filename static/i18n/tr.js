@@ -2613,7 +2613,7 @@ window.I18N_TR = {
     "The AI sees no need for a change.": "Yapay zekâ bir değişikliğe gerek görmüyor.",
     "The components and stories of these tests suggest no folders.": "Bu testlerin bileşenlerinden ve hikâyelerinden klasör önerisi çıkmıyor.",
     "The file also has folders of the test repository that are not here. They are added; tests that are in a folder here stay there.": "Dosyada, test deposunun burada olmayan klasörleri de var. Bunlar eklenir; burada bir klasörde olan testler yerinde kalır.",
-    "The folders of the test repository were taken over.": "Test deposunun klasörleri aktarıldı.",
+    "The folders of the test repository were imported.": "Test deposunun klasörleri aktarıldı.",
     "The last results failed or change every time.": "Son sonuçlar başarısız veya her seferinde değişiyor.",
     "The order of the steps changes.": "Adımların sırası değişiyor.",
     "The set starts empty. You add the tests afterwards.": "Set boş oluşturulur. Testleri sonra eklersiniz.",
@@ -2845,6 +2845,7 @@ window.I18N_TR = {
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
     // 1.1: test repository
+    [/^Remove from ([A-Z][A-Z0-9_]+-\d+)$/, "$1 setinden çıkar"],
     [/^(\d+) of (\d+) tests need attention$/, "$2 testin $1 tanesiyle ilgilenilmesi gerekiyor"], [/^(\d+) tests fit no folder\. They stay under "In no folder"\.$/, '$1 test hiçbir klasöre uymuyor. "Klasörsüz" altında kalırlar.'],
     [/^(\d+) of (\d+) tests shown$/, "$2 testten $1 tanesi gösteriliyor"], [/^Create (\d+) folders?$/, "$1 klasör oluştur"], [/^(\d+) folders? created\.$/, "$1 klasör oluşturuldu."], [/^Show all (\d+)$/, "Tümünü göster ($1)"],
     [/^(\S+) is in no folder now\.$/, "$1 artık hiçbir klasörde değil."], [/^(\S+) is in (.+) now\.$/, "$1 artık $2 klasöründe."], [/^(\S+) was changed in Jira\.$/, "$1 Jira'da değiştirildi."], [/^Change (\S+) in Jira\?$/, "$1 Jira'da değiştirilsin mi?"],

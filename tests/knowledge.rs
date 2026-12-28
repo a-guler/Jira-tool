@@ -184,7 +184,7 @@ async fn knowledge_is_kept_and_used_by_the_next_analysis() {
     let (_, again) = send(c.post(format!("{k2}/import")).json(&json!({"data": file}))).await;
     assert_eq!(
         again["imported"],
-        json!({"added": 0, "removed": 0, "changed": 0, "conflicts": 0}),
+        json!({"added": 0, "removed": 0, "changed": 0, "conflicts": 0, "folders": 0}),
         "the same file again: nothing new"
     );
 
