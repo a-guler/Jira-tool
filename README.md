@@ -154,9 +154,17 @@ menu level, and a page has the same name everywhere.
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
 
-- The **Overview of a project** shows how many stories have a test and what to do next, with one button for each item.
-  **Analyze all stories again…** is there too. Failed tests, overdue test executions and a release that is near, late or
-  at risk are read from Jira a moment after the page is shown.
+- The **Overview of a project** shows what is in work. A project has no fixed order, so there are separate lists:
+  - **Sprints** and **Releases**: each active sprint of all boards and each open release, with how many stories have a test, the test results
+    and what it needs (failed tests, stories without a test or without acceptance criteria, tests to run). A sprint names the release most of its stories
+    are for. **Open** goes to its page. What needs nothing now, and releases nothing changed in for 30 days, are one line you can unfold. Dates are not required.
+  - **Documents**: specifications and standards in work, with the step each one is at and what can be done now. **Continue** opens the document there.
+  - **Also waiting**: everything else that waits for you, with one button for each item.
+
+  Below them are the share of stories with a test and **Analyze all stories again…**. The lists are read from Jira a moment after the page is shown and
+  kept for five minutes; **Refresh** reads them again.
+- **AI tasks** run in the background, also while you work on another page or project. *2 AI tasks* at the top shows them all with their progress;
+  **Cancel** stops one and keeps what is finished.
 - The menu of a project follows the work: define what to build, design the tests, run them, release.
 - **From a story to its release**: open a story in *Test coverage* or *Sprint* to see its tests with their last results, the NCRs and
   bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** puts its tests into a test execution.
@@ -892,27 +900,32 @@ While a document is being processed, its new version waits: the app asks whether
 
 ### From the document to Jira, step by step
 
-Each document has six steps, shown with what is left to do in each. **Draft everything with AI** runs
-them all, after showing how many AI requests that takes (and the expected duration, once the app has measured your AI
-server); or open a step and run only that one. You review the drafts, and nothing is created in Jira
-before you approve it and confirm.
+Each document has six steps, shown with how far each one is, and **What you can do now**: at most three things, the most important one first.
+The steps are no gates: open any of them at any time, and create the drafts that are approved while others are still to be reviewed.
+**Draft everything with AI** runs all drafting steps, after showing how many AI requests that takes (and the expected duration, once the app has measured
+your AI server); or run only one. You review the drafts, and nothing is created in Jira before you approve it and confirm.
 
 1. **Requirements**: which ones the stories describe (above).
 2. **Stories**: the AI groups the requirements that no story describes and drafts a story for each group:
    user story, description, acceptance criteria (each with the requirements it comes from), open
    questions, and an epic, an existing one where it fits. Every requirement ends up in one story.
-3. **Tests**: positive, negative and boundary tests for every acceptance criterion, with test data,
-   priority and the design technique used (equivalence classes, boundary values, decision table, …). Stories that are
-   in Jira already and have no test get tests too. A test that looks like one in Jira is marked.
-4. **End-to-end tests**: journeys of a user through several stories, linked to all of them.
-5. **Groups**: the epics, and test sets: one per feature, a smoke test (one test per story), the
-   end-to-end tests, and a regression set. Rename them, or switch off the ones you do not want.
-6. **Create**: how many requirements have a story, a test and an end-to-end test, the
-   open questions, the traceability table, and **Create in Jira…**. A dialog lists everything first. Epics are
+3. **Tests**, in three parts:
+   - *Tests of the stories*: positive, negative and boundary tests for every acceptance criterion, with test data,
+     priority and the design technique used (equivalence classes, boundary values, decision table, …). Stories that are
+     in Jira already and have no test get tests too. A test that looks like one in Jira is marked.
+   - *End-to-end tests*: journeys of a user through several stories, linked to all of them.
+   - *Groups*: the epics, and test sets: one per feature, a smoke test (one test per story), the
+     end-to-end tests, and a regression set. Rename them, or switch off the ones you do not want.
+4. **Add to Jira**: what is approved, the open questions, and **Add to Jira…**. A dialog lists everything first. Epics are
    created before stories, stories before tests, tests before test sets, so every link has its target.
    When there are more tests than *Max issues per publish* in Settings, choose between creating everything with this one
    approval and creating only a first part. If Jira refuses something, the app says what and why;
    creating again adds only what is missing.
+5. **Run**: the tests in Jira with their last results. **Add to a test execution…** plans the ones without a result.
+6. **Result**: every requirement with its stories, tests and their last results. *To check* marks a requirement whose tests passed for an
+   earlier text.
+
+The document is finished when every requirement has passed. A failed test or a new version of the document brings it back into work.
 
 Open a line to edit it. What you edit, approve or rename stays when a step runs again; *Draft again*
 writes one story anew, *Write its tests again* its tests. **Start over** deletes the drafts of
@@ -935,13 +948,13 @@ CSV, HTML, Markdown or text file (up to 150 MB; a document of 1,170 pages takes 
 the tests and the results belong to the project. In the demo, *Load a sample standard* imports a small made-up one, and a second
 click its next edition. *Remove from the app…* asks whether the test drafts of the standard are deleted with it; tests in Jira stay.
 
-1. **Content and scope**: chapters with their clauses, tables, figures, definitions and page numbers. Click a page number to see
+1. **Scope**: chapters with their clauses, tables, figures, definitions and page numbers. Click a page number to see
    the page beside the text. Rules are underlined by obligation: mandatory (*shall*), recommended (*should*), optional (*may*).
    Select the chapters that apply to the product. If something was read incorrectly, correct the text or a table row, or replace
    or complete a table from Excel. Pages the app is unsure about are listed, and *Reading confirmed* marks a chapter you compared.
    Corrections are kept when the document is read again. **More ▾ → Copy a structure report** copies counts and table layouts without any
    text of the document, to report a reading problem.
-2. **Test design**: say what the product does with the content (displays, creates, reads, writes, performs) and design the tests.
+2. **Design tests**: say what the product does with the content (displays, creates, reads, writes, performs) and design the tests.
    Tables, fields, limits, conditions, procedures and figures become tests by fixed rules, without AI: allowed values, values that
    are not listed, minimum and maximum lengths, boundary values, combinations of values (pairwise), steps left out or swapped, comparison
    with pictures. Similar checks are one test with a table of cases. Written rules get concrete steps from the AI, or a
@@ -950,16 +963,24 @@ click its next edition. *Remove from the app…* asks whether the test drafts of
    *Tests for the standard as a whole* go across the clauses: the AI reads the scope, the general chapters and the outline, says what the
    standard is about (*About this standard*), and designs tests of what no single clause shows, for example general rules, end-to-end use, consistency
    and errors. Without AI there are fixed ones: every part is implemented, the claimed level is met, an item keeps its content on its whole way.
-3. **Conformance**: every clause and the standard as a whole with their tests and latest results in Jira, also as Excel. An existing test can be
-   assigned to a clause, and *Test cases for automation (JSON)* exports all case tables.
-4. **Data sent to the AI**: the entire text, only released chapters, or nothing. The default is in Settings → Privacy. If the document
-   has a marking such as RESTRICTED, nothing is sent until someone permits it by name.
+3. **Review**: the designed tests with their clauses. **Review the tests** opens those of this standard under *Test drafts*.
+4. **Add to Jira**: creates the approved tests of this standard, also while others are still to be reviewed.
+5. **Run**: the tests in Jira with their last results. **Add to a test execution…** plans the ones without a result.
+6. **Conformance**: every clause and the standard as a whole with their tests and latest results in Jira, also as Excel. An existing test can be
+   assigned to a clause, and *Test cases for automation (JSON)* exports all case tables. When a clause changed after its tests were designed, it is
+   *To check*: design them again, or choose *Its tests still fit*.
+
+**What you can do now** names at most three things to go on with; the steps can be opened in any order. The standard is finished when every clause that
+applies has passed.
+
+**What is sent to the AI** is one line below the name of the standard: the entire text, only released chapters, or nothing. **Change** opens the choice; the
+default is in Settings → Privacy. If the document has a marking such as RESTRICTED, nothing is sent until someone permits it by name.
 
 The tests go to **Test drafts**, where you review and approve them like all others. In Jira, their description names the clause
 and page (*Checks: MIL-STD-2525C, 5.3.4.10, page 29*), the pictures of the standard are attached, and long case tables are attached as Excel.
 
 **Compare with another standard…** lists changed, added and removed clauses and rows of two editions, and *Take over scope and tests*
-applies the scope and the tests of unchanged clauses to the newer one.
+applies the scope and the tests of unchanged clauses to the newer one. The newer edition then takes the place of the older one, and only what changed goes through the steps again.
 
 Clauses that apply to the project and may be sent are also given to the AI when it analyzes a story, drafts tests, or writes a bug or NCR
 about the same subject.
@@ -1840,6 +1861,9 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/news?days=7&own=&fresh=` | what others added or changed in the pinned projects, with the next step for each issue, and the open issues assigned to you |
 | POST | `/api/news/done` | `{marks: {KEY: time}}`: mark issues as done up to that time; an empty time takes it back |
 | GET | `/api/overview` | pinned projects with their latest and previous summary, drafts per status, what waits (`attention`) and any running analysis |
+| GET | `/api/projects/{key}/work/sprints` · `/work/releases` · `/work/documents` | what is in work: active sprints, open releases, specifications and standards, each with what it needs; kept for five minutes |
+| GET | `/api/projects/{key}/documents/{spec or standard}/{id}` | the six steps of a document, what can be done now and, for a specification, a row for each requirement |
+| GET | `/api/jobs` | the AI tasks that run, of all projects, and those that ended in the last hour; `POST /api/jobs/cancel` `{"job":"…"}` stops one |
 | GET | `/api/projects/{key}/history?limit=100` | summary of every analysis, oldest first |
 | POST | `/api/projects/{key}/analyze` | run analysis, create drafts, return report. `?background=true` returns at once (202); `?fresh=true` ignores saved results |
 | GET | `/api/projects/{key}/progress` | progress of the current or last run: stage, done/total, re-used, elapsed, estimated time left |
@@ -1936,6 +1960,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | POST | `/api/projects/{key}/standards/{id}/scope` | what applies: `{"chapters":["5"],"on":true}`, `{"ways":["shows"]}`, `{"from":"must"}` |
 | GET / POST | `/api/projects/{key}/standards/{id}/design` | what the next run would design / design tests: `{"only":[12],"ai":true}`; progress in `/standards/progress` |
 | GET | `/api/projects/{key}/standards/{id}/matrix` | clauses with tests and results; `/matrix.xlsx`, and `/cases.json` with all case tables |
+| POST | `/api/projects/{key}/standards/{id}/fits` | the tests of a changed clause still check it: `{"item":12}` |
 | POST | `/api/projects/{key}/standards/{id}/takeover` | use scope and tests of another edition: `{"from":"{id}"}` |
 | GET / DELETE | `/api/diagnostics` | the last tasks with result, notes, numbers, steps and problems / clear the records |
 | POST | `/api/diagnostics/check` · `/report` | test all connections with the saved settings, and what the app needs of a project (`{"project":"KEY"}`) / the report for the developer: `{"told":"…","models":false,"answers":false}` |

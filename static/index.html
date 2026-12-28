@@ -142,8 +142,16 @@
   .editor-row { display:flex; gap:12px; align-items:flex-end; } .editor-row .grow { flex:1; }
   .export { font-size:13px; color:var(--muted); display:inline-flex; gap:8px; }
   /* Home */
-  .prj-next { list-style:none; margin:0; padding:0; } .prj-next li { display:flex; align-items:center; gap:12px; padding:6px 0; border-top:1px solid var(--line); } .prj-next li:first-child { border-top:none; } .prj-next button { margin-left:auto; min-width:150px; } .prj-next li:hover { background:var(--subtle); } .prj-last { font-size:12px; margin-left:auto; }
-  .prj-now { display:flex; align-items:center; gap:14px; flex-wrap:wrap; } .prj-now .track { flex:0 1 260px; height:6px; border-radius:3px; background:var(--track); overflow:hidden; } .prj-now .track > div { height:100%; background:var(--accent); } .prj-fig { border:none; background:none; padding:0; } .prj-fig b { font-size:20px; }
+  .card.prj-c { padding:0; overflow:hidden; } .prj-c > p, .prj-c > .banner { margin:10px 14px; } .prj-t { width:100%; border-collapse:collapse; table-layout:fixed; } .prj-t.free { table-layout:auto; } .prj-t.free td.prj-go { width:1%; } .prj-t col.c-n { width:27%; } .prj-t col.c-b { width:18%; } .prj-t col.c-r { width:20%; } .prj-t col.c-g { width:104px; } .prj-t th { text-align:left; font-size:12px; font-weight:500; color:var(--muted); padding:7px 14px; background:var(--subtle); border-bottom:1px solid var(--line); white-space:nowrap; } .prj-t th.prj-h { color:var(--ink); font-weight:600; font-size:13px; }
+  .prj-t td { padding:7px 14px; border-top:1px solid var(--line); white-space:nowrap; vertical-align:middle; } .prj-t tbody tr:first-child td { border-top:none; } .prj-t td.prj-n, .prj-t td.prj-w { white-space:normal; overflow-wrap:anywhere; } .prj-t td .muted { font-size:12px; } .prj-t td.prj-go { text-align:right; }
+  .prj-bar { display:inline-flex; width:80px; height:6px; border-radius:3px; background:var(--track); overflow:hidden; margin-right:8px; vertical-align:middle; } .prj-bar i { height:100%; } .prj-bar .a { background:var(--accent); } .prj-bar .g { background:var(--ok); } .prj-bar .r { background:var(--bad); } .prj-bar .o { background:var(--muted); }
+  .prj-more { display:block; width:100%; text-align:left; border:none; border-top:1px solid var(--line); border-radius:0; background:none; padding:7px 14px; font-size:12px; color:var(--muted); white-space:normal; } .prj-more:hover { background:var(--subtle); } .prj-more:first-child { border-top:none; } .prj-line { font-size:12px; margin:10px 2px; } .prj-none { margin:10px 2px; }
+  @media (max-width:900px) { .prj-t th { padding:6px 8px; } .prj-t td { padding:7px 8px; } .prj-bar { display:none; } } @media (max-width:640px) { .prj-t thead { display:none; } .prj-t tr { display:block; padding:6px 0; border-top:1px solid var(--line); } .prj-t td, .prj-t td.prj-n, .prj-t td.prj-w, .prj-t td.prj-go { display:block; border:none; padding:2px 12px; width:auto; text-align:left; } }
+  .way-now h3 { margin:0 0 4px; font-size:13px; } .way-now ul { list-style:none; margin:0; padding:0; } .way-now li, .way-news { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .way-now li { padding:5px 0; border-top:1px solid var(--line); } .way-now li:first-child { border-top:none; } .way-t { flex:1 1 300px; min-width:0; } .way-t .muted { font-size:12px; } .way-t > span.muted { margin-left:10px; } .way-now > p { margin:0; }
+  .card.way-news { background:var(--accent-soft); } .way-tests > div { padding:1px 0; } .sp-table.way-l td { vertical-align:middle; } .pl-parts { margin-bottom:8px; }
+  #ai-jobs { position:relative; align-self:stretch; display:flex; } .jobs-b.run { color:var(--accent); font-weight:600; } .jobs-b.bad { color:var(--bad-ink); } .jobs-n { font-style:normal; display:none; } .jobs-m { font-style:normal; } .jobs-o { width:11px; height:11px; border-radius:50%; border:2px solid var(--accent); border-right-color:transparent; animation:jobs-r 1.1s linear infinite; } @keyframes jobs-r { to { transform:rotate(360deg); } } @media (prefers-reduced-motion:reduce) { .jobs-o { animation:none; } }
+  .jobs-pop { position:absolute; top:calc(100% + 4px); right:0; width:min(430px, calc(100vw - 24px)); max-height:70vh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px var(--shadow); padding:10px 14px; z-index:40; font-size:13px; } .jobs-h { display:flex; gap:10px; align-items:center; justify-content:space-between; } .jobs-h > div { min-width:0; overflow-wrap:anywhere; } .jobs-j { padding:6px 0; } .jobs-j + .jobs-j { border-top:1px solid var(--line); } .jobs-j .bar { margin:6px 0 3px; } .jobs-j .muted { font-size:12px; } .jobs-e { border-top:1px solid var(--line); margin-top:6px; padding-top:4px; } .jobs-e .jobs-h { padding:4px 0; }
+  @media (max-width:1080px) { .jobs-n { display:inline; } } @media (max-width:640px) { .jobs-pop { position:fixed; top:46px; right:8px; } }
   .prj-start { padding:20px 24px; } .prj-start p { max-width:640px; }
   .home { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:14px; align-items:start; } .home h2 { margin:0 6px 0 0; font-size:14px; } @media (max-width:1180px) { .home { grid-template-columns:minmax(0,1fr); } }
   .card.nw-g { padding:0; overflow:hidden; } .nw-g > .nw-gh + .nw { border-top:none; } .nw-gh { display:flex; gap:8px; align-items:center; padding:5px 14px; background:var(--subtle); min-height:30px; } .nw-gh .grow { flex:1; } .nw-gh .linkish { font-size:12px; }
@@ -574,7 +582,7 @@
   .pl-group { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 14px; background:var(--subtle); border-bottom:1px solid var(--line); font-size:14px; }
   .pl-acts { flex:none; white-space:nowrap; } .pl-reqs { margin:6px 0; padding-left:20px; font-size:13px; } .pl-reqs li { margin:2px 0; } #specs .gr-title { white-space:normal; }
   @media (max-width: 1000px) { .pl-steps { grid-template-columns:repeat(3, minmax(0, 1fr)); } } @media (max-width: 560px) { .pl-steps { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
-  .std-steps { grid-template-columns:repeat(4, minmax(0, 1fr)); } .std-steps .pl-step .pl-s { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } @media (max-width:760px) { .std-steps { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  .pl-step .pl-s { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .std-name { font-weight:600; text-align:left; } #standards .gap-head select { max-width:240px; } #standards .gap-head > .sp-info { flex:1 1 220px; font-size:12px; } #standards h3 { margin:0 0 6px; font-size:13px; } #standards h3:not(:first-child) { margin-top:12px; }
   .std-ways { display:flex; flex-wrap:wrap; gap:4px 18px; } .std-ways .check, .std-rel, .std-head .check { display:inline-flex; gap:6px; align-items:center; font-size:13px; } .std-set { display:grid; grid-template-columns:1fr 1fr; gap:20px; } .std-set .std-ways { flex-direction:column; } @media (max-width:760px) { .std-set { grid-template-columns:1fr; } }
   .std-grid { display:grid; grid-template-columns:minmax(200px, 290px) minmax(0, 1fr); gap:12px; align-items:start; } .std-grid.with-page { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } @media (max-width:900px) { .std-grid, .std-grid.with-page { grid-template-columns:minmax(0, 1fr); } }
@@ -867,6 +875,7 @@
     <nav id="nav-places" aria-label="Places"></nav>
     <div id="mode"></div>
     <div class="top-r">
+      <div id="ai-jobs"></div>
       <div id="nav-tools"></div>
       <div class="hbtns"><button type="button" id="lang-btn" translate="no"></button><button type="button" id="theme-btn"></button><button type="button" id="snow-btn" hidden>❄</button></div>
       <button type="button" class="place tool" id="sign-out" title="Sign out of this server" hidden></button>
@@ -1024,6 +1033,7 @@ async function request(path, opts) {
       const b = await r.json().catch(() => ({}));
       throw new Error(b.detail || (r.status === 409 && b.state === "running" ? "Another task is already running. Start this one again when it has finished." : r.statusText));
     }
+    if (r.status === 202) jobsSoon();
     if (r.headers.get("x-ai-cut")) notAll("Long text shortened", r.headers.get("x-ai-cut"));
     if (r.headers.get("x-ai-addressed")) notAll("Instructions to an AI found", r.headers.get("x-ai-addressed"));
     if (r.headers.get("x-ai-backup")) notAll("Backup model used", r.headers.get("x-ai-backup"));
@@ -1663,6 +1673,9 @@ const TAB_LOAD = {
 };
 // What a page is for and how it works: behind the "?" in the page head.
 const HELP = {
+  project: ["What is in work in the project. A project has no fixed order: sprints and releases go on side by side, and a story of a sprint can also be one of a release, so the two lists are not added up.",
+    "The sprints and releases that need something are shown in full: a failed test, a story without a test, tests to run. The others are in the line below them. The result of a test is its last one.",
+    "Documents are listed until every requirement or clause that applies has passed."],
   overview: ["Issues that others added or changed in your pinned projects, grouped by recommended action. Your own changes are excluded.",
     "An issue remains listed until you mark it as done and reappears when it is changed again. This affects only the list, not Jira."],
   report: ["Test coverage of each story according to the last analysis, sorted by urgency. Select a group above the table to filter the list."],
@@ -2448,7 +2461,7 @@ function todo(p) {
   const runs = (l, more) => () => l.length === 1 ? openExec(p.key, l[0]) : (more?.(), openProject(p.key, "tracking"));
   return [
     [r, r?.level === "risk" || r?.days_left < 0 ? "bad" : "mid", r ? releaseDays(r) : "", "signoff", () => { if (project() !== p.key) setProject(p.key); if (sgnState.version !== r.name) Object.assign(sgnState, { project: p.key, versions: null, version: r.name, data: null }); showTab("signoff"); }],
-    [w.failed_tests, "bad", n(w.failed_tests, "test failed in its last run", "tests failed in their last run"), "tracking", runs(failed, () => { foldOpen["trk:fail"] = true; })],
+    [w.failed_tests, "bad", n(w.failed_tests, "test failed in its last run", "tests failed in their last run"), "tracking", runs(failed, () => { foldOpen["trk:fail"] = true; }), "failed"],
     [late.length, "bad", n(late.length, "test execution is overdue", "test executions are overdue"), "tracking", runs(late)],
     [a.ncrs_to_check, "bad", n(a.ncrs_to_check, "resolved NCR needs attention", "resolved NCRs need attention"), "ncrs"],
     [a.open_ncrs, "mid", n(a.open_ncrs, "open NCR", "open NCRs"), "ncrs"],
@@ -2458,7 +2471,7 @@ function todo(p) {
     [a.questions, "", n(a.questions, "question from the AI", "questions from the AI"), "knowledge"],
     [a.field_suggestions, "", n(a.field_suggestions, "field suggestion", "field suggestions"), "fields"],
     [a.test_set_suggestions, "", n(a.test_set_suggestions, "test set suggestion", "test set suggestions"), "sets"],
-  ].filter(([v]) => v).map(([, cls, text, tab, open]) => ({ project: p.key, cls, text, tab, open: open || (() => openProject(p.key, tab)) }));
+  ].filter(([v]) => v).map(([, cls, text, tab, open, what]) => ({ project: p.key, cls, text, tab, what, open: open || (() => openProject(p.key, tab)) }));
 }
 
 async function loadOverview(fresh) {
@@ -2579,25 +2592,110 @@ const NEXT = { signoff: "Check the release", tracking: "See the test runs", ncrs
 // The share of the stories with a test. Bugs are analysed like stories but are not counted as such, here and in the Portfolio.
 const storyPct = t => t.stories == null ? Math.round(t.coverage_pct) : t.stories ? Math.round(100 * t.stories_covered / t.stories) : 0;
 const bugsIn = t => t?.stories < t?.requirements;
-const prjState = { key: "", data: null, timer: null };
-async function loadProject() {
-  const key = project(), box = $("#project-home");
-  if (prjState.key !== key) { Object.assign(prjState, { key, data: null }); fill(box, loadingBox()); }
+const prjState = { key: "", data: null, timer: null, parts: {}, board: "", open: {} };
+// The parts that are read by themselves: what is in work in the project.
+const PRJ_PARTS = ["sprints", "releases", "documents"];
+async function loadPrjPart(name, again) {
+  const key = project(), s = prjState.parts[name] ||= {};
+  // the server keeps what it read from Jira for a few minutes
+  if (s.busy || (!again && s.at && Date.now() - s.at < 15000)) return;
+  s.busy = true; drawProject();
+  let v = null, error = "";
+  try { v = await api(`/api/projects/${key}/work/${name}`); } catch (e) { error = e.message; }
+  if (key !== prjState.key) return;
+  Object.assign(s, { busy: false, at: Date.now(), error, v: v || s.v }); if (onPage("project")) drawProject();
+}
+async function loadProject(fresh) {
+  const key = project();
+  if (prjState.key !== key) { Object.assign(prjState, { key, data: null, parts: {}, board: "", open: {} }); fill($("#project-home"), loadingBox()); }
+  // everything that was read from Jira is asked for again, once for all parts
+  if (fresh === true) { setRead("project", null, null, true); await api(`/api/projects/${key}/versions`, { fresh: true }).catch(() => {}); delete WAIT[key]; if (key !== project()) return; }
+  if (!WAIT[key] || Date.now() - WAIT[key].at > 60000) readWaiting(key).then(ok => { if (ok && key === project()) { countProject(); if (onPage("project")) drawProject(); } });
+  PRJ_PARTS.forEach(n => loadPrjPart(n, fresh === true));
   const o = await api(`/api/overview?project=${encodeURIComponent(key)}`);
   if (key !== project() || !onPage("project")) return;
-  if (!WAIT[key] || Date.now() - WAIT[key].at > 60000) readWaiting(key).then(ok => { if (ok && key === project()) { countProject(); if (onPage("project")) loadProject(); } });
-  const p = prjState.data = o.projects[0], t = p.latest?.totals, by = p.latest?.categories || {}, bare = by.no_tests?.count || 0, loose = by.unlinked?.count || 0;
+  const p = prjState.data = o.projects[0];
   clearTimeout(prjState.timer);
   if (p.running) prjState.timer = setTimeout(() => { if (onPage("project")) loadProject(); }, 3000);
+  drawProject();
+}
+const prjBar = (parts, of) => el("span", { class: "prj-bar", "aria-hidden": "true" }, parts.filter(x => x[0] && of).map(([n, c]) => el("i", { class: c, style: `width:${100 * n / of}%` })));
+const prjDays = d => d == null ? "no date" : d < 0 ? `ended ${plural(-d, "day")} ago` : d === 0 ? "ends today" : `${plural(d, "day")} left`;
+const prjDue = d => d == null ? "no date" : d < 0 ? `due ${plural(-d, "day")} ago` : d === 0 ? "today" : d === 1 ? "tomorrow" : d < 21 ? `in ${d} days` : `in ${Math.round(d / 7)} weeks`;
+// What a sprint or a release needs, the most urgent first.
+function prjNeeds(x, release) {
+  const open = x.tests - x.ran;
+  return [x.critical ? ["bad", `${x.critical} critical ${x.critical === 1 ? "NCR or bug" : "NCRs or bugs"}`] : null, x.failed ? ["bad", `${plural(x.failed, "test")} failed`] : null,
+    x.over ? ["mid", release ? "Date passed, not released" : "The sprint has ended"] : null, x.bare ? ["", `${plural(x.bare, "story", "stories")} without a test`] : null, x.unclear ? ["", `${plural(x.unclear, "story", "stories")} without acceptance criteria`] : null,
+    x.ready ? ["", "Ready to sign off"] : null, open > 0 ? ["", `${plural(open, "test")} to run`] : null, release && x.open > (x.critical || 0) ? ["", `${x.open - (x.critical || 0)} open ${x.open - (x.critical || 0) === 1 ? "NCR or bug" : "NCRs or bugs"}`] : null].filter(Boolean);
+}
+function prjRow(x, release, go) {
+  const need = x.error ? [] : prjNeeds(x, release), date = release ? prjDue(x.days_left) : prjDays(x.days_left), row = el("tr", { class: "go-row", onclick: e => { if (!e.target.closest("button, a")) go(); } },
+    el("td", { class: "prj-n" }, el("b", { translate: "no" }, x.name), !release && x.board && prjState.parts.sprints?.v?.boards.length > 1 ? el("span", { translate: "no" }, ` · ${x.board}`) : null,
+      el("div", { class: "muted" }, el("span", {}, date), x.release ? [" · ", el("span", {}, "for"), " ", el("span", { translate: "no" }, x.release)] : null)));
+  if (x.error || x.name && x.stories == null) row.append(el("td", { colspan: 3, class: "muted" }, x.error ? el("span", { class: "s-mid" }, "Not read:", " ", x.error) : ""));
+  else row.append(el("td", {}, x.stories ? [prjBar([[x.tested, "a"]], x.stories), `${x.tested} of ${x.stories}`] : el("span", { class: "muted" }, "no stories")),
+    el("td", {}, x.tests ? [prjBar([[x.passed, "g"], [x.failed, "r"], [x.ran - x.passed - x.failed, "o"]], x.tests), x.ran ? `${x.ran} of ${x.tests} run` : el("span", { class: "muted" }, "not run yet")] : el("span", { class: "muted" }, "no tests")),
+    el("td", { class: "prj-w", title: need.length > 2 ? need.map(w => tr1(w[1])).join(" · ") : null }, need.length ? need.slice(0, 2).map(([c, t], i) => [i ? " · " : "", el("span", { class: c ? "s-" + c : null }, t)]) : el("span", { class: "muted" }, "Nothing now")));
+  row.append(el("td", { class: "prj-go" }, el("button", { type: "button", class: "small", onclick: go }, "Open ›")));
+  return row;
+}
+const prjCols = (...c) => el("colgroup", {}, c.map(x => el("col", x ? { class: "c-" + x } : {})));
+// A list of sprints or releases: what needs something is open, the rest is one line.
+function prjList(id, title, rows, rest, words, release, go) {
+  if (!rows.length && !rest.length) return null;
+  const open = prjState.open[id], head = el("thead", {}, el("tr", {}, [title, "Stories with a test", "Test results", "What it needs", ""].map((h, i) => el("th", i ? {} : { class: "prj-h" }, h))));
+  return el("div", { class: "card prj-c", id: "prj-" + id }, rows.length || open ? el("table", { class: "prj-t" }, prjCols("n", "b", "r", "", "g"), head, el("tbody", {}, [...rows, ...(open ? rest : [])].map(x => prjRow(x, release, () => go(x))))) : null,
+    rest.length ? el("button", { type: "button", class: "prj-more", "aria-expanded": String(!!open), onclick: () => { prjState.open[id] = !open; drawProject(); } }, open ? "▾ " : "▸ ", el("b", {}, `${rest.length}${rows.length ? " more" : ""} ${release ? (rest.length === 1 ? "release" : "releases") : rest.length === 1 ? "sprint" : "sprints"}`),
+      words.map(t => [" · ", el("span", {}, t)]), rest.length < 4 ? [": ", el("span", { translate: "no" }, rest.map(x => x.name).join(", "))] : null) : null);
+}
+const prjWait = (id, text, error) => el("div", { class: "card prj-c", id: "prj-" + id }, error ? errorBox(error) : el("p", { class: "muted" }, text));
+function drawProject() {
+  const p = prjState.data, key = prjState.key, box = $("#project-home");
+  if (!p || key !== project()) return;
+  const t = p.latest?.totals, by = p.latest?.categories || {}, bare = by.no_tests?.count || 0, loose = by.unlinked?.count || 0, part = n => prjState.parts[n] || {};
   const go = (tab, cat = null) => () => { if (tab === "report") catFilter = cat; menuTo(tab); };
-  const next = [bare ? { cls: "bad", text: bugsIn(t) ? `${bare} ${bare === 1 ? "story or bug" : "stories and bugs"} without a test` : `${plural(bare, "story", "stories")} without a test`, tab: "report", label: "See the stories", go: go("report", "no_tests") } : null, loose ? { cls: "mid", text: `${plural(loose, "story", "stories")} with tests that are not linked`, label: "See the stories", go: go("report", "unlinked") } : null, ...todo(p).map(x => ({ ...x, label: NEXT[x.tab], go: ["signoff", "tracking"].includes(x.tab) ? x.open : go(x.tab) }))].filter(Boolean);
+  const sp = part("sprints"), rl = part("releases"), dc = part("documents"), read = PRJ_PARTS.map(n => part(n)).filter(x => x.v?.read_at).map(x => x.v.read_at).sort()[0];
+  setRead("project", read, () => loadProject(true), PRJ_PARTS.some(n => part(n).busy));
+  // sprints: a story of one is often in a release too, so the two lists are not one
+  const all = sp.v?.sprints || [], boards = sp.v?.boards || [], mine = all.filter(x => !prjState.board || x.board === prjState.board), later = (sp.v?.more || []).filter(x => !prjState.board || x.board === prjState.board);
+  const openSprint = x => { Object.assign(sprState, { project: key, list: null, id: String(x.id), data: null, filter: "all", open: new Set() }); showTab("sprint"); };
+  const openRelease = x => { Object.assign(sgnState, { project: key, versions: null, version: x.name, data: null, error: "" }); showTab("signoff"); };
+  const calm = mine.filter(x => !x.needs && !x.error), few = [...calm, ...later];
+  const sprints = sp.error && !sp.v ? prjWait("sprints", "", sp.error) : !sp.v ? prjWait("sprints", "Reading the sprints from Jira…")
+    : sp.v.unread ? prjWait("sprints", "The sprints could not be read. They need Jira Software boards.")
+    : prjList("sprints", "Sprints", mine.filter(x => x.needs || x.error), few, [calm.length ? (calm.length === 1 ? "needs nothing now" : `${calm.length} need nothing now`) : null, later.length ? `${later.length} not read` : null].filter(Boolean), false, openSprint);
+  const rows = rl.v?.releases || [], busy = rows.filter(x => x.needs && !x.quiet), quiet = rows.filter(x => x.quiet), still = rows.filter(x => !x.needs && !x.quiet), other = (rl.v?.more || []).map(x => ({ ...x, days_left: x.date ? Math.round((new Date(x.date + "T00:00:00") - new Date().setHours(0, 0, 0, 0)) / 86400000) : null })), rest = [...still, ...quiet, ...other];
+  const releases = rl.error && !rl.v ? prjWait("releases", "", rl.error) : !rl.v ? prjWait("releases", "Reading the releases from Jira…")
+    : prjList("releases", "Releases", busy, rest, rest.length === still.length && still.length === 1 ? ["needs nothing now"] : [still.length ? `${still.length} ${still.length === 1 ? "needs" : "need"} nothing now` : null, quiet.length ? `${quiet.length} without changes in the last 30 days` : null, other.length ? `${other.length} later or without a date` : null].filter(Boolean), true, openRelease);
+  const docs = dc.v?.documents || [];
+  const documents = dc.error && !dc.v ? prjWait("documents", "", dc.error) : docs.length ? el("div", { class: "card prj-c", id: "prj-documents" }, el("table", { class: "prj-t" }, prjCols("n", "b", "", "g"), el("thead", {}, el("tr", {}, ["Documents", "Step", "What it needs", ""].map((h, i) => el("th", i ? {} : { class: "prj-h" }, h)))),
+    el("tbody", {}, docs.map(w => { const open = () => openWay(w, w.steps[w.step - 1]?.id), list = w.now.slice(0, 2).map(x => [x.what, wayDo(w, x)[0]]);
+      return el("tr", { class: "go-row", "data-doc": w.id, onclick: e => { if (!e.target.closest("button, a")) open(); } }, el("td", { class: "prj-n" }, el("b", { translate: "no" }, w.name), el("div", { class: "muted" }, el("span", {}, w.kind === "standard" ? "Standard" : "Specification"), w.news ? [", ", el("span", {}, w.kind === "standard" ? "new edition" : "new version")] : null)),
+        el("td", {}, el("span", {}, `${w.step} of ${w.steps.length}`), " · ", el("span", {}, wayName(w))), el("td", { class: "prj-w" }, list.length ? list.map(([k, x], i) => [i ? " · " : "", el("span", { class: k === "failed" ? "s-bad" : null }, x)]) : el("span", { class: "muted" }, "Nothing now")),
+        el("td", { class: "prj-go" }, el("button", { type: "button", class: "small", onclick: open }, "Continue ›"))); })))) : null;
+  // what else waits: without what the rows above say already
+  const std = what => docs.filter(w => w.kind === "standard").reduce((n, w) => n + wayNow(w, what), 0), d = p.drafts || {}, shown = [...rows, ...all].some(x => x.failed);
+  const rest2 = { ...p, drafts: { ...d, draft: Math.max(0, (d.draft || 0) - std("review")), approved: Math.max(0, (d.approved || 0) - std("add")) } };
+  const items = [...todo(rest2).filter(x => !(x.tab === "signoff" && (busy.length || rest.length)) && !(shown && x.what === "failed")).map(x => ({ ...x, label: NEXT[x.tab], go: ["signoff", "tracking"].includes(x.tab) ? x.open : go(x.tab) })),
+    ...docs.filter(w => w.questions).map(w => ({ text: [el("span", {}, `${plural(w.questions, "open question")} about`), " ", el("span", { translate: "no" }, w.name)], label: NEXT.knowledge, go: () => openWay(w, w.kind === "standard" ? "design" : "add", { ask: true }) })),
+    loose ? { cls: "mid", text: `${plural(loose, "story", "stories")} with tests that are not linked`, label: "See the stories", go: go("report", "unlinked") } : null].filter(Boolean);
+  const none = !(all.length || rows.length) && sp.v && rl.v && !sp.v.unread, lost = !bare ? "" : bugsIn(t) ? `${bare} ${bare === 1 ? "story or bug" : "stories and bugs"} without a test` : `${plural(bare, "story", "stories")} without a test`;
+  // no sprint and no release: the stories themselves are what is in work
+  if (none && bare) items.unshift({ cls: "bad", text: lost, label: "See the stories", go: go("report", "no_tests") });
+  const again = async () => { if (await ask(["All stories are sent to the AI again, also those that have not changed.", "This is useful after changing the model or the test style. Your drafts are kept."], { title: "Analyze all stories again?", ok: "Analyze" })) analyze(true); };
   const start = el("div", { class: "card prj-start" }, el("h3", {}, "This project has not been analyzed yet"), el("p", {}, "The AI compares the stories of the project with its tests, shows what is not tested, and drafts the missing tests. Nothing is changed in Jira."),
     el("button", { type: "button", class: "primary", ...(p.running ? { disabled: "" } : {}), onclick: () => analyze(false) }, p.running ? "Analysing…" : "Analyze project"));
-  fill(box, t ? [
-    el("div", { class: "card prj-now" }, el("button", { type: "button", class: "prj-fig", title: "Test coverage", onclick: go("report") }, el("b", { class: scoreClass(storyPct(t)) }, `${storyPct(t)}%`), " ", el("span", {}, "of the stories have a test")), el("div", { class: "track" }, el("div", { style: `width:${storyPct(t)}%` })),
-      el("span", { class: "muted prj-last" }, el("span", {}, `Analyzed ${ago(p.latest.created_at)}.`), " ", el("button", { type: "button", class: "linkish", ...(p.running ? { disabled: "" } : {}), title: "Also the stories that have not changed, e.g. after changing the model", onclick: () => again() }, "Analyze all stories again…"))),
-    el("div", { class: "card" }, el("h3", {}, "What to do next"), next.length ? el("ul", { class: "prj-next" }, next.map(x => el("li", { class: "go-row", onclick: x.go }, el("span", { class: x.cls ? "s-" + x.cls : null }, x.text), el("button", { type: "button", class: "small" }, x.label)))) : el("p", { class: "muted" }, "✓ Nothing is waiting."))] : start);
-  const again = async () => { if (await ask(["All stories are sent to the AI again, also those that have not changed.", "This is useful after changing the model or the test style. Your drafts are kept."], { title: "Analyze all stories again?", ok: "Analyze" })) analyze(true); };
+  const at = document.activeElement?.closest("#prj-board") ? "#prj-board select" : null;
+  fill(box, t ? null : start,
+    boards.length > 1 ? el("div", { class: "toolbar", id: "prj-board" }, el("span", { class: "grow" }), trkSel(prjState.board, [["", "All boards"], ...boards.map(b => [b, b])], v => { prjState.board = v; drawProject(); }, "Board")) : null,
+    sprints, releases, documents,
+    none && !docs.length ? el("p", { class: "muted prj-none" }, "Jira has no active sprint and no open release for this project.") : null,
+    items.length ? el("div", { class: "card prj-c", id: "prj-waiting" }, el("table", { class: "prj-t free" }, el("thead", {}, el("tr", {}, el("th", { class: "prj-h", colspan: 2 }, "Also waiting"))), el("tbody", {}, items.map(x => el("tr", { class: "go-row", onclick: x.go }, el("td", {}, el("span", { class: x.cls ? "s-" + x.cls : null }, x.text)), el("td", { class: "prj-go" }, el("button", { type: "button", class: "small" }, x.label)))))))
+      : t && !docs.length && !busy.length && !mine.some(x => x.needs) && sp.v && rl.v ? el("p", { class: "muted" }, "✓ Nothing is waiting.") : null,
+    t ? el("p", { class: "prj-line muted" }, el("button", { type: "button", class: "linkish", title: "Test coverage", onclick: go("report") }, `${storyPct(t)}% of the stories have a test`), !none && lost ? [" · ", el("button", { type: "button", class: "linkish", onclick: go("report", "no_tests") }, lost)] : null, " · ",
+      el("span", {}, `Analyzed ${ago(p.latest.created_at)}.`), " ", el("button", { type: "button", class: "linkish", ...(p.running ? { disabled: "" } : {}), title: "Also the stories that have not changed, e.g. after changing the model", onclick: again }, "Analyze all stories again…")) : null);
+  if (at) $(at)?.focus();
 }
 function homeProjects(o) {
   if (!o) return el("div", { class: "card muted" }, "Loading…");
@@ -5865,7 +5963,7 @@ function sgnLists(d) {
       el("td", {}, jk(s.test), " ", own(s.test_summary)), el("td", {}, jk(s.story), " ", own(s.story_summary)), el("td", {}, (s.changed_at || "").slice(0, 10) || "–"))))),
     fold("Stories not done yet", d.stories.not_done.length, false, tbl(["Story", "Status"], d.stories.not_done.map(s => el("tr", {},
       el("td", {}, jk(s.key), " ", own(s.summary)), el("td", {}, s.status))))),
-    fold("Test executions", d.executions.length, false, tbl(["Execution", "Status", "Run", "Results"], d.executions.map(x => {
+    fold("Test executions", d.executions.length, false, tbl(["Execution", "Status", "Tests run", "Results"], d.executions.map(x => {
       const r = { pass: x.pass, fail: x.fail, other: x.other, executing: 0, todo: x.todo, total: x.total };
       return el("tr", {},
         el("td", {}, el("a", { href: "#", title: `Open ${x.key}: every test and its result`, onclick: e => { e.preventDefault(); openExecution(x.key); } }, x.key), " ", own(x.summary)),
@@ -8705,6 +8803,96 @@ function filterGaps() {
   const h = $("#st-hits"); if (h) h.textContent = words.length ? `${shown} of ${all} match` : "";
 }
 
+// ------------------------------------------------------------ where a document stands
+// A specification or a standard goes through six steps. How far each one is and what can be done
+// now is worked out by the server (src/steps.rs), here are the words and the buttons: the same on
+// the overview of the project and on the page of the document.
+const WAY_STEPS = { standard: [["scope", "Scope"], ["design", "Design tests"], ["review", "Review"], ["add", "Add to Jira"], ["run", "Run"], ["result", "Conformance"]],
+  spec: [["reqs", "Requirements"], ["stories", "Stories"], ["tests", "Tests"], ["add", "Add to Jira"], ["run", "Run"], ["result", "Result"]] };
+const wayName = w => WAY_STEPS[w.kind][w.step - 1][1], wayNow = (w, what) => w.now.find(t => t.what === what)?.n || 0;
+function wayState(w, s) {
+  const of = s.of ? `${s.n} of ${s.of}` : "–", left = (what, words) => wayNow(w, what) ? `${wayNow(w, what)} ${words}` : null;
+  return { scope: () => s.done ? `${plural(s.n, "chapter")} apply` : "Select what applies", design: () => left("design", "clauses open") || (s.n ? plural(s.n, "test") : "–"), review: () => s.of ? `${of} approved` : "–",
+    reqs: () => s.done ? plural(s.of, "requirement") : s.n ? `${s.of - s.n} to check` : "Not checked", stories: () => left("stories", "missing") || left("review_stories", "to review") || (s.of ? plural(s.of, "story", "stories") : s.done ? "None missing" : "–"),
+    tests: () => left("tests", "without a test") || left("review", "to review") || (s.of ? plural(s.of, "test") : s.done ? "None missing" : "–"), add: () => s.of ? of : s.done ? "Nothing to add" : "–", run: () => of, result: () => s.of ? of : "–" }[s.id]();
+}
+// The steps as a bar. They are no gates: each one can be opened at any time.
+const wayBar = (w, on, go) => el("div", { class: "pl-steps", role: "group", "aria-label": "Steps" }, w.steps.map((s, i) => el("button", { type: "button", class: "pl-step" + (s.id === on ? " on" : "") + (s.done ? " done" : ""), "data-step": s.id, "aria-pressed": String(s.id === on), onclick: () => go(s.id) },
+  el("span", { class: "pl-n" }, s.done ? "✓" : i + 1), el("span", { class: "pl-l" }, WAY_STEPS[w.kind][i][1]), el("span", { class: "pl-s" }, wayState(w, s)))));
+// What can be done: [text, hint, buttons, the step it is done at]. A button: [label, what it does].
+function wayDo(w, t) {
+  const n = t.n, std = w.kind === "standard", go = (step, more) => () => openWay(w, step, more), some = wayNow(w, "review") > 0;
+  const draft = (label, run) => [[wayHas(w) ? "Draft what is missing" : "Draft everything with AI", () => planRun(specDoc(), { steps: wayNow(w, "check") ? PL_ALL : PL_ALL.slice(1) }), "Runs all steps in sequence: check against the stories, draft stories, tests and end-to-end tests, and group them. You review the drafts afterwards"], [label, run]];
+  return {
+    failed: () => [`${plural(n, "test")} failed`, "The document stays in work until they have passed.", [["See what failed", go("result", { failed: true })], ["Test again…", () => toExecution(t.tests, { name: `${tr1("Re-test")}: ${w.name}`, title: "Test again" })]], ""],
+    scope: () => ["Select the chapters that apply to the product", "Tests are designed for these chapters only.", [["Go to the chapters", go("scope")]], "scope"],
+    design: () => [`${plural(n, "clause")} without a test`, "Tables and limits get tests by fixed rules, written rules with AI.", [["Go to test design", go("design")]], "design"],
+    changed: () => std ? [`${plural(n, "clause")} changed after the tests were designed`, "Design their tests again, or confirm that the tests still fit.", [["See them", go("result", { changed: true })]], ""]
+      : [`${plural(n, "draft")} based on a requirement that changed`, "Write them again, or confirm that they still fit.", [["See the changes", go("reqs", { changed: true })]], "changes"],
+    check: () => [`${plural(n, "requirement")} to check against the stories`, "Edit, split or ignore requirements first where needed.", draft("Only check", () => checkSpec(specDoc(), true)), "none"],
+    stories: () => [`${plural(n, "requirement")} without a story`, "The AI groups them and drafts a story with acceptance criteria for each group.", draft("Only stories", () => planRun(specDoc(), { steps: ["stories"] }, "stories")), "none"],
+    tests: () => [`${plural(n, "requirement")} without a test`, "The AI designs tests for every acceptance criterion.", draft("Only tests", () => planRun(specDoc(), { steps: ["tests"] }, "tests")), "none"],
+    review_stories: () => [`${plural(n, "story", "stories")} to review`, "Approve the ones you want.", [["Review the stories ›", go("stories")]], "stories"],
+    review: () => [`${plural(n, "test")} to review`, "Approve the ones you want.", [["Review the tests ›", std ? () => openStdDrafts(w, "draft") : go("tests")]], std ? "" : "tests"],
+    add: () => [std ? `${plural(n, "approved test")} ready for Jira` : `${plural(n, "approved draft")} ready for Jira`, some || wayNow(w, "review_stories") ? "You do not have to wait for the others." : "You are asked before anything is created.", [[`Add ${n} to Jira…`, std ? () => openStdDrafts(w, "approved", true) : go("add")]], std ? "" : "add"],
+    run: () => [`${plural(n, "test")} not run yet`, "Plan them in a test execution.", [["Add to a test execution…", () => toExecution(t.tests, { name: w.name })]], ""],
+    running: () => [`${plural(n, "test")} waiting in ${plural(t.executions.length, "test execution")}`, "Run them and record the results.", t.executions.slice(0, 1).map(k => ["Open the test execution", () => openExec(project(), k)]), ""],
+    answer: () => [std ? `${plural(n, "question")} the standard does not answer` : `${plural(n, "question")} the specification does not answer`, std ? "Your answers improve the tests. You can skip them." : "Clarify them before the stories are created.", [[std ? "Answer" : "See them", go(std ? "design" : "add", { ask: true })]], ""],
+  }[t.what]();
+}
+const wayAll = w => [...w.now, ...(w.questions ? [{ what: "answer", n: w.questions }] : [])];
+const wayHas = w => { const v = specDoc()?.id === w.id && planOf(specDoc()); return !!v && v.stories.length + v.tests.length > 0; };
+// The card under the steps: at most three things, the first one with the main button. What is done on
+// the open page itself has no button.
+function wayCard(w, on) {
+  const all = wayAll(w), list = all.slice(0, 3); let main = !w.finished;
+  const ok = w.finished ? [el("p", { class: "s-ok" }, w.kind === "standard" ? "✓ Finished: every clause that applies has passed." : "✓ Finished: every requirement has passed."), el("p", { class: "muted" }, "A failed test or a new version brings the document back into work.")] : null;
+  if (!list.length) return ok ? el("div", { class: "card way-now" }, ok) : null;
+  return el("div", { class: "card way-now" }, ok || el("h3", {}, "What you can do now"), el("ul", {}, list.map(t => {
+    const [text, hint, btns, at] = wayDo(w, t), here = at === on;
+    return el("li", { "data-do": t.what }, el("div", { class: "way-t" }, el("b", { class: t.what === "failed" ? "s-bad" : null }, text), el("span", { class: "muted" }, here ? { scope: "Select them below.", design: "Choose what is designed below.", stories: "Approve or reject them below.", tests: "Approve or reject them below.", add: "Create them below.", changes: "Write them again below, or confirm that they still fit." }[at] : hint)),
+      here ? null : btns.map(([label, run, title]) => { const b = el("button", { type: "button", class: "find-btn" + (main ? " primary" : ""), title: title || null, onclick: run }, label); main = false; return b; }));
+  })));
+}
+// Only what changed goes through the steps again.
+function wayNews(w) {
+  const n = w.news, std = w.kind === "standard", seen = !std && spState.step === "reqs" && spState.filter === "changes"; if (!n) return null;
+  return el("div", { class: "card way-news" }, el("div", { class: "way-t" }, el("b", {}, "↺ Only what changed goes through the steps again"),
+      el("div", { class: "muted" }, std ? [el("span", {}, "This edition takes the place of"), " ", el("span", { translate: "no" }, n.before), ". "] : null, el("span", {}, std ? `${plural(n.changed, "clause")} new or changed. The other ${n.kept} keep their tests and results.` : `${plural(n.changed, "requirement")} new, changed or removed. The other ${n.kept} keep their stories, tests and results.`))),
+    seen ? null : el("button", { type: "button", onclick: () => openWay(w, std ? "result" : "reqs", { changed: true, open: true }) }, std ? "See the clauses" : "See the changes"));
+}
+// The state of the open document is read again when the document or its plan was.
+const WAYS = { standard: { id: "", v: null, of: [] }, spec: { id: "", v: null, of: [] } };
+const wayOf = (kind, id) => WAYS[kind].id === project() + id ? WAYS[kind].v : null;
+async function readWay(kind, id, of, draw) {
+  const s = WAYS[kind], at = project() + id;
+  if (s.id === at && s.of.length === of.length && s.of.every((x, i) => x === of[i])) return;
+  Object.assign(s, { id: at, of, v: s.id === at ? s.v : null });
+  let v; try { v = await api(`/api/projects/${project()}/documents/${kind}/${encodeURIComponent(id)}`); } catch (e) { if (s.of === of) s.of = []; return; }
+  if (s.of === of && s.id === project() + id) { s.v = v; draw(); }
+}
+// Opens a document at one of its steps, from any page.
+function openWay(w, step, { failed, changed, open, ask } = {}) {
+  if (w.kind === "standard") {
+    const view = { scope: "contents", design: "tests", result: "matrix" }[step] || "list", mf = failed ? "failed" : changed ? (open ? "none" : "changed") : "";
+    if (onPage("standards") && stdState.id === w.id) { Object.assign(stdState, { mf, lf: "", step }); stdView(view); }
+    else {
+      // as openStd does, on a page that is not open yet
+      Object.assign(stdState, { project: project(), id: w.id, doc: null, view, step, mf, lf: "", ch: null, chap: null, page: 0, q: "", hits: null, prev: null, mx: null, cmp: null, full: {} });
+      showTab("standards");
+    }
+  } else {
+    if (spState.project !== project()) Object.assign(spState, { project: project(), data: null, changes: {}, plan: null, version: undefined, failed: [], ...SP_FRESH() });
+    if (spState.doc !== w.id) Object.assign(spState, { doc: w.id, ...SP_FRESH() });
+    const its = planOf(specDoc() || {})?.tests.filter(t => t.wanted && t.status === "draft") || [];
+    Object.assign(spState, { step: step === "tests" && its.length && its.every(t => t.kind === "e2e") ? "e2e" : step, edit: null, rf: failed ? "failed" : "", ...(changed ? { filter: "changes" } : {}) });
+    onPage("specs") ? renderSpecs() : showTab("specs");
+  }
+  if (ask) setTimeout(() => $(w.kind === "standard" ? "#std-asks" : "#sp-asks")?.scrollIntoView({ block: "center" }), 600);
+}
+const wayTests = l => el("div", { class: "way-tests" }, l.slice(0, 4).map(t => el("div", {}, t.key ? jk(t.key) : el("span", { class: "bchip" }, "Draft"), " ", t.key ? wayResult(t) : null, t.title ? [" ", el("span", { class: "muted", translate: "no" }, t.title)] : null)), l.length > 4 ? el("details", {}, el("summary", { class: "muted" }, `${l.length - 4} more`), l.slice(4).map(t => el("div", {}, t.key ? jk(t.key) : el("span", { class: "bchip" }, "Draft"), " ", t.key ? wayResult(t) : null))) : null);
+const wayResult = t => t.result ? el("span", { class: /pass/i.test(t.result) ? "s-ok" : /fail/i.test(t.result) ? "s-bad" : null, title: t.execution || null }, /pass/i.test(t.result) ? "Passed" : /fail/i.test(t.result) ? "Failed" : t.result) : el("span", { class: "muted" }, t.waits ? "To do" : "Not run");
+
 // ------------------------------------------------------------ specifications
 // A specification document (PDF, Word, Excel, text) → its requirements → the stories that describe
 // them → their tests. Requirements no story describes are drafted as stories in the plan below.
@@ -8730,6 +8918,7 @@ async function loadSpecs() {
     try { spState.data = await api(`/api/projects/${key}/specs`); } catch (e) { msg(e.message); }
     if (key !== project()) return;
   }
+  WAYS.spec.of = [];
   renderSpecs(); watchSpecs();
 }
 
@@ -9085,25 +9274,44 @@ async function planRun(doc, body, step) {
 }
 const plRunBtn = (doc, label, body, o = {}) => el("button", { class: "find-btn" + (o.primary ? " primary" : "") + (o.small ? " small" : ""), title: o.title || null, onclick: () => planRun(doc, body, o.step) }, label);
 
-// The steps with what there is to do in each: a click opens one.
-function planSteps(doc, v) {
-  const c = doc.counts, n = v?.counts, sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0) - (o?.rejected || 0);
-  const left = o => (o?.draft || 0) + (o?.planned || 0);
-  const open = doc.checked_at ? (doc.requirements || []).filter(r => ["missing", "partial"].includes(reqStatus(r)) && !r.gap && !plStoryOfReq(v, r.id)).length : 0;
-  const of = (o, some) => !some ? "" : left(o) ? `${left(o)} to review` : (o.approved || 0) ? `${o.approved} approved` : "✓ In Jira";
-  const ready = v ? v.ready.stories.length + v.ready.tests.length : 0;
-  const steps = [
-    ["reqs", "Requirements", c.requirements, !doc.checked_at ? "Not checked" : c.unchecked ? `${c.unchecked} to check` : open ? `${open} without a story` : "✓"],
-    ["stories", "Stories", sum(n?.stories), of(n?.stories, sum(n?.stories))],
-    ["tests", "Tests", sum(n?.tests), of(n?.tests, sum(n?.tests))],
-    ["e2e", "End-to-end", sum(n?.e2e), of(n?.e2e, sum(n?.e2e))],
-    ["groups", "Groups", v ? v.sets.length : 0, v?.sets.length ? plural(v.sets.filter(s => s.on).length, "test set") : ""],
-    ["create", "Create", ready, ready ? `${ready} approved` : ""]];
-  return el("div", { class: "pl-steps", role: "group", "aria-label": "Steps" }, steps.map(([id, label, count, state], i) =>
-    el("button", { type: "button", class: "pl-step" + ((spState.step || "reqs") === id ? " on" : ""), "aria-pressed": String((spState.step || "reqs") === id),
-      onclick: () => { Object.assign(spState, { step: id, edit: null }); renderSpecs(); } },
-      el("span", { class: "pl-n" }, i + 1), el("span", { class: "pl-l" }, el("span", {}, label), count ? el("span", { class: "seg-n" }, count) : null),
-      el("span", { class: "pl-s" + (state.startsWith("✓") ? " s-ok" : "") }, state || "–"))));
+// The parts of the step "Tests": the tests of the stories, the end-to-end tests, and the groups they are put in.
+function planParts(v) {
+  const n = k => v.tests.filter(t => t.kind === k && t.wanted).length;
+  return el("div", { class: "fbar pl-parts" }, el("div", { class: "modes", role: "group", "aria-label": "Tests" }, [["tests", "Tests of the stories", n("story")], ["e2e", "End-to-end tests", n("e2e")], ["groups", "Groups", v.sets.length]].map(([id, label, k]) =>
+    el("button", { type: "button", class: spState.step === id ? "on" : "", "aria-pressed": String(spState.step === id), onclick: () => { Object.assign(spState, { step: id, edit: null }); renderSpecs(); } }, label, " ", el("span", { class: "seg-n" }, k)))));
+}
+
+// ---- step 5: the tests that are in Jira, with their last results
+const RUN_IS = { open: t => !t.result, failed: t => /fail/i.test(t.result || ""), passed: t => /pass/i.test(t.result || "") };
+const execLink = t => t.execution || t.waits?.[0] ? el("button", { type: "button", class: "linkish", translate: "no", title: tr1("Open the test execution"), onclick: () => openExec(project(), t.execution || t.waits[0]) }, t.execution || t.waits[0]) : null;
+function specRuns(doc, v, w) {
+  if (!w?.rows) return el("p", { class: "muted" }, "Loading…");
+  const by = new Map(), reqs = {};
+  for (const r of w.rows) for (const t of r.tests) if (t.key) { by.set(t.key, { ...by.get(t.key), ...t, title: t.title || by.get(t.key)?.title }); (reqs[t.key] ||= []).push(r.id); }
+  const tests = [...by.values()], f = RUN_IS[spState.runs] && tests.some(RUN_IS[spState.runs]) ? spState.runs : "";
+  const seg = (k, l) => { const n = k ? tests.filter(RUN_IS[k]).length : tests.length; return k && !n ? null : el("button", { type: "button", class: f === k ? "on" : "", "aria-pressed": String(f === k), onclick: () => { spState.runs = k; renderSpecs(); } }, l, " ", el("span", { class: "seg-n" }, n)); };
+  if (!tests.length) return el("div", { class: "empty" }, "No test is in Jira yet.");
+  const body = el("tbody", {}), foot = pagedList(body, f ? tests.filter(RUN_IS[f]) : tests, t => el("tr", {}, el("td", { class: "sp-text" }, jk(t.key), t.title ? [" ", el("span", { translate: "no" }, t.title)] : null),
+    el("td", { translate: "no" }, reqs[t.key].slice(0, 6).join(", ") + (reqs[t.key].length > 6 ? " …" : "")), el("td", {}, wayResult(t)), el("td", {}, execLink(t))), { page: 60 });
+  return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All"), seg("open", "Not run"), seg("failed", "Failed"), seg("passed", "Passed"))),
+    el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table way-l" }, el("thead", {}, el("tr", {}, ["Test", "Requirements", "Last result", "Test execution"].map(h => el("th", {}, h)))), body), foot)];
+}
+
+// ---- step 6: what the tests of each requirement show
+const SPEC_SHOWS = { failed: ["Failed", "bad"], check: ["To check", "mid"], partly: ["Partly tested", "mid"], none: ["No test", "mid"], drafts: ["Drafted", ""], not_run: ["Not run", ""], passed: ["Passed", "ok"] };
+function specResult(doc, v, w) {
+  if (!w?.rows) return el("p", { class: "muted" }, "Loading…");
+  const all = w.rows, n = k => all.filter(r => r.state === k).length, f = spState.rf && n(spState.rf) ? spState.rf : "", c = v.counts, pct = x => c.requirements ? Math.round(100 * x / c.requirements) : 0;
+  const seg = (k, l, x) => x || !k ? el("button", { type: "button", class: f === k ? "on" : "", "aria-pressed": String(f === k), onclick: () => { spState.rf = k; renderSpecs(); } }, l, " ", el("span", { class: "seg-n" }, x)) : null;
+  // drafted under Missing stories: not without a story
+  const story = r => r.stories.length ? plKeyList(r.stories) : r.drafts.length ? [el("span", { translate: "no" }, r.drafts.join(", ")), " ", el("span", { class: "muted" }, "(draft)")] : r.gap ? el("button", { class: "linkish", onclick: () => openGap(r.gap) }, "In Missing stories ›") : el("span", { class: "s-mid" }, "none");
+  const body = el("tbody", {}), foot = pagedList(body, f ? all.filter(r => r.state === f) : all, r => el("tr", {}, el("td", { translate: "no", class: "sp-id" }, r.id), el("td", { class: "sp-text", translate: "no" }, r.text), el("td", {}, story(r)),
+    el("td", {}, r.tests.length ? wayTests(r.tests) : el("span", { class: "s-mid" }, "none")), el("td", {}, el("span", { class: SPEC_SHOWS[r.state][1] ? "s-" + SPEC_SHOWS[r.state][1] : null }, SPEC_SHOWS[r.state][0]))), { page: 50, shown: spState.drawn["result " + f] ||= {} });
+  return [el("p", { class: "sum-l" }, el("b", {}, `${n("passed")} of ${all.length}`), " ", el("span", {}, "requirements passed"), el("span", { class: "muted" }, " · ", el("span", {}, `${pct(c.with_story)}% have a story`), " · ", el("span", {}, `${pct(c.with_test)}% have a test`), " · ", el("span", {}, `${pct(c.with_e2e)}% are in an end-to-end test`))),
+    w.note ? el("p", { class: "s-mid" }, w.note) : null,
+    el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All", all.length), Object.entries(SPEC_SHOWS).map(([k, [l]]) => seg(k, l, n(k)))),
+      el("span", { class: "bar-r" }, el("a", { href: `/api/projects/${project()}/specs.xlsx`, download: "" }, el("button", { tabindex: "-1", title: "Requirement → stories → tests, for every document, for reviews and audits" }, "Excel")))),
+    el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table std-mx" }, el("thead", {}, el("tr", {}, ["ID", "Requirement", "Stories", "Tests", "Result"].map(h => el("th", {}, h)))), body), foot)];
 }
 const plNext = (step, label) => el("button", { onclick: () => { Object.assign(spState, { step, edit: null }); renderSpecs(); window.scrollTo({ top: 0 }); } }, `Next: ${label} ›`);
 
@@ -9291,7 +9499,7 @@ const plFold = (list, ...what) => { const items = () => el("ul", { class: "pl-re
 function planGroups(doc, v) {
   const name = (x, off) => el("input", { value: x.name, "aria-label": "Name", ...(off ? { disabled: "" } : {}), style: "width:100%", onchange: e => planEdit(doc, x.id, { name: e.target.value }).then(ok => ok || renderSpecs()) });
   return [
-    el("div", { class: "fbar" }, v.tests.length ? plRunBtn(doc, "Group again", { steps: ["groups"] }, { title: "Adds new tests to their sets. Names you changed are kept" }) : null, el("span", { class: "grow" }), v.sets.length ? plNext("create", "Create in Jira") : null),
+    el("div", { class: "fbar" }, v.tests.length ? plRunBtn(doc, "Group again", { steps: ["groups"] }, { title: "Adds new tests to their sets. Names you changed are kept" }) : null, el("span", { class: "grow" }), v.sets.length ? plNext("add", "Add to Jira") : null),
     v.epics.length ? el("div", { class: "card", style: "overflow:auto" }, el("h3", {}, "Epics for the stories"), el("table", { class: "sp-table" },
       el("thead", {}, el("tr", {}, ["", "Epic", "Stories"].map(h => el("th", {}, h)))),
       el("tbody", {}, v.epics.map(e => el("tr", {}, el("td", {}, e.key ? jk(e.key) : el("span", { class: "bchip" }, "new")), el("td", { style: "min-width:260px" }, name(e, !!e.key)), el("td", {}, plFold(v.stories.filter(s => s.epic === e.id && s.status !== "rejected").map(s => s.summary || s.title), "story", "stories"))))))) : null,
@@ -9324,39 +9532,27 @@ async function planCreate(doc, v) {
   try { await api(`${planPath(doc)}/create`, { method: "POST", body: JSON.stringify({ fix_version: spState.version ?? CFG.test_fix_version ?? "story", all: yes === true }) }); renderSpecs(); } catch (e) { msg("Error: " + e.message); }
 }
 function planReady(doc, v) {
-  const c = v.counts, r = v.ready_all || v.ready, pct = x => c.requirements ? Math.round(100 * x / c.requirements) : 0;
-  const kpi = (x, l, cls) => el("div", { class: "kpi" }, el("div", { class: "v " + (cls || "") }, x), el("div", { class: "l" }, l));
+  const c = v.counts, r = v.ready_all || v.ready;
   const some = r.stories.length + r.tests.length + r.sets.length;
-  if (spState.versions?.key !== project()) { const v = spState.versions = { key: project(), list: [] }; api(`/api/projects/${v.key}/versions`).then(l => { v.list = l || []; if (spState.step === "create") renderSpecs(); }).catch(() => {}); }
+  if (spState.versions?.key !== project()) { const v = spState.versions = { key: project(), list: [] }; api(`/api/projects/${v.key}/versions`).then(l => { v.list = l || []; if (spState.step === "add") renderSpecs(); }).catch(() => {}); }
   const choice = spState.version ?? CFG.test_fix_version ?? "story", vers = spState.versions.list.filter(x => !x.released).reverse().map(x => [x.name, x.name]);
   const opts = [["story", "Of the story"], ["", "None"], ...vers]; if (!opts.some(o => o[0] === choice)) opts.push([choice, choice === "story-next" ? "Of the story, or the next one" : choice]);
   const asks = v.stories.filter(s => plLive(s) && s.status !== "created" && s.questions.length);
-  // drafted under Missing stories: not without a story
-  const elsewhere = new Map((doc.requirements || []).filter(x => x.gap).map(x => [x.id, x.gap]));
-  const gaps = v.matrix.filter(m => !(m.stories.length || elsewhere.has(m.id)) || !(m.tests + m.e2e));
-  const rows = el("tbody", {}), foot = pagedList(rows, v.matrix, m => el("tr", {}, el("td", { translate: "no", class: "sp-id" }, m.id), el("td", { class: "sp-text", translate: "no" }, m.text),
-    el("td", {}, m.stories.length ? m.stories.map((s, i) => [i ? ", " : "", plStory(v, s) ? el("span", {}, el("span", { translate: "no" }, plStoryName(v, s)), " ", el("span", { class: "muted" }, "(draft)")) : jk(s)]) : elsewhere.has(m.id) ? el("button", { class: "linkish", onclick: () => openGap(elsewhere.get(m.id)) }, "In Missing stories ›") : el("span", { class: "s-bad" }, "none")),
-    el("td", {}, m.tests || el("span", { class: m.e2e ? "muted" : "s-bad" }, "none")), el("td", {}, m.e2e || "")), { page: 50, shown: spState.drawn.matrix ||= {} });
   const waiting = ["stories", "tests", "e2e"].reduce((n, k) => n + (c[k].draft || 0), 0);
   return [
-    el("div", { class: "kpis" }, kpi(pct(c.with_story) + "%", "of the requirements have a story", scoreClass(pct(c.with_story))), kpi(pct(c.with_test) + "%", "have a test", scoreClass(pct(c.with_test))),
-      kpi(pct(c.with_e2e) + "%", "are in an end-to-end test"), kpi(c.questions, "open questions", c.questions ? "s-mid" : "")),
-    el("div", { class: "card" }, el("h3", {}, "Create in Jira"),
+    el("div", { class: "card" }, el("h3", {}, "Add to Jira"),
       some ? el("p", {}, el("span", {}, `Approved: ${plural(r.stories.length, "story", "stories")}, ${plural(r.tests.length, "test")}.`), " ", el("span", {}, `With them: ${plural(r.epics.length, "new epic")} and ${plural(r.sets.length, "test set")}.`))
         : el("p", { class: "muted" }, waiting ? "Nothing is approved yet. Approve stories and tests in the steps before, or approve all of them here." : "Nothing to create."),
       r.waiting ? el("p", { class: "s-mid", style: "font-size:13px" }, `${plural(r.waiting, "approved test")} wait for a story that is not approved.`) : null,
       CFG.dry_run ? el("p", { class: "muted", style: "font-size:13px" }, "Dry run is on: nothing is changed in Jira.") : null,
       el("div", { class: "fbar" },
-        some ? el("button", { class: "primary find-btn", onclick: () => planCreate(doc, v) }, "Create in Jira…") : null,
+        some ? el("button", { class: "primary find-btn", onclick: () => planCreate(doc, v) }, "Add to Jira…") : null,
         waiting ? el("button", { onclick: async () => {
           const ids = [...v.stories, ...v.tests.filter(t => t.wanted)].filter(x => x.status === "draft").map(x => x.id);
           if (await ask(`Approve all ${ids.length} drafts without reviewing them individually? Nothing is created in Jira.`, { title: "Approve all", ok: "Approve all" })) planReview(doc, ids, "approved"); } }, `Approve all drafts (${waiting})`) : null,
         some ? el("label", { class: "ask-check" }, el("span", {}, "Fix version of the tests"), " ", el("select", { onchange: e => { spState.version = e.target.value; } }, opts.map(([x, l]) => el("option", { value: x, ...(x === choice ? { selected: "" } : {}) }, l)))) : null)),
-    asks.length ? el("details", { class: "card" }, el("summary", {}, el("b", {}, plural(c.questions, "open question")), " ", el("span", { class: "muted" }, "not answered by the specification")),
-      el("ul", { class: "pl-reqs" }, asks.flatMap(s => s.questions.map(q => el("li", { translate: "no" }, q, el("span", { class: "muted" }, ` (${s.summary})`)))))) : null,
-    el("details", { class: "card", ...(gaps.length ? { open: "" } : {}) }, el("summary", {}, el("b", {}, "Traceability"), " ", gaps.length ? el("span", { class: "s-mid" }, `${plural(gaps.length, "requirement")} without a story or a test`) : el("span", { class: "s-ok" }, "✓ every requirement has a story and a test")),
-      el("div", { style: "overflow:auto; margin-top:8px" }, el("table", { class: "sp-table" }, el("thead", {}, el("tr", {}, ["ID", "Requirement", "Stories", "Tests", "End-to-end"].map(h => el("th", {}, h)))),
-        rows), foot))];
+    asks.length ? el("details", { class: "card", id: "sp-asks", open: "" }, el("summary", {}, el("b", {}, plural(c.questions, "open question")), " ", el("span", { class: "muted" }, "not answered by the specification")),
+      el("ul", { class: "pl-reqs" }, asks.flatMap(s => s.questions.map(q => el("li", { translate: "no" }, q, el("span", { class: "muted" }, ` (${s.summary})`)))))) : null];
 }
 
 const pageNews = c => { const n = c ? c.changed + c.added + c.removed : 0;
@@ -9404,7 +9600,7 @@ function renderSpecs() {
       special ? null : el("input", { type: "search", placeholder: "Search requirements", "aria-label": "Search requirements", value: spState.q, style: "width:185px",
         oninput: e => { spState.q = e.target.value; clearTimeout(renderSpecs.t); renderSpecs.t = setTimeout(() => { renderSpecs(); const i = $("#specs input[type=search]"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 250); } }),
       el("span", { class: "bar-r" }, special ? null : el("button", { title: "Add a requirement by hand", onclick: () => editReq(doc, null) }, "＋ Add"),
-        doc.checked_at && c.unchecked ? [el("button", { class: "find-btn primary", onclick: () => checkSpec(doc, true), title: "Compares them with the most similar stories" }, `Check ${c.unchecked} new or changed`),
+        doc.checked_at && c.unchecked ? [el("button", { class: "find-btn", onclick: () => checkSpec(doc, true), title: "Compares them with the most similar stories" }, `Check ${c.unchecked} new or changed`),
           menuBtn("▾", [{ label: "Check all again", hint: "Includes unchanged requirements, e.g. after stories changed in Jira", onclick: () => checkSpec(doc) }], { title: "More", aria: "More" })]
           : el("button", { class: "find-btn", onclick: () => checkSpec(doc), title: "Compares each requirement with the most similar stories" }, doc.checked_at ? "Check again" : "Check against stories"),
         doc.checked_at ? plNext("stories", "Stories") : null)),
@@ -9415,7 +9611,9 @@ function renderSpecs() {
         el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", id: "sp-all", "aria-label": "Select all", title: "Select all", "data-n": shown.length, onchange: e => { spState.sel = new Set(e.target.checked ? shown.map(r => r.id) : []); renderSpecs(); } })),
           ["ID", "Requirement", "Status", "Stories", "Tests", "Not described by a story", ""].map(h => el("th", {}, h)))), body), foot)
         : el("div", { class: "empty" }, pick[0] === "todo" ? "Every requirement is described by a story." : "No items.")]];
-  const PL_VIEW = { stories: planStories, tests: planTests, e2e: planJourneys, groups: planGroups, create: planReady };
+  const w = wayOf("spec", doc.id), on6 = ["e2e", "groups"].includes(step) ? "tests" : step, goStep = id => { Object.assign(spState, { step: id, edit: null }); renderSpecs(); };
+  const inTests = f => (d, p) => [planParts(p), f(d, p)];
+  const PL_VIEW = { stories: planStories, tests: inTests(planTests), e2e: inTests(planJourneys), groups: inTests(planGroups), add: planReady, run: (d, p) => specRuns(d, p, w), result: (d, p) => specResult(d, p, w) };
   // the fields of an open draft are kept, with the cursor in them
   const at = document.activeElement, job = $("#specs-job") || el("div", { id: "specs-job" });
   fill(box, failed,
@@ -9426,10 +9624,10 @@ function renderSpecs() {
           doc.source?.pages > 1 ? [el("span", {}, plural(doc.source.pages, "page")), " · "] : null, el("span", {}, `${doc.source ? "read" : "uploaded"} ${ago(doc.uploaded_at)}`), doc.checked_at ? [" · ", el("span", {}, `checked ${ago(doc.checked_at)} against ${plural(doc.stories || 0, "story", "stories")}`),
             judged ? [" · ", el("b", { class: scoreClass(100 * c.covered / judged) }, `${Math.round(100 * c.covered / judged)}%`), " ", el("span", {}, "described by stories")] : null] : null),
         busy,
-        el("button", { class: "find-btn" + (some ? "" : " primary"), onclick: () => planRun(doc, { steps: doc.checked_at ? PL_ALL.slice(1) : PL_ALL }), title: "Runs all steps in sequence: check against the stories, draft stories, tests and end-to-end tests, and group them. You review the drafts afterwards" }, some ? "Draft what is missing" : "Draft everything with AI"),
         menuBtn("Add a specification ▾", [{ label: "Upload a specification", hint: "PDF, Word (.docx), Excel, CSV, HTML or text. A new version of a document replaces the old one and shows what changed", ...(spState.busy ? { disabled: true } : {}), onclick: () => input.click() },
           { label: "Read from Confluence…", ...(spState.busy ? { disabled: true } : {}), onclick: pageDialog }, CFG.demo_mode ? { label: "Load a sample specification", onclick: sampleSpec } : null]),
         actions([
+          { label: some ? "Draft what is missing" : "Draft everything with AI", hint: "Runs all steps in sequence: check against the stories, draft stories, tests and end-to-end tests, and group them. You review the drafts afterwards", onclick: () => planRun(doc, { steps: doc.checked_at ? PL_ALL.slice(1) : PL_ALL }) },
           docs.some(x => x.checked_at) ? { label: "Coverage matrix (Excel)", hint: "Requirement → stories → tests, for every document, for reviews and audits", href: `/api/projects/${key}/specs.xlsx` } : null,
           doc.source?.url ? { label: "Open the page in Confluence", href: doc.source.url, target: "_blank" } : null,
           doc.source ? { label: "Read the page again", hint: "Requirements that changed are checked anew", ...(spState.busy ? { disabled: true } : {}), onclick: () => readPage(doc.source.page, doc.source.children) } : null,
@@ -9443,18 +9641,19 @@ function renderSpecs() {
       pageNews(spState.changes[doc.id]),
       noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
       doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI models finds the right stories more often.") : null),
-    planSteps(doc, v), job,
+    w ? [wayNews(w), wayBar(w, on6, goStep)] : el("p", { class: "muted" }, "Loading…"), job, w ? wayCard(w, step === "reqs" && spState.filter === "changes" ? "changes" : on6) : null,
     step === "reqs" ? reqStep() : v ? PL_VIEW[step](doc, v) : el("p", { class: "muted" }, "Loading…"));
   if (spState.edit?.node?.contains(at)) at.focus({ preventScroll: true });
   if (step === "reqs") drawSel(doc);
   loadPlan(doc);
+  if (v) readWay("spec", doc.id, [doc, v], renderSpecs);
   watchSpecs(); lookForChanges(doc);
 }
 
 // ------------------------------------------------------------ standards
 // The library of standards is the same for all projects; which chapters apply, the tests and their
 // results belong to the project.
-const stdState = { project: null, list: null, id: null, doc: null, view: "contents", ch: null, chap: null, page: 0, q: "", hits: null, timer: null, shown: {}, closed: {}, prev: null, mx: null, mf: "", cmp: null, full: {}, at: null };
+const stdState = { project: null, list: null, id: null, doc: null, view: "contents", step: "", lf: "", from: "", ch: null, chap: null, page: 0, q: "", hits: null, timer: null, shown: {}, closed: {}, prev: null, mx: null, mf: "", cmp: null, full: {}, at: null };
 const STD_WAYS = [["shows", "Displays it to users"], ["creates", "Lets users create or edit it"], ["reads", "Reads or receives it"], ["writes", "Writes or sends it"], ["follows", "Performs its procedures"]];
 const STD_SEND = [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]];
 const STD_TYPE = [["info", "Not tested"], ["rules", "Rules"], ["limits", "Limits"], ["conditions", "Conditions"], ["procedure", "Procedure"], ["codes", "Codes or values"], ["fields", "Fields"], ["pictures", "Pictures"], ["values", "Other table"]];
@@ -9464,7 +9663,7 @@ const STD_KIND = { values: "Allowed values", "not-listed": "Values not listed", 
   scope: "Completeness", levels: "Conformance level", together: "Values together", general: "General rules", throughout: "From creation to display", aspect: "Across clauses" };
 // What an aspect of the whole standard is about, as the AI names it.
 const STD_ASPECT = { "general rules": "General rules", "end-to-end": "End-to-end", interoperability: "Interoperability", consistency: "Consistency", errors: "Errors", compatibility: "Compatibility", conformance: "Conformance", security: "Security", safety: "Safety", performance: "Performance", usability: "Usability", documentation: "Documentation", described: "Described without a rule" };
-const STD_STATE = { failed: ["Failed", "bad"], partly: ["Partly tested", "mid"], none: ["No test", "mid"], drafts: ["Drafted", ""], not_run: ["Not run", ""], passed: ["Passed", "ok"] };
+const STD_STATE = { failed: ["Failed", "bad"], check: ["To check", "mid"], partly: ["Partly tested", "mid"], none: ["No test", "mid"], drafts: ["Drafted", ""], not_run: ["Not run", ""], passed: ["Passed", "ok"] };
 const STD_FORCE = { must: ["Mandatory", "bad"], should: ["Recommended", "mid"], may: ["Optional", ""] };
 const STD_NOTICE = { no_text: "This page is a picture without text: nothing was read from it.", signs: "Some characters on this page could not be read.", gap: "A clause number seems to be missing before this page.",
   contents: "A chapter of the table of contents was not found.", columns: "The columns of a table on this page may be assigned incorrectly.", no_table: "The table announced here was not found.", no_figure: "The figure announced here was not found." };
@@ -9477,6 +9676,8 @@ async function loadStandards() {
   const key = project();
   if (!key) return fill($("#standards"), el("div", { class: "empty" }, "Select a project first."));
   if (stdState.project !== key) Object.assign(stdState, { project: key, list: null, doc: null, chap: null, prev: null, mx: null, cmp: null, full: {} });
+  // tests may have been approved, created or run on another page
+  WAYS.standard.of = []; stdState.mxOld = !!stdState.mx;
   try { stdState.list = await api(`/api/standards?project=${key}`); } catch (e) { msg(e.message); }
   if (key !== project()) return;
   if (stdState.id && !stdState.list?.standards.some(s => s.id === stdState.id)) stdState.id = null;
@@ -9492,7 +9693,7 @@ async function readStd() {
   renderStandards();
 }
 function openStd(id, view = "contents") {
-  Object.assign(stdState, { id, doc: null, view, ch: null, chap: null, page: 0, q: "", hits: null, prev: null, mx: null, mf: "", cmp: null, full: {} });
+  Object.assign(stdState, { id, doc: null, view, ch: null, chap: null, page: 0, q: "", hits: null, prev: null, mx: null, mf: "", lf: "", step: "", cmp: null, full: {} });
   if (leave()) scrollTo(0, 0);
   drawHead();
   id ? readStd().then(drawHead) : renderStandards();
@@ -9502,7 +9703,7 @@ async function stdChanged() { Object.assign(stdState, { chap: null, prev: null, 
 async function stdDo(work, said) {
   try { const r = await work(); if (said) msg(said); await stdChanged(); return r ?? true; } catch (e) { msg("Error: " + e.message); renderStandards(); return null; }
 }
-const stdView = v => { stdState.view = v; stdState.page = 0; renderStandards(); };
+const stdView = v => { if (v === "sending" && stdState.view !== v) stdState.from = stdState.view; stdState.view = v; stdState.page = 0; renderStandards(); };
 
 // ---- import
 const stdChecks = (list, on) => el("div", { class: "std-ways" }, list.map(([v, l]) => el("label", { class: "check" }, el("input", { type: "checkbox", value: v, ...(on?.includes(v) ? { checked: "" } : {}) }), el("span", {}, l))));
@@ -9651,22 +9852,17 @@ function renderStandards() {
   if (PAGE === "standards") drawHead();
   if (!stdState.id) { stdLibrary(box); return void watchStd(); }
   if (!d) return fill(box, el("p", { class: "muted" }, "Loading…"), el("div", { id: "std-jobs" }));
-  const list = stdState.list?.standards || [], u = d.use, tests = Object.keys(u.tests).length, open = u.questions.filter(q => !q.answer).length;
-  const applies = d.chapters.reduce((n, c) => n + c.applies, 0), chapters = d.chapters.filter(c => c.applies).length;
-  const step = (v, n, label, state, cls) => el("button", { type: "button", class: "pl-step" + (stdState.view === v ? " on" : ""), "aria-pressed": String(stdState.view === v), onclick: () => stdView(v) },
-    el("span", { class: "pl-n" }, n), el("span", { class: "pl-l" }, label), el("span", { class: "pl-s" + (cls ? " " + cls : "") }, state));
+  const list = stdState.list?.standards || [], tests = Object.keys(d.use.tests).length;
+  const applies = d.chapters.reduce((n, c) => n + c.applies, 0), w = wayOf("standard", d.id), on = stdStep(), view = { scope: "contents", design: "tests", result: "matrix" };
   const at = document.activeElement?.id, cur = document.activeElement?.selectionStart;
   fill(box, el("div", { class: "card" }, el("div", { class: "gap-head" },
       list.length > 1 ? stdSel(list.map(s => [s.id, s.name]), d.id, { "aria-label": tr1("Standard"), translate: "no", onchange: e => openStd(e.target.value, stdState.view === "compare" ? "contents" : stdState.view) }) : el("b", { translate: "no" }, d.name),
-      el("span", { class: "muted sp-info" }, el("span", { translate: "no" }, d.title), d.edition ? [" · ", el("span", { translate: "no" }, d.edition)] : null, d.pages ? [" · ", el("span", {}, plural(d.pages, "page"))] : null, " · ", el("span", {}, `imported ${ago(d.added_at)}`)),
+      el("span", { class: "muted sp-info" }, el("span", { translate: "no" }, d.title), d.edition ? [" · ", el("span", { translate: "no" }, d.edition)] : null, d.pages ? [" · ", el("span", {}, plural(d.pages, "page"))] : null, " · ", el("span", {}, `imported ${ago(d.added_at)}`), " · ", stdSent(d)),
       stdMenu({ ...d, applies, tests }))),
-    el("div", { class: "pl-steps std-steps" },
-      step("contents", 1, "Content and scope", applies ? `${plural(applies, "item")} in ${plural(chapters, "chapter")} apply` : "Select what applies"),
-      step("tests", 2, "Test design", open ? plural(open, "open question") : tests ? `${plural(tests, "test")} designed` : "No tests yet", open ? "s-mid" : ""),
-      step("matrix", 3, "Conformance", "Result per clause"),
-      step("sending", 4, "Data sent to the AI", d.locked ? "Locked by its marking" : d.sending === "all" ? "The entire text" : d.sending === "none" ? "Nothing" : `${plural(d.chapters.filter(c => c.sent).length, "chapter")} released`, d.locked ? "s-mid" : "")),
-    el("div", { id: "std-jobs" }),
-    { contents: stdContents, tests: stdTests, matrix: stdMatrix, sending: stdSending, compare: stdCompare }[stdState.view](d));
+    w ? [wayNews(w), wayBar(w, on, id => { Object.assign(stdState, { step: id, lf: "" }); stdView(view[id] || "list"); })] : el("p", { class: "muted" }, "Loading…"),
+    el("div", { id: "std-jobs" }), w && on ? wayCard(w, on) : null,
+    { contents: stdContents, tests: stdTests, list: stdTestsList, matrix: stdMatrix, sending: stdSending, compare: stdCompare }[stdState.view](d));
+  readWay("standard", d.id, [d], renderStandards);
   if (at === "std-q") { const i = $("#std-q"); i?.focus(); i?.setSelectionRange(cur, cur); }
   watchStd();
 }
@@ -9843,7 +10039,7 @@ function stdTests(d) {
         el("div", { class: "toolbar", style: "margin:10px 0 0" }, todo ? [el("button", { class: "primary find-btn", onclick: () => designStd() }, made.length ? "Design missing tests" : "Design tests"),
           el("span", { class: "muted" }, "The tests are added to the drafts for review. Nothing is created in Jira.")] : null, made.length ? el("span", { class: "bar-r" }, el("button", { onclick: () => openStdDrafts(d) }, `Review ${plural(made.length, "test")} ›`)) : null)),
     u.overview ? stdAbout(u, w) : null,
-    open.length ? el("div", { class: "card" }, el("h3", {}, `Open questions (${open.length})`), el("p", { class: "muted" }, "The standard does not specify this. Answers are included when the tests are designed again."), open.map(question)) : null,
+    open.length ? el("div", { class: "card", id: "std-asks" }, el("h3", {}, `Open questions (${open.length})`), el("p", { class: "muted" }, "The standard does not specify this. Answers are included when the tests are designed again."), open.map(question)) : null,
     done.length ? folds(foldRow("std-answered", "Answered questions", done.length, null, done.map(question))) : null];
 }
 // What the standard is about, as the AI read it: the ground of the tests across clauses.
@@ -9858,7 +10054,46 @@ function stdAbout(u, w) {
       el("span", { class: "muted" }, tests(a) ? plural(tests(a), "test") : a.asked ? "Nothing to test" : "No tests yet"), a.why ? el("div", { class: "std-small", translate: "no" }, a.why) : null))) : null);
 }
 const stdGo = async item => { try { const i = await api(stdPath(`/items/${item}`)); goItem(i.chapter, item); } catch (e) { msg(e.message); } };
-function openStdDrafts(d) { draftFilter = { cat: "", story: "", std: { id: d.id, name: d.name }, view: draftFilter.view, status: "all" }; showTab("drafts"); }
+// Its drafts on the page of the test drafts; `add`: with the panel that creates the approved ones in Jira.
+async function openStdDrafts(d, status = "all", add = false, find = "") {
+  draftFilter = { cat: "", story: "", std: { id: d.id, name: d.name }, view: draftFilter.view, status };
+  await showTab("drafts");
+  if (add) openPubPanel();
+  const i = $("#drafts-search"); if (find && i) { i.value = find; i.dispatchEvent(new Event("input")); }
+}
+
+// ---- steps 3 to 5: the designed tests, from the draft to the last result
+const STD_TESTS = { draft: ["To review", t => t.status === "draft"], approved: ["Approved", t => !t.key && t.status !== "draft"], open: ["Not run", t => t.key && !t.result], failed: ["Failed", t => t.key && RUN_IS.failed(t)], passed: ["Passed", t => t.key && RUN_IS.passed(t)] };
+function stdTestsList(d) {
+  const m = stdState.mx;
+  if (!m || stdState.mxOld) readMatrix();
+  if (!m) return el("p", { class: "muted" }, "Loading…");
+  const by = new Map();
+  for (const r of [...m.rows, ...m.whole || []]) for (const t of r.tests) { const k = t.draft ?? t.key, x = by.get(k) || { ...t, at: [] }; x.at.push(r.clauses ? null : r); by.set(k, x); }
+  const all = [...by.values()], n = k => all.filter(STD_TESTS[k][1]).length, dflt = { review: "draft", add: "approved", run: "open" }[stdState.step], f = stdState.lf || (dflt && n(dflt) ? dflt : "all");
+  const seg = (k, l, x) => x || k === "all" ? el("button", { type: "button", class: f === k ? "on" : "", "aria-pressed": String(f === k), onclick: () => { stdState.lf = k; renderStandards(); } }, l, " ", el("span", { class: "seg-n" }, x)) : null;
+  if (!all.length) return el("div", { class: "empty" }, el("p", {}, "No tests yet."), el("button", { class: "primary", onclick: () => stdView("tests") }, "Go to test design"));
+  const body = el("tbody", {}), foot = pagedList(body, f === "all" ? all : all.filter(STD_TESTS[f][1]), t => { const rows = t.at.filter(Boolean), [l] = Object.values(STD_TESTS).find(x => x[1](t)) || [t.result || "–"];
+    return el("tr", {}, el("td", { class: "sp-text" }, t.key ? [jk(t.key), " "] : null, t.draft != null && !t.key ? el("button", { class: "linkish", style: "text-align:left", translate: "no", title: tr1("Open it in the test drafts"), onclick: () => openStdDrafts(d, t.status, false, t.title) }, t.title) : el("span", { translate: "no" }, t.title)),
+      el("td", {}, rows.length ? rows.slice(0, 4).map((r, i) => [i ? ", " : "", el("button", { class: "linkish", translate: "no", title: tr1("Show in the standard"), onclick: () => goItem(r.chapter, r.item) }, r.clause || "–")]) : el("span", { class: "muted" }, "The whole standard")),
+      el("td", {}, t.key ? wayResult(t) : el("span", { class: "bchip" + (t.status === "draft" ? " mid" : "") }, l)), el("td", {}, execLink(t))); }, { page: 60 });
+  return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("all", "All", all.length), Object.entries(STD_TESTS).map(([k, [l]]) => seg(k, l, n(k))))), m.note ? el("p", { class: "s-mid" }, m.note) : null,
+    el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table way-l" }, el("thead", {}, el("tr", {}, ["Test", "Clause", "State", "Test execution"].map(h => el("th", {}, h)))), body), foot)];
+}
+function readMatrix() {
+  const id = stdState.id, key = project();
+  if (stdState.mxAt === key + id) return;
+  Object.assign(stdState, { mxAt: key + id, mxOld: false });
+  api(stdUse("/matrix")).then(v => { stdState.mxAt = ""; if (stdState.id !== id || key !== project()) return; stdState.mx = v; if (["matrix", "list"].includes(stdState.view)) renderStandards(); }).catch(e => { stdState.mxAt = ""; msg(e.message); });
+}
+// What may be sent of this standard: a setting of it, and no step.
+function stdSent(d) {
+  const n = d.chapters.filter(c => c.sent).length;
+  return el("span", { class: d.locked ? "s-mid" : "" }, el("span", {}, d.locked ? "Because of its marking, no text of it is sent to the AI." : d.sending === "all" ? "The entire text may be sent to the AI." : d.sending === "none" ? "No text of it is sent to the AI." : `${plural(n, "released chapter")} may be sent to the AI.`), " ",
+    stdState.view === "sending" ? null : el("button", { type: "button", class: "linkish", onclick: () => stdView("sending") }, "Change"));
+}
+const STD_AT = { contents: "scope", tests: "design", matrix: "result" };
+const stdStep = () => STD_AT[stdState.view] || (stdState.view === "list" ? stdState.step || "review" : "");
 
 // ---- conformance
 const stdTestList = (r, more) => r.tests.map(t => el("div", { class: "std-test" }, t.key ? jk(t.key) : null, t.result ? [" ", el("span", { class: "bchip " + (/pass/i.test(t.result) ? "ok" : /fail/i.test(t.result) ? "bad" : "") }, t.result)] : null, t.title ? [" ", el("span", { translate: "no" }, t.title)] : null, more?.(t)));
@@ -9873,9 +10108,11 @@ function stdWholeRows(rows) {
 }
 function stdMatrix(d) {
   const m = stdState.mx;
-  if (!m) { const id = d.id; api(stdUse("/matrix")).then(v => { stdState.mx = v; if (stdState.view === "matrix" && stdState.id === id) renderStandards(); }).catch(e => msg(e.message)); return el("p", { class: "muted" }, "Loading…"); }
+  if (!m || stdState.mxOld) readMatrix();
+  if (!m) return el("p", { class: "muted" }, "Loading…");
   if (!m.rows.length) return el("div", { class: "empty" }, el("p", {}, "Select the chapters that apply to the product first."), el("button", { class: "primary", onclick: () => stdView("contents") }, "Go to content and scope"));
-  const f = stdState.mf, seg = (v, l, n) => el("button", { type: "button", class: f === v ? "on" : "", "aria-pressed": String(f === v), onclick: () => { stdState.mf = v; renderStandards(); } }, l, " ", el("span", { class: "seg-n" }, n));
+  // a filter that has nothing any more (the failed test passed) shows all again
+  const f = stdState.mf && m.rows.some(r => stdState.mf === "changed" ? r.changed : r.state === stdState.mf) ? stdState.mf : "", seg = (v, l, n) => el("button", { type: "button", class: f === v ? "on" : "", "aria-pressed": String(f === v), onclick: () => { stdState.mf = v; renderStandards(); } }, l, " ", el("span", { class: "seg-n" }, n));
   const rows = m.rows.filter(r => !f || (f === "changed" ? r.changed : r.state === f)), body = el("tbody", {}), n = m.rows.length, must = m.rows.filter(r => r.strength === "must"), ok = must.filter(r => r.state === "passed").length;
   const foot = pagedList(body, rows, r => { const [l, c] = STD_STATE[r.state], s = STD_FORCE[r.strength];
     return el("tr", {}, el("td", { class: "sp-id" }, el("button", { class: "linkish", translate: "no", title: tr1("Show in the standard"), onclick: () => goItem(r.chapter, r.item) }, r.clause || "–"), " ", stdPageBtn(r.page)),
@@ -9884,6 +10121,7 @@ function stdMatrix(d) {
       el("td", {}, s ? el("span", { class: "bchip " + s[1] }, s[0]) : null), el("td", {}, el("span", { class: "bchip " + c }, l)),
       el("td", {}, stdTestList(r, t => t.status === "linked" ? [" ", el("button", { class: "linkish", title: "Removes the assignment in this app only. Jira is not changed", onclick: () => stdDo(() => post(stdUse("/link"), { item: r.item, key: t.key, on: false })) }, "Remove")] : null)),
       el("td", { class: "sp-acts" }, actions([{ label: "Assign an existing test…", hint: "Uses the results of a test that is already in Jira. Jira is not changed", onclick: async () => { const k = await askText("Key of the test in Jira that verifies this clause:", "", { title: "Assign an existing test", ok: "Assign", input: { required: true, placeholder: "e.g. SHOP-12" } }); if (k) stdDo(() => post(stdUse("/link"), { item: r.item, key: k, on: true })); } },
+        r.changed ? { label: "Its tests still fit", hint: "The clause was changed, but its tests still check it", onclick: () => stdDo(() => post(stdUse("/fits"), { item: r.item })) } : null,
         { label: r.tests.length ? "Design its tests again" : "Design its tests", hint: r.tests.length ? "Replaces its drafts that nobody has edited or approved" : null, onclick: () => designStd([r.item]) },
         { label: "Does not apply", onclick: () => stdDo(() => post(stdUse("/scope"), { items: [r.item], on: false })) }], { show: 0 }))); }, { page: 60 });
   return [el("div", { class: "toolbar" }, el("div", { class: "modes", role: "group", "aria-label": "Show" }, seg("", "All", n), Object.entries(STD_STATE).filter(([k]) => m.totals[k]).map(([k, [l]]) => seg(k, l, m.totals[k])), m.changed ? seg("changed", "Changed", m.changed) : null),
@@ -9896,7 +10134,7 @@ function stdMatrix(d) {
 // ---- what may be sent
 function stdSending(d) {
   const send = b => stdDo(() => post(stdPath("/sending"), b)), marks = d.markings || [];
-  return [el("div", { class: "card" }, el("h3", {}, "Text that may be sent to the AI server"),
+  return [el("div", { class: "card" }, el("div", { class: "gap-head" }, el("h3", {}, "Text that may be sent to the AI server"), el("span", { class: "bar-r" }, el("button", { onclick: () => stdView(stdState.from || "contents") }, "Close"))),
       el("div", { class: "std-ways" }, STD_SEND.map(([v, l]) => el("label", { class: "check" }, el("input", { type: "radio", name: "std-send", ...(d.sending === v ? { checked: "" } : {}), ...(d.locked ? { disabled: "" } : {}), onchange: () => send({ sending: v }) }), el("span", {}, l)))),
       el("p", { class: "muted" }, "Applies to test design, the change request chat, the project analysis and defect reports. Names and data to mask (Settings → Privacy) are also masked in this text. Tests from tables, limits and procedures are always designed on this computer."),
       marks.length ? el("div", { class: "card std-warn" }, el("b", {}, "Markings found in the document:"), marks.map(m => el("div", {}, el("b", { translate: "no" }, m.text), " ", el("span", { class: "muted" }, plural(m.pages?.length ?? m.pages ?? 1, "page")))),
@@ -11786,6 +12024,53 @@ function jobRow(p, names, counts, cancel, close) {
     el("button", { onclick: () => api(cancel, { method: "POST" }) }, "Cancel")));
 }
 
+// ------------------------------------------------------------ AI tasks that run in the background, on every page
+const JOBS = { v: { running: [], ended: [] }, saw: new Set(), news: new Set(), open: false, timer: null };
+async function pollJobs() {
+  clearTimeout(JOBS.timer);
+  if (SMALL) return;
+  try {
+    const v = JOBS.v = await api("/api/jobs"), id = j => j.job + j.id;
+    // what was seen running and has ended since is news until the list is opened
+    v.ended.forEach(j => { if (JOBS.saw.delete(id(j))) JOBS.news.add(id(j)); });
+    v.running.forEach(j => JOBS.saw.add(id(j)));
+    drawJobs();
+  } catch {}
+  // often while something runs, seldom otherwise
+  clearTimeout(JOBS.timer);
+  JOBS.timer = setTimeout(pollJobs, JOBS.v.running.length ? (JOBS.open ? 1500 : 4000) : document.hidden ? 180000 : 45000);
+}
+// The app started a task: look at once.
+const jobsSoon = () => { if (SMALL) return; clearTimeout(JOBS.timer); JOBS.timer = setTimeout(pollJobs, 300); };
+function openJob(j) {
+  JOBS.open = false; drawJobs();
+  const there = j.project && PROJECTS.some(p => p.key === j.project);
+  if (there && project() !== j.project) setProject(j.project);
+  if (j.kind === "specs" && j.on) return openWay({ kind: "spec", id: j.on }, spState.doc === j.on && spState.project === project() ? spState.step : "reqs");
+  if (j.kind === "standards" && j.on) return openWay({ kind: "standard", id: j.on }, "design");
+  if (j.kind === "ai-compare") return openSettings("AI models");
+  there ? openProject(j.project, j.tab) : menuTo(j.tab);
+}
+function drawJobs() {
+  const box = $("#ai-jobs"), { running, ended } = JOBS.v, news = ended.filter(j => JOBS.news.has(j.job + j.id)), bad = news.some(j => j.state === "failed");
+  if (!running.length && !news.length && !JOBS.open) return fill(box);
+  const text = running.length ? plural(running.length, "AI task") : bad ? "AI task failed" : "AI task finished";
+  const name = j => [el("b", {}, j.name), j.about ? [" ", el("b", { translate: "no" }, j.about)] : null, j.project ? el("span", { class: "muted", translate: "no" }, ` · ${j.project}`) : null];
+  const cancel = j => async e => { e.target.disabled = true; await api("/api/jobs/cancel", { method: "POST", body: JSON.stringify({ job: j.job }) }).catch(failed); clearTimeout(JOBS.timer); JOBS.timer = setTimeout(pollJobs, 500); };
+  const list = JOBS.open ? el("div", { class: "jobs-pop", role: "dialog", "aria-label": "AI tasks" },
+    running.map(j => el("div", { class: "jobs-j" }, el("div", { class: "jobs-h" }, el("div", {}, name(j)), el("button", { type: "button", class: "linkish", onclick: cancel(j) }, "Cancel")),
+      el("div", { class: "bar" }, el("div", { style: `width:${j.total ? Math.max(2, Math.round(100 * j.done / j.total)) : 2}%` })), el("div", { class: "muted" }, el("span", {}, j.stage), j.total ? [" · ", el("span", {}, `${j.done} of ${j.total}`)] : null, j.eta_s ? [" · ", el("span", {}, `about ${dur(j.eta_s)} left`)] : null))),
+    running.length ? null : el("p", { class: "muted" }, "No AI task is running."),
+    ended.length ? el("div", { class: "jobs-e" }, ended.map(j => { const [mark, cls] = { done: ["✓ ", "s-ok"], failed: ["✗ ", "s-bad"] }[j.state] || ["■ ", "muted"];
+      return el("div", { class: "jobs-h" }, el("div", {}, el("span", { class: cls }, mark), name(j), el("span", { class: "muted" }, " · ", j.ago_s < 60 ? "just now" : `${Math.round(j.ago_s / 60)} min ago`)), el("button", { type: "button", class: "small", onclick: () => openJob(j) }, "Open ›")); })) : null) : null;
+  const had = document.activeElement?.classList.contains("jobs-b");
+  fill(box, el("button", { type: "button", class: "place tool jobs-b" + (running.length ? " run" : bad ? " bad" : ""), "aria-expanded": String(JOBS.open), "aria-haspopup": "dialog", title: "AI tasks in the background",
+    onclick: () => { JOBS.open = !JOBS.open; if (JOBS.open) { JOBS.news.clear(); pollJobs(); } drawJobs(); } }, el("i", { class: running.length ? "jobs-o" : "jobs-m", "aria-hidden": "true" }, running.length ? "" : bad ? "✗" : "✓"), running.length ? el("em", { class: "jobs-n", translate: "no" }, running.length) : null, el("span", {}, text)), list);
+  if (had) $("#ai-jobs .jobs-b").focus();
+}
+document.addEventListener("click", e => { if (JOBS.open && !e.composedPath().includes($("#ai-jobs"))) { JOBS.open = false; drawJobs(); } });
+document.addEventListener("keydown", e => { if (JOBS.open && e.key === "Escape") { JOBS.open = false; drawJobs(); } });
+
 // ------------------------------------------------------------ diagnostics: whether a task worked as intended
 const DG_VERDICT = { ok: ["✓", "Worked", "s-ok"], notes: ["!", "Worked, with notes", "s-mid"], failed: ["✕", "Problem", "s-bad"], stopped: ["■", "Stopped", "muted"] };
 const DG_LEVEL = { bad: ["✕", "s-bad", "Problem"], note: ["!", "s-mid", "Note"], info: ["i", "muted", "Information"] };
@@ -12275,7 +12560,7 @@ async function loadDrafts() {
   const stSel = el("select", { onchange: e => { draftFilter.status = e.target.value; loadDrafts(); } },
     [["open", "To review & approved"], ["draft", "To review"], ["approved", "Approved"], ["rejected", "Rejected"], ["published", "In Jira"], ["all", "All"]]
       .map(([v, l]) => el("option", { value: v, ...(st === v ? { selected: "" } : {}) }, `${l} (${nStatus(v)})`)));
-  const approved = all.filter(d => d.status === "approved").length;
+  const approved = pubDrafts(all).length;
   setCount("drafts", all.filter(d => d.status === "draft").length);
   approvedCount = () => approved;
   // compact by default once the list gets long; the checkbox then decides
@@ -12332,6 +12617,8 @@ async function loadDrafts() {
 // suggestions from the tests that already exist for the same story, epic or component
 const pubPanel = { project: null, open: false, sugg: null, suggFor: new Set(), loading: false, err: "", defaults: null, team: null, found: [] };
 let lastDrafts = [];
+// what "Add to Jira" creates: the approved drafts, of the chosen standard when there is one
+const pubDrafts = all => all.filter(d => d.status === "approved" && (!draftFilter.std || d.test.source?.standard === draftFilter.std.id));
 const isSel = c => c ? { selected: "" } : {};
 // a draft's own choice: default (the one for every test), none, or set
 const choiceOf = (v, idKey = "id") => v == null ? { mode: "default" } : !v[idKey] ? { mode: "none" } : { mode: "set", id: v[idKey], name: v.name || "" };
@@ -12348,7 +12635,7 @@ async function openPubPanel() {
 }
 // suggestions read Jira: once per panel, again only for stories not seen yet (or on "Look again")
 async function loadPubSuggestions(again) {
-  const p = project(), approved = lastDrafts.filter(d => d.status === "approved");
+  const p = project(), approved = pubDrafts(lastDrafts);
   if (!again && pubPanel.sugg && approved.every(d => pubPanel.suggFor.has(d.covers))) return;
   pubPanel.loading = true; pubPanel.err = ""; renderPubPanel();
   try {
@@ -12439,7 +12726,7 @@ function pubSuggested(d) {
 function renderPubPanel() {
   const box = $("#pub-panel"); if (!box) return;
   if (!pubPanel.open || pubRun) return fill(box);
-  const approved = lastDrafts.filter(d => d.status === "approved");
+  const approved = pubDrafts(lastDrafts);
   const limit = CFG.max_publish_per_run || 25, rows = approved.slice(0, limit), left = approved.length - rows.length;
   const S = pubPanel.sugg, def = pubPanel.defaults || {};
   const sets = (S?.sets || []).length || def.test_set || rows.some(d => d.test.test_set?.key);
@@ -12806,7 +13093,7 @@ let pubRun = null;
 async function publishApproved() {
   if (pubRun) return;
   const key = project(), all = await api(`/api/projects/${key}/drafts`);
-  const ids = all.filter(d => d.status === "approved").map(d => d.id);
+  const ids = pubDrafts(all).map(d => d.id);
   if (!ids.length) return loadDrafts();
   const limit = CFG.max_publish_per_run || 25, take = ids.slice(0, limit), left = ids.length - take.length;
   pubPanel.open = false;
@@ -12850,6 +13137,7 @@ else {
   refreshUpdate();
   setTimeout(refreshUpdate, 5000);
   pollNotices();
+  pollJobs();
 }
 // automatic updates work in the background: look at their state now and then
 setInterval(() => { if (UPD?.supported && !updPoll) refreshUpdate(); }, 60000);

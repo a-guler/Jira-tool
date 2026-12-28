@@ -51,7 +51,9 @@ async fn sprints(State(app): State<AppState>, Path(key): Path<String>) -> ApiRes
         .await
         .map_err(|e| unread(&e))?;
     v["read_at"] = json!(crate::dates::stamp_exact());
-    keep(&app, at, changes, &v);
+    if v["unread"] != true {
+        keep(&app, at, changes, &v);
+    }
     Ok(Json(v))
 }
 

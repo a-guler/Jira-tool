@@ -2,6 +2,26 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.8.0
+- Project overview, what is in work: the active sprints and the open releases as two lists, each with the stories that have a test, the test results and what is needed. "Open" goes to the page of that sprint or release. What needs nothing now is one line; releases without a date are listed as well.
+- Specifications and standards on the overview: each one in work with its step, for example "3 of 6 · Review", and what can be done now. "Continue" opens it at that step. It leaves the list when everything that applies has passed, and returns with a failed test or a new version.
+- Six clear steps for a standard (Scope, Design tests, Review, Add to Jira, Run, Conformance) and for a specification (Requirements, Stories, Tests, Add to Jira, Run, Result). The steps are no gates: with 10 of 24 tests approved, these 10 can go to Jira.
+- "What you can do now" on every step: at most three things, the most important one first, each with its button.
+- Specifications, new step "Result": every requirement with its stories, its tests and their last results.
+- A new version or edition: only what changed goes through the steps again. Tests that passed for an earlier text count as "To check" until you confirm or renew them.
+- AI tasks are visible on every page: "2 AI tasks" at the top shows what runs in all projects, how far it is, and lets you cancel it.
+- "Add to Jira" from a standard creates only the approved tests of that standard, not all approved drafts of the project.
+
+### Türkçe
+- Proje genel bakışı, üzerinde çalışılanlar: aktif sprint'ler ve açık sürümler iki ayrı listede; her birinde testi olan hikâyeler, test sonuçları ve yapılması gerekenler. "Aç", o sprint'in veya sürümün sayfasına gider. Şu an bir şey gerekmeyenler tek satırdadır; tarihi olmayan sürümler de listelenir.
+- Genel bakışta şartnameler ve standartlar: üzerinde çalışılan her belge, adımıyla (örneğin "3 / 6 · İncele") ve şimdi yapılabileceklerle birlikte. "Devam et" belgeyi o adımda açar. Geçerli olan her şey başarılı olunca listeden çıkar; başarısız bir testle veya yeni bir sürümle geri gelir.
+- Bir standart için altı açık adım (Kapsam, Testleri tasarla, İncele, Jira'ya ekle, Koş, Uygunluk) ve bir şartname için altı adım (Gereksinimler, Hikâyeler, Testler, Jira'ya ekle, Koş, Sonuç). Adımlar birbirini beklemez: 24 testin 10'u onaylandıysa bu 10 test Jira'ya eklenebilir.
+- Her adımda "Şimdi yapabilecekleriniz": en fazla üç iş, en önemlisi önce, her biri kendi düğmesiyle.
+- Şartnamelerde yeni adım "Sonuç": her gereksinim, hikâyeleri, testleri ve son sonuçlarıyla.
+- Yeni bir sürüm veya baskı: yalnızca değişenler adımlardan yeniden geçer. Önceki metin için başarılı olan testler, siz onaylayana veya yenileyene kadar "Kontrol edilecek" sayılır.
+- Yapay zekâ işleri her sayfada görünür: üstteki "2 yapay zekâ işi", tüm projelerde neyin çalıştığını ve ne kadar ilerlediğini gösterir; oradan iptal edebilirsiniz.
+- Bir standarttan "Jira'ya ekle", projenin tüm onaylı taslaklarını değil, yalnızca o standardın onaylı testlerini oluşturur.
+
 ## 1.7.1
 - Same number everywhere: "Stories with a test" in a project no longer counts bugs, so it follows the same rule as the Portfolio. Bugs are shown separately. The new figure appears after the next analysis.
 - Tests made from a standard are no longer listed as "Not linked to a story".

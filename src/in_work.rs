@@ -135,7 +135,8 @@ impl Analyzer {
             .map(|s| json!({"id": s["id"], "name": s["name"], "board": s["board"]}))
             .collect();
         let boards: BTreeSet<&str> = active.iter().filter_map(|s| s["board"].as_str()).collect();
-        Ok(json!({"sprints": rows, "more": more, "boards": boards}))
+        // a project without boards has no sprints; one whose boards cannot be read says so
+        Ok(json!({"sprints": rows, "more": more, "boards": boards, "unread": list["unread"]}))
     }
 
     /// Unreleased versions besides those in `read`: later ones, and those without a date or work.

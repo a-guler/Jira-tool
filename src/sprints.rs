@@ -212,7 +212,9 @@ fn days_between(a: &str, b: Day) -> Option<i64> {
 impl Analyzer {
     /// The project's sprints: the active ones, then future ones, then the last closed ones.
     pub async fn sprint_list(&self, project: &str) -> Result<Value> {
-        let (sprints, note) = match self.jira.sprints(project).await {
+        let read = self.jira.sprints(project).await;
+        let unread = read.is_err();
+        let (sprints, note) = match read {
             Ok(s) if s.is_empty() => (s, Some("No scrum board with sprints was found for this project, so its open stories are shown.")),
             Ok(s) => (s, None),
             // the connection itself fails: the stories could not be read either
@@ -237,7 +239,7 @@ impl Analyzer {
                 a.start.cmp(&b.start)
             })
         });
-        Ok(json!({ "sprints": sprints, "note": note }))
+        Ok(json!({ "sprints": sprints, "note": note, "unread": unread }))
     }
 
     /// One sprint (`id`) or, with "open", the project's stories not done yet.

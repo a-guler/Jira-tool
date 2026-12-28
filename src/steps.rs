@@ -537,3 +537,194 @@ impl Analyzer {
         Ok(keys.into_iter().collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Results of tests in Jira, and tests that wait in a test execution.
+    fn results(last: &[(&str, &str)], open: &[(&str, &str)]) -> Results {
+        let run = |s: &str| LastRun {
+            status: s.into(),
+            execution: "P-90".into(),
+            ..Default::default()
+        };
+        Results {
+            last: last.iter().map(|(k, s)| (k.to_string(), run(s))).collect(),
+            open: open
+                .iter()
+                .map(|(k, x)| (k.to_string(), vec![x.to_string()]))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn now(w: &Way) -> Vec<(&str, usize)> {
+        w.now.iter().map(|t| (t.what, t.n)).collect()
+    }
+
+    fn done(w: &Way) -> String {
+        let l = w.steps.iter().map(|s| if s.done { 'x' } else { '.' });
+        l.collect()
+    }
+
+    fn standard(rows: Value, r: &Results) -> Way {
+        let u: Use = serde_json::from_value(json!({})).unwrap();
+        let s = Standard {
+            name: "XS-1".into(),
+            ..Default::default()
+        };
+        of_standard(&s, &u, &json!({"rows": rows, "whole": []}), r)
+    }
+
+    /// A clause with its tests: "draft", "approved", or a key in Jira with its result.
+    fn clause(n: i64, tests: &[&str], r: &Results) -> Value {
+        let tests: Vec<Value> = tests
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let id = n * 10 + i as i64;
+                match t.starts_with("P-") {
+                    false => json!({"draft": id, "status": t, "key": null, "result": null}),
+                    true => json!({"draft": id, "status": "published", "key": t,
+                                   "result": r.last.get(*t).map(|l| &l.status)}),
+                }
+            })
+            .collect();
+        json!({"item": n, "chapter": "4", "state": state(&tests), "tests": tests, "changed": false})
+    }
+
+    #[test]
+    fn a_standard_goes_on_with_a_part_of_its_tests() {
+        let none = Results::default();
+        let w = standard(json!([]), &none);
+        assert_eq!((w.step, now(&w)), (1, vec![("scope", 1)]));
+
+        // nothing has to wait: one test is in Jira, one approved, one to review, one missing
+        let rows = json!([
+            clause(1, &["P-1"], &none),
+            clause(2, &["approved"], &none),
+            clause(3, &["draft"], &none),
+            clause(4, &[], &none)
+        ]);
+        let w = standard(rows, &none);
+        let all = vec![("design", 1), ("review", 1), ("add", 1), ("run", 1)];
+        assert_eq!((w.step, now(&w), done(&w).as_str()), (2, all, "x....."));
+        let at = |i: usize| (w.steps[i].n, w.steps[i].of);
+        assert_eq!(
+            (at(2), at(3), at(4), at(5)),
+            ((2, 3), (1, 3), (0, 3), (0, 4))
+        );
+    }
+
+    #[test]
+    fn a_failed_test_or_a_changed_clause_brings_a_standard_back() {
+        let passed = results(&[("P-1", "PASS"), ("P-2", "PASS")], &[]);
+        let rows = |r: &Results| vec![clause(1, &["P-1"], r), clause(2, &["P-2"], r)];
+        let w = standard(json!(rows(&passed)), &passed);
+        assert_eq!((w.finished, w.step, done(&w).as_str()), (true, 6, "xxxxxx"));
+        assert!(w.now.is_empty());
+
+        let failed = results(&[("P-1", "PASS"), ("P-2", "FAIL")], &[]);
+        let w = standard(json!(rows(&failed)), &failed);
+        assert_eq!(
+            (w.finished, w.step, done(&w).as_str()),
+            (false, 6, "xxxxx.")
+        );
+        assert_eq!(w.now[0].tests, ["P-2"]);
+
+        let mut l = rows(&passed);
+        l[0]["changed"] = json!(true);
+        l[0]["state"] = json!(state_now(l[0]["tests"].as_array().unwrap(), false));
+        let w = standard(json!(l), &passed);
+        assert_eq!(
+            (w.finished, w.step, now(&w)),
+            (false, 2, vec![("changed", 1)])
+        );
+        assert_eq!(w.steps[5].n, 1);
+
+        // one of them waits in a test execution, the other is in none
+        let open = results(&[], &[("P-2", "P-91")]);
+        let w = standard(json!(rows(&open)), &open);
+        assert_eq!(now(&w), [("run", 1), ("running", 1)]);
+        assert_eq!(w.now[1].executions, ["P-91"]);
+    }
+
+    /// Requirements with the keys of their tests.
+    fn rows(tests: &[&[&str]], r: &Results) -> Vec<Value> {
+        let of = |l: &&[&str]| {
+            let l = l.iter();
+            let l = l.map(|k| json!({"key": k, "result": r.last.get(*k).map(|x| &x.status)}));
+            let l: Vec<Value> = l.collect();
+            json!({"state": state(&l), "tests": l})
+        };
+        tests.iter().map(of).collect()
+    }
+
+    #[test]
+    fn a_specification_does_one_kind_of_drafting_at_a_time() {
+        let none = Results::default();
+        let doc = json!({"id": "d1", "name": "Rules.pdf"});
+        let mut c = SpecCounts {
+            requirements: 4,
+            ..Default::default()
+        };
+        let w = of_spec(&doc, &c, &rows(&[&[], &[], &[], &[]], &none), &none);
+        assert_eq!((w.step, now(&w)), (1, vec![("check", 4)]));
+        assert!(w.news.is_none());
+
+        c.checked = 4;
+        c.without_story = 2;
+        c.without_test = 1;
+        let w = of_spec(&doc, &c, &rows(&[&[], &[], &[], &[]], &none), &none);
+        assert_eq!((w.step, now(&w)), (2, vec![("stories", 2)]));
+
+        // stories written, one of them to review, one approved and ready for Jira
+        c = SpecCounts {
+            stories: 2,
+            stories_open: 1,
+            ready: 1,
+            without_story: 0,
+            ..c
+        };
+        let w = of_spec(&doc, &c, &rows(&[&[], &[], &[], &[]], &none), &none);
+        let all = vec![("review_stories", 1), ("tests", 1), ("add", 1)];
+        assert_eq!((w.step, now(&w)), (2, all));
+        assert_eq!((w.steps[3].n, w.steps[3].of), (0, 2));
+    }
+
+    #[test]
+    fn a_new_version_of_a_finished_specification_names_what_changed() {
+        let r = results(&[("P-1", "PASS"), ("P-2", "PASS")], &[]);
+        let doc = json!({"id": "d1", "name": "Rules.pdf",
+                         "changes": {"new": 1, "changed": 1, "removed": 1}});
+        let c = SpecCounts {
+            requirements: 2,
+            checked: 2,
+            ..Default::default()
+        };
+        let all = rows(&[&["P-1"], &["P-2"]], &r);
+        let w = of_spec(&doc, &c, &all, &r);
+        // everything has passed for the new text, too: the change is no news any more
+        assert_eq!((w.finished, w.step, w.news.clone()), (true, 6, None));
+
+        // two requirements are new or changed and not compared with the stories yet
+        let c = SpecCounts {
+            requirements: 3,
+            checked: 1,
+            outdated: 1,
+            ..Default::default()
+        };
+        let mut all = rows(&[&["P-1"], &["P-2"], &[]], &r);
+        all[1]["state"] = json!(CHECK);
+        let w = of_spec(&doc, &c, &all, &r);
+        assert_eq!((w.step, now(&w)), (1, vec![("check", 2), ("changed", 1)]));
+        assert_eq!((w.steps[5].n, w.steps[5].of), (1, 3));
+        let news = w.news.unwrap();
+        assert_eq!((news.changed, news.kept, news.removed), (3, 1, 1));
+
+        let bad = results(&[("P-1", "PASS"), ("P-2", "FAIL")], &[]);
+        let w = of_spec(&doc, &c, &rows(&[&["P-1"], &["P-2"], &[]], &bad), &bad);
+        assert_eq!(w.now[0].what, "failed");
+    }
+}

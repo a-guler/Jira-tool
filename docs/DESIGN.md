@@ -474,7 +474,7 @@ with it as far as the user chooses (`leftover`); drafts a newer edition has take
   rule. `fixed` makes the tests that need no AI; `linked` combines tables only where a message uses them. These tests do not count for single clauses in the matrix, are
   kept when a clause is designed again, and are only replaced with `whole: "again"`.
 - **Clauses in prompts** (`cite`): clauses named by number, codes (also with wildcards), then words weighted by rarity; at most 5 clauses and 2,600 characters.
-- **Conformance** (`matrix`): state per clause from the drafts, the issue keys and the last run (`tracking`). `compare` pairs the items of two editions by number, title and text.
+- **Conformance** (`matrix`): state per clause from the drafts, the issue keys and the last run (`tracking`); `tests_fit` accepts a changed clause for its tests. `compare` pairs the items of two editions by number, title and text.
 
 `static/demo/XS-4100A.pdf`, `XS-4100B.pdf` and `tests/files/XS-7700.pdf` are made up (`scripts/sample-standard.py`).
 
@@ -901,10 +901,43 @@ from Jira when a story is opened in *Test coverage* or *Sprint* (`chainBox`), ke
 
 **NCRs** (`ncrView`): the list comes from the tracking data, the findings from `GET …/verify`; both are joined per NCR.
 
-`loadProject` is the start page of a project: the share of stories with a test and what is next (`todo`). It reads
-`GET /api/overview?project=KEY`, which also answers for a project that is not pinned. `folds(foldRow(…))` are lines that open; a
+`loadProject` is the start page of a project (see below). It reads `GET /api/overview?project=KEY`, which also answers for a project that is not pinned. `folds(foldRow(…))` are lines that open; a
 finished job is one line (`jobRow`). The start page is `prefs.mode` (engineer: Home, lead: Portfolio). Below 900 px the menu opens
 over the page (`.side-open`).
+
+### What is in work in a project (`in_work.rs`, `server/work.rs`)
+A project has no order of its own: sprints and releases go on side by side, and a story of a sprint is often one of a release. So the overview has two lists
+that are not added up. Its three parts are requests of their own (`/work/sprints`, `/work/releases`, `/work/documents`), so the page is there at once and an
+error in one leaves the others.
+
+- **Sprints**: the active ones of `sprint_list`, each read as its page does (`sprint_view`), 3 at a time and 8 at most; more are named only. `sprint_row` counts each test once
+  and names the release more than half of the stories are for.
+- **Releases**: what the Portfolio reads (`lead_data_of("releases")`), so opening one after the other reads Jira once. Versions without a date count as well: of more than 3, one
+  query (`fixVersion in unreleasedVersions() AND updated >= -30d`) puts those with changes first. `changed_at` is the latest change of the issues that were read
+  anyway; a release without one in 30 days is `quiet`. The other unreleased versions are named (`other_releases`), not read.
+- `needs` decides what is shown open; the page folds the rest into one line. The words are in `prjNeeds`.
+- What was read is kept for `LEAD_CACHE_SECS` in `lead_cache` (`work:…`), as long as `JiraApi::changes()` is the same: it counts what the app changed in Jira
+  and every "read again" (`forget`).
+
+"Also waiting" is `todo()` without what the rows above say already.
+
+### Where a document stands (`steps.rs`)
+The six steps of a specification or a standard are worked out in one place, for the overview and for the page of the document: `of_standard` from the
+conformance matrix, `of_spec` from the plan and the rows of the requirements (`spec_way`). A `Way` has the steps (`n` of `of`, `done`), the step it is at (the first one not
+done), and `now`: what can be done, as names the page has words and buttons for (`wayDo`). Steps are no gates: `now` can hold "review" and "add" at once.
+Drafting is the exception, as each kind needs the one before: one of check, stories, tests.
+
+`state_now` gives the state of a clause or requirement from the results of its tests; what passed for an earlier text is `check`, not `passed`. A document is
+finished when all six steps are done. A standard counts as in work when chapters of it apply, or when it was imported in the last 30 days and nobody has chosen them yet;
+an edition that another one took over (`Use::replaced`) does not.
+
+The results come from `results_of` (`last_results` and the open test executions) and are kept like the lists above. On the page `readWay` asks again when
+the document or its plan was read anew, and `openWay(document, step)` opens a document at a step from anywhere.
+
+### AI tasks on every page (`GET /api/jobs`)
+Everything with a `Tracker` in `App::jobs` is listed, of all projects, with the names of `notices::job_name`. The page asks every 4 seconds while something
+runs, every 45 seconds otherwise, and right after a request that started a task (status 202). A task that was seen running and has ended stays
+at the top until the list is opened. The small window does not ask.
 
 ### Home: news (`news.rs`)
 `Jira::news` searches the issues updated in the period with `expand=changelog` and their comments; `parse_news`

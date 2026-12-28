@@ -1000,6 +1000,17 @@ async fn a_newer_edition_is_compared_and_takes_over_the_tests() {
         "unchanged: its test counts"
     );
     assert_eq!(row("5.4")["tests"], json!([]), "changed: to be designed");
+    // only what changed goes through the steps again, and the old edition is out of work
+    let v = up.get("/api/projects/SHOP/work/documents").await;
+    let docs = v["documents"].as_array().unwrap();
+    assert_eq!(docs.len(), 1, "{v}");
+    let (w, kept) = (&docs[0], r["tests"].as_u64().unwrap());
+    assert_eq!(
+        (&w["id"], &w["news"]["before"]),
+        (&json!(new), &json!("XS-4100A"))
+    );
+    assert_eq!(w["now"][0]["what"], "design", "{w}");
+    assert!(w["news"]["kept"].as_u64().unwrap() > 3 && kept > 3, "{w}");
     // a run for the new edition makes only what is missing
     let before = up.drafts().len();
     up.design(&new, json!({"ai": false})).await;
