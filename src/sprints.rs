@@ -291,6 +291,7 @@ impl Analyzer {
                 other += 1;
             }
         }
+        self.unlink_obsolete(project, &mut stories).await;
         // the last analysis, the tests' last results, the bugs linked to the stories
         let rows: BTreeMap<String, Value> = self
             .store

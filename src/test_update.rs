@@ -124,6 +124,20 @@ fn clean(steps: Vec<TestStep>) -> Vec<TestStep> {
         .collect()
 }
 
+/// Steps as entered, ready to be written, or what is wrong with them.
+pub(crate) fn checked(steps: Vec<TestStep>) -> Result<Vec<TestStep>> {
+    let steps = clean(steps);
+    if steps.is_empty() {
+        bail!("the test needs at least one step");
+    }
+    let long = |t: &String| t.chars().count() > MAX_TEXT;
+    let too_long = |s: &TestStep| long(&s.action) || long(&s.data) || long(&s.expected);
+    if steps.len() > MAX_STEPS || steps.iter().any(too_long) {
+        bail!("the steps are too long");
+    }
+    Ok(steps)
+}
+
 /// What the AI gets about the test and its story.
 fn question(
     story: &Issue,
@@ -233,18 +247,7 @@ impl Analyzer {
         was: &[TestStep],
         steps: Vec<TestStep>,
     ) -> Result<Value> {
-        let steps = clean(steps);
-        if steps.is_empty() {
-            bail!("the test needs at least one step");
-        }
-        let long = |t: &String| t.chars().count() > MAX_TEXT;
-        if steps.len() > MAX_STEPS
-            || steps
-                .iter()
-                .any(|s| long(&s.action) || long(&s.data) || long(&s.expected))
-        {
-            bail!("the steps are too long");
-        }
+        let steps = checked(steps)?;
         let _writing = self.store.begin_write(project, "updating a test")?;
         let (issue, now) = self.steps_of(test).await?;
         if clean(now.clone()) != clean(was.to_vec()) {

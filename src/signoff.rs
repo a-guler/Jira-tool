@@ -951,7 +951,7 @@ impl Analyzer {
             return Ok(None);
         };
         // executions and plans often carry the release in Affects Version/s, bugs too
-        let issues = self
+        let mut issues = self
             .jira
             .search(
                 &crate::models::release_jql(project, version),
@@ -966,6 +966,7 @@ impl Analyzer {
         };
         let is_ncr = |t: &str| ncr_types.iter().any(|n| n.eq_ignore_ascii_case(t));
         let is_bug = |t: &str| crate::bugs::is_bug_name(t) || is_ncr(t);
+        self.unlink_obsolete(project, &mut issues).await;
         let test_type = self.s.test_issue_type.to_lowercase();
         let (mut stories, mut bugs, mut plans) = (vec![], vec![], vec![]);
         let mut execs: Vec<Issue> = vec![];

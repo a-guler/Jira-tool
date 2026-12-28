@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.1.0
+- New page "Test repository": all tests of the project in one place, to find, edit and maintain them. It replaces Test sets, Test maintenance and Automation in the menu.
+- Folders: kept in the app, so no permission in Xray is needed. The app suggests folders from the components and epics of your tests. Colleagues get them with the project knowledge file.
+- Edit a test in the app: title, steps, priority, components and labels. All changes are shown before they are written to Jira.
+- Needs attention: tests whose story changed, that fail, are nearly the same or are not linked, each with its next step.
+- Obsolete tests: tests with the label "obsolete" are hidden and no longer count as coverage. They stay in Jira.
+
+### Türkçe
+- Yeni sayfa "Test deposu": projenin tüm testleri bulmak, düzenlemek ve güncel tutmak için tek yerde. Menüdeki Test setleri, Test bakımı ve Otomasyon sayfalarının yerini alır.
+- Klasörler: uygulamada saklanır, bu yüzden Xray'de yetki gerekmez. Uygulama, testlerinizin bileşenlerinden ve epiklerinden klasör önerir. Ekip arkadaşlarınız klasörleri proje bilgisi dosyasıyla alır.
+- Testi uygulamada düzenleme: başlık, adımlar, öncelik, bileşenler ve etiketler. Tüm değişiklikler Jira'ya yazılmadan önce gösterilir.
+- İlgilenilmesi gerekenler: hikâyesi değişen, başarısız olan, neredeyse aynı olan veya bağlı olmayan testler, her biri sıradaki adımıyla.
+- Geçersiz testler: "obsolete" etiketli testler gizlenir ve artık kapsama sayılmaz. Jira'da kalırlar.
+
 ## 1.0.1
 - Changing the status in Jira: when your Jira requires more fields than it announces (for example a verification method or comments), the app now asks for them and sends the change again. The next time they are in the dialog from the start.
 - Jira answers "429 Too Many Requests": the app now keeps to the rate that your Jira allows instead of asking again at once.

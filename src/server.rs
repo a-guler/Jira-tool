@@ -32,6 +32,7 @@ mod diagnostics;
 mod links;
 mod portfolio;
 mod reading;
+mod repository;
 pub use portfolio::nightly_pass;
 mod standards;
 
@@ -509,6 +510,7 @@ pub fn router(state: AppState) -> Router {
         .merge(links::routes())
         .merge(portfolio::routes())
         .merge(reading::routes())
+        .merge(repository::routes())
         .merge(standards::routes())
         .route(
             "/api/projects/{key}/specs",

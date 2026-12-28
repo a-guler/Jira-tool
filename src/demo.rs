@@ -1318,6 +1318,7 @@ impl JiraApi for DemoJira {
             .find(|i| i.key == key)
             .ok_or_else(|| anyhow::anyhow!("{key} not found"))?;
         match change {
+            FieldChange::Title(t) => i.summary = t.clone(),
             FieldChange::Components(c) => i.components = c.clone(),
             FieldChange::Priority(p) => i.priority = p.clone(),
             FieldChange::Severity(s) => i.severity = s.clone(),

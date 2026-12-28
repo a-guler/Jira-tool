@@ -9,6 +9,7 @@ use crate::analyzer::Analyzer;
 use crate::dates::Day;
 use crate::models::{Issue, Version};
 use crate::release::LastRun;
+use crate::repository::obsolete;
 
 /// Issues of one search.
 const CHUNK: usize = 100;
@@ -131,7 +132,13 @@ impl Analyzer {
             }
         };
         let versions = self.jira.versions(project);
+        let mut story = story.clone();
         let (issues, (last, note), versions) = tokio::join!(issues, results, versions);
+        // a test that is no longer used does not test the story
+        let old = |k: &str| issues.get(k).is_some_and(|t| obsolete(&t.labels));
+        story
+            .links
+            .retain(|l| !(is_test(&l.issue_type) && old(&l.key)));
         let report = self.store.latest_report(project)?;
         let rows = report.as_ref().and_then(|r| r["requirements"].as_array());
         let row = rows.and_then(|l| l.iter().find(|r| r["key"] == story.key.as_str()));

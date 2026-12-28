@@ -59,6 +59,7 @@ pub mod publish_fields;
 pub mod publisher;
 pub mod reading;
 pub mod release;
+pub mod repository;
 pub mod review;
 pub mod run_status;
 pub mod runs;

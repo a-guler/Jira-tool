@@ -149,7 +149,7 @@ menu level, and a page has the same name everywhere.
 | Place | Pages |
 |---|---|
 | **Home** | what changed in your projects and what waits for you |
-| **Project** | **Overview** · *Define:* Specifications, Standards, Missing stories, Project knowledge · *Design tests:* Test coverage, Test drafts, Test sets, Test maintenance · *Run tests:* Sprint, Test executions, NCRs · *Release:* Tests for a release, Release sign-off · *More* (closed at first): Stories without an epic, Automation, Compare releases, Field corrections, Missing links (when link rules are defined) |
+| **Project** | **Overview** · *Define:* Specifications, Standards, Missing stories, Project knowledge · *Design tests:* Test coverage, Test drafts, Test repository · *Run tests:* Sprint, Test executions, NCRs · *Release:* Tests for a release, Release sign-off · *More* (closed at first): Stories without an epic, Automation, Compare releases, Field corrections, Missing links (when link rules are defined) |
 | **Portfolio** | **Overview** · *Releases and testing:* Releases, Team and test runs, Status report · *Products and projects:* Products, Projects, Families, Customers · *Between projects:* Requests to products, Impact of problems |
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
@@ -418,11 +418,27 @@ yet. Without Jira Software boards the open stories are shown.
 - Filter: not ready, without tests, failing, bugs. **Bugs in this sprint** lists the sprint's bugs;
   resolved ones are marked *re-test*.
 
-## Test suite: health checks and automation candidates
+## Test repository: find, edit and maintain the tests
 
-**Test maintenance** and **Automation** look at the test cases you already have, not at the stories.
+Project → **Test repository** lists all tests of the project, one line per test with its last result.
 
-**Health checks** read the project's tests, test sets and the results of its test executions of the
+- **Left:** all tests, **Needs attention**, and the tests by folder. The list can also be grouped by
+  test set, component or story.
+- **Folders** are kept in this app; no permission in Xray is needed and nothing changes in Jira. On
+  the first visit the app suggests folders from the components and epics; you rename or untick them
+  before they are created. Drag a test onto a folder or use **Move…** on the test. The project
+  knowledge file has the folders too, so colleagues get them when they import it.
+- **Search** looks in the titles; **Search the steps too** reads the steps as well. **Filter**
+  narrows by result, component and label, and shows *Worth automating* and *Obsolete tests*.
+- **A test** opens on its own page: title, steps, priority, components and labels can be edited.
+  **Save to Jira…** shows every change first. If somebody changed the same field in Jira meanwhile,
+  nothing is written over. When its story changed, **Propose new steps** asks the AI for an update
+  and **Still correct** takes the test off the list.
+- **New test** saves a draft; it is added to Jira from *Test drafts* like any other.
+- **Obsolete tests:** tests with the label `obsolete` are hidden and count for no story's coverage.
+  They stay in Jira.
+
+**Needs attention** reads the project's tests, test sets and the results of its test executions of the
 last 120 days (at most 15), and list the tests that need attention:
 
 | Check | What it finds |
@@ -441,7 +457,7 @@ The figures say how many tests have no problem at all. Each check lists its test
 most 150 tests without a description; when the test tool gives no steps at all, the empty check is
 skipped and the page says so.
 
-**Automation candidates** scores each test (0-100) on what pays back automation: how often it ran,
+**Filter → Worth automating** scores each test (0-100) on what pays back automation: how often it ran,
 whether it is in a test set or labelled for regression or smoke runs, its priority (or its story's),
 3-15 clear steps, and passing reliably; flaky tests and tests whose story changed score lower. Tests
 labelled *automated* (or *otomasyon*) are left out. **Draft script** has the AI write a first
@@ -704,7 +720,7 @@ state, root cause, corrective action). Requirements of every status are included
 
 ## Test sets: editing and grouping suggestions
 
-**Test sets** lists the project's test sets with their tests. You can take a test out (×),
+**Test repository → Test sets** (list at the left) shows the project's test sets with their tests. You can take a test out (×),
 add one by key or words from its title, and create a new set. **Suggest groups** proposes:
 
 - **new sets** – tests grouped by feature or user flow within each component (AI);
@@ -1821,7 +1837,11 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET / POST | `/api/projects/{key}/reset` | what is stored for the project / forget it (`{"keep_history":true,"keep_ncr_marks":true,"keep_test_reviews":true,"analyze":true}`); 409 while a job of the project runs |
 | GET / DELETE | `/api/storage/embeddings` | stored embedding vectors (`count`, `bytes`, `models`) / delete them all |
 | GET | `/api/projects/{key}/drafts/export?format=xlsx\|csv\|feature&status=all` | drafts as Excel, CSV (one row per step) or a Cucumber feature file |
-| GET | `/api/projects/{key}/suite` | test suite health checks and automation candidates |
+| GET | `/api/projects/{key}/suite` | all tests, health checks, automation candidates and folders |
+| POST | `/api/projects/{key}/repository/folders` | change the folders (`{"do": "create" \| "rename" \| "move" \| "delete" \| "put" \| "fill", …}`) |
+| POST | `/api/projects/{key}/repository/suggest` | folders suggested from components and epics (changes nothing) |
+| GET | `/api/projects/{key}/repository/find?q=` | tests with these words in the title or steps |
+| GET/PUT | `/api/projects/{key}/repository/tests/{test}` | one test; change it in Jira (`{"was","now","steps_were","steps"}`) |
 | POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
 | GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / the test readiness of a sprint |
 | POST | `/api/projects/{key}/readiness/{story}?force=true` · `/readiness/{story}/comment` | the AI's readiness check of a story / post the questions in Jira |

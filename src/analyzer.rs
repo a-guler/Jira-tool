@@ -15,6 +15,7 @@ use crate::jira::JiraApi;
 use crate::limits::estimate_tokens;
 use crate::models::{Category, CriterionCheck, GapAnalysis, Issue, ProjectBrief, StoryGap};
 use crate::progress::{count, Stage, Tracker};
+use crate::repository::obsolete;
 use crate::store::Store;
 
 pub const BRIEF_SYSTEM: &str = "You are a senior QA architect. You read a Jira project's backlog and write a \
@@ -235,7 +236,8 @@ impl StoryContext<'_> {
     }
 }
 
-/// Requirement key -> tests linked to it (links may be stored on either side).
+/// Requirement key -> tests linked to it (links may be stored on either side). Tests labelled as
+/// no longer used cover nothing.
 pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Issue>> {
     let mut cov: BTreeMap<String, Vec<Issue>> =
         reqs.iter().map(|r| (r.key.clone(), vec![])).collect();
@@ -246,14 +248,15 @@ pub fn coverage_map(reqs: &[Issue], tests: &[Issue]) -> BTreeMap<String, Vec<Iss
             }
         }
     };
+    let in_use = || tests.iter().filter(|t| !obsolete(&t.labels));
     for r in reqs {
         for l in &r.links {
-            if let Some(t) = tests.iter().find(|t| t.key == l.key) {
+            if let Some(t) = in_use().find(|t| t.key == l.key) {
                 add(&r.key, t);
             }
         }
     }
-    for t in tests {
+    for t in in_use() {
         for l in &t.links {
             add(&l.key, t);
         }
@@ -321,7 +324,8 @@ impl Analyzer {
     }
 
     /// Add the tests linked with these stories that are not among those of the project: tests of
-    /// other Jira projects, and those beyond the limit. Their stories would look untested.
+    /// other Jira projects, and those beyond the limit. Their stories would look untested. Tests
+    /// that are no longer used are left out.
     pub async fn add_linked_tests(&self, stories: &[Issue], tests: &mut Vec<Issue>) {
         use futures::stream::{self, StreamExt};
         let is_test = |t: &str| t.eq_ignore_ascii_case(self.s.test_issue_type.trim());
@@ -349,6 +353,7 @@ impl Analyzer {
         drop(found);
         new.retain(|t| !tests.iter().any(|x| x.key == t.key));
         tests.extend(new);
+        tests.retain(|t| !obsolete(&t.labels));
     }
 
     /// [`Analyzer::fetch`], and the stories the filter leaves out. Finished stories are not

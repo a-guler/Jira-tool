@@ -276,6 +276,7 @@ impl Audited {
 /// priority was empty).
 pub fn field_undo(before: &Issue, change: &FieldChange) -> Option<Value> {
     let (field, old, new) = match change {
+        FieldChange::Title(v) => ("title", json!(before.summary), json!(v)),
         FieldChange::Components(v) => ("components", json!(before.components), json!(v)),
         FieldChange::Labels(v) => ("labels", json!(before.labels), json!(v)),
         FieldChange::AffectsVersions(v) => {
@@ -296,6 +297,7 @@ pub fn field_undo(before: &Issue, change: &FieldChange) -> Option<Value> {
 
 fn field_value(i: &Issue, field: &str) -> Value {
     match field {
+        "title" => json!(i.summary),
         "components" => json!(i.components),
         "labels" => json!(i.labels),
         "affects versions" => json!(i.affects_versions),
@@ -355,6 +357,7 @@ pub async fn undo(jira: &dyn JiraApi, u: &Value) -> Result<String> {
                 .into());
             }
             let change = match field.as_str() {
+                "title" => FieldChange::Title(s("old")),
                 "components" => FieldChange::Components(list("old")),
                 "labels" => FieldChange::Labels(list("old")),
                 "affects versions" => FieldChange::AffectsVersions(list("old")),
@@ -519,6 +522,7 @@ pub fn describe(change: &FieldChange) -> String {
         }
     };
     match change {
+        FieldChange::Title(v) => format!("Title → {v}"),
         FieldChange::Components(v) => format!("Components → {}", list(v)),
         FieldChange::Priority(v) => format!("Priority → {v}"),
         FieldChange::Severity(v) => format!("Severity → {v}"),
@@ -1013,6 +1017,9 @@ impl JiraApi for Audited {
         Ok(())
     }
     async fn set_field(&self, key: &str, change: &FieldChange) -> Result<()> {
+        if let FieldChange::Title(t) = change {
+            check_whole([t.as_str()])?;
+        }
         let before = self.before(key).await;
         self.inner.set_field(key, change).await?;
         let undo = before.and_then(|b| field_undo(&b, change));

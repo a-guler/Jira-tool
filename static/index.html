@@ -237,9 +237,18 @@
   button.primary.destructive, button.primary.destructive:hover { background:var(--bad); border-color:var(--bad); color:#fff; }
   :root[data-theme=dark] button.primary.destructive { color:#161a1d; }
   pre.gherkin { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:8px 0 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
-  .sui-list { padding:0; } .sui-check + .sui-check { border-top:1px solid var(--line); } button.sui-h { display:flex; gap:10px; align-items:center; width:100%; text-align:left; border:none; background:none; padding:7px 14px; } button.sui-h:hover { background:var(--subtle); }
-  .sui-h .bchip { min-width:28px; text-align:center; } .sui-h b { flex:none; } .sui-hint { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; } .sui-h[aria-expanded=true] .sui-hint { white-space:normal; }
-  .sui-check > table, .sui-check > .toolbar { width:auto; margin:0 14px 10px; } .sui-check > table { width:calc(100% - 28px); } .sui-act { white-space:nowrap; text-align:right; } .sui-clean { font-size:13px; margin:4px 0 12px; }
+  /* test repository: groups at the left, the tests or one test at the right */
+  .rp { display:grid; grid-template-columns:230px minmax(0,1fr); gap:18px; align-items:start; } .rp-side { border-right:1px solid var(--line); padding-right:12px; } .rp-side select { width:100%; margin-bottom:8px; } .rp-side hr { border:0; border-top:1px solid var(--line); margin:8px 0; }
+  button.rp-f { display:flex; gap:6px; width:100%; text-align:left; border:none; background:none; padding:5px 8px; border-radius:6px; font-size:13px; font-weight:400; align-items:baseline; } button.rp-f:hover { background:var(--subtle); } button.rp-f.on { background:var(--accent-soft); color:var(--accent); font-weight:600; } button.rp-f.drop { box-shadow:inset 0 0 0 2px var(--accent); }
+  .rp-f .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .rp-f .n { color:var(--muted); font-size:12px; font-weight:400; } .rp-f .a { width:14px; margin:-3px 0; padding:3px 0; color:var(--muted); } .rp-tree { max-height:58vh; overflow:auto; } .rp-add { padding:8px; display:flex; gap:12px; flex-wrap:wrap; }
+  .rp-top input[type=search] { width:240px; } .rp-need { color:var(--warn-ink, var(--warn)); font-size:12px; } .rp-sub { font-size:12px; } .rp-need, .rp-list td.main .rp-sub { overflow:hidden; text-overflow:ellipsis; } .rp-list { width:100%; } .rp-list td.main { padding-top:6px; padding-bottom:6px; } .linkish.rp-t { color:inherit; text-align:left; font-weight:400; } .linkish.rp-t:hover { color:var(--accent); }
+  .rp-foot { font-size:12px; margin:8px 0 0; } .rp-p { margin:0 0 12px; } .rp-h { display:flex; gap:10px; align-items:center; margin:0 0 8px; } .rp-h h2 { margin:0; font-size:16px; flex:1; } .rp-part { padding:1px 0; }
+  .rp-g { margin:0 0 18px; } .rp-g h3 { font-size:14px; margin:0 0 4px; } .rp-g h3 .muted { font-weight:400; font-size:12px; margin-left:8px; } .rp-more { font-size:12px; margin-top:6px; }
+  textarea.rp-title { flex:1; min-width:0; font:inherit; font-size:17px; font-weight:600; border-color:transparent; background:none; resize:none; overflow:hidden; padding:3px 6px; } textarea.rp-title:hover, textarea.rp-title:focus { border-color:var(--line); background:var(--card); }
+  .rp-note { background:var(--warn-soft); border-radius:8px; padding:9px 12px; margin:0 0 12px; display:flex; gap:10px; align-items:flex-start; font-size:13px; } .rp-note .grow { min-width:0; } .rp-note .diff { margin-top:4px; }
+  .rp-2 { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:24px; align-items:start; } .rp-2 .card.folds { margin-top:14px; } .rp-meta { font-size:13px; } .rp-k { font-size:12px; color:var(--muted); margin:12px 0 2px; } .rp-k:first-child { margin-top:0; } .rp-chips { display:flex; gap:5px; flex-wrap:wrap; align-items:center; } .rp-chips select, .rp-lab { width:auto; max-width:120px; font-size:12px; padding:2px 6px; } .rp-desc, .rp-pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .rp-c { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .rp-c > .empty { grid-column:1/-1; } .rp-c > div:not(.empty) { border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:13px; min-width:0; } .rp-c ol { margin:8px 0; padding-left:20px; } .rp-c li { margin:4px 0; overflow-wrap:anywhere; } .rp-c .same { color:var(--muted); } .askdlg.rp-cmp, .askdlg.rp-new { width:min(860px, 94vw); max-width:none; } .rp-new .ask-label input { width:100%; } .rp-new .ask-label { margin-bottom:8px; } .rp-new .editor label { display:block; }
+  @media (max-width:899px) { .rp, .rp-2, .rp-c { grid-template-columns:minmax(0,1fr); } .rp-side { border-right:none; padding-right:0; border-bottom:1px solid var(--line); padding-bottom:8px; } .rp-tree { max-height:30vh; } .rp-h, .rp-note { flex-wrap:wrap; } }
   .sui-code { background:var(--subtle); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; max-height:52vh; overflow:auto; font-size:12.5px; line-height:1.45; white-space:pre; }
   .sui-notes { margin:0; padding-left:18px; font-size:13px; } .sui-notes li { margin-bottom:3px; }
   .kn-imp-acts .grow { flex:1; } .kn-share p { margin:8px 0 0; }
@@ -873,7 +882,6 @@
   <section id="release" hidden></section>
   <section id="signoff" hidden></section>
   <section id="tracking" hidden></section>
-  <section id="sets" hidden></section>
   <section id="jlog" hidden></section>
   <section id="lead-portfolio" hidden></section>
   <section id="lead-needs" hidden></section>
@@ -1588,11 +1596,11 @@ const PLACES = {
     ["", [["project", "Overview", "Where the project stands and what to do next."]]],
     ["Define", [["specs", "Specifications", "Turn a specification into requirements, stories and tests."], ["standards", "Standards", "Import a standard and test the project against its clauses."],
       ["stories", "Missing stories", "Find behavior that no story describes, and draft the stories."], ["knowledge", "Project knowledge", "What the AI knows about the project, and its questions."]]],
-    ["Design tests", [["report", "Test coverage", "See which stories have tests and what the tests leave out."], ["drafts", "Test drafts", "Review the tests the AI has written, then add them to Jira."], ["sets", "Test sets", "Group the tests of the project into sets."],
-      ["suite", "Test maintenance", "Find tests that fail often, are never run or are not linked."]]],
+    ["Design tests", [["report", "Test coverage", "See which stories have tests and what the tests leave out."], ["drafts", "Test drafts", "Review the tests the AI has written, then add them to Jira."],
+      ["suite", "Test repository", "All tests of the project: find, edit and maintain them."]]],
     ["Run tests", [["sprint", "Sprint", "Check whether the stories of a sprint are ready and tested."], ["tracking", "Test executions", "Run tests, record results and report bugs."], ["ncrs", "NCRs", "See which NCRs are open and whether the resolved ones are really fixed."]]],
     ["Release", [["release", "Tests for a release", "Choose which existing tests to run for a release."], ["signoff", "Release sign-off", "Check whether a release can go out, and record the decision."]]],
-    ["More", [["epics", "Stories without an epic", "Assign stories to an existing or a new epic."], ["automation", "Automation", "See which tests are worth automating, and draft the scripts."], ["compare", "Compare releases", "Compare the test figures of several releases."],
+    ["More", [["epics", "Stories without an epic", "Assign stories to an existing or a new epic."], ["compare", "Compare releases", "Compare the test figures of several releases."],
       ["fields", "Field corrections", "Find wrong or missing components, priorities and labels."], ["links", "Missing links", "Find issues whose links do not follow your link rules."]]]]],
   portfolio: ["Portfolio", [
     ["", [["lead-portfolio", "Overview", "Will the next releases be ready, and what needs attention."]]],
@@ -1618,14 +1626,14 @@ const firstPage = place => place === "settings" ? "settings" : PLACES[place][1][
 let SETSEC = "language & start page";
 const setName = () => PLACES.settings[1].flatMap(g => g[1]).find(x => x[0] === SETSEC)?.[1] || "Settings";
 // pages that are a view of another page's section
-const SECTION = { project: "project-home", epics: "stories", automation: "suite", compare: "signoff", ncrs: "tracking" };
-const VIEW = { stories: () => stState.mode = "gaps", epics: () => stState.mode = "epics", suite: () => suiState.view = "health", automation: () => suiState.view = "automation",
+const SECTION = { project: "project-home", epics: "stories", compare: "signoff", ncrs: "tracking" };
+const VIEW = { stories: () => stState.mode = "gaps", epics: () => stState.mode = "epics", 
   signoff: () => sgnState.compare = false, compare: () => sgnState.compare = true, tracking: () => trkState.view = "exec", ncrs: () => trkState.view = "ncr" };
 // What each page loads when it is opened.
 const TAB_LOAD = {
   overview: () => loadOverview(), project: () => loadProject(), report: () => loadReport(), drafts: () => loadDrafts(), fields: () => loadFields(), links: () => loadLinks(),
-  sprint: () => loadSprint(), suite: () => loadSuite(), automation: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
-  sets: () => loadSets(), stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => setDirty && $("#settings").childElementCount ? filterSettings() : loadSettings(),
+  sprint: () => loadSprint(), suite: () => loadSuite(), release: () => loadRelease(), signoff: () => loadSignoff(), compare: () => loadSignoff(), tracking: () => loadTracking(), ncrs: () => loadTracking(),
+  stories: () => loadStories(), epics: () => loadStories(), specs: () => loadSpecs(), standards: () => loadStandards(), knowledge: () => loadKnowledge(), jlog: () => loadJiraLog(), settings: () => setDirty && $("#settings").childElementCount ? filterSettings() : loadSettings(),
   "lead-portfolio": () => loadPortfolio(), "lead-needs": () => loadNeeds(), "lead-caps": () => loadCaps(), "lead-family": () => loadFamily(), "lead-customers": () => loadCustomers(), "lead-requests": () => loadRequests(), "lead-impact": () => loadImpact(), "lead-releases": () => loadReleases(), "lead-plans": () => loadPlans(), "lead-report": () => loadLeadReport(),
 };
 // What a page is for and how it works: behind the "?" in the page head.
@@ -1643,9 +1651,10 @@ const HELP = {
     "Behaviour already described by a story is excluded. Stories are drafted only for the gaps you select, based on their evidence; nothing is created in Jira until you select Create in Jira."],
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
   drafts: ["Test cases drafted by AI. Edit them, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts."],
-  suite: ["Identifies test cases that need maintenance: not linked to a story, not run recently, failing, flaky, without steps, or nearly identical to another test. No data is sent to the AI."],
-  automation: ["Ranks tests by the expected benefit of automation: frequent runs, stable results, high priority and clear steps. Tests already labelled as automated are excluded.", "A draft script is a starting point based on the manual steps; selectors and test data must be completed."],
-  sets: ["Manage the project's test sets and review suggestions: new sets by feature or flow, tests to add to or remove from an existing set, a smoke set (one test per high-priority story) and an NCR regression set.", "Suggestions can be renamed and tests deselected before anything is written to Jira."],
+  suite: ["All tests of the project. Folders are kept in this app and shared with your team through the project knowledge file: Jira and Xray are not changed. The list at the left can also show test sets, components or stories.",
+    "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
+    "Needs attention lists tests whose story changed, that fail or change their result repeatedly, are nearly identical, have no steps or are not linked to a story. No data is sent to the AI for this.",
+    "Tests with the label obsolete are hidden and cover no story. Filter → Obsolete tests shows them; Filter → Worth automating ranks tests by the expected benefit of automation."],
   sprint: ["Test readiness of the stories in a sprint: quality of the story text, available tests and their results."],
   tracking: ["All test executions with their results. Open an execution to view its tests, record results and report bugs."],
   release: ["Existing tests recommended for a release: tests of its stories (must), tests of other stories in the same components, ranked by priority and NCR history (should and could), and regression tests for NCRs in those components. No data is sent to the AI."],
@@ -1691,8 +1700,8 @@ const SPOTS = [];
 let AT = 0, CLICKED = null;
 const PF_SPOT = ["item", "need", "only", "mode", "area", "state", "kind", "dstate", "cap", "capMode", "capShow", "capArea", "capUser", "family", "famMode", "famShow", "famArea", "customer", "of", "impMode", "impItem", "impWho", "impWhat", "impArea", "reqOf", "projLevel"];
 const spot = () => ({ page: PAGE, project: project(), sec: SETSEC, name: headWords().title, y: scrollY, pf: Object.fromEntries(PF_SPOT.map(k => [k, PF[k]])), drafts: { ...draftFilter }, cat: catFilter,
-  exec: trkState.exec, run: PAGE === "tracking" && !!trkState.running, std: stdState.id, stdView: stdState.view, rel: relState.version, sgn: sgnState.version });
-const sameSpot = (a, b) => a.page === b.page && (a.page !== "settings" || a.sec === b.sec) && (placeOf(a.page) !== "project" || a.project === b.project) && a.exec === b.exec && a.run === b.run && a.std === b.std && (placeOf(a.page) !== "portfolio" || PF_SPOT.every(k => a.pf[k] === b.pf[k]));
+  exec: trkState.exec, run: PAGE === "tracking" && !!trkState.running, std: stdState.id, stdView: stdState.view, rel: relState.version, sgn: sgnState.version, rep: { test: repState.test, by: repState.by, at: repState.at } });
+const sameSpot = (a, b) => a.page === b.page && (a.page !== "settings" || a.sec === b.sec) && (placeOf(a.page) !== "project" || a.project === b.project) && a.exec === b.exec && a.run === b.run && a.std === b.std && (a.page !== "suite" || a.rep.test === b.rep.test) && (placeOf(a.page) !== "portfolio" || PF_SPOT.every(k => a.pf[k] === b.pf[k]));
 // what was open before a click changes anything
 document.addEventListener("click", () => { CLICKED = SHOWN ? spot() : null; }, true);
 // Called after something else was opened: the page before it is one step back.
@@ -1710,6 +1719,7 @@ async function goTo(s) {
   Object.assign(PF, s.pf, { needs: null, one: null, caps: null, impact: null, fam: null, tests: null, picked: new Set() });
   draftFilter = { ...s.drafts }; catFilter = s.cat; SETSEC = s.sec;
   if (trkState.exec !== s.exec) Object.assign(trkState, { exec: s.exec, execData: null, running: false });
+  Object.assign(repState, s.rep);
   if (stdState.id !== s.std) Object.assign(stdState, { id: s.std, doc: null, view: s.stdView });
   if (s.page === "settings" && onPage("settings")) return openSettings(s.sec);
   if (s.page === "release" && relState.version !== s.rel) Object.assign(relState, { version: s.rel, set: null });
@@ -1726,8 +1736,9 @@ addEventListener("popstate", e => {
   SPOTS[AT] = spot(); AT = to; goTo(SPOTS[to]);
 });
 // Pages that are part of another one now.
-const MOVED = { ncr: "ncrs", "lead-status": "lead-portfolio" };
+const MOVED = { ncr: "ncrs", "lead-status": "lead-portfolio", sets: "suite", automation: "suite" };
 function showTab(name, load = true) {
+  if (name === "sets" || name === "automation") repView(name);
   name = MOVED[name] || name;
   if (!TAB_LOAD[name]) name = "overview";
   if (name !== PAGE) helpOpen = false;
@@ -1744,6 +1755,7 @@ function menuTo(page) {
   if (page.startsWith("lead-")) Object.assign(PF, { item: "", need: "", only: "", mode: "sum", area: null, state: "", kind: "", dstate: "", needs: null, one: null, cap: "", capMode: "groups", capShow: "", capArea: null, capUser: "", caps: null, famMode: "sum", famShow: "", famArea: null, of: "", impact: null, impMode: "products", impItem: "", impWho: "", impWhat: "", impArea: null, reqOf: "" });
   if (page === "tracking") Object.assign(trkState, { exec: null, execData: null, running: false });
   if (page === "standards") Object.assign(stdState, { id: null, doc: null });
+  if (page === "suite") repState.test = null;
   if (page === "drafts") draftFilter = { cat: "", story: "", view: draftFilter.view };
   $(".shell").classList.remove("side-open");
   return showTab(page);
@@ -1792,6 +1804,7 @@ function headWords() {
   if (PAGE === "lead-caps" && PF.cap) return deep(item(PF.cap));
   if (PAGE === "tracking" && trkState.exec) return trkState.running ? { ...deep("Run tests", [[trkState.exec, leaveRun, true]]), own: false } : deep(trkState.exec);
   if (PAGE === "standards" && stdState.id) return deep(stdState.doc?.name || "…");
+  if (PAGE === "suite" && repState.test) return deep(repState.test);
   return { way, title: PAGE === "lead-portfolio" ? "Portfolio" : p.name, say: p.say };
 }
 // What can be done after an action, above the page until it is closed or another page is opened:
@@ -2138,7 +2151,7 @@ async function init(page) {
     CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : null);
   $("#project").onchange = () => {
     lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view };
-    fieldsState.sel.clear(); relState.set = null; setState.view = null;
+    fieldsState.sel.clear(); relState.set = null; Object.assign(repState, { test: null });
     for (const o of [READS, COUNTS]) for (const p of Object.keys(o)) if (placeOf(p) === "project") delete o[p];
     countProject(); updatePinBtn(); drawNav(); drawHead(); resumeJob(); countFields(); countKnowledge();
     if (placeOf(PAGE) === "project" || PAGE === "jlog") { VIEW[PAGE]?.(); loadPage(PAGE); }
@@ -6559,113 +6572,550 @@ function afterSend(x, sent) {
   nextStep(said, [rel ? { label: "Check the release", onclick: () => { Object.assign(sgnState, { project: project(), versions: null, version: rel, data: null }); showTab("signoff"); } } : null, { label: "Back to the execution", onclick: leaveRun }], "All tests of this execution have a result.");
 }
 
-// ------------------------------------------------------------ test suite: health checks and automation
-// The existing test cases: which are not linked, not run, failing again and again, flaky, empty,
-// badly named, duplicated or outdated; and which are worth automating first.
-const suiState = { project: null, data: null, view: "health", open: new Set(), done: new Set() };
-const SUITE_CHECKS = {
-  unlinked: ["Not linked to a story", "They do not count towards coverage, and the requirement they verify is unknown.", "mid"],
-  failing: ["Repeatedly failing", "Failed in each of their latest runs: check whether a known defect causes this or the test needs fixing.", "bad"],
-  flaky: ["Flaky", "Their results alternate between pass and fail: investigate before relying on them.", "bad"],
-  empty: ["Empty", "Without steps and with little or no description, these tests cannot be executed.", "bad"],
-  stale: ["Story changed since", "The story changed after the test was last edited: verify that the test still matches it.", "mid"],
-  duplicates: ["Possible duplicates", "Identical titles, or tests of one story with nearly the same content: merge them or make the difference clear.", "mid"],
-  titles: ["Unclear titles", "A title should state what is verified, so the test can be found and understood in a test run.", "mid"],
-  not_run: ["Not run recently", "No result in the recent test executions of the project: still needed, or obsolete?", ""],
-};
+// ------------------------------------------------------------ test repository
+// All tests of the project in folders (kept in this app), by test set, component or story; one test
+// to look at and change; and what needs attention.
+const repState = { project: null, data: null, by: localStorage.getItem("rep-by") || "folders", at: "all", test: null, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: "" }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map() };
+const setState = { sugg: null, project: null, timer: null, shown: {}, closed: null, sel: {} };
 const suiteFw = () => { try { return localStorage.getItem("automation-fw") || "playwright-ts"; } catch { return "playwright-ts"; } };
+const REP_BY = [["folders", "Folders"], ["sets", "Test sets"], ["comps", "Components"], ["stories", "Stories"]];
+// what needs attention: [id, title, why, the checks it comes from]
+const REP_NEED = [
+  ["stale", "Story changed", "The test may no longer match its story.", ["stale"]],
+  ["duplicates", "Nearly the same", "Two tests check the same thing.", ["duplicates"]],
+  ["failing", "Failing or flaky", "The last results failed or change every time.", ["failing", "flaky"]],
+  ["empty", "Without steps", "These tests cannot be run as they are.", ["empty"]],
+  ["unlinked", "Not linked to a story", "They do not count towards coverage.", ["unlinked"]],
+  ["titles", "Unclear title", "The title does not say what is checked.", ["titles"]],
+  ["not_run", "Not run recently", "Still needed?", ["not_run"]],
+];
+const isOld = labels => labels.some(l => /^obsol/i.test(l.trim()));
+const repTest = k => repState.data?.all.find(t => t.key === k);
+const testSummary = k => repTest(k)?.summary || setState.sugg?.summaries?.[k] || "";
+const dryNote = r => r.dry_run ? " (dry run: nothing was changed in Jira)" : "";
+const repCheck = id => repState.data.checks.find(c => c.id === id);
+// tests to look at; those that were only not run for some time are not counted
+const repNeeds = t => t.flags.some(f => f !== "not_run");
+// a problem that is solved now
+function repFixed(key, id) {
+  const t = repTest(key), c = repCheck(id); if (t) t.flags = t.flags.filter(f => f !== id);
+  if (c) { const n = c.items.length; c.items = c.items.filter(i => i.key !== key); c.count -= n - c.items.length; }
+}
+// why a test needs attention, in a few words
+function repWhy(t) {
+  for (const id of ["stale", "failing", "flaky", "duplicates", "empty", "unlinked", "titles"]) {
+    if (!t.flags.includes(id)) continue;
+    const i = repCheck(id).items.find(x => x.key === t.key);
+    return id === "stale" ? (i?.story ? `Story ${i.story} changed after this test was written` : "Story changed") : id === "failing" ? (i?.note || "Repeatedly failing").split(":")[0] : id === "flaky" ? "Passes and fails in turn"
+      : id === "duplicates" ? (i?.other ? `Nearly the same as ${i.other}` : "Nearly the same") : id === "empty" ? "Without steps" : id === "unlinked" ? "Not linked to a story" : i?.note || "Unclear title";
+  }
+  return "";
+}
+const repComps = t => { const l = [...new Set(t.stories.flatMap(s => repState.data.stories[s]?.components || []))]; return l.length ? l : t.components; };
+// Opened under one of its earlier names: the test sets, or the tests worth automating.
+function repView(name) {
+  Object.assign(repState, { test: null, all: false });
+  if (name === "sets") Object.assign(repState, { by: "sets", at: "sugg" });
+  if (name === "automation") { Object.assign(repState, { at: "all" }); repState.f.show = "auto"; }
+}
 
 async function loadSuite(force) {
   const key = project();
   if (!key) return;
-  if (suiState.project !== key) Object.assign(suiState, { project: key, data: null, open: new Set(), done: new Set() });
-  if (!suiState.data || force) {
-    fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
-    try { suiState.data = await api(`/api/projects/${key}/suite`, { fresh: force }); suiState.done = new Set(); }
-    catch (e) { return fill($("#suite"), errorBox(e.message)); }
+  if (repState.project !== key) Object.assign(repState, { project: key, data: null, at: "all", test: repState.project ? null : repState.test, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: repState.project ? "" : repState.f.show }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map() });
+  if (setState.project !== key) Object.assign(setState, { project: key, sugg: null, sel: {} });
+  if (!repState.data || force) {
+    if (!repState.data) fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
+    setRead("suite", repState.data?.read_at, () => loadSuite(true), true);
+    let d; try { d = await api(`/api/projects/${key}/suite`, { fresh: force }); }
+    catch (e) { setRead("suite", null, () => loadSuite(true)); return key === project() && onPage("suite") ? fill($("#suite"), errorBox(e.message)) : null; }
     if (key !== project()) return;
+    const first = !repState.data;
+    repState.data = d; repState.tests = new Map();
+    // no folders yet: the suggested ones are shown first
+    if (first && repState.by === "folders" && repState.at === "all" && !repState.f.show && !d.folders.folders.length && d.all.length > 4 && !localStorage.getItem("rep-nosugg:" + key)) repState.at = "none";
   }
-  renderSuite();
+  if (repState.by === "sets" && !setState.sugg) try { setState.sugg = await api(`/api/projects/${key}/testsets/suggestions`); } catch {}
+  if (repState.at === "sugg" && !(setState.sugg?.suggestions || []).some(s => s.status === "open")) repState.at = "all";
+  if (key === project()) renderRep();
 }
 
-function renderSuite() {
-  const d = suiState.data, v = suiState.view;
-  const order = Object.keys(SUITE_CHECKS);
-  const checks = order.map(id => d.checks.find(c => c.id === id)).filter(Boolean);
-  const problems = checks.filter(c => c.count), clean = checks.filter(c => !c.count);
-  const cands = d.automation.candidates;
-  const pct = d.tests ? Math.round(100 * d.healthy / d.tests) : 0;
-  for (const p of ["suite", "automation"]) setRead(p, d.read_at, () => loadSuite(true));
-  setCount("suite", problems.length);
-  fill($("#suite"),
-    d.notes.length ? el("div", { class: "banner" }, d.notes.map(n => el("div", {}, n))) : null,
-    v === "health" ? [
-      el("div", { class: "kpis" },
-        trkKpi(d.tests, "Test cases"),
-        trkKpi(`${d.healthy} (${pct}%)`, "With no problems found", pct >= 80 ? "s-ok" : pct >= 50 ? "s-mid" : "s-bad"),
-        trkKpi(d.executions, "Recent executions read", "", "Test executions of the last 120 days (at most 15) whose results were read")),
-      problems.length ? el("div", { class: "card sui-list" }, problems.map(c => suiteCheck(c))) : el("div", { class: "empty" }, d.tests ? "No problems found in the test cases." : "The project has no test cases yet."),
-      clean.length ? el("p", { class: "muted sui-clean" }, el("span", { class: "s-ok" }, "✓ "), el("span", {}, "No problems:"), " ",
-        clean.map((c, i) => [i ? " · " : "", el("span", {}, SUITE_CHECKS[c.id][0])])) : null]
-    : suiteAutomation(d));
+// ---- the groups at the left
+// [{ id, name, depth, tests, parts }] in the order they are shown; `tests` with those of the parts
+function repGroups() {
+  const d = repState.data, by = repState.by, l = repBase(), out = [];
+  if (by === "folders") {
+    const of = {}, F = d.folders;
+    for (const t of l) if (F.tests[t.key]) (of[F.tests[t.key]] ||= []).push(t);
+    const walk = (parent, depth) => F.folders.filter(f => f.parent === parent).sort((a, b) => a.name.localeCompare(b.name, LOC(), { numeric: true })).flatMap(f => {
+      const row = { id: f.id, name: f.name, depth, tests: [...(of[f.id] || [])] }; out.push(row);
+      const inner = walk(f.id, depth + 1); row.parts = inner.length; inner.forEach(i => row.tests.push(...i.tests));
+      return [row];
+    });
+    walk("", 0);
+    return out;
+  }
+  const groups = new Map(by === "sets" ? d.sets.map(s => [s.key, { id: s.key, name: s.name, tests: [] }]) : []);
+  for (const t of l) for (const g of by === "sets" ? t.sets : by === "comps" ? repComps(t) : t.stories) {
+    if (!groups.has(g)) groups.set(g, { id: g, name: by === "stories" ? `${g} ${d.stories[g]?.summary || ""}` : g, tests: [] });
+    groups.get(g).tests.push(t);
+  }
+  return [...groups.values()].map(g => ({ depth: 0, ...g })).sort((a, b) => a.name.localeCompare(b.name, LOC(), { numeric: true }));
 }
+const repBase = () => repState.data.all.filter(t => repState.f.show === "old" ? t.old : !t.old);
+const repPath = id => { const F = repState.data.folders.folders, out = []; for (let f = F.find(x => x.id === id); f && !out.includes(f); f = F.find(x => x.id === f.parent)) out.unshift(f); return out.map(f => f.name).join(" / "); };
+const REP_NONE = { folders: "In no folder", sets: "In no test set", comps: "Without a component", stories: "Without a story" };
 
-function suiteCheck(c) {
-  const [title, hint, cls] = SUITE_CHECKS[c.id] || [c.id, "", ""];
-  const open = suiState.open.has(c.id);
-  const key = project();
-  const toggle = () => { open ? suiState.open.delete(c.id) : suiState.open.add(c.id); renderSuite(); };
-  const keys = c.items.map(i => i.key);
-  const copy = () => { const t = keys.join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(keys.length, "test key")} copied.`), () => copyBox(t)); };
-  const link = async (it, btn) => {
-    if (!(await ask(`Link ${it.key} to ${it.story} in Jira?`, { title: "Link in Jira", ok: "Link" }))) return;
-    btn.disabled = true; btn.textContent = "Linking…";
-    try {
-      const r = await api(`/api/projects/${key}/links`, { method: "POST", body: JSON.stringify({ test: it.key, requirement: it.story }) });
-      suiState.done.add(it.key);
-      msg(r.dry_run ? "Dry run: nothing was changed in Jira." : `${it.key} linked to ${it.story}.`);
-      renderSuite();
-    } catch (e) { msg("Error: " + e.message); btn.disabled = false; btn.textContent = `Link to ${it.story}`; }
+function repGo(at) { Object.assign(repState, { at, all: false }); $(".shell").classList.remove("side-open"); renderRep(); }
+
+function repSide(groups) {
+  const d = repState.data, base = repBase(), by = repState.by, inOne = new Set(groups.flatMap(g => g.tests)), none = base.filter(t => !inOne.has(t)).length, need = d.all.filter(t => !t.old && repNeeds(t)).length;
+  const deep = groups.some(g => g.parts), row = (id, name, n, { depth = 0, parts = 0, own = false, tip = null } = {}) => {
+    const b = el("button", { type: "button", class: "rp-f" + (repState.at === id ? " on" : ""), style: depth ? `padding-left:${8 + depth * 14}px` : null, "aria-current": repState.at === id ? "true" : null, title: tip, onclick: () => repGo(id) },
+      by === "folders" && own && deep ? el("span", { class: "a", "aria-hidden": "true", onclick: e => { if (!parts) return; e.stopPropagation(); repState.shut.has(id) ? repState.shut.delete(id) : repState.shut.add(id); renderRep(); } }, parts ? (repState.shut.has(id) ? "▸" : "▾") : "") : null,
+      el("span", { class: "t", ...(own ? { translate: "no" } : {}) }, name), el("span", { class: "n" }, n));
+    // a test can be dragged into a folder
+    if (by === "folders" && (own || id === "none")) { b.ondragover = e => { if (repState.drag) { e.preventDefault(); b.classList.add("drop"); } }; b.ondragleave = () => b.classList.remove("drop"); b.ondrop = e => { e.preventDefault(); b.classList.remove("drop"); if (repState.drag) repPut(repState.drag, id === "none" ? "" : id); }; }
+    return b;
   };
-  const action = it => c.id === "unlinked" && it.story ? (suiState.done.has(it.key) ? el("span", { class: "s-ok" }, `✓ Linked to ${it.story}`)
-      : el("button", { class: "small", title: "The analysis found this story to be the closest match: link the test to it in Jira", onclick: e => link(it, e.target) }, `Link to ${it.story}`))
-    : it.other ? el("span", {}, el("span", { class: "muted" }, "Compare with "), jk(it.other))
-    : it.story ? el("span", {}, el("span", { class: "muted" }, "Story "), jk(it.story)) : null;
-  return el("div", { class: "sui-check" },
-    el("button", { class: "sui-h", "aria-expanded": open, onclick: toggle },
-      el("span", { class: "bchip " + cls }, c.count), el("b", {}, title), el("span", { class: "muted sui-hint" }, hint), el("span", { class: "muted", "aria-hidden": "true" }, open ? "▴" : "▾")),
-    open ? [
-      el("table", { class: "pf sui-tbl" },
-        el("thead", {}, el("tr", {}, ["Test", "Why", ""].map(h => el("th", {}, h)))),
-        el("tbody", {}, c.items.map(it => el("tr", {},
-          el("td", {}, jk(it.key), el("div", { translate: "no" }, it.summary)),
-          el("td", {}, it.note ? el("span", {}, it.note) : el("span", { class: "muted" }, "–")),
-          el("td", { class: "sui-act" }, action(it)))))),
-      el("div", { class: "toolbar", style: "margin-top:8px" },
-        c.count > c.items.length ? el("span", { class: "muted" }, `The first ${c.items.length} of ${c.count} are listed.`) : null,
-        el("span", { class: "grow" }),
-        el("button", { onclick: copy, title: "Copy the keys, e.g. for a Jira search (key in (…)) or a bulk change" }, "Copy keys"))] : null);
+  let shut = Infinity;
+  const rows = groups.filter(g => { if (g.depth > shut) return false; shut = repState.shut.has(g.id) ? g.depth : Infinity; return true; });
+  const waits = (setState.sugg?.suggestions || []).filter(s => s.status === "open").length;
+  return el("div", { class: "rp-side" },
+    el("select", { "aria-label": "Group the tests by", onchange: e => { try { localStorage.setItem("rep-by", e.target.value); } catch {} Object.assign(repState, { by: e.target.value, at: "all", all: false }); loadSuite(); } }, REP_BY.map(([v, l]) => el("option", { value: v, ...(v === by ? { selected: "" } : {}) }, l))),
+    row("all", "All tests", base.length), row("need", "⚠ Needs attention", need), el("hr"),
+    el("div", { class: "rp-tree" }, rows.map(g => row(g.id, g.name, g.tests.length, { depth: g.depth, parts: g.parts, own: true, tip: by === "sets" ? `${g.id} ${g.name}` : g.name }))),
+    none || by === "folders" ? row("none", REP_NONE[by], none) : null,
+    by === "sets" && (waits || repState.at === "sugg") ? row("sugg", "Suggested sets", waits) : null,
+    el("div", { class: "rp-add" }, by === "folders" ? el("button", { type: "button", class: "linkish", onclick: () => repNewFolder(/^f\d+$/.test(repState.at) ? repState.at : "") }, "New folder")
+      : by === "sets" ? [d.set_type ? el("button", { type: "button", class: "linkish", onclick: newSetDialog }, "New set") : null, el("button", { type: "button", class: "linkish", id: "group-btn", onclick: startGroup, title: "The AI suggests new sets, tests to add to an existing set, a smoke set and an NCR regression set" }, "Suggest groups")] : null));
 }
 
-function suiteAutomation(d) {
-  const a = d.automation, fw = suiteFw();
-  const pick = el("select", { "aria-label": "Framework", onchange: e => { try { localStorage.setItem("automation-fw", e.target.value); } catch {} } },
-    a.frameworks.map(f => el("option", { value: f.id, translate: "no", ...(f.id === fw ? { selected: "" } : {}) }, f.name)));
+// ---- folders: kept in this app
+async function repFolder(change, done) {
+  const key = project();
+  try { const f = await api(`/api/projects/${key}/repository/folders`, { method: "POST", body: JSON.stringify(change) }); if (repState.project !== key) return false; repState.data.folders = f; if (done) msg(done); renderRep(); return true; }
+  catch (e) { msg("Error: " + e.message); return false; }
+}
+const repPut = (key, folder) => { repState.drag = null; return repFolder({ do: "put", tests: [key], folder }, folder ? `${key} is in ${repPath(folder)} now.` : `${key} is in no folder now.`); };
+// all folders to choose from, but not `but` and what is in it
+function folderPick(at, but) {
+  const F = repState.data.folders.folders, inside = f => { for (let x = f, n = 0; x && n < 20; x = F.find(y => y.id === x.parent), n++) if (x.id === but) return true; return false; };
+  const l = F.filter(f => !but || !inside(f)).map(f => [f.id, repPath(f.id)]).sort((a, b) => a[1].localeCompare(b[1], LOC(), { numeric: true }));
+  return el("select", {}, el("option", { value: "" }, "No folder"), l.map(([v, n]) => el("option", { value: v, translate: "no", ...(v === at ? { selected: "" } : {}) }, n)));
+}
+async function repNewFolder(parent = "") {
+  const name = el("input", { type: "text", maxlength: 80 }), into = folderPick(parent);
+  const v = await askForm({ title: "New folder", ok: "Create", message: "Folders are kept in this app: nothing changes in Jira." }, [askField("Name", name), repState.data.folders.folders.length ? askField("Inside", into) : null], () => name.value.trim() ? { name: name.value, parent: into.value } : (name.focus(), null));
+  if (!v) return;
+  const had = new Set(repState.data.folders.folders.map(f => f.id));
+  if (await repFolder({ do: "create", ...v })) { const f = repState.data.folders.folders.find(x => !had.has(x.id)); if (f && v.parent) repState.shut.delete(v.parent); renderRep(); }
+}
+async function repMoveTest(key) {
+  const to = folderPick(repState.data.folders.tests[key] || "");
+  const v = await askForm({ title: `Move ${key} to a folder`, ok: "Move" }, [askField("Folder", to)], () => to.value);
+  if (v != null) repPut(key, v);
+}
+function folderMenu(id) {
+  const f = repState.data.folders.folders.find(x => x.id === id), n = repGroups().find(g => g.id === id)?.tests.length || 0;
+  return menuBtn("Folder ▾", [
+    { label: "New folder inside…", onclick: () => repNewFolder(id) },
+    { label: "Rename…", onclick: async () => { const name = await askText("", f.name, { title: "Rename folder", ok: "Rename", input: { label: "Name", required: true } }); if (name != null) repFolder({ do: "rename", id, name }); } },
+    { label: "Move…", onclick: async () => { const to = folderPick(f.parent, id), v = await askForm({ title: `Move ${f.name}`, ok: "Move" }, [askField("Inside", to)], () => to.value); if (v != null) repFolder({ do: "move", id, parent: v }); } }, "-",
+    { label: "Delete folder…", danger: true, onclick: async () => { if (await ask(n ? `Its ${plural(n, "test")} stay: they move ${f.parent ? "to the folder above" : `to "In no folder"`}. Nothing changes in Jira.` : "Nothing changes in Jira.", { title: `Delete the folder "${f.name}"?`, ok: "Delete", danger: true })) { repState.at = f.parent || "all"; repFolder({ do: "delete", id }); } } }]);
+}
+
+// Folders from the components and stories of the tests that are in none.
+async function repSuggest(again) {
+  const key = project(), d = repState.data, F = d.folders.tests;
+  const tests = d.all.filter(t => !t.old && !F[t.key]).map(t => ({ test: t.key, component: repComps(t)[0] || "", epic: t.stories.map(s => d.stories[s]?.epic).find(Boolean) || "" }));
+  let l; try { l = await api(`/api/projects/${key}/repository/suggest`, { method: "POST", body: JSON.stringify({ tests }) }); } catch (e) { l = []; if (again) msg("Error: " + e.message); }
+  if (key !== project()) return;
+  repState.sugg = { list: l.map(f => ({ ...f, on: true })), left: tests.length - l.reduce((n, f) => n + f.tests.length + f.parts.reduce((m, p) => m + p.tests.length, 0), 0) };
+  if (again && !l.length) msg("The components and stories of these tests suggest no folders.");
+  renderRep();
+}
+function suggestPage() {
+  const s = repState.sugg, on = s.list.filter(f => f.on), n = on.reduce((a, f) => a + 1 + f.parts.length, 0), size = f => f.tests.length + f.parts.reduce((a, p) => a + p.tests.length, 0);
+  const drop = () => { try { localStorage.setItem("rep-nosugg:" + project(), "1"); } catch {} repState.sugg = { list: [], left: 0 }; };
+  const make = async () => {
+    const had = repState.data.folders.folders.length;
+    if (!(await repFolder({ do: "fill", folders: on.map(({ name, tests, parts }) => ({ name, tests, parts })) }))) return;
+    drop(); msg(`${plural(repState.data.folders.folders.length - had, "folder")} created.`); repGo("all");
+  };
   return [
-    el("div", { class: "toolbar" }, el("label", {}, "Draft scripts for ", pick), el("span", { class: "grow" }),
-      a.automated ? el("span", { class: "muted" }, `${plural(a.automated, "test")} already labelled as automated ${a.automated === 1 ? "is" : "are"} left out.`) : null),
-    a.candidates.length ? el("table", { class: "pf lines", id: "sui-auto" },
-      el("thead", {}, el("tr", {}, ["Test", "Score", ""].map(h => el("th", {}, h)))),
-      a.candidates.map(c => lineRow("auto:" + c.key, [lineName(c.key, c.summary), el("td", { class: "num" }, c.score),
-        el("td", { class: "acts-c" }, el("button", { class: "small", title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data",
-          onclick: () => scriptDialog(c, pick.value) }, "Draft script"))],
-        () => facts([["Why", c.reasons.map(r => [el("span", { class: "ftype" }, r), " "])], ["Story", c.stories.length ? c.stories.map((s, i) => [i ? ", " : "", jk(s.key)]) : null]]))))
-      : el("div", { class: "empty" }, "No test qualifies for automation yet: tests need steps, and results from test executions improve the ranking."),
-  ];
+    el("div", { class: "rp-h" }, el("h2", {}, "Suggested folders"), el("button", { type: "button", onclick: () => { drop(); repGo("all"); } }, "Discard"), el("button", { type: "button", class: "primary", ...(n ? {} : { disabled: "" }), onclick: make }, `Create ${plural(n, "folder")}`)),
+    el("p", { class: "rp-p" }, "From the components and stories of your tests. The folders are kept in this app: nothing changes in Jira."),
+    el("table", { class: "pf lines" }, el("thead", {}, el("tr", {}, ["Folder", "Tests", ""].map(h => el("th", {}, h)))),
+      s.list.map((f, i) => lineRow(`rep-s:${i}`, [[el("input", { type: "checkbox", "aria-label": f.name, ...(f.on ? { checked: "" } : {}), onchange: e => { f.on = e.target.checked; renderRep(); } }), el("b", { class: "t", translate: "no" }, f.name)], el("td", { class: "num" }, size(f)),
+        el("td", { class: "acts-c" }, el("button", { type: "button", class: "small", onclick: async () => { const v = await askText("", f.name, { title: "Rename folder", ok: "Rename", input: { label: "Name", required: true } }); if (v?.trim()) { f.name = v.trim(); renderRep(); } } }, "Rename"))],
+        () => el("div", {}, f.parts.map(p => el("div", { class: "rp-part" }, el("span", { translate: "no" }, p.name), " ", el("span", { class: "muted" }, plural(p.tests.length, "test")))), f.tests.length ? el("div", { class: "muted", translate: "no" }, f.tests.slice(0, 12).map(k => `${k} ${testSummary(k)}`).join(" · ") + (f.tests.length > 12 ? " …" : "")) : null)))),
+    s.left ? el("p", { class: "muted rp-foot" }, s.left === 1 ? 'One test fits no folder. It stays under "In no folder".' : `${s.left} tests fit no folder. They stay under "In no folder".`) : null];
+}
+
+// ---- the list of tests
+const repPill = t => t.last ? runPill(t.last.status, t.last.kind) : el("span", { class: "muted" }, "Not run");
+function openRepTest(key, at) { repState.test = key; repState.fold = at || ""; showTab("suite"); }
+
+function repMain(groups) {
+  const d = repState.data, by = repState.by, at = repState.at, f = repState.f, box = el("div");
+  const g = groups.find(x => x.id === at), inOne = at === "none" ? new Set(groups.flatMap(x => x.tests)) : null;
+  const here = g ? [...new Set(g.tests)] : at === "none" ? repBase().filter(t => !inOne.has(t)) : repBase();
+  const score = new Map(d.automation.candidates.map(c => [c.key, c])), auto = f.show === "auto";
+  const res = t => t.last?.kind || "none", uniq = l => [...new Set(l)].sort((a, b) => a.localeCompare(b, LOC()));
+  const set = (k, v) => { f[k] = v; repState.all = false; renderRep(); };
+  const inSet = by === "sets" && g ? d.sets.find(s => s.key === g.id) : null;
+  const count = (l, k) => l.filter(k).length;
+  const draw = () => {
+    const words = repState.q.toLowerCase().split(/\s+/).filter(Boolean), hit = t => { const s = `${t.key} ${t.summary}`.toLowerCase(); return words.every(w => s.includes(w)); };
+    const l = here.filter(t => (!f.res || res(t) === f.res) && (!f.comp || repComps(t).includes(f.comp)) && (!f.label || t.labels.includes(f.label)) && (!auto || score.has(t.key)) && (!words.length || hit(t) || repState.found?.has(t.key)));
+    if (auto) l.sort((a, b) => score.get(b.key).score - score.get(a.key).score);
+    const MAX = 50, shown = repState.all ? l : l.slice(0, MAX);
+    const deep = words.length && !repState.found && repState.q.trim().length > 2 ? el("button", { type: "button", class: "linkish", onclick: async e => {
+      const q = repState.q.trim(), key = project(); e.target.disabled = true; e.target.textContent = tr1("Searching the steps…");
+      try { const r = await api(`/api/projects/${key}/repository/find?q=${encodeURIComponent(q)}`); if (key !== project() || q !== repState.q.trim()) return; repState.found = new Set(r); } catch (x) { msg("Error: " + x.message); }
+      draw();
+    } }, "Search the steps too") : null;
+    fill(box, l.length ? el("table", { class: "lines rp-list" + (auto ? " auto" : "") },
+        el("thead", {}, el("tr", {}, [...["Test", "Last result"], auto ? "Score" : null, auto || inSet ? "" : null].filter(x => x != null).map(h => el("th", {}, h)))),
+        el("tbody", {}, shown.map(t => {
+          const why = f.show === "old" ? "" : repWhy(t), c = score.get(t.key), o = opens(() => openRepTest(t.key)), dirty = repDirty(t.key);
+          const tr = el("tr", { ...o, ...(by === "folders" ? { draggable: "true", ondragstart: e => { repState.drag = t.key; e.dataTransfer.setData("text/plain", t.key); }, ondragend: () => { repState.drag = null; } } : {}) },
+            el("td", { class: "main" }, el("div", { class: "one-l" }, jk(t.key), el("button", { type: "button", class: "linkish t rp-t", translate: "no", title: t.summary, onclick: () => openRepTest(t.key) }, t.summary)),
+              dirty ? el("div", { class: "rp-need" }, "Changes not saved to Jira yet") : words.length && !hit(t) ? el("div", { class: "muted rp-sub" }, "Found in the steps") : auto ? el("div", { class: "muted rp-sub" }, c.reasons.map((r, i) => [i ? " · " : "", el("span", {}, r)])) : why ? el("div", { class: "rp-need" }, why) : null),
+            el("td", {}, repPill(t)), auto ? el("td", { class: "num" }, c.score) : null,
+            auto ? el("td", { class: "acts-c" }, el("button", { type: "button", class: "small", title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data", onclick: () => scriptDialog(c, suiteFw()) }, "Draft script"))
+              : inSet ? el("td", { class: "acts-c" }, el("button", { type: "button", class: "small", title: `Remove ${t.key} from ${inSet.key}`, "aria-label": `Remove ${t.key} from ${inSet.key}`, onclick: async () => { if (await ask(`Remove ${t.key} from ${inSet.key}?`, { title: "Remove from test set", ok: "Remove", danger: true })) changeSet(inSet.key, [], [t.key]); } }, "×")) : null);
+          return tr;
+        }))) : el("div", { class: "empty" }, !here.length ? (at === "all" ? (f.show === "old" ? "No test has the label obsolete." : "The project has no test cases yet.") : "No tests here yet.") : auto && !words.length ? "No test qualifies for automation yet: tests need steps, and results from test executions improve the ranking." : "No test matches."),
+      l.length || deep ? el("p", { class: "muted rp-foot" }, l.length < here.length || shown.length < l.length ? el("span", {}, `${shown.length} of ${here.length} tests shown`) : l.length ? el("span", {}, plural(l.length, "test")) : null,
+        shown.length < l.length ? [" · ", el("button", { type: "button", class: "linkish", onclick: () => { repState.all = true; draw(); } }, "Show all")] : null, deep ? [" · ", deep] : null) : null);
+  };
+  const q = el("input", { type: "search", placeholder: "Search title and steps…", "aria-label": "Search title and steps…", value: repState.q, oninput: e => { Object.assign(repState, { q: e.target.value, found: null }); draw(); } });
+  draw();
+  return [
+    el("div", { class: "toolbar rp-top" }, q,
+      filters("rep", ["res", "comp", "label", "show"].filter(k => f[k]).length,
+        pickOne(f.show, [["", "Tests in use"], ["auto", "Worth automating", count(here, t => score.has(t.key)) || null], ["old", "Obsolete tests", d.all.filter(t => t.old).length || null]], v => { repState.at = v === "old" ? "all" : repState.at; set("show", v); }, "Show"),
+        pickOne(f.res, [["", "Any result"], ["pass", "Passed", count(here, t => res(t) === "pass")], ["fail", "Failed", count(here, t => res(t) === "fail")], ["other", "Blocked / other", count(here, t => res(t) === "other")], ["none", "Not run", count(here, t => res(t) === "none")]], v => set("res", v), "Last result"),
+        by !== "comps" ? repSel(f.comp, "Any component", uniq(d.all.flatMap(repComps)), v => set("comp", v)) : null, repSel(f.label, "Any label", uniq(d.all.flatMap(t => t.labels)), v => set("label", v)),
+        ["res", "comp", "label", "show"].some(k => f[k]) ? el("button", { type: "button", class: "linkish", onclick: () => { repState.f = { res: "", comp: "", label: "", show: "" }; renderRep(); } }, "Clear") : null),
+      by === "folders" && g ? folderMenu(g.id) : null,
+      by === "folders" && at === "none" && here.length ? el("button", { type: "button", onclick: () => repSuggest(true) }, "Suggest folders") : null,
+      inSet ? el("button", { type: "button", onclick: () => addToSet(inSet) }, "Add tests…") : null,
+      el("span", { class: "grow" }), el("button", { type: "button", class: "primary", onclick: () => newTest(by === "stories" && g ? g.id : "") }, "New test")),
+    inSet ? el("p", { class: "rp-p" }, jk(inSet.key), " ", el("b", { translate: "no" }, inSet.name), inSet.status ? [" ", el("span", { class: "status" }, inSet.status)] : null) : null,
+    box];
+}
+const repSel = (val, all, l, on) => l.length ? el("select", { "aria-label": all, onchange: e => on(e.target.value) }, el("option", { value: "" }, all), l.map(v => el("option", { value: v, translate: "no", ...(v === val ? { selected: "" } : {}) }, v))) : null;
+
+// A test written by hand: it starts as a draft, like every other test, and goes to Jira from there.
+function newTest(story = "") {
+  const key = project(), S = repState.data.stories, of = el("input", { list: "rep-stories", value: story, placeholder: "Key or words from the title" });
+  const dlg = el("dialog", { class: "askdlg wide rp-new", "aria-label": "New test" }), err = el("div", { class: "s-bad", role: "alert" });
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.append(el("h2", {}, "New test"), repStoryList(), askField("Story", of), err,
+    testEditor({ title: "", scenario: "", type: "functional", priority: "Medium", preconditions: "", steps: [{ action: "", data: "", expected: "" }] }, { cancel: () => dlg.close(), save: async t => {
+      const covers = findStory(of.value); if (!covers) throw new Error("Choose the story that the test verifies.");
+      const r = await api(`/api/projects/${key}/drafts`, { method: "POST", body: JSON.stringify({ ...t, covers }) });
+      if (!r.created) throw new Error("There is a draft with this title for the story already.");
+      dlg.close(); draftOpen.add(r.id); openDrafts(covers); msg("The test is saved as a draft. Approve it here, then add it to Jira.");
+    } }));
+  document.body.append(dlg); dlg.showModal(); setTimeout(() => (story ? dlg.querySelector(".editor input") : of).focus(), 30);
+}
+const repStoryList = () => el("datalist", { id: "rep-stories" }, Object.entries(repState.data.stories).map(([k, s]) => el("option", { value: k }, s.summary)));
+// the story meant by a key or by words that only one title has
+function findStory(text) {
+  const S = repState.data.stories, q = text.trim(), up = q.toUpperCase(), l = Object.keys(S); if (!q) return "";
+  return S[up] ? up : l.find(k => `${k} ${S[k].summary}` === q) || (m => m.length === 1 ? m[0] : "")(l.filter(k => S[k].summary.toLowerCase().includes(q.toLowerCase())));
+}
+async function linkStory(key, story) {
+  if (!story) {
+    const f = el("input", { list: "rep-stories", placeholder: "Key or words from the title" });
+    story = await askForm({ title: `Link ${key} to a story`, ok: "Link in Jira", focus: "input" }, [repStoryList(), askField("Story", f)], () => findStory(f.value) || (f.classList.add("invalid"), f.focus(), null));
+    if (!story) return;
+  } else if (!(await ask(`${story} ${repState.data.stories[story]?.summary || ""}`, { title: `Link ${key} to ${story} in Jira?`, ok: "Link" }))) return;
+  try {
+    const r = await api(`/api/projects/${project()}/links`, { method: "POST", body: JSON.stringify({ test: key, requirement: story }) });
+    if (r.dry_run) return msg("Dry run: nothing was changed in Jira.");
+    repTest(key)?.stories.push(story); repFixed(key, "unlinked"); msg(`${key} linked to ${story}.`); renderRep();
+  } catch (e) { msg("Error: " + e.message); }
+}
+
+// ---- what needs attention
+function repNeed() {
+  const d = repState.data, need = d.all.filter(t => !t.old && repNeeds(t)).length, live = d.all.filter(t => !t.old).length;
+  const act = { stale: i => ["Update…", () => openRepTest(i.key)], duplicates: i => ["Compare…", () => compareTests(i.key, i.other)], failing: i => ["See results", () => openRepTest(i.key, "results")], empty: i => ["Add steps…", () => openRepTest(i.key)],
+    unlinked: i => i.story ? [`Link to ${i.story}…`, () => linkStory(i.key, i.story)] : ["Link…", () => linkStory(i.key)], titles: i => ["Rename…", () => openRepTest(i.key, "title")], not_run: i => ["Open", () => openRepTest(i.key)] };
+  const groups = REP_NEED.map(([id, title, why, from]) => { const seen = new Set(), c = from.map(repCheck).filter(Boolean), l = c.flatMap(x => x.items).filter(i => !seen.has(i.key) && seen.add(i.key)); return { id, title, why, l, n: Math.max(l.length, ...c.map(x => x.count)) }; }).filter(g => g.l.length);
+  const table = (g, max) => { const all = repState.more.has(g.id) || g.l.length <= max, shown = all ? g.l : g.l.slice(0, max);
+    return [el("table", { class: "lines rp-list" }, el("tbody", {}, shown.map(i => { const [label, go] = act[g.id](i), why = g.id === "stale" ? `Story ${i.story} changed` : g.id === "duplicates" ? i.other && `Same as ${i.other}` : g.id === "failing" ? (i.note || "").split(":")[0] === "Latest results, newest first" ? "Passes and fails in turn" : (i.note || "").split(":")[0] : g.id === "unlinked" ? "" : i.note;
+        return el("tr", opens(go), el("td", { class: "main" }, el("div", { class: "one-l" }, jk(i.key), el("button", { type: "button", class: "linkish t rp-t", translate: "no", title: i.summary, onclick: () => openRepTest(i.key) }, i.summary), why ? el("span", { class: "muted rp-sub" }, why) : null)), el("td", { class: "acts-c" }, el("button", { type: "button", class: "small", onclick: go }, label))); }))),
+      all ? null : el("button", { type: "button", class: "linkish rp-more", onclick: () => { repState.more.add(g.id); renderRep(); } }, `Show all ${g.n}`),
+      all && g.n > g.l.length ? el("p", { class: "muted rp-foot" }, `The first ${g.l.length} of ${g.n} are listed.`) : null]; };
+  const quiet = groups.find(g => g.id === "not_run");
+  return [el("p", { class: "rp-p" }, el("b", {}, need ? `${need} of ${live} tests need attention` : "No test needs attention.")),
+    groups.filter(g => g !== quiet).map(g => el("div", { class: "rp-g" }, el("h3", {}, el("span", {}, g.title), " ", el("span", { class: "count" }, g.n), el("span", { class: "muted" }, g.why)), table(g, 5))),
+    quiet ? folds(foldRow("rep-notrun", quiet.title, quiet.n, "No result in the recent test executions of the project: still needed, or obsolete?", table(quiet, 20))) : null];
+}
+
+// Two tests beside each other; the steps both have are muted.
+async function compareTests(a, b) {
+  const box = el("div", { class: "rp-c" }, el("div", { class: "empty" }, "Reading the tests' steps…")), dlg = el("dialog", { class: "askdlg wide rp-cmp", "aria-label": "Compare two tests" });
+  const open = k => { dlg.close(); openRepTest(k); };
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.append(el("h2", {}, "Compare two tests"), box, el("div", { class: "ask-acts" }, el("button", { type: "button", onclick: () => dlg.close() }, "Close")));
+  document.body.append(dlg); dlg.showModal();
+  let l; try { l = await Promise.all([a, b].map(readRepTest)); } catch (e) { return fill(box, errorBox(e.message)); }
+  const norm = s => s.action.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), has = l.map(t => new Set(t.steps.map(norm)));
+  fill(box, l.map((t, n) => { const row = repTest(t.key); return el("div", {}, el("div", { class: "rp-ch" }, jk(t.key), " ", el("b", { translate: "no" }, t.fields.title)),
+    el("div", { class: "muted" }, `${plural(t.runs.length, "result")} · ${plural(row?.sets.length || 0, "test set")}`, row?.stories.length ? [" · ", row.stories.join(", ")] : null),
+    t.steps.length ? el("ol", { translate: "no" }, t.steps.map(s => el("li", { class: has[1 - n].has(norm(s)) ? "same" : null }, s.action, s.expected ? el("div", { class: "muted" }, "→ " + s.expected) : null))) : el("p", { class: "muted" }, "No steps."),
+    el("button", { type: "button", class: "small", onclick: () => open(t.key) }, `Open ${t.key}`)); }));
+}
+
+// ---- one test
+async function readRepTest(key) {
+  const had = repState.tests.get(key); if (had) return had;
+  const p = project(), t = await api(`/api/projects/${p}/repository/tests/${key}`);
+  if (p === project()) repState.tests.set(key, t);
+  return t;
+}
+const sameSteps = (a, b) => JSON.stringify(cleanSteps(a)) === JSON.stringify(cleanSteps(b)), sameList = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+// the changes of a test that are not in Jira yet: [[field, old, new]]
+function repChanges(key) {
+  const t = repState.tests.get(key), e = repState.edits.get(key); if (!t || !e) return [];
+  const f = t.fields, n = e.now, list = l => l.length ? l.join(", ") : "–", out = [];
+  if (n.title.trim() !== f.title.trim()) out.push(["Title", f.title, n.title.trim()]);
+  if (!sameSteps(e.steps, t.steps)) out.push(["Steps", plural(cleanSteps(t.steps).length, "step"), plural(cleanSteps(e.steps).length, "step")]);
+  if (n.priority !== f.priority) out.push(["Priority", f.priority || "–", n.priority]);
+  if (!sameList(n.components, f.components)) out.push(["Components", list(f.components), list(n.components)]);
+  if (!sameList(n.labels, f.labels)) out.push(["Labels", list(f.labels), list(n.labels)]);
+  return out;
+}
+const repDirty = key => repChanges(key).length;
+
+function repOne() {
+  const key = repState.test, box = el("div", {}, el("div", { class: "empty" }, "Reading the test…"));
+  readRepTest(key).then(t => { if (repState.test === key && box.isConnected) { drawRepTest(box, t); } }, e => fill(box, errorBox(e.message)));
+  return box;
+}
+function drawRepTest(box, t) {
+  const key = t.key, d = repState.data, row = repTest(key) || { stories: [], sets: [], labels: [], flags: [] }, p = project();
+  if (!repState.edits.has(key)) repState.edits.set(key, { now: structuredClone(t.fields), steps: structuredClone(t.steps) });
+  const e = repState.edits.get(key), again = () => drawRepTest(box, t), fold = repState.fold; repState.fold = "";
+  const drop = el("button", { type: "button", onclick: () => { repState.edits.delete(key); again(); } }, "Discard"), save = el("button", { type: "button", class: "primary", onclick: () => saveRepTest(t, again) }), state = el("span", { class: "muted rp-sub" });
+  const mark = () => { const n = repDirty(key); drop.hidden = save.hidden = !n; save.textContent = tr1(`Save to Jira… (${plural(n, "change")})`); };
+  const title = el("textarea", { class: "rp-title", rows: 1, "aria-label": "Title", spellcheck: "true", onkeydown: x => { if (x.key === "Enter") x.preventDefault(); }, oninput: x => { e.now.title = x.target.value.replace(/\n/g, " "); fit(); mark(); } }, e.now.title), fit = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
+  const ed = t.steps_fixed ? null : stepEditor(e.steps.length ? e.steps : [{ action: "", data: "", expected: "" }], t.steps, s => { e.steps = s.map(x => ({ ...x })); mark(); });
+  // the story changed after the test was written
+  const st = repCheck("stale")?.items.find(i => i.key === key)?.stale;
+  const note = st ? el("div", { class: "rp-note" }, el("div", { class: "grow" }, el("b", {}, `Story ${st.story} changed on ${fmtDay((st.changed_at || "").slice(0, 10))}.`), " ", e.reason ? el("span", { translate: "no" }, e.reason) : null,
+      el("div", { class: "diff" }, (st.removed || []).map(l => el("div", { class: "rm" }, "− " + l)), (st.added || []).map(l => el("div", { class: "add" }, "+ " + l)))),
+    ed && t.steps.length && CFG.ai_configured !== false ? el("button", { type: "button", onclick: async x => {
+      const b = x.target, was = b.textContent; b.disabled = true; b.textContent = tr1("The AI is comparing…");
+      try {
+        const r = await api(`/api/projects/${p}/tests/${key}/update`, { method: "POST", body: JSON.stringify({ story: st.story, ai: true }), ai: "The AI is proposing the new steps…" });
+        if (r.needed) e.steps = r.proposed;
+        e.reason = r.reason; if (box.isConnected) again(); if (!r.needed) msg("The AI sees no need for a change.");
+      } catch (err) { b.disabled = false; b.textContent = was; msg(err.stopped ? err.message : "Error: " + err.message); }
+    } }, "Propose new steps") : null,
+    el("button", { type: "button", title: "The test still matches the story. It is not listed again for this change.", onclick: async x => { x.target.disabled = true; try { await api(`/api/projects/${p}/stale/reviewed`, { method: "POST", body: JSON.stringify({ test: key, story: st.story, hash: st.hash }) }); repFixed(key, "stale"); repCount(); again(); } catch (err) { x.target.disabled = false; msg("Error: " + err.message); } } }, "Still correct")) : null;
+  const field = (name, ...body) => [el("div", { class: "rp-k" }, name), el("div", {}, body)];
+  const chips = (list, add) => el("div", { class: "rp-chips" }, list.map(v => el("span", { class: "chip" }, el("span", { translate: "no" }, v), el("button", { type: "button", "aria-label": `Remove ${v}`, onclick: () => { list.splice(list.indexOf(v), 1); again(); } }, "×"))), add);
+  const comps = t.components.filter(c => !e.now.components.includes(c)), known = [...new Set(d.all.flatMap(x => x.labels))].filter(l => !e.now.labels.includes(l)).sort();
+  const label = el("input", { list: "rep-labels", placeholder: "Add a label", class: "rp-lab", onchange: x => { const v = x.target.value.trim().replace(/\s+/g, "_"); if (v && !e.now.labels.includes(v)) e.now.labels.push(v); again(); } });
+  const sets = row.sets.map(k => [k, d.sets.find(s => s.key === k)?.name || ""]), c = d.automation.candidates.find(x => x.key === key), at = d.folders.tests[key];
+  const log = el("div", {}, el("p", { class: "muted" }, "Reading…")), hist = foldRow("rep-hist", "History", null, "What this app changed on the test", log);
+  hist.addEventListener("toggle", async () => { if (!hist.open || log.dataset.read) return; log.dataset.read = "1";
+    try { const l = (await api(`/api/jira-log?limit=5000&project=${encodeURIComponent(p)}`)).filter(r => r.issue === key); fill(log, l.length ? el("table", { class: "pf" }, el("tbody", {}, l.map(r => el("tr", {}, el("td", { class: "muted" }, ago(r.at)), el("td", {}, JLOG_ACTIONS[r.action] || r.action), el("td", { translate: "no" }, r.detail))))) : el("p", { class: "muted" }, "This app has not changed the test.")); } catch (x) { fill(log, errorBox(x.message)); } });
+  if (hist.open) setTimeout(() => hist.dispatchEvent(new Event("toggle")));
+  if (fold === "results") foldOpen["rep-res"] = true;
+  const last = t.runs[0];
+  fill(box,
+    el("div", { class: "rp-h" }, jk(key), title, t.status ? el("span", { class: "status", translate: "no" }, t.status) : null, drop, save),
+    row.old ? el("p", { class: "rp-p muted" }, "Labelled as obsolete: it is not listed with the other tests and covers no story.") : null, note,
+    el("div", { class: "rp-2" }, el("div", {},
+      t.steps_fixed ? [el("p", { class: "muted rp-p" }, t.steps_fixed), t.steps.length ? stepsTable(t.steps) : null] : ed.box,
+      t.steps_in === "description" ? el("p", { class: "muted rp-foot" }, "The steps of this test are part of its description. Only that part of the description is changed.") : null,
+      folds(
+        foldRow("rep-res", "Results", t.runs.length || null, last ? [runPill(last.status, last.kind), last.day ? [" ", fmtDay(last.day)] : null] : "Not run", t.runs.length ? el("table", { class: "pf" }, el("tbody", {}, t.runs.map(r => el("tr", {}, el("td", {}, runPill(r.status, r.kind)), el("td", { class: "muted" }, r.day ? fmtDay(r.day) : "–"), el("td", {}, r.execution ? el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openExec(p, r.execution) }, r.execution) : null))))) : el("p", { class: "muted" }, "No result was found for this test.")),
+        sets.length ? foldRow("rep-used", "Used in", sets.length, null, el("ul", {}, sets.map(([k, n]) => el("li", {}, jk(k), " ", el("span", { translate: "no" }, n))))) : null,
+        t.description ? foldRow("rep-desc", "Description", null, null, el("div", { class: "rp-desc", translate: "no" }, t.description), !t.steps.length) : null,
+        hist)),
+      el("div", { class: "rp-meta" },
+        field("Verifies", row.stories.length ? row.stories.map(s => el("div", {}, jk(s), " ", el("span", { translate: "no" }, d.stories[s]?.summary || ""))) : el("button", { type: "button", class: "linkish", onclick: () => linkStory(key) }, "Link to a story…")),
+        field("Folder", at ? el("span", { translate: "no" }, repPath(at)) : el("span", { class: "muted" }, "None"), " ", el("button", { type: "button", class: "linkish", onclick: () => repMoveTest(key) }, "Move…")),
+        field("Component", chips(e.now.components, comps.length ? el("select", { "aria-label": "Add a component", onchange: x => { if (x.target.value) e.now.components.push(x.target.value); again(); } }, el("option", { value: "" }, "Add…"), comps.map(v => el("option", { value: v, translate: "no" }, v))) : null)),
+        field("Priority", el("select", { "aria-label": "Priority", onchange: x => { e.now.priority = x.target.value; mark(); } }, [...new Set([e.now.priority, ...t.priorities])].map(v => el("option", { value: v, translate: "no", ...(v === e.now.priority ? { selected: "" } : {}) }, v || "–")))),
+        field("Labels", el("datalist", { id: "rep-labels" }, known.map(l => el("option", { value: l }))), chips(e.now.labels, label)),
+        t.preconditions.length ? field("Precondition", t.preconditions.map(x => el("div", { class: "rp-pre", translate: "no" }, x))) : null,
+        field("Automation", c ? el("div", { class: "muted" }, `Worth automating: ${c.score} of 100`) : null, el("button", { type: "button", class: "small", ...(t.steps.length ? {} : { disabled: "" }), title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data", onclick: () => scriptDialog({ key, summary: t.fields.title }, suiteFw()) }, "Draft script")))));
+  ed?.draw(); fit(); mark();
+  if (fold === "title") { title.focus(); title.select(); }
+}
+async function saveRepTest(t, again) {
+  const key = t.key, e = repState.edits.get(key), p = project(), l = repChanges(key), steps = !sameSteps(e.steps, t.steps), clean = cleanSteps(e.steps);
+  if (!e.now.title.trim()) return msg("The test needs a title.");
+  if (steps && !clean.length) return msg("Add at least one step.");
+  if (steps && clean.some(s => !s.action)) return msg("Every step needs an action.");
+  const st = steps ? repCheck("stale")?.items.find(i => i.key === key)?.stale : null;
+  if (!(await ask("", { title: `Change ${key} in Jira?`, ok: "Save to Jira", list: l.map(([f, a, b]) => [el("b", {}, f), ": ", f === "Steps" ? el("div", { translate: "no" }, stepDiff(t.steps, clean)) : [el("span", { translate: "no" }, a), " → ", el("span", { translate: "no" }, b)]]) }))) return;
+  let r; try { r = await api(`/api/projects/${p}/repository/tests/${key}`, { method: "PUT", body: JSON.stringify({ was: t.fields, now: { ...e.now, title: e.now.title.trim() }, steps_were: t.steps, steps: steps ? clean : null, stale: st ? { test: key, story: st.story, hash: st.hash } : null }) }); }
+  catch (x) { return msg("Error: " + x.message); }
+  if (r.dry_run) return msg("Dry run: nothing was changed in Jira.");
+  if (r.saved.includes("steps")) { t.steps = clean; repFixed(key, "stale"); repFixed(key, "empty"); }
+  for (const f of ["title", "priority", "components", "labels"]) if (r.saved.includes(f)) t.fields[f] = structuredClone(e.now[f]);
+  if (r.saved.includes("title")) repFixed(key, "titles");
+  if (!r.failed) repState.edits.delete(key);
+  const row = repTest(key); if (row) Object.assign(row, { summary: t.fields.title, priority: t.fields.priority, components: t.fields.components, labels: t.fields.labels, old: isOld(t.fields.labels) });
+  repCount();
+  msg(r.failed ? `Not everything was saved. The ${r.failed.field} was refused: ${r.failed.why}` : `${key} was changed in Jira.`);
+  if (repState.test === key && onPage("suite")) again();
+}
+// what changes in the steps, a line for each
+function stepDiff(a, b) {
+  const text = s => [s.action, s.data, s.expected].filter(Boolean).join(" → "), A = cleanSteps(a).map(text), B = b.map(text);
+  const l = [...A.filter(x => !B.includes(x)).map(x => ["rm", "− " + x]), ...B.filter(x => !A.includes(x)).map(x => ["add", "+ " + x])];
+  return l.length ? el("div", { class: "diff" }, l.map(([c, x]) => el("div", { class: c }, x))) : el("span", { translate: "yes" }, tr1("The order of the steps changes."));
+}
+
+// ---- the page
+const repCount = () => setCount("suite", repState.data.all.filter(t => !t.old && repNeeds(t)).length);
+function renderRep() {
+  const d = repState.data; if (!d || !onPage("suite")) return;
+  setRead("suite", d.read_at, () => loadSuite(true)); repCount();
+  if (repState.test) return fill($("#suite"), repOne());
+  const groups = repGroups();
+  if (!["all", "need", "none", "sugg"].includes(repState.at) && !groups.some(g => g.id === repState.at)) repState.at = "all";
+  if (repState.at === "sugg" && repState.by !== "sets") repState.at = "all";
+  const first = repState.by === "folders" && repState.at === "none";
+  if (first && !d.folders.folders.length && !repState.sugg && !localStorage.getItem("rep-nosugg:" + d.project)) { repSuggest(); }
+  fill($("#suite"),
+    d.notes.length ? el("div", { class: "banner" }, d.notes.map(n => el("div", {}, n))) : null, d.set_note && repState.by === "sets" ? el("div", { class: "banner" }, d.set_note) : null,
+    el("div", { class: "rp" }, repSide(groups), el("div", { class: "rp-main" }, repState.by === "sets" ? el("div", { id: "sets-job" }) : null,
+      repState.at === "need" ? repNeed() : repState.at === "sugg" ? setSuggestions() : first && repState.sugg?.list.length ? suggestPage() : repMain(groups))));
+  if (repState.by === "sets") watchSets();
+}
+
+// ---- test sets
+async function startGroup() {
+  repState.at = "sugg";
+  try { await api(`/api/projects/${project()}/testsets/suggest`, { method: "POST" }); } catch (e) { msg(e.message); }
+  renderRep();
+}
+
+async function watchSets() {
+  clearTimeout(setState.timer);
+  const key = project();
+  let p; try { p = await api(`/api/projects/${key}/testsets/progress`); } catch { return; }
+  if (key !== project()) return;
+  const box = $("#sets-job");
+  if (!box) return;
+  if (p.state === "idle" || setState.closed === key + p.started_at) { fill(box); return; }
+  const running = p.state === "running";
+  fill(box, jobRow(p, { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed" }, [p.total ? `${p.done} of ${p.total} parts` : "", p.reused ? `${p.reused} unchanged since the previous run` : "", p.failed ? `${p.failed} failed` : ""], `/api/projects/${key}/testsets/cancel`, () => { setState.closed = key + p.started_at; fill(box); }));
+  if ($("#group-btn")) $("#group-btn").disabled = running;
+  if (running) setState.timer = setTimeout(watchSets, 1500);
+  else if (p.state === "done" && !setState.shown[key + p.started_at]) {
+    setState.shown[key + p.started_at] = true;
+    setState.sel = {};
+    try { setState.sugg = await api(`/api/projects/${key}/testsets/suggestions`); } catch {}
+    renderRep();
+  }
+}
+
+async function changeSet(set, add, remove, suggestion) {
+  try {
+    const r = await api(`/api/projects/${project()}/testsets/${set}/tests`, { method: "POST", body: JSON.stringify({ add, remove, suggestion }) });
+    msg(`${set}: ${[add.length ? `${add.length} added` : "", remove.length ? `${remove.length} removed` : ""].filter(Boolean).join(", ")}${dryNote(r)}.`);
+    if (suggestion) markSugg(suggestion, "applied");
+    if (!r.dry_run) for (const t of repState.data?.all || []) { if (add.includes(t.key) && !t.sets.includes(set)) t.sets.push(set); if (remove.includes(t.key)) t.sets = t.sets.filter(k => k !== set); }
+    renderRep();
+  } catch (e) { msg(e.message); }
+}
+
+async function newSet(name, description, tests, suggestion) {
+  try {
+    const r = await api(`/api/projects/${project()}/testsets`, { method: "POST", body: JSON.stringify({ name, description, tests, suggestion }) });
+    msg(r.key ? `Created ${r.key} "${name}" with ${tests.length} tests.` : `Would create "${name}" with ${tests.length} tests${dryNote(r)}.`);
+    if (suggestion) markSugg(suggestion, "applied");
+    if (r.key) { repState.data.sets.push({ key: r.key, name, status: "" }); for (const t of repState.data.all) if (tests.includes(t.key)) t.sets.push(r.key); if (!suggestion) repState.at = r.key; }
+    renderRep();
+  } catch (e) { msg(e.message); }
+}
+
+function markSugg(id, status) {
+  const s = setState.sugg?.suggestions?.find(x => x.id === id);
+  if (s) s.status = status;
+}
+
+async function suggStatus(id, action) {
+  try { await api(`/api/projects/${project()}/testsets/suggestions/${id}/${action}`, { method: "POST" }); markSugg(id, action === "dismiss" ? "dismissed" : "open"); renderRep(); }
+  catch (e) { msg(e.message); }
+}
+
+async function addToSet(s) {
+  const have = new Set(repState.data.all.filter(t => t.sets.includes(s.key)).map(t => t.key)), l = repState.data.all.filter(t => !t.old && !have.has(t.key)), f = el("input", { list: "set-tests", placeholder: "Key or words from the title" }), picked = [], shown = el("div", { class: "rp-chips" });
+  const draw = () => fill(shown, picked.map(k => el("span", { class: "chip", title: testSummary(k) }, el("b", { translate: "no" }, k), el("button", { type: "button", "aria-label": `Remove ${k}`, onclick: () => { picked.splice(picked.indexOf(k), 1); draw(); } }, "×"))));
+  const take = () => { const q = f.value.trim(); if (!q) return true; const t = l.find(x => x.key.toUpperCase() === q.toUpperCase()) || l.find(x => `${x.key} ${x.summary}` === q) || l.find(x => x.summary.toLowerCase().includes(q.toLowerCase())); if (!t) { f.classList.add("invalid"); return false; } if (!picked.includes(t.key)) picked.push(t.key); f.value = ""; f.classList.remove("invalid"); draw(); return true; };
+  f.addEventListener("change", take);
+  f.addEventListener("keydown", e => { if (e.key === "Enter" && f.value.trim()) { e.preventDefault(); e.stopPropagation(); take(); } });
+  const v = await askForm({ title: `Add tests to ${s.key} in Jira`, ok: "Add in Jira", focus: "input", message: s.name }, [el("datalist", { id: "set-tests" }, l.map(t => el("option", { value: t.key }, t.summary))), askField("Test", f, "Choose a test and press Enter. You can add several."), shown], () => take() && picked.length ? picked : (f.focus(), null));
+  if (v) changeSet(s.key, v, []);
+}
+
+async function newSetDialog() {
+  const why = el("input", { type: "text" });
+  const name = await ask("The set starts empty. You add the tests afterwards.", { title: "New test set", ok: "Create in Jira", needs: { kinds: ["set"] }, input: { label: "Name", required: true, placeholder: "Name, e.g. Checkout – smoke" }, extra: askField("Purpose (optional)", why) });
+  if (name) newSet(name.trim(), why.value.trim(), []);
+}
+
+function setSuggestions() {
+  const g = setState.sugg, l = g?.suggestions || [], open = l.filter(s => s.status === "open"), done = l.filter(s => s.status !== "open");
+  return [el("p", { class: "rp-p" }, el("b", {}, "Suggested sets"), g ? el("span", { class: "muted" }, ` · made ${ago(g.checked_at)}`) : null),
+    g?.failed_parts ? el("div", { class: "banner" }, `${g.failed_parts} part(s) failed`, g.why ? [" ", reasonOf("Reason: " + g.why)] : null) : null,
+    open.length ? open.map(suggCard) : el("div", { class: "empty" }, g ? "No open suggestions." : "The AI has not suggested any groups yet. Select Suggest groups to start."),
+    done.length ? el("details", {}, el("summary", { class: "muted" }, `${done.length} applied or dismissed`), done.map(suggCard)) : null];
+}
+
+function suggCard(s) {
+  const sel = setState.sel[s.id] ||= { tests: new Set(s.tests), name: s.name };
+  const open = s.status === "open";
+  const reasons = Object.fromEntries((s.reasons || []).map(r => [r.test, r.reason]));
+  const title = { new_set: "New set", add: `Add to ${s.set}`, remove: `Remove from ${s.set}` }[s.kind];
+  const chosen = () => s.tests.filter(t => sel.tests.has(t));
+  const apply = async () => {
+    const ts = chosen();
+    if (!ts.length) return msg("Select at least one test.");
+    const name = sel.name.trim() || s.name;
+    const q = { new_set: [`Create the test set "${name}" in Jira?`, "Create in Jira"], add: [`Add the tests to ${s.set} in Jira?`, "Add"], remove: [`Remove the tests from ${s.set} in Jira?`, "Remove"] }[s.kind];
+    if (!(await ask(`Tests: ${ts.join(", ")}.`, { title: q[0], ok: q[1], danger: s.kind === "remove", needs: s.kind === "new_set" ? { kinds: ["set"] } : null }))) return;
+    if (s.kind === "new_set") newSet(sel.name.trim() || s.name, s.purpose || "", ts, s.id);
+    else if (s.kind === "add") changeSet(s.set, ts, [], s.id);
+    else changeSet(s.set, [], ts, s.id);
+  };
+  return el("div", { class: "card", style: open ? "" : "opacity:.6" },
+    el("div", { class: "draft-head" },
+      el("div", { class: "grow" },
+        el("span", { class: "ftype" }, title), " ", s.source === "rule" ? el("span", { class: "ftype" }, "rule") : el("span", { class: "ftype" }, "AI"), " ",
+        s.kind === "new_set" && open ? el("input", { value: sel.name, style: "min-width:280px; font-weight:600", oninput: e => { sel.name = e.target.value; } })
+          : el("b", {}, s.kind === "new_set" ? s.name : `${s.set} ${s.name}`),
+        s.purpose ? el("div", { class: "muted", style: "margin-top:4px" }, s.purpose) : null),
+      el("div", { class: "actions" }, open ? [
+        el("button", { class: "primary", onclick: apply }, s.kind === "new_set" ? "Create in Jira" : s.kind === "add" ? "Add tests" : "Remove"),
+        el("button", { onclick: () => suggStatus(s.id, "dismiss") }, "Dismiss")]
+        : [el("span", { class: "status" }, s.status), el("button", { class: "small", onclick: () => suggStatus(s.id, "reopen") }, "Reopen")])),
+    el("div", { class: "pick" }, s.tests.map(t => {
+      const box = el("input", { type: "checkbox", ...(sel.tests.has(t) ? { checked: "" } : {}), ...(open ? {} : { disabled: "" }),
+        onchange: e => { e.target.checked ? sel.tests.add(t) : sel.tests.delete(t); e.target.parentNode.classList.toggle("off", !e.target.checked); } });
+      return el("label", { class: sel.tests.has(t) ? "" : "off", title: reasons[t] || "" }, box, el("span", {}, el("b", {}, t), " ", testSummary(t),
+        reasons[t] ? el("div", { class: "muted", style: "font-size:12px" }, reasons[t]) : null));
+    })));
 }
 
 async function scriptDialog(c, fw) {
-  const key = project(), d = suiState.data;
+  const key = project(), d = repState.data;
   const dlg = el("dialog", { class: "bugdlg scriptdlg", "aria-label": `Automation draft for ${c.key}` });
   const body = el("div", { class: "bug-body" });
   const pick = el("select", { "aria-label": "Framework", onchange: e => { try { localStorage.setItem("automation-fw", e.target.value); } catch {} draft(e.target.value); } },
@@ -8969,189 +9419,6 @@ function stdDiff(a, b, tag) {
   return out;
 }
 
-// ------------------------------------------------------------ test sets
-const setState = { view: null, sugg: null, project: null, timer: null, shown: {}, closed: null, adding: null, sel: {}, error: "" };
-
-async function loadSets() {
-  const key = project();
-  if (!key) return;
-  if (setState.project !== key) Object.assign(setState, { project: key, view: null, sugg: null, sel: {}, adding: null });
-  if (!setState.view) {
-    renderSets("Reading test sets from Jira…");
-    try {
-      const [v, sg] = await Promise.all([api(`/api/projects/${key}/testsets`, { fresh: setState.fresh }), api(`/api/projects/${key}/testsets/suggestions`)]);
-      setState.fresh = false;
-      if (key !== project()) return;
-      setState.view = v; setState.sugg = sg;
-    } catch (e) { if (key === project()) { setState.error = e.message; renderSets(); } return; }
-  }
-  setState.error = "";
-  renderSets();
-  watchSets();
-}
-
-async function reloadSets() { setState.view = null; setState.fresh = true; await loadSets(); }
-
-async function startGroup() {
-  try { await api(`/api/projects/${project()}/testsets/suggest`, { method: "POST" }); } catch (e) { msg(e.message); }
-  watchSets();
-}
-
-async function watchSets() {
-  clearTimeout(setState.timer);
-  const key = project();
-  let p; try { p = await api(`/api/projects/${key}/testsets/progress`); } catch { return; }
-  if (key !== project()) return;
-  const box = $("#sets-job");
-  if (!box) return;
-  if (p.state === "idle" || setState.closed === key + p.started_at) { fill(box); return; }
-  const running = p.state === "running";
-  fill(box, jobRow(p, { done: "✓ Grouping finished", cancelled: "Grouping cancelled", failed: "✗ Grouping failed" }, [p.total ? `${p.done} of ${p.total} parts` : "", p.reused ? `${p.reused} unchanged since the previous run` : "", p.failed ? `${p.failed} failed` : ""], `/api/projects/${key}/testsets/cancel`, () => { setState.closed = key + p.started_at; fill(box); }));
-  if ($("#group-btn")) $("#group-btn").disabled = running;
-  if (running) setState.timer = setTimeout(watchSets, 1500);
-  else if (p.state === "done" && !setState.shown[key + p.started_at]) {
-    setState.shown[key + p.started_at] = true;
-    setState.sel = {};
-    try { setState.sugg = await api(`/api/projects/${key}/testsets/suggestions`); } catch {}
-    renderSets(); watchSets();
-  }
-}
-
-const testSummary = k => (setState.view?.tests || []).find(t => t.key === k)?.summary || setState.sugg?.summaries?.[k] || "";
-const dryNote = r => r.dry_run ? " (dry run: nothing was changed in Jira)" : "";
-
-async function changeSet(set, add, remove, suggestion) {
-  try {
-    const r = await api(`/api/projects/${project()}/testsets/${set}/tests`, { method: "POST", body: JSON.stringify({ add, remove, suggestion }) });
-    msg(`${set}: ${[add.length ? `${add.length} added` : "", remove.length ? `${remove.length} removed` : ""].filter(Boolean).join(", ")}${dryNote(r)}.`);
-    if (suggestion) markSugg(suggestion, "applied");
-    await reloadSets();
-  } catch (e) { msg(e.message); }
-}
-
-async function newSet(name, description, tests, suggestion) {
-  try {
-    const r = await api(`/api/projects/${project()}/testsets`, { method: "POST", body: JSON.stringify({ name, description, tests, suggestion }) });
-    msg(r.key ? `Created ${r.key} "${name}" with ${tests.length} tests.` : `Would create "${name}" with ${tests.length} tests${dryNote(r)}.`);
-    if (suggestion) markSugg(suggestion, "applied");
-    await reloadSets();
-  } catch (e) { msg(e.message); }
-}
-
-function markSugg(id, status) {
-  const s = setState.sugg?.suggestions?.find(x => x.id === id);
-  if (s) s.status = status;
-}
-
-async function suggStatus(id, action) {
-  try { await api(`/api/projects/${project()}/testsets/suggestions/${id}/${action}`, { method: "POST" }); markSugg(id, action === "dismiss" ? "dismissed" : "open"); renderSets(); }
-  catch (e) { msg(e.message); }
-}
-
-function setCard(s) {
-  const key = project(), v = setState.view;
-  const inSet = new Set(s.tests.map(t => t.key));
-  const input = el("input", { list: "set-tests", placeholder: "Add a test: key or words from its title", style: "min-width:280px" });
-  const add = () => {
-    const q = input.value.trim(); if (!q) return;
-    const t = v.tests.find(x => x.key.toUpperCase() === q.toUpperCase()) || v.tests.find(x => `${x.key} ${x.summary}` === q)
-           || v.tests.filter(x => x.summary.toLowerCase().includes(q.toLowerCase())).find(x => !inSet.has(x.key));
-    if (!t) return msg(`No test matches "${q}".`);
-    if (inSet.has(t.key)) return msg(`${t.key} is already in ${s.key}.`);
-    ask(`Add ${t.key} ("${t.summary}") to ${s.key} in Jira?`, { title: "Add to test set", ok: "Add" }).then(y => y && changeSet(s.key, [t.key], []));
-  };
-  input.onkeydown = e => { if (e.key === "Enter") add(); };
-  return el("div", { class: "card" },
-    el("div", { class: "draft-head" },
-      el("div", {}, jk(s.key), " ", s.name, " ", el("span", { class: "status" }, s.status), el("span", { class: "muted" }, ` · ${s.tests.length} test${s.tests.length === 1 ? "" : "s"}`)),
-      el("div", { class: "actions" }, input, el("button", { class: "small", onclick: add }, "Add"))),
-    s.tests.length ? el("div", { class: "chips" }, s.tests.map(t => el("span", { class: "chip", title: t.summary },
-      el("b", {}, t.key), " ", t.summary.length > 48 ? t.summary.slice(0, 46) + "…" : t.summary,
-      el("button", { title: `Remove ${t.key} from ${s.key}`, onclick: async () => { if (await ask(`Remove ${t.key} from ${s.key}?`, { title: "Remove from test set", ok: "Remove", danger: true })) changeSet(s.key, [], [t.key]); } }, "×"))))
-      : el("div", { class: "muted", style: "margin-top:6px" }, "No tests in this set yet."));
-}
-
-function newSetForm() {
-  const v = setState.view;
-  const name = el("input", { placeholder: "Name, e.g. Checkout – smoke", style: "min-width:260px" });
-  const desc = el("input", { placeholder: "Purpose (optional)", style: "min-width:320px" });
-  const keys = el("input", { placeholder: "Test keys, comma separated (optional)", style: "min-width:320px" });
-  return el("div", { class: "card" }, el("b", {}, "New test set"),
-    el("div", { class: "fbar", style: "margin:8px 0 0" }, name, desc, keys,
-      el("button", { class: "primary", onclick: async () => {
-        if (!name.value.trim()) return msg("Enter a name for the set.");
-        const ts = keys.value.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
-        const bad = ts.filter(k => !v.tests.some(t => t.key === k));
-        if (bad.length) return msg(`Not tests of this project: ${bad.join(", ")}`);
-        if (!(await ask(ts.length ? `Tests: ${ts.join(", ")}.` : "The set starts empty.", { title: `Create the test set "${name.value.trim()}" in Jira?`, ok: "Create in Jira", needs: { kinds: ["set"] } }))) return;
-        setState.adding = null; newSet(name.value.trim(), desc.value.trim(), ts);
-      } }, "Create in Jira"),
-      el("button", { onclick: () => { setState.adding = null; renderSets(); } }, "Cancel")));
-}
-
-function suggCard(s) {
-  const sel = setState.sel[s.id] ||= { tests: new Set(s.tests), name: s.name };
-  const open = s.status === "open";
-  const reasons = Object.fromEntries((s.reasons || []).map(r => [r.test, r.reason]));
-  const title = { new_set: "New set", add: `Add to ${s.set}`, remove: `Remove from ${s.set}` }[s.kind];
-  const chosen = () => s.tests.filter(t => sel.tests.has(t));
-  const apply = async () => {
-    const ts = chosen();
-    if (!ts.length) return msg("Select at least one test.");
-    const name = sel.name.trim() || s.name;
-    const q = { new_set: [`Create the test set "${name}" in Jira?`, "Create in Jira"], add: [`Add the tests to ${s.set} in Jira?`, "Add"], remove: [`Remove the tests from ${s.set} in Jira?`, "Remove"] }[s.kind];
-    if (!(await ask(`Tests: ${ts.join(", ")}.`, { title: q[0], ok: q[1], danger: s.kind === "remove", needs: s.kind === "new_set" ? { kinds: ["set"] } : null }))) return;
-    if (s.kind === "new_set") newSet(sel.name.trim() || s.name, s.purpose || "", ts, s.id);
-    else if (s.kind === "add") changeSet(s.set, ts, [], s.id);
-    else changeSet(s.set, [], ts, s.id);
-  };
-  return el("div", { class: "card", style: open ? "" : "opacity:.6" },
-    el("div", { class: "draft-head" },
-      el("div", { class: "grow" },
-        el("span", { class: "ftype" }, title), " ", s.source === "rule" ? el("span", { class: "ftype" }, "rule") : el("span", { class: "ftype" }, "AI"), " ",
-        s.kind === "new_set" && open ? el("input", { value: sel.name, style: "min-width:280px; font-weight:600", oninput: e => { sel.name = e.target.value; } })
-          : el("b", {}, s.kind === "new_set" ? s.name : `${s.set} ${s.name}`),
-        s.purpose ? el("div", { class: "muted", style: "margin-top:4px" }, s.purpose) : null),
-      el("div", { class: "actions" }, open ? [
-        el("button", { class: "primary", onclick: apply }, s.kind === "new_set" ? "Create in Jira" : s.kind === "add" ? "Add tests" : "Remove"),
-        el("button", { onclick: () => suggStatus(s.id, "dismiss") }, "Dismiss")]
-        : [el("span", { class: "status" }, s.status), el("button", { class: "small", onclick: () => suggStatus(s.id, "reopen") }, "Reopen")])),
-    el("div", { class: "pick" }, s.tests.map(t => {
-      const box = el("input", { type: "checkbox", ...(sel.tests.has(t) ? { checked: "" } : {}), ...(open ? {} : { disabled: "" }),
-        onchange: e => { e.target.checked ? sel.tests.add(t) : sel.tests.delete(t); e.target.parentNode.classList.toggle("off", !e.target.checked); } });
-      return el("label", { class: sel.tests.has(t) ? "" : "off", title: reasons[t] || "" }, box, el("span", {}, el("b", {}, t), " ", testSummary(t),
-        reasons[t] ? el("div", { class: "muted", style: "font-size:12px" }, reasons[t]) : null));
-    })));
-}
-
-function renderSets(busy) {
-  const v = setState.view, g = setState.sugg;
-  setRead("sets", v?.read_at || (v && (v.read_at = new Date().toISOString())), reloadSets, !v && !!busy);
-  if (!v) return fill($("#sets"), busy || !setState.error ? el("div", { class: "empty" }, busy || "Could not read the test sets.") : errorBox(setState.error));
-  const open = (g?.suggestions || []).filter(s => s.status === "open"), done = (g?.suggestions || []).filter(s => s.status !== "open");
-  fill($("#sets"), el("div", {},
-    el("datalist", { id: "set-tests" }, v.tests.map(t => el("option", { value: t.key }, t.summary))),
-    v.note ? el("div", { class: "banner" }, v.note) : null,
-    el("div", { class: "toolbar" },
-      el("b", {}, plural(v.sets.length, "test set")), el("span", { class: "muted" }, plural(v.tests.length, "test")),
-      v.tests_in_no_set ? el("span", { class: "s-mid" }, `${v.tests_in_no_set} in no set`) : null,
-      v.set_type ? el("span", { class: "muted", title: `Issue type "${v.set_type}" · members via ${v.mode === "xray" ? "Xray" : "issue links"}` }, `(${v.set_type})`) : null,
-      el("span", { class: "grow" }),
-      el("button", { onclick: () => { setState.adding = true; renderSets(); }, ...(v.set_type ? {} : { disabled: "" }) }, "New set"),
-      el("button", { id: "group-btn", class: "primary", onclick: startGroup, title: "The AI suggests new sets, tests to add to an existing set, a smoke set and an NCR regression set" }, "Suggest groups")),
-    el("div", { id: "sets-job" }),
-    setState.adding ? newSetForm() : null,
-    g ? el("div", {},
-      el("h3", {}, "Suggestions", el("span", { class: "muted", style: "font-weight:normal; font-size:13px" }, ` · made ${ago(g.checked_at)}${g.failed_parts ? ` · ${g.failed_parts} part(s) failed` : ""}`)),
-      g.failed_parts && g.why ? el("div", { class: "banner" }, reasonOf("Reason: " + g.why)) : null,
-      open.length ? open.map(suggCard) : el("div", { class: "muted", style: "margin-bottom:12px" }, "No open suggestions."),
-      done.length ? el("details", {}, el("summary", { class: "muted" }, `${done.length} applied or dismissed`), done.map(suggCard)) : null)
-      : null,
-    el("h3", {}, "Existing sets"),
-    v.sets.length ? v.sets.map(setCard) : el("div", { class: "muted" }, v.set_type ? "This project has no test sets yet." : "No test set issue type found.")));
-  if (busy) msg(busy);
-}
-
 // Show a run that is still going (e.g. after reopening the window or switching projects).
 async function resumeJob() {
   const key = project(); jobProject = null; clearTimeout(jobTimer); fill($("#job")); $("#analyze").disabled = false;
@@ -10637,7 +10904,8 @@ async function knImportApply(mode) {
     const d = await api(`/api/projects/${key}/knowledge/import`, { method: "POST", body: JSON.stringify({ data: imp.data, mode }) });
     knState.data = d; knState.imp = null;
     const words = knChanges(d.imported || {});
-    msg(words ? `Imported: ${words}.` : "Imported: nothing changed.");
+    const nf = d.imported?.folders || 0; repState.data = null;
+    msg([words ? `Imported: ${words}.` : nf ? "" : "Imported: nothing changed.", nf ? "The folders of the test repository were taken over." : ""].filter(Boolean).map(x => tr1(x)).join(" "));
   } catch (e) { msg("Error: " + e.message); }
   knState.busy = null; renderKnowledge();
 }
@@ -10671,6 +10939,7 @@ function knImportPreview() {
       f.exported_at ? el("span", {}, ` · exported ${ago(f.exported_at)}`) : null,
       el("span", {}, ` · ${plural(f.entries, "entry", "entries")}`)),
     p.other_project ? el("p", { class: "kn-imp-warn" }, `⚠ This file contains the knowledge of project ${f.project}, not ${key}.`) : null,
+    p.folders ? el("p", {}, "The file also has folders of the test repository that are not here. They are added; tests that are in a folder here stay there.") : null,
     p.same ? el("p", { class: "kn-ok" }, "✓ The file matches the current knowledge.")
       : !p.changes ? el("p", {}, "The file contains nothing new.")
       : [el("p", {}, el("b", {}, `Changes on import: ${knChanges(m)}.`), m.conflicts ? el("span", { class: "muted" }, ` ${plural(m.conflicts, "entry", "entries")} changed on both sides; your version is kept.`) : null),
@@ -10680,7 +10949,7 @@ function knImportPreview() {
         knImpGroup(m.details, "conflict", "Changed on both sides (your version is kept)", "your version → file version")],
     !p.same && !p.common ? el("p", { class: "muted kn-share-note" }, "This file is not based on a version you exported or imported earlier. None of your entries are removed, and where both versions contain an entry, yours is kept.") : null,
     el("div", { class: "row kn-imp-acts" },
-      p.changes ? el("button", { class: "primary", onclick: () => knImportApply("merge"), ...(busy ? { disabled: "" } : {}) }, busy ? "Importing…" : "Import") : null,
+      p.changes || p.folders ? el("button", { class: "primary", onclick: () => knImportApply("merge"), ...(busy ? { disabled: "" } : {}) }, busy ? "Importing…" : "Import") : null,
       replace, el("span", { class: "grow" }), cancel));
 }
 
@@ -10693,7 +10962,7 @@ function knShareBar(fileInput) {
     s.unshared && (ex || im) ? el("span", { class: "s-mid" }, "Some changes have not been exported yet.") : null,
     el("span", { class: "grow" }), fileInput,
     menuBtn("Share with the team ▾", [
-      { label: "Export knowledge file", hint: "A file to send through your team's usual channel: Teams, email or a shared folder.", href: `/api/projects/${key}/knowledge/export`, download: "", onclick: refresh },
+      { label: "Export knowledge file", hint: "A file to send through your team's usual channel: Teams, email or a shared folder. It also has the folders of the test repository.", href: `/api/projects/${key}/knowledge/export`, download: "", onclick: refresh },
       { label: "Import knowledge file…", hint: "Merges a team member's file into this project. You review all changes before they are applied.", onclick: () => fileInput.click() }]));
 }
 
@@ -11848,13 +12117,14 @@ function edit(d, card) {
   } }));
 }
 // The steps of a test as a table to edit: { box, draw, clean }. `was`: the steps before; those
-// that are not among them are marked.
+// that are not among them are marked. `on` gets the steps after each change.
 const cleanSteps = l => l.map(s => ({ action: s.action.trim(), data: (s.data || "").trim(), expected: s.expected.trim() })).filter(s => s.action || s.expected || s.data);
-function stepEditor(list, before) {
+function stepEditor(list, before, on) {
   const sig = s => [s.action, s.data || "", s.expected].map(x => x.trim()).join("\n"), was = before && new Set(before.map(sig));
   const steps = list.map(s => ({ data: "", ...s })), box = el("div");
-  const grow = e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; };
+  const grow = e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; on?.(steps); };
   const draw = (focus) => {
+    on?.(steps);
     fill(box, el("table", { class: "step-edit" },
       el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", { class: "col-data" }, "Test data"), el("th", {}, "Expected result"), el("th", {}))),
       el("tbody", {}, steps.map((st, i) => el("tr", { class: was && !was.has(sig(st)) ? "st-new" : null },

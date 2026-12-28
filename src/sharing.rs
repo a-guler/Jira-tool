@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::analyzer::{fingerprint, Analyzer};
 use crate::knowledge::{BRIEF_FIELDS, MAX_ITEMS};
+use crate::repository::{Change, Folders, Tree};
 use crate::store::now;
 
 pub const FORMAT: &str = "jira-test-assistant-knowledge";
@@ -437,6 +438,10 @@ impl Analyzer {
         for l in LISTS {
             file[*l] = mine[*l].clone();
         }
+        let folders = crate::repository::folders(&self.store, project)?;
+        if !folders.folders.is_empty() {
+            file["test_folders"] = json!(folders.trees(""));
+        }
         Ok(file)
     }
 
@@ -450,6 +455,23 @@ impl Analyzer {
                 .find(|s| s["hash"] == h.as_str())
                 .map(|s| s["knowledge"].clone())
         })
+    }
+
+    /// The folders of the test repository in a file, and how many of them and of their tests are
+    /// not in yours. Those of another project say nothing here.
+    fn shared_folders(&self, project: &str, file: &Value) -> Result<(Vec<Tree>, usize)> {
+        let of = file["project"].as_str().unwrap_or_default();
+        let Some(v) = file.get("test_folders").filter(|_| of == project) else {
+            return Ok((vec![], 0));
+        };
+        let new: Vec<Tree> = serde_json::from_value(v.clone())
+            .map_err(|_| anyhow::anyhow!("the test folders in the file cannot be read"))?;
+        let mut theirs = Folders::default();
+        theirs.change(Change::Fill {
+            folders: new.clone(),
+        })?;
+        let n = crate::repository::folders(&self.store, project)?.lacks(&theirs);
+        Ok((new, n))
     }
 
     /// What importing a file would change: merged (the default) and replacing yours with it.
@@ -466,6 +488,7 @@ impl Analyzer {
             "same": hash(&theirs) == hash(&mine),
             "common": base.is_some(),
             "changes": hash(&merged) != hash(&mine),
+            "folders": self.shared_folders(project, file)?.1,
             "merge": st.json(false),
             "replace": rep.json(false),
         }))
@@ -487,8 +510,12 @@ impl Analyzer {
         {
             bail!("{l}: at most {MAX_ITEMS} entries");
         }
+        let (folders, new) = self.shared_folders(project, file)?;
         if hash(&merged) != hash(&mine) {
             self.apply_shared(project, &merged)?;
+        }
+        if new > 0 || replace && !folders.is_empty() {
+            crate::repository::import_folders(&self.store, project, &folders, replace)?;
         }
         let by = f.info["exported_by"].as_str().unwrap_or_default();
         let mut ex = self.exchange(project);
@@ -500,6 +527,7 @@ impl Analyzer {
         self.put_exchange(project, &ex)?;
         let mut view = self.knowledge_view(project)?;
         view["imported"] = st.json(true);
+        view["imported"]["folders"] = json!(new);
         Ok(view)
     }
 }

@@ -627,6 +627,7 @@ impl Analyzer {
                     MAX_RELEASE_ISSUES,
                 )
                 .await?;
+            self.unlink_obsolete(project, &mut issues).await;
             if v.release_date.is_empty() {
                 if issues.is_empty() {
                     continue;

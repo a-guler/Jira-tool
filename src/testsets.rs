@@ -318,7 +318,8 @@ impl Analyzer {
     pub async fn suggest_test_sets(&self, project: &str, tracker: &Tracker) -> Result<Value> {
         tracker.attach_meter(self.ai.meter(), self.s.ai_token_budget);
         tracker.stage(Stage::Fetch);
-        let d = self.load_test_sets(project).await?;
+        let mut d = self.load_test_sets(project).await?;
+        d.tests.retain(|t| !crate::repository::obsolete(&t.labels));
         let cov = coverage_map(&d.reqs, &d.tests);
         let test_keys: BTreeSet<String> = d.tests.iter().map(|t| t.key.clone()).collect();
         let mut out: Vec<Value> = Vec::new();

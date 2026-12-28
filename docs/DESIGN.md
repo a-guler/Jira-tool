@@ -249,6 +249,17 @@ the first unreleased one in Jira's order; the project's versions are read once p
 (the story's as they are), empty (none) or a version name. Results per test: fix_versions, steps,
 warnings; a note on the draft records them.
 
+### Test repository (`repository.rs`)
+
+Folders are a setting `folders:{project}` (list of folders with parent, map test → folder; at most
+500 folders, 6 levels), changed through one tagged `Change`. They are not data of an analysis, so a
+project reset keeps them; they travel in the knowledge file as `test_folders` and an import only adds
+folders and places tests that have none. `suggest` builds them without the AI: one per component,
+large ones divided by epic. `edit_test` compares the values the page was opened with (`was`,
+`steps_were`) with Jira and refuses on a difference; fields are written one by one, so a refusal in
+between is reported with what was saved. Labels starting with *obsol* mark a test as obsolete:
+`coverage_map`, linked tests, sprint, sign-off, chain, release lines and test sets leave it out.
+
 ### Test sets (`testsets.rs`)
 
 Set type: `test_set_type` matched against the project's issue types, else a type named like
@@ -1462,6 +1473,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/link-rules/check`, `GET …/link-rules/suggest` | Link rules: issues that do not follow them, change links, suggestions |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `POST /api/projects/{key}/executions` `{tests, into?, summary, version, plan, assignee, due}`, `GET /api/waiting?project=`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, tests into a new or open execution, what waits in runs and releases, changes made in Jira |
+| `POST …/repository/folders`, `POST …/repository/suggest`, `GET …/repository/find`, `GET/PUT …/repository/tests/{test}` | Test repository: folders, search in steps, one test |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
 | `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |

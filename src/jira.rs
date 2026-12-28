@@ -487,6 +487,7 @@ pub fn is_precondition_name(name: &str) -> bool {
 /// A change to an issue field, from an accepted suggestion.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldChange {
+    Title(String),
     Components(Vec<String>),
     Priority(String),
     Severity(String),
@@ -499,6 +500,7 @@ impl FieldChange {
     /// The field, for a message.
     pub fn name(&self) -> &'static str {
         match self {
+            FieldChange::Title(_) => "title",
             FieldChange::Components(_) => "components",
             FieldChange::Priority(_) => "priority",
             FieldChange::Severity(_) => "severity",
@@ -3085,6 +3087,7 @@ impl JiraApi for JiraClient {
         };
         let names = |v: &[String]| v.iter().map(|n| json!({"name": n})).collect::<Vec<_>>();
         match change {
+            FieldChange::Title(t) => self.send(put(json!({"summary": t}))).await?,
             FieldChange::Components(c) => self.send(put(json!({"components": names(c)}))).await?,
             FieldChange::Priority(p) => {
                 let p = self.priority_name(None, p).await;

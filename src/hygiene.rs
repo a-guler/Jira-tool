@@ -284,8 +284,17 @@ impl Analyzer {
 
     /// The test suite's health checks and its automation candidates.
     pub async fn test_suite(&self, project: &str) -> Result<Value> {
-        let d = self.load_test_sets(project).await?;
-        let recent = self.recent_execution_runs(project, "").await;
+        let (d, recent) = tokio::join!(
+            self.load_sets(project, false),
+            self.recent_execution_runs(project, ""),
+        );
+        let mut d = d?;
+        // no longer used: listed, but nothing about them needs attention
+        let (old, tests) = {
+            let all = std::mem::take(&mut d.tests).into_iter();
+            all.partition::<Vec<Issue>, _>(|t| crate::repository::obsolete(&t.labels))
+        };
+        d.tests = tests;
         let execs = recent.runs;
         let hist = histories(&execs);
         let report = self.store.latest_report(project).ok().flatten();
@@ -410,6 +419,7 @@ impl Analyzer {
 
         // not run lately (tests made in the last week are new, not forgotten)
         let mut v = vec![];
+        let mut in_xray: BTreeMap<String, String> = BTreeMap::new();
         if !execs.is_empty() {
             let fresh = |t: &Issue| {
                 let created = crate::dates::day(&t.created);
@@ -431,6 +441,7 @@ impl Analyzer {
                 };
                 v.push(item(t, note));
             }
+            in_xray = known.into_iter().flatten().collect();
         }
         checks.push(("not_run", v));
 
@@ -568,7 +579,7 @@ impl Analyzer {
                     "summary": summary.get(key).copied().or(s["test_summary"].as_str()).unwrap_or_default(),
                     "note": format!("Story {} changed {}", s["story"].as_str().unwrap_or_default(),
                         s["changed_at"].as_str().unwrap_or_default().get(..10).unwrap_or_default()),
-                    "story": s["story"],
+                    "story": s["story"], "stale": s,
                 }))
             })
             .collect();
@@ -579,6 +590,15 @@ impl Analyzer {
             .flat_map(|(_, v)| v.iter().filter_map(|i| i["key"].as_str()))
             .collect::<BTreeSet<&str>>()
             .len();
+        let mut flags: HashMap<String, Vec<&str>> = HashMap::new();
+        for (id, v) in &checks {
+            for key in v.iter().filter_map(|i| i["key"].as_str()) {
+                let of = flags.entry(key.to_string()).or_default();
+                if !of.contains(id) {
+                    of.push(id);
+                }
+            }
+        }
         let checks: Vec<Value> = checks
             .into_iter()
             .map(|(id, mut v)| {
@@ -645,8 +665,53 @@ impl Analyzer {
             .map(|(_, v)| v)
             .collect();
 
+        // every test in short, and what they are sorted by
+        let epics = self.epic_names(&d.reqs).await;
+        let last = |t: &Issue| -> Value {
+            let seen = hist.get(&t.key).and_then(|h| h.first());
+            let status = seen.map(|(_, s)| s).or(in_xray.get(&t.key));
+            match status.filter(|s| is_result(s)) {
+                Some(s) => json!({"kind": crate::run_status::kind(s), "status": s}),
+                None => Value::Null,
+            }
+        };
+        let mut sets_of: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (set, tests) in &d.members {
+            for t in tests {
+                sets_of.entry(t).or_default().push(set);
+            }
+        }
+        let row = |t: &Issue, old: bool| -> Value {
+            let stories = stories_of.get(t.key.as_str());
+            json!({
+                "key": t.key, "summary": t.summary, "priority": t.priority,
+                "components": t.components, "labels": t.labels, "last": last(t), "old": old,
+                "stories": stories.into_iter().flatten().map(|s| &s.key).collect::<Vec<_>>(),
+                "sets": sets_of.get(t.key.as_str()).cloned().unwrap_or_default(),
+                "flags": flags.get(&t.key).cloned().unwrap_or_default(),
+            })
+        };
+        let mut all: Vec<Value> = d.tests.iter().map(|t| row(t, false)).collect();
+        all.extend(old.iter().map(|t| row(t, true)));
+        let stories: serde_json::Map<String, Value> = d
+            .reqs
+            .iter()
+            .map(|r| {
+                let v = json!({"summary": r.summary, "components": r.components,
+                               "epic": epics.get(&r.parent)});
+                (r.key.clone(), v)
+            })
+            .collect();
+        let sets = d
+            .sets
+            .iter()
+            .map(|s| json!({"key": s.key, "name": s.summary, "status": s.status}));
+
         Ok(json!({
             "project": project,
+            "all": all, "stories": stories, "sets": sets.collect::<Vec<_>>(),
+            "set_type": d.set_type, "set_note": d.note,
+            "folders": crate::repository::folders(&self.store, project)?,
             "tests": d.tests.len(),
             "healthy": d.tests.len().saturating_sub(with_problems),
             "executions": execs.len(),

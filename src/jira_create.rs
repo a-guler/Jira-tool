@@ -307,6 +307,7 @@ impl JiraClient {
         }
         for change in &new.fields {
             let (id, forms) = match change {
+                FieldChange::Title(t) => ("summary".to_string(), vec![json!(t)]),
                 FieldChange::Components(c) => ("components".to_string(), vec![names(c)]),
                 FieldChange::AffectsVersions(v) => ("versions".to_string(), vec![names(v)]),
                 FieldChange::Priority(p) => ("priority".to_string(), vec![json!({ "name": p })]),
