@@ -622,6 +622,18 @@ impl Analyzer {
         }
     }
 
+    /// What can be changed on a test, or why its steps cannot be.
+    pub(crate) async fn editable(&self, test: &str) -> Result<(Fields, Vec<TestStep>)> {
+        let (issue, own) = tokio::join!(self.issue(test), self.jira.precondition_text(test));
+        let issue = issue?;
+        let mut fields = Fields::of(&issue);
+        fields.preconditions = own.unwrap_or_default().map(|t| t.trim().to_string());
+        match self.steps_place(&issue).await {
+            Steps::Tool(l) | Steps::Description(l) => Ok((fields, l)),
+            Steps::Fixed(_, why) => bail!("{why}"),
+        }
+    }
+
     /// One test with all that is shown and can be changed on its page.
     pub async fn repository_test(&self, test: &str) -> Result<Value> {
         let project = crate::last_results::project_of(test).to_string();

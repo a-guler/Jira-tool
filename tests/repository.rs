@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use jira_test_assistant::ai::Ai;
 use jira_test_assistant::analyzer::{coverage_map, Analyzer};
 use jira_test_assistant::config::Settings;
 use jira_test_assistant::demo::{DemoAi, DemoJira};
@@ -377,4 +378,96 @@ async fn preconditions_are_changed_where_jira_has_a_field() {
     let edit = serde_json::from_value(json!({"was": t["fields"], "now": now})).unwrap();
     let why = a.edit_test("SHOP", "SHOP-102", edit).await.unwrap_err();
     assert!(why.to_string().contains("meanwhile"), "{why}");
+}
+
+#[tokio::test]
+async fn one_message_changes_the_tests_it_concerns() {
+    let s = Served::new(Settings::demo()).await;
+    let ask = |text: &str, keys: &[&str]| {
+        let tests = keys
+            .iter()
+            .map(|k| json!({"test": k, "stories": ["SHOP-2"]}));
+        json!({"text": text, "tests": tests.collect::<Vec<_>>()})
+    };
+    let path = "/repository/ai";
+    let said = "The button is now called Sign in. Use it.";
+    let keys = ["SHOP-102", "SHOP-107", "SHOP-9999"];
+    let (code, r) = s.send(false, path, ask(said, &keys)).await;
+    assert_eq!(code, 200, "{r}");
+    let changed = r["changed"].as_array().unwrap();
+    let c = changed.iter().find(|c| c["test"] == "SHOP-102").unwrap();
+    assert_eq!(c["changes"].as_array().unwrap().len(), 1, "{r}");
+    // every test is answered for, also the one that does not exist
+    let n = |k: &str| r[k].as_array().unwrap().len();
+    assert_eq!(n("changed") + n("same") + n("failed"), 3, "{r}");
+    assert_eq!(r["failed"][0]["test"], "SHOP-9999");
+    assert_eq!(r["remember"][0]["kind"], "application");
+    // Jira still has the test as it was, and what came back can be saved
+    let now = s.get("/repository/tests/SHOP-102").await;
+    assert_eq!(now["steps"], c["steps_were"]);
+    assert_eq!(now["fields"], c["was"]);
+    let mut fields = c["was"].clone();
+    fields["title"] = c["draft"]["title"].clone();
+    let edit = json!({"was": c["was"], "now": fields, "steps_were": c["steps_were"],
+                      "steps": c["draft"]["steps"]});
+    let (code, saved) = s.send(true, "/repository/tests/SHOP-102", edit).await;
+    assert_eq!(code, 200, "{saved}");
+    assert_eq!(saved["saved"], json!(["steps"]));
+
+    // what is not a request
+    assert_eq!(s.send(false, path, ask(" ", &["SHOP-102"])).await.0, 400);
+    assert_eq!(s.send(false, path, ask(said, &[])).await.0, 400);
+    assert_eq!(s.send(false, path, ask(said, &["OTHER-1"])).await.0, 400);
+    assert_eq!(
+        s.send(false, path, ask(said, &["SHOP-102"; 6])).await.0,
+        400
+    );
+}
+
+/// Answers about one test of three: one twice, and one that nobody asked about.
+struct Forgetful;
+
+#[async_trait::async_trait]
+impl Ai for Forgetful {
+    async fn complete(&self, _: &str, user: &str, _: Option<&Value>) -> anyhow::Result<String> {
+        assert!(user.contains("THE STORIES"));
+        let one = |k: &str, a: &str| {
+            json!({"test": k, "title": "", "note": "Is the page right?",
+                   "steps": [{"action": a, "data": "", "expected": "It opens"}]})
+        };
+        let l = [
+            one("shop-102", "Open it"),
+            one("SHOP-102", "Close it"),
+            one("SHOP-1", "No"),
+        ];
+        Ok(json!({"tests": l, "unchanged": ["SHOP-103"]}).to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_test_the_ai_forgot_is_not_called_unchanged() {
+    let a = Analyzer {
+        s: Settings::demo(),
+        jira: Arc::new(DemoJira::default()),
+        ai: Arc::new(Forgetful),
+        store: Arc::new(Store::open(":memory:").unwrap()),
+        embedder: None,
+    };
+    let l = ["SHOP-102", "SHOP-103", "SHOP-104"].map(|k| {
+        let stories = vec!["SHOP-2".to_string()];
+        jira_test_assistant::ai_edit::Among {
+            test: k.into(),
+            stories,
+            changed: String::new(),
+        }
+    });
+    let r = a.ai_edit_many("SHOP", "Open it", &l).await.unwrap();
+    assert_eq!(r["changed"].as_array().unwrap().len(), 1, "{r}");
+    let c = &r["changed"][0];
+    assert_eq!(c["test"], "SHOP-102");
+    assert_eq!(c["draft"]["steps"][0]["action"], "Open it");
+    assert_eq!(c["draft"]["title"], c["was"]["title"]);
+    assert_eq!(c["note"], "Is the page right?");
+    assert_eq!(r["same"], json!(["SHOP-103"]));
+    assert_eq!(r["failed"][0]["test"], "SHOP-104");
 }

@@ -274,6 +274,12 @@ the step editor (`stepEditor(…, track)`) can show the old text below a step an
 keeps its language. A test published from a standard that may not be sent is refused. Preconditions
 are part of it only when Jira has a text field for them (`JiraApi::precondition_text`).
 
+`ai_edit_many` does the same for up to `MANY` tests in one question (more when their texts are longer
+than `ROOM`). It reads the tests from Jira itself and returns `was` and `steps_were`, so the page can
+save each one through `edit_test`. The answer names every test, as changed or as unchanged; a test it
+names nowhere is in `failed`, not in `same`. The page asks two questions at a time and saves one test
+after the other. A changed story counts as handled only after *Compare with the story*.
+
 ### Test sets (`testsets.rs`)
 
 Set type: `test_set_type` matched against the project's issue types, else a type named like
@@ -1487,7 +1493,7 @@ stories. `usage.prompt_tokens_details.cached_tokens` / `cache_read_input_tokens`
 | `GET/POST …/link-rules/check`, `GET …/link-rules/suggest` | Link rules: issues that do not follow them, change links, suggestions |
 | `GET …/stories`, `POST …/stories/find`, `POST …/stories/{id}/draft` / `publish` / `dismiss` / `reopen`, `PUT …/stories/{id}` | Missing stories: find, draft, edit, create in Jira |
 | `POST /api/projects/{key}/drafts/bulk`, `POST /api/projects/{key}/regression/execution`, `POST /api/projects/{key}/executions` `{tests, into?, summary, version, plan, assignee, due}`, `GET /api/waiting?project=`, `GET /api/jira-log` | Bulk edit of drafts, test execution for a release, tests into a new or open execution, what waits in runs and releases, changes made in Jira |
-| `POST …/repository/folders`, `POST …/repository/suggest`, `GET …/repository/find`, `POST …/repository/change`, `POST …/repository/merge`, `POST …/repository/tests/{test}/ai`, `GET/PUT …/repository/tests/{test}` | Test repository: folders, search in steps, one test |
+| `POST …/repository/folders`, `POST …/repository/suggest`, `GET …/repository/find`, `POST …/repository/change`, `POST …/repository/merge`, `POST …/repository/ai`, `POST …/repository/tests/{test}/ai`, `GET/PUT …/repository/tests/{test}` | Test repository: folders, search in steps, one test |
 | `GET …/suite`, `POST …/automation/{test}`, `GET …/drafts/export?format=feature` | Test suite health, automation candidates and scripts, Cucumber feature file |
 | `GET/POST …/signoff`, `GET …/signoff/{id}`, `POST …/signoff/{id}/comment`, `GET …/executions/{exec}/burndown` | Release sign-off report, sign-off and its documents, execution burndown |
 | `GET …/knowledge/export`, `POST …/knowledge/import` `{data, mode: preview\|merge\|replace}` | Project knowledge shared with the team as a file |

@@ -247,6 +247,8 @@
   textarea.rp-title { flex:1; min-width:0; font:inherit; font-size:17px; font-weight:600; border-color:transparent; background:none; resize:none; overflow:hidden; padding:3px 6px; } textarea.rp-title:hover, textarea.rp-title:focus { border-color:var(--line); background:var(--card); }
   .rp-note { background:var(--warn-soft); border-radius:8px; padding:9px 12px; margin:0 0 12px; display:flex; gap:10px; align-items:flex-start; font-size:13px; } .rp-note .grow { min-width:0; } .rp-note .diff { margin-top:4px; }
   .rp-ai { border:1px solid var(--line); border-radius:10px; background:var(--card); margin:10px 0 12px; padding:10px 12px; font-size:13px; } .rp-ai .an { margin-bottom:10px; display:flex; gap:10px; align-items:flex-start; } .rp-ai .an > .grow { min-width:0; flex:1; } .rp-ai .an > button { flex:none; } .rp-ai .fb-quick { margin-top:8px; } .rp-ai ul { margin:4px 0; padding-left:18px; } .rp-ai .me { color:var(--muted); overflow-wrap:anywhere; }
+  dialog.askdlg.rp-many { width:min(820px, 94vw); max-width:none; } .rp-many .me { color:var(--muted); overflow-wrap:anywhere; } .rp-many progress { width:100%; } .rp-many .ask-acts { align-items:center; } .rp-many .ask-acts .grow { text-align:left; } .rp-many details { margin:8px 0; font-size:13px; } .rp-many .rp-names { max-height:160px; overflow:auto; }
+  .mts { max-height:min(52vh, 560px); overflow:auto; border:1px solid var(--line); border-radius:8px; font-size:13px; } .mt { padding:9px 12px; } .mt + .mt { border-top:1px solid var(--line); } .mt > label { display:flex; gap:8px; align-items:baseline; cursor:pointer; } .mt > label input { margin:0; align-self:center; } .mt > ul, .mt-n { margin-left:22px; overflow-wrap:anywhere; } .mt.off > ul, .mt.off .mt-n { display:none; } .mt.off .grow { color:var(--muted); } .mt-n { margin-top:3px; }
   .st-old { font-size:12px; color:var(--muted); padding:1px 2px 0; overflow-wrap:anywhere; } .st-out td { font-size:12px; color:var(--muted); } .step-tools .linkish { display:block; margin-top:4px; font-size:12px; } .st-out .linkish { margin:0; }
   .rp-2 { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:24px; align-items:start; } .rp-2 .card.folds { margin-top:14px; } .rp-meta { font-size:13px; } .rp-k { font-size:12px; color:var(--muted); margin:12px 0 2px; } .rp-k:first-child { margin-top:0; } .rp-chips { display:flex; gap:5px; flex-wrap:wrap; align-items:center; } .rp-chips select, .rp-lab { width:auto; max-width:120px; font-size:12px; padding:2px 6px; } .rp-desc, .rp-pre { white-space:pre-wrap; overflow-wrap:anywhere; }
   .rp-c { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .rp-c > .empty { grid-column:1/-1; } .rp-c > div:not(.empty) { border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:13px; min-width:0; } .rp-c ol { margin:8px 0; padding-left:20px; } .rp-c li { margin:4px 0; overflow-wrap:anywhere; } .rp-c .same { color:var(--muted); } .askdlg.rp-cmp, .askdlg.rp-new { width:min(860px, 94vw); max-width:none; } .rp-new .ask-label input { width:100%; } .rp-new .ask-label { margin-bottom:8px; } .rp-new .editor label { display:block; }
@@ -1657,7 +1659,7 @@ const HELP = {
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
   drafts: ["Test cases drafted by AI. Edit them, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts."],
   suite: ["All tests of the project. Folders are kept in this app and shared with your team through the project knowledge file: Jira and Xray are not changed. The list at the left can also show test sets, components or stories.",
-    "Open a test and write under its steps what the AI should change. The changes are shown first; Jira gets them when you save.", "Tick several tests to move them, change fields or mark them as obsolete together. Tick two to compare and merge them.", "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
+    "Open a test and write under its steps what the AI should change. The changes are shown first; Jira gets them when you save.", "Tick several tests to change them with one request to the AI, move them, change fields or mark them as obsolete together. Tick two to compare and merge them.", "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
     "Needs attention lists tests whose story changed, that fail or change their result repeatedly, are nearly identical, have no steps or are not linked to a story. No data is sent to the AI for this.",
     "Tests with the label obsolete are hidden and cover no story. Filter → Obsolete tests shows them; Filter → Worth automating ranks tests by the expected benefit of automation."],
   sprint: ["Test readiness of the stories in a sprint: quality of the story text, available tests and their results."],
@@ -6812,9 +6814,8 @@ function repMain(groups) {
   const drawBar = () => {
     const l = [...repState.sel], n = l.length; bar.hidden = !n; top.hidden = !!n; if (!n) return;
     const b = (name, go) => el("button", { type: "button", onclick: go }, name);
-    fill(bar, el("b", {}, `${n} selected`), b("Move to folder…", () => repMoveTest(...l)), d.sets.length ? b("Add to test set…", () => repToSet(l)) : null, b("Change fields…", () => repFields(l)),
-      n === 2 ? b("Compare…", () => compareTests(...l)) : null, f.show === "old" ? b("Use again…", () => repObsolete(l, false)) : b("Mark as obsolete…", () => repObsolete(l, true)),
-      el("span", { class: "grow" }), el("button", { type: "button", class: "linkish", onclick: () => { repState.sel.clear(); draw(); } }, "Clear"));
+    fill(bar, el("b", {}, `${n} selected`), el("button", { type: "button", class: "linkish", onclick: () => { repState.sel.clear(); draw(); } }, "Clear"), b("Move…", () => repMoveTest(...l)), d.sets.length ? b("Add to test set…", () => repToSet(l)) : null, b("Change with AI…", () => repAiMany(l)), b("Change fields…", () => repFields(l)),
+      n === 2 ? b("Compare…", () => compareTests(...l)) : null, f.show === "old" ? b("Use again…", () => repObsolete(l, false)) : b("Mark as obsolete…", () => repObsolete(l, true)));
   };
   const q = el("input", { type: "search", placeholder: "Search title and steps…", "aria-label": "Search title and steps…", value: repState.q, oninput: e => { Object.assign(repState, { q: e.target.value, found: null }); draw(); } });
   draw();
@@ -7015,6 +7016,89 @@ function drawRepTest(box, t) {
   if (fold === "title") { title.focus(); title.select(); }
 }
 // The line under the steps: say what to change, the AI changes the test here on the page. Jira gets it with "Save to Jira…".
+const stepsDone = changes => { const n = op => changes.filter(c => c.field === "steps" && c.op === op).length; return ["changed", "added", "removed", "moved"].filter(n).map(op => `${plural(n(op), "step")} ${op}`); };
+const REP_ASKS = { story: ["Compare with the story", "Compare each test with its story: correct what contradicts it and add the checks of this test that are missing."], clear: ["Clearer expected results", "Make the expected results more precise: state exactly what must be visible."], data: ["Add test data", "Add exact test data to the steps that need it."] };
+// One request for several tests: write it, the AI goes through the tests, tick what is to be saved.
+function repAiMany(keys) {
+  const p = project(), d = repState.data, PART = 5, stale = new Map((repCheck("stale")?.items || []).map(i => [i.key, i.stale]));
+  const open = keys.filter(k => repChanges(k).length), l = keys.filter(k => !open.includes(k)), calls = n => Math.ceil(n / PART);
+  let state = "ask", text = "", stop = null, seen = 0, saved = 0, res = { changed: [], same: [], failed: [], remember: [] };
+  const off = new Set(), box = el("div"), dlg = el("dialog", { class: "askdlg rp-many", "aria-label": "Change tests with AI" }), left = () => res.changed.filter(c => !off.has(c.test)), title = k => testSummary(k);
+  const btn = (name, go, main) => el("button", { type: "button", class: main ? "primary" : "", onclick: go }, name), acts = (...b) => el("div", { class: "ask-acts" }, b);
+  const input = el("textarea", { class: "ask-field", rows: 3, maxlength: 2000, "aria-label": "What should be different in these tests?", placeholder: "For example: the button Log in is now called Sign in.", oninput: () => { text = input.value; }, onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); run(); } } });
+  const close = async () => {
+    if (state === "save") return; // what is being written comes to its end
+    if (state === "look" && left().length && !(await ask("The changes the AI made to these tests are lost. Nothing is in Jira yet.", { title: "Discard the changes?", ok: "Discard changes", danger: true }))) return;
+    stop?.abort(); dlg.close();
+  };
+  dlg.addEventListener("cancel", e => { e.preventDefault(); close(); }); dlg.addEventListener("close", () => dlg.remove());
+  async function run() {
+    text = input.value.trim(); if (!text) return input.focus(); if (state === "run") return;
+    const compare = text === tr1(REP_ASKS.story[1]), ctl = stop = new AbortController(), parts = []; for (let i = 0; i < l.length; i += PART) parts.push(l.slice(i, i + PART));
+    state = "run"; seen = 0; off.clear(); res = { changed: [], same: [], failed: [], remember: [] }; draw();
+    const next = async () => {
+      for (let part; !ctl.signal.aborted && (part = parts.shift());) {
+        try {
+          const r = await api(`/api/projects/${p}/repository/ai`, { method: "POST", signal: ctl.signal, ai: "The AI is changing the tests…", body: JSON.stringify({ text, tests: part.map(test => ({ test, stories: repTest(test)?.stories || [], changed: stale.get(test)?.story || "" })) }) });
+          for (const k of ["changed", "same", "failed", "remember"]) res[k].push(...r[k]);
+        } catch (x) { if (x.stopped) ctl.abort(); res.failed.push(...part.map(test => ({ test, why: x.stopped ? "stopped" : x.message }))); }
+        seen += part.length; if (dlg.isConnected) draw();
+      }
+    };
+    await Promise.all([next(), next()]); if (!dlg.isConnected) return;
+    res.failed.push(...parts.flat().map(test => ({ test, why: "stopped" })));
+    const at = c => l.indexOf(c.test ?? c); for (const k of ["changed", "same", "failed"]) res[k].sort((a, b) => at(a) - at(b));
+    res.remember = res.remember.filter((r, i, a) => a.findIndex(x => x.text === r.text) === i).slice(0, 3); res.compare = compare; stop = null; state = "look"; draw();
+  }
+  async function save() {
+    const go = left(); if (!go.length || !(await ask("Only the ticked tests are changed. Each change can be undone under Jira changes.", { title: `Change ${plural(go.length, "test")} in Jira?`, ok: "Save to Jira" }))) return;
+    state = "save"; saved = 0; let dry = false; const bad = []; draw();
+    for (const c of go) {
+      const steps = c.changes.some(x => x.field === "steps"), clean = cleanSteps(c.draft.steps), now = { ...c.was, title: c.draft.title.trim() }, st = res.compare && steps ? stale.get(c.test) : null; if (c.was.preconditions != null) now.preconditions = c.draft.preconditions;
+      try {
+        const r = await api(`/api/projects/${p}/repository/tests/${c.test}`, { method: "PUT", body: JSON.stringify({ was: c.was, now, steps_were: c.steps_were, steps: steps ? clean : null, stale: st ? { test: c.test, story: st.story, hash: st.hash } : null }) });
+        dry ||= r.dry_run;
+        if (!r.dry_run && repState.project === p) {
+          const t = repState.tests.get(c.test), f = { ...c.was }; for (const k of ["title", "preconditions"]) if (r.saved.includes(k)) f[k] = now[k];
+          if (r.saved.includes("steps")) { if (t) t.steps = clean; repFixed(c.test, "empty"); if (st) repFixed(c.test, "stale"); } if (r.saved.includes("title")) repFixed(c.test, "titles");
+          repState.edits.delete(c.test); repState.talk.delete(c.test); repTook(c.test, f);
+        }
+        if (r.failed) bad.push({ test: c.test, why: r.failed.why });
+      } catch (x) { bad.push({ test: c.test, why: x.message }); }
+      saved++; draw();
+    }
+    dlg.close(); if (dry) return msg("Dry run: nothing was changed in Jira.");
+    if (repState.project === p) { repState.sel = new Set(bad.map(b => b.test)); repCount(); if (onPage("suite")) renderRep(); }
+    if (!bad.length) return msg(`${go.length === 1 ? go[0].test : plural(go.length, "test")} changed in Jira.`);
+    await dialogBox({ title: `${bad.length} of ${go.length} tests were not changed`, message: "They stay selected, so you can try again.", cancel: null, ok: "Close", list: bad.slice(0, 12).map(b => [el("b", { translate: "no" }, b.test), " ", el("span", {}, b.why)]) });
+  }
+  const named = (k, more) => el("div", { class: "one-l" }, el("b", { translate: "no" }, k), " ", el("span", { translate: "no" }, title(k)), more ? [" – ", el("span", { class: "muted" }, more)] : null);
+  const fold = (name, list, isOpen) => list.length ? el("details", isOpen ? { open: "" } : {}, el("summary", {}, name), el("div", { class: "rp-names" }, list)) : null;
+  const keep = async (r, b) => { b.disabled = true; try { await api(`/api/projects/${p}/feedback/remember`, { method: "POST", body: JSON.stringify({ kind: r.kind, text: r.text }) }); r.saved = true; knState.data = null; draw(); } catch (x) { b.disabled = false; msg("Error: " + x.message); } };
+  const one = c => { const did = stepsDone(c.changes), tick = el("input", { type: "checkbox", onchange: e => { off[e.target.checked ? "delete" : "add"](c.test); draw(); } }); tick.checked = !off.has(c.test);
+    return el("div", { class: "mt" + (tick.checked ? "" : " off") }, el("label", {}, tick, el("b", { translate: "no" }, c.test), el("span", { class: "grow", translate: "no" }, title(c.test)), el("span", { class: "muted" }, did.map((x, i) => [i ? ", " : null, el("span", {}, x)]))),
+      el("ul", { class: "fb-ch" }, c.changes.map(fbChange)), c.note ? el("div", { class: "mt-n" }, el("b", {}, "To check:"), " ", el("span", { translate: "no" }, c.note)) : null); };
+  function draw() {
+    const at = box.querySelector(".mts")?.scrollTop || 0, n = left().length;
+    if (state === "ask") fill(box, el("h2", {}, `Change ${plural(l.length, "test")} with AI`), l.length ? [el("label", { class: "ask-label" }, el("span", {}, "What should be different in these tests?"), input),
+        el("div", { class: "fb-quick" }, Object.values(REP_ASKS).map(([name, x]) => el("button", { type: "button", class: "small", title: x, onclick: () => { input.value = text = tr1(x); input.focus(); } }, name))),
+        el("p", { class: "muted" }, el("span", {}, `This takes about ${plural(calls(l.length), "AI request")}.`), " ", el("span", {}, "You see the changes before anything is saved to Jira."))] : null,
+      open.length ? fold(`${plural(open.length, "test")} left out: changes on the page of the test are not saved yet`, open.map(k => named(k)), !l.length) : null,
+      acts(btn("Cancel", close), l.length ? btn("Show the changes", run, true) : null));
+    else if (state === "run") fill(box, el("h2", {}, "Change tests with AI"), el("p", { class: "me", translate: "no" }, `“${text}”`), el("p", { role: "status" }, `${seen} of ${plural(l.length, "test")} done`), el("progress", { max: l.length, value: seen }), acts(btn("Stop", () => stop?.abort())));
+    else if (state === "save") fill(box, el("h2", {}, "Change tests with AI"), el("p", { role: "status" }, `Saving to Jira: ${saved} of ${plural(n, "test")}`), el("progress", { max: n, value: saved }));
+    else {
+      fill(box, el("h2", {}, res.changed.length ? `${plural(res.changed.length, "test")} to change` : res.failed.length ? "No test was changed" : "No test needs a change"), el("p", { class: "me", translate: "no" }, `“${text}”`),
+        res.changed.length ? el("div", { class: "mts" }, res.changed.map(one)) : null,
+        fold(`${plural(res.failed.length, "test")} not changed: see why`, res.failed.map(f => named(f.test, f.why)), !res.changed.length || res.failed.length < 4),
+        fold(res.same.length === 1 ? "1 test needs no change" : `${res.same.length} tests need no change`, res.same.map(k => named(k))),
+        res.remember.map(r => el("div", { class: "fb-rem" }, el("span", { class: "muted" }, "Also for other tests?"), el("span", { translate: "no" }, `“${r.text}”`), r.saved ? el("span", { class: "s-ok" }, "✓ In the project knowledge") : el("button", { type: "button", class: "linkish", title: "Add it to the project knowledge so that other drafts take it into account", onclick: x => keep(r, x.target) }, "Add to project knowledge"))),
+        el("div", { class: "ask-acts" }, res.changed.length ? el("span", { class: "muted grow" }, "Nothing is in Jira yet.") : el("span", { class: "grow" }), btn("Change the request", () => { state = "ask"; draw(); input.focus(); }), btn(res.changed.length ? "Cancel" : "Close", close), res.changed.length ? Object.assign(btn(`Save ${plural(n, "test")} to Jira…`, save, true), { disabled: !n }) : null));
+      const m = box.querySelector(".mts"); if (m) m.scrollTop = at;
+    }
+  }
+  draw(); dlg.append(box); document.body.append(dlg); dlg.showModal(); if (l.length) input.focus();
+}
 function repAi(t, e, row, page) {
   const key = t.key, p = project(), talk = repState.talk.get(key) || [], last = talk.filter(m => !m.undone).pop(), d = repState.data;
   const now = () => JSON.stringify([e.now.title, e.now.preconditions ?? null, cleanSteps(e.steps)]), redraw = () => { if (repState.test === key && project() === p && onPage("suite")) page.isConnected ? drawRepTest(page, t) : renderRep(); };
@@ -7044,7 +7128,7 @@ function repAi(t, e, row, page) {
   const keep = async (r, b) => { b.disabled = true; try { await api(`/api/projects/${p}/feedback/remember`, { method: "POST", body: JSON.stringify({ kind: r.kind, text: r.text }) }); r.saved = true; knState.data = null; redraw(); } catch (x) { b.disabled = false; msg("Error: " + x.message); } };
   const quick = !cleanSteps(e.steps).length ? [["Write the steps", "Write the steps of this test from its title, description and story."]]
     : [row.stories.length ? ["Compare with the story", "Compare the test with its story: correct what contradicts it and add the checks of this test that are missing."] : null, ["Add missing checks", "Add the checks that are missing in this test."], ["Clearer expected results", "Make the expected results more precise: state exactly what must be visible."], ["Fewer steps", "Too many steps: join steps that belong together and leave out trivial ones."], ["Add test data", "Add exact test data to the steps that need it."]].filter(Boolean);
-  const count = op => last.changes.filter(c => c.field === "steps" && c.op === op).length, done = last ? ["changed", "added", "removed", "moved"].filter(count).map(op => `${plural(count(op), "step")} ${op}`) : [], fields = last ? last.changes.filter(c => !c.op) : [];
+  const done = last ? stepsDone(last.changes) : [], fields = last ? last.changes.filter(c => !c.op) : [];
   const answer = last && !e.busy ? el("div", { class: "an" }, el("div", { class: "grow" }, el("div", { class: "me", translate: "no" }, `“${last.text}”`),
       el("div", {}, el("b", {}, done.length ? [done.map((x, i) => [i ? ", " : null, el("span", {}, x)]), "."] : fields.length ? null : "The test was not changed."), done.length || !fields.length ? " " : null, el("span", { translate: "no" }, last.reply)),
       fields.length ? el("ul", {}, fields.map(fbChange)) : null,

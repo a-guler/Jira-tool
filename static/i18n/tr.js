@@ -2537,6 +2537,27 @@ window.I18N_TR = {
     "Comparing requirements with capabilities": "Gereksinimler yeteneklerle karşılaştırılıyor",
     "Comparison of products and projects": "Ürün ve proje karşılaştırması",
     "no relation to compare: define the products in use first": "karşılaştırılacak ilişki yok: önce kullanılan ürünleri tanımlayın",
+    // 1.4: several tests changed with the AI
+    "Change tests with AI": "Testleri yapay zekâ ile değiştir",
+    "Change with AI…": "Yapay zekâ ile değiştir…",
+    "Change the request": "İsteği değiştir",
+    "Compare each test with its story: correct what contradicts it and add the checks of this test that are missing.": "Her testi hikâyesiyle karşılaştır: hikâyeyle çelişenleri düzelt ve testte eksik olan kontrolleri ekle.",
+    "Discard the changes?": "Değişikliklerden vazgeçilsin mi?",
+    "For example: the button Log in is now called Sign in.": "Örneğin: Giriş düğmesinin adı artık Oturum aç.",
+    "No test needs a change": "Hiçbir testte değişiklik gerekmiyor",
+    "No test was changed": "Hiçbir test değiştirilmedi",
+    "Nothing is in Jira yet.": "Jira'ya henüz hiçbir şey kaydedilmedi.",
+    "Only the ticked tests are changed. Each change can be undone under Jira changes.": "Yalnızca işaretli testler değiştirilir. Her değişiklik Jira değişiklikleri altında geri alınabilir.",
+    "Show the changes": "Değişiklikleri göster",
+    "The AI is changing the tests…": "Yapay zekâ testleri değiştiriyor…",
+    "The changes the AI made to these tests are lost. Nothing is in Jira yet.": "Yapay zekânın bu testlerde yaptığı değişiklikler kaybolur. Jira'ya henüz hiçbir şey kaydedilmedi.",
+    "To check:": "Kontrol edin:",
+    "What should be different in these tests?": "Bu testlerde ne farklı olmalı?",
+    "You see the changes before anything is saved to Jira.": "Jira'ya bir şey kaydedilmeden önce değişiklikleri görürsünüz.",
+    "1 test needs no change": "1 testte değişiklik gerekmiyor",
+    "stopped": "durduruldu",
+    "the text of its standard may not be sent to the AI server": "testin dayandığı standardın metni yapay zekâ sunucusuna gönderilemez",
+    "the AI did not answer about this test: try it again": "yapay zekâ bu test için yanıt vermedi: yeniden deneyin",
     // 1.3: a test changed with the AI
     "Add missing checks": "Eksik kontrolleri ekle",
     "Add the checks that are missing in this test.": "Bu testte eksik olan kontrolleri ekle.",
@@ -2564,7 +2585,7 @@ window.I18N_TR = {
     "Open a test and write under its steps what the AI should change. The changes are shown first; Jira gets them when you save.": "Bir testi açın ve adımlarının altına yapay zekânın neyi değiştireceğini yazın. Değişiklikler önce gösterilir; Jira'ya kaydettiğinizde yazılır.",
     "Change of a test": "Test değişikliği",
     // 1.2: several tests at once, merging
-    "Tick several tests to move them, change fields or mark them as obsolete together. Tick two to compare and merge them.": "Birden fazla testi birlikte taşımak, alanlarını değiştirmek veya geçersiz olarak işaretlemek için testleri işaretleyin. İki testi karşılaştırıp birleştirmek için ikisini işaretleyin.",
+    "Tick several tests to change them with one request to the AI, move them, change fields or mark them as obsolete together. Tick two to compare and merge them.": "Birden fazla testi tek bir istekle yapay zekâya değiştirtmek, taşımak, alanlarını değiştirmek veya geçersiz olarak işaretlemek için testleri işaretleyin. İki testi karşılaştırıp birleştirmek için ikisini işaretleyin.",
     "Add to test set…": "Test setine ekle…",
     "Both tests are still in use.": "İki test de hâlâ kullanımda.",
     "Change fields…": "Alanları değiştir…",
@@ -2898,6 +2919,12 @@ window.I18N_TR = {
   },
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    // 1.4: several tests changed with the AI
+    [/^Change (\d+) tests? with AI$/, "$1 testi yapay zekâ ile değiştir"], [/^This takes about (\d+) AI requests?\.$/, "Bunun için yaklaşık $1 yapay zekâ isteği gerekir."],
+    [/^(\d+) tests? left out: changes on the page of the test are not saved yet$/, "$1 test dışarıda bırakıldı: sayfasındaki değişiklikler henüz kaydedilmedi"],
+    [/^(\d+) of (\d+) tests? done$/, "$2 testten $1 tanesi tamam"], [/^Saving to Jira: (\d+) of (\d+) tests?$/, "Jira'ya kaydediliyor: $1 / $2 test"],
+    [/^(\d+) tests? to change$/, "Değişecek test: $1"], [/^(\d+) tests? not changed: see why$/, "$1 test değiştirilmedi: nedenini görün"], [/^(\d+) tests need no change$/, "$1 testte değişiklik gerekmiyor"],
+    [/^Save (\d+) tests? to Jira…$/, "$1 testi Jira'ya kaydet…"], [/^Change (\d+) tests? in Jira\?$/, "$1 test Jira'da değiştirilsin mi?"], [/^it has more than (\d+) steps$/, "$1 adımdan fazlası var"], [/^choose 1 to (\d+) tests$/, "1 ile $1 arasında test seçin"],
     // 1.3: a test changed with the AI
     [/^(\d+) steps? changed$/, "$1 adım değiştirildi"], [/^(\d+) steps? added$/, "$1 adım eklendi"], [/^(\d+) steps? removed$/, "$1 adım çıkarıldı"], [/^(\d+) steps? moved$/, "$1 adım taşındı"],
     [/^the test has more than (\d+) steps: change it by hand$/, "testte $1 adımdan fazlası var: elle değiştirin"],

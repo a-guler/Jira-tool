@@ -2185,6 +2185,36 @@ fn demo_design(user: &str) -> String {
     json!({ "stories": out }).to_string()
 }
 
+/// Demo change of several tests: a new name of a control in the tests that use it.
+fn demo_edit_many(user: &str) -> String {
+    let after = |mark: &str| user.split_once(mark).map_or("", |t| t.1);
+    let said = after("THE USER'S MESSAGE\n").trim();
+    let tests = after("THE TESTS AS THEY ARE NOW\n");
+    let tests = tests.split("\n\nTHE USER'S MESSAGE").next().unwrap_or("");
+    let (mut changed, mut unchanged) = (vec![], vec![]);
+    let words = said.to_lowercase();
+    for line in tests.lines() {
+        let Ok(d) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let low = d["steps"].to_string().to_lowercase();
+        let concerns = !words.contains("called") || low.contains("log") || low.contains("regist");
+        if !concerns || low == "[]" {
+            unchanged.push(d["test"].clone());
+            continue;
+        }
+        let one = format!("THE TEST AS IT IS NOW\n{line}\n\nTHE USER'S MESSAGE\n{said}\n");
+        let mut new: serde_json::Value = serde_json::from_str(&demo_edit(&one)).unwrap_or_default();
+        new["note"] = json!("");
+        changed.push(new);
+    }
+    let first = changed
+        .iter()
+        .find_map(|c| c["remember"].as_array().cloned());
+    json!({"tests": changed, "unchanged": unchanged, "remember": first.unwrap_or_default()})
+        .to_string()
+}
+
 /// Demo change of a test in Jira: a new name of a control, a check from the story, or what the
 /// feedback on a draft does.
 fn demo_edit(user: &str) -> String {
@@ -2218,7 +2248,9 @@ fn demo_edit(user: &str) -> String {
             .unwrap_or_default()
             .to_string();
         let name = fact.rsplit("called ").next().unwrap_or("");
-        d["steps"][n]["action"] = json!(format!("{action} and click \"{name}\""));
+        if !action.contains(name) {
+            d["steps"][n]["action"] = json!(format!("{action} and click \"{name}\""));
+        }
         remember.push(json!({"kind": "application", "text": format!("{fact}.")}));
         "I used the new name in the last step."
     } else if low.contains("story") || low.contains("hikâye") || low.contains("check") {
@@ -2828,6 +2860,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::feedback::FEEDBACK_SYSTEM) {
             return Ok(demo_feedback(user));
+        }
+        if system.starts_with(crate::ai_edit::EDIT_MANY_SYSTEM) {
+            return Ok(demo_edit_many(user));
         }
         if system.starts_with(crate::ai_edit::EDIT_SYSTEM) {
             return Ok(demo_edit(user));

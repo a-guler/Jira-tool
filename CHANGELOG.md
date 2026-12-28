@@ -2,6 +2,16 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.4.0
+- Test repository, change several tests with one request: select the tests and choose "Change with AI…". Write once what should be different, for example that a button has a new name.
+- The changes of each test are shown first. Untick what you do not want, then save the rest to Jira together. Tests that need no change stay as they are.
+- About five tests share one AI request. The app shows the number of requests before it starts, and you can stop at any time.
+
+### Türkçe
+- Test deposu, birden çok testi tek istekle değiştirme: testleri seçip "Yapay zekâ ile değiştir…" düğmesine basın. Neyin farklı olması gerektiğini bir kez yazın, örneğin bir düğmenin adının değiştiğini.
+- Her testin değişiklikleri önce gösterilir. İstemediklerinizin işaretini kaldırın, kalanları birlikte Jira'ya kaydedin. Değişiklik gerekmeyen testler olduğu gibi kalır.
+- Yaklaşık beş test tek bir yapay zekâ isteğini paylaşır. Uygulama istek sayısını başlamadan önce gösterir; istediğiniz zaman durdurabilirsiniz.
+
 ## 1.3.0
 - Test repository, change a test with AI: write under the steps what should be different, for example "the button is now called Sign in", or use a suggestion such as "Compare with the story". The changes appear in the steps with the old text below. Nothing is saved to Jira until you select "Save to Jira…".
 - Undo for each step: a changed, new or removed step can be put back on its own, also after a change by hand.

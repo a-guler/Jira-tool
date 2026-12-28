@@ -8,12 +8,14 @@ use serde_json::{json, Value};
 
 use crate::ai::complete_json_with;
 use crate::analyzer::{clip, language_rule, Analyzer};
+use crate::answer::plain;
 use crate::feedback::{
     differences, list, message, origins, other_drafts, quiet, revised_steps, said_so_far, Merge,
     Past, Remember, Said, ANSWER_RULES,
 };
 use crate::fit;
 use crate::models::TestStep;
+use crate::repository::Fields;
 use crate::specplan::DesignedStep;
 use crate::stale::line_diff;
 
@@ -43,6 +45,46 @@ steps that belong together and leave out trivial ones, but keep every check that
 steps.
 ";
 
+pub const EDIT_MANY_SYSTEM: &str = "You help a test engineer who maintains test cases that are in \
+use in Jira. They tell you once what should be different in SEVERAL tests, and you look at each test \
+on its own and change those the message concerns.
+- Do what the message asks, completely, in every test it concerns, and nothing else. What it does not \
+concern stays exactly as it is, word for word, also when you would write it differently.
+- A test the message does not concern is not changed: put its key into `unchanged`.
+- They know the application and the project better than you: what they say about it is right, also \
+where a test or a story says something else.
+- Do not make up what neither they nor the texts below say (names of buttons, limits, messages).
+- When asked to compare the tests with their stories: correct what contradicts the story and add the \
+checks the story asks for that belong to this test and are missing.
+
+A TEST
+- steps: action (one thing the tester does), data (the exact values to use; empty when the step \
+needs none), expected (the one result the tester can see; it may be empty where the step only leads \
+to the next one).
+- Where something is in the application, or what it is called: correct every place it concerns.
+- title and preconditions change only when the message asks for it or when they no longer fit the \
+steps.
+- A test without steps gets steps only when the message asks for them.
+
+THE ANSWER
+- tests: only the tests you changed, each as a WHOLE with the parts you did not change: test (its \
+key), title, preconditions, steps, and note (empty, or one short sentence when something about this \
+test is not known or has to be checked by the user).
+- unchanged: the keys of all other tests. Every test is in exactly one of the two lists.
+- remember: what the user said that also holds for the other tests of this project, at most 3. Each \
+with text (one full sentence that is clear without this conversation) and kind (application: where \
+something is in the application or what it is called; test_rules: how test cases are to be written; \
+rules: a rule of the business; environment: the test environment or test data). Empty when the team \
+knowledge says it already.
+";
+
+/// Tests changed with one message, and characters of tests and stories in one question.
+pub const MANY: usize = 5;
+const ROOM: usize = 60_000;
+
+const KEEP_LANGUAGE: &str = "Write a test in the language its steps have now, also when the \
+message or the story is in another one, unless the message asks for another language.";
+
 /// Steps a test can have to be changed here: as many as can be written.
 const MAX_STEPS: usize = 100;
 
@@ -57,6 +99,43 @@ pub struct EditedTest {
     pub cleared: Vec<String>,
     #[serde(default)]
     pub remember: Vec<Remember>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct EditedOne {
+    pub test: String,
+    pub title: String,
+    #[serde(default)]
+    pub preconditions: String,
+    pub steps: Vec<DesignedStep>,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct EditedTests {
+    pub tests: Vec<EditedOne>,
+    pub unchanged: Vec<String>,
+    #[serde(default)]
+    pub remember: Vec<Remember>,
+}
+
+/// One of several tests, with what the page knows about it.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Among {
+    pub test: String,
+    pub stories: Vec<String>,
+    /// The story that changed after the test was written
+    pub changed: String,
+}
+
+/// A test read from Jira to be changed.
+struct Read {
+    fields: Fields,
+    steps: Vec<TestStep>,
+    draft: Value,
+    of: Among,
 }
 
 /// A test as it is on the page, with the changes that are not in Jira yet.
@@ -129,18 +208,7 @@ impl Analyzer {
         for k in ask.stories.iter().take(4) {
             about.push_str(&format!("{}\n", self.told_story(k).await));
         }
-        if !ask.changed.is_empty() {
-            if let Some(c) = self.store.story_change(project, &ask.changed)? {
-                let (added, removed) = line_diff(&c.before, &c.after);
-                let list = |l: &[String]| l.iter().map(|x| format!("  {x}\n")).collect::<String>();
-                about.push_str(&format!(
-                    "\nWHAT CHANGED IN {} AFTER THE TEST WAS WRITTEN\nRemoved:\n{}Added:\n{}",
-                    ask.changed,
-                    list(&removed),
-                    list(&added)
-                ));
-            }
-        }
+        about.push_str(&self.what_changed(project, &ask.changed)?);
         let others = ask.others.iter().map(String::as_str).collect();
         about.push_str(&other_drafts(
             "OTHER TESTS OF THE STORY (do not repeat what they check)",
@@ -161,6 +229,152 @@ impl Analyzer {
             ));
         }
         Ok(about)
+    }
+
+    /// How a story changed after its test was written, for a prompt.
+    fn what_changed(&self, project: &str, story: &str) -> Result<String> {
+        if story.is_empty() {
+            return Ok(String::new());
+        }
+        let Some(c) = self.store.story_change(project, story)? else {
+            return Ok(String::new());
+        };
+        let (added, removed) = line_diff(&c.before, &c.after);
+        let list = |l: &[String]| l.iter().map(|x| format!("  {x}\n")).collect::<String>();
+        Ok(format!(
+            "\nWHAT CHANGED IN {story} AFTER THE TEST WAS WRITTEN\nRemoved:\n{}Added:\n{}",
+            list(&removed),
+            list(&added)
+        ))
+    }
+
+    /// Read a test to be changed, or say why it cannot be.
+    async fn readable(&self, project: &str, of: &Among) -> std::result::Result<Read, String> {
+        let told = |e: anyhow::Error| format!("{e:#}");
+        if self.may_not_tell(project, &of.test).map_err(told)? {
+            return Err("the text of its standard may not be sent to the AI server".into());
+        }
+        let (fields, steps) = self.editable(&of.test).await.map_err(told)?;
+        if steps.len() > MAX_STEPS {
+            return Err(format!("it has more than {MAX_STEPS} steps"));
+        }
+        let shown = Shown {
+            title: fields.title.clone(),
+            preconditions: fields.preconditions.clone(),
+            steps: steps.clone(),
+        };
+        Ok(Read {
+            draft: shown.draft(),
+            of: of.clone(),
+            fields,
+            steps,
+        })
+    }
+
+    /// One message for several tests: `{changed: [{test, was, steps_were, draft, changes, note}],
+    /// same, failed: [{test, why}], remember}`. Nothing is saved. Tests the answer does not name
+    /// are in `failed`: they were not looked at.
+    pub async fn ai_edit_many(&self, project: &str, text: &str, l: &[Among]) -> Result<Value> {
+        let text = message(text)?;
+        let read = l.iter().map(|t| self.readable(project, t));
+        let read = futures::future::join_all(read).await;
+        let (mut tests, mut failed) = (vec![], vec![]);
+        for (t, r) in l.iter().zip(read) {
+            match r {
+                Ok(r) => tests.push(r),
+                Err(why) => failed.push(json!({"test": t.test, "why": why})),
+            }
+        }
+        let (mut changed, mut same, mut remember) = (vec![], vec![], vec![]);
+        // long tests are asked about in more than one question
+        while !tests.is_empty() {
+            let mut size = 0;
+            let fits = tests.iter().take_while(|t| {
+                size += t.draft.to_string().len();
+                size <= ROOM
+            });
+            let n = fits.count().max(1);
+            let part: Vec<Read> = tests.drain(..n).collect();
+            let mut r = self.ask_part(project, text, &part).await?;
+            remember.append(&mut r.remember);
+            for t in part {
+                let key = &t.of.test;
+                let its = |k: &str| plain(k) == plain(key);
+                let Some(i) = r.tests.iter().position(|x| its(&x.test)) else {
+                    match r.unchanged.iter().any(|k| its(k)) {
+                        true => same.push(key.clone()),
+                        false => {
+                            let why = "the AI did not answer about this test: try it again";
+                            failed.push(json!({"test": key, "why": why}));
+                        }
+                    }
+                    continue;
+                };
+                let x = r.tests.remove(i);
+                let new = edited(
+                    &t.draft,
+                    EditedTest {
+                        title: x.title,
+                        preconditions: x.preconditions,
+                        steps: x.steps,
+                        ..EditedTest::default()
+                    },
+                );
+                if new == t.draft {
+                    same.push(key.clone());
+                    continue;
+                }
+                changed.push(json!({
+                    "test": key, "was": t.fields, "steps_were": t.steps, "draft": new,
+                    "changes": differences(&t.draft, &new), "note": clip(x.note.trim(), 500),
+                }));
+            }
+        }
+        Ok(json!({
+            "changed": changed, "same": same, "failed": failed,
+            "remember": self.new_facts(project, remember),
+        }))
+    }
+
+    async fn ask_part(&self, project: &str, text: &str, part: &[Read]) -> Result<EditedTests> {
+        let mut stories: Vec<&str> = vec![];
+        for s in part.iter().flat_map(|t| t.of.stories.iter().take(2)) {
+            if !stories.contains(&s.as_str()) {
+                stories.push(s);
+            }
+        }
+        let told = stories.iter().map(|s| self.told_story(s));
+        let told = futures::future::join_all(told).await;
+        let mut user = format!("Project {project}.\n");
+        if !told.is_empty() {
+            let each = (ROOM / told.len()).min(fit::STORY);
+            let of = stories.iter().zip(&told);
+            let of: Vec<String> = of.map(|(k, t)| fit::text(k, t, each)).collect();
+            user.push_str(&format!("\nTHE STORIES\n{}\n", of.join("\n\n")));
+        }
+        let mut seen = vec![];
+        for story in part.iter().map(|t| &t.of.changed) {
+            if !seen.contains(&story) {
+                user.push_str(&self.what_changed(project, story)?);
+                seen.push(story);
+            }
+        }
+        user.push_str("\nTHE TESTS AS THEY ARE NOW\n");
+        for t in part {
+            let mut d = t.draft.clone();
+            d["test"] = json!(t.of.test);
+            d["stories"] = json!(t.of.stories);
+            user.push_str(&format!("{}\n", serde_json::to_string(&d)?));
+        }
+        user.push_str(&format!("\nTHE USER'S MESSAGE\n{text}\n"));
+        let k = self.knowledge(project);
+        let system = format!(
+            "{EDIT_MANY_SYSTEM}{}\n{}\n\n{KEEP_LANGUAGE}\nWrite `note` in the language of the \
+             user's message.",
+            k.system_text(),
+            k.story_text(stories.first().copied().unwrap_or_default(), &user),
+        );
+        complete_json_with(self.ai.as_ref(), &system, &user, true).await
     }
 
     /// The AI changes a test as the user says, or answers. Nothing is saved: `{reply, draft,
@@ -212,9 +426,7 @@ impl Analyzer {
     fn language_of(&self, t: &Shown) -> String {
         match t.steps.is_empty() {
             true => language_rule(&self.s.output_language),
-            false => "Write the test in the language its steps have now, also when the message or \
-                      the story is in another one, unless the message asks for another language."
-                .into(),
+            false => KEEP_LANGUAGE.into(),
         }
     }
 }

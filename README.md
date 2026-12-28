@@ -450,6 +450,12 @@ Project → **Test repository** lists all tests of the project, one line per tes
 - **Several tests at once:** select tests in the list, then move them to a folder, add them to a test
   set, change priority, labels or components, or mark them as obsolete. The dialog shows what will be
   written before anything changes in Jira. What Jira refuses for one test does not stop the others.
+- **Several tests with AI:** select the tests and choose **Change with AI…**. Write once what should be
+  different, for example that a button has a new name. About five tests share one AI request; the
+  dialog shows the number before it starts. Then you see the changes of each test and untick what you
+  do not want. Tests the request does not concern stay as they are. Nothing reaches Jira before
+  **Save … to Jira…**; a test that was changed in Jira meanwhile is not written over. Tests with changes
+  on their page that are not saved yet are left out.
 - **Merging two tests:** select two tests (or use **Compare…** under *Needs attention*) and choose
   the one to keep. Tick the steps it takes over. It also gets the stories and test sets of the other
   test, which is linked as a duplicate and marked as obsolete. Nothing is deleted.
@@ -1859,6 +1865,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/repository/find?q=` | tests with these words in the title or steps |
 | POST | `/api/projects/{key}/repository/change` | change up to 50 tests in the same way (`{"tests", "priority", "add_labels", "remove_labels", "add_components", "remove_components", "obsolete"}`) |
 | POST | `/api/projects/{key}/repository/merge` | merge two tests (`{"keep", "drop", "steps_were", "steps", "stories", "sets": [[set, kept test is in it]]}`) |
+| POST | `/api/projects/{key}/repository/ai` | one message to the AI for up to 5 tests (`{"text", "tests": [{"test", "stories", "changed"}]}`): `{changed: [{test, was, steps_were, draft, changes, note}], same, failed, remember}`; nothing is saved |
 | POST | `/api/projects/{key}/repository/tests/{test}/ai` | the AI changes a test as asked (`{"text", "title", "preconditions", "steps", "stories", "changed", "others", "said"}`): `{reply, draft, changes, from, remember}`; nothing is saved |
 | GET/PUT | `/api/projects/{key}/repository/tests/{test}` | one test; change it in Jira (`{"was","now","steps_were","steps"}`) |
 | POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
