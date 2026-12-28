@@ -411,6 +411,9 @@ pub struct Fields {
     pub priority: String,
     pub components: Vec<String>,
     pub labels: Vec<String>,
+    /// The text of its precondition field; None: it has none that can be changed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preconditions: Option<String>,
 }
 
 impl Fields {
@@ -420,6 +423,7 @@ impl Fields {
             priority: i.priority.clone(),
             components: i.components.clone(),
             labels: i.labels.clone(),
+            preconditions: None,
         }
     }
 
@@ -449,6 +453,7 @@ impl Fields {
             priority: self.priority.trim().into(),
             components: list(self.components),
             labels,
+            preconditions: self.preconditions.map(|p| p.trim().to_string()),
         })
     }
 
@@ -620,14 +625,20 @@ impl Analyzer {
     /// One test with all that is shown and can be changed on its page.
     pub async fn repository_test(&self, test: &str) -> Result<Value> {
         let project = crate::last_results::project_of(test).to_string();
-        let (issue, runs, before, priorities, components) = tokio::join!(
+        let (issue, own, runs, before, priorities, components) = tokio::join!(
             self.issue(test),
+            self.jira.precondition_text(test),
             self.jira.runs_of_test(test),
             self.jira.test_preconditions(test),
             self.jira.priorities(),
             self.jira.components(&project),
         );
         let issue = issue?;
+        let mut fields = Fields::of(&issue);
+        fields.preconditions = own.unwrap_or_default().map(|t| t.trim().to_string());
+        // those that are issues of their own are only shown
+        let mut before = before.unwrap_or_default();
+        before.retain(|t| fields.preconditions.as_deref() != Some(t.trim()));
         let (steps, place, fixed) = match self.steps_place(&issue).await {
             Steps::Tool(l) => (l, "tool", None),
             Steps::Description(l) => (l, "description", None),
@@ -670,9 +681,9 @@ impl Analyzer {
             _ => issue.description.trim().chars().take(4000).collect(),
         };
         Ok(json!({
-            "key": issue.key, "fields": Fields::of(&issue), "status": issue.status,
+            "key": issue.key, "fields": fields, "status": issue.status,
             "description": text, "steps": steps, "steps_in": place, "steps_fixed": fixed,
-            "preconditions": before.unwrap_or_default(), "runs": runs,
+            "preconditions": before, "runs": runs,
             "priorities": priorities.unwrap_or_default(),
             "components": components.unwrap_or_default(), "updated": issue.updated,
         }))
@@ -683,7 +694,13 @@ impl Analyzer {
     pub async fn edit_test(&self, project: &str, test: &str, e: Edit) -> Result<Value> {
         let now = e.now.clean()?;
         let changes = e.was.changes(&now);
-        if changes.is_empty() && e.steps.is_none() {
+        let trimmed = |p: &Option<String>| p.as_ref().map(|p| p.trim().to_string());
+        let before = trimmed(&e.was.preconditions);
+        let first = now
+            .preconditions
+            .clone()
+            .filter(|p| before.as_ref().is_some_and(|b| b != p));
+        if changes.is_empty() && e.steps.is_none() && first.is_none() {
             bail!("nothing was changed");
         }
         let issue = self.issue(test).await?;
@@ -696,6 +713,11 @@ impl Analyzer {
             bail!(
                 "the {} of {test} was changed in Jira meanwhile. Open the test again",
                 c.name()
+            );
+        }
+        if first.is_some() && trimmed(&self.jira.precondition_text(test).await?) != before {
+            bail!(
+                "the preconditions of {test} were changed in Jira meanwhile. Open the test again"
             );
         }
         let mut saved: Vec<&str> = vec![];
@@ -725,7 +747,28 @@ impl Analyzer {
                 saved.push(c.name());
             }
         }
+        if let (Some(text), None) = (first, &failed) {
+            match self.write_preconditions(project, test, &text).await {
+                Ok(()) => saved.push("preconditions"),
+                Err(err) if saved.is_empty() => return Err(err),
+                Err(err) => {
+                    failed = Some(json!({"field": "preconditions", "why": format!("{err:#}")}));
+                }
+            }
+        }
         Ok(json!({"dry_run": self.s.dry_run, "saved": saved, "failed": failed}))
+    }
+
+    async fn write_preconditions(&self, project: &str, test: &str, text: &str) -> Result<()> {
+        let Some((id, name)) = self.jira.precondition_field().await? else {
+            bail!("Jira has no field for preconditions any more");
+        };
+        let _writing = self.store.begin_write(project, "changing a test")?;
+        if self.s.dry_run {
+            tracing::info!("[dry-run] would write {name} of {test}");
+            return Ok(());
+        }
+        self.jira.set_text(test, &id, text).await
     }
 
     /// Change several tests in the same way. What Jira refuses for one test does not stop the

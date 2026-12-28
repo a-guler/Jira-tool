@@ -433,7 +433,16 @@ Project → **Test repository** lists all tests of the project, one line per tes
 - **A test** opens on its own page: title, steps, priority, components and labels can be edited.
   **Save to Jira…** shows every change first. If somebody changed the same field in Jira meanwhile,
   nothing is written over. When its story changed, **Propose new steps** asks the AI for an update
-  and **Still correct** takes the test off the list.
+  and **Still correct** takes the test off the list. Preconditions can be edited when Jira has a text
+  field for them; Xray Pre-Conditions are only shown, as other tests can use them too.
+- **Change with AI:** write under the steps what should be different, in your own words, or use a
+  suggestion such as *Compare with the story* or *Clearer expected results*. The changes appear in the
+  steps, with the old text below; undo one step or the whole change, edit the text, or go on with
+  *Anything else?*. The AI gets the test, its stories with their criteria, the titles of the other
+  tests of these stories and the project knowledge. It changes the title, steps and editable
+  preconditions, and asks for what it does not know. A test without steps gets its first ones. Nothing
+  reaches Jira before **Save to Jira…**. What you say about the application can be added to the project
+  knowledge. Tests whose steps the app cannot write (e.g. Gherkin) are not changed.
 - **New test** saves a draft; it is added to Jira from *Test drafts* like any other.
 - **Obsolete tests:** tests with the label `obsolete` are hidden and count for no story's coverage.
   They stay in Jira. **Mark as obsolete…** sets the label, on the test's page or for all selected
@@ -1850,6 +1859,7 @@ Use a Jira service account that can only browse the projects, create issues and 
 | GET | `/api/projects/{key}/repository/find?q=` | tests with these words in the title or steps |
 | POST | `/api/projects/{key}/repository/change` | change up to 50 tests in the same way (`{"tests", "priority", "add_labels", "remove_labels", "add_components", "remove_components", "obsolete"}`) |
 | POST | `/api/projects/{key}/repository/merge` | merge two tests (`{"keep", "drop", "steps_were", "steps", "stories", "sets": [[set, kept test is in it]]}`) |
+| POST | `/api/projects/{key}/repository/tests/{test}/ai` | the AI changes a test as asked (`{"text", "title", "preconditions", "steps", "stories", "changed", "others", "said"}`): `{reply, draft, changes, from, remember}`; nothing is saved |
 | GET/PUT | `/api/projects/{key}/repository/tests/{test}` | one test; change it in Jira (`{"was","now","steps_were","steps"}`) |
 | POST | `/api/projects/{key}/automation/{test}` | a first automated test (`{"framework":"playwright-ts"}`: also `cypress`, `pytest-playwright`, `selenium-java`, `robot`) |
 | GET | `/api/projects/{key}/sprints` · `/sprints/{id\|open}` | the project's sprints / the test readiness of a sprint |

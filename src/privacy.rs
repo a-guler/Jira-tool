@@ -855,6 +855,7 @@ pub fn feature(answer: &str) -> String {
         "BugDraft" => "Bug or NCR draft",
         "EpicAnswer" | "EpicGaps" => "Epics",
         "RevisedTest" | "RevisedStory" | "RevisedReport" => "Feedback on a draft",
+        "EditedTest" => "Change of a test",
         "Script" => AUTOMATION,
         "Lessons" => "Learning from rejected drafts",
         "Questions" | "LikelyAnswers" => "Questions about the project",

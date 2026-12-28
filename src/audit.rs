@@ -859,6 +859,9 @@ impl JiraApi for Audited {
     async fn myself(&self) -> Result<Option<crate::models::JiraUser>> {
         self.inner.myself().await
     }
+    async fn precondition_text(&self, test: &str) -> Result<Option<String>> {
+        self.inner.precondition_text(test).await
+    }
     async fn precondition_field(&self) -> Result<Option<(String, String)>> {
         self.inner.precondition_field().await
     }

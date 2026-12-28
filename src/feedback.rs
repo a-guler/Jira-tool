@@ -64,7 +64,7 @@ did not say.
 They change only when the message asks for it or changes how serious the problem is.
 ";
 
-const ANSWER_RULES: &str = "Next to the draft:
+pub(crate) const ANSWER_RULES: &str = "Next to the draft:
 - reply: one or two short sentences to the reviewer: what you changed, the answer, or why it cannot \
 be done. No greeting.
 - cleared: the names of the fields you emptied because the reviewer wants them empty. Normally an \
@@ -222,12 +222,12 @@ struct Revised {
 }
 
 /// Earlier messages: what was said, what was answered, whether the change was undone.
-type Past = Vec<(String, String, bool)>;
+pub(crate) type Past = Vec<(String, String, bool)>;
 
-fn field<'a>(v: &'a Value, f: &str) -> &'a str {
+pub(crate) fn field<'a>(v: &'a Value, f: &str) -> &'a str {
     v[f].as_str().unwrap_or_default()
 }
-fn list<'a>(v: &'a Value, f: &str) -> &'a [Value] {
+pub(crate) fn list<'a>(v: &'a Value, f: &str) -> &'a [Value] {
     v[f].as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -369,13 +369,13 @@ pub fn differences(old: &Value, new: &Value) -> Vec<Value> {
 
 /// The AI's version on top of the old one: what it left out stays, and values are only taken
 /// when the field knows them.
-struct Merge<'a> {
+pub(crate) struct Merge<'a> {
     old: &'a Value,
     cleared: Vec<String>,
 }
 
 impl<'a> Merge<'a> {
-    fn new(old: &'a Value, cleared: &[String]) -> Self {
+    pub(crate) fn new(old: &'a Value, cleared: &[String]) -> Self {
         let cleared = cleared.iter().map(|c| plain(c)).collect();
         Merge { old, cleared }
     }
@@ -383,14 +383,14 @@ impl<'a> Merge<'a> {
         self.cleared.contains(&plain(f))
     }
     /// A text that may be emptied.
-    fn text(&self, f: &str, new: &str) -> Value {
+    pub(crate) fn text(&self, f: &str, new: &str) -> Value {
         match new.trim() {
             "" if !self.emptied(f) => self.old[f].clone(),
             t => json!(clip(t, MAX_FIELD)),
         }
     }
     /// A text the draft cannot do without.
-    fn needed(&self, f: &str, new: &str, most: usize) -> Value {
+    pub(crate) fn needed(&self, f: &str, new: &str, most: usize) -> Value {
         match new.trim() {
             "" => self.old[f].clone(),
             t => json!(clip(t, most)),
@@ -430,7 +430,7 @@ fn bare(t: &str) -> String {
 
 /// Texts the AI only wrote with other quotes or spaces stay as they were, unless that is all it
 /// did (then it was asked for).
-fn quiet(old: &Value, new: Value) -> Value {
+pub(crate) fn quiet(old: &Value, new: Value) -> Value {
     fn keep(old: &Value, new: &mut Value) {
         match (old, new) {
             (Value::String(a), Value::String(b)) => {
@@ -465,10 +465,11 @@ fn names(of: &[&str]) -> Vec<String> {
     of.iter().map(|s| s.to_string()).collect()
 }
 
-fn revised_test(old: &Value, r: RevisedTest) -> Value {
-    let m = Merge::new(old, &r.cleared);
+/// The steps of an answer; the old ones when it has none. `none`: the expected result of a new
+/// step without one.
+pub(crate) fn revised_steps(old: &Value, new: Vec<DesignedStep>, most: usize, none: &str) -> Value {
     let mut steps: Vec<Value> = vec![];
-    for s in r.steps.into_iter().take(MAX_ENTRIES) {
+    for s in new.into_iter().take(most) {
         let action = clip(without_marker(s.action.trim()), MAX_FIELD);
         if action.is_empty() {
             continue;
@@ -476,20 +477,46 @@ fn revised_test(old: &Value, r: RevisedTest) -> Value {
         let same = |o: &&Value| field(o, "action").trim() == action;
         let before = list(old, "steps").iter().find(same);
         let expected = match s.expected.trim() {
-            "" => before.map_or("-", |o| field(o, "expected")).to_string(),
+            "" => before.map_or(none, |o| field(o, "expected")).to_string(),
             t => clip(t, MAX_FIELD),
         };
         steps.push(
             json!({"action": action, "data": clip(s.data.trim(), MAX_FIELD), "expected": expected}),
         );
     }
+    match steps.is_empty() {
+        true => old["steps"].clone(),
+        false => json!(steps),
+    }
+}
+
+/// For each new entry the old one it was (from 0), also where it was moved.
+pub(crate) fn origins(old: &[Value], new: &[Value]) -> Vec<Option<usize>> {
+    let pairs = align(old, new);
+    let mut left: Vec<usize> = {
+        let of = pairs.iter().filter(|p| p.1.is_none());
+        of.filter_map(|p| p.0).collect()
+    };
+    let mut out = vec![None; new.len()];
+    for p in &pairs {
+        let Some(j) = p.1 else { continue };
+        out[j] = p.0.or_else(|| {
+            let same = |i: &usize| entry_text(&old[*i]) == entry_text(&new[j]);
+            left.iter().position(same).map(|n| left.remove(n))
+        });
+    }
+    out
+}
+
+fn revised_test(old: &Value, r: RevisedTest) -> Value {
+    let m = Merge::new(old, &r.cleared);
     json!({
         "title": m.needed("title", &r.title, 250),
         "scenario": m.text("scenario", &r.scenario),
         "type": m.value("type", &r.test_type, &names(&TYPES)),
         "priority": m.value("priority", &r.priority, &names(&LEVELS)),
         "preconditions": m.text("preconditions", &r.preconditions),
-        "steps": if steps.is_empty() { old["steps"].clone() } else { json!(steps) },
+        "steps": revised_steps(old, r.steps, MAX_ENTRIES, "-"),
     })
 }
 
@@ -539,6 +566,25 @@ fn revised_report(old: &Value, r: RevisedReport, sev: &[String], prio: &[String]
     })
 }
 
+/// The last messages of a conversation, for a prompt.
+pub(crate) fn said_so_far(said: &Past) -> String {
+    let mut out = String::new();
+    if said.len() > PAST {
+        out.push_str("\nTHE CONVERSATION SO FAR (its beginning is left out)\n");
+    } else if !said.is_empty() {
+        out.push_str("\nTHE CONVERSATION SO FAR (what was asked is done already)\n");
+    }
+    for (asked, reply, undone) in said.iter().skip(said.len().saturating_sub(PAST)) {
+        let undone = match undone {
+            true => " (the reviewer undid this change)",
+            false => "",
+        };
+        let (asked, reply) = (clip(asked, 600), clip(reply, 400));
+        out.push_str(&format!("Reviewer: {asked}\nYou: {reply}{undone}\n"));
+    }
+    out
+}
+
 /// The draft as the AI sees it: with the field names of its answer.
 fn shown(kind: Kind, d: &Value) -> Value {
     if kind != Kind::Story {
@@ -569,7 +615,7 @@ fn issue_about(i: &Issue) -> String {
     t
 }
 
-fn other_drafts(what: &str, titles: Vec<&str>) -> String {
+pub(crate) fn other_drafts(what: &str, titles: Vec<&str>) -> String {
     if titles.is_empty() {
         return String::new();
     }
@@ -612,7 +658,7 @@ fn same_clause(a: &SuggestedTest, b: &SuggestedTest) -> bool {
 
 impl Analyzer {
     /// A story in Jira, for a prompt; a draft can be changed without it.
-    async fn told_story(&self, key: &str) -> String {
+    pub(crate) async fn told_story(&self, key: &str) -> String {
         match self.issue(key).await {
             Ok(i) => issue_about(&i),
             Err(e) => {
@@ -789,23 +835,7 @@ impl Analyzer {
                 format!("{}\n{facts}", k.system_text())
             }
         };
-        if said.len() > PAST {
-            user.push_str("\nTHE CONVERSATION SO FAR (its beginning is left out)\n");
-        } else if !said.is_empty() {
-            user.push_str("\nTHE CONVERSATION SO FAR (what was asked is done already)\n");
-        }
-        for (asked, reply, undone) in said.iter().skip(said.len().saturating_sub(PAST)) {
-            user.push_str(&format!(
-                "Reviewer: {}\nYou: {}{}\n",
-                clip(asked, 600),
-                clip(reply, 400),
-                if *undone {
-                    " (the reviewer undid this change)"
-                } else {
-                    ""
-                }
-            ));
-        }
+        user.push_str(&said_so_far(said));
         user.push_str(&format!("\nTHE REVIEWER'S MESSAGE\n{text}\n"));
         let rules = match s.kind {
             Kind::Test => TEST_RULES,
@@ -855,9 +885,18 @@ impl Analyzer {
         if reply.is_empty() && draft == s.draft {
             bail!("the AI gave no usable answer: send the message again or rephrase it");
         }
+        Ok(Revised {
+            draft,
+            reply,
+            remember: self.new_facts(project, remember),
+        })
+    }
+
+    /// What the reviewer said about the project, without what it knows already.
+    pub(crate) fn new_facts(&self, project: &str, said: Vec<Remember>) -> Vec<Value> {
         let knows = self.knowledge_raw(project).unwrap_or_default();
         let mut remembered: Vec<Value> = vec![];
-        for r in remember {
+        for r in said {
             let t = r.text.split_whitespace().collect::<Vec<_>>().join(" ");
             if t.is_empty() || remembered.len() == 3 {
                 continue;
@@ -873,11 +912,7 @@ impl Analyzer {
             }
             remembered.push(json!({"kind": kind, "text": clip(&t, 500)}));
         }
-        Ok(Revised {
-            draft,
-            reply,
-            remember: remembered,
-        })
+        remembered
     }
 
     /// Put a new version into a draft that still is as `was`. It waits for review again.
@@ -1176,7 +1211,7 @@ impl Analyzer {
     }
 }
 
-fn message(text: &str) -> Result<&str> {
+pub(crate) fn message(text: &str) -> Result<&str> {
     let text = text.trim();
     if text.is_empty() {
         bail!("write what to change");

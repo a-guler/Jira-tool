@@ -4,6 +4,7 @@ pub mod access;
 pub mod addressed;
 pub mod ai;
 pub mod ai_compare;
+pub mod ai_edit;
 pub mod ai_trouble;
 pub mod ai_work;
 pub mod analyzer;

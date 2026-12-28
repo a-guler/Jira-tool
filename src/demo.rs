@@ -1362,6 +1362,14 @@ impl JiraApi for DemoJira {
         }
         Ok(())
     }
+    async fn precondition_text(&self, test: &str) -> Result<Option<String>> {
+        let Some((id, _)) = self.precondition_field.locked().clone() else {
+            return Ok(None);
+        };
+        let texts = self.texts.locked();
+        let mut of = texts.iter().rev().filter(|t| t.0 == test && t.1 == id);
+        Ok(Some(of.next().map(|t| t.2.clone()).unwrap_or_default()))
+    }
     async fn precondition_field(&self) -> Result<Option<(String, String)>> {
         Ok(self.precondition_field.locked().clone())
     }
@@ -2177,6 +2185,60 @@ fn demo_design(user: &str) -> String {
     json!({ "stories": out }).to_string()
 }
 
+/// Demo change of a test in Jira: a new name of a control, a check from the story, or what the
+/// feedback on a draft does.
+fn demo_edit(user: &str) -> String {
+    let after = |mark: &str| user.split_once(mark).map_or("", |t| t.1);
+    let now = after("THE TEST AS IT IS NOW\n").lines().next();
+    let said = after("THE USER'S MESSAGE\n").trim();
+    let mut d: serde_json::Value = serde_json::from_str(now.unwrap_or("{}")).unwrap_or_default();
+    let low = said.to_lowercase();
+    let step = |a: &str, e: &str| json!({"action": a, "data": "", "expected": e});
+    let title = d["title"].as_str().unwrap_or_default().to_string();
+    let mut remember = vec![];
+    let empty = d["steps"].as_array().is_none_or(Vec::is_empty);
+    let reply = if empty {
+        d["steps"] = json!([
+            step("Open the page the test is about", "The page is shown"),
+            step(
+                &format!("Do what the title says: {title}"),
+                "It works as the story describes"
+            ),
+        ]);
+        "I wrote 2 steps from the title and the story. Which page does the test start on?"
+    } else if low.contains("called") {
+        let fact = said
+            .split(". ")
+            .next()
+            .unwrap_or(said)
+            .trim_end_matches('.');
+        let n = d["steps"].as_array().map_or(1, Vec::len) - 1;
+        let action = d["steps"][n]["action"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let name = fact.rsplit("called ").next().unwrap_or("");
+        d["steps"][n]["action"] = json!(format!("{action} and click \"{name}\""));
+        remember.push(json!({"kind": "application", "text": format!("{fact}.")}));
+        "I used the new name in the last step."
+    } else if low.contains("story") || low.contains("hikâye") || low.contains("check") {
+        let new = step("Reload the page", "The result is still there");
+        if let Some(l) = d["steps"].as_array_mut() {
+            l.push(new);
+        }
+        "The story also asks that the result stays after reloading: I added that check."
+    } else {
+        let user = user
+            .replace("THE TEST AS IT IS NOW\n", "THE DRAFT AS IT IS NOW\n")
+            .replace("THE USER'S MESSAGE\n", "THE REVIEWER'S MESSAGE\n");
+        return demo_feedback(&user);
+    };
+    d["reply"] = json!(reply);
+    d["cleared"] = json!([]);
+    d["remember"] = json!(remember);
+    d.to_string()
+}
+
 /// Demo answer to feedback on a draft: more or fewer steps, test data, and where something is.
 fn demo_feedback(user: &str) -> String {
     let after = |mark: &str| user.split_once(mark).map_or("", |t| t.1);
@@ -2766,6 +2828,9 @@ impl Ai for DemoAi {
         }
         if system.starts_with(crate::feedback::FEEDBACK_SYSTEM) {
             return Ok(demo_feedback(user));
+        }
+        if system.starts_with(crate::ai_edit::EDIT_SYSTEM) {
+            return Ok(demo_edit(user));
         }
         if system.starts_with(crate::specplan::PLAN_SYSTEM) {
             return Ok(demo_plan(user));

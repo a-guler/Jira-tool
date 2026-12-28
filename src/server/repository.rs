@@ -13,6 +13,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/api/projects/{key}/repository/tests/{test}",
             get(one).put(save),
         )
+        .route(
+            "/api/projects/{key}/repository/tests/{test}/ai",
+            post(ai_edit),
+        )
 }
 
 async fn folders(
@@ -96,6 +100,21 @@ async fn save(
         not_stale(&app, &key, s)?;
     }
     Ok(Json(r))
+}
+
+/// The AI changes a test as the user says. Nothing is saved: the page shows it first.
+async fn ai_edit(
+    State(app): State<AppState>,
+    Path((key, test)): Path<(String, String)>,
+    Json(mut b): Json<crate::ai_edit::Ask>,
+) -> ApiResult<Json<Value>> {
+    let test = project_keys(&key, &[test])?.remove(0);
+    let stories = b.stories.iter().map(|s| issue_key(s));
+    b.stories = stories.collect::<ApiResult<Vec<_>>>()?;
+    b.changed = any_key(&b.changed)?;
+    let a = app.get();
+    need_ai(&a)?;
+    Ok(Json(a.ai_edit(&key, &test, &b).await.map_err(told)?))
 }
 
 /// Tests changed with one call: the page sends more in parts and shows how far it is.

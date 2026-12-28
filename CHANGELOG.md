@@ -2,6 +2,20 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.3.0
+- Test repository, change a test with AI: write under the steps what should be different, for example "the button is now called Sign in", or use a suggestion such as "Compare with the story". The changes appear in the steps with the old text below. Nothing is saved to Jira until you select "Save to Jira…".
+- Undo for each step: a changed, new or removed step can be put back on its own, also after a change by hand.
+- Tests without steps: the AI writes the first steps from the title, the description and the story.
+- "Propose new steps" for a changed story shows its result in the same way.
+- Preconditions of a test can be edited when Jira has a text field for them.
+
+### Türkçe
+- Test deposu, testi yapay zekâ ile değiştirme: adımların altına neyin farklı olması gerektiğini yazın, örneğin "düğmenin adı artık Oturum aç", ya da "Hikâyeyle karşılaştır" gibi bir öneriyi kullanın. Değişiklikler, eski metin altında olacak şekilde adımlarda görünür. "Jira'ya kaydet…" seçilene kadar Jira'ya hiçbir şey kaydedilmez.
+- Her adım için geri alma: değiştirilen, yeni veya çıkarılan bir adım tek başına geri alınabilir; elle yapılan değişikliklerden sonra da.
+- Adımsız testler: yapay zekâ ilk adımları başlıktan, açıklamadan ve hikâyeden yazar.
+- Değişen bir hikâye için "Yeni adımlar öner" sonucunu aynı şekilde gösterir.
+- Jira'da bunun için bir metin alanı varsa testin ön koşulları düzenlenebilir.
+
 ## 1.2.0
 - Test repository, several tests at once: select tests in the list, then move them to a folder, add them to a test set, change priority, labels or components, or mark them as obsolete.
 - Merge two tests: choose the test to keep and tick the steps it takes over. It also gets the stories and test sets of the other test, which is marked as obsolete. Nothing is deleted.

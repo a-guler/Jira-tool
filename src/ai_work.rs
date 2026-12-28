@@ -45,7 +45,9 @@ impl Work {
         match answer {
             "BugAnswer" | "BugDraft" | "StoryDraft" | "StoryPlan" | "StoryTexts" | "TestDesign"
             | "Journeys" | "RuleDesign" | "AspectDesign" | "RevisedTest" | "RevisedStory"
-            | "RevisedReport" | "Proposal" | "Split" | "Script" | "FigureChecks" => Work::Drafts,
+            | "RevisedReport" | "EditedTest" | "Proposal" | "Split" | "Script" | "FigureChecks" => {
+                Work::Drafts
+            }
             "FieldReview" | "Readiness" | "Grouping" | "EpicAnswer" | "Naming" | "Questions"
             | "LikelyAnswers" | "LikelyCapabilities" | "Lessons" | "SeenPicture" | "Pong"
             | "TryOut" => Work::Checks,

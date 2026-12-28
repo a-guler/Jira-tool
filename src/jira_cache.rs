@@ -463,6 +463,9 @@ impl JiraApi for Cached {
         self.meta("fields".into(), async move { inner.fields().await })
             .await
     }
+    async fn precondition_text(&self, test: &str) -> Result<Option<String>> {
+        self.inner.precondition_text(test).await
+    }
     async fn precondition_field(&self) -> Result<Option<(String, String)>> {
         let inner = self.inner.clone();
         self.meta("precondition_field".into(), async move {

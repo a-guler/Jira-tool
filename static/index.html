@@ -246,6 +246,8 @@
   .rp-g { margin:0 0 18px; } .rp-g h3 { font-size:14px; margin:0 0 4px; } .rp-g h3 .muted { font-weight:400; font-size:12px; margin-left:8px; } .rp-more { font-size:12px; margin-top:6px; }
   textarea.rp-title { flex:1; min-width:0; font:inherit; font-size:17px; font-weight:600; border-color:transparent; background:none; resize:none; overflow:hidden; padding:3px 6px; } textarea.rp-title:hover, textarea.rp-title:focus { border-color:var(--line); background:var(--card); }
   .rp-note { background:var(--warn-soft); border-radius:8px; padding:9px 12px; margin:0 0 12px; display:flex; gap:10px; align-items:flex-start; font-size:13px; } .rp-note .grow { min-width:0; } .rp-note .diff { margin-top:4px; }
+  .rp-ai { border:1px solid var(--line); border-radius:10px; background:var(--card); margin:10px 0 12px; padding:10px 12px; font-size:13px; } .rp-ai .an { margin-bottom:10px; display:flex; gap:10px; align-items:flex-start; } .rp-ai .an > .grow { min-width:0; flex:1; } .rp-ai .an > button { flex:none; } .rp-ai .fb-quick { margin-top:8px; } .rp-ai ul { margin:4px 0; padding-left:18px; } .rp-ai .me { color:var(--muted); overflow-wrap:anywhere; }
+  .st-old { font-size:12px; color:var(--muted); padding:1px 2px 0; overflow-wrap:anywhere; } .st-out td { font-size:12px; color:var(--muted); } .step-tools .linkish { display:block; margin-top:4px; font-size:12px; } .st-out .linkish { margin:0; }
   .rp-2 { display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:24px; align-items:start; } .rp-2 .card.folds { margin-top:14px; } .rp-meta { font-size:13px; } .rp-k { font-size:12px; color:var(--muted); margin:12px 0 2px; } .rp-k:first-child { margin-top:0; } .rp-chips { display:flex; gap:5px; flex-wrap:wrap; align-items:center; } .rp-chips select, .rp-lab { width:auto; max-width:120px; font-size:12px; padding:2px 6px; } .rp-desc, .rp-pre { white-space:pre-wrap; overflow-wrap:anywhere; }
   .rp-c { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .rp-c > .empty { grid-column:1/-1; } .rp-c > div:not(.empty) { border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:13px; min-width:0; } .rp-c ol { margin:8px 0; padding-left:20px; } .rp-c li { margin:4px 0; overflow-wrap:anywhere; } .rp-c .same { color:var(--muted); } .askdlg.rp-cmp, .askdlg.rp-new { width:min(860px, 94vw); max-width:none; } .rp-new .ask-label input { width:100%; } .rp-new .ask-label { margin-bottom:8px; } .rp-new .editor label { display:block; }
   .lines th.rp-x, .lines td.rp-x { width:30px; padding-right:0; cursor:default; } .rp-x input { margin:0; vertical-align:middle; } .rp-list tr.sel td { background:var(--accent-soft); } .rp-bar { background:var(--accent-soft); border-radius:6px; padding:3px 10px; } .rp-bar[hidden], .rp-top[hidden] { display:none; }
@@ -1655,7 +1657,7 @@ const HELP = {
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
   drafts: ["Test cases drafted by AI. Edit them, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts."],
   suite: ["All tests of the project. Folders are kept in this app and shared with your team through the project knowledge file: Jira and Xray are not changed. The list at the left can also show test sets, components or stories.",
-    "Tick several tests to move them, change fields or mark them as obsolete together. Tick two to compare and merge them.", "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
+    "Open a test and write under its steps what the AI should change. The changes are shown first; Jira gets them when you save.", "Tick several tests to move them, change fields or mark them as obsolete together. Tick two to compare and merge them.", "Select a test to change its title, steps, priority, components and labels. Everything you change is shown to you before it is written to Jira, and can be undone under Jira changes, except the steps.",
     "Needs attention lists tests whose story changed, that fail or change their result repeatedly, are nearly identical, have no steps or are not linked to a story. No data is sent to the AI for this.",
     "Tests with the label obsolete are hidden and cover no story. Filter → Obsolete tests shows them; Filter → Worth automating ranks tests by the expected benefit of automation."],
   sprint: ["Test readiness of the stories in a sprint: quality of the story text, available tests and their results."],
@@ -6578,7 +6580,7 @@ function afterSend(x, sent) {
 // ------------------------------------------------------------ test repository
 // All tests of the project in folders (kept in this app), by test set, component or story; one test
 // to look at and change; and what needs attention.
-const repState = { project: null, data: null, by: localStorage.getItem("rep-by") || "folders", at: "all", test: null, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: "" }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map(), sel: new Set() };
+const repState = { project: null, data: null, by: localStorage.getItem("rep-by") || "folders", at: "all", test: null, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: "" }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map(), sel: new Set(), talk: new Map() };
 const setState = { sugg: null, project: null, timer: null, shown: {}, closed: null, sel: {} };
 const suiteFw = () => { try { return localStorage.getItem("automation-fw") || "playwright-ts"; } catch { return "playwright-ts"; } };
 const REP_BY = [["folders", "Folders"], ["sets", "Test sets"], ["comps", "Components"], ["stories", "Stories"]];
@@ -6625,7 +6627,7 @@ function repView(name) {
 async function loadSuite(force) {
   const key = project();
   if (!key) return;
-  if (repState.project !== key) Object.assign(repState, { project: key, data: null, at: "all", test: repState.project ? null : repState.test, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: repState.project ? "" : repState.f.show }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map(), sel: new Set() });
+  if (repState.project !== key) Object.assign(repState, { project: key, data: null, at: "all", test: repState.project ? null : repState.test, shut: new Set(), q: "", found: null, f: { res: "", comp: "", label: "", show: repState.project ? "" : repState.f.show }, all: false, more: new Set(), sugg: null, tests: new Map(), edits: new Map(), talk: new Map(), sel: new Set() });
   if (setState.project !== key) Object.assign(setState, { project: key, sugg: null, sel: {} });
   if (!repState.data || force) {
     if (!repState.data) fill($("#suite"), el("div", { class: "empty" }, "Reading the project's test cases, test sets and recent runs from Jira…"));
@@ -6951,6 +6953,7 @@ function repChanges(key) {
   if (n.priority !== f.priority) out.push(["Priority", f.priority || "–", n.priority]);
   if (!sameList(n.components, f.components)) out.push(["Components", list(f.components), list(n.components)]);
   if (!sameList(n.labels, f.labels)) out.push(["Labels", list(f.labels), list(n.labels)]);
+  if (f.preconditions != null && n.preconditions.trim() !== f.preconditions) out.push(["Preconditions", f.preconditions || "–", n.preconditions.trim() || "–"]);
   return out;
 }
 const repDirty = key => repChanges(key).length;
@@ -6962,24 +6965,18 @@ function repOne() {
 }
 function drawRepTest(box, t) {
   const key = t.key, d = repState.data, row = repTest(key) || { stories: [], sets: [], labels: [], flags: [] }, p = project();
-  if (!repState.edits.has(key)) repState.edits.set(key, { now: structuredClone(t.fields), steps: structuredClone(t.steps) });
+  if (!repState.edits.has(key)) repState.edits.set(key, { now: structuredClone(t.fields), steps: t.steps.map((s, from) => ({ ...s, from })) });
   const e = repState.edits.get(key), again = () => drawRepTest(box, t), fold = repState.fold; repState.fold = "";
-  const drop = el("button", { type: "button", onclick: () => { repState.edits.delete(key); again(); } }, "Discard"), save = el("button", { type: "button", class: "primary", onclick: () => saveRepTest(t, again) }), state = el("span", { class: "muted rp-sub" });
+  const drop = el("button", { type: "button", onclick: () => { repState.edits.delete(key); repState.talk.delete(key); again(); } }, "Discard changes"), save = el("button", { type: "button", class: "primary", onclick: () => saveRepTest(t, again) }), state = el("span", { class: "muted rp-sub" });
   const mark = () => { const n = repDirty(key); drop.hidden = save.hidden = !n; save.textContent = tr1(`Save to Jira… (${plural(n, "change")})`); };
   const title = el("textarea", { class: "rp-title", rows: 1, "aria-label": "Title", spellcheck: "true", onkeydown: x => { if (x.key === "Enter") x.preventDefault(); }, oninput: x => { e.now.title = x.target.value.replace(/\n/g, " "); fit(); mark(); } }, e.now.title), fit = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
-  const ed = t.steps_fixed ? null : stepEditor(e.steps.length ? e.steps : [{ action: "", data: "", expected: "" }], t.steps, s => { e.steps = s.map(x => ({ ...x })); mark(); });
+  const ed = t.steps_fixed ? null : stepEditor(e.steps.length ? e.steps : [{ action: "", data: "", expected: "" }], t.steps, s => { e.steps = s.map(x => ({ ...x })); mark(); }, true);
   // the story changed after the test was written
   const st = repCheck("stale")?.items.find(i => i.key === key)?.stale;
-  const note = st ? el("div", { class: "rp-note" }, el("div", { class: "grow" }, el("b", {}, `Story ${st.story} changed on ${fmtDay((st.changed_at || "").slice(0, 10))}.`), " ", e.reason ? el("span", { translate: "no" }, e.reason) : null,
+  const ai = ed && !row.old && CFG.ai_configured !== false ? repAi(t, e, row, box) : null;
+  const note = st ? el("div", { class: "rp-note" }, el("div", { class: "grow" }, el("b", {}, `Story ${st.story} changed on ${fmtDay((st.changed_at || "").slice(0, 10))}.`),
       el("div", { class: "diff" }, (st.removed || []).map(l => el("div", { class: "rm" }, "− " + l)), (st.added || []).map(l => el("div", { class: "add" }, "+ " + l)))),
-    ed && t.steps.length && CFG.ai_configured !== false ? el("button", { type: "button", onclick: async x => {
-      const b = x.target, was = b.textContent; b.disabled = true; b.textContent = tr1("The AI is comparing…");
-      try {
-        const r = await api(`/api/projects/${p}/tests/${key}/update`, { method: "POST", body: JSON.stringify({ story: st.story, ai: true }), ai: "The AI is proposing the new steps…" });
-        if (r.needed) e.steps = r.proposed;
-        e.reason = r.reason; if (box.isConnected) again(); if (!r.needed) msg("The AI sees no need for a change.");
-      } catch (err) { b.disabled = false; b.textContent = was; msg(err.stopped ? err.message : "Error: " + err.message); }
-    } }, "Propose new steps") : null,
+    ai && t.steps.length ? el("button", { type: "button", ...(e.busy ? { disabled: "" } : {}), onclick: () => ai.send(tr1("The story changed after this test was written. Bring the test in line with the story as it is now.")) }, "Propose new steps") : null,
     el("button", { type: "button", title: "The test still matches the story. It is not listed again for this change.", onclick: async x => { x.target.disabled = true; try { await api(`/api/projects/${p}/stale/reviewed`, { method: "POST", body: JSON.stringify({ test: key, story: st.story, hash: st.hash }) }); repFixed(key, "stale"); repCount(); again(); } catch (err) { x.target.disabled = false; msg("Error: " + err.message); } } }, "Still correct")) : null;
   const field = (name, ...body) => [el("div", { class: "rp-k" }, name), el("div", {}, body)];
   const chips = (list, add) => el("div", { class: "rp-chips" }, list.map(v => el("span", { class: "chip" }, el("span", { translate: "no" }, v), el("button", { type: "button", "aria-label": `Remove ${v}`, onclick: () => { list.splice(list.indexOf(v), 1); again(); } }, "×"))), add);
@@ -6996,7 +6993,7 @@ function drawRepTest(box, t) {
     el("div", { class: "rp-h" }, jk(key), title, t.status ? el("span", { class: "status", translate: "no" }, t.status) : null, drop, save),
     row.old ? el("p", { class: "rp-p muted" }, el("span", {}, "Labelled as obsolete: it is not listed with the other tests and covers no story."), " ", el("button", { type: "button", class: "linkish", onclick: () => repObsolete([key], false) }, "Use again…")) : null, note,
     el("div", { class: "rp-2" }, el("div", {},
-      t.steps_fixed ? [el("p", { class: "muted rp-p" }, t.steps_fixed), t.steps.length ? stepsTable(t.steps) : null] : ed.box,
+      t.steps_fixed ? [el("p", { class: "muted rp-p" }, t.steps_fixed), t.steps.length ? stepsTable(t.steps) : null] : ed.box, ai?.box,
       t.steps_in === "description" ? el("p", { class: "muted rp-foot" }, "The steps of this test are part of its description. Only that part of the description is changed.") : null,
       folds(
         foldRow("rep-res", "Results", t.runs.length || null, last ? [runPill(last.status, last.kind), last.day ? [" ", fmtDay(last.day)] : null] : "Not run", t.runs.length ? el("table", { class: "pf" }, el("tbody", {}, t.runs.map(r => el("tr", {}, el("td", {}, runPill(r.status, r.kind)), el("td", { class: "muted" }, r.day ? fmtDay(r.day) : "–"), el("td", {}, r.execution ? el("button", { type: "button", class: "linkish", translate: "no", onclick: () => openExec(p, r.execution) }, r.execution) : null))))) : el("p", { class: "muted" }, "No result was found for this test.")),
@@ -7009,11 +7006,54 @@ function drawRepTest(box, t) {
         field("Component", chips(e.now.components, comps.length ? el("select", { "aria-label": "Add a component", onchange: x => { if (x.target.value) e.now.components.push(x.target.value); again(); } }, el("option", { value: "" }, "Add…"), comps.map(v => el("option", { value: v, translate: "no" }, v))) : null)),
         field("Priority", el("select", { "aria-label": "Priority", onchange: x => { e.now.priority = x.target.value; mark(); } }, [...new Set([e.now.priority, ...t.priorities])].map(v => el("option", { value: v, translate: "no", ...(v === e.now.priority ? { selected: "" } : {}) }, v || "–")))),
         field("Labels", el("datalist", { id: "rep-labels" }, known.map(l => el("option", { value: l }))), chips(e.now.labels, label)),
+        e.now.preconditions != null ? field("Preconditions", el("textarea", { rows: 2, class: "rp-prec", "aria-label": "Preconditions", placeholder: "What must be true before the test", oninput: x => { e.now.preconditions = x.target.value; mark(); } }, e.now.preconditions)) : null,
         t.preconditions.length ? field("Precondition", t.preconditions.map(x => el("div", { class: "rp-pre", translate: "no" }, x))) : null,
         field("Automation", c ? el("div", { class: "muted" }, `Worth automating: ${c.score} of 100`) : null, el("button", { type: "button", class: "small", ...(t.steps.length ? {} : { disabled: "" }), title: "A first draft of an automated test from the manual steps, written by the AI: you finish the selectors and test data", onclick: () => scriptDialog({ key, summary: t.fields.title }, suiteFw()) }, "Draft script")),
         row.old ? null : field("No longer needed?", el("button", { type: "button", class: "linkish", onclick: () => repObsolete([key], true) }, "Mark as obsolete…")))));
   ed?.draw(); fit(); mark();
+  if (e.busy) for (const x of [title, ed?.box]) if (x) x.inert = true;
   if (fold === "title") { title.focus(); title.select(); }
+}
+// The line under the steps: say what to change, the AI changes the test here on the page. Jira gets it with "Save to Jira…".
+function repAi(t, e, row, page) {
+  const key = t.key, p = project(), talk = repState.talk.get(key) || [], last = talk.filter(m => !m.undone).pop(), d = repState.data;
+  const now = () => JSON.stringify([e.now.title, e.now.preconditions ?? null, cleanSteps(e.steps)]), redraw = () => { if (repState.test === key && project() === p && onPage("suite")) page.isConnected ? drawRepTest(page, t) : renderRep(); };
+  const input = el("textarea", { rows: 1, maxlength: 2000, "aria-label": "What should the AI change in this test?", placeholder: last ? "Anything else?" : t.steps.length ? "What should the AI change in this test?" : "What should the AI write? It knows the title and the story.",
+    oninput: x => { e.typed = x.target.value; }, onkeydown: x => { if (x.key === "Enter" && !x.shiftKey && !x.isComposing) { x.preventDefault(); send(input.value); } } }, e.typed || ""), go = el("button", { type: "button", class: "primary", onclick: () => send(input.value) }, "Change with AI");
+  async function send(text) {
+    text = text.trim(); if (!text) return input.focus(); if (e.busy) return;
+    const sent = e.steps.filter(s => cleanSteps([s]).length), before = { title: e.now.title, preconditions: e.now.preconditions, steps: sent.map(s => ({ ...s })) }, was = now(), st = repCheck("stale")?.items.find(i => i.key === key)?.stale;
+    const others = d.all.filter(x => x.key !== key && !x.old && x.stories.some(s => row.stories.includes(s))).slice(0, 30).map(x => x.summary);
+    e.busy = text; redraw();
+    let r = null, why = ""; try { r = await api(`/api/projects/${p}/repository/tests/${key}/ai`, { method: "POST", ai: "The AI is changing the test…", body: JSON.stringify({ text, title: e.now.title, preconditions: e.now.preconditions ?? null, steps: cleanSteps(sent), stories: row.stories, changed: st?.story || "", others, said: talk.slice(-20).map(m => ({ text: m.text, reply: m.reply, undone: !!m.undone })) }) }); }
+    catch (x) { why = x.stopped ? x.message : "Error: " + x.message; }
+    e.busy = "";
+    if (repState.edits.get(key) !== e) return; // discarded, or another project
+    if (r && was !== now()) { r = null; why = "The test was edited in the meantime: send your message again."; }
+    if (r) {
+      e.typed = ""; e.now.title = r.draft.title; if (e.now.preconditions != null) e.now.preconditions = r.draft.preconditions;
+      e.steps = r.draft.steps.map((s, i) => ({ ...s, from: r.from[i] == null ? null : sent[r.from[i]].from ?? null }));
+      repState.talk.set(key, [...talk, { text, reply: r.reply, changes: r.changes, remember: r.remember, before, after: now() }]);
+    } else { e.typed = text; msg(why); }
+    e.focus = true; redraw();
+  }
+  async function undo() {
+    if (last.after !== now() && !(await ask("The test was edited after this change. Undo takes those edits back too.", { title: "Undo the change?", ok: "Undo", danger: true }))) return;
+    e.now.title = last.before.title; e.now.preconditions = last.before.preconditions; e.steps = last.before.steps.map(s => ({ ...s })); last.undone = true; redraw();
+  }
+  const keep = async (r, b) => { b.disabled = true; try { await api(`/api/projects/${p}/feedback/remember`, { method: "POST", body: JSON.stringify({ kind: r.kind, text: r.text }) }); r.saved = true; knState.data = null; redraw(); } catch (x) { b.disabled = false; msg("Error: " + x.message); } };
+  const quick = !cleanSteps(e.steps).length ? [["Write the steps", "Write the steps of this test from its title, description and story."]]
+    : [row.stories.length ? ["Compare with the story", "Compare the test with its story: correct what contradicts it and add the checks of this test that are missing."] : null, ["Add missing checks", "Add the checks that are missing in this test."], ["Clearer expected results", "Make the expected results more precise: state exactly what must be visible."], ["Fewer steps", "Too many steps: join steps that belong together and leave out trivial ones."], ["Add test data", "Add exact test data to the steps that need it."]].filter(Boolean);
+  const count = op => last.changes.filter(c => c.field === "steps" && c.op === op).length, done = last ? ["changed", "added", "removed", "moved"].filter(count).map(op => `${plural(count(op), "step")} ${op}`) : [], fields = last ? last.changes.filter(c => !c.op) : [];
+  const answer = last && !e.busy ? el("div", { class: "an" }, el("div", { class: "grow" }, el("div", { class: "me", translate: "no" }, `“${last.text}”`),
+      el("div", {}, el("b", {}, done.length ? [done.map((x, i) => [i ? ", " : null, el("span", {}, x)]), "."] : fields.length ? null : "The test was not changed."), done.length || !fields.length ? " " : null, el("span", { translate: "no" }, last.reply)),
+      fields.length ? el("ul", {}, fields.map(fbChange)) : null,
+      last.remember.map(r => el("div", { class: "fb-rem" }, el("span", { class: "muted" }, "Also for other tests?"), el("span", { translate: "no" }, `“${r.text}”`), r.saved ? el("span", { class: "s-ok" }, "✓ In the project knowledge") : el("button", { type: "button", class: "linkish", title: "Add it to the project knowledge so that other drafts take it into account", onclick: x => keep(r, x.target) }, "Add to project knowledge")))),
+    last.changes.length && !last.saved ? el("button", { type: "button", onclick: undo }, "Undo") : null) : null;
+  if (e.busy) for (const x of [input, go]) x.disabled = true;
+  if (e.focus) { e.focus = false; setTimeout(() => input.isConnected && input.focus({ preventScroll: true })); }
+  return { send, box: el("div", { class: "rp-ai" }, answer, e.busy ? el("div", { class: "an", role: "status" }, el("div", { class: "grow" }, el("div", { class: "me", translate: "no" }, `“${e.busy}”`), "The AI is changing the test…")) : null,
+    el("div", { class: "fb-form" }, input, go), last || e.busy ? null : el("div", { class: "fb-quick" }, quick.map(([l, x]) => el("button", { type: "button", class: "small", title: x, onclick: () => send(tr1(x)) }, l)))) };
 }
 async function saveRepTest(t, again) {
   const key = t.key, e = repState.edits.get(key), p = project(), l = repChanges(key), steps = !sameSteps(e.steps, t.steps), clean = cleanSteps(e.steps);
@@ -7026,9 +7066,9 @@ async function saveRepTest(t, again) {
   catch (x) { return msg("Error: " + x.message); }
   if (r.dry_run) return msg("Dry run: nothing was changed in Jira.");
   if (r.saved.includes("steps")) { t.steps = clean; repFixed(key, "stale"); repFixed(key, "empty"); }
-  for (const f of ["title", "priority", "components", "labels"]) if (r.saved.includes(f)) t.fields[f] = structuredClone(e.now[f]);
+  for (const f of ["title", "priority", "components", "labels", "preconditions"]) if (r.saved.includes(f)) t.fields[f] = structuredClone(e.now[f]);
   if (r.saved.includes("title")) repFixed(key, "titles");
-  if (!r.failed) repState.edits.delete(key);
+  if (!r.failed) { repState.edits.delete(key); for (const m of repState.talk.get(key) || []) m.saved = true; }
   repTook(key, t.fields);
   repCount();
   msg(r.failed ? `Not everything was saved. The ${r.failed.field} was refused: ${r.failed.why}` : `${key} was changed in Jira.`);
@@ -7039,7 +7079,7 @@ function repTook(key, f) {
   const row = repTest(key), t = repState.tests.get(key), e = repState.edits.get(key), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (row) { Object.assign(row, { summary: f.title, priority: f.priority, components: f.components, labels: f.labels, old: isOld(f.labels) }); if (row.old) for (const id of [...row.flags]) repFixed(key, id); }
   if (e && t) for (const k of Object.keys(f)) if (same(e.now[k], t.fields[k])) e.now[k] = structuredClone(f[k]);
-  if (t) t.fields = structuredClone(f);
+  if (t) t.fields = { ...t.fields, ...structuredClone(f) };
 }
 
 // ---- several tests at once
@@ -12238,24 +12278,31 @@ function edit(d, card) {
 // The steps of a test as a table to edit: { box, draw, clean }. `was`: the steps before; those
 // that are not among them are marked. `on` gets the steps after each change.
 const cleanSteps = l => l.map(s => ({ action: s.action.trim(), data: (s.data || "").trim(), expected: s.expected.trim() })).filter(s => s.action || s.expected || s.data);
-function stepEditor(list, before, on) {
+// `track`: a step keeps where it comes from (`from`: its place in `before`), so that its old text can be shown and put back.
+function stepEditor(list, before, on, track) {
   const sig = s => [s.action, s.data || "", s.expected].map(x => x.trim()).join("\n"), was = before && new Set(before.map(sig));
-  const steps = list.map(s => ({ data: "", ...s })), box = el("div");
+  const steps = list.map(s => ({ data: "", ...s })), box = el("div"), orig = track && before?.length ? before : null;
+  const origin = s => orig && s.from != null ? orig[s.from] : null, differs = s => { const o = origin(s); return o ? sig(o) !== sig(s) : !!sig(s).trim(); };
+  const old = (s, f) => { const o = origin(s); return o && (o[f] || "").trim() && o[f].trim() !== (s[f] || "").trim() ? el("div", { class: "st-old" }, el("del", { translate: "no" }, o[f])) : null; };
+  // the steps that were taken out, after the step they followed
+  const gone = i => !orig ? [] : orig.map((o, n) => n).filter(n => !steps.some(s => s.from === n)).filter(n => steps.reduce((at, s, j) => s.from != null && s.from < n ? j : at, -1) === i)
+    .map(n => el("tr", { class: "st-out" }, el("td", {}), el("td", { colspan: 3 }, "Removed: ", el("del", { translate: "no" }, [orig[n].action, orig[n].expected].filter(Boolean).join(" → "))), el("td", { class: "step-tools" }, el("button", { type: "button", class: "linkish", onclick: () => { steps.splice(i + 1, 0, { ...orig[n], from: n }); draw(); } }, "Undo"))));
   const grow = e => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; on?.(steps); };
   const draw = (focus) => {
     on?.(steps);
     fill(box, el("table", { class: "step-edit" },
       el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", { class: "col-data" }, "Test data"), el("th", {}, "Expected result"), el("th", {}))),
-      el("tbody", {}, steps.map((st, i) => el("tr", { class: was && !was.has(sig(st)) ? "st-new" : null },
+      el("tbody", {}, gone(-1), steps.map((st, i) => [el("tr", { class: (orig ? differs(st) : was && !was.has(sig(st))) ? "st-new" : null },
         el("td", { class: "muted" }, i + 1),
-        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "action", placeholder: "Action to perform", oninput: e => { st.action = e.target.value; grow(e); } }, st.action)),
-        el("td", { class: "col-data" }, el("textarea", { rows: 1, "data-i": i, "data-f": "data", placeholder: "Input values (optional)", oninput: e => { st.data = e.target.value; grow(e); } }, st.data)),
-        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "expected", placeholder: "Expected behaviour", oninput: e => { st.expected = e.target.value; grow(e); } }, st.expected)),
+        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "action", placeholder: "Action to perform", oninput: e => { st.action = e.target.value; grow(e); } }, st.action), orig && !origin(st) && sig(st).trim() ? el("div", { class: "st-old" }, "New step") : old(st, "action")),
+        el("td", { class: "col-data" }, el("textarea", { rows: 1, "data-i": i, "data-f": "data", placeholder: "Input values (optional)", oninput: e => { st.data = e.target.value; grow(e); } }, st.data), old(st, "data")),
+        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "expected", placeholder: "Expected behaviour", oninput: e => { st.expected = e.target.value; grow(e); } }, st.expected), old(st, "expected")),
         el("td", { class: "step-tools" },
           el("button", { type: "button", class: "small", title: "Move up", disabled: i ? null : "", onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; draw([i - 1, "action"]); } }, "↑"),
           el("button", { type: "button", class: "small", title: "Move down", disabled: i < steps.length - 1 ? null : "", onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; draw([i + 1, "action"]); } }, "↓"),
           el("button", { type: "button", class: "small", title: "Insert a step below", onclick: () => { steps.splice(i + 1, 0, { action: "", data: "", expected: "" }); draw([i + 1, "action"]); } }, "+"),
-          el("button", { type: "button", class: "small danger", title: "Delete this step", onclick: () => { steps.splice(i, 1); draw(); } }, "×")))))),
+          el("button", { type: "button", class: "small danger", title: "Delete this step", onclick: () => { steps.splice(i, 1); draw(); } }, "×"),
+          orig && differs(st) ? el("button", { type: "button", class: "linkish", title: origin(st) ? "Put the text back as it is in Jira" : "Take the new step out", onclick: () => { origin(st) ? Object.assign(st, { data: "", ...origin(st) }) : steps.splice(i, 1); draw(); } }, "Undo") : null)), gone(i)]))),
       el("button", { type: "button", class: "small", style: "margin-top:6px", onclick: () => { steps.push({ action: "", data: "", expected: "" }); draw([steps.length - 1, "action"]); } }, "+ Add step"));
     box.querySelectorAll("textarea").forEach(ta => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; });
     if (focus) box.querySelector(`textarea[data-i="${focus[0]}"][data-f="${focus[1]}"]`)?.focus();

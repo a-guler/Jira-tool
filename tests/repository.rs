@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use jira_test_assistant::analyzer::coverage_map;
+use jira_test_assistant::analyzer::{coverage_map, Analyzer};
 use jira_test_assistant::config::Settings;
-use jira_test_assistant::demo::DemoJira;
+use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::jira::{FieldChange, JiraApi};
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
@@ -299,4 +299,82 @@ async fn two_tests_are_merged() {
     assert_eq!(s.send(false, "/repository/merge", body).await.0, 400);
     let one = json!({"keep": "SHOP-101", "drop": "SHOP-101"});
     assert_eq!(s.send(false, "/repository/merge", one).await.0, 400);
+}
+
+#[tokio::test]
+async fn the_ai_changes_a_test_and_nothing_is_written() {
+    let s = Served::new(Settings::demo()).await;
+    let t = s.get("/repository/tests/SHOP-102").await;
+    let ask = |text: &str, steps: &Value| {
+        json!({"text": text, "title": t["fields"]["title"], "steps": steps,
+               "stories": ["SHOP-2"], "changed": "", "others": ["Logout clears session"], "said": []})
+    };
+    let path = "/repository/tests/SHOP-102/ai";
+    let said = "The button is now called Sign in. Use it.";
+    let (code, r) = s.send(false, path, ask(said, &t["steps"])).await;
+    assert_eq!(code, 200, "{r}");
+    let steps = r["draft"]["steps"].as_array().unwrap();
+    let last = steps.last().unwrap()["action"].as_str().unwrap();
+    assert!(last.contains("Sign in"), "{r}");
+    assert_eq!(r["changes"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(r["changes"][0]["op"], "changed");
+    assert_eq!(r["from"], json!([0, 1]));
+    assert_eq!(r["remember"][0]["kind"], "application");
+    // there is no field for preconditions: none are offered
+    assert!(r["draft"]["preconditions"].is_null());
+    // a new step has no place it comes from
+    let (_, r) = s
+        .send(
+            false,
+            path,
+            ask("Compare the test with its story", &t["steps"]),
+        )
+        .await;
+    assert_eq!(r["from"], json!([0, 1, null]));
+    // a test without steps gets its first ones
+    let (_, r) = s
+        .send(false, path, ask("Write the steps", &json!([])))
+        .await;
+    assert_eq!(r["draft"]["steps"].as_array().unwrap().len(), 2, "{r}");
+    // Jira still has the test as it was
+    let after = s.get("/repository/tests/SHOP-102").await;
+    assert_eq!(after["steps"], t["steps"]);
+
+    // what is not a request
+    assert_eq!(s.send(false, path, ask(" ", &t["steps"])).await.0, 400);
+    let other = "/repository/tests/OTHER-1/ai";
+    assert_eq!(s.send(false, other, ask(said, &t["steps"])).await.0, 400);
+    let step = json!({"action": "Look", "data": "", "expected": "It is there"});
+    let long: Vec<Value> = std::iter::repeat_n(step, 101).collect();
+    let (code, why) = s.send(false, path, ask(said, &json!(long))).await;
+    assert_eq!(code, 400, "{why}");
+}
+
+#[tokio::test]
+async fn preconditions_are_changed_where_jira_has_a_field() {
+    let jira = Arc::new(DemoJira::default());
+    let field = ("customfield_9".to_string(), "Pre-Condition".to_string());
+    *jira.precondition_field.lock().unwrap() = Some(field);
+    let a = Analyzer {
+        s: Settings::demo(),
+        jira: jira.clone(),
+        ai: Arc::new(DemoAi),
+        store: Arc::new(Store::open(":memory:").unwrap()),
+        embedder: None,
+    };
+    let t = a.repository_test("SHOP-102").await.unwrap();
+    assert_eq!(t["fields"]["preconditions"], "");
+    let mut now = t["fields"].clone();
+    now["preconditions"] = json!("A registered user ");
+    let edit = || serde_json::from_value(json!({"was": t["fields"], "now": now})).unwrap();
+    let r = a.edit_test("SHOP", "SHOP-102", edit()).await.unwrap();
+    assert_eq!(r["saved"], json!(["preconditions"]));
+    let after = a.repository_test("SHOP-102").await.unwrap();
+    assert_eq!(after["fields"]["preconditions"], "A registered user");
+    assert_eq!(after["preconditions"], json!([]));
+    // somebody else changed them meanwhile
+    now["preconditions"] = json!("Another user");
+    let edit = serde_json::from_value(json!({"was": t["fields"], "now": now})).unwrap();
+    let why = a.edit_test("SHOP", "SHOP-102", edit).await.unwrap_err();
+    assert!(why.to_string().contains("meanwhile"), "{why}");
 }

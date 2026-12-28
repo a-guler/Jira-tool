@@ -234,6 +234,11 @@ pub trait JiraApi: Send + Sync {
     ) -> Result<()> {
         anyhow::bail!("evidence cannot be added through this Jira connection")
     }
+    /// The text in the test's own precondition field, which can be changed. None: Jira has no
+    /// such field.
+    async fn precondition_text(&self, _test: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// What must be true before the test is run: its preconditions in the test tool.
     async fn test_preconditions(&self, _test: &str) -> Result<Vec<String>> {
         Ok(vec![])
@@ -2790,18 +2795,22 @@ impl JiraApi for JiraClient {
         Ok(())
     }
 
+    async fn precondition_text(&self, test: &str) -> Result<Option<String>> {
+        let Some((id, _)) = self.precondition_field().await? else {
+            return Ok(None);
+        };
+        let v = self
+            .send(
+                self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{test}"))
+                    .query(&[("fields", id.as_str())]),
+            )
+            .await?;
+        Ok(Some(adf_to_text(&v["fields"][id.as_str()])))
+    }
+
     async fn test_preconditions(&self, test: &str) -> Result<Vec<String>> {
-        let mut out = vec![];
         // a text field of the test, then Xray's Pre-Condition issues
-        if let Some((id, _)) = self.precondition_field().await? {
-            let v = self
-                .send(
-                    self.req(reqwest::Method::GET, &format!("/rest/api/2/issue/{test}"))
-                        .query(&[("fields", id.as_str())]),
-                )
-                .await?;
-            out.push(adf_to_text(&v["fields"][id.as_str()]));
-        }
+        let mut out: Vec<String> = self.precondition_text(test).await?.into_iter().collect();
         if self.s.jira_deployment == JiraDeployment::Server && self.xray_here().await? {
             let path = format!("/rest/raven/1.0/api/test/{test}/preconditions");
             let resp = self
