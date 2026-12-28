@@ -620,7 +620,7 @@ async fn a_release_is_checked_against_its_requirements_and_standards() {
     assert!(was["report"]["documents"].is_null());
     let new = up.post("/api/projects/SHOP/signoff", sign).await;
     assert!(new["report"]["documents"]["clauses"]["total"].is_u64());
-    // a failed read of the results is no reason to say that something passed
+    // the decision that is suggested is the one of the release itself
     assert_eq!(
         up.ok("/api/projects/SHOP/signoff?version=2.4").await["suggested"],
         before

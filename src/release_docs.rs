@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn a_standard_is_met_when_every_clause_and_the_whole_passed() {
         let en = |c| first(Lang::En, None, c);
-        assert_eq!(en(v(4, 4, 0, 0)).0, true);
+        assert!(en(v(4, 4, 0, 0)).0);
         let mut open = v(4, 4, 0, 0).unwrap();
         open.whole = 1;
         let (ok, advisory, text) = en(Some(open));
