@@ -1738,7 +1738,7 @@ const SPOTS = [];
 let AT = 0, CLICKED = null;
 const PF_SPOT = ["item", "need", "only", "mode", "area", "state", "kind", "dstate", "cap", "capMode", "capShow", "capArea", "capUser", "family", "famMode", "famShow", "famArea", "customer", "of", "impMode", "impItem", "impWho", "impWhat", "impArea", "reqOf", "projLevel"];
 const spot = () => ({ page: PAGE, project: project(), sec: SETSEC, name: headWords().title, y: scrollY, pf: Object.fromEntries(PF_SPOT.map(k => [k, PF[k]])), drafts: { ...draftFilter }, cat: catFilter,
-  exec: trkState.exec, run: PAGE === "tracking" && !!trkState.running, std: stdState.id, stdView: stdState.view, rel: relState.version, sgn: sgnState.version, rep: { test: repState.test, by: repState.by, at: repState.at } });
+  exec: trkState.exec, run: PAGE === "tracking" && !!trkState.running, std: stdState.id, stdView: stdState.view, stdStep: stdState.step, rel: relState.version, sgn: sgnState.version, rep: { test: repState.test, by: repState.by, at: repState.at } });
 const sameSpot = (a, b) => a.page === b.page && (a.page !== "settings" || a.sec === b.sec) && (placeOf(a.page) !== "project" || a.project === b.project) && a.exec === b.exec && a.run === b.run && a.std === b.std && (a.page !== "suite" || a.rep.test === b.rep.test) && (placeOf(a.page) !== "portfolio" || PF_SPOT.every(k => a.pf[k] === b.pf[k]));
 // what was open before a click changes anything
 document.addEventListener("click", () => { CLICKED = SHOWN ? spot() : null; }, true);
@@ -1758,7 +1758,7 @@ async function goTo(s) {
   draftFilter = { ...s.drafts }; catFilter = s.cat; SETSEC = s.sec;
   if (trkState.exec !== s.exec) Object.assign(trkState, { exec: s.exec, execData: null, running: false });
   Object.assign(repState, s.rep);
-  if (stdState.id !== s.std) Object.assign(stdState, { id: s.std, doc: null, view: s.stdView });
+  if (stdState.id !== s.std) Object.assign(stdState, { id: s.std, doc: null, view: s.stdView, step: s.stdStep || "", lf: "" });
   if (s.page === "settings" && onPage("settings")) return openSettings(s.sec);
   if (s.page === "release" && relState.version !== s.rel) Object.assign(relState, { version: s.rel, set: null });
   if (s.page === "signoff" && sgnState.version !== s.sgn) Object.assign(sgnState, { version: s.sgn, data: null });
@@ -2630,7 +2630,7 @@ function prjNeeds(x, release) {
     x.ready ? ["", "Ready to sign off"] : null, open > 0 ? ["", `${plural(open, "test")} to run`] : null, release && x.open > (x.critical || 0) ? ["", `${x.open - (x.critical || 0)} open ${x.open - (x.critical || 0) === 1 ? "NCR or bug" : "NCRs or bugs"}`] : null].filter(Boolean);
 }
 function prjRow(x, release, go) {
-  const need = x.error ? [] : prjNeeds(x, release), date = release ? prjDue(x.days_left) : prjDays(x.days_left), row = el("tr", { class: "go-row", onclick: e => { if (!e.target.closest("button, a")) go(); } },
+  const need = x.error ? [] : prjNeeds(x, release), date = release ? prjDue(x.days_left) : x.stories == null ? null : prjDays(x.days_left), row = el("tr", { class: "go-row", onclick: e => { if (!e.target.closest("button, a")) go(); } },
     el("td", { class: "prj-n" }, el("b", { translate: "no" }, x.name), !release && x.board && prjState.parts.sprints?.v?.boards.length > 1 ? el("span", { translate: "no" }, ` · ${x.board}`) : null,
       el("div", { class: "muted" }, el("span", {}, date), x.release ? [" · ", el("span", {}, "for"), " ", el("span", { translate: "no" }, x.release)] : null)));
   if (x.error || x.name && x.stories == null) row.append(el("td", { colspan: 3, class: "muted" }, x.error ? el("span", { class: "s-mid" }, "Not read:", " ", x.error) : ""));
@@ -2649,7 +2649,9 @@ function prjList(id, title, rows, rest, words, release, go) {
     rest.length ? el("button", { type: "button", class: "prj-more", "aria-expanded": String(!!open), onclick: () => { prjState.open[id] = !open; drawProject(); } }, open ? "▾ " : "▸ ", el("b", {}, `${rest.length}${rows.length ? " more" : ""} ${release ? (rest.length === 1 ? "release" : "releases") : rest.length === 1 ? "sprint" : "sprints"}`),
       words.map(t => [" · ", el("span", {}, t)]), rest.length < 4 ? [": ", el("span", { translate: "no" }, rest.map(x => x.name).join(", "))] : null) : null);
 }
-const prjWait = (id, text, error) => el("div", { class: "card prj-c", id: "prj-" + id }, error ? errorBox(error) : el("p", { class: "muted" }, text));
+const prjWait = (id, title, text, error) => el("div", { class: "card prj-c", id: "prj-" + id }, el("table", { class: "prj-t" }, el("thead", {}, el("tr", {}, el("th", { class: "prj-h" }, title)))), error ? errorBox(error) : el("p", { class: "muted" }, text));
+// Read before, and not this time.
+const prjOld = s => s.error && s.v ? el("p", { class: "s-mid prj-line" }, el("span", {}, "Not read again:"), " ", s.error) : null;
 function drawProject() {
   const p = prjState.data, key = prjState.key, box = $("#project-home");
   if (!p || key !== project()) return;
@@ -2662,14 +2664,14 @@ function drawProject() {
   const openSprint = x => { Object.assign(sprState, { project: key, list: null, id: String(x.id), data: null, filter: "all", open: new Set() }); showTab("sprint"); };
   const openRelease = x => { Object.assign(sgnState, { project: key, versions: null, version: x.name, data: null, error: "" }); showTab("signoff"); };
   const calm = mine.filter(x => !x.needs && !x.error), few = [...calm, ...later];
-  const sprints = sp.error && !sp.v ? prjWait("sprints", "", sp.error) : !sp.v ? prjWait("sprints", "Reading the sprints from Jira…")
-    : sp.v.unread ? prjWait("sprints", "The sprints could not be read. They need Jira Software boards.")
+  const sprints = sp.error && !sp.v ? prjWait("sprints", "Sprints", "", sp.error) : !sp.v ? prjWait("sprints", "Sprints", "Reading the sprints from Jira…")
+    : sp.v.unread ? prjWait("sprints", "Sprints", "The sprints could not be read. They need Jira Software boards.")
     : prjList("sprints", "Sprints", mine.filter(x => x.needs || x.error), few, [calm.length ? (calm.length === 1 ? "needs nothing now" : `${calm.length} need nothing now`) : null, later.length ? `${later.length} not read` : null].filter(Boolean), false, openSprint);
   const rows = rl.v?.releases || [], busy = rows.filter(x => x.needs && !x.quiet), quiet = rows.filter(x => x.quiet), still = rows.filter(x => !x.needs && !x.quiet), other = (rl.v?.more || []).map(x => ({ ...x, days_left: x.date ? Math.round((new Date(x.date + "T00:00:00") - new Date().setHours(0, 0, 0, 0)) / 86400000) : null })), rest = [...still, ...quiet, ...other];
-  const releases = rl.error && !rl.v ? prjWait("releases", "", rl.error) : !rl.v ? prjWait("releases", "Reading the releases from Jira…")
+  const releases = rl.error && !rl.v ? prjWait("releases", "Releases", "", rl.error) : !rl.v ? prjWait("releases", "Releases", "Reading the releases from Jira…")
     : prjList("releases", "Releases", busy, rest, rest.length === still.length && still.length === 1 ? ["needs nothing now"] : [still.length ? `${still.length} ${still.length === 1 ? "needs" : "need"} nothing now` : null, quiet.length ? `${quiet.length} without changes in the last 30 days` : null, other.length ? `${other.length} later or without a date` : null].filter(Boolean), true, openRelease);
   const docs = dc.v?.documents || [];
-  const documents = dc.error && !dc.v ? prjWait("documents", "", dc.error) : docs.length ? el("div", { class: "card prj-c", id: "prj-documents" }, el("table", { class: "prj-t" }, prjCols("n", "b", "", "g"), el("thead", {}, el("tr", {}, ["Documents", "Step", "What it needs", ""].map((h, i) => el("th", i ? {} : { class: "prj-h" }, h)))),
+  const documents = dc.error && !dc.v ? prjWait("documents", "Documents", "", dc.error) : docs.length ? el("div", { class: "card prj-c", id: "prj-documents" }, el("table", { class: "prj-t" }, prjCols("n", "b", "", "g"), el("thead", {}, el("tr", {}, ["Documents", "Step", "What it needs", ""].map((h, i) => el("th", i ? {} : { class: "prj-h" }, h)))),
     el("tbody", {}, docs.map(w => { const open = () => openWay(w, w.steps[w.step - 1]?.id), list = w.now.slice(0, 2).map(x => [x.what, wayDo(w, x)[0]]);
       return el("tr", { class: "go-row", "data-doc": w.id, onclick: e => { if (!e.target.closest("button, a")) open(); } }, el("td", { class: "prj-n" }, el("b", { translate: "no" }, w.name), el("div", { class: "muted" }, el("span", {}, w.kind === "standard" ? "Standard" : "Specification"), w.news ? [", ", el("span", {}, w.kind === "standard" ? "new edition" : "new version")] : null)),
         el("td", {}, el("span", {}, `${w.step} of ${w.steps.length}`), " · ", el("span", {}, wayName(w))), el("td", { class: "prj-w" }, list.length ? list.map(([k, x], i) => [i ? " · " : "", el("span", { class: k === "failed" ? "s-bad" : null }, x)]) : el("span", { class: "muted" }, "Nothing now")),
@@ -2689,7 +2691,7 @@ function drawProject() {
   const at = document.activeElement?.closest("#prj-board") ? "#prj-board select" : null;
   fill(box, t ? null : start,
     boards.length > 1 ? el("div", { class: "toolbar", id: "prj-board" }, el("span", { class: "grow" }), trkSel(prjState.board, [["", "All boards"], ...boards.map(b => [b, b])], v => { prjState.board = v; drawProject(); }, "Board")) : null,
-    sprints, releases, documents,
+    sprints, prjOld(sp), releases, prjOld(rl), documents, prjOld(dc),
     none && !docs.length ? el("p", { class: "muted prj-none" }, "Jira has no active sprint and no open release for this project.") : null,
     items.length ? el("div", { class: "card prj-c", id: "prj-waiting" }, el("table", { class: "prj-t free" }, el("thead", {}, el("tr", {}, el("th", { class: "prj-h", colspan: 2 }, "Also waiting"))), el("tbody", {}, items.map(x => el("tr", { class: "go-row", onclick: x.go }, el("td", {}, el("span", { class: x.cls ? "s-" + x.cls : null }, x.text)), el("td", { class: "prj-go" }, el("button", { type: "button", class: "small" }, x.label)))))))
       : t && !docs.length && !busy.length && !mine.some(x => x.needs) && sp.v && rl.v ? el("p", { class: "muted" }, "✓ Nothing is waiting.") : null,
@@ -8828,7 +8830,7 @@ function wayDo(w, t) {
     scope: () => ["Select the chapters that apply to the product", "Tests are designed for these chapters only.", [["Go to the chapters", go("scope")]], "scope"],
     design: () => [`${plural(n, "clause")} without a test`, "Tables and limits get tests by fixed rules, written rules with AI.", [["Go to test design", go("design")]], "design"],
     changed: () => std ? [`${plural(n, "clause")} changed after the tests were designed`, "Design their tests again, or confirm that the tests still fit.", [["See them", go("result", { changed: true })]], ""]
-      : [`${plural(n, "draft")} based on a requirement that changed`, "Write them again, or confirm that they still fit.", [["See the changes", go("reqs", { changed: true })]], "changes"],
+      : [`${plural(n, "story or test", "stories and tests")} based on a requirement that changed`, "Write them again, or confirm that they still fit.", [["See the changes", go("reqs", { changed: true })]], "changes"],
     check: () => [`${plural(n, "requirement")} to check against the stories`, "Edit, split or ignore requirements first where needed.", draft("Only check", () => checkSpec(specDoc(), true)), "none"],
     stories: () => [`${plural(n, "requirement")} without a story`, "The AI groups them and drafts a story with acceptance criteria for each group.", draft("Only stories", () => planRun(specDoc(), { steps: ["stories"] }, "stories")), "none"],
     tests: () => [`${plural(n, "requirement")} without a test`, "The AI designs tests for every acceptance criterion.", draft("Only tests", () => planRun(specDoc(), { steps: ["tests"] }, "tests")), "none"],
@@ -8837,7 +8839,7 @@ function wayDo(w, t) {
     add: () => [std ? `${plural(n, "approved test")} ready for Jira` : `${plural(n, "approved draft")} ready for Jira`, some || wayNow(w, "review_stories") ? "You do not have to wait for the others." : "You are asked before anything is created.", [[`Add ${n} to Jira…`, std ? () => openStdDrafts(w, "approved", true) : go("add")]], std ? "" : "add"],
     run: () => [`${plural(n, "test")} not run yet`, "Plan them in a test execution.", [["Add to a test execution…", () => toExecution(t.tests, { name: w.name })]], ""],
     running: () => [`${plural(n, "test")} waiting in ${plural(t.executions.length, "test execution")}`, "Run them and record the results.", t.executions.slice(0, 1).map(k => ["Open the test execution", () => openExec(project(), k)]), ""],
-    answer: () => [std ? `${plural(n, "question")} the standard does not answer` : `${plural(n, "question")} the specification does not answer`, std ? "Your answers improve the tests. You can skip them." : "Clarify them before the stories are created.", [[std ? "Answer" : "See them", go(std ? "design" : "add", { ask: true })]], ""],
+    answer: () => [std ? `${plural(n, "question")} the standard does not answer` : `${plural(n, "question")} the specification does not answer`, std ? "Your answers improve the tests. You can skip them." : "Clarify them before the stories are created.", [[std ? "Answer the questions" : "See them", go(std ? "design" : "add", { ask: true })]], ""],
   }[t.what]();
 }
 const wayAll = w => [...w.now, ...(w.questions ? [{ what: "answer", n: w.questions }] : [])];

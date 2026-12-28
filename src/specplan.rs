@@ -1768,7 +1768,9 @@ impl Analyzer {
                 .filter(|s| of(&s.reqs) && live(&s.status) && s.jira_key.is_empty())
                 .collect();
             // the tests of an earlier text say nothing about the text of now
-            let old = mine.iter().any(|t| !p.outdated_test(t, &reqs).is_empty());
+            let old = mine
+                .iter()
+                .any(|t| p.outdated_test(t, &reqs).iter().any(|q| q == id));
             let checked = matches!(field(r, "status"), "covered" | "partial" | "missing");
             let as_of_now = checked && !old;
             let open = match field(r, "status") {
