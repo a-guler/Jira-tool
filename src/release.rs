@@ -616,7 +616,7 @@ impl Analyzer {
     ) -> Result<Value> {
         let (_, execs) = self.plan_types_for(project).await;
         let Some(ty) = execs.first().cloned() else {
-            anyhow::bail!("this project has no test execution issue type; set it in Settings → Test plans & executions");
+            anyhow::bail!("this project has no test execution issue type; set it in Settings → Tests and executions");
         };
         if self.s.dry_run {
             tracing::info!(

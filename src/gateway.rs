@@ -511,7 +511,7 @@ impl Gateway {
                     return Err(anyhow!(
                         "the model used its whole answer limit{n} for thinking and wrote no answer"
                     )
-                    .context(TooBig::answer("raise \"Max answer tokens\" in Settings → AI server, or choose a model that thinks less")));
+                    .context(TooBig::answer("raise \"Max answer tokens\" in Settings → Speed and limits, or choose a model that thinks less")));
                 }
                 if let Value::String(t) = &v {
                     if t.trim_start().starts_with('<') {

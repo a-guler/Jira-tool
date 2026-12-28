@@ -130,12 +130,12 @@ impl Analyzer {
         };
         let note = if detected.is_empty() {
             format!(
-                "{set}, so NCRs are not used. Set the right name in Settings → Jira → NCR issue types (this project has: {}).",
+                "{set}, so NCRs are not used. Set the right name in Settings → NCRs and severity → NCR issue types (this project has: {}).",
                 known.join(", ")
             )
         } else {
             format!(
-                "{set}; using {} instead. Put it in Settings → Jira → NCR issue types to make this permanent.",
+                "{set}; using {} instead. Put it in Settings → NCRs and severity → NCR issue types to make this permanent.",
                 detected.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ")
             )
         };

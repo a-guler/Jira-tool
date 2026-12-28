@@ -124,7 +124,7 @@ pub fn suggest(types: &[String], links: &[String], fields: &[(String, String)]) 
         .map(|(_, n)| n.clone())
         .unwrap_or_default();
     if test.is_empty() {
-        notes.push("No test issue type in this project: ask a Jira admin to add one (e.g. Test), or set it later in Settings → Jira.".into());
+        notes.push("No test issue type in this project: ask a Jira admin to add one (e.g. Test), or set it later in Settings → Tests and executions.".into());
     }
     if xray {
         notes.push(

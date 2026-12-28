@@ -3109,7 +3109,7 @@ impl JiraApi for JiraClient {
             FieldChange::Severity(s) => {
                 let id = self.id_on(key, self.severity_ids().await?).await?;
                 if id.is_empty() {
-                    anyhow::bail!("no severity field is set in Settings → Jira");
+                    anyhow::bail!("no severity field is set in Settings → NCRs and severity");
                 }
                 let forms = severity_forms(s, &self.field_type(&id).await);
                 return self.edit_any(key, &id, &forms).await;

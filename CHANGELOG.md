@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.7.0
+- Settings, new order: each setting is where you look for it. "Jira" has only the connection; issue types and fields are under "Your Jira" (stories, tests, NCRs and severity, links, statuses), and new tests have two pages: how they are written and how they are created in Jira.
+- Settings for the AI: "AI server" is only the connection, with the key next to the address. The models are on one page and are chosen from a list; speed, limits and quota are on another.
+- Simpler pages: one line of help per setting with "Read more" for the rest, rarely used settings under "Advanced", and only the settings that apply to your Jira and your models.
+- "Save settings" is active only after a change, and "Discard changes" takes your changes back. A mark in the menu shows that Jira or the AI server is not set up yet.
+
+### Türkçe
+- Ayarlar, yeni düzen: her ayar arayacağınız yerde. "Jira" yalnızca bağlantıyı içerir; kayıt türleri ve alanlar "Jira yapınız" altındadır (hikâyeler, testler, NCR'ler ve önem derecesi, bağlantılar, durumlar). Yeni testlerin iki sayfası var: nasıl yazıldıkları ve Jira'da nasıl oluşturuldukları.
+- Yapay zekâ ayarları: "Yapay zekâ sunucusu" yalnızca bağlantıdır, anahtar adresin yanındadır. Modeller tek sayfadadır ve listeden seçilir; hız, sınırlar ve kota ayrı bir sayfadadır.
+- Daha sade sayfalar: her ayarda tek satır açıklama, gerisi için "Devamını oku"; az kullanılan ayarlar "Gelişmiş" altında; yalnızca Jira'nız ve modelleriniz için geçerli olan ayarlar gösterilir.
+- "Ayarları kaydet" yalnızca bir değişiklikten sonra etkindir, "Değişikliklerden vazgeç" değişiklikleri geri alır. Menüdeki bir işaret, Jira'nın veya yapay zekâ sunucusunun henüz kurulmadığını gösterir.
+
 ## 1.6.0
 - Small window, report an NCR beside your product: "Report NCR…" after a failed step opens the report in the small window. The AI fills it in from the step and your sentence, and your pictures are attached.
 - It shows the title, type, severity and what happened. The other fields are under "Show all fields". The app asks before it creates the NCR in Jira.

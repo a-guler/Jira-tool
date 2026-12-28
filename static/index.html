@@ -132,7 +132,10 @@
   .lr-phrase { color:var(--accent); } .lr-sub { display:flex; gap:4px 10px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted); margin-top:2px; }
   .lr-check { display:flex; gap:8px; align-items:flex-start; margin:8px 0; } .lr-check input { margin-top:3px; } .lr-check small { display:block; } .lr-only { display:flex; gap:8px; margin:0 0 8px 24px; } .lr-only[hidden] { display:none; } .lr-only input { flex:1; } .lr-sugs { max-height:50vh; overflow:auto; }
   .lnk-rules tbody tr { cursor:pointer; } .lnk-rules tbody tr:hover, .lnk-rules tbody tr.on { background:var(--accent-soft); } .lnk-open { display:inline-flex; gap:4px; align-items:center; } .lnk-sub { font-size:12px; } .lnk-defs { margin:6px 0 0; padding-left:18px; }
-  .set-main { max-width:940px; } .set-main [hidden] { display:none !important; } .set-main:not(.finds) .set-sec > h3 { display:none; } .set-where { margin-left:auto; font-size:12px; }
+  .set-main { max-width:940px; } .set-main [hidden] { display:none !important; } .set-main:not(.finds) .set-one > h3, .set-main:not(.finds) .set-pg { display:none; } .set-pg { color:var(--muted); font-weight:400; } .set-sec > h3 { margin:0 0 10px; } .set-sec > h3 + p { margin-top:-6px; } .set-main:not(.finds) .set-one > h3 + p { margin-top:0; } .set-sec .form .jp > select:only-child, .set-sec .form .jp > input { max-width:560px; }
+  .set-sec > summary { cursor:pointer; } .set-sec > summary b { font-size:15px; } .set-sec[open] > summary { margin-bottom:12px; } .set-sec > summary .chip { margin-left:8px; }
+  .set-main .form input[type=number] { width:130px; } .set-unit { margin-left:8px; color:var(--muted); } .set-check { display:flex; gap:8px; align-items:flex-start; padding-top:6px; } .set-check input { margin-top:2px; } .set-check .help { margin:0; } .set-hours { display:flex; gap:8px; align-items:center; }
+  .nav .count.todo { background:var(--warn-soft); color:var(--warn-ink); font-weight:700; } .wk-row .jp { flex-wrap:nowrap; } .wk-row .jp > * { flex:1; min-width:0; } .set-where { margin-left:auto; font-size:12px; }
   .step-edit { width:100%; } .step-edit td { vertical-align:top; padding:4px 6px; } .step-edit td:first-child { width:28px; padding-top:10px; }
   .step-edit textarea { width:100%; min-height:34px; resize:vertical; font:inherit; overflow:hidden; }
   .step-tools { white-space:nowrap; width:1%; } .step-tools button { padding:2px 7px; } button.danger:hover { color:var(--bad); }
@@ -668,8 +671,6 @@
   .test-result { margin-top:10px; font-size:13px; padding:8px 12px; border-radius:6px; }
   .tr-d { margin-top:4px; font-size:12px; opacity:.8; }
   .test-result.ok { background:var(--ok-soft); color:var(--ok-ink); } .test-result.bad { background:var(--bad-soft); color:var(--bad-ink); white-space:pre-wrap; word-break:break-word; }
-  .model-row { display:flex; gap:6px; align-items:center; max-width:560px; } .form .model-row input { flex:1 1 0; min-width:0; } .form .model-row select { flex:1 1 0; min-width:0; }
-  .model-row button { white-space:nowrap; }
   .model-note { font-size:12px; margin-top:4px; }
   .presets { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; } .presets button { font-size:12px; padding:2px 8px; }
   .savebar { position:sticky; bottom:0; background:var(--bg); padding:12px 0; display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); }
@@ -1083,7 +1084,7 @@ const msg = t => {
 document.addEventListener("click", e => { if (e.target.id === "msg" || e.target.closest("#msg button")) msg(""); });
 // A button to the part of Settings that a problem names.
 function settingsOf(text) {
-  const at = /Settings → (Jira|Confluence|AI server)(?![\w →])/.exec(text)?.[1];
+  const at = PLACES.settings[1].flatMap(g => g[1]).map(x => x[1]).sort((a, b) => b.length - a.length).find(n => new RegExp(`Settings → ${n}(?!\\w)`).test(text));
   return at ? el("button", { type: "button", class: "small", onclick: e => { e.target.closest("dialog.dgdlg")?.close(); openSettings(at); } }, `Open Settings → ${at}`) : null;
 }
 // What went wrong, on the page; with a button when it can be put right in Settings.
@@ -1634,11 +1635,12 @@ const PLACES = {
   jlog: ["Jira changes", [["", [["jlog", "Jira changes", "Everything this app changed in Jira. Most of it can be undone here."]]]]],
   // [part of the page, name]: the title of a part of the form, or the id of its card
   settings: ["Settings", [
-    ["General", [["language & start page", "Language & start page"], ["notifications", "Notifications"], ["#update-card", "Version and updates"], ["mode", "Demo mode"]]],
-    ["Jira", [["jira", "Jira"], ["issue links", "Issue links"], ["statuses and versions", "Statuses and versions"], ["test plans & executions", "Test plans & executions"], ["publishing to jira", "Publishing to Jira"], ["confluence", "Confluence"]]],
-    ["AI", [["ai server", "AI server"], ["embedding model (optional)", "Embedding model"], ["privacy", "Privacy"], ["limits", "Limits"], ["automatic analysis", "Automatic analysis"], ["#usage-card", "AI usage"]]],
-    ["Tests", [["test style", "Test style"], ["coverage groups", "Coverage groups"]]],
-    ["Data and support", [["#diag-card", "Diagnostics"], ["#data-card", "Stored data"], ["#backup-card", "Backup"]]]]],
+    ["App", [["general", "General"], ["notifications", "Notifications"], ["automatic analysis", "Automatic analysis"], ["#update-card", "Version and updates"]]],
+    ["Connections", [["jira", "Jira"], ["confluence", "Confluence"], ["ai server", "AI server"]]],
+    ["AI", [["ai models", "AI models"], ["speed and limits", "Speed and limits"], ["privacy", "Privacy"], ["#usage-card", "AI usage"]]],
+    ["Your Jira", [["stories and coverage", "Stories and coverage"], ["tests and executions", "Tests and executions"], ["ncrs and severity", "NCRs and severity"], ["issue links", "Issue links"], ["statuses and versions", "Statuses and versions"]]],
+    ["New tests", [["writing tests", "Writing tests"], ["creating tests in jira", "Creating tests in Jira"]]],
+    ["Data and support", [["#diag-card", "Diagnostics"], ["stored data and backup", "Stored data and backup"]]]]],
 };
 // every page: { place, name, say }
 const PAGES = Object.fromEntries(Object.entries(PLACES).flatMap(([place, [label, groups]]) => place === "settings" ? [["settings", { place, name: label, say: "" }]]
@@ -1646,7 +1648,7 @@ const PAGES = Object.fromEntries(Object.entries(PLACES).flatMap(([place, [label,
 const placeOf = page => (PAGES[page] || PAGES.overview).place;
 const firstPage = place => place === "settings" ? "settings" : PLACES[place][1][0][1][0][0];
 // the part of the settings that is shown
-let SETSEC = "language & start page";
+let SETSEC = "general";
 const setName = () => PLACES.settings[1].flatMap(g => g[1]).find(x => x[0] === SETSEC)?.[1] || "Settings";
 // pages that are a view of another page's section
 const SECTION = { project: "project-home", epics: "stories", compare: "signoff", ncrs: "tracking" };
@@ -1809,7 +1811,8 @@ function drawNav() {
   fill($("#nav-tools"), ["jlog", "settings"].map(id => el("button", { type: "button", class: "place tool" + (id === place ? " active" : ""), "data-place": id, title: id === "jlog" ? PAGES.jlog.say : null, "aria-current": id === place ? "page" : null, onclick: () => id === "settings" ? openSettings() : menuTo(id) }, icon(id), el("span", {}, PLACES[id][0]))));
   const entry = ([id, name, say]) => {
     const set = place === "settings", on = set ? id === SETSEC && !settingsQuery : id === PAGE;
-    return id === "links" && !CFG.link_rules && !on ? null : el("button", { type: "button", class: "nav" + (on ? " active" : ""), "data-tab": set ? null : id, "data-sec": set ? id : null, title: say || null, "aria-current": on ? "page" : null, onclick: () => set ? openSettings(id) : menuTo(id) }, el("span", {}, name), count(COUNTS[id]));
+    return id === "links" && !CFG.link_rules && !on ? null : el("button", { type: "button", class: "nav" + (on ? " active" : ""), "data-tab": set ? null : id, "data-sec": set ? id : null, title: say || null, "aria-current": on ? "page" : null, onclick: () => set ? openSettings(id) : menuTo(id) }, el("span", {}, name), count(COUNTS[id]),
+      set && ((id === "jira" && CFG.jira_configured === false) || (id === "ai server" && CFG.ai_configured === false)) ? el("span", { class: "count todo", title: "Not set up yet" }, "!") : null);
   };
   fill($("#nav-pages"), place === "settings" ? el("button", { type: "button", class: "su-open", title: "Connect Jira and the AI and choose projects step by step", onclick: openSetup }, "Setup assistant") : null, groups.length < 2 ? null : groups.map(([title, l]) => {
     // the pages that are rarely needed are folded until they are asked for
@@ -2067,14 +2070,13 @@ function kindChecks(f, on) {
 // A model and a thinking level for each kind of work the AI does
 const AI_WORK = [["analysis", "Analysis", "Coverage, missing stories, NCR and specification checks"], ["drafts", "Drafts", "Tests, stories, bugs, NCRs, changes after feedback"], ["checks", "Short checks", "Field corrections, sprint readiness, grouping, likely capabilities, questions"]];
 const THINKING = [["", "Standard"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]];
-function workRows(models, levels) {
+function workRows(models, levels, pick) {
   const rows = AI_WORK.map(([k, name, what]) => ({ k, name, what,
-    m: el("input", { type: "text", list: "chat-models", value: models[k] || "", placeholder: "Main model", autocomplete: "off", spellcheck: "false", "aria-label": `${tr1(name)}: ${tr1("Model")}` }),
+    m: pick({ label: `${tr1(name)}: ${tr1("Model")}`, models: "chat", none: "Main model", ph: tr1("Main model") }, models[k] || ""),
     s: el("select", { "aria-label": `${tr1(name)}: ${tr1("Thinking level")}` }, THINKING.map(([v, l]) => el("option", { value: v, ...(v === (levels[k] || "") ? { selected: "" } : {}) }, l))) }));
-  const all = of => () => Object.fromEntries(rows.map(r => [r.k, r[of].value.trim()]));
-  return { box: el("div", { class: "wk" }, el("datalist", { id: "chat-models" }), el("div", { class: "wk-row wk-h" }, el("span"), el("span", {}, "Model"), el("span", {}, "Thinking level")),
-    rows.map(r => el("div", { class: "wk-row" }, el("div", {}, el("div", {}, r.name), el("div", { class: "help" }, r.what)), r.m, r.s))),
-    models: all("m"), levels: all("s"), use: (k, model) => { rows.find(r => r.k === k).m.value = model; } };
+  return { box: el("div", { class: "wk" }, el("div", { class: "wk-row wk-h" }, el("span"), el("span", {}, "Model"), el("span", {}, "Thinking level")),
+    rows.map(r => el("div", { class: "wk-row" }, el("div", {}, el("div", {}, r.name), el("div", { class: "help" }, r.what)), r.m.box, r.s))),
+    models: () => Object.fromEntries(rows.map(r => [r.k, r.m.get().trim()])), levels: () => Object.fromEntries(rows.map(r => [r.k, r.s.value])), use: (k, model) => rows.find(r => r.k === k).m.set(model) };
 }
 const WORD_KIND = [["customer", "Customer"], ["project", "Project"], ["system", "System"], ["person", "Person"], ["document", "Document"], ["other", "Other"]];
 const wordKind = (kind, label) => el("select", { "aria-label": label }, WORD_KIND.map(([v, l]) => el("option", { value: v, ...(v === kind ? { selected: "" } : {}) }, l)));
@@ -2172,7 +2174,7 @@ async function init(page) {
   refreshToken();
   fill($("#mode"),
     CFG.demo_mode ? el("span", { class: "pill demo" }, "Demo mode") : null,
-    CFG.auto_publish ? el("span", { class: "pill demo", title: "New test drafts are approved without a review (Settings → Publishing to Jira). Creating them in Jira still asks first." }, "Drafts approved automatically") : null,
+    CFG.auto_publish ? el("span", { class: "pill demo", title: "New test drafts are approved without a review (Settings → Writing tests). Creating them in Jira still asks first." }, "Drafts approved automatically") : null,
     CFG.dry_run ? el("span", { class: "pill" }, "Dry run") : null);
   $("#project").onchange = () => {
     lastReport = null; catFilter = null; draftFilter = { cat: "", story: "", view: draftFilter.view };
@@ -4910,7 +4912,7 @@ function renderPlans() {
       return el("details", { class: "card pgroup" + (label === "Overdue" ? " late" : ""), ...(open ? { open: "" } : {}) },
         el("summary", {}, el("span", {}, label), el("span", { class: "seg-n" }, list.length)),
         rows, foot);
-    }), found.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The issue types are defined in Settings → Test plans & executions (default: \"Test Plan\" and \"Test Execution\"; types with similar names are also recognised)."));
+    }), found.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The issue types are defined in Settings → Tests and executions (default: \"Test Plan\" and \"Test Execution\"; types with similar names are also recognised)."));
   };
   draw();
   const projectSelect = () => { const s = trkSel(f.project, [["", tr1("All projects")], ...projects.map(p => [p, leadName(p)]).sort((a, b) => a[1].localeCompare(b[1]))], v => { f.project = v; LEAD.planShown = {}; renderPlans(); }, "Project"); s.setAttribute("translate", "no"); return s; };
@@ -5932,7 +5934,7 @@ function signedCard(d, s) {
       el("button", { onclick: copy }, "Copy as Markdown"),
       el("a", { href: `${doc}?format=md` }, "Download (.md)"),
       el("span", { class: "grow" }),
-      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting. Like the Markdown, it is written in the language of Settings → Language & start page → Write tests in (Turkish or English)." }, "Post to Jira")));
+      issue, el("button", { onclick: post, ...(targets.length ? {} : { disabled: "" }), title: "Adds the sign-off as a comment, in Jira's own formatting. Like the Markdown, it is written in the language of Settings → Writing tests (Turkish or English)." }, "Post to Jira")));
 }
 
 function sgnHistory(d) {
@@ -5994,7 +5996,7 @@ function execList(d, execs) {
         people.length > 1 || people[0] ? trkSel(trkState.who, [["", "Everyone"], ...people.map(p => [p || "-", p || "Unassigned"])], v => { trkState.who = v; renderTracking(); }, "Assignee") : null, byKey)),
     shown.length ? el("table", { class: "lines", id: "exec-list" }, el("thead", {}, el("tr", {}, ["Test execution", "Assignee", "Due", "Result"].map(h => el("th", {}, h)))), el("tbody", {}, shown.map(execRow))) :
       el("div", { class: "empty" }, execs.length ? "No executions match. Choose \"All in period\" or another assignee." :
-        d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The issue types are defined in Settings → Test plans & executions (default: \"Test Execution\"; types with similar names are also recognised)."),
+        d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The issue types are defined in Settings → Tests and executions (default: \"Test Execution\"; types with similar names are also recognised)."),
     el("div", { style: "height:10px" }),
     folds(failing.length ? foldRow("trk:fail", "Failing tests", failing.length, null, el("table", { class: "lines" }, el("tbody", {}, failing.map(f => el("tr", {}, el("td", { class: "main" }, el("div", { class: "one-l" }, lineName(f.test, f.summary || ""))),
         el("td", {}, f.executions.map((e, i) => [i ? ", " : "", el("a", { href: "#", onclick: ev => { ev.preventDefault(); openExecution(e); } }, e)]))))))) : null,
@@ -8157,7 +8159,7 @@ function ncrView(d) {
   const n = d.ncrs, v = n.verification, key = project();
   const period = { 7: "last 7 days", 30: "last 30 days", 90: "last 90 days", 180: "last 6 months", 365: "last 12 months" }[d.days] || `last ${d.days} days`;
   if (!n.total) return [d.ncr_note ? el("div", { class: "banner" }, d.ncr_note) : null,
-    el("div", { class: "empty" }, "No NCRs found in this project. NCRs are the issue types in Settings → NCRs (by default \"NCR\").")];
+    el("div", { class: "empty" }, "No NCRs found in this project. NCRs are the issue types in Settings → NCRs and severity (by default \"NCR\").")];
   const toVerify = n.to_verify || [], open = n.open_list || [];
   const order = sevOrder([...open, ...toVerify].map(o => o.severity).concat(Object.keys(n.open_by_severity || {})));
   const sevs = [...order, ...(open.some(o => isUnset(o.severity)) ? [""] : [])];
@@ -8619,7 +8621,7 @@ function renderStories() {
       el("span", {}, `Linked to no story: ${plural(c.orphan_tests || 0, "test")}, ${plural(c.orphan_reports || 0, "NCR or bug", "NCRs or bugs")}.`), " ",
       c.covered ? [el("span", { title: "Linked to no story, but a story already describes them: they only need a link (see Test coverage and Field corrections)" }, `${c.covered} of them are already described by a story and only need a link.`), " "] : null,
       el("span", {}, `Compared with ${plural(c.stories || 0, "story", "stories")} and ${plural(c.epics || 0, "epic")}.`),
-      d.with_embeddings ? null : [" ", el("span", {}, "Compared by shared words: an embedding model in Settings → AI server compares more accurately.")]),
+      d.with_embeddings ? null : [" ", el("span", {}, "Compared by shared words: an embedding model in Settings → AI models compares more accurately.")]),
     shown.length ? gapSections(shown) : el("div", { class: "empty" },
       stState.view === "todo" ? (gaps.length ? "All gaps have been created or dismissed." : "No missing stories found: every test, NCR and bug is linked to a story or described by one, and the epics are covered.") :
       stState.view === "published" ? "No stories created yet." : "No dismissed stories."));
@@ -9428,7 +9430,7 @@ function renderSpecs() {
             renderSpecs(); } }], { cls: "" })),
       pageNews(spState.changes[doc.id]),
       noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
-      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI server finds the right stories more often.") : null),
+      doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI models finds the right stories more often.") : null),
     planSteps(doc, v), job,
     step === "reqs" ? reqStep() : v ? PL_VIEW[step](doc, v) : el("p", { class: "muted" }, "Loading…"));
   if (spState.edit?.node?.contains(at)) at.focus({ preventScroll: true });
@@ -10461,7 +10463,7 @@ async function suDemo() {
   try {
     await api("/api/settings", { method: "PUT", headers: suHeaders(), body: JSON.stringify({ demo_mode: true }) });
     PREFS = await api("/api/prefs", { method: "PUT", body: JSON.stringify({ setup: "done" }) });
-    closeSetup(); await init(); msg("Demo mode: a sample shop project and a simulated AI. Turn it off in Settings → Mode.");
+    closeSetup(); await init(); msg("Demo mode: a sample shop project and a simulated AI. Turn it off in Settings → General.");
   } catch (e) { msg("Error: " + e.message); }
 }
 
@@ -10820,7 +10822,7 @@ function linkRules(list, onChange) {
         el("div", {}, el("div", {}, ruleWords(r)), el("div", { class: "lr-sub" }, el("span", { class: "kind-tag" }, LINK_CASES[r.case]?.[0] || r.case), r.expected ? el("span", {}, !r.only_by ? "Required" : r.only_by === "status" ? "Required for status" : "Required for label", r.only_by ? [" ", el("span", { translate: "no" }, r.only.join(", "))] : null) : null,
           r.strict ? el("span", {}, "Other links do not count") : null, r.note ? el("span", { translate: "no" }, r.note) : null)),
         el("button", { type: "button", class: "small", onclick: () => edit(i) }, "Edit"), el("button", { type: "button", class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => set(rules.filter((_, j) => j !== i)) }, "×"))))
-        : el("p", { class: "muted" }, "No rules yet: every link between two issues counts, and new links use the link type set above."),
+        : el("p", { class: "muted" }, "No rules yet: every link between two issues counts, and new links use the link type under Tests and executions."),
       el("div", { class: "fbar" }, el("button", { type: "button", onclick: () => edit() }, "＋ Add rule"), el("button", { type: "button", class: "lr-find", onclick: suggest }, "Suggest from a project…")));
   }
   draw();
@@ -10934,114 +10936,133 @@ function renderLinks() {
 }
 
 // ------------------------------------------------------------ settings
+// The pages of the settings (`page`: their id in the menu), each in sections with a heading. `help` is the one line that is
+// always there, `more` is behind "Read more". `when`: only with these values of another setting (true: any); `fold`: closed until
+// it is opened or found; `d` there is the usual value, so that the closed section can say what was changed.
+const ON_CLOUD = { jira_deployment: ["cloud"] }, WITH_EMB = { emb_model: true };
 const SETTINGS_FORM = [
-  { title: "Mode", fields: [
+  { page: "general", title: "Language & start page", fields: [
+    { k: "ui_lang", type: "uilang", label: "Interface language", help: "Menus, buttons and messages. The language of the test drafts is under Writing tests." },
+    { k: "start_page", type: "startpage", label: "Start page", help: "The page shown when the app starts." } ] },
+  { page: "general", title: "Demo mode", fields: [
     { k: "demo_mode", type: "bool", label: "Demo mode", help: "Use a built-in sample Jira project and a simulated AI. Turn off to use your Jira and AI server." } ] },
-  { title: "Language & start page", fields: [
-    { k: "ui_lang", type: "uilang", label: "Interface language",
-      help: "Language of the menus, buttons and messages of this app. The test drafts have their own language below." },
-    { k: "start_page", type: "startpage", label: "Start page", help: "The page shown when the app starts: Home, or the Portfolio with all your projects." },
-    { k: "output_language", type: "langpick", label: "Write tests in",
-      help: "Language of the test drafts, missing scenarios, the project summary and the suggestion reasons: English, Türkçe, or Other… to type any language. Changing it re-analyses stories on the next run (only once) so the drafts come in the new language. Empty = English. Release sign-off documents are written in Turkish when this is Turkish, else in English." } ] },
-  { title: "Test style", fields: [
-    { k: "style_guide", type: "text", label: "Team rules", ph: "Titles start with \"Verify that\". One check per step. Expected results name the exact message or value. Preconditions list the test data.", help: "Your team's rules for test cases. They apply to every draft." },
-    { k: "style_example_tests", type: "list", label: "Example tests", ph: "PROJ-1234, PROJ-1301", help: "Keys of up to 3 existing tests that serve as examples of wording, level of detail and step format (not content). Changing the style rewrites the drafts in the next analysis." } ] },
-  { title: "Jira", test: "jira", fields: [
-    { k: "jira_base_url", label: "Jira address", ph: "https://yourcompany.atlassian.net" },
+  { page: "notifications", title: "Notifications", extra: notifyRow, note: "While this app is open, also when its window is in the background.", fields: [
+    { k: "notify_jobs", type: "bool", label: "Completion of long-running tasks", help: "When a task that took longer than 20 seconds has finished, failed or stopped." },
+    { k: "ncr_watch_minutes", type: "select", num: "minutes", opts: [[0, "Off"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"]], label: "Check for new critical NCRs", help: "In your pinned projects (★). Which severities are critical is set under NCRs and severity." } ] },
+  { page: "automatic analysis", title: "Automatic analysis", note: "Runs while the app is open. You can start an analysis yourself at any time.", fields: [
+    { k: "auto_analyze_hours", type: "select", num: "hours", opts: [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]], label: "Analyse pinned projects again", help: "Only new or changed stories are sent to the AI, which keeps the cost low.", more: "Pinned projects (★) whose last analysis is older than this are analysed one at a time." },
+    { k: "portfolio_refresh", type: "select", opts: [["off", "Off"], ["read", "Read from Jira"], ["compare", "Read from Jira and compare with AI"]], label: "Update the Portfolio every night", help: "Comparing sends only new and changed requirements to the AI.", more: "Only relations that were compared before are compared again. If the app was closed at night, it is done after the next start." },
+    { k: "auto_analyze_from", k2: "auto_analyze_to", type: "hours", label: "Only between", help: "Empty = at any time; the Portfolio then between 22:00 and 06:00.", more: "An analysis that is running at the end of this time is paused. Completed stories are kept and it continues the next night." } ] },
+
+  { page: "jira", title: "Connection", test: "jira", fields: [
+    { k: "jira_base_url", label: "Jira address", ph: "https://jira.yourcompany.com" },
     { k: "jira_deployment", type: "select", label: "Jira type", opts: [["cloud", "Jira Cloud (atlassian.net)"], ["server", "Jira Data Center / Server (self-hosted)"]] },
-    { k: "jira_email", label: "Account email", help: "Jira Cloud only: the email of the account the token belongs to." },
-    { k: "jira_api_token", type: "secret", label: "API token", help: "Cloud: create at id.atlassian.com → Security → API tokens. Data Center/Server: a Personal Access Token from your Jira profile." },
-    { k: "jira_token_expires", type: "date", label: "Token valid until", help: "Optional, for a Jira that does not tell the app when the token expires. A reminder is shown from 14 days before." },
-    { k: "requirement_types", type: "list", pick: "types", label: "Story issue types", ph: "Story, Bug", help: "Issue types checked for test coverage. Include Bug to receive regression tests for bugs." },
-    { k: "test_issue_type", pick: "types", label: "Test case issue type", help: "Issue type used for test cases (Xray and Zephyr use \"Test\")." },
-    { k: "test_link_type", pick: "links", label: "Link type", help: "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\". A rule for tests under Issue links takes precedence." },
-    { k: "acceptance_criteria_field", pick: "ids", none: "— none: they are in the description —", label: "Acceptance criteria field", ph: "customfield_10050", help: "Optional: custom field that holds acceptance criteria." },
-    { k: "extra_jql", label: "Extra JQL filter", help: "Which stories are analyzed, e.g. statusCategory != Done. The others are still read, to know which tests already have a story and what is already described." },
-    { k: "story_comments", type: "bool", label: "Use story comments", help: "Comments on a story often contain decisions its description does not. They are taken into account in the analysis and sent to the AI like the text of the story. Comments written by this app are left out." },
-    { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
-    { k: "test_format", type: "select", label: "Test case format", opts: [["steps", "Steps: action and expected result"], ["gherkin", "Gherkin: Given / When / Then (Cucumber)"]], help: "How new test cases are written in Jira. With Gherkin, a test becomes an Xray Cucumber test on Data Center / Server when the Cucumber fields exist; otherwise the scenario goes in the description. Drafts can be viewed either way." },
-    { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "Where the steps of new test cases go. As test steps they show in the test's Steps section and in test runs. On Jira Cloud they become Xray test steps when the Xray API key below is set, otherwise they go in the description. If writing steps fails, they stay in the description." },
-    { k: "test_preconditions", type: "select", label: "Preconditions", opts: [["auto", "Automatic (a precondition field of the test, else Xray Pre-Conditions, else the description)"], ["field", "The test's precondition field"], ["xray", "Xray Pre-Condition issues (Server / Data Center)"], ["description", "In the description"]], help: "Where the preconditions of new test cases go. Automatic uses a text field of the test named like \"Pre-Condition\" (or the one below); without one, on Xray Data Center / Server, each precondition becomes a Pre-Condition issue associated with the test, and one with the same text is reused (also one your team made). In Gherkin format they stay Given steps of the scenario." },
-    { k: "test_precondition_field", pick: "names", none: "Automatic (a field named like \"Pre-Condition\")", label: "Precondition field", ph: "Pre-Condition or customfield_10500", help: "Optional: the name or id of the test's text field for preconditions. Empty = a field named like \"Pre-Condition\" or \"Ön koşul\"." },
-    { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", opts: [["story-next", "The story's, or the next unreleased version if that is released"], ["story", "The story's, as it is"], ["", "None"]], other: "A certain version…", help: "A version can also be selected on the drafts page before tests are added to Jira. A version that does not exist in Jira is ignored." },
-    { k: "test_set_type", pick: "types", label: "Test set issue type", ph: "Test Set", help: "The issue type of test sets (Xray: \"Test Set\"). If it does not exist in a project, a type with a similar name is used." },
-    { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed. On Jira Cloud, Xray's API is used when the Xray API key below is set; otherwise links." },
-    { k: "xray_client_id", label: "Xray Cloud client id", ph: "from Xray → Settings → API Keys", help: "Jira Cloud with Xray only. With an Xray API key (client id and secret, created by a Jira admin in Xray's global settings → API Keys) the app writes real Xray test steps, reads and changes test set members, reads run results (pass / fail) and adds tests to test executions. Not needed on Jira Data Center / Server." },
+    { k: "jira_email", when: ON_CLOUD, label: "Account email", help: "The email of the account the token belongs to." },
+    { k: "jira_api_token", type: "secret", label: "Access token", help: "Data Center / Server: a Personal Access Token from your Jira profile. Cloud: from id.atlassian.com → Security → API tokens." },
+    { k: "jira_token_expires", type: "date", label: "Token valid until", help: "Optional, to be reminded 14 days before. Newer Jira versions tell the app the date themselves." } ] },
+  { page: "jira", title: "Xray Cloud", when: ON_CLOUD, note: "With an Xray API key the app writes real Xray test steps, changes test sets, and reads and adds test runs. A Jira admin creates the key in Xray under Settings → API Keys.", fields: [
+    { k: "xray_client_id", label: "Xray Cloud client id" },
     { k: "xray_client_secret", type: "secret", label: "Xray Cloud client secret" },
-    { k: "xray_cloud_url", label: "Xray Cloud address", ph: "https://xray.cloud.getxray.app", help: "Change only for another Xray region, e.g. https://eu.xray.cloud.getxray.app." },
-    { k: "ncr_types", type: "list", pick: "types", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports. If the name does not exist in a project, a type with a similar name is used and shown. Their fields are checked under Field corrections; if \"Learn from NCRs\" is on, they are also used in the analysis. To receive regression test drafts for each NCR, also add them to Story issue types." },
-    { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "Read the project's NCRs (open and closed) during the analysis: the project summary learns the recurring problems, each story is shown the NCRs about it so regression tests are suggested, and the report gets an NCR overview." },
-    { k: "ncr_verification_fields", type: "list", pick: "names", label: "NCR verification fields", ph: "Verified by, Verification date", help: "Optional: fields that record the verification of a fix. A resolved NCR with any of them empty is flagged in NCR verification." },
-    { k: "ncr_fields", type: "list", pick: "names", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Additional NCR fields used in the analysis. Fields that do not exist are skipped." },
-    { k: "severity_field", pick: "names", none: "— none: severity is not checked —", label: "Severity field", ph: "Severity or customfield_10070", help: "The Jira field that holds the severity of bugs and NCRs." },
-    { k: "severity_values", type: "list", pick: "severities", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Allowed severities, most severe first; also the order severities are shown in. Empty = the values your Jira offers for bugs and NCRs, or those already used in the project; numbers with 1 as the most severe." } ] },
-  { title: "Issue links", note: "How issue types are linked in your Jira, and in which case. The rules are used when the app creates, reads and checks links.", fields: [
-    { k: "link_rules", type: "linkrules", label: "Link rules" } ] },
-  { title: "Statuses and versions", note: "How the app reads Jira where statuses and versions do not show the actual state. The rules apply to all pages; nothing is changed in Jira.", fields: [
-    { k: "reading", type: "reading", label: "Statuses and versions" } ] },
-  { title: "Confluence", test: "confluence", note: "Optional: read specifications from pages in Confluence. Access is read-only.", fields: [
+    { k: "xray_cloud_url", label: "Xray Cloud address", ph: "https://xray.cloud.getxray.app", help: "Change only for another Xray region, e.g. https://eu.xray.cloud.getxray.app." } ] },
+  { page: "confluence", title: "Confluence", test: "confluence", note: "Optional: read specifications from pages in Confluence. Access is read-only.", fields: [
     { k: "confluence_base_url", label: "Confluence address", ph: "https://confluence.example.com", help: "The address of its start page. Empty on Jira Cloud = the Confluence of the same site." },
     { k: "confluence_api_token", type: "secret", label: "Confluence token", help: "Data Center/Server: a Personal Access Token from your Confluence profile (not the one of Jira). Cloud: empty = the Jira token and email." } ] },
-  { title: "Test plans & executions", note: "Used by Test executions, the regression set and the Portfolio.", fields: [
-    { k: "test_plan_types", type: "list", pick: "types", label: "Test plan issue types", ph: "Test Plan", help: "Issue types of test plans. If none exists in a project, a type named like a test plan is used." },
-    { k: "test_execution_types", type: "list", pick: "types", label: "Test execution issue types", ph: "Test Execution", help: "Issue types of test executions, runs or cycles (e.g. Test Execution, Test Run). Types named like them are also found." },
-    { k: "lead_release_days", type: "number", label: "Releases ahead (days)", help: "The Releases page shows unreleased versions due within this many days, and overdue ones (7–365)." } ] },
-  { title: "AI server", test: "ai", extra: aiAnswersBox, fields: [
+  { page: "ai server", title: "Connection", test: "ai", extra: aiAnswersBox, fields: [
     { k: "ai_api_style", type: "select", label: "API format", opts: [["openai", "OpenAI-compatible (Ollama, LM Studio, vLLM, llama.cpp, gateways)"], ["anthropic", "Anthropic Messages API"]] },
     { k: "ai_base_url", label: "Server address", ph: "http://localhost:11434/v1", presets: true },
-    { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", help: "Select one of the models the server lists, or enter the name as the server knows it (e.g. from `ollama list`)." },
-    { k: "ai_thinking", type: "work", label: "Per task", help: "A model of its own for a kind of work; empty = the main model above. The thinking level sets how long a reasoning model thinks before it answers: Low is faster and more economical, High more thorough. Standard = the default of the model; with the Anthropic format: High. A server that does not know this setting ignores it." },
-    { k: "ai_light_model", label: "Light model (optional)", ph: "e.g. qwen3:4b", models: "chat", help: "A smaller, faster model on the same server for simple tasks: summarising the project, and short stories if configured below. Leave empty to use the main model for all tasks." },
-    { k: "ai_light_story_tokens", type: "number", label: "Light model for stories under (tokens)", help: "Stories whose prompt (story + its tests) is shorter than this go to the light model; longer ones stay on the main model. About 4 characters per token: 800 ≈ a short story with a couple of tests. 0 = only the project brief uses the light model." },
-    { k: "ai_backup_model", label: "Backup model (optional)", ph: "e.g. qwen3:8b", models: "chat", help: "Another model on the same server. It answers while the usual one is not available, has used up its quota, or is busy for more than a minute." },
-    { k: "ai_pictures", type: "select", label: "Model can read images", note: picturesNote, opts: [["auto", "Detect automatically"], ["yes", "Yes"], ["no", "No"]], help: "Used for drawings in documents. Detection sends a small test image once per model. Without images all other features work the same; drawings are then shown next to the test step." },
-    { k: "ai_picture_model", label: "Image model (optional)", ph: "e.g. qwen3-vl:8b", models: "chat", help: "Another model on the same server for requests with images. Leave empty to use the main model." },
     { k: "ai_api_key", type: "secret", label: "API key", help: "Leave empty for local servers that need no key." },
-    { k: "ai_auth_header", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
-    { k: "ai_auth_prefix", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
-    { k: "ai_json_mode", type: "select", label: "JSON mode", opts: [["json_schema", "json_schema (best for local models)"], ["json_object", "json_object"], ["off", "off (prompt only)"]], help: "How the server enforces the format of an answer. If a mode is not supported, the app switches to the next one automatically." },
-    { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." },
-    { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "How many requests run at the same time. A gateway or vLLM handles 4–8; a single local GPU (Ollama, LM Studio) 1–2." },
-    { k: "ai_timeout_s", type: "number", label: "Timeout (seconds)" },
-    { k: "ai_prompt_cache", type: "bool", label: "Prompt cache", help: "Lets the server re-use the shared start of requests (instructions and project brief) instead of reading it again: cheaper and faster. Sends prompt_cache_key (OpenAI format; dropped by itself if the server refuses it) or cache_control (Anthropic format)." },
-    { k: "ai_session_header", label: "Session header (optional)", ph: "x-session-id", help: "A header with the same value for requests that share their start, so a gateway with several servers sends them to the same one and its cache is used. Only if your gateway asks for one." },
-    { k: "ai_anthropic_fallbacks", type: "bool", label: "Refusal fallbacks (Anthropic format)", help: "Turn off if your gateway strips beta headers." },
-    { k: "ai_extra_headers", type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
-    { k: "ai_extra_body", type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}', help: "Added to every request except those for embeddings. A field that the app sends itself is replaced by the one given here." } ] },
-  { title: "Embedding model (optional)", test: "embedding", fields: [
-    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", models: "embedding", help: "Select one of the server's models or enter a name. Leave empty to turn embeddings off. Used to find tests that are not linked to their story, skip duplicate suggestions, and pick related tests as context." },
-    { k: "emb_base_url", label: "Server address", ph: "empty = same as the AI server", help: "OpenAI-compatible server with /embeddings. Leave empty to use the AI server above (and its key)." },
-    { k: "emb_api_key", type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." },
-    { k: "emb_match_threshold", type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which an unlinked test is shown as similar to a story (\"Tests not linked\"). Use the test button to see typical values for your model." },
-    { k: "emb_dup_threshold", type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." } ] },
-  { title: "Privacy", extra: privacyBox, note: "Applies to all text sent to the AI server and the embedding model. Texts in Jira and in the app are not changed.", fields: [
+    { k: "ai_model", label: "Model", ph: "qwen3:14b", models: "chat", list: true, help: "The main model. Others for single tasks can be chosen under AI models." } ] },
+  { page: "ai server", title: "Advanced", fold: "Sign-in header, answer format, timeout, extra fields", fields: [
+    { k: "ai_auth_header", d: "Authorization", label: "Auth header", help: "Authorization (default), api-key, x-api-key, …" },
+    { k: "ai_auth_prefix", d: "Bearer ", label: "Auth prefix", help: "Text before the key, e.g. \"Bearer \" (with the space). Empty for x-api-key." },
+    { k: "ai_json_mode", d: "json_schema", type: "select", label: "JSON mode", opts: [["json_schema", "json_schema (best for local models)"], ["json_object", "json_object"], ["off", "off (prompt only)"]], help: "How the server enforces the format of an answer. If a mode is not supported, the app switches to the next one automatically." },
+    { k: "ai_timeout_s", d: 600, type: "number", unit: "seconds", label: "Longest wait for an answer" },
+    { k: "ai_prompt_cache", d: true, type: "bool", label: "Prompt cache", help: "The server reuses the shared start of requests: cheaper and faster.", more: "Sends prompt_cache_key (OpenAI format; dropped by itself if the server refuses it) or cache_control (Anthropic format)." },
+    { k: "ai_session_header", d: "", label: "Session header (optional)", ph: "x-session-id", help: "Only if your gateway asks for one.", more: "A header with the same value for requests that share their start, so a gateway with several servers sends them to the same one and its cache is used." },
+    { k: "ai_anthropic_fallbacks", d: true, when: { ai_api_style: ["anthropic"] }, type: "bool", label: "Refusal fallbacks", help: "Turn off if your gateway strips beta headers." },
+    { k: "ai_extra_headers", d: {}, type: "json", label: "Extra headers (JSON)", ph: '{"x-cost-center": "qa"}' },
+    { k: "ai_extra_body", d: {}, type: "json", label: "Extra request fields (JSON)", ph: '{"temperature": 0.2}', help: "Added to every request except those for embeddings. A field that the app sends itself is replaced by the one given here." } ] },
+
+  { page: "ai models", title: "Model per task", compare: true, fields: [
+    { k: "ai_thinking", type: "work", label: "Per task", help: "Low is faster and more economical, High more thorough.", more: "The thinking level sets how long a reasoning model thinks before it answers. Standard = the default of the model; with the Anthropic format: High. A server that does not know this setting ignores it." } ] },
+  { page: "ai models", title: "Additional models", note: "Optional, on the same server.", fields: [
+    { k: "ai_backup_model", label: "Backup model", ph: "e.g. qwen3:8b", none: "None", models: "chat", help: "Answers while the usual model is not available, has used up its quota, or is busy for more than a minute." },
+    { k: "ai_light_model", label: "Light model", ph: "e.g. qwen3:4b", none: "None", models: "chat", help: "A smaller, faster model that summarises the project, and analyses short stories if set below." },
+    { k: "ai_light_story_tokens", when: { ai_light_model: true }, type: "number", unit: "tokens", zero: "Off", label: "Light model for stories under", help: "Stories that are shorter than this together with their tests. About 4 characters per token: 800 ≈ a short story with a couple of tests." },
+    { k: "ai_pictures", type: "select", label: "Model can read images", note: picturesNote, opts: [["auto", "Detect automatically"], ["yes", "Yes"], ["no", "No"]], help: "Used for drawings in documents.", more: "Detection sends a small test image once per model. Without images all other features work the same; drawings are then shown next to the test step." },
+    { k: "ai_picture_model", when: { ai_pictures: ["auto", "yes"] }, label: "Image model", ph: "e.g. qwen3-vl:8b", none: "The main model", models: "chat", help: "For requests with images." } ] },
+  { page: "ai models", title: "Embedding model", test: "embedding", note: "Optional: finds tests that are not linked to their story, duplicates and related tests more accurately.", fields: [
+    { k: "emb_model", label: "Embedding model", ph: "nomic-embed-text", none: "None", models: "embedding", list: true },
+    { k: "emb_match_threshold", when: WITH_EMB, type: "number", step: "0.01", label: "Match threshold", help: "Similarity (0–1) from which a test that is not linked is shown as similar to a story. The test button shows typical values for your model." },
+    { k: "emb_dup_threshold", when: WITH_EMB, type: "number", step: "0.01", label: "Duplicate threshold", help: "Similarity (0–1) from which a suggested test is skipped as a duplicate." },
+    { k: "emb_base_url", when: WITH_EMB, label: "Server address", ph: "empty = same as the AI server", help: "Only for a server of its own: OpenAI-compatible, with /embeddings." },
+    { k: "emb_api_key", when: WITH_EMB, type: "secret", label: "API key", help: "Only needed if the embedding server is different and needs a key." } ] },
+  { page: "speed and limits", title: "Speed", fields: [
+    { k: "ai_concurrency", type: "number", label: "Parallel AI requests", help: "A gateway or vLLM handles 4–8, a single local GPU (Ollama, LM Studio) 1–2." },
+    { k: "ai_batch_size", type: "number", label: "Stories per AI request", help: "Use 2–4 for small local models." } ] },
+  { page: "speed and limits", title: "Size of the model", fields: [
+    { k: "ai_context_tokens", type: "number", unit: "tokens", zero: "Unknown", label: "Context window", help: "E.g. 8192, 32768 or 131072 (Ollama: num_ctx).", more: "Batches are made smaller so that each request fits, and very long stories are cut. Unknown = no check." },
+    { k: "ai_max_tokens", type: "number", unit: "tokens", zero: "Standard", label: "Max answer tokens", help: "Longest answer per request. If it is too low, answers for large batches are truncated." } ] },
+  { page: "speed and limits", title: "Quota", note: "Token counts come from the AI server; servers that report none are estimated.", fields: [
+    { k: "ai_requests_per_minute", type: "number", zero: "No limit", label: "Requests per minute", help: "The quota of your gateway. Requests are delayed to stay under it." },
+    { k: "ai_tokens_per_minute", type: "number", zero: "No limit", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." },
+    { k: "ai_token_budget", type: "number", unit: "tokens", zero: "No limit", label: "Token budget per analysis", help: "An analysis stops after this many tokens. Running it again continues where it stopped." },
+    { k: "ai_busy_wait_minutes", type: "number", unit: "minutes", label: "Keep trying when the gateway is busy", help: "The analysis pauses and continues automatically. A request is abandoned only after this time; 0 = do not wait." } ] },
+  { page: "privacy", title: "Privacy", extra: privacyBox, note: "Applies to all text sent to the AI server and the embedding model. Texts in Jira and in the app are not changed.", fields: [
     { k: "redact_pii", type: "bool", label: "Mask before sending", help: "Replaces the data selected below in every request. Can be turned off for a model on your own computer." },
-    { k: "mask_kinds", type: "kinds", label: "What is masked", help: "The AI gets a placeholder such as [SECRET_1] or [EMAIL_1]; the original text is put back into its answer.", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
-    { k: "standards_sending", type: "select", opts: [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]], label: "Text of new standards sent to the AI", help: "Default for standards you import; it can be changed for each standard. Nothing is sent of a document with a classification marking until you permit it." },
-    { k: "mask_words", type: "words", label: "Names to mask", help: "Names of customers, projects, systems or people, and document numbers. The AI gets a placeholder such as [CUSTOMER_1]; the name is put back into its answer. # stands for a digit and * for any letters or digits, e.g. DOC-####." } ] },
-  { title: "Limits", note: "0 means no limit. Token counts come from the AI server's answers; servers that report none are estimated (about 4 characters per token, fewer in Turkish).", fields: [
-    { k: "ai_context_tokens", type: "number", label: "Context window (tokens)", ph: "0", help: "The model's context size, e.g. 8192, 32768 or 131072 (Ollama: num_ctx). Batches are made smaller so each request fits, and very long stories are cut. 0 = unknown, no check." },
-    { k: "ai_max_tokens", type: "number", label: "Max answer tokens", help: "Longest answer per request. 0 = server default. If it is too low, answers for large batches are truncated." },
-    { k: "ai_token_budget", type: "number", label: "Token budget per analysis", help: "Stop an analysis after this many tokens (input + output). Finished stories are saved, so running again continues where it stopped." },
-    { k: "ai_requests_per_minute", type: "number", label: "Requests per minute", help: "Your gateway's request quota. Requests are delayed to avoid 429 errors." },
-    { k: "ai_tokens_per_minute", type: "number", label: "Tokens per minute", help: "Your gateway's token quota (TPM)." },
-    { k: "ai_busy_wait_minutes", type: "number", label: "Keep retrying when the gateway is busy (minutes)", help: "When the gateway answers 429 (rate limit) or \"overloaded\", the analysis pauses for the requested time (e.g. \"retry after 20 seconds\") and then continues automatically. A request is abandoned only after this time. 0 = do not wait." } ] },
-  { title: "Automatic analysis", fields: [
-    { k: "auto_analyze_hours", type: "number", label: "Re-analyse pinned projects every (hours)", help: "Pinned projects (★) whose last analysis is older than this are analysed again automatically while the app is open, one at a time. Only new or changed stories are sent to the AI, which keeps the cost low. 24 = daily, 168 = weekly, 0 = off." },
-    { k: "auto_analyze_from", type: "time", label: "Only between", help: "Start of the quiet hours on this computer's clock, e.g. 22:00. Leave both times empty to run at any time." },
-    { k: "auto_analyze_to", type: "time", label: "and", help: "End of the quiet hours, e.g. 06:00 (the next morning). A run in progress is paused at this time; completed stories are kept and it continues in the next window. Manual analyses are possible at any time." },
-    { k: "portfolio_refresh", type: "select", opts: [["off", "Off"], ["read", "Read from Jira"], ["compare", "Read from Jira and compare with AI"]], label: "Update the Portfolio every night", help: "Between the times above, or 22:00 and 06:00 when none are set, while the app is open. If the app was closed at night, it is done after the next start. Comparing sends only new and changed requirements to the AI, and only for relations that were compared before." } ] },
-  { title: "Notifications", extra: notifyRow, note: "While this app is open, also when its window is in the background.", fields: [
-    { k: "notify_jobs", type: "bool", label: "Completion of long-running tasks", help: "An analysis, NCR verification, field check or other task that took longer than 20 seconds has finished, failed or stopped." },
-    { k: "ncr_watch_minutes", type: "number", label: "Check for new critical NCRs every (minutes)", help: "Checks your pinned projects (★) for NCRs that are new or were raised to critical, with one small request per project. 5 or more; 0 = off." },
-    { k: "critical_severities", type: "list", label: "Critical severities", ph: "1", help: "Severities that count as critical, comma-separated, e.g. 1, 2. Empty = the most severe one: 1, Critical or Blocker." } ] },
-  { title: "Coverage groups", fields: [
-    { k: "coverage_weak_below", type: "number", label: "\"Weakly covered\" below", help: "Coverage score (0–100) under which a story counts as weakly covered." },
-    { k: "coverage_good_from", type: "number", label: "\"Well covered\" from", help: "Score from which a story counts as well covered. Between the two: \"Partly covered\"." } ] },
-  { title: "Publishing to Jira", fields: [
-    { k: "auto_publish", type: "bool", label: "Approve new test drafts automatically", help: "New drafts from an analysis are approved without a review. Creating them in Jira still requires your confirmation. Off = each draft is approved individually." },
+    { k: "mask_kinds", type: "kinds", label: "What is masked", when: { redact_pii: [true] }, help: "The AI gets a placeholder such as [SECRET_1] or [EMAIL_1]; the original text is put back into its answer.", opts: [["secrets", "Passwords, tokens and keys"], ["emails", "Email addresses"], ["ips", "IP addresses"], ["numbers", "Card, bank account, ID and phone numbers"]] },
+    { k: "mask_words", type: "words", label: "Names to mask", when: { redact_pii: [true] }, help: "Customers, projects, systems, people or document numbers.", more: "The AI gets a placeholder such as [CUSTOMER_1]; the name is put back into its answer. # stands for a digit and * for any letters or digits, e.g. DOC-####." },
+    { k: "standards_sending", type: "select", opts: [["all", "The entire text"], ["chapters", "Only released chapters"], ["none", "Nothing"]], label: "Text of new standards sent to the AI", help: "Can be changed for each standard.", more: "Nothing is sent of a document with a classification marking until you permit it." } ] },
+
+  { page: "stories and coverage", title: "Which stories are analyzed", fields: [
+    { k: "requirement_types", type: "list", pick: "types", label: "Story issue types", ph: "Story, Bug", help: "Issue types checked for test coverage. Include Bug to receive regression tests for bugs." },
+    { k: "extra_jql", label: "Extra JQL filter", help: "E.g. statusCategory != Done.", more: "The other stories are still read, to know which tests already have a story and what is already described." },
+    { k: "acceptance_criteria_field", pick: "ids", none: "— none: they are in the description —", label: "Acceptance criteria field", ph: "customfield_10050" },
+    { k: "story_comments", type: "bool", label: "Use story comments", help: "Comments are sent to the AI like the text of the story; they often contain decisions. Comments written by this app are left out." } ] },
+  { page: "stories and coverage", title: "Coverage groups", note: "By the coverage score of a story (0–100). Between the two values a story is \"Partly covered\".", fields: [
+    { k: "coverage_weak_below", type: "number", label: "\"Weakly covered\" below" },
+    { k: "coverage_good_from", type: "number", label: "\"Well covered\" from" } ] },
+  { page: "tests and executions", title: "Issue types", note: "If a type does not exist in a project, one with a similar name is used.", fields: [
+    { k: "test_issue_type", pick: "types", label: "Test case issue type", help: "Xray and Zephyr use \"Test\"." },
+    { k: "test_set_type", pick: "types", label: "Test set issue type", ph: "Test Set" },
+    { k: "test_plan_types", type: "list", pick: "types", label: "Test plan issue types", ph: "Test Plan" },
+    { k: "test_execution_types", type: "list", pick: "types", label: "Test execution issue types", ph: "Test Execution" } ] },
+  { page: "tests and executions", title: "How they are connected", fields: [
+    { k: "test_link_type", pick: "links", label: "Link type", help: "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\". A rule for tests under Issue links takes precedence." },
+    { k: "test_set_mode", type: "select", label: "Test set members", opts: [["auto", "Automatic (Xray on Data Center / Server, else issue links)"], ["xray", "Xray Server / Data Center REST API"], ["links", "Issue links between the set and its tests"]], help: "How the tests of a set are read and changed." } ] },
+  { page: "ncrs and severity", title: "NCRs", fields: [
+    { k: "ncr_types", type: "list", pick: "types", label: "NCR issue types", ph: "NonconformityReport", help: "Issue types of non-conformance reports.", more: "If the name does not exist in a project, a type with a similar name is used and shown. To receive regression test drafts for each NCR, also add them to Story issue types under Stories and coverage." },
+    { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "The analysis takes the project's NCRs into account and suggests regression tests for them." },
+    { k: "ncr_fields", type: "list", pick: "names", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Additional NCR fields used in the analysis. Fields that do not exist are skipped." },
+    { k: "ncr_verification_fields", type: "list", pick: "names", label: "NCR verification fields", ph: "Verified by, Verification date", help: "A resolved NCR with any of these fields empty is flagged in NCR verification." } ] },
+  { page: "ncrs and severity", title: "Severity", note: "Of bugs and NCRs.", fields: [
+    { k: "severity_field", pick: "names", none: "— none: severity is not checked —", label: "Severity field", ph: "Severity or customfield_10070" },
+    { k: "severity_values", type: "list", pick: "severities", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Most severe first. Empty = the values of your Jira, with 1 as the most severe." },
+    { k: "critical_severities", type: "list", label: "Critical severities", ph: "1", help: "Used for notifications, separated by commas, e.g. 1, 2. Empty = the most severe one: 1, Critical or Blocker." } ] },
+  { page: "issue links", title: "Issue links", note: "How issue types are linked in your Jira, and in which case. The rules are used when the app creates, reads and checks links.", fields: [
+    { k: "link_rules", type: "linkrules", label: "Link rules" } ] },
+  { page: "statuses and versions", title: "Statuses and versions", note: "How the app reads Jira where statuses and versions do not show the actual state. The rules apply to all pages; nothing is changed in Jira.", fields: [
+    { k: "reading", type: "reading", label: "Statuses and versions" } ] },
+  { page: "statuses and versions", title: "Next releases in the Portfolio", fields: [
+    { k: "lead_release_days", type: "number", unit: "days", label: "Releases ahead", help: "The Releases page shows unreleased versions due within this time (7–365), and overdue ones." } ] },
+
+  { page: "writing tests", title: "How the AI writes tests", note: "A change applies from the next analysis, which then writes the drafts again.", fields: [
+    { k: "output_language", type: "langpick", label: "Write tests in", help: "Also for missing scenarios, the project summary and the reasons of suggestions.", more: "Release sign-off documents are written in Turkish when this is Turkish, else in English." },
+    { k: "style_guide", type: "text", label: "Team rules", ph: "Titles start with \"Verify that\". One check per step. Expected results name the exact message or value. Preconditions list the test data.", help: "Your team's rules for test cases. They apply to every draft." },
+    { k: "style_example_tests", type: "list", label: "Example tests", ph: "PROJ-1234, PROJ-1301", help: "Keys of up to 3 existing tests that serve as examples of wording, level of detail and step format (not content)." } ] },
+  { page: "writing tests", title: "Review of the drafts", fields: [
+    { k: "auto_publish", type: "bool", label: "Approve new test drafts automatically", help: "New drafts from an analysis are approved without a review. Creating them in Jira still requires your confirmation." } ] },
+  { page: "creating tests in jira", title: "Form of the test", fields: [
+    { k: "test_format", type: "select", label: "Test case format", opts: [["steps", "Steps: action and expected result"], ["gherkin", "Gherkin: Given / When / Then (Cucumber)"]], help: "Drafts can be viewed either way.", more: "With Gherkin, a test becomes an Xray Cucumber test on Data Center / Server when the Cucumber fields exist; otherwise the scenario goes in the description." },
+    { k: "test_steps_mode", type: "select", label: "Test steps", opts: [["auto", "Automatic (Xray or Zephyr steps on Data Center / Server, else in the description)"], ["xray", "Xray test steps (Server / Data Center)"], ["zephyr", "Zephyr Squad test steps (Server / Data Center)"], ["description", "A table in the description"]], help: "As test steps they show in the test's Steps section and in test runs.", more: "On Jira Cloud they become Xray test steps when an Xray API key is set. If writing steps fails, they stay in the description." },
+    { k: "test_preconditions", type: "select", label: "Preconditions", opts: [["auto", "Automatic (a precondition field of the test, else Xray Pre-Conditions, else the description)"], ["field", "The test's precondition field"], ["xray", "Xray Pre-Condition issues (Server / Data Center)"], ["description", "In the description"]], more: "Automatic uses a text field of the test named like \"Pre-Condition\"; without one, on Xray Data Center / Server, each precondition becomes a Pre-Condition issue associated with the test, and one with the same text is reused (also one your team made). In Gherkin format they stay Given steps of the scenario." },
+    { k: "test_precondition_field", when: { test_preconditions: ["auto", "field"] }, pick: "names", none: "Automatic (a field named like \"Pre-Condition\")", label: "Precondition field", ph: "Pre-Condition or customfield_10500" } ] },
+  { page: "creating tests in jira", title: "Values of the test", fields: [
+    { k: "test_labels", type: "list", label: "Labels for new tests", help: "Comma-separated" },
+    { k: "test_fix_version", type: "suggest", label: "Fix version of new tests", opts: [["story-next", "The story's, or the next unreleased version if that is released"], ["story", "The story's, as it is"], ["", "None"]], other: "A certain version…", help: "A version can also be selected on the drafts page. One that does not exist in Jira is ignored." } ] },
+  { page: "creating tests in jira", title: "Limits", fields: [
     { k: "dry_run", type: "bool", label: "Dry run", help: "Only log what would be created; write nothing to Jira." },
-    { k: "max_publish_per_run", type: "number", label: "Max issues per publish" } ] },
+    { k: "max_publish_per_run", type: "number", label: "Max issues per publish", help: "The remaining tests stay approved for the next run." } ] },
 ];
 const PRESETS = [["Ollama", "http://localhost:11434/v1"], ["LM Studio", "http://localhost:1234/v1"], ["vLLM", "http://localhost:8000/v1"], ["llama.cpp", "http://localhost:8080/v1"]];
 let clearSecrets = new Set();
@@ -11057,16 +11078,18 @@ function filterSettings() {
     let shown = 0;
     sec.querySelectorAll(".sf").forEach(f => {
       const ok = !words.length || titleHit || words.every(w => f.dataset.text.includes(w));
-      f.style.display = ok ? "" : "none"; shown += ok;
+      f.style.display = ok ? "" : "none"; shown += ok && !f.hidden;
     });
-    sec.hidden = words.length ? !shown : sec.dataset.title !== SETSEC;
+    sec.hidden = !!sec.dataset.off || (words.length ? !shown : sec.dataset.page !== SETSEC);
+    if (sec.tagName === "DETAILS" && words.length) sec.open = true;
     any ||= !sec.hidden;
   });
-  document.querySelectorAll("#settings .set-card").forEach(c => { c.hidden = !!words.length || "#" + c.id !== SETSEC; any ||= !c.hidden; });
+  document.querySelectorAll("#settings .set-card").forEach(c => { c.hidden = !!words.length || c.dataset.page !== SETSEC; any ||= !c.hidden; });
   if ($("#settings-none")) $("#settings-none").hidden = any;
   $("#settings .set-main")?.classList.toggle("finds", !!words.length);
   // the cards save by themselves
-  const bar = $("#settings .savebar"); if (bar) bar.hidden = SETSEC.startsWith("#") && !words.length && !CFG.settings_need_token && !setDirty;
+  const bar = $("#settings .savebar"); if (bar) bar.hidden = !SETTINGS_FORM.some(x => x.page === SETSEC) && !words.length && !CFG.settings_need_token && !setDirty;
+  if ($("#settings .set-where")) $("#settings .set-where").hidden = !words.length && !SETTINGS_FORM.some(x => x.page === SETSEC && x.fields.some(f => f.type === "secret"));
 }
 // Something was entered and not saved yet: it stays when another part or page is opened.
 let setDirty = false;
@@ -11097,6 +11120,9 @@ const JIRA_PICK = {
   names: d => jiraFields(d, (x, twice) => twice ? x.id : x.name),
   ids: d => jiraFields(d, x => x.id),
   severities: d => [["", d.severities.map(v => ({ v }))]],
+  // what the AI server lists; the kind that is looked for comes first
+  chat: d => [["Chat models", d.models.filter(m => !m.embedding).map(m => ({ v: m.id }))], ["Embedding models", d.models.filter(m => m.embedding).map(m => ({ v: m.id }))]],
+  embedding: d => [["Embedding models", d.models.filter(m => m.embedding).map(m => ({ v: m.id }))], ["Other models", d.models.filter(m => !m.embedding).map(m => ({ v: m.id }))]],
 };
 function jiraFields(d, value) {
   const n = {}; for (const x of d.fields) n[x.name.toLowerCase()] = (n[x.name.toLowerCase()] || 0) + 1;
@@ -11112,7 +11138,7 @@ function jiraPick(f, saved, onChange) {
   let val = many ? [...(saved || [])] : saved ?? "", lists = null;
   const same = (o, v) => [o.v, ...(o.also || [])].some(x => x.toLowerCase() === v.toLowerCase());
   const set = v => { val = v; draw(); onChange?.(); };
-  const typed = async () => { const t = await askText(many ? "Name as shown in Jira" : f.type === "suggest" ? "Name of the version" : "Name as shown in Jira", many ? "" : val, { title: f.label, ok: "Use" }); if (t?.trim()) set(many ? [...val, t.trim()] : t.trim()); else draw(); };
+  const typed = async () => { const t = await askText(f.models ? "Name of the model, as the server knows it" : many ? "Name as shown in Jira" : f.type === "suggest" ? "Name of the version" : "Name as shown in Jira", many ? "" : val, { title: f.label, ok: "Use" }); if (t?.trim()) set(many ? [...val, t.trim()] : t.trim()); else draw(); };
   function draw() {
     const groups = f.opts ? [["", f.opts.map(([v, label]) => ({ v, label, own: true }))]] : lists ? JIRA_PICK[f.pick](lists).filter(g => g[1].length) : [];
     if (!groups.length) {
@@ -11120,7 +11146,7 @@ function jiraPick(f, saved, onChange) {
     }
     const all = groups.flatMap(g => g[1]), find = v => all.find(o => same(o, v)), opt = (o, on) => el("option", { value: o.v, ...(o.own ? {} : { translate: "no" }), ...(on ? { selected: "" } : {}) }, o.label || o.v);
     const choices = keep => groups.map(([name, l]) => { const o = l.filter(keep).map(o => opt(o, !many && val !== "" && same(o, val))); return !o.length ? null : name ? el("optgroup", { label: name }, o) : o; });
-    const other = el("option", { value: "@other" }, f.other || "Other… (enter a name)");
+    const other = el("option", { value: "@other" }, f.other || (f.models ? "Another model… (enter a name)" : "Other… (enter a name)"));
     if (many) {
       return fill(box, val.map((v, i) => { const o = find(v); return el("span", { class: "chip" + (o ? "" : " unknown"), title: o ? o.label || o.v : "Not found in Jira" }, o ? null : "⚠ ", el("span", { translate: "no" }, !o ? v : o.also?.[1] || o.v),
           el("button", { type: "button", title: "Remove", "aria-label": "Remove " + v, onclick: () => set(val.filter((_, j) => j !== i)) }, "×")); }),
@@ -11129,12 +11155,12 @@ function jiraPick(f, saved, onChange) {
     const known = find(val);
     fill(box, el("select", { "aria-label": f.label, onchange: e => e.target.value === "@other" ? typed() : set(e.target.value) },
       !known && (f.none || !val) && !(f.opts && val) ? el("option", { value: "", ...(val ? {} : { selected: "" }) }, f.none || "— choose —") : f.none ? el("option", { value: "" }, f.none) : null,
-      val && !known ? el("option", { value: val, selected: "", ...(f.opts ? { translate: "no" } : {}) }, f.opts ? val : [el("span", { translate: "no" }, val), " (not found in Jira)"].map(x => x.textContent || x).join("")) : null,
+      val && !known ? el("option", { value: val, selected: "", ...(f.opts ? { translate: "no" } : {}) }, f.opts ? val : val + (f.models ? " (not in the server's list)" : " (not found in Jira)")) : null,
       choices(() => true), other));
     if (known) box.firstChild.value = known.v;
   }
   draw();
-  return { box, get: () => many ? [...val] : val, fill: d => { lists = d; draw(); } };
+  return { box, get: () => many ? [...val] : val, fill: d => { lists = d; draw(); }, set: v => { val = v; draw(); } };
 }
 // "Check Jira": what the app needs from this Jira for one project, and what of it is there.
 async function checkJira(headers, collect) {
@@ -11177,7 +11203,7 @@ async function loadSettings() {
   setDirty = false;
   clearSecrets = new Set();
   const inputs = {};
-  const modelLoaders = [], picks = [], pickNotes = [];
+  const picks = [], pickNotes = [], modelPicks = { chat: [], embedding: [] }, modelNotes = { chat: el("div", { class: "model-note muted" }), embedding: el("div", { class: "model-note muted" }) }, whens = [], folds = [];
   let useModel = () => {};
   // the projects whose issue types come first: the open one and "My projects"
   const pickOf = () => [...new Set([project(), ...PREFS.pinned.map(p => p.key)].filter(Boolean))].slice(0, 12);
@@ -11191,84 +11217,96 @@ async function loadSettings() {
       say(() => [el("span", {}, "The options below are read from your Jira."), d.problems.length ? [" ", el("span", { class: "s-mid" }, `Not readable: ${d.problems.map(tr1).join(", ")}.`)] : null]);
     } catch (e) { quiet ? pickNotes.forEach(n => fill(n)) : say(() => el("span", { class: "s-bad" }, `✗ ${e.message}`)); }
   };
+  // one list of the server's models for all fields of a kind
+  const loadModels = async (kind, quiet) => {
+    const note = modelNotes[kind], again = () => el("button", { type: "button", class: "linkish", title: "Ask the server which models it has (GET /v1/models)", onclick: () => loadModels(kind) }, "↻ Read again");
+    fill(note, "Loading models…");
+    try {
+      const r = await api(`/api/settings/models?target=${kind}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
+      if (!r.ok) return fill(note, quiet ? null : ["✗ ", withDetail(r.message), " "], again());
+      modelPicks[kind].forEach(p => p.fill(r));
+      if (kind === "chat") fill($("#chat-models"), r.models.filter(m => !m.embedding).map(m => el("option", { value: m.id })));
+      fill(note, el("span", {}, `${r.models.length} model(s) from ${r.source}`), " · ", again());
+    } catch (e) { fill(note, quiet ? null : [el("span", {}, "✗ " + e.message), " "], again()); }
+  };
+  const modelPick = (f, v) => { const p = jiraPick({ ...f, pick: f.models }, v); modelPicks[f.models].push(p); return p; };
+  const helpOf = f => {
+    if (!f.help && !f.more) return null;
+    const more = f.more ? el("span", { hidden: "" }, f.more) : null;
+    return el("div", { class: "help" }, f.help ? el("span", {}, f.help) : null, more ? [" ", el("button", { type: "button", class: "linkish", onclick: e => { more.hidden = false; e.target.remove(); } }, "Read more"), more] : null);
+  };
   const field = f => {
-    const v = cur[f.k];
-    let input;
+    const v = cur[f.k], found = (...more) => [f.label, f.k, f.help, f.more, f.ph, ...more].filter(Boolean).map(x => `${x} ${tr1(String(x))}`).join(" ").toLowerCase();
+    const row = (control, { text = found(), id, wide } = {}) => {
+      const els = wide ? [el("div", { class: "sf lr-wide", "data-text": text }, control)]
+        : [el(id ? "label" : "div", { class: "k sf", "data-text": text, ...(id ? { for: id } : {}) }, f.label), el("div", { class: "sf", "data-text": text }, control, f.note?.() || null, f.type === "bool" ? null : helpOf(f))];
+      if (f.when) whens.push({ els, when: f.when });
+      return els;
+    };
+    if (f.models) {
+      const p = modelPick(f, v);
+      inputs[f.k] = { f, get: p.get, set: p.set };
+      return row([p.box, f.list ? modelNotes[f.models] : null]);
+    }
     if (f.pick || f.type === "suggest") {
       const p = jiraPick(f, v, f.k === "severity_field" ? () => loadPicks(true) : null);
       if (f.pick) picks.push(p);
       inputs[f.k] = { f, get: p.get };
-      const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
-      return [el("label", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
+      return row(p.box);
     }
-    if (f.type === "reading") {
-      const text = [f.label, "closed ncr bug release finished released overdue version order cancelled resolution", ...READING.map(x => x[1])].join(" ").toLowerCase();
-      return [el("div", { class: "sf lr-wide", "data-text": text }, readingBox(v))];
-    }
+    if (f.type === "reading") return row(readingBox(v), { wide: true, text: [f.label, "closed ncr bug release finished released overdue version order cancelled resolution", ...READING.map(x => x[1])].join(" ").toLowerCase() });
     if (f.type === "linkrules") {
       const p = linkRules(v || []);
       picks.push(p); inputs[f.k] = { f, get: p.get };
-      const text = [f.label, f.k, "issue link diagram", ...(v || []).flatMap(r => [...r.from, r.phrase, ...r.to])].join(" ").toLowerCase();
-      return [el("div", { class: "sf lr-wide", "data-text": text }, p.box)];
+      return row(p.box, { wide: true, text: found("issue link diagram", ...(v || []).flatMap(r => [...r.from, r.phrase, ...r.to])) });
     }
-    if (f.type === "kinds" || f.type === "words" || f.type === "work") {
-      const p = f.type === "kinds" ? kindChecks(f, v || []) : f.type === "work" ? workRows(cur.ai_models || {}, v || {}) : wordRows(v || []);
-      inputs[f.k] = { f, get: p.get || p.levels };
-      if (f.type === "work") { inputs.ai_models = { f, get: p.models }; useModel = p.use; }
-      const text = [f.label, f.k, f.help, ...(f.type === "work" ? ["model", "thinking level", ...AI_WORK.flat()] : []), ...(f.opts || []).map(o => o[1])].filter(Boolean).join(" ").toLowerCase();
-      return [el("div", { class: "k sf", "data-text": text }, f.label), el("div", { class: "sf", "data-text": text }, p.box, f.help ? el("div", { class: "help" }, f.help) : null)];
+    if (f.type === "work") {
+      const p = workRows(cur.ai_models || {}, v || {}, modelPick);
+      inputs[f.k] = { f, get: p.levels }; inputs.ai_models = { f, get: p.models }; useModel = p.use;
+      return row([p.box, helpOf(f)], { wide: true, text: found("model", "thinking level", ...AI_WORK.flat()) });
     }
-    if (f.type === "uilang") input = el("select", { translate: "no", onchange: e => setLang(e.target.value) }, Object.entries(UI_LANGS).map(([val, lab]) => el("option", { value: val, ...(LANG === val ? { selected: "" } : {}) }, lab)));
-    else if (f.type === "startpage") input = el("select", { onchange: e => setMode(e.target.value) }, [["engineer", "Home"], ["lead", "Portfolio"]].map(([val, lab]) => el("option", { value: val, ...(MODE === val ? { selected: "" } : {}) }, lab)));
-    else if (f.type === "bool") input = el("input", { type: "checkbox", ...(v ? { checked: "" } : {}) });
-    else if (f.type === "select") input = el("select", {}, f.opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
-    else if (f.type === "json") input = el("textarea", { class: "code", placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
+    if (f.type === "kinds" || f.type === "words") {
+      const p = f.type === "kinds" ? kindChecks(f, v || []) : wordRows(v || []);
+      inputs[f.k] = { f, get: p.get };
+      return row(p.box, { text: found(...(f.opts || []).map(o => o[1])) });
+    }
+    const id = "set-" + f.k;
+    if (f.type === "uilang" || f.type === "startpage") {
+      const [opts, now, set] = f.type === "uilang" ? [Object.entries(UI_LANGS), LANG, setLang] : [[["engineer", "Home"], ["lead", "Portfolio"]], MODE, setMode];
+      return row(el("select", { id, ...(f.type === "uilang" ? { translate: "no" } : {}), onchange: e => set(e.target.value) }, opts.map(([val, lab]) => el("option", { value: val, ...(now === val ? { selected: "" } : {}) }, lab))), { id });
+    }
+    if (f.type === "hours") {
+      const time = (k, label) => { const input = el("input", { type: "time", value: cur[k] || "", "aria-label": label }); inputs[k] = { f: { type: "time" }, input }; return input; };
+      return row(el("div", { class: "set-hours" }, time(f.k, "From"), "–", time(f.k2, "Until")), { text: found("quiet hours night") });
+    }
+    let input;
+    if (f.type === "bool") input = el("input", { type: "checkbox", ...(v ? { checked: "" } : {}) });
+    else if (f.type === "select") {
+      const opts = f.opts.some(o => o[0] === v) || v == null ? f.opts : [...f.opts, [v, f.num ? tr1(`Every ${v} ${f.num}`) : v]];
+      input = el("select", {}, opts.map(([val, lab]) => el("option", { value: val, ...(v === val ? { selected: "" } : {}) }, lab)));
+    } else if (f.type === "json") input = el("textarea", { class: "code", placeholder: f.ph || "{}" }, Object.keys(v || {}).length ? JSON.stringify(v) : "");
     else if (f.type === "text") input = el("textarea", { placeholder: f.ph || "", rows: 3 }, v ?? "");
-    else if (f.type === "langpick") { const lp = langPicker(v); input = lp.input; input._wrap = lp.box; }
+    else if (f.type === "langpick") { const lp = langPicker(v); inputs[f.k] = { f, input: lp.input }; return row(lp.box); }
     else if (f.type === "secret") input = el("input", { type: "password", autocomplete: "new-password", placeholder: cur[f.k + "_set"] ? "•••••••• (leave empty to keep)" : "not set" });
-    else input = el("input", { type: ["number", "time", "date"].includes(f.type) ? f.type : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : typeof v === "number" ? +v.toFixed(4) : (v ?? ""), placeholder: f.ph || "" });
-    if (f.type !== "uilang" && f.type !== "startpage") inputs[f.k] = { f, input };
-    let control = input._wrap || input;
+    else input = el("input", { type: ["number", "date"].includes(f.type) ? f.type : "text", step: f.step || null, value: Array.isArray(v) ? v.join(", ") : f.zero && !v ? "" : typeof v === "number" ? +v.toFixed(4) : (v ?? ""), placeholder: f.zero || f.ph || "" });
+    input.id = id; inputs[f.k] = { f, input };
+    let control = input;
+    if (f.type === "bool") control = el("label", { class: "set-check" }, input, helpOf(f));
+    if (f.unit) control = [input, el("span", { class: "set-unit" }, f.unit)];
     if (f.type === "secret") {
       const isSet = cur[f.k + "_set"];
       const state = el("span", { class: isSet ? "set" : "unset", title: "Stored in " + cur.secret_storage }, isSet ? "set" : "not set");
       control = el("div", { class: "secret-row" }, input, state,
         isSet ? el("button", { type: "button", onclick: e => { clearSecrets.add(f.k); state.className = "unset"; state.textContent = "will be removed"; input.value = ""; e.target.disabled = true; } }, "Remove") : null);
     }
-    if (f.models) {
-      const pick = el("select", { style: "display:none", onchange: () => { if (pick.value) input.value = pick.value; } });
-      const note = el("div", { class: "model-note muted" });
-      const load = async quiet => {
-        note.textContent = "Loading models…";
-        try {
-          const r = await api(`/api/settings/models?target=${f.models}`, { method: "POST", headers: headers(), body: JSON.stringify(collect()) });
-          if (!r.ok) { fill(note, quiet ? null : ["✗ ", withDetail(r.message)]); pick.style.display = "none"; return; }
-          const preferEmb = f.models === "embedding";
-          const first = r.models.filter(m => m.embedding === preferEmb), rest = r.models.filter(m => m.embedding !== preferEmb);
-          const opts = ms => ms.map(m => el("option", { value: m.id, ...(m.id === input.value ? { selected: "" } : {}) }, m.id));
-          const groups = [];
-          if (first.length) groups.push(el("optgroup", { label: preferEmb ? "Embedding models" : "Chat models" }, opts(first)));
-          if (rest.length) groups.push(el("optgroup", { label: preferEmb ? "Other models" : "Embedding models" }, opts(rest)));
-          fill(pick, el("option", { value: "" }, `— choose (${r.models.length}) —`), ...groups);
-          if (!preferEmb && $("#chat-models")) fill($("#chat-models"), first.map(m => el("option", { value: m.id })));
-          if (r.models.some(m => m.id === input.value)) pick.value = input.value;
-          pick.style.display = "";
-          const known = !input.value || r.models.some(m => m.id === input.value);
-          note.textContent = `${r.models.length} model(s) from ${r.source}` + (known ? "" : ` · "${input.value}" is not in the list`);
-        } catch (e) { note.textContent = quiet ? "" : "✗ " + e.message; }
-      };
-      modelLoaders.push(load);
-      control = el("div", {}, el("div", { class: "model-row" }, input, pick,
-        el("button", { type: "button", title: "Ask the server which models it has (GET /v1/models)", onclick: () => load(false) }, "↻ Load models")), note);
-    }
-    if (f.presets) control = el("div", {}, control, el("div", { class: "presets" }, el("span", { class: "muted" }, "Local servers:"),
+    if (f.presets) control = [input, el("div", { class: "presets" }, el("span", { class: "muted" }, "Local servers:"),
       PRESETS.map(([n, u]) => el("button", { type: "button", onclick: () => {
         input.value = u; inputs.ai_api_style.input.value = "openai"; inputs.ai_json_mode.input.value = "json_schema";
         inputs.ai_auth_header.input.value = "Authorization"; inputs.ai_auth_prefix.input.value = "Bearer ";
-        if (inputs.ai_model.input.value.startsWith("claude-")) { inputs.ai_model.input.value = ""; inputs.ai_model.input.focus(); }
-      } }, n))));
-    const text = [f.label, f.k, f.help, f.ph].filter(Boolean).join(" ").toLowerCase();
-    return [el("label", { class: "k sf", "data-text": text }, f.label || f.k), el("div", { class: "sf", "data-text": text }, control, f.note?.() || null, f.help ? el("div", { class: "help" }, f.help) : null)];
+        if (inputs.ai_model.get().startsWith("claude-")) inputs.ai_model.set("");
+        loadModels("chat");
+      } }, n)))];
+    return row(control, { id, text: found(...(f.opts || []).map(o => o[1])) });
   };
   const tokenInput = el("input", { type: "password", placeholder: "admin token" });
   const result = { jira: el("div"), ai: el("div"), embedding: el("div"), confluence: el("div") };
@@ -11277,7 +11315,7 @@ async function loadSettings() {
     for (const [k, { f, input, get }] of Object.entries(inputs)) {
       if (get) p[k] = get();
       else if (f.type === "bool") p[k] = input.checked;
-      else if (f.type === "number") p[k] = Number(input.value || 0);
+      else if (f.type === "number" || f.num) p[k] = Number(input.value || 0);
       else if (f.type === "list") p[k] = input.value.split(",").map(x => x.trim()).filter(Boolean);
       else if (f.type === "json") {
         try { p[k] = input.value.trim() ? JSON.parse(input.value) : {}; }
@@ -11317,31 +11355,59 @@ async function loadSettings() {
   const labelOf = k => SETTINGS_FORM.flatMap(x => x.fields).find(f => f.k === k)?.label || k;
   const leftOut = (cur.left_out || []).length ? el("div", { class: "banner" }, el("b", {}, "Some saved settings could not be used and have their default value: "),
     cur.left_out.map((k, i) => [i ? ", " : "", el("span", {}, labelOf(k))]), ". ", el("span", {}, "Check them below and save.")) : null;
-  const touched = () => { if (!setDirty) { setDirty = true; filterSettings(); } $("#settings-status").textContent = "Not saved yet"; };
-  fill($("#settings"), el("div", { class: "set-main" }, leftOut,
-    el("div", { class: "toolbar" }, el("input", { type: "search", id: "set-q", class: "search", placeholder: "Search all settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); drawNav(); } })),
-    el("div", { class: "card set-card", id: "update-card" }),
-    el("div", { id: "settings-none", class: "empty", hidden: "" }, "No setting matches."),
-    ...SETTINGS_FORM.map((sec, i) => el("div", { class: "card set-sec", id: "sec-" + i, "data-title": sec.title.toLowerCase(), oninput: touched, onchange: touched },
-      el("h3", {}, sec.title),
-      sec.note ? el("p", { class: "muted", style: "margin-top:-4px" }, sec.note) : null,
-      sec.fields.some(f => f.pick) ? (n => { pickNotes.push(n); return n; })(el("p", { class: "muted jp-note" })) : null,
+  // What the form has now: what does not apply is hidden, and it can be saved once it differs from what is saved.
+  const saveBtn = el("button", { class: "primary", onclick: save }, "Save settings"), undo = el("button", { type: "button", onclick: () => { setDirty = false; loadSettings(); } }, "Discard changes");
+  const valueOf = k => { const { f, input, get } = inputs[k]; return get ? get() : f.type === "bool" ? input.checked : input.value; };
+  const now = () => { try { return JSON.stringify(collect()); } catch { return "not valid"; } };
+  let saved = null, waits = 0;
+  const check = () => {
+    const applies = when => !when || Object.entries(when).every(([k, l]) => l === true ? !!valueOf(k) : l.includes(valueOf(k)));
+    whens.forEach(w => { const off = !applies(w.when); w.els.forEach(x => { if (x.hidden !== off) x.hidden = off; }); });
+    let p = {}; try { p = collect(); } catch {}
+    folds.forEach(({ sec, chip }) => {
+      const n = sec.fields.filter(f => f.k in p && applies(f.when) && JSON.stringify(p[f.k]) !== JSON.stringify(f.d)).length, text = n ? `${n} changed` : "";
+      if (chip.dataset.n !== text) { chip.dataset.n = text; chip.hidden = !n; fill(chip, text); }
+    });
+    if (saved === null) return;
+    const on = now() !== saved;
+    saveBtn.disabled = !on; undo.hidden = !on;
+    if (on !== setDirty) { setDirty = on; $("#settings-status").textContent = on ? "Not saved yet" : ""; filterSettings(); }
+  };
+  const soon = () => { clearTimeout(waits); waits = setTimeout(check, 30); };
+  const only = page => SETTINGS_FORM.filter(x => x.page === page).length === 1, pageName = id => PLACES.settings[1].flatMap(g => g[1]).find(x => x[0] === id)?.[1];
+  const first = sec => SETTINGS_FORM.find(x => x.page === sec.page && x.fields.some(f => f.pick)) === sec;
+  const section = sec => {
+    const name = [el("span", { class: "set-pg" }, el("span", {}, pageName(sec.page)), " › "), el("span", {}, sec.title)], chip = el("span", { class: "chip", hidden: "" });
+    if (sec.fold) folds.push({ sec, chip });
+    const box = el(sec.fold ? "details" : "div", { class: "card set-sec" + (only(sec.page) ? " set-one" : ""), "data-page": sec.page, "data-title": [pageName(sec.page), sec.title].flatMap(x => [x, tr1(x)]).join(" ").toLowerCase() },
+      sec.fold ? el("summary", {}, el("b", {}, name), " ", el("span", { class: "muted" }, sec.fold), chip) : el("h3", {}, name),
+      sec.note ? el("p", { class: "muted" }, sec.note) : null,
+      first(sec) ? (n => { pickNotes.push(n); return n; })(el("p", { class: "muted jp-note" })) : null,
       el("div", { class: "form" }, sec.fields.flatMap(field)),
+      sec.compare ? el("div", { style: "margin-top:12px" }, el("button", { type: "button", title: "Both analyze the same stories; you see the answers side by side", onclick: () => compareModels(cur, useModel) }, "Compare two models…")) : null,
       sec.test ? el("div", { style: "margin-top:12px" },
         el("button", { type: "button", onclick: () => test(sec.test) }, { jira: "Test Jira connection", ai: "Test AI connection", embedding: "Test embedding model", confluence: "Test Confluence connection" }[sec.test]),
         sec.test === "jira" ? [" ", el("button", { type: "button", title: "Checks permissions, issue types, fields and required fields. Reads only", onclick: () => checkJira(headers, collect) }, "Check Jira…")] : null,
-        sec.test === "ai" ? [" ", el("button", { type: "button", title: "Both analyze the same stories; you see the answers side by side", onclick: () => compareModels(cur, useModel) }, "Compare two models…")] : null,
         result[sec.test]) : null,
-      sec.extra?.(headers, collect))),
-    el("div", { class: "card set-card", id: "usage-card" }),
-    el("div", { class: "card set-card", id: "diag-card" }),
-    el("div", { class: "card set-card", id: "data-card" }),
-    el("div", { class: "card set-card", id: "backup-card" }),
+      sec.extra?.(headers, collect));
+    // a section that does not apply is not shown, also not in the search
+    if (sec.when) whens.push({ when: sec.when, els: [{ get hidden() { return !!box.dataset.off; }, set hidden(off) { off ? box.dataset.off = "1" : delete box.dataset.off; filterSettings(); } }] });
+    return box;
+  };
+  const card = (id, page = "#" + id) => el("div", { class: "card set-card", id, "data-page": page });
+  const main = el("div", { class: "set-main", oninput: soon, onchange: soon }, leftOut,
+    el("div", { class: "toolbar" }, el("input", { type: "search", id: "set-q", class: "search", placeholder: "Search all settings…", value: settingsQuery, oninput: e => { settingsQuery = e.target.value; filterSettings(); drawNav(); } })),
+    el("datalist", { id: "chat-models" }),
+    el("div", { id: "settings-none", class: "empty", hidden: "" }, "No setting matches."),
+    SETTINGS_FORM.map(section),
+    card("update-card"), card("usage-card"), card("diag-card"), card("data-card", "stored data and backup"), card("backup-card", "stored data and backup"),
     el("div", { class: "savebar" },
-      CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null,
-      el("button", { class: "primary", onclick: save }, "Save settings"),
-      el("span", { id: "settings-status", class: "muted" }), el("span", { class: "muted set-where", title: "Values saved here override the .env file and apply immediately." }, "Tokens and keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again."))));
-  filterSettings();
+      CFG.settings_need_token ? el("label", {}, "Admin token ", tokenInput) : null, saveBtn, undo,
+      el("span", { id: "settings-status", class: "muted" }), el("span", { class: "muted set-where", title: "Values saved here override the .env file and apply immediately." }, "Tokens and keys are stored in ", el("b", {}, cur.secret_storage || "the local database"), " and never shown again.")));
+  fill($("#settings"), main);
+  check(); saved = now(); check(); filterSettings();
+  // lists and dialogs change the form without an event of its own
+  new MutationObserver(soon).observe(main, { childList: true, subtree: true });
   if (!UPD) await refreshUpdate();
   renderUpdateCard();
   renderUsageCard();
@@ -11349,7 +11415,8 @@ async function loadSettings() {
   renderDataCard(headers);
   renderBackupCard(headers);
   // Fill the model lists quietly when a server is already set up.
-  if (cur.ai_base_url || cur.emb_base_url || cur.demo_mode) modelLoaders.forEach(l => l(true));
+  if (cur.ai_base_url || cur.demo_mode) loadModels("chat", true);
+  if (cur.ai_base_url || cur.emb_base_url || cur.demo_mode) loadModels("embedding", true);
   if (cur.jira_base_url || cur.demo_mode) loadPicks(false);
 }
 
@@ -11907,7 +11974,7 @@ function renderJob(p) {
         el("div", { class: "muted", style: "margin-top:4px" }, [counts, time].filter(Boolean).join(" — ")),
         tokens ? el("div", { class: "muted", style: "font-size:12px" }, tokens) : null,
         p.busy_wait_s ? el("div", { class: "busy" }, `⏸ The AI gateway is busy or has paused this account for sending too many requests. Waiting ${dur(p.busy_wait_s)} as it asked, then continuing automatically.`) : null,
-        running && p.slowed_rpm ? el("div", { class: "muted", style: "font-size:12px" }, `Slowed down to ${p.slowed_rpm} request${p.slowed_rpm === 1 ? "" : "s"} per minute to stay under the gateway's limit. To start at this pace next time, set Requests per minute in Settings → Limits.`) :
+        running && p.slowed_rpm ? el("div", { class: "muted", style: "font-size:12px" }, `Slowed down to ${p.slowed_rpm} request${p.slowed_rpm === 1 ? "" : "s"} per minute to stay under the gateway's limit. To start at this pace next time, set Requests per minute in Settings → Speed and limits.`) :
         tk.busy_retries ? el("div", { class: "muted", style: "font-size:12px" }, `The gateway was busy ${tk.busy_retries} time${tk.busy_retries === 1 ? "" : "s"}; the analysis waited and continued.`) : null),
       el("button", { onclick: async e => {
         e.target.disabled = true; e.target.textContent = "Stopping…";
@@ -12409,7 +12476,7 @@ function renderPubPanel() {
       el("label", {}, el("span", { class: "muted" }, "Add a label"), allLabel)),
     releasedWarning(rows),
     el("div", { class: "muted pub-note" }, "The assignee and test set for every test are kept for the next tests of this project.",
-      conf.length ? [" ", `Every test also gets the label ${conf.join(", ")} (Settings → Labels for new tests).`] : ""),
+      conf.length ? [" ", `Every test also gets the label ${conf.join(", ")} (Settings → Creating tests in Jira).`] : ""),
     el("div", { class: "pub-list-h" },
       el("b", {}, "Each test"),
       pubPanel.loading ? el("span", { class: "muted" }, "Preparing suggestions from the project's tests…")
@@ -12420,7 +12487,7 @@ function renderPubPanel() {
       nSug ? el("button", { type: "button", class: "small", onclick: useAll }, "✦ Use all suggestions") : null),
     S?.note && !S.can_use_sets ? el("div", { class: "muted pub-note" }, S.note) : null,
     el("div", { class: "pub-list" }, rows.map(row)),
-    left ? el("div", { class: "muted pub-note" }, `At most ${limit} at a time (Settings → Max issues per publish): ${left} more remain approved for the next run.`) : null,
+    left ? el("div", { class: "muted pub-note" }, `At most ${limit} at a time (Settings → Creating tests in Jira): ${left} more remain approved for the next run.`) : null,
     el("div", { class: "actions" },
       el("button", { onclick: () => { pubPanel.open = false; loadDrafts(); } }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {

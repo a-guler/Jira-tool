@@ -324,7 +324,7 @@ impl JiraClient {
                 made.not_set.push(NotSet {
                     field: change.name().into(),
                     name: change.name().into(),
-                    why: "no such field is set in Settings → Jira".into(),
+                    why: "no such field is set in Settings → NCRs and severity".into(),
                 });
                 continue;
             }

@@ -293,7 +293,7 @@ pub fn limit_warnings(reqs: usize, tests: usize) -> Vec<String> {
     let mut w = Vec::new();
     if reqs >= MAX_REQUIREMENTS {
         w.push(format!(
-            "Only the first {MAX_REQUIREMENTS} stories were read: add an Extra JQL filter in Settings → Jira (e.g. a component or fix version) to analyse part of the project."
+            "Only the first {MAX_REQUIREMENTS} stories were read: add an Extra JQL filter in Settings → Stories and coverage (e.g. a component or fix version) to analyse part of the project."
         ));
     }
     if tests >= MAX_TESTS {

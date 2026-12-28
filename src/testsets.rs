@@ -169,7 +169,7 @@ impl Analyzer {
         match detect_set_types(&known).into_iter().next() {
             Some(t) => {
                 let note = format!(
-                    "Test set issue type \"{want}\" does not exist in {project}; using \"{t}\". Put it in Settings → Jira → Test set issue type."
+                    "Test set issue type \"{want}\" does not exist in {project}; using \"{t}\". Put it in Settings → Tests and executions → Test set issue type."
                 );
                 (Some(t), Some(note))
             }
@@ -649,7 +649,7 @@ impl Analyzer {
     ) -> Result<String> {
         let (set_type, _) = self.test_set_type_for(project).await;
         let Some(set_type) = set_type else {
-            anyhow::bail!("this project has no test set issue type; set it in Settings → Jira → Test set issue type");
+            anyhow::bail!("this project has no test set issue type; set it in Settings → Tests and executions → Test set issue type");
         };
         let what = format!("{project} {set_type} {name} {tests:?}");
         self.store.not_just_made(&what)?;

@@ -209,7 +209,7 @@ with the focus on *Cancel*.
   says *Saved to C:\Users\…\Downloads\…* with **Show in folder**.
 - **Steps / Gherkin** shows each draft's steps as a table or as a Gherkin scenario: preconditions
   become *Given*, actions *When*, expected results *Then* (test data is added as *using "…"*). The
-  default follows *Settings → Jira → Test case format*.
+  default follows *Settings → Creating tests in Jira → Test case format*.
 - Under **Field corrections**, *Select… → 90% sure or more* ticks the suggestions the AI is most sure
   about, to apply them together.
 
@@ -246,7 +246,7 @@ click a suggestion such as **More steps** or **Add test data**.
   Hover a suggestion to see why (*on both tests of SHOP-2*, *holds 3 tests of the same epic*);
   click it to take it, or **✦ Use all suggestions**. The suggestions read the project's tests and
   test sets from Jira once when the panel opens (**Refresh** reads them again). The labels every
-  new test gets anyway (*Settings → Jira → Labels for new tests*) are not suggested.
+  new test gets anyway (*Settings → Creating tests in Jira → Labels for new tests*) are not suggested.
 - People to choose from: you, your team (*Portfolio → Team and test runs*), the people the project's tests are
   assigned to, or **Another person…** to search Jira.
 
@@ -260,7 +260,7 @@ Each test is then created as a test issue, linked to its story, and:
   description then keeps the covered story, type, scenario and preconditions. Without a step API
   (Jira Cloud, or *Test steps* set to *A table in the description*) the steps are a table in the
   description, as before. If writing the steps fails, they stay in the description.
-- writes the **preconditions** where Jira keeps them (*Settings → Jira → Preconditions*):
+- writes the **preconditions** where Jira keeps them (*Settings → Creating tests in Jira → Preconditions*):
   - **Automatic** (the default): in the test's own precondition field, a text field named like
     *Pre-Condition*, *Preconditions* or *Ön koşul* (or the one named in *Precondition field*). Without
     one, on Jira Data Center / Server with Xray, as an Xray **Pre-Condition** issue associated with
@@ -273,7 +273,7 @@ Each test is then created as a test issue, linked to its story, and:
   Preconditions written elsewhere are left out of the description. The draft shows where they went
   (*Pre-Condition SHOP-310 (existing)*, *preconditions in Pre-Condition*), and *Changes in Jira*
   lists the Pre-Condition created and the association. In Gherkin they stay the *Given* steps.
-- in **Gherkin** (*Settings → Jira → Test case format*), writes the test as a scenario instead: on
+- in **Gherkin** (*Settings → Creating tests in Jira → Test case format*), writes the test as a scenario instead: on
   Jira Data Center / Server with Xray the test becomes a **Cucumber test** (*Test Type* Cucumber, the
   steps in *Cucumber Scenario*); elsewhere the scenario goes in the description as a `gherkin` code
   block.
@@ -282,7 +282,7 @@ Each test is then created as a test issue, linked to its story, and:
   unreleased one (the earliest release date). *Same as story* keeps the story's version as it is;
   the panel then warns how many tests would get a released version and offers *Use the next version
   for them*, and those drafts show their version in amber. Select another version (or none) in the
-  panel, or change the default in *Settings → Jira → Fix version of new tests* (`story-next`,
+  panel, or change the default in *Settings → Creating tests in Jira → Fix version of new tests* (`story-next`,
   `story`, empty or a version name). A version Jira refuses is left out and the test is still created.
 - is **assigned** to the person chosen, and joins the **test set** chosen (one change per set, through
   Xray where it keeps the set's tests, else as issue links). If either fails, the test is still
@@ -296,7 +296,7 @@ When Jira refused a link to a story, the created test says so. **Link again…**
 that are still missing, once the cause (usually a permission or a link type) is solved.
 
 The tests are created a few at a time with a progress bar (*Creating test cases in Jira: 10 of 25*);
-the button is disabled meanwhile. At most *Settings → Max issues per publish* (25) are created per
+the button is disabled meanwhile. At most *Settings → Creating tests in Jira → Max issues per publish* (25) are created per
 round: the panel says so, and the message afterwards says how many are still waiting. Only
 one Jira write runs per project at a time: a second click, or the same button in another window,
 gets *Still busy in Jira for SHOP … Try again when it has finished* instead of creating the same
@@ -307,7 +307,7 @@ execution and a test set.
 
 **Field corrections** finds issues that are classified wrongly. Click **Check fields** and the AI reads:
 - stories and bugs;
-- NCRs (non-conformance reports; their issue types are set in Settings → Jira → *NCR issue types*);
+- NCRs (non-conformance reports; their issue types are set in Settings → NCRs and severity → *NCR issue types*);
 - test cases.
 
 It suggests a fix only where a value is clearly wrong or missing:
@@ -337,7 +337,7 @@ Unchanged issues are not sent to the AI again, so checking a big project a secon
 ## Learning from non-conformance reports (NCRs)
 
 NCRs show how the product is really used and where it went wrong, so the analysis reads them too
-(Settings → Jira → **Learn from NCRs**, `USE_NCRS`, on by default). The NCR issue types are set in
+(Settings → NCRs and severity → **Learn from NCRs**, `USE_NCRS`, on by default). The NCR issue types are set in
 **NCR issue types** (`JIRA_NCR_TYPES`, e.g. `NonconformityReport`). Names are matched ignoring case,
 spaces and dashes; a name the project does not have is left out, and if none matches, a type named like
 a non-conformity report (NCR, Non-conformance, Nonconformity Report, Uygunsuzluk …) is used and the
@@ -568,7 +568,7 @@ still open, found after the release), the suggested decision and the sign-off. �
 with the one to its left. It only reads Jira.
 
 The documents (Markdown, wiki text and the Jira comment) are written in Turkish when **Settings →
-Language → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), and in English otherwise. A sign-off
+Writing tests → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), and in English otherwise. A sign-off
 kept earlier is written in the language set when you copy, download or post it. Jira's own values
 (summaries, statuses, types) stay as Jira has them.
 
@@ -643,7 +643,7 @@ Two pages for the person running the tests: **Test executions** and
   - **Severity**: the values your Jira offers for the chosen type, most severe first (a number or text
     field takes any value). *(required by Jira)* means the issue cannot be created without one. The
     field is not shown when the type has no severity in Jira. To offer fewer values, list them in
-    Settings → Jira → *Severity values*;
+    Settings → NCRs and severity → *Severity values*;
   - **Labels**: `found-by-test` to start with; **✦ Suggested** labels come with their reason (on a
     similar bug or NCR, used on bugs and NCRs of the same component, the story's label that bugs also
     use, used on many bugs), and **+ label** offers the labels the project's bugs and NCRs use;
@@ -724,7 +724,7 @@ JUnit logger…):
 - Figures: open, waiting for verification, opened and resolved in the period. The weekly
   opened-vs-resolved chart and open NCRs by severity are under **Trend**.
 
-Executions are the issue types in Settings → Test plans & executions (by default `Test Execution`);
+Executions are the issue types in Settings → Tests and executions (by default `Test Execution`);
 results come from Xray on Jira Data Center / Server, or from Xray Cloud with its API key. Without
 them the executions and their linked tests are listed. The release filter applies to executions
 only; NCR figures are for the whole project.
@@ -749,7 +749,7 @@ tables whose rows contain links or pictures are not written by the app: it says 
 
 Decisions are often written in the comments of a story and not in its description. The analysis takes them
 into account; the newest count most. Comments the app wrote itself and very short ones are left out. Turn it
-off with *Settings → Jira → Use story comments*. The privacy settings apply to them as to all other text.
+off with *Settings → Stories and coverage → Use story comments*. The privacy settings apply to them as to all other text.
 
 ## Traceability matrix (Excel)
 
@@ -1039,7 +1039,7 @@ big knowledge).
 
 ## Test style (house style)
 
-Settings → **Test style**: write your team's rules (e.g. *Titles start with "Verify that". One check
+Settings → **Writing tests**: write your team's rules (e.g. *Titles start with "Verify that". One check
 per step.*) and/or name up to 3 good existing tests. The AI copies their wording, level of detail
 and step format in every draft. Changing the style re-writes the drafts on the next analysis.
 
@@ -1061,7 +1061,7 @@ What the rules change:
 
 - **Creating**: a new test, bug or NCR is linked as the rules say. An NCR from a failed test is also linked to the test execution when a
   rule for *Found by a test* says so. The dialog and the approval list every link before anything is created. Without a fitting rule the
-  link type of *Settings → Jira* is used, as before.
+  link type of *Settings → Tests and executions* is used, as before.
 - **Reading**: links that do not count are left out.
 - **Checking**: **Coverage → Links** lists the issues whose required link is missing, or that are linked with another link type than the
   rule says. **Add link…** and **Replace…** change it in Jira after your approval, one by one or for the selected issues; issue keys mentioned in the text
@@ -1094,7 +1094,7 @@ is changed in Jira, and no AI requests are needed. Without a choice, everything 
 ## Interface language: English or Türkçe
 
 The app's menus, buttons and messages can be in **English** or **Türkçe**: click **TR** / **EN** in
-the header, or Settings → **Language** → *Interface language*. The choice is saved with your other
+the header, or Settings → **General** → *Interface language*. The choice is saved with your other
 preferences; until you choose, the app follows the system language. Dates are shown the Turkish way too.
 
 What stays as it is: Jira data (issue keys, summaries, statuses, priorities, components, field names)
@@ -1104,7 +1104,7 @@ is copied and downloaded as Markdown in the interface language; its Excel file s
 
 ## Output language
 
-Settings → **Language** → *Write tests in* (`OUTPUT_LANGUAGE`): choose **English** or **Türkçe**, or
+Settings → **Writing tests** → *Write tests in* (`OUTPUT_LANGUAGE`): choose **English** or **Türkçe**, or
 **Other…** and type a language, e.g. Deutsch or Español (the setup wizard asks the same). It applies to the test drafts (titles, steps, expected results), the missing
 scenarios, the project summary, the reasons for field suggestions and the stories drafted in
 *Missing stories*. Story templates are written in that language too: in Turkish *"… olarak, …
@@ -1178,7 +1178,7 @@ Projects live for years, so the app remembers the ones you work on:
 
 **Portfolio** covers the products and projects you follow, which are the same as ★ My projects
 (**Choose projects** at the top of the Overview). To open the app there instead of on Home, set
-**Settings → Language & start page → Start page**.
+**Settings → General → Start page**.
 
 A **product** is developed in-house for reuse in projects and other products. A **project** is delivered
 to a customer. A **family** groups the variants of one product or project, such as web and desktop
@@ -1366,7 +1366,7 @@ Each page starts with the general picture; single requirements and issues are on
   - *On track*: none of these; a few open NCRs or failed tests are still mentioned. *Not read*: not read from
     Jira yet.
   - **Change the limits…** (below this explanation) sets these limits for all products and projects. The highest severity is
-    what **Settings → Critical severities** names; without an entry it is 1, Critical or Blocker.
+    what **Settings → NCRs and severity → Critical severities** names; without an entry it is 1, Critical or Blocker.
 - **Releases**: unreleased versions due within 60 days (`LEAD_RELEASE_DAYS`) and overdue ones, by date.
   One line per release, grouped into *Overdue*, *Next 14 days*, *Later* and *No release date*: date, status and
   why, stories done, stories with a test, **test runs** (from the release's test executions), and open NCRs and
@@ -1425,27 +1425,33 @@ to slow down, every request pauses for as long as Jira asks (`Retry-After`, else
 seconds) and is tried again, up to 7 times. If a project still cannot be read, the Portfolio keeps
 showing what was last read for it and says how old it is; projects never read are named as not shown.
 
-Settings → **Test plans & executions**: the issue types of test plans (`JIRA_TEST_PLAN_TYPES`, default
+Settings → **Tests and executions**: the issue types of test plans (`JIRA_TEST_PLAN_TYPES`, default
 `Test Plan`) and test executions (`JIRA_TEST_EXECUTION_TYPES`, default `Test Execution`; types named
-like *Test Run*, *Test Cycle* or *Test Koşumu* are found too), and how many days ahead releases are shown.
+like *Test Run*, *Test Cycle* or *Test Koşumu* are found too). How many days ahead releases are shown is set under
+Settings → **Statuses and versions**.
 
 ## Settings page
 
-Start the app and open **⚙ Settings** (it opens by itself on first run). The menu on the left
-jumps to a section, and **Search settings** shows only the fields whose name or help matches
-(e.g. "fix version", "token"). There you set:
+Start the app and open **Settings** (it opens by itself on first run). The menu on the left has one page per topic, and
+**Search all settings** shows only the settings whose name or help matches (e.g. "fix version", "token"):
 
-- **Jira**: address, Cloud or Data Center/Server, account email, API token, issue types, link type, fields and severity values.
-  The issue types, link types, fields and values are **selection boxes filled from your Jira**: first those of your pinned projects,
+| Group | Pages |
+|---|---|
+| **App** | General (language, start page, demo mode), Notifications, Automatic analysis, Version and updates |
+| **Connections** | Jira (address, Cloud or Data Center / Server, token, Xray Cloud key), Confluence, AI server (format, address, key, main model) |
+| **AI** | AI models (per task, backup, light, images, embeddings), Speed and limits, Privacy, AI usage |
+| **Your Jira** | Stories and coverage, Tests and executions, NCRs and severity, Issue links, Statuses and versions |
+| **New tests** | Writing tests (language, team rules, examples), Creating tests in Jira (format, steps, labels, fix version, dry run) |
+| **Data and support** | Diagnostics, Stored data and backup |
+
+- Each setting has one line of help; **Read more** shows the rest. Settings that do not apply are not shown (e.g. the Xray Cloud key
+  for Data Center). **Advanced** under *AI server* is closed and says how many values differ from the usual ones.
+- Issue types, link types, fields and severity values are **selection boxes filled from your Jira**: first those of your pinned projects,
   then the others. *Other… (enter a name)* accepts any name, and a saved name that Jira does not have is marked ⚠. *↻ Read again*
   reads the lists again. When Jira cannot be read, the boxes become text fields.
-- **AI server**: format, address (one-click presets for Ollama, LM Studio, vLLM, llama.cpp), model, API key, JSON mode, batch size.
-  **↻ Load models** asks the server for its models (`GET /v1/models`) and lets you select the chat and embedding model from a list.
-  *Model can read images* is found out with a small test picture, or set by hand; a separate image model is possible.
-- **Privacy**: what is masked before text is sent to the AI, see below
-- **Confluence** (optional): address and token, to read specifications from pages
-- **Notifications**: see below
-- **Coverage groups** limits and **publishing** options (auto-publish, dry run)
+- Models are selected the same way from what the AI server lists (`GET /v1/models`); *Another model…* accepts any name.
+  *Model can read images* is found out with a small test picture, or set by hand.
+- **Save settings** can be used once something was changed; **Discard changes** goes back to the saved values.
 
 **Test Jira connection** and **Test AI connection** check the values in the form before you save.
 Saved values apply immediately (no restart) and override `.env`. They are stored in the SQLite database
@@ -1490,7 +1496,7 @@ only for pages opened with https or on this computer). **Show a test notificatio
 
 ### Stored data: clearing embeddings and resetting a project
 
-**Settings → Stored data** shows how many embedding vectors are kept (and their size and model).
+**Settings → Stored data and backup** shows how many embedding vectors are kept (and their size and model).
 
 - **Clear stored embeddings** deletes them for all projects. Do this after changing the embedding model or to free
   space; they are computed again at the next analysis.
@@ -1503,7 +1509,7 @@ only for pages opened with https or on this computer). **Show a test notificatio
 
 ### Backup, and moving to another computer
 
-**Settings → Backup → Download a backup** saves one file with everything the app keeps: reports and history, drafts,
+**Settings → Stored data and backup → Download a backup** saves one file with everything the app keeps: reports and history, drafts,
 project knowledge, team dates, sign-offs, recorded test results and settings. Tokens and keys are never in it. The file
 holds text from your Jira, so store it as carefully as an export of Jira.
 
@@ -1563,7 +1569,7 @@ the tool also:
 - **skips suggested tests that duplicate** an existing test or an earlier draft (listed under *Suggestions skipped as duplicates*),
 - **gives the AI the likely-related tests** for each story as context.
 
-Set it in **Settings → Embedding model**: the model name (e.g. `nomic-embed-text`, `bge-m3`, `multilingual-e5-large`)
+Set it in **Settings → AI models → Embedding model**: the model name (e.g. `nomic-embed-text`, `bge-m3`, `multilingual-e5-large`)
 and, if it runs on a different server than the chat model, its address and key. Leave the address empty to use the AI server.
 **Test embedding model** shows how similar a related and an unrelated pair of sentences look to your model.
 Use that to tune the *match* (default 0.70) and *duplicate* (default 0.90) thresholds, because every model scores differently.
@@ -1639,13 +1645,13 @@ Tips for local models:
   for stories whose fingerprint is unchanged, so a second run of a large project takes a fraction of the time.
   Results are saved after every batch: a cancelled or crashed run continues where it stopped.
   Tick **all stories again** next to the button to ignore saved results (e.g. after changing the prompts).
-- **Parallel requests**: `AI_CONCURRENCY` (Settings → *Parallel AI requests*, default 3) sends that many batches at once.
+- **Parallel requests**: `AI_CONCURRENCY` (Settings → Speed and limits → *Parallel AI requests*, default 3) sends that many batches at once.
   Gateways and vLLM handle 4–8; a single local GPU (Ollama, LM Studio) is best at 1–2.
   `AI_BATCH_SIZE` (stories per request) is the other knob: larger batches mean fewer requests but longer answers.
 
 ### Light model for simple jobs
 
-Settings → AI server → **Light model** (`AI_LIGHT_MODEL`): a smaller, faster model on the same server and key,
+Settings → AI models → **Light model** (`AI_LIGHT_MODEL`): a smaller, faster model on the same server and key,
 e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
 
 - It always writes the **project brief** (a summary of the backlog, which does not need the large model).
@@ -1658,7 +1664,7 @@ e.g. `qwen3:4b` next to `qwen3:32b`, or a "mini"/"haiku" model on a gateway.
 
 ### A model and a thinking level per task
 
-Settings → AI server → **Per task** sets both for each kind of work: *Analysis* (coverage, missing stories, NCR and
+Settings → AI models → **Model per task** sets both for each kind of work: *Analysis* (coverage, missing stories, NCR and
 specification checks), *Drafts* (tests, stories, bugs, NCRs, changes after feedback) and *Short checks* (field suggestions,
 sprint readiness, grouping, choosing the capabilities that are likely for a requirement, questions).
 
@@ -1673,7 +1679,7 @@ sprint readiness, grouping, choosing the capabilities that are likely for a requ
 
 ### Backup model
 
-Settings → AI server → **Backup model** (`AI_BACKUP_MODEL`): another model on the same server. It answers when the usual model
+Settings → AI models → **Backup model** (`AI_BACKUP_MODEL`): another model on the same server. It answers when the usual model
 
 - is not available (unknown to the server, no permission, server errors),
 - has used up its quota or budget, or
@@ -1685,7 +1691,7 @@ go to the backup model.
 
 ### Compare two models
 
-Settings → AI server → **Compare two models…**: both analyze the same stories of the selected project (up to 10; without
+Settings → AI models → **Compare two models…**: both analyze the same stories of the selected project (up to 10; without
 keys the app takes three with acceptance criteria and tests). The result shows both side by side: criteria judged,
 missing scenarios, suggested tests and their steps, answers that could not be used, time and tokens, and for each story the
 verdict on every criterion, with the differences marked. **Use for analysis** puts the model into the settings.
@@ -1727,7 +1733,7 @@ story. If the app finds such words, it names the issues in the report or next to
 
 Requests that share their start (the instructions, the house style, the team's knowledge and the
 project brief) let the server re-use that start instead of reading it again: cheaper and faster.
-*Settings → AI model → Prompt cache* (on by default):
+*Settings → AI server → Advanced → Prompt cache* (on by default):
 
 - OpenAI format: every request carries `prompt_cache_key`, the same for requests with the same
   instructions and model. A server that refuses the field gets requests without it from then on.
@@ -1739,7 +1745,7 @@ Cached input tokens the server reports are shown next to the token counts of a r
 
 ### Token limits
 
-Settings → **Limits** (or the `AI_*` variables in `.env.example`; 0 = no limit):
+Settings → **Speed and limits** (or the `AI_*` variables in `.env.example`; 0 = no limit):
 
 | Setting | What it does |
 |---|---|

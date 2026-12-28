@@ -198,7 +198,7 @@ impl Run {
             State::LimitReached => say(
                 Note,
                 "Stopped at the token budget.".into(),
-                "The budget is set under Settings → Limits.",
+                "The budget is set under Settings → Speed and limits.",
             ),
             _ => {}
         }
@@ -234,7 +234,7 @@ impl Run {
                     "The AI server was busy {} times; the app waited and continued.",
                     t.busy_retries
                 ),
-                "Fewer \"Parallel AI requests\" under Settings → AI server avoid this.",
+                "Fewer \"Parallel AI requests\" under Settings → Speed and limits avoid this.",
             );
         }
         let of = |what: &str| self.n(THINKING, what).unwrap_or(0);
@@ -250,7 +250,7 @@ impl Run {
             say(
                 Info,
                 format!("About {}% of what the AI wrote was thinking.", thought * 100 / written),
-                "The thinking level Low (Settings → AI server → Per task) makes this faster. Compare a few results before you keep it.",
+                "The thinking level Low (Settings → AI models) makes this faster. Compare a few results before you keep it.",
             );
         }
         if t.backup_requests > 0 {
@@ -319,7 +319,7 @@ impl Run {
             say(
                 Bad,
                 "No requirement was found in the projects.".into(),
-                "Requirements are the stories of a project or its specifications. Check the issue types under Settings → Jira, and what the project is compared by.",
+                "Requirements are the stories of a project or its specifications. Check the issue types under Settings → Stories and coverage, and what the project is compared by.",
             );
             return;
         }
@@ -327,7 +327,7 @@ impl Run {
             say(
                 Bad,
                 "No capability was found in the products.".into(),
-                "Capabilities are the stories of a product. Check the issue types under Settings → Jira.",
+                "Capabilities are the stories of a product. Check the issue types under Settings → Stories and coverage.",
             );
             return;
         }
@@ -420,7 +420,7 @@ impl Run {
             say(
                 Bad,
                 "No story was found in the project.".into(),
-                "Check the issue types under Settings → Jira.",
+                "Check the issue types under Settings → Stories and coverage.",
             );
             return;
         }
@@ -428,13 +428,13 @@ impl Run {
             say(
                 Note,
                 "No test was found in the project.".into(),
-                "Check the test issue type under Settings → Jira.",
+                "Check the test issue type under Settings → Tests and executions.",
             );
         } else if n("Stories with a linked test") == Some(0) {
             say(
                 Note,
                 "No test is linked to a story, so every story counts as not covered.".into(),
-                "Check the link type under Settings → Jira and the rules under Settings → Issue links.",
+                "Check the link type under Settings → Tests and executions and the rules under Settings → Issue links.",
             );
         }
         if self.failed > 0 {

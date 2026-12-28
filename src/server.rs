@@ -908,7 +908,7 @@ async fn config(State(app): State<AppState>) -> Json<Value> {
         "api_style": if s.ai_api_style == ApiStyle::Anthropic { "anthropic" } else { "openai" },
         "link_rules": s.link_rules.len(),
         "test_issue_type": s.test_issue_type, "link_type": s.test_link_type, "ncr_types": s.ncr_types,
-        // most severe first (Settings → Field review); empty = worked out from the values
+        // most severe first (Settings → NCRs and severity); empty = worked out from the values
         "severity_values": s.severity_values,
         // for links to issues; none in demo mode
         "test_fix_version": s.test_fix_version, "test_steps_mode": s.test_steps_mode,
@@ -5862,7 +5862,7 @@ async fn undo_change(State(app): State<AppState>, Path(id): Path<i64>) -> ApiRes
     if a.s.dry_run {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "Dry run is on (Settings → Jira): nothing is changed in Jira.".into(),
+            "Dry run is on (Settings → Creating tests in Jira): nothing is changed in Jira.".into(),
         ));
     }
     let _writing = a.store.begin_write(&project, "undoing a change")?;

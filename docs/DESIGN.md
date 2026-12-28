@@ -888,8 +888,12 @@ again. `lineName(key, title)` is the first cell. Above a list there is one toolb
 filter used most, the search, and `filters(id, set, …controls)` for the rest, where `set` is the number shown on the button. New figures
 need a reason to be on the page itself. `#side-btn` hides the menu (kept in the browser); below 900 px it opens it.
 
-**Settings** are one form and some cards (`.set-sec`, `.set-card`), of which `filterSettings` shows the part in `SETSEC`, or
-everything that matches the search. What was entered stays when another part or page is opened (`setDirty`) until it is saved.
+**Settings** are one form and some cards (`.set-sec`, `.set-card`), of which `filterSettings` shows the page in `SETSEC`, or
+everything that matches the search. The pages are in `PLACES.settings`; `SETTINGS_FORM` has their sections. A setting has one line of
+help (`help`); the rest is behind "Read more" (`more`). `when` shows a setting or a section only with certain values of another one (what is
+hidden is still saved); `fold` is a closed section that says how many of its values differ from the usual one (`d`). "Save settings" can be
+used once `collect()` differs from what was read. What was entered stays when another page is opened (`setDirty`) until it is saved. A text
+that names a page ("Settings → Speed and limits") gets a button to it in error messages (`settingsOf`), so use the exact name.
 
 **From the story to the release** (`chain.rs`, `GET /api/projects/{key}/stories/{id}/chain`): the tests of a story with their last
 results, the NCRs and bugs linked with it or with its tests (`by`: the test that found it), and its fix versions with the days left. It is read
