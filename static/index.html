@@ -12033,8 +12033,9 @@ async function pollJobs() {
   if (SMALL) return;
   try {
     const v = JOBS.v = await api("/api/jobs"), id = j => j.job + j.id;
-    // what was seen running and has ended since is news until the list is opened
-    v.ended.forEach(j => { if (JOBS.saw.delete(id(j))) JOBS.news.add(id(j)); });
+    // what was seen running and has ended since is news until the list is opened, unless its own page is open
+    const here = j => !document.hidden && onPage(j.tab) && (!j.project || j.project === project());
+    v.ended.forEach(j => { if (JOBS.saw.delete(id(j)) && !here(j)) JOBS.news.add(id(j)); });
     v.running.forEach(j => JOBS.saw.add(id(j)));
     drawJobs();
   } catch {}
@@ -12049,7 +12050,7 @@ function openJob(j) {
   const there = j.project && PROJECTS.some(p => p.key === j.project);
   if (there && project() !== j.project) setProject(j.project);
   if (j.kind === "specs" && j.on) return openWay({ kind: "spec", id: j.on }, spState.doc === j.on && spState.project === project() ? spState.step : "reqs");
-  if (j.kind === "standards" && j.on) return openWay({ kind: "standard", id: j.on }, "design");
+  if (j.on && (j.kind === "standards" || (j.kind === "library" && j.state === "done"))) return openWay({ kind: "standard", id: j.on }, j.kind === "library" ? "scope" : "design");
   if (j.kind === "ai-compare") return openSettings("AI models");
   there ? openProject(j.project, j.tab) : menuTo(j.tab);
 }
