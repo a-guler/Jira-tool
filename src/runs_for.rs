@@ -230,6 +230,29 @@ mod tests {
         vec![v("5.1", true, "2026-10-01"), v("5.2", false, "2027-01-15")]
     }
 
+    /// Jira Data Center gives the sprints of an issue as texts, Cloud and newer versions as objects.
+    #[test]
+    fn the_sprints_of_an_issue_are_read_in_both_forms() {
+        let text = "com.atlassian.greenhopper.service.sprint.Sprint@1f2e[id=42,rapidViewId=7,\
+            state=ACTIVE,name=Sprint 42, maps,startDate=2026-12-21T09:00:00.000+03:00,\
+            endDate=2027-01-03T18:00:00.000+03:00,completeDate=<null>,sequence=42,goal=Areas, done=yes]";
+        let field = json!([text, {"id": 43, "name": "Sprint 43", "state": "future", "boardId": 7,
+            "startDate": "2027-01-04T06:00:00.000Z", "endDate": "2027-01-18T06:00:00.000Z"}, "nonsense"]);
+        let l = crate::jira::sprints_in(&field);
+        assert_eq!(l.len(), 2, "{l:?}");
+        let s = &l[0];
+        assert_eq!(
+            (s.id, s.name.as_str(), s.state.as_str()),
+            (42, "Sprint 42, maps", "active")
+        );
+        assert_eq!(
+            (s.end.as_str(), s.goal.as_str()),
+            ("2027-01-03", "Areas, done=yes")
+        );
+        assert_eq!((l[1].id, l[1].end.as_str()), (43, "2027-01-18"));
+        assert!(crate::jira::sprints_in(&Value::Null).is_empty());
+    }
+
     #[test]
     fn an_execution_says_itself_what_it_is_for() {
         let of = |i: &Issue, p: Option<&Value>| said(i, p, &versions(), today());

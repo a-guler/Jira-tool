@@ -217,7 +217,7 @@ mod tests {
             two,
             [keys(&["T-1", "T-3", "T-5"]), keys(&["T-2", "T-4", "T-6"])]
         );
-        assert_eq!(divide(&tests, &of, 1), [tests.clone()]);
+        assert_eq!(divide(&tests, &of, 1), std::slice::from_ref(&tests));
         // a story is not torn apart, also when that is uneven
         let one = stories(&[("T-1", &["S-1"]), ("T-2", &["S-1"]), ("T-3", &["S-1"])]);
         let l = divide(&keys(&["T-1", "T-2", "T-3"]), &one, 2);
