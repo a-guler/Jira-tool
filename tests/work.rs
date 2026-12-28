@@ -11,7 +11,7 @@ use jira_test_assistant::config::Settings;
 use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::jira::JiraApi;
 use jira_test_assistant::jira_cache::Cached;
-use jira_test_assistant::models::{Issue, Project, Sprint, TestRun, Version};
+use jira_test_assistant::models::{Issue, JiraUser, Project, Sprint, TestRun, Version};
 use jira_test_assistant::release::LastRun;
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
@@ -85,6 +85,9 @@ impl JiraApi for Jira {
             bail!("the boards are not available");
         }
         self.demo.sprints(project).await
+    }
+    async fn myself(&self) -> Result<Option<JiraUser>> {
+        self.demo.myself().await
     }
     async fn versions(&self, project: &str) -> Result<Vec<Version>> {
         self.ask("versions");
@@ -177,6 +180,59 @@ async fn sprints_and_releases_are_two_lists_and_read_once() {
         "{}",
         again.join("\n")
     );
+}
+
+/// Each page reads little, and nothing twice: opened again, or after another page, it goes by what
+/// was read already.
+#[tokio::test]
+async fn the_pages_share_what_they_read() {
+    let up = Up::new().await;
+    let pin = json!({"pin": {"key": "SHOP", "name": "Shop", "pinned": true}});
+    let r = up.c.put(format!("{}/api/prefs", up.base)).json(&pin);
+    assert!(r.send().await.unwrap().status().is_success());
+    let read = |name: &str, most: usize| {
+        let asked = up.jira.take();
+        println!("{name}: {} requests\n  {}", asked.len(), asked.join("\n  "));
+        assert!(asked.len() <= most, "{name}: {}", asked.join("\n"));
+        let once: std::collections::BTreeSet<&String> = asked.iter().collect();
+        assert_eq!(once.len(), asked.len(), "{name}: asked twice");
+    };
+    up.ok("/api/projects/SHOP/sprints").await;
+    let v = up.ok("/api/projects/SHOP/sprints/15").await;
+    assert_eq!(v["stories"][0]["state"]["need"]["act"], "report");
+    read("sprint page", 12);
+    up.ok("/api/projects/SHOP/sprints/15").await;
+    // a single issue is always read as Jira has it now: the failed test and its NCR
+    read("sprint page again", 2);
+    up.ok("/api/projects/SHOP/tracking").await;
+    read("test runs, after the sprint page", 6);
+
+    // the same pages in a new app, the other way round
+    let up = Up::new().await;
+    let r = up.c.put(format!("{}/api/prefs", up.base)).json(&pin);
+    assert!(r.send().await.unwrap().status().is_success());
+    let read = |name: &str, most: usize| {
+        let asked = up.jira.take();
+        println!("{name}: {} requests\n  {}", asked.len(), asked.join("\n  "));
+        assert!(asked.len() <= most, "{name}: {}", asked.join("\n"));
+    };
+    up.ok("/api/projects/SHOP/tracking").await;
+    read("test runs", 9);
+    let up = Up::new().await;
+    let r = up.c.put(format!("{}/api/prefs", up.base)).json(&pin);
+    assert!(r.send().await.unwrap().status().is_success());
+    up.ok("/api/waiting").await;
+    let before = up.jira.take().len();
+    let mine = up.ok("/api/my-work").await;
+    assert_eq!(mine["runs"][0]["key"], "SHOP-402");
+    let more = up.jira.take();
+    println!(
+        "home: {before} for what waits, {} for your work\n  {}",
+        more.len(),
+        more.join("\n  ")
+    );
+    // it goes by the executions that were read; only failed tests of yours are looked at
+    assert_eq!(more, Vec::<String>::new());
 }
 
 #[tokio::test]

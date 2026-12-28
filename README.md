@@ -148,8 +148,8 @@ menu level, and a page has the same name everywhere.
 
 | Place | Pages |
 |---|---|
-| **Home** | what changed in your projects and what waits for you |
-| **Project** | **Overview** · *Define:* Specifications, Standards, Missing stories, Project knowledge · *Design tests:* Test coverage, Test drafts, Test repository · *Run tests:* Sprint, Test executions, NCRs · *Release:* Tests for a release, Release sign-off · *More* (closed at first): Stories without an epic, Automation, Compare releases, Field corrections, Missing links (when link rules are defined) |
+| **Home** | your work now, what changed in your projects, and what needs attention in each of them |
+| **Project** | **Overview** · *Define:* Specifications, Standards, Missing stories, Project knowledge · *Design tests:* Test coverage, Test drafts, Test repository · *Run tests:* Sprint, Test runs, NCRs · *Release:* Tests for a release, Release sign-off · *More* (closed at first): Stories without an epic, Automation, Compare releases, Field corrections, Missing links (when link rules are defined) |
 | **Portfolio** | **Overview** · *Releases and testing:* Releases, Team and test runs, Status report · *Products and projects:* Products, Projects, Families, Customers · *Between projects:* Requests to products, Impact of problems |
 | **Jira changes** | everything the app changed in Jira |
 | **Settings** | one page per topic, with a search over all of them |
@@ -163,20 +163,23 @@ menu level, and a page has the same name everywhere.
 
   Below them are the share of stories with a test and **Analyze all stories again…**. The lists are read from Jira a moment after the page is shown and
   kept for five minutes; **Refresh** reads them again.
+- **Home** starts with **Your work now**: the open test executions that are assigned to you with tests to run (**Start**, **Continue**), your failed
+  tests whose NCR or bug is resolved (**Re-test…**), and the drafts to review per project. Below it: **New and changed**. At the side: **My projects**
+  with what needs attention in each. What is among your work is not listed again below.
 - **AI tasks** run in the background, also while you work on another page or project. *2 AI tasks* at the top shows them all with their progress;
   **Cancel** stops one and keeps what is finished.
 - The menu of a project follows the work: define what to build, design the tests, run them, release.
 - **From a story to its release**: open a story in *Test coverage* or *Sprint* to see its tests with their last results, the NCRs and
-  bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** puts its tests into a test execution.
-- After an action that has a natural next step, a line above the page offers it: new tests → **Add to a test execution…**
-  (a new or an open one), a new test execution → **Run now**, results sent → **Report…** for failed tests without a bug or NCR.
+  bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** opens the plan with its tests.
+- After an action that has a natural next step, a line above the page offers it: new tests → **Plan a test run…**
+  (a new or an open one), a new test run → **Run now**, results sent → **Report…** for failed tests without a bug or NCR.
 - A story counts as tested as soon as a test is created for it or linked with it in the app; the next analysis then checks
   what the test covers.
 - A page shows one headline, one list and the next step. A list has one line per entry: click it for the details. Filters that
   are needed less often are behind **Filter** (the number shows how many are set), and sections at the end of a page are closed.
 - The project is chosen at the top of the menu, with **Analyze project** below it. A number next to a page counts what is
   open there; a heading of the menu folds its pages.
-- The head of a page shows where you are (*SHOP › Test executions › SHOP-401*). **Back** returns to what was open before,
+- The head of a page shows where you are (*SHOP › Test runs › 2.4 regression run*). **Back** returns to what was open before,
   also from an item, a filter or another place; the back button of the mouse does the same.
 - At the top right: when Jira was read, **Refresh** to read it again, and **Help** for how the page works.
 - A row of a table opens when you click it. **↗** marks a link that opens Jira. A button that ends in **…** asks or shows a
@@ -400,31 +403,35 @@ In **Field suggestions**, *Apply…* shows the issue, the field and the value be
 writes to Jira once you confirm. *Apply N selected in Jira* lists every change the same way (issue,
 field, old → new value) before anything is written. **Jira changes** can still undo them later.
 
-## Sprint: is the sprint ready to test?
+## Sprint: where each story stands
 
-**Sprint** shows the test readiness of a sprint. Select a sprint (active, upcoming, or one of the
-last three closed ones of the project's scrum boards), or **Open stories** for every story not done
-yet. Without Jira Software boards the open stories are shown.
+**Sprint** shows the stories of a sprint (active, upcoming, or one of the last three closed ones of the
+project's scrum boards), or **Open stories** for every story not done yet. Without Jira Software boards the
+open stories are shown.
 
-- The sprint's dates, days left, how much of its time is used, its goal, and how many stories are done.
-- Figures: stories, **not ready to test**, **without tests**, **tests failing**, all tests passed, open
-  bugs in the sprint.
-- Every story with its status, assignee and priority, and:
-  - **Ready to test?** Judged from the story's text only (whether it has tests is the next column);
-    a story with nothing to fix shows *Story text OK*. A quick check without AI runs at once: no acceptance criteria, very little
-    written, words a test cannot check (*fast*, *easy*, *user-friendly*, *uygun*, *hızlı* …), more
-    than 12 criteria. **Check readiness with AI** reads each story not checked yet (or changed since)
-    and says what stops writing tests: missing criteria, vague words, missing limits, missing error
-    cases, conflicts, dependencies, a story too big. Each problem comes with a question for the
-    product owner. Click the verdict for the details; **Ask in Jira…** posts the questions as a
-    comment on the story (you can edit them first; dry run respected). A story's check is kept until
-    its text changes. Stories of other projects in the sprint (a board can span projects) are
-    checked the same way.
-  - **Tests**: the linked tests and their last results in the project's test executions (none,
-    not linked, not run yet, partly run, failing, passing), and the coverage score of the last analysis.
-  - **Open bugs** linked to the story.
-- Filter: not ready, without tests, failing, bugs. **Bugs in this sprint** lists the sprint's bugs;
-  resolved ones are marked *re-test*.
+Every story goes **Text → Tests → Run → Passed**, and back:
+
+| It says | What it means | Button |
+|---|---|---|
+| Acceptance criteria are missing · open questions | no test can be written from the text yet | Ask in Jira… |
+| No test · tests exist, but are not linked · drafts to review | | Draft tests · Link tests… · Review |
+| The story changed: tests to check | its text changed after the test was edited; noticed when the page is opened | Check the tests |
+| Tests to run | they have no result yet | Run › in an open run, else Plan a run… |
+| Failed, not reported yet · failed again | no NCR or bug explains the failure, or the one there is was closed before it | Report NCR… |
+| NCR … is open | **waiting for a fix** | See the NCR |
+| NCR … is fixed: test again | the NCR or bug linked with the test (or the story) was resolved after the failure | Re-test… |
+| Passed | all its tests passed in their last run | |
+
+- The headline says how many stories have a test and how many tests failed. The views are **Needs something**, **Waiting for a fix**
+  and **All stories**; stories that need nothing are one line below the list.
+- Select a story for its tests with their last results, its NCRs and bugs, its release, and the check of its text.
+- **Check the story texts with AI** reads each story not checked yet (or changed since) and says what stops writing tests: missing
+  criteria, vague words, missing limits, missing error cases, conflicts, dependencies, a story too big. Each problem comes with a
+  question for the product owner; **Ask in Jira…** posts them as a comment on the story (you can edit them first; dry run respected).
+  A check is kept until the text changes. Without AI a quick check runs at once: no acceptance criteria, very little written, words a
+  test cannot check (*fast*, *easy*, *uygun*, *hızlı* …), more than 12 criteria.
+- **Plan a test run…** opens the plan with the tests of the sprint. **Bugs of the sprint** and **About this sprint** (goal, dates, time
+  used, stories done) are closed at the end of the page.
 
 ## Test repository: find, edit and maintain the tests
 
@@ -527,16 +534,25 @@ Each test shows why it was picked, whether it may need updating first, and its *
 (passed / failed, and in which execution), wherever it was run (see *Which result counts*).
 A test that **did not pass in its last run is a must**, whatever it covers.
 
-**Create test execution**: tick the tiers (must, should, could) and click
-*Create test execution with N tests…*. The dialog asks for the name and, if you like, the assignee, the due
-date (kept in the app) and the test plan. The app creates a Test Execution issue with the release as
-fix version and adds the tests: as Xray test runs (Xray on Data Center / Server, or Xray Cloud with
-its API key), otherwise as issue links. The button then shows *✓ Created KEY* and stays off for the
-same tests, so a second click cannot create the execution twice; change the tiers to create another.
-**Run now** opens it for running. With **Test plan**, the execution is put into an open Xray test plan of the project,
-and tests that the plan lacks are added to it; when Jira refuses that, the execution stays and the reason
-is shown. You can still copy the JQL (`key in (…)`) or download the
-list as CSV. Stories in the release without any test are listed separately.
+**Plan a test run…** opens the plan for this release (see *Plan a test run*). You can also copy the JQL
+(`key in (…)`) or download the list as CSV. Stories in the release without any test are listed separately.
+
+## Plan a test run
+
+The one place where a test execution is planned (**Test runs → Plan a test run…**). Every page that starts a run opens it with
+its tests chosen: Sprint, Tests for a release, a story, a failed run, an NCR, new tests, documents, the test repository, the Portfolio.
+
+1. **Which tests?**
+   - *For a sprint or release*: **Its stories** (and tests that failed in their last run), **Likely affected** (tests of other stories in the
+     same components, with a high priority or with NCRs) and **Possibly affected** (the other tests of these components).
+   - *Folder or test set*, *Failed tests* (fixed, not reported, waiting for a fix), *For an NCR*, or *Pick tests* with a search.
+   - **See the list** shows every test with its story and last result; untick what is left out. A test whose story changed is marked.
+2. **Who and until when?** Name, person, date (kept in the app), fix version and Xray test plan. **Split between several people** creates
+   one execution per person: the tests are shared out evenly and the tests of a story stay together. Or add the tests to an open run.
+
+The last line says what will be created. The app asks, lists it, and only then creates the Test Execution issues and adds the tests: as
+Xray test runs (Xray on Data Center / Server, or Xray Cloud with its API key), otherwise as issue links. With a test plan, tests that the
+plan lacks are added to it; when Jira refuses that, the execution stays and the reason is shown. **Run now** opens it for running.
 
 ## Release sign-off: is the release ready?
 
@@ -580,7 +596,7 @@ Writing tests → Write tests in** is Turkish (*Türkçe*, *Turkish* or *tr*), a
 kept earlier is written in the language set when you copy, download or post it. Jira's own values
 (summaries, statuses, types) stay as Jira has them.
 
-Each test execution (Test executions → one execution) has its own **burndown** (a line that opens): tests not run yet
+Each test execution (Test runs → one run) has its own **burndown** (a line that opens): tests not run yet
 per day, with a plan line to its due date (or end date, your planned date, or the release date).
 
 ## Xray on Jira Cloud
@@ -620,24 +636,24 @@ extra copies and click *Handled*; a new copy later shows the group again.
 
 ## Execution & NCR tracking
 
-Two pages for the person running the tests: **Test executions** and
+Two pages for the person running the tests: **Test runs** and
 **NCRs**. No AI is used, except to draft a bug report and for the check of resolved NCRs.
 
-**▶ Test executions**
+**▶ Test runs**
 
-- Every open execution as a card: summary, release, assignee, due date (overdue ones are marked),
-  a bar of passed / failed / blocked / not run, and the pass rate. Show **Open** or **All in period**,
-  filter by **Assignee**, or select one release. Above the cards: how many are open and overdue, how
-  many runs are done and the pass rate. Below: the **failing tests** and which executions they failed in.
-- **One execution**: click a card, a "failed in" link, or type a key (`SHOP-401`, or just `401`) in
-  **Execution key**. You see its status, assignee, due date and description, how far it is (run,
-  passed, failed, blocked, not run, pass rate) and **every test** in it, in order, with:
+- The test executions, grouped by the **sprint or release** they are for: the sprint they were planned for in the app, their own sprint or
+  fix version, or the one that the stories of all their tests share. Where that is not clear they are under *Other test runs*.
+- Each one with who runs it, when it is due, a bar of its results, and **Start** or **Continue**. The views are **Open**, **Failed tests**
+  (each with what is known: not reported, waiting for a fix, fixed, or planned again) and **Finished**; choose a person beside them.
+  **Filter** has the period, a release and an execution key.
+- **One run**: click it, or type a key (`SHOP-401`, or just `401`). It opens with the tests **to do**; *Failed*, *Passed* and *All* are beside
+  them. **Run the next test ›** goes on where you were, **Small window** does so beside your product, **Add tests…** adds more. A test whose
+  story changed says *Check the test first*. For **every test** you see its stories, and:
   - its **result**, and its **result last time** (the newest other execution that ran it), so
     *▼ new failure* (passed last time) and *▲ fixed* stand out;
   - components, priority and the **defects / NCRs** linked to the test.
 
-  Filter by result (Failed, Blocked / other, Not run, Passed, Changed since last time) and search.
-  **Report bug** on a failed or blocked test: select the step that failed (the app reads the test's
+  **Report NCR…** on a failed or blocked test: select the step that failed (the app reads the test's
   steps from Xray, or from its description), say what happened and, if you like, the environment.
   The AI drafts the report from your words, the test, its steps and its story: a summary that says
   what is wrong and where, steps to reproduce, expected and actual result, severity (from your Jira's
@@ -670,11 +686,10 @@ Two pages for the person running the tests: **Test executions** and
   run in the execution on Xray Data Center / Server. Nothing is written before you confirm; dry run
   respected. **Write it yourself** fills the report in without the AI, from the test's steps and your
   description, for example while the AI server is down.
-  **Re-test N failed tests** creates a new test execution with only the failed and blocked tests, in
-  the same fix version, and in a test plan if you choose one (dry run respected). **Copy keys** and **Download CSV** take the tests shown.
-  **← All executions** goes back; the drop-down switches to another execution.
+  **Re-test N failed…** opens the plan with only the failed and blocked tests. **More** has the import of automated results,
+  **Copy keys** and **Download CSV** (the tests shown). *Other test runs* at the end switches to another one.
 
-**▶ Run tests** (on an execution) opens its tests to run them, one after the other:
+**▶ Run the next test** (on a run) opens its tests to run them, one after the other:
 
 - The list on the left shows every test with its result; filter by *To run* and *Not sent*, or search.
 - A test shows its preconditions and steps. Mark each step **Pass**, **Fail** or **Blocked** and note

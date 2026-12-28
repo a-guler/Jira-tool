@@ -756,7 +756,7 @@ Pages over the pinned projects: the Portfolio overview (`loadPortfolio`, with `/
   cached data. An execution opens on its own page (`openExec`).
 
 ### Execution & NCR tracking (`tracking.rs`)
-Two pages (*Test executions*, *NCRs*) for one project over a period (`days`, 1–365). `execution_stats` sums the run
+Two pages (*Test runs*, *NCRs*) for one project over a period (`days`, 1–365). `execution_stats` sums the run
 counts of the test executions `test_plans_since` returns (open ones and those updated in the period,
 optionally one fix version), with the pass rate (pass / (pass + fail)), the executed share and the
 failing tests: `JiraApi::execution_runs` returns each run's test key with its status. `ncr_stats`
@@ -769,6 +769,22 @@ its linked tests when there are no results), the tests' details in batches of 10
 NCRs linked to them, and each test's result in the other recent executions
 (`recent_runs_except`), from which `exec_row` marks new failures and fixes. `create_retest` makes a
 new execution with the chosen tests in the same fix versions (`create_execution_in`).
+
+`about_failing` says of each failing test what is to do (`after_failures`, below) and whether it is to be run again in an open execution
+already (`again_in`, from `test_plans_since`). `execution_detail` gives each test its stories and, from the report, whether its story changed.
+
+### What a test execution is for (`runs_for.rs`)
+`said` reads it from the execution: its sprint when that is not over, the sprint it was planned for in the app (setting `run_for`; Jira is not
+changed), its version (the first that is not released), an ended sprint. The sprint comes with every issue (`Issue::sprints`, from the field of
+type `gh-sprint`; Data Center gives it as text, `sprints_in`), so it costs no request. `say_what_for` looks at the rest on the page of the test
+runs: the stories of their tests (last analysis, else the tests' links) must all be in the same open sprint, else for the same version. Otherwise
+`for` stays empty and the page lists them under *Other test runs*.
+
+### Plan a test run (`run_plan.rs`, `server/plan.rs`)
+`regression_for(project, Scope)` chooses the tests for a release or a sprint by the same rules. `POST /plan/tests` gives title, stories and last
+result of tests that were picked, `POST /plan/split` divides them: stories with a common test form one group unless it is more than a fair share;
+the biggest group first, always to who has the least. `POST /plan` creates one execution per entry of `runs` with `create_execution_in`, under one
+write guard; what was created before an error is told with it. On the page every way to a run is `openPlan({ src, scope, tests, ncr, into, … })`.
 
 ### New Year theme
 `applyNewYear` sets `data-newyear` on the page from 15 December to 6 January (local days, checked again when the window is seen) unless `prefs.new_year` is
@@ -939,6 +955,11 @@ Everything with a `Tracker` in `App::jobs` is listed, of all projects, with the 
 runs, every 45 seconds otherwise, and right after a request that started a task (status 202). A task that was seen running and has ended stays
 at the top until the list is opened. The small window does not ask.
 
+### Home: your work now (`my_work.rs`)
+`GET /api/my-work` goes by the test executions that `/api/waiting` reads (`lead_data_of("plans")`): the open ones assigned to you with tests to
+run, and the failed tests of your executions that wait in no open one. Only for these the tests and their NCRs and bugs are read
+(`after_failures`): two requests, and the run dates where one is resolved. An entry per NCR or bug, with its tests.
+
 ### Home: news (`news.rs`)
 `Jira::news` searches the issues updated in the period with `expand=changelog` and their comments; `parse_news`
 keeps edits of the fields that matter (`FieldEdit`) and comments. `GET /api/news?days=&own=&fresh=` gives, for the pinned
@@ -1013,6 +1034,19 @@ first reads the issue and refuses with `ChangedSince` (409) when the field, epic
 longer what the app set; it runs through `Audited`, so the undo is logged (and undoable) too.
 `POST /api/jira-log/{id}/undo` takes the project's write guard, respects dry run and sets
 `undone_at`; created issues are never deleted.
+
+### Where a story stands (`story_state.rs`)
+`state(&Facts)` is a pure function with a test for every way: Text (ok, changed, missing) → Tests (ok, check, none) → Run (ok, part, failed, none) → Passed or
+Fixed, and `need`, exactly one thing with `act`, the tests, the execution and the NCRs and bugs it is about. Order without a test: review, publish, link,
+criteria, ask, draft. With tests: check, retest, report, run, wait, review, publish, nothing. `view` is "now", "wait" or "".
+
+- A failed or blocked test looks at the NCRs and bugs linked with it, else at those of the story. An open one: wait. Resolved after the failure: retest. That is
+  so when the fix is not from an earlier day than the run, and the execution was not created after it; what is not known counts as fixed since. Closed before: the
+  failure is new again (`report`, with that NCR named).
+- `story_states` reads the tests that failed or whose story changed, then the NCRs and bugs, and run dates only for failures with a resolved one. The text of each
+  story is compared with the one seen last (`story_seen`), so a change shows without an analysis; `stale::renew` puts the tests to check into the report,
+  as the pages of the tests go by it.
+- The page has the words (`needWords`), the button (`needAct`) and the chips (`storyChain`) once, for every page that shows a story.
 
 ### Sprint and story readiness (`sprints.rs`)
 `JiraApi::sprints` reads the project's boards (`/rest/agile/1.0/board?projectKeyOrId=`, kanban

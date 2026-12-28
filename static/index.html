@@ -1535,7 +1535,7 @@ function execMade(r, version = "") {
   if (r.error) return msg(el("span", {}, el("span", {}, "Error:"), " ", jk(r.key), " ", el("span", {}, "was created, but the tests could not be added:"), " ", el("span", {}, r.error)));
   const more = [r.how === "links" ? "The tests are linked to it as issue links: Xray's API was not available." : "", planDone(r), r.assign_error ? `Not assigned: ${r.assign_error}` : ""].filter(Boolean);
   nextStep(r.added ? `${plural(r.tests, "test")} added to ${r.key}.` : `${r.key} created with ${plural(r.tests, "test")}${version ? ` for ${version}` : ""}.`,
-    [{ label: "Run now", onclick: () => runNow(r.key) }, { label: "Open", onclick: () => openExecution(r.key, true) }], more.map(m => [el("span", {}, m), " "]));
+    [{ label: "Run now", onclick: () => runNow(r.key) }, { label: "Open ›", onclick: () => openExecution(r.key, true) }], more.map(m => [el("span", {}, m), " "]));
 }
 async function runNow(key) {
   await openExecution(key, true);
@@ -1671,7 +1671,8 @@ const HELP = {
   project: ["What is in work in the project. A project has no fixed order: sprints and releases go on side by side, and a story of a sprint can also be one of a release, so the two lists are not added up.",
     "The sprints and releases that need something are shown in full: a failed test, a story without a test, tests to run. The others are in the line below them. The result of a test is its last one.",
     "Documents are listed until every requirement or clause that applies has passed."],
-  overview: ["Issues that others added or changed in your pinned projects, grouped by recommended action. Your own changes are excluded.",
+  overview: ["Your work now lists the open test executions that are assigned to you and still have tests to run, your failed tests whose NCR or bug is resolved, and the test drafts to review. It is not listed again under New and changed.",
+    "Issues that others added or changed in your pinned projects, grouped by recommended action. Your own changes are excluded.",
     "An issue remains listed until you mark it as done and reappears when it is changed again. This affects only the list, not Jira."],
   report: ["Test coverage of each story according to the last analysis, sorted by urgency. Select a group above the table to filter the list."],
   fields: ["Identifies incorrect or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story.", "Every change requires your review before it is written to Jira."],
@@ -6087,7 +6088,7 @@ function openPlan(o = {}) {
   const key = o.project || project(); if (project() !== key) setProject(key);
   const src = o.src || (o.tests ? "pick" : o.ncr ? "ncr" : "scope");
   Object.assign(rPlanState, { key, src, scope: o.scope || "", group: o.group || "", ncr: o.ncr || "", given: o.ncr && o.tests?.length ? { ncr: o.ncr, tests: o.tests } : null, tiers: new Set(o.tiers || ["must", "should"]), kinds: new Set(o.kinds || ["retest", "report"]), picked: new Map((o.tests || []).map(k => [k, null])), off: new Set(),
-    rows: null, error: "", list: false, q: "", into: o.into || "", name: o.name || "", version: o.version || "", givenVersion: o.version || "", due: o.due || "", dueSet: !!o.due, who: { mode: "none" }, plan: null, split: false, people: [], parts: null, about: o.about || "", sprint: o.sprint || null, after: o.after || null,
+    rows: null, error: "", list: false, q: "", into: o.into || "", name: o.name || "", named: !!o.name, autoName: "", versionSet: false, version: o.version || "", givenVersion: o.version || "", due: o.due || "", dueSet: !!o.due, who: { mode: "none" }, plan: null, split: false, people: [], parts: null, about: o.about || "", sprint: o.sprint || null, after: o.after || null,
     sets: rPlanState.key === key ? rPlanState.sets : {}, base: rPlanState.key === key ? rPlanState.base : null, busy: false });
   if (trkState.project !== key) Object.assign(trkState, { project: key, version: "", versions: null, data: null, who: "" });
   Object.assign(trkState, { exec: null, execData: null, running: false, plan: true });
@@ -6155,7 +6156,7 @@ function rPlanDefaults() {
   const st = rPlanState, s = st.src === "scope" ? rPlanScope() : null, sprint = st.scope.startsWith("sprint:");
   const auto = { scope: s ? (sprint ? s[1] : `${tr1("Regression")} ${s[1]}`) : "", failed: tr1("Re-test of failed tests"), ncr: (n => n ? `${tr1("Re-test")}: ${n.key} ${n.summary}` : "")(st.info?.ncrs?.find(n => n.key === st.ncr)),
     group: st.src === "group" ? rPlanGroups(st.info).find(([v]) => v === st.group)?.[1] || "" : "", pick: tr1("Test run") }[st.src] || "";
-  if (!st.named) { if (st.name && st.name !== st.autoName) st.named = true; else st.name = st.autoName = auto.slice(0, 250); }
+  if (!st.named) st.name = st.autoName = auto.slice(0, 250);
   if (st.versionSet) return;
   if (s) { st.version = sprint ? sprRelease(st.info?.stories || []) || "" : s[1]; if (!st.dueSet) st.due = sprint && s[2].end >= new Date().toISOString().slice(0, 10) ? s[2].end : ""; }
   else { st.version = st.givenVersion; if (!st.dueSet) st.due = ""; }
@@ -6403,7 +6404,8 @@ function execView(x, execs) {
       el("div", { class: "et-meta muted" }, jk(x.key), el("span", { class: "status" + (x.done ? " published" : ""), translate: "no" }, x.status), x.assignee ? own(x.assignee) : el("span", {}, "unassigned"),
         el("span", { class: x.overdue ? "s-bad" : "" }, dateBlock(x, x.project || project(), () => { const t = trkState.data?.items?.find(i => i.key === x.key); if (t) retargetLocal(t, x.my_date); renderTracking(); }, true)),
         of ? el("span", {}, runFor(of, el("button", { type: "button", class: "linkish", translate: "no", onclick: () => of.kind === "sprint" ? openSprintPage(of.id) : openReleasePage(of.name) }, of.name))) : null,
-        (x.fix_versions || []).filter(v => v !== of?.name).map(v => el("span", { class: "ver-pill", title: "Fix version" }, v)))),
+        (x.fix_versions || []).filter(v => v !== of?.name).map(v => el("span", { class: "ver-pill", title: "Fix version" }, v)),
+        x.results && x.pass_rate != null ? el("span", { class: rateCls(x.pass_rate), title: "Of the tests that were run" }, `Pass rate ${x.pass_rate}%`) : null, x.new_failures ? el("button", { type: "button", class: "linkish", title: "Changed since the previous run", onclick: () => view("changed") }, plural(x.new_failures, "new failure")) : null)),
     x.note ? el("div", { class: "banner" }, x.note) : null,
     x.unsent ? el("div", { class: "banner" }, `${plural(x.unsent, "test")} recorded in the app and not sent to Xray yet.`) : null,
     el("div", { class: "toolbar" },
@@ -9138,7 +9140,7 @@ function wayDo(w, t) {
     review_stories: () => [`${plural(n, "story", "stories")} to review`, "Approve the ones you want.", [["Review the stories ›", go("stories")]], "stories"],
     review: () => [`${plural(n, "test")} to review`, "Approve the ones you want.", [["Review the tests ›", std ? () => openStdDrafts(w, "draft") : go("tests")]], std ? "" : "tests"],
     add: () => [std ? `${plural(n, "approved test")} ready for Jira` : `${plural(n, "approved draft")} ready for Jira`, some || wayNow(w, "review_stories") ? "You do not have to wait for the others." : "You are asked before anything is created.", [[`Add ${n} to Jira…`, std ? () => openStdDrafts(w, "approved", true) : go("add")]], std ? "" : "add"],
-    run: () => [`${plural(n, "test")} not run yet`, "Plan them in a test execution.", [["Add to a test execution…", () => toExecution(t.tests, { name: w.name })]], ""],
+    run: () => [`${plural(n, "test")} not run yet`, "Plan them in a test execution.", [["Plan a test run…", () => toExecution(t.tests, { name: w.name })]], ""],
     running: () => [`${plural(n, "test")} waiting in ${plural(t.executions.length, "test execution")}`, "Run them and record the results.", t.executions.slice(0, 1).map(k => ["Open the test execution", () => openExec(project(), k)]), ""],
     answer: () => [std ? `${plural(n, "question")} the standard does not answer` : `${plural(n, "question")} the specification does not answer`, std ? "Your answers improve the tests. You can skip them." : "Clarify them before the stories are created.", [[std ? "Answer the questions" : "See them", go(std ? "design" : "add", { ask: true })]], ""],
   }[t.what]();
@@ -13430,7 +13432,7 @@ async function publishApproved() {
         .concat(warn.length ? ["⚠ " + warn.map(w => tr1(w)).join("; ")] : []).join(" "));
     const made = c.map(x => x.jira_key).filter(Boolean);
     if (pubRun.dry || !made.length || key !== project()) msg(said);
-    else { lastReport = null; msg(""); nextStep(`${plural(made.length, "test")} created in Jira.`, [{ label: "Add to a test execution…", hint: "Plan the run of the new tests", onclick: () => toExecution(made, { version: vers.length === 1 ? vers[0] : "", name: tr1("New tests") + (vers.length === 1 ? ` ${vers[0]}` : ""), title: "Add the new tests to a test execution" }) }, { label: "See the coverage", onclick: () => openProject(key, "report") }], el("span", { translate: "no" }, failed.length ? said : said.replace(/^[^.]*\.\s*/, ""))); }
+    else { lastReport = null; msg(""); nextStep(`${plural(made.length, "test")} created in Jira.`, [{ label: "Plan a test run…", hint: "Plan the run of the new tests", onclick: () => toExecution(made, { version: vers.length === 1 ? vers[0] : "", name: tr1("New tests") + (vers.length === 1 ? ` ${vers[0]}` : ""), title: "Add the new tests to a test execution" }) }, { label: "See the coverage", onclick: () => openProject(key, "report") }], el("span", { translate: "no" }, failed.length ? said : said.replace(/^[^.]*\.\s*/, ""))); }
   } catch (e) { msg("Error: " + e.message); }
   pubRun = null;
   loadDrafts();

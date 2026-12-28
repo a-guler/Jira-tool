@@ -2,6 +2,26 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.9.0
+- Sprint page: every story shows where it stands (text, tests, run, passed) and the one thing it needs next, with its button. When the text of a story changes, its tests are to be checked; this is noticed when the page is opened, without a new analysis.
+- After a failed test the story waits until its NCR or bug is resolved. Then the sprint page and Home say "test again". Stories that wait for a fix and stories that need nothing are listed separately.
+- "Test executions" is now "Test runs": the executions are grouped by the sprint or release they are for, each with who runs it, its results and "Start" or "Continue". There is a list of all failed tests with what is known of each, and a list of finished runs.
+- "Plan a test run", one place for it: choose the tests for a sprint or release, of a folder or test set, failed tests, the tests of an NCR, or single tests, then the person and the date. All pages that start a run open it with their tests chosen. The app asks before it creates anything in Jira.
+- Split a run between several people: each person gets a test execution, and the tests of a story stay together.
+- A test run opens with the tests that are still to do and "Run the next test". A test whose story changed says "Check the test first". Tests can be added to an open run.
+- One test: when its story changed, the page shows what is different, with "The test still fits" and "Update with AI". Its results are listed by test run. Tests ticked in the test repository can be planned as a run.
+- Home starts with "Your work now": your test runs with tests to run, your failed tests that can be tested again, and drafts to review. "My projects" shows what needs attention in each project.
+
+### Türkçe
+- Sprint sayfası: her hikâye ne durumda olduğunu (metin, testler, koşum, başarılı) ve sıradaki tek işi düğmesiyle gösterir. Bir hikâyenin metni değişince testleri kontrol edilmelidir; bu, yeni bir analiz olmadan sayfa açılınca fark edilir.
+- Başarısız bir testten sonra hikâye, NCR'si veya hatası çözülene kadar bekler. Sonra sprint sayfası ve Ana sayfa "yeniden test edin" der. Düzeltme bekleyen hikâyeler ve bir şey gerekmeyen hikâyeler ayrı listelenir.
+- Test koşumları sayfası: koşumlar, ait oldukları sprint veya sürüme göre gruplanır; her birinde kimin koştuğu, sonuçları ve "Başlat" veya "Devam et" vardır. Tüm başarısız testler, her biri hakkında bilinenlerle bir listede; biten koşumlar ayrı bir listededir.
+- "Test koşumu planla", bunun tek yeri: bir sprint veya sürümün, bir klasörün veya test setinin, bir NCR'nin testlerini, başarısız testleri ya da tek tek testleri seçin, sonra kişiyi ve tarihi. Koşum başlatan tüm sayfalar burayı kendi testleri seçili olarak açar. Uygulama Jira'da bir şey oluşturmadan önce sorar.
+- Bir koşumu birkaç kişi arasında paylaştırın: her kişi bir test koşumu alır ve bir hikâyenin testleri bir arada kalır.
+- Bir test koşumu, henüz yapılacak testlerle ve "Sıradaki testi koş" ile açılır. Hikâyesi değişen test "Önce testi kontrol edin" der. Açık bir koşuma test eklenebilir.
+- Tek test: hikâyesi değiştiyse sayfa neyin farklı olduğunu "Test hâlâ uygun" ve "Yapay zekâ ile güncelle" ile gösterir. Sonuçları test koşumlarına göre listelenir. Test deposunda işaretlenen testler bir koşum olarak planlanabilir.
+- Ana sayfa "Şimdi yapacaklarınız" ile başlar: koşulacak testi olan koşumlarınız, yeniden test edilebilecek başarısız testleriniz ve incelenecek taslaklar. "Projelerim", her projede ilgilenilmesi gerekenleri gösterir.
+
 ## 1.8.0
 - Project overview, what is in work: the active sprints and the open releases as two lists, each with the stories that have a test, the test results and what is needed. "Open" goes to the page of that sprint or release. What needs nothing now is one line; releases without a date are listed as well.
 - Specifications and standards on the overview: each one in work with its step, for example "3 of 6 · Review", and what can be done now. "Continue" opens it at that step. It leaves the list when everything that applies has passed, and returns with a failed test or a new version.
