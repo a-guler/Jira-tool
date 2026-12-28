@@ -1115,3 +1115,35 @@ async fn tests_taken_over_by_a_newer_edition_stay_when_the_old_one_is_removed() 
     let left = "/api/projects/SHOP/standards/leftover-drafts";
     assert_eq!(up.get(left).await["drafts"], 0);
 }
+
+#[tokio::test]
+async fn a_changed_clause_is_open_until_its_tests_are_said_to_fit() {
+    let up = Up::new().await;
+    let id = sample(&up).await;
+    up.all_apply(&id).await;
+    up.design(&id, json!({"ai": false})).await;
+    let matrix = format!("/api/projects/SHOP/standards/{id}/matrix");
+    let m = up.get(&matrix).await;
+    let rows = m["rows"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["clause"] == "4.2").unwrap();
+    let item = row["item"].as_u64().unwrap();
+    let text = "The code of a status shall never be translated.";
+    let r =
+        up.c.patch(format!("{}/api/standards/{id}/items/{item}", up.base))
+            .json(&json!({"text": text}));
+    assert_eq!(r.send().await.unwrap().status(), 200);
+
+    let at = format!("/api/projects/SHOP/documents/standard/{id}");
+    let changed = |w: &Value| {
+        let now = w["now"].as_array().unwrap().iter();
+        now.filter(|t| t["what"] == "changed").count()
+    };
+    let w = up.get(&at).await;
+    assert_eq!((changed(&w), &w["steps"][1]["done"]), (1, &json!(false)));
+    let fits = format!("/api/projects/SHOP/standards/{id}/fits");
+    up.ok(&fits, json!({"item": item})).await;
+    let w = up.get(&at).await;
+    assert_eq!((changed(&w), &w["steps"][1]["done"]), (0, &json!(true)));
+    // a clause that is not there
+    assert_eq!(up.post(&fits, json!({"item": 9999})).await.0, 404);
+}

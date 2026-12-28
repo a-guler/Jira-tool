@@ -1066,6 +1066,16 @@ async fn a_changed_requirement_of_a_story_in_jira_is_open_again() {
         l.map(|t| t["changed"].clone()).collect::<Vec<_>>()
     };
     assert!(mine(&v).iter().any(|c| c == &json!(["REQ-040"])), "{v}");
+    // in the result it is with the story made from it, and the document is back at its first step
+    let stands = |v: Value| {
+        let row = list(&v, "rows").iter().find(|r| r["id"] == "REQ-040");
+        (v["step"].clone(), row.unwrap()["stories"].clone())
+    };
+    let at = format!("/documents/spec/{id}");
+    let (code, w) = up.send("GET", &at, json!({})).await;
+    assert_eq!((code, &w["now"][1]["what"]), (200, &json!("check")), "{w}");
+    assert_eq!(w["news"]["changed"], 1, "{w}");
+    assert_eq!(stands(w), (json!(1), json!([made])));
 
     // the user looked: the story still describes it
     let (code, v) = up
