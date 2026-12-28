@@ -821,6 +821,22 @@ async fn created_tests_carry_their_cases_and_pictures_and_give_the_matrix_result
         );
         assert!(c.fix_versions.is_empty(), "no story, no version");
     }
+    // they check clauses, so they are not missing a story
+    let suite = up.get("/api/projects/SHOP/suite").await;
+    let checks = suite["checks"].as_array().unwrap();
+    let loose = checks.iter().find(|c| c["id"] == "unlinked").unwrap();
+    for c in &r.created {
+        let key = c.jira_key.as_deref().unwrap();
+        let all = suite["all"].as_array().unwrap();
+        assert!(all.iter().any(|t| t["key"] == key), "{key} is listed");
+        let items = loose["items"].as_array().unwrap();
+        assert!(!items.iter().any(|t| t["key"] == key), "{loose}");
+    }
+    // finding out that the model reads no pictures is not a failed request
+    let runs = up.get("/api/diagnostics").await;
+    let run = runs["runs"].as_array().unwrap();
+    let run = run.iter().find(|r| r["job"] == "standards").unwrap();
+    assert_eq!(run["tokens"]["failed_requests"], 0, "{run}");
     let key = |what: &str| {
         r.created
             .iter()

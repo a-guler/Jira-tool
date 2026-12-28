@@ -308,7 +308,7 @@ window.I18N_TR = {
     "Only new or changed stories are sent to the AI. The app must be open (it may be minimised) and the computer must not be in sleep mode.": "Yapay zekâya yalnızca yeni veya değişen hikâyeler gönderilir. Uygulama açık olmalı (simge durumunda olabilir) ve bilgisayar uyku modunda olmamalıdır.",
     "Last analysed": "Son analiz", "Recently analysed": "Yakında analiz edilenler", "Avg. score": "Ort. puan",
     "Avg. coverage score": "Ort. kapsam puanı", "Avg. coverage score (0–100)": "Ort. kapsam puanı (0–100)", "avg. coverage score": "ort. kapsam puanı",
-    "Stories with a test": "Testi olan hikâyeler", "Stories with a test (%)": "Testi olan hikâyeler (%)",
+    "Stories with a test": "Testi olan hikâyeler", "Stories and bugs with a test (%)": "Testi olan hikâye ve hatalar (%)",
     "Stories without tests": "Testi olmayan hikâyeler", "stories without tests": "testi olmayan hikâye", "with at least one test": "en az bir testi olan",
     "With at least one test": "En az bir testi olan", "Without tests": "Testsiz",
     "test drafts waiting for review": "inceleme bekleyen test taslağı", "test may need updating": "test güncelleme gerektirebilir",
@@ -3099,6 +3099,8 @@ window.I18N_TR = {
   },
   // Text with numbers or names in it. `$1`… are the parts in brackets.
   patterns: [
+    // 1.7.1
+    [/^of (\d+) stor(?:y|ies) have a test$/, "/ $1 hikâyenin testi var"], [/^(\d+) of (\d+) bugs? with a test$/, "$2 hatanın $1 tanesinin testi var"], [/^(\d+) (?:story or bug|stories and bugs) without a test$/, "Testi olmayan $1 hikâye veya hata"],
     // 1.7: settings
     [/^(\d+) model\(s\) from (.+)$/, "$2: $1 model"], [/^(\d+) changed$/, "$1 değiştirildi"], [/^Every (\d+) (minutes|hours)$/, (m, n, u) => u === "hours" ? `${n} saatte bir` : `${n} dakikada bir`], [/^(.+) \(not in the server's list\)$/, "$1 (sunucunun listesinde yok)"],
     // 1.6: reports left for later

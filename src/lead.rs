@@ -174,9 +174,12 @@ impl Facts {
     ) -> Option<Self> {
         let t = &latest?["totals"];
         let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+        // an analysis of an earlier version counted bugs as stories
+        let old = t["stories"].is_null();
+        let of = |new: &str, before: &str| n(&t[if old { before } else { new }]);
         Some(Facts {
-            stories: n(&t["requirements"]),
-            with_test: n(&t["covered"]),
+            stories: of("stories", "requirements"),
+            with_test: of("stories_covered", "covered"),
             open_ncrs: n(&attention["open_ncrs"]),
             read_at: analysed_at.to_string(),
             ..Default::default()

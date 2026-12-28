@@ -1,5 +1,5 @@
 //! SQLite store for reports and test-case drafts.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
 use anyhow::Result;
@@ -1935,6 +1935,30 @@ impl Store {
             .query_row(sql, params![project, id], |r| r.get(0))
             .optional()?;
         Ok(body.map(|b| serde_json::from_str(&b)).transpose()?)
+    }
+
+    /// The tests in Jira that check a clause of a standard: designed here, or named as such.
+    pub fn tests_of_standards(&self, project: &str) -> Result<BTreeSet<String>> {
+        let bodies: Vec<String> = {
+            let db = self.db.locked();
+            let mut st = db.prepare("SELECT body FROM standard_use WHERE project = ?1")?;
+            let rows = st.query_map([project], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let (mut drafts, mut out) = (BTreeSet::new(), BTreeSet::new());
+        for b in &bodies {
+            let u: crate::standards::Use = serde_json::from_str(b)?;
+            drafts.extend(u.tests.values().map(|t| t.draft));
+            out.extend(u.also.into_values().flatten());
+        }
+        if !drafts.is_empty() {
+            let all = self.list_drafts(project, None)?.into_iter();
+            out.extend(
+                all.filter(|d| drafts.contains(&d.id))
+                    .filter_map(|d| d.jira_key),
+            );
+        }
+        Ok(out)
     }
 
     /// The projects that use a standard.

@@ -22,6 +22,11 @@ const COLOURS: [(&str, [u8; 3], &[&str]); 6] = [
     ("white", [255, 255, 255], &["white", "beyaz"]),
 ];
 const SEE_SYSTEM: &str = "You describe pictures.";
+
+/// Whether a question only finds out if the model reads pictures: "no" is an answer to it.
+pub fn is_trial(system: &str) -> bool {
+    system.starts_with(SEE_SYSTEM)
+}
 const SEE: &str = "The picture has three stripes of the same width next to each other. Name the \
 colour of each, from left to right, with one of: red, green, blue, yellow, black, white. Set \
 `seen` to false when you get no picture.";

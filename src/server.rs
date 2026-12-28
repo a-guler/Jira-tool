@@ -1046,14 +1046,16 @@ fn analysis_words(store: &Store, key: &str) -> String {
     let last = store.history(key, 1).unwrap_or_default().pop();
     let t = last.map(|h| h["totals"].clone()).unwrap_or_default();
     let n = |k: &str| t[k].as_f64().unwrap_or(0.0).round() as u64;
+    let (all, tested) = match t["stories"].is_null() {
+        true => (n("requirements"), n("covered")),
+        false => (n("stories"), n("stories_covered")),
+    };
     if n("requirements") == 0 {
         return String::new();
     }
     format!(
-        "Stories with a test: {}% ({} of {}). New test drafts: {}.",
-        n("coverage_pct"),
-        n("covered"),
-        n("requirements"),
+        "Stories with a test: {}% ({tested} of {all}). New test drafts: {}.",
+        (100.0 * tested as f64 / all.max(1) as f64).round(),
         n("new_drafts")
     )
 }

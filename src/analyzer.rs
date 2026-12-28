@@ -1320,6 +1320,7 @@ impl Analyzer {
             })
             .collect();
 
+        let (stories, stories_covered) = crate::since::stories(&row_values, &self.s.ncr_types);
         let report = json!({
             "project": project,
             "generated_at": crate::dates::stamp(),
@@ -1327,6 +1328,7 @@ impl Analyzer {
             "thresholds": {"weak_below": self.s.coverage_weak_below, "good_from": self.s.coverage_good_from},
             "totals": {
                 "requirements": reqs.len(), "tests": tests.len(), "covered": covered,
+                "stories": stories, "stories_covered": stories_covered,
                 "uncovered": reqs.len() - covered, "coverage_pct": pct, "avg_coverage_score": avg,
                 "new_drafts": new_drafts,
                 "possibly_covered": possible.len(),

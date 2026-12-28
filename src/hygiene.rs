@@ -405,9 +405,11 @@ impl Analyzer {
         };
         let mut checks: Vec<(&str, Vec<Value>)> = vec![];
 
-        // not linked to a story
+        // not linked to a story; a test of a standard checks its clauses instead
+        let of_standard = self.store.tests_of_standards(project).unwrap_or_default();
         let mut v = vec![];
-        for i in info.iter().filter(|i| i.stories.is_empty()) {
+        let loose = |i: &&TestInfo| i.stories.is_empty() && !of_standard.contains(&i.t.key);
+        for i in info.iter().filter(loose) {
             let mut it = item(i.t, String::new());
             if let Some((story, summary, _)) = maybe.get(&i.t.key) {
                 it["note"] = json!(format!("Likely belongs to {story}: {summary}"));

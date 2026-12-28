@@ -139,6 +139,25 @@ fn remove(row: &mut Value, test: &str) -> bool {
     true
 }
 
+/// The stories of a report without its bugs and NCRs, which can be analysed like stories: how many,
+/// and how many of them have a test. The Portfolio counts the same.
+pub fn stories(rows: &[Value], ncrs: &[String]) -> (usize, usize) {
+    let trouble = |t: &str| {
+        let ncr = ncrs
+            .iter()
+            .any(|n| crate::lead::norm(n) == crate::lead::norm(t));
+        ncr || crate::bugs::is_bug_name(t)
+    };
+    let mut of = (0, 0);
+    for r in rows {
+        if !trouble(r["type"].as_str().unwrap_or_default()) {
+            of.0 += 1;
+            of.1 += usize::from(r["linked_tests"].as_array().is_some_and(|l| !l.is_empty()));
+        }
+    }
+    of
+}
+
 /// The figures of the report from its rows.
 fn count(rep: &mut Value, s: &Settings) {
     let rows = list(&mut rep["requirements"]);
@@ -166,12 +185,15 @@ fn count(rep: &mut Value, s: &Settings) {
     }
     let one = |x: f64| (10.0 * x).round() / 10.0;
     let n = rows.len();
+    let (all, tested) = stories(rows, &s.ncr_types);
     let per: Vec<String> = rows
         .iter()
         .filter_map(|r| r["category"].as_str().map(String::from))
         .collect();
     let t = &mut rep["totals"];
     t["covered"] = json!(covered);
+    t["stories"] = json!(all);
+    t["stories_covered"] = json!(tested);
     t["uncovered"] = json!(n - covered);
     t["possibly_covered"] = json!(maybe);
     if n > 0 {
@@ -211,11 +233,11 @@ mod tests {
             "totals": {"requirements": 2, "covered": 1, "uncovered": 1, "coverage_pct": 50.0, "avg_coverage_score": 50.0},
             "categories": {},
             "requirements": [
-                {"key": "A-1", "category": "no_tests", "coverage_score": 0, "linked_tests": [], "linked_test_info": [],
+                {"key": "A-1", "type": "Story", "category": "no_tests", "coverage_score": 0, "linked_tests": [], "linked_test_info": [],
                  "possible_tests": [], "missing_scenarios": ["Not tested: Quantity 1-99", "Badge updates"],
                  "criteria": [{"id": "C1", "text": "Quantity 1-99", "verdict": "missing", "tests": []},
                               {"id": "C2", "text": "Badge updates", "verdict": "missing", "tests": []}]},
-                {"key": "A-2", "category": "good", "coverage_score": 100, "linked_tests": ["A-9"], "criteria": []},
+                {"key": "A-2", "type": "Bug", "category": "good", "coverage_score": 100, "linked_tests": ["A-9"], "criteria": []},
             ],
         })
     }
@@ -242,6 +264,9 @@ mod tests {
         let r = store.latest_report("A").unwrap().unwrap();
         assert_eq!(r["totals"]["covered"], 2);
         assert_eq!(r["totals"]["coverage_pct"], 100.0);
+        // the bug is no story
+        assert_eq!(r["totals"]["stories"], 1);
+        assert_eq!(r["totals"]["stories_covered"], 1);
         assert_eq!(r["requirements"][0]["coverage_score"], 50);
         assert_eq!(
             r["requirements"][0]["missing_scenarios"],

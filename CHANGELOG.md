@@ -2,6 +2,18 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.7.1
+- Same number everywhere: "Stories with a test" in a project no longer counts bugs, so it follows the same rule as the Portfolio. Bugs are shown separately. The new figure appears after the next analysis.
+- Tests made from a standard are no longer listed as "Not linked to a story".
+- Checking whether a model reads images no longer appears as "AI requests without an answer".
+- The numbers in the menu are shown as soon as a project is opened, not only after its pages were opened.
+
+### Türkçe
+- Her yerde aynı sayı: projedeki "Testi olan hikâyeler" artık hataları saymaz ve Portföy ile aynı kuralı izler. Hatalar ayrı gösterilir. Yeni değer bir sonraki analizden sonra görünür.
+- Bir standarttan oluşturulan testler artık "Bir hikâyeye bağlı değil" olarak listelenmez.
+- Bir modelin görüntü okuyup okumadığının denetlenmesi artık "Yanıtsız yapay zekâ istekleri" olarak görünmez.
+- Menüdeki sayılar, sayfalar açıldıktan sonra değil, proje açılır açılmaz gösterilir.
+
 ## 1.7.0
 - Settings, new order: each setting is where you look for it. "Jira" has only the connection; issue types and fields are under "Your Jira" (stories, tests, NCRs and severity, links, statuses), and new tests have two pages: how they are written and how they are created in Jira.
 - Settings for the AI: "AI server" is only the connection, with the key next to the address. The models are on one page and are chosen from a list; speed, limits and quota are on another.

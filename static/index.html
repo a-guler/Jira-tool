@@ -1860,7 +1860,7 @@ function drawHead() {
     helpOpen && help ? el("div", { class: "page-help" }, help.map(t => el("p", {}, t))) : null);
 }
 // The number of open items of a page, on its tab and its menu entry.
-function setCount(page, n) { if ((COUNTS[page] || 0) !== (n || 0)) { COUNTS[page] = n || 0; drawNav(); drawHead(); } }
+function setCount(page, n) { keepCount(page, n || 0); if ((COUNTS[page] || 0) !== (n || 0)) { COUNTS[page] = n || 0; drawNav(); drawHead(); } }
 // When a page's data was read from Jira, and how to read it again.
 function setRead(page, at, again, busy = false) { READS[page] = { at, again, busy }; if (PAGE === page) drawHead(); }
 setInterval(() => { if (READS[PAGE]?.at && !READS[PAGE].busy) drawHead(); }, 60000);
@@ -2479,10 +2479,19 @@ async function loadOverview(fresh) {
 // left open, the page reads again by itself
 setInterval(() => { if (onPage("overview") && !document.hidden && !homeState.busy) loadOverview(true); }, 10 * 60000);
 
-// The numbers in the menu that the overview already knows, for the chosen project.
+// The numbers in the menu before a page is opened: as they were when it was open last, and what the overview knows.
+const keptCounts = () => { try { return JSON.parse(localStorage.getItem("menu-counts") || "{}"); } catch { return {}; } };
+function keepCount(page, n) {
+  const key = project(); if (!key || placeOf(page) !== "project") return;
+  const all = keptCounts(), l = all[key] ||= {}; if ((l[page] || 0) === n) return;
+  if (n) l[page] = n; else delete l[page];
+  try { localStorage.setItem("menu-counts", JSON.stringify(all)); } catch {}
+}
 function countProject() {
-  const p = homeState.over?.projects?.find(x => x.key === project());
+  const key = project(), p = homeState.over?.projects?.find(x => x.key === key), w = WAIT[key];
+  for (const [k, n] of Object.entries(keptCounts()[key] || {})) if (COUNTS[k] === undefined && PAGES[k]) setCount(k, n);
   if (p) { setCount("drafts", p.drafts?.draft); setCount("ncrs", (p.attention || {}).open_ncrs); }
+  if (w?.open) setCount("tracking", w.open.length);
 }
 async function newsDone(items, done) {
   const marks = Object.fromEntries(items.map(i => [i.key, done ? i.at : ""]));
@@ -2567,22 +2576,25 @@ function drawHome() {
 }
 // ------------------------------------------------------------ a project: where it stands, what is next, and all its pages
 const NEXT = { signoff: "Check the release", tracking: "See the test runs", ncrs: "See the NCRs", report: "See the tests", drafts: "Review the drafts", knowledge: "Answer the questions", fields: "Check the fields", sets: "See the test sets" };
+// The share of the stories with a test. Bugs are analysed like stories but are not counted as such, here and in the Portfolio.
+const storyPct = t => t.stories == null ? Math.round(t.coverage_pct) : t.stories ? Math.round(100 * t.stories_covered / t.stories) : 0;
+const bugsIn = t => t?.stories < t?.requirements;
 const prjState = { key: "", data: null, timer: null };
 async function loadProject() {
   const key = project(), box = $("#project-home");
   if (prjState.key !== key) { Object.assign(prjState, { key, data: null }); fill(box, loadingBox()); }
   const o = await api(`/api/overview?project=${encodeURIComponent(key)}`);
   if (key !== project() || !onPage("project")) return;
-  if (!WAIT[key] || Date.now() - WAIT[key].at > 60000) readWaiting(key).then(ok => { if (ok && key === project() && onPage("project")) loadProject(); });
+  if (!WAIT[key] || Date.now() - WAIT[key].at > 60000) readWaiting(key).then(ok => { if (ok && key === project()) { countProject(); if (onPage("project")) loadProject(); } });
   const p = prjState.data = o.projects[0], t = p.latest?.totals, by = p.latest?.categories || {}, bare = by.no_tests?.count || 0, loose = by.unlinked?.count || 0;
   clearTimeout(prjState.timer);
   if (p.running) prjState.timer = setTimeout(() => { if (onPage("project")) loadProject(); }, 3000);
   const go = (tab, cat = null) => () => { if (tab === "report") catFilter = cat; menuTo(tab); };
-  const next = [bare ? { cls: "bad", text: `${plural(bare, "story", "stories")} without a test`, tab: "report", label: "See the stories", go: go("report", "no_tests") } : null, loose ? { cls: "mid", text: `${plural(loose, "story", "stories")} with tests that are not linked`, label: "See the stories", go: go("report", "unlinked") } : null, ...todo(p).map(x => ({ ...x, label: NEXT[x.tab], go: ["signoff", "tracking"].includes(x.tab) ? x.open : go(x.tab) }))].filter(Boolean);
+  const next = [bare ? { cls: "bad", text: bugsIn(t) ? `${bare} ${bare === 1 ? "story or bug" : "stories and bugs"} without a test` : `${plural(bare, "story", "stories")} without a test`, tab: "report", label: "See the stories", go: go("report", "no_tests") } : null, loose ? { cls: "mid", text: `${plural(loose, "story", "stories")} with tests that are not linked`, label: "See the stories", go: go("report", "unlinked") } : null, ...todo(p).map(x => ({ ...x, label: NEXT[x.tab], go: ["signoff", "tracking"].includes(x.tab) ? x.open : go(x.tab) }))].filter(Boolean);
   const start = el("div", { class: "card prj-start" }, el("h3", {}, "This project has not been analyzed yet"), el("p", {}, "The AI compares the stories of the project with its tests, shows what is not tested, and drafts the missing tests. Nothing is changed in Jira."),
     el("button", { type: "button", class: "primary", ...(p.running ? { disabled: "" } : {}), onclick: () => analyze(false) }, p.running ? "Analysing…" : "Analyze project"));
   fill(box, t ? [
-    el("div", { class: "card prj-now" }, el("button", { type: "button", class: "prj-fig", title: "Test coverage", onclick: go("report") }, el("b", { class: scoreClass(t.coverage_pct) }, `${Math.round(t.coverage_pct)}%`), " ", el("span", {}, "of the stories have a test")), el("div", { class: "track" }, el("div", { style: `width:${Math.round(t.coverage_pct)}%` })),
+    el("div", { class: "card prj-now" }, el("button", { type: "button", class: "prj-fig", title: "Test coverage", onclick: go("report") }, el("b", { class: scoreClass(storyPct(t)) }, `${storyPct(t)}%`), " ", el("span", {}, "of the stories have a test")), el("div", { class: "track" }, el("div", { style: `width:${storyPct(t)}%` })),
       el("span", { class: "muted prj-last" }, el("span", {}, `Analyzed ${ago(p.latest.created_at)}.`), " ", el("button", { type: "button", class: "linkish", ...(p.running ? { disabled: "" } : {}), title: "Also the stories that have not changed, e.g. after changing the model", onclick: () => again() }, "Analyze all stories again…"))),
     el("div", { class: "card" }, el("h3", {}, "What to do next"), next.length ? el("ul", { class: "prj-next" }, next.map(x => el("li", { class: "go-row", onclick: x.go }, el("span", { class: x.cls ? "s-" + x.cls : null }, x.text), el("button", { type: "button", class: "small" }, x.label)))) : el("p", { class: "muted" }, "✓ Nothing is waiting."))] : start);
   const again = async () => { if (await ask(["All stories are sent to the AI again, also those that have not changed.", "This is useful after changing the model or the test style. Your drafts are kept."], { title: "Analyze all stories again?", ok: "Analyze" })) analyze(true); };
@@ -2597,10 +2609,10 @@ function homeProjects(o) {
   const every = h === 24 ? "once a day" : h === 168 ? "once a week" : `every ${h} h`;
   const settingsLink = text => el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, text);
   const row = p => {
-    const t = p.latest?.totals, pt = p.previous?.totals, d = t && pt ? Math.round(t.coverage_pct - pt.coverage_pct) : 0;
+    const t = p.latest?.totals, pt = p.previous?.totals, d = t && pt && (t.stories == null) === (pt.stories == null) ? storyPct(t) - storyPct(pt) : 0;
     return el("tr", {},
       el("td", {}, el("a", { href: "#", translate: "no", title: p.name, onclick: e => { e.preventDefault(); openProject(p.key); } }, p.key)),
-      el("td", { title: t ? trendWords(p.trend || []) : null }, t ? [el("b", { class: scoreClass(t.coverage_pct) }, `${Math.round(t.coverage_pct)}%`), d ? el("span", { class: d > 0 ? "s-ok" : "s-bad" }, ` ${d > 0 ? "▲" : "▼"} ${Math.abs(d)}`) : null] : el("span", { class: "muted" }, "–")),
+      el("td", { title: t ? trendWords(p.trend || []) : null }, t ? [el("b", { class: scoreClass(storyPct(t)) }, `${storyPct(t)}%`), d ? el("span", { class: d > 0 ? "s-ok" : "s-bad" }, ` ${d > 0 ? "▲" : "▼"} ${Math.abs(d)}`) : null] : el("span", { class: "muted" }, "–")),
       el("td", { class: "muted" }, p.running ? `${p.running.done} of ${p.running.total}` : t ? ago(p.latest.created_at)
         : el("button", { class: "small", title: "Analyze this project now (only new or changed stories are sent to the AI)", onclick: () => { if (project() !== p.key) setProject(p.key); analyze(false).then(() => loadOverview()); } }, "Analyze")));
   };
@@ -5021,7 +5033,7 @@ function changesCard(r) {
 
 // Coverage over time. Palette slots 1-2 (blue, orange) of the validated categorical palette.
 const SERIES = [
-  { k: "coverage_pct", name: "Stories with a test (%)", cls: "s-1" },
+  { k: "coverage_pct", name: "Stories and bugs with a test (%)", cls: "s-1" },
   { k: "avg_coverage_score", name: "Avg. coverage score", cls: "s-2" }];
 async function trendCard(key) {
   let hist; try { hist = await api(`/api/projects/${key}/history?limit=2000`); } catch { return null; }
@@ -12055,7 +12067,8 @@ function renderReport(r) {
   }
   const tk = t.tokens, dl = `/api/projects/${r.project}`;
   fill($("#report"),
-    el("p", { class: "sum-l" }, el("b", { class: scoreClass(t.coverage_pct) }, `${t.coverage_pct}%`), " ", el("span", {}, `of ${t.requirements} stories and bugs have a test`)),
+    el("p", { class: "sum-l" }, el("b", { class: scoreClass(storyPct(t)) }, `${storyPct(t)}%`), " ", el("span", {}, t.stories == null ? `of ${t.requirements} stories and bugs have a test` : `of ${plural(t.stories, "story", "stories")} have a test`),
+      t.stories < t.requirements ? el("span", { class: "muted" }, " · ", el("span", {}, `${t.covered - t.stories_covered} of ${plural(t.requirements - t.stories, "bug")} with a test`)) : null),
     folds(staleCard(r)),
     el("div", { class: "toolbar" },
       pickOne(catFilter || "", [["", "All stories", r.requirements.length], ...cats.map(c => [c, CATS[c].label, r.categories?.[c]?.count ?? 0])], c => { catFilter = c || null; renderReport(lastReport); }, "Result"),

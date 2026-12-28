@@ -534,7 +534,7 @@ impl Metered {
             Ok(r) => r,
             Err(e) => {
                 // a busy server is asked again: that is counted where it happens
-                if !e.is::<Busy>() {
+                if !e.is::<Busy>() && !crate::pictures::is_trial(q.system) {
                     self.meter.failed.fetch_add(1, Ordering::Relaxed);
                     self.meter.used(Used::now(model).failed(took));
                 }
