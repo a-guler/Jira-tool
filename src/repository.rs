@@ -680,10 +680,17 @@ impl Analyzer {
             };
             of(b).cmp(&of(a))
         });
+        runs.truncate(50);
+        // the names of the test runs
+        let mut execs = std::collections::BTreeMap::new();
+        let of = runs.iter().filter(|r| !r.execution.is_empty());
+        let of = of.map(|r| r.execution.clone()).collect();
+        self.read_keys(of, &mut execs).await;
+        let name = |k: &str| execs.get(k).map(|i| i.summary.as_str()).unwrap_or("");
         let runs: Vec<Value> = {
-            let of = runs.iter().take(50).map(|r| {
-                json!({"execution": r.execution, "day": r.day, "status": r.status,
-                       "kind": crate::run_status::kind(&r.status)})
+            let of = runs.iter().map(|r| {
+                json!({"execution": r.execution, "name": name(&r.execution), "day": r.day,
+                       "status": r.status, "kind": crate::run_status::kind(&r.status)})
             });
             of.collect()
         };

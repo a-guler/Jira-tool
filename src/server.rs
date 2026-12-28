@@ -30,6 +30,7 @@ use crate::updates::{Phase, Updater};
 
 mod diagnostics;
 mod links;
+mod plan;
 mod portfolio;
 mod reading;
 mod repository;
@@ -514,6 +515,7 @@ pub fn router(state: AppState) -> Router {
         .merge(repository::routes())
         .merge(standards::routes())
         .merge(work::routes())
+        .merge(plan::routes())
         .route(
             "/api/projects/{key}/specs",
             get(specs_saved)
@@ -6426,7 +6428,10 @@ async fn create_bug(
 
 #[derive(Deserialize)]
 struct RegressionQuery {
+    #[serde(default)]
     version: String,
+    /// The number of a sprint, in place of a version
+    sprint: Option<u64>,
     format: Option<String>,
 }
 
@@ -6435,14 +6440,23 @@ async fn regression(
     Path(key): Path<String>,
     Query(q): Query<RegressionQuery>,
 ) -> ApiResult<Response> {
-    if q.version.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "choose a version".into()));
-    }
-    let set = app.get().regression_for(&key, q.version.trim()).await?;
+    use crate::release::Scope;
+    let a = app.get();
+    let scope = match (q.sprint, q.version.trim()) {
+        (Some(id), _) => {
+            let all = a.jira.sprints(&key).await.unwrap_or_default();
+            let name = all.into_iter().find(|s| s.id == id).map(|s| s.name);
+            Scope::Sprint(id, name.unwrap_or_else(|| format!("sprint {id}")))
+        }
+        (None, "") => return Err(ApiError(StatusCode::BAD_REQUEST, "choose a version".into())),
+        (None, version) => Scope::Release(version.into()),
+    };
+    let set = a.regression_for(&key, &scope).await?;
     Ok(if q.format.as_deref() == Some("csv") {
+        let of = set["version"].as_str().unwrap_or_default();
         let name = format!(
             "regression-{key}-{}.csv",
-            q.version.trim().replace(['"', '/', '\\', ' '], "_")
+            of.replace(['"', '/', '\\', ' '], "_")
         );
         (
             [

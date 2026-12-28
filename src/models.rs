@@ -77,6 +77,9 @@ pub struct Issue {
     /// The steps of a test, where they were read ([`crate::jira::JiraApi::steps_of`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<TestStep>,
+    /// The sprints it is or was in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sprints: Vec<Sprint>,
 }
 
 impl Issue {

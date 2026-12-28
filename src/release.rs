@@ -62,6 +62,8 @@ pub struct RecentRuns {
     pub note: Option<String>,
     /// Executions that are finished: tests without a result in them wait no longer
     pub done: std::collections::BTreeSet<String>,
+    /// When each execution was created
+    pub created: BTreeMap<String, String>,
 }
 
 /// "The results of P-20 and P-21 could not be read…", for a page that shows results.
@@ -87,6 +89,16 @@ pub fn passed(status: &str) -> bool {
 }
 
 impl RecentRuns {
+    /// The newest open execution in which this test still has to be run.
+    pub fn waiting_in(&self, test: &str) -> Option<&str> {
+        let open = self.runs.iter().filter(|(e, _)| !self.done.contains(e));
+        let mut has = open.filter(|(_, l)| {
+            let mine = l.iter().find(|r| r.test == test);
+            mine.is_some_and(|r| !is_result(&r.status))
+        });
+        has.next().map(|(e, _)| e.as_str())
+    }
+
     /// Latest result per test: the one of the last day it was run, where that is known, else of
     /// the newest execution.
     pub fn last(&self) -> BTreeMap<String, LastRun> {
@@ -159,7 +171,7 @@ pub fn count_tests(tests: &BTreeMap<String, LastRun>) -> Value {
 /// requirements of the project (any status); `stale`: tests flagged as needing an update;
 /// `last`: each test's latest result (a test that failed last time must run).
 pub fn regression_set(
-    version: &str,
+    scope: &Scope,
     in_release: &BTreeSet<String>,
     reqs: &[Issue],
     tests: &[Issue],
@@ -167,6 +179,7 @@ pub fn regression_set(
     stale: &BTreeSet<String>,
     last: &BTreeMap<String, LastRun>,
 ) -> Value {
+    let (version, what) = scope.words();
     let cov = coverage_map(reqs, tests);
     let release: Vec<&Issue> = reqs
         .iter()
@@ -234,7 +247,7 @@ pub fn regression_set(
         let prio = priority_weight(&r.priority);
         let score = prio * 5 + ncr.min(40);
         let tier = if prio >= 3 || ncr >= 4 { 1 } else { 2 };
-        let mut why = format!("Same component ({}) as the release", shared.join(", "));
+        let mut why = format!("Same component ({}) as the {what}", shared.join(", "));
         if ncr > 0 {
             why.push_str(", which has non-conformance reports");
         }
@@ -327,6 +340,7 @@ pub fn regression_set(
         .collect();
     json!({
         "version": version,
+        "sprint": matches!(scope, Scope::Sprint(..)),
         "stories": release.iter().map(|r| json!({"key": r.key, "summary": r.summary, "status": r.status})).collect::<Vec<_>>(),
         "components": comps,
         "counts": {
@@ -397,12 +411,40 @@ pub struct ExecChoices {
     pub due: String,
 }
 
+/// What the tests are chosen for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scope {
+    /// A release, by its name
+    Release(String),
+    /// A sprint, by its number and name
+    Sprint(u64, String),
+}
+
+impl Scope {
+    /// Its name, and the word for it.
+    fn words(&self) -> (&str, &'static str) {
+        match self {
+            Scope::Release(name) => (name, "release"),
+            Scope::Sprint(_, name) => (name, "sprint"),
+        }
+    }
+}
+
 impl Analyzer {
-    /// The regression set for `version` of `project`.
-    pub async fn regression_for(&self, project: &str, version: &str) -> Result<Value> {
+    /// The regression set for a release or sprint of `project`.
+    pub async fn regression_for(&self, project: &str, scope: &Scope) -> Result<Value> {
         let types = crate::types::jql_list(&self.requirement_types_for(project).await);
-        let v = version.replace('"', "\\\"");
-        let q_release = format!("project = \"{project}\" AND fixVersion = \"{v}\" ORDER BY key");
+        let in_scope = async {
+            match scope {
+                Scope::Release(version) => {
+                    let v = version.replace('"', "\\\"");
+                    let q =
+                        format!("project = \"{project}\" AND fixVersion = \"{v}\" ORDER BY key");
+                    self.jira.search(&q, 2000).await
+                }
+                Scope::Sprint(id, _) => self.sprint_issues(*id).await,
+            }
+        };
         // every status: closed stories are what regression testing protects
         let q_reqs = format!("project = \"{project}\" AND issuetype in ({types}) ORDER BY key");
         let q_tests = format!(
@@ -410,7 +452,7 @@ impl Analyzer {
             self.s.test_issue_type
         );
         let (in_release, reqs, mut tests, ncrs) = tokio::try_join!(
-            self.jira.search(&q_release, 2000),
+            in_scope,
             self.jira.search(&q_reqs, 5000),
             self.jira.search(&q_tests, 5000),
             self.fetch_ncrs(project),
@@ -452,7 +494,7 @@ impl Analyzer {
             .collect();
         let wanted: Vec<String> = wanted.into_iter().collect();
         let (last, note) = self.last_results(project, &wanted).await;
-        let mut set = regression_set(version, &in_release, &reqs, &tests, &ncrs, &stale, &last);
+        let mut set = regression_set(scope, &in_release, &reqs, &tests, &ncrs, &stale, &last);
         set["results_note"] = json!(note);
         // untested stories that already have test drafts waiting (to review or approved)
         let drafts = self.store.list_drafts(project, None)?;
@@ -516,6 +558,10 @@ impl Analyzer {
                 .iter()
                 .filter(|e| e.done)
                 .map(|e| e.key.clone())
+                .collect(),
+            created: list
+                .iter()
+                .map(|e| (e.key.clone(), e.created.clone()))
                 .collect(),
             ..Default::default()
         };

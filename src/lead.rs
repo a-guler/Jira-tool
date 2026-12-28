@@ -725,11 +725,14 @@ impl Analyzer {
         newest.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.key.cmp(&a.key)));
         let of = newest.iter().map(|i| &i.key);
         let of = of.filter_map(|k| Some((k.clone(), runs.get(k)?.clone())));
+        let done = issues.iter().filter(|i| i.done).map(|i| i.key.clone());
         let recent = RecentRuns {
             runs: of.collect(),
+            done: done.collect(),
             ..Default::default()
         };
-        let last = self.with_days(recent).await.last();
+        let recent = self.with_days(recent).await;
+        let last = recent.last();
         let still = |t: &Value| {
             let l = t.as_str().and_then(|t| last.get(t));
             l.is_none_or(|l| !crate::release::passed(&l.status))
@@ -738,6 +741,13 @@ impl Analyzer {
             let mut c = run_counts(&r);
             if let Some(l) = c["failed_tests"].as_array_mut() {
                 l.retain(still);
+                // those that are to be run again in an open execution already
+                let again = l.iter().filter_map(|t| {
+                    let t = t.as_str()?;
+                    Some((t.to_string(), json!(recent.waiting_in(t)?)))
+                });
+                let again: serde_json::Map<String, Value> = again.collect();
+                c["again_in"] = json!(again);
             }
             (k, c)
         };
@@ -772,6 +782,7 @@ impl Analyzer {
         // release dates, for plans and executions with no date of their own
         let versions = versions.unwrap_or_default();
         let mine = plan_dates(&self.store);
+        let planned = crate::runs_for::planned(&self.store);
         let test_n = norm(&self.s.test_issue_type);
         let is_exec = |i: &Issue| exec_types.iter().any(|t| norm(t) == norm(&i.issue_type));
         // run counts of open executions (and recently finished ones), a few at a time
@@ -809,6 +820,8 @@ impl Analyzer {
                     "tests": i.links.iter().filter(|l| norm(&l.issue_type) == test_n).count(),
                     "runs": runs.get(&i.key),
                     "runs_error": unread.contains(&i.key),
+                    // the sprint or release it is for, where it says so itself
+                    "for": crate::runs_for::said(i, planned.get(&i.key), &versions, today),
                 });
                 retarget(&mut item, mine.get(&i.key).map(String::as_str), today);
                 item

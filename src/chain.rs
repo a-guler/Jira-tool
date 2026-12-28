@@ -91,13 +91,18 @@ fn chain_of(
 }
 
 impl Analyzer {
-    async fn read_keys(&self, keys: BTreeSet<String>, into: &mut BTreeMap<String, Issue>) {
+    /// Read these issues, where they were not read before.
+    pub(crate) async fn read_keys(
+        &self,
+        keys: BTreeSet<String>,
+        into: &mut BTreeMap<String, Issue>,
+    ) {
         let keys: Vec<String> = keys.into_iter().filter(|k| !into.contains_key(k)).collect();
         for part in keys.chunks(CHUNK) {
             let q = format!("key in ({})", part.join(", "));
             match self.jira.search(&q, part.len()).await {
                 Ok(l) => into.extend(l.into_iter().map(|i| (i.key.clone(), i))),
-                Err(e) => tracing::warn!("issues of the chain not read: {e:#}"),
+                Err(e) => tracing::warn!("linked issues not read: {e:#}"),
             }
         }
     }

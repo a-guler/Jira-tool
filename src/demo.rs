@@ -112,7 +112,7 @@ const DEMO_SPRINTS: &[DemoSprint] = &[
         "SHOP Sprint 15",
         "active",
         (-6, 8),
-        &["SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5", "SHOP-6"],
+        &["SHOP-2", "SHOP-3", "SHOP-4", "SHOP-5", "SHOP-6", "SHOP-402"],
         "Cart and checkout ready for release 2.4",
     ),
     (
@@ -336,6 +336,8 @@ impl Default for DemoJira {
             },
             Issue {
                 status: "To Do".into(),
+                assignee: "Demo Tester".into(),
+                assignee_id: "demo.tester".into(),
                 links: exec_links(&["SHOP-102", "SHOP-104"]),
                 ..issue(
                     "SHOP-402",
@@ -442,6 +444,13 @@ impl Default for DemoJira {
             }
         }
         both_sides(&mut issues);
+        // like Jira: an issue lists the sprints it is or was in
+        for s in DEMO_SPRINTS {
+            let sprint = demo_sprint(s);
+            for i in issues.iter_mut().filter(|i| s.4.contains(&i.key.as_str())) {
+                i.sprints.push(sprint.clone());
+            }
+        }
         Self {
             issues: Mutex::new(issues),
             comments: Mutex::new(vec![]),
@@ -457,6 +466,24 @@ impl Default for DemoJira {
             next: Mutex::new(200),
         }
     }
+}
+
+fn demo_sprint((id, name, state, (from, to), _, goal): &DemoSprint) -> Sprint {
+    Sprint {
+        id: *id,
+        name: name.to_string(),
+        state: state.to_string(),
+        start: demo_day(*from),
+        end: demo_day(*to),
+        goal: goal.to_string(),
+        board: "SHOP board".into(),
+    }
+}
+
+/// Now, as Jira gives times.
+fn demo_now() -> String {
+    let now = jiff::Timestamp::now();
+    now.strftime("%Y-%m-%dT%H:%M:%S%.3f+0000").to_string()
 }
 
 /// Like Jira: a link is listed on both of its issues.
@@ -750,6 +777,9 @@ impl JiraApi for DemoJira {
             summary: summary.into(),
             description: description.into(),
             labels: labels.to_vec(),
+            status: "To Do".into(),
+            created: demo_now(),
+            updated: demo_now(),
             ..Default::default()
         });
         Ok(key)
@@ -918,20 +948,7 @@ impl JiraApi for DemoJira {
         if project != "SHOP" {
             return Ok(vec![]);
         }
-        let today = crate::dates::today();
-        let day = |d: i64| crate::dates::plus_days(today, d).to_string();
-        Ok(DEMO_SPRINTS
-            .iter()
-            .map(|(id, name, state, (from, to), _, goal)| Sprint {
-                id: *id,
-                name: name.to_string(),
-                state: state.to_string(),
-                start: day(*from),
-                end: day(*to),
-                goal: goal.to_string(),
-                board: "SHOP board".into(),
-            })
-            .collect())
+        Ok(DEMO_SPRINTS.iter().map(demo_sprint).collect())
     }
     async fn test_steps(&self, key: &str) -> Result<Vec<TestStep>> {
         Ok(self
@@ -1219,6 +1236,11 @@ impl JiraApi for DemoJira {
             anyhow::bail!("{key} was not found in Jira");
         };
         (i.status, i.done) = (change.to.clone(), change.done);
+        i.updated = demo_now();
+        i.resolved = match change.done {
+            true => demo_now(),
+            false => String::new(),
+        };
         Ok(())
     }
     async fn replace_steps(&self, key: &str, steps: &[TestStep]) -> Result<Option<&'static str>> {

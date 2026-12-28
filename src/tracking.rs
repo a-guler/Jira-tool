@@ -11,13 +11,14 @@ use crate::analyzer::Analyzer;
 use crate::lead::{norm, run_counts, run_kind};
 use crate::models::{Issue, TestRun};
 use crate::release::LastRun;
+use crate::story_state::Failed;
 
 /// Longest period the tab covers (days).
 pub const MAX_DAYS: i64 = 365;
 /// Open NCRs listed, oldest first.
 const OLDEST_OPEN: usize = 8;
 /// Failing tests listed.
-const FAILING: usize = 50;
+const FAILING: usize = 200;
 /// Open NCRs, and resolved ones waiting for verification, listed.
 const NCR_LIST: usize = 300;
 /// Tests read for one execution.
@@ -327,36 +328,9 @@ impl Analyzer {
                 i["unsent"] = json!(n);
             }
         }
+        self.say_what_for(project, &mut items, today).await;
         let mut exec = execution_stats(&items);
-        // names of the failing tests
-        let keys: Vec<String> = exec["failing"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .take(FAILING)
-            .filter_map(|f| f["test"].as_str().map(String::from))
-            .collect();
-        if !keys.is_empty() {
-            let found = self
-                .jira
-                .search(
-                    &format!("key in ({}) ORDER BY key", keys.join(", ")),
-                    FAILING,
-                )
-                .await
-                .unwrap_or_default();
-            let names: HashMap<&str, &str> = found
-                .iter()
-                .map(|i| (i.key.as_str(), i.summary.as_str()))
-                .collect();
-            if let Some(rows) = exec["failing"].as_array_mut() {
-                rows.truncate(FAILING);
-                for r in rows {
-                    let name = r["test"].as_str().and_then(|k| names.get(k)).copied();
-                    r["summary"] = json!(name.unwrap_or_default());
-                }
-            }
-        }
+        self.about_failing(&mut exec, &items).await;
         let (ncrs, ncr_note) = ncrs?;
         let verification = self.last_verification(project)?;
         let marks = self.store.ncr_marks(project)?;
@@ -374,6 +348,43 @@ impl Analyzer {
             "ncrs": ncrs,
             "ncr_note": ncr_note,
         }))
+    }
+}
+
+impl Analyzer {
+    /// Say of each failing test what it is called, which stories it tests and what is to do about
+    /// it: report it, wait for the fix, or run it again.
+    async fn about_failing(&self, exec: &mut Value, items: &[Value]) {
+        let Some(rows) = exec["failing"].as_array_mut() else {
+            return;
+        };
+        let total = rows.len();
+        rows.truncate(FAILING);
+        let item = |k: &Value| items.iter().find(|i| i["key"] == *k);
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let failed: Vec<Failed> = rows
+            .iter()
+            .map(|r| {
+                let last = &r["executions"][0];
+                Failed {
+                    test: text(&r["test"]),
+                    execution: text(last),
+                    created: item(last).map(|i| text(&i["created"])).unwrap_or_default(),
+                }
+            })
+            .collect();
+        let mut issues = BTreeMap::new();
+        let needs = self.after_failures(&failed, &mut issues).await;
+        for r in rows {
+            let test = text(&r["test"]);
+            let of = |e: &Value| item(e).map(|i| i["runs"]["again_in"][&test].clone());
+            let again = r["executions"].as_array().into_iter().flatten();
+            let again = again.filter_map(of).find(|v| !v.is_null());
+            r["again_in"] = json!(again);
+            r["summary"] = json!(issues.get(&test).map_or("", |i| i.summary.as_str()));
+            r["need"] = json!(needs.get(&test));
+        }
+        exec["failing_total"] = json!(total);
     }
 }
 
@@ -544,12 +555,28 @@ impl Analyzer {
             rows.sort_by_key(|d| d["done"] == true);
             rows
         };
+        let types = self.requirement_types_for(project).await;
+        let is_story = |t: &str| types.iter().any(|x| norm(x) == norm(t)) && !is_defect(t);
+        let stories_of = |i: &Issue| -> std::collections::BTreeSet<String> {
+            let of = i.links.iter().filter(|l| is_story(&l.issue_type));
+            of.map(|l| l.key.clone()).collect()
+        };
+        // tests whose story changed since they were edited: they are checked before they are run
+        let report = self.store.latest_report(project)?;
+        let stale = report.as_ref().and_then(|r| r["stale_tests"].as_array());
+        let stale: HashMap<&str, &Value> = stale
+            .into_iter()
+            .flatten()
+            .filter_map(|s| Some((s["test"].as_str()?, &s["story"])))
+            .collect();
         let rows: Vec<Value> = runs
             .iter()
             .map(|r| {
                 let t = tests.get(&r.test);
                 let mut row = exec_row(r, t, previous.get(&r.test));
                 row["defects"] = json!(t.map(defects_of).unwrap_or_default());
+                row["stories"] = json!(t.map(stories_of).unwrap_or_default());
+                row["check"] = json!(stale.get(r.test.as_str()));
                 row
             })
             .collect();
@@ -615,6 +642,12 @@ impl Analyzer {
             "days_to_due": due,
             "overdue": !exec.done && due.is_some_and(|d| d < 0),
             "fix_versions": exec.release_versions(),
+            "for": crate::runs_for::said(
+                &exec,
+                crate::runs_for::planned(&self.store).get(&exec.key),
+                &versions,
+                today,
+            ),
             "results": results,
             "unsent": unsent,
             "note": note,

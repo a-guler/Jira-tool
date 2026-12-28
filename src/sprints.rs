@@ -129,6 +129,11 @@ fn criteria(i: &Issue) -> Vec<String> {
         .collect()
 }
 
+/// The story says what must be true for it to be accepted.
+pub fn has_criteria(i: &Issue) -> bool {
+    !criteria(i).is_empty()
+}
+
 /// What can be seen without the AI: no criteria, very little text, vague words, too many criteria.
 pub fn quick_check(i: &Issue) -> Vec<Problem> {
     let mut out = vec![];
@@ -205,6 +210,9 @@ pub fn test_state(tests: usize, unlinked: bool, pass: usize, fail: usize) -> &'s
     }
 }
 
+/// Issues of a sprint that are read.
+const SPRINT_ISSUES: usize = 500;
+
 fn days_between(a: &str, b: Day) -> Option<i64> {
     crate::dates::day(a).map(|d| crate::dates::days_between(b, d))
 }
@@ -242,6 +250,18 @@ impl Analyzer {
         Ok(json!({ "sprints": sprints, "note": note, "unread": unread }))
     }
 
+    /// All issues of a sprint, in the order of the board.
+    pub async fn sprint_issues(&self, id: u64) -> Result<Vec<Issue>> {
+        let ranked = format!("sprint = {id} ORDER BY Rank ASC");
+        match self.jira.search(&ranked, SPRINT_ISSUES).await {
+            Ok(l) => Ok(l),
+            Err(_) => {
+                let plain = format!("sprint = {id}");
+                self.jira.search(&plain, SPRINT_ISSUES).await
+            }
+        }
+    }
+
     /// One sprint (`id`) or, with "open", the project's stories not done yet.
     pub async fn sprint_view(&self, project: &str, id: &str, today: Day) -> Result<Value> {
         let req_types = self.requirement_types_for(project).await;
@@ -267,15 +287,7 @@ impl Analyzer {
                 .unwrap_or_default()
                 .into_iter()
                 .find(|s| s.id == n);
-            let l = match self
-                .jira
-                .search(&format!("sprint = {n} ORDER BY Rank ASC"), 500)
-                .await
-            {
-                Ok(l) => l,
-                Err(_) => self.jira.search(&format!("sprint = {n}"), 500).await?,
-            };
-            (sprint, l)
+            (sprint, self.sprint_issues(n).await?)
         };
         let test_type = self.s.test_issue_type.to_lowercase();
         let (ncr_types, _) = self.ncr_types_for(project).await;
@@ -336,6 +348,14 @@ impl Analyzer {
             bug_info.insert(b.key.clone(), b.clone());
         }
         let saved = self.store.readiness(project)?;
+
+        // where each story stands, and what it needs
+        let known = crate::story_state::Known {
+            rows: &rows,
+            last: &last,
+            issues: bug_info.clone(),
+        };
+        let states = self.story_states(project, &stories, known).await?;
 
         let mut out = vec![];
         let mut k = BTreeMap::<&str, usize>::new();
@@ -409,6 +429,7 @@ impl Analyzer {
                 "category": category, "coverage_score": row.map(|r| r["coverage_score"].clone()),
                 "bugs": open_bugs,
                 "verdict": verdict, "quick": quick, "ai": ai,
+                "state": states.get(&s.key),
             }));
         }
         let open_bugs = bugs.iter().filter(|b| !b.done).count();

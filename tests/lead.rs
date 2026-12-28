@@ -138,7 +138,7 @@ async fn lead_view() {
     let wl = v["workload"].as_array().unwrap();
     let ayse = wl.iter().find(|w| w["assignee"] == "Ayşe Demir").unwrap();
     assert_eq!(ayse["open"], 2);
-    assert!(wl.iter().any(|w| w["assignee"] == ""));
+    assert!(wl.iter().any(|w| w["assignee"] == "Demo Tester"));
 
     // the status report, as Markdown and Excel
     let md = c

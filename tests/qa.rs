@@ -8,6 +8,7 @@ use jira_test_assistant::analyzer::Analyzer;
 use jira_test_assistant::config::Settings;
 use jira_test_assistant::demo::{DemoAi, DemoJira};
 use jira_test_assistant::progress::Tracker;
+use jira_test_assistant::release::Scope;
 use jira_test_assistant::server::{router, App};
 use jira_test_assistant::store::Store;
 
@@ -106,7 +107,10 @@ async fn regression_set_for_a_release() {
     }))
     .unwrap();
     a.store.add_draft("SHOP", &t).unwrap();
-    let set = a.regression_for("SHOP", "2.4").await.unwrap();
+    let set = a
+        .regression_for("SHOP", &Scope::Release("2.4".into()))
+        .await
+        .unwrap();
     let tests = set["tests"].as_array().unwrap();
     let tier = |k: &str| {
         tests

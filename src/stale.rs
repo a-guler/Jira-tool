@@ -1,5 +1,5 @@
 //! Tests that may need updating: their story's text changed after the test was last edited.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{json, Value};
 
@@ -98,6 +98,37 @@ pub fn stale_tests(
         }
     }
     out
+}
+
+/// Put the tests to check of these `stories` into a report, as they are now. False: nothing is new.
+pub fn renew(report: &mut Value, stories: &BTreeSet<String>, rows: Vec<Value>) -> bool {
+    let of = |s: &Value| s["story"].as_str().is_some_and(|k| stories.contains(k));
+    let id = |s: &Value| {
+        (
+            s["story"].to_string(),
+            s["test"].to_string(),
+            s["hash"].to_string(),
+        )
+    };
+    let all = report["stale_tests"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let (old, mut keep): (Vec<Value>, Vec<Value>) = all.into_iter().partition(of);
+    let ids = |l: &[Value]| l.iter().map(id).collect::<BTreeSet<_>>();
+    if ids(&old) == ids(&rows) {
+        return false;
+    }
+    keep.extend(rows);
+    report["totals"]["tests_to_review"] = json!(keep.len());
+    for r in report["requirements"].as_array_mut().into_iter().flatten() {
+        if r["key"].as_str().is_some_and(|k| stories.contains(k)) {
+            let mine = keep.iter().filter(|s| s["story"] == r["key"]);
+            r["tests_to_review"] = mine.map(|s| s["test"].clone()).collect();
+        }
+    }
+    report["stale_tests"] = json!(keep);
+    true
 }
 
 #[cfg(test)]

@@ -669,6 +669,61 @@ pub fn parse_sprint(v: &Value, board: &str) -> Sprint {
     }
 }
 
+/// The sprints in the "Sprint" field of an issue: objects, or the texts that Jira Data Center gives,
+/// "com.atlassian…Sprint@1f[id=42,rapidViewId=7,state=ACTIVE,name=Sprint 42,startDate=…]".
+pub fn sprints_in(field: &Value) -> Vec<Sprint> {
+    let all = field.as_array().into_iter().flatten();
+    let one = |v: &Value| match v {
+        Value::Object(_) => parse_sprint(v, ""),
+        _ => sprint_of_text(v.as_str().unwrap_or_default()),
+    };
+    all.map(one).filter(|s| s.id > 0).collect()
+}
+
+fn sprint_of_text(text: &str) -> Sprint {
+    const KEYS: &[&str] = &[
+        "id",
+        "rapidViewId",
+        "state",
+        "name",
+        "startDate",
+        "endDate",
+        "completeDate",
+        "activatedDate",
+        "sequence",
+        "goal",
+        "synced",
+        "autoStartStop",
+        "incompleteIssuesDestinationId",
+    ];
+    let inner = text.split_once('[').map_or("", |(_, t)| t);
+    let inner = inner.strip_suffix(']').unwrap_or(inner);
+    // a name or goal may have commas: a value goes up to the next key that is known
+    let mut at: Vec<(usize, usize, &str)> = vec![];
+    for k in KEYS {
+        let first = format!("{k}=");
+        let next = format!(",{k}=");
+        if inner.starts_with(&first) {
+            at.push((0, first.len(), k));
+        } else if let Some(p) = inner.find(&next) {
+            at.push((p, p + next.len(), k));
+        }
+    }
+    at.sort_unstable();
+    let mut out = serde_json::Map::new();
+    for (n, (_, from, k)) in at.iter().enumerate() {
+        let to = at.get(n + 1).map_or(inner.len(), |x| x.0);
+        let v = inner.get(*from..to).unwrap_or_default();
+        if v != "<null>" {
+            out.insert(k.to_string(), v.into());
+        }
+    }
+    let id = out.get("id").and_then(Value::as_str);
+    let id = id.and_then(|v| v.parse::<u64>().ok()).unwrap_or_default();
+    out.insert("id".into(), id.into());
+    parse_sprint(&Value::Object(out), "")
+}
+
 /// The text of a step field as Xray or Zephyr return it: plain, `{"raw": …}` or
 /// `{"value": …}`.
 fn step_text(v: &Value) -> String {
@@ -1007,6 +1062,7 @@ pub fn parse_issue_full(
         due_date: str_at(f, &["duedate"]).to_string(),
         end_date: String::new(),
         steps: vec![],
+        sprints: vec![],
     }
 }
 
@@ -1064,6 +1120,7 @@ type Screen = Option<Arc<Vec<CreateField>>>;
 const BY_TYPE: &[(&str, &str)] = &[
     ("Epic Link", "com.pyxis.greenhopper.jira:gh-epic-link"),
     ("Epic Name", "com.pyxis.greenhopper.jira:gh-epic-label"),
+    ("Sprint", "com.pyxis.greenhopper.jira:gh-sprint"),
     (
         "Test Type",
         "com.xpandit.plugins.xray:test-type-custom-field",
@@ -1427,6 +1484,10 @@ impl JiraClient {
         if !epic_link.is_empty() {
             fields.push(&epic_link);
         }
+        let sprint = self.field_id("Sprint").await?;
+        if !sprint.is_empty() {
+            fields.push(&sprint);
+        }
         if news {
             fields.extend(["comment", "creator"]);
         }
@@ -1525,6 +1586,9 @@ impl JiraClient {
                 i.end_date = end_date_of(&r["fields"], &ends);
                 if i.parent.is_empty() && !epic_link.is_empty() {
                     i.parent = str_at(&r["fields"], &[epic_link.as_str()]).to_string();
+                }
+                if !sprint.is_empty() {
+                    i.sprints = sprints_in(&r["fields"][sprint.as_str()]);
                 }
                 (i, if news { r } else { Value::Null })
             })

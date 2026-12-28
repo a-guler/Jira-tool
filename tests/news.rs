@@ -69,8 +69,10 @@ async fn news_of_my_projects_with_the_next_step() {
     assert_eq!(v["items"][0]["key"], "SHOP-9", "what is urgent comes first");
     assert_eq!(find(&v, "PORTAL-3").unwrap()["project"], "PORTAL");
     // mine, with the severity and what kind of issue it is
-    assert_eq!(v["mine"][0]["key"], "SHOP-9");
-    assert_eq!(v["mine"][0]["kind"], "ncr");
+    let mine = v["mine"].as_array().unwrap().iter();
+    let mine: Vec<(&Value, &Value)> = mine.map(|i| (&i["key"], &i["kind"])).collect();
+    assert!(mine.contains(&(&json!("SHOP-9"), &json!("ncr"))));
+    assert!(mine.contains(&(&json!("SHOP-402"), &json!("execution"))));
     // a shorter look back
     let day = news(&app, "?days=2").await;
     assert!(find(&day, "SHOP-20").is_none());
