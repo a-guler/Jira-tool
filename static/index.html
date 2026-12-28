@@ -150,7 +150,7 @@
   .way-now h3 { margin:0 0 4px; font-size:13px; } .way-now ul { list-style:none; margin:0; padding:0; } .way-now li, .way-news { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .way-now li { padding:5px 0; border-top:1px solid var(--line); } .way-now li:first-child { border-top:none; } .way-t { flex:1 1 300px; min-width:0; } .way-t .muted { font-size:12px; } .way-t > span.muted { margin-left:10px; } .way-now > p { margin:0; }
   .card.way-news { background:var(--accent-soft); } .way-tests > div { padding:1px 0; } .sp-table.way-l td { vertical-align:middle; } .pl-parts { margin-bottom:8px; }
   #ai-jobs { position:relative; align-self:stretch; display:flex; } .jobs-b.run { color:var(--accent); font-weight:600; } .jobs-b.bad { color:var(--bad-ink); } .jobs-n { font-style:normal; display:none; } .jobs-m { font-style:normal; } .jobs-o { width:11px; height:11px; border-radius:50%; border:2px solid var(--accent); border-right-color:transparent; animation:jobs-r 1.1s linear infinite; } @keyframes jobs-r { to { transform:rotate(360deg); } } @media (prefers-reduced-motion:reduce) { .jobs-o { animation:none; } }
-  .jobs-pop { position:absolute; top:calc(100% + 4px); right:0; width:min(430px, calc(100vw - 24px)); max-height:70vh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px var(--shadow); padding:10px 14px; z-index:40; font-size:13px; } .jobs-h { display:flex; gap:10px; align-items:center; justify-content:space-between; } .jobs-h > div { min-width:0; overflow-wrap:anywhere; } .jobs-j { padding:6px 0; } .jobs-j + .jobs-j { border-top:1px solid var(--line); } .jobs-j .bar { margin:6px 0 3px; } .jobs-j .muted { font-size:12px; } .jobs-e { border-top:1px solid var(--line); margin-top:6px; padding-top:4px; } .jobs-e .jobs-h { padding:4px 0; }
+  .jobs-pop { position:absolute; top:calc(100% + 4px); right:0; width:min(430px, calc(100vw - 24px)); max-height:70vh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px var(--shadow); padding:10px 14px; z-index:40; font-size:13px; } .jobs-h { display:flex; gap:10px; align-items:center; justify-content:space-between; } .jobs-h > div { min-width:0; overflow-wrap:anywhere; } .jobs-h button { flex:none; white-space:nowrap; } .jobs-j { padding:6px 0; } .jobs-j + .jobs-j { border-top:1px solid var(--line); } .jobs-j .bar { margin:6px 0 3px; } .jobs-j .muted { font-size:12px; } .jobs-e { border-top:1px solid var(--line); margin-top:6px; padding-top:4px; } .jobs-e .jobs-h { padding:4px 0; }
   @media (max-width:1080px) { .jobs-n { display:inline; } } @media (max-width:640px) { .jobs-pop { position:fixed; top:46px; right:8px; } }
   .prj-start { padding:20px 24px; } .prj-start p { max-width:640px; }
   .home { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:14px; align-items:start; } .home h2 { margin:0 6px 0 0; font-size:14px; } @media (max-width:1180px) { .home { grid-template-columns:minmax(0,1fr); } }
@@ -2598,25 +2598,27 @@ const PRJ_PARTS = ["sprints", "releases", "documents"];
 async function loadPrjPart(name, again) {
   const key = project(), s = prjState.parts[name] ||= {};
   // the server keeps what it read from Jira for a few minutes
-  if (s.busy || (!again && s.at && Date.now() - s.at < 15000)) return;
+  if (s.busy && !again) return;
   s.busy = true; drawProject();
   let v = null, error = "";
   try { v = await api(`/api/projects/${key}/work/${name}`); } catch (e) { error = e.message; }
   if (key !== prjState.key) return;
   Object.assign(s, { busy: false, at: Date.now(), error, v: v || s.v }); if (onPage("project")) drawProject();
 }
-async function loadProject(fresh) {
+async function loadProject(fresh, tick) {
   const key = project();
   if (prjState.key !== key) { Object.assign(prjState, { key, data: null, parts: {}, board: "", open: {} }); fill($("#project-home"), loadingBox()); }
   // everything that was read from Jira is asked for again, once for all parts
   if (fresh === true) { setRead("project", null, null, true); await api(`/api/projects/${key}/versions`, { fresh: true }).catch(() => {}); delete WAIT[key]; if (key !== project()) return; }
   if (!WAIT[key] || Date.now() - WAIT[key].at > 60000) readWaiting(key).then(ok => { if (ok && key === project()) { countProject(); if (onPage("project")) drawProject(); } });
-  PRJ_PARTS.forEach(n => loadPrjPart(n, fresh === true));
+  if (!tick) PRJ_PARTS.forEach(n => loadPrjPart(n, fresh === true));
   const o = await api(`/api/overview?project=${encodeURIComponent(key)}`);
   if (key !== project() || !onPage("project")) return;
   const p = prjState.data = o.projects[0];
   clearTimeout(prjState.timer);
-  if (p.running) prjState.timer = setTimeout(() => { if (onPage("project")) loadProject(); }, 3000);
+  // while an analysis runs only its state is asked for, and all of it again when it has ended
+  if (p.running) prjState.timer = setTimeout(() => { if (onPage("project")) loadProject(false, true); }, 3000);
+  else if (tick) PRJ_PARTS.forEach(n => loadPrjPart(n));
   drawProject();
 }
 const prjBar = (parts, of) => el("span", { class: "prj-bar", "aria-hidden": "true" }, parts.filter(x => x[0] && of).map(([n, c]) => el("i", { class: c, style: `width:${100 * n / of}%` })));
@@ -9206,7 +9208,7 @@ function specChanges(doc, v) {
       el("table", { class: "sp-table" }, el("thead", {}, el("tr", {}, ["ID", "Requirement", "Status", "Stories", "Tests"].map(h => el("th", {}, h)))), body), foot); };
   return [
     drafts.length ? el("div", { class: "banner sp-selbar" }, el("span", {}, `${plural(drafts.length, "draft story", "draft stories")} based on a requirement that changed.`),
-      el("button", { class: "small primary find-btn", onclick: async () => { if (await ask("Write these stories and their tests again from the new text? Your changes to them are lost. Nothing changes in Jira.", { title: "Update the drafts", ok: "Update", list: drafts.map(s => s.summary || s.title) })) planRun(doc, { steps: ["stories", "tests"], only: drafts.map(s => s.id) }, "stories"); } }, "Update the drafts")) : null,
+      el("button", { class: "small find-btn", onclick: async () => { if (await ask("Write these stories and their tests again from the new text? Your changes to them are lost. Nothing changes in Jira.", { title: "Update the drafts", ok: "Update", list: drafts.map(s => s.summary || s.title) })) planRun(doc, { steps: ["stories", "tests"], only: drafts.map(s => s.id) }, "stories"); } }, "Update the drafts")) : null,
     part("changed", "Changed", "Checked against the stories again. Where a story in Jira no longer describes the requirement, a new story is drafted."),
     part("new", "New", "To be checked; a story is drafted if none describes them."),
     part("removed", "Removed", "Review their stories and tests: they may no longer be needed.")];
@@ -9639,7 +9641,7 @@ function renderSpecs() {
           { label: "Remove from the app", danger: true, onclick: async () => {
             if (!(await ask(`Remove "${doc.name}" and its requirements from the app?`, { title: "Remove specification", ok: "Remove", danger: true }))) return;
             try { await api(`/api/projects/${key}/specs/${doc.id}`, { method: "DELETE" }); spState.data.docs = docs.filter(x => x.id !== doc.id); Object.assign(spState, { doc: null, ...SP_FRESH() }); } catch (e) { msg("Error: " + e.message); }
-            renderSpecs(); } }], { cls: "" })),
+            renderSpecs(); } }], { cls: "", show: 0 })),
       pageNews(spState.changes[doc.id]),
       noteBanners([...(doc.notes || []), ...(doc.check_notes || [])]),
       doc.checked_at && !doc.with_embeddings ? el("p", { class: "muted", style: "font-size:12px; margin:6px 0 0" }, "Compared by shared words: an embedding model in Settings → AI models finds the right stories more often.") : null),
