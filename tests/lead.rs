@@ -87,8 +87,10 @@ async fn lead_view() {
     assert_eq!(projects.len(), 2);
     let shop = &projects[0];
     assert_eq!(shop["key"], "SHOP");
-    // half of the shop's stories have no test: at risk
-    assert_eq!(shop["health"]["level"], "risk", "{shop}");
+    // three of the shop's five stories have a test; its bug without one is no story
+    assert_eq!(shop["health"]["level"], "watch", "{shop}");
+    let why = shop["health"]["reasons"][0].as_str().unwrap();
+    assert_eq!(why, "60% of stories have a test (2 without)");
     assert!(shop["drafts_pending"].as_i64().unwrap() > 0);
     assert_eq!(shop["trend"].as_array().unwrap().len(), 1);
     // the portal was never analysed
@@ -148,7 +150,7 @@ async fn lead_view() {
         .await
         .unwrap();
     assert!(md.starts_with("# Test status"), "{md}");
-    assert!(md.contains("| Demo Web Shop | 🔴 At risk"));
+    assert!(md.contains("| Demo Web Shop | 🟠 Watch"));
     assert!(md.contains("Demo Web Shop 2.4 release on"));
     assert!(md.contains("SHOP-401"));
     assert!(md.contains("| Ayşe Demir | 2 |"), "{md}");
@@ -156,7 +158,7 @@ async fn lead_view() {
     assert!(md.contains("| Demo Web Shop 2.4 |"));
     let brief = c.get(format!("{base}/api/lead/report?brief=1")).send();
     let brief = brief.await.unwrap().text().await.unwrap();
-    assert!(brief.contains("| Demo Web Shop | 🔴 At risk"));
+    assert!(brief.contains("| Demo Web Shop | 🟠 Watch"));
     assert!(!brief.contains("## Test plans and executions"), "{brief}");
     assert!(brief.len() < md.len());
     let x = c
