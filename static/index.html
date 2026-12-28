@@ -6215,7 +6215,7 @@ async function startRun(x, test) {
   if (!trkState.running || runState.exec !== x.key) return;
   setFileLimit(runState.over.file_limit);
   const first = x.tests.find(t => { const r = runRec(t.test); return r && !r.sent_at && !r.status; }) || x.tests.find(t => !runRec(t.test) && notRun(t)) || x.tests[0];
-  pickRunTest(test || first?.test);
+  await pickRunTest(test || first?.test);
 }
 async function pickRunTest(test) {
   await flushRun();
