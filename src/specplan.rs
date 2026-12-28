@@ -1733,7 +1733,11 @@ impl Analyzer {
         for r in counted(doc) {
             let id = field(r, "id");
             let of = |ids: &[String]| ids.iter().any(|q| q == id);
-            let stories = keys(&r["stories"]);
+            let mut stories = keys(&r["stories"]);
+            // made from it, also before the next check names them
+            let mut made = p.made_from(id);
+            made.retain(|k| !stories.contains(k));
+            stories.append(&mut made);
             let mine: Vec<&PlanTest> = p
                 .tests
                 .iter()

@@ -8886,7 +8886,7 @@ function openWay(w, step, { failed, changed, open, ask } = {}) {
   } else {
     if (spState.project !== project()) Object.assign(spState, { project: project(), data: null, changes: {}, plan: null, version: undefined, failed: [], ...SP_FRESH() });
     if (spState.doc !== w.id) Object.assign(spState, { doc: w.id, ...SP_FRESH() });
-    const its = planOf(specDoc() || {})?.tests.filter(t => t.wanted && t.status === "draft") || [];
+    const d = specDoc(), its = d && planOf(d)?.tests.filter(t => t.wanted && t.status === "draft") || [];
     Object.assign(spState, { step: step === "tests" && its.length && its.every(t => t.kind === "e2e") ? "e2e" : step, edit: null, rf: failed ? "failed" : "", ...(changed ? { filter: "changes" } : {}) });
     onPage("specs") ? renderSpecs() : showTab("specs");
   }

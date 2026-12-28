@@ -3129,7 +3129,7 @@ window.I18N_TR = {
     [/^(\d+) tests? not run yet$/, "Henüz koşulmamış $1 test"], [/^(\d+) tests? waiting in (\d+) test executions?$/, "$2 test koşumunda bekleyen $1 test"], [/^(\d+) questions? the standard does not answer$/, "Standardın yanıtlamadığı $1 soru"], [/^(\d+) questions? the specification does not answer$/, "Şartnamenin yanıtlamadığı $1 soru"],
     [/^(\d+) clauses? new or changed\. The other (\d+) keep their tests and results\.$/, "$1 madde yeni veya değişti. Diğer $2 madde testlerini ve sonuçlarını korur."], [/^(\d+) requirements? new, changed or removed\. The other (\d+) keep their stories, tests and results\.$/, "$1 gereksinim yeni, değişmiş veya kaldırılmış. Diğer $2 gereksinim hikâyelerini, testlerini ve sonuçlarını korur."],
     [/^(\d+)% have a story$/, "%$1 için hikâye var"], [/^(\d+)% have a test$/, "%$1 için test var"], [/^(\d+)% are in an end-to-end test$/, "%$1 bir uçtan uca testte"], [/^(\d+) released chapters? may be sent to the AI\.$/, "Serbest bırakılan $1 bölüm yapay zekâya gönderilebilir."],
-    [/^(\d+)% of the stories have a test$/, "Testi olan hikâyeler: %$1"], [/^(\d+) AI tasks?$/, "$1 yapay zekâ işi"], [/^about (\d+[hm]?.*) left$/, (m, t) => `yaklaşık ${tr1(t)} kaldı`],
+    [/^(\d+)% of the stories have a test$/, "Testi olan hikâyeler: %$1"], [/^(\d+) AI tasks?$/, "$1 yapay zekâ işi"], [/^about (\d+[hm]?.*) left$/, (m, t) => `yaklaşık ${tr1(t)} kaldı`], [/^checked (.+) against (\d+) stor(?:y|ies)$/, (m, a, n) => `${n} hikâyeyle karşılaştırıldı: ${tr1(a)}`],
     // 1.7.1
     [/^of (\d+) stor(?:y|ies) have a test$/, "/ $1 hikâyenin testi var"], [/^(\d+) of (\d+) bugs? with a test$/, "$2 hatanın $1 tanesinin testi var"], [/^(\d+) (?:story or bug|stories and bugs) without a test$/, "Testi olmayan $1 hikâye veya hata"],
     // 1.7: settings
@@ -3833,7 +3833,7 @@ window.I18N_TR = {
     [/^(\d+) requirements? found in (.+)\.$/, "$2 içinde $1 gereksinim bulundu."], [/^Reading (.+)…$/, "$1 okunuyor…"],
     [/^(\d+) requirements? in (\d+) sections?$/, "$2 bölümde $1 gereksinim"], [/^(\d+) requirements? selected$/, "$1 gereksinim seçildi"],
     [/^uploaded (.+)$/, m => "yüklendi: " + tr1(m.slice(9))],
-    [/^checked (.+) against (\d+) stor(?:y|ies)$/, (m, a, n) => `${n} hikâyeyle karşılaştırıldı: ${tr1(a)}`],
+    
     [/^(\d+) covered, (\d+) partly, (\d+) not covered\.$/, "$1 kapsanmış, $2 kısmen, $3 kapsanmamış."],
     [/^(\d+) requirements? no story describes$/, "hiçbir hikâyenin anlatmadığı $1 gereksinim"],
     [/^(\d+) possible missing stor(?:y|ies) to look at$/, "bakılacak $1 olası eksik hikâye"],
