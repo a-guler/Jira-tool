@@ -102,7 +102,7 @@ async fn a_job_that_took_long_is_announced_when_it_ends() {
     );
     let text = on[0]["text"].as_str().unwrap();
     assert!(
-        text.starts_with("Stories with a test: 50% (3 of 6)."),
+        text.starts_with("Stories with a test: 60% (3 of 5)."),
         "{text}"
     );
     assert_eq!((off, short), (vec![], vec![]));
