@@ -1494,7 +1494,7 @@ Each page starts with the general picture; single requirements and issues are on
   (with the projects that use it) or project; **Status report** in the menus of these opens it that way. It also
   says what changed since last month. **Copy (Markdown)** for email, Confluence or Teams, or
   **Download ▾**: Excel (sheets for products and projects, Releases with run counts, Test plans), Markdown, and **Status on one page** as Word
-  or PDF. That page is for managers and has, for everything or for the scope chosen: are the releases of the next 30 days on track and why, the key
+  or PDF. That page is for managers and has, for everything or for the scope chosen: are the releases of the next 30 days on track and why (without one, how the products and projects stand), the key
   figures, what is in the way and who has it (releases at risk, failed and overdue test executions), the next releases, and the trend since last month.
 
 Releases and test plans are read from Jira and re-used for 5 minutes (**Read Jira again** reads them at

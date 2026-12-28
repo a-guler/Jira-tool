@@ -98,6 +98,52 @@ impl Say {
             (n, Lang::Tr) => format!("ve {n} tane daha"),
         }
     }
+    /// How the releases of the next days stand: `risk` and `watch` of them.
+    fn releases(&self, of: usize, risk: usize, watch: usize) -> String {
+        let tr = self.0 == Lang::Tr;
+        match (of, risk, watch) {
+            (_, 0, 0) if tr => format!("Önümüzdeki {SOON} günün {of} sürümü yolunda."),
+            (1, 0, 0) => format!("The release of the next {SOON} days is on track."),
+            (_, 0, 0) => format!("All {of} releases of the next {SOON} days are on track."),
+            (_, 0, n) if tr => {
+                format!("Önümüzdeki {SOON} günün {of} sürümünden {n} tanesi izlenmeli.")
+            }
+            (1, 0, _) => format!("The release of the next {SOON} days needs a closer look."),
+            (_, 0, 1) => format!("1 of {of} releases of the next {SOON} days needs a closer look."),
+            (_, 0, n) => {
+                format!("{n} of {of} releases of the next {SOON} days need a closer look.")
+            }
+            (_, n, _) if tr => {
+                format!("Önümüzdeki {SOON} günün {of} sürümünden {n} tanesi riskte.")
+            }
+            (1, ..) => format!("The release of the next {SOON} days is at risk."),
+            (_, 1, _) => format!("1 of {of} releases of the next {SOON} days is at risk."),
+            (_, n, _) => format!("{n} of {of} releases of the next {SOON} days are at risk."),
+        }
+    }
+    /// No release is due: how the products and projects stand, `(risk, watch)` of them.
+    fn no_release(&self, all: &[&Value], worst: (usize, usize)) -> String {
+        let tr = self.0 == Lang::Tr;
+        let none = match self.0 {
+            Lang::En => format!("No release is due in the next {SOON} days."),
+            Lang::Tr => format!("Önümüzdeki {SOON} gün içinde sürüm yok."),
+        };
+        let of = all.len();
+        let how = match (worst, all) {
+            ((0, 0), _) => return none,
+            ((0, _), [one]) if tr => format!("{} izlenmeli.", text(&one["name"])),
+            ((0, _), [one]) => format!("{} needs a closer look.", text(&one["name"])),
+            (_, [one]) if tr => format!("{} riskte.", text(&one["name"])),
+            (_, [one]) => format!("{} is at risk.", text(&one["name"])),
+            ((0, n), _) if tr => format!("{of} ürün ve projeden {n} tanesi izlenmeli."),
+            ((0, 1), _) => format!("1 of {of} products and projects needs a closer look."),
+            ((0, n), _) => format!("{n} of {of} products and projects need a closer look."),
+            ((n, _), _) if tr => format!("{of} ürün ve projeden {n} tanesi riskte."),
+            ((1, _), _) => format!("1 of {of} products and projects is at risk."),
+            ((n, _), _) => format!("{n} of {of} products and projects are at risk."),
+        };
+        format!("{none} {how}")
+    }
     fn foot(&self) -> String {
         self.t(
             "Prepared with Jira Test Assistant.",
@@ -552,28 +598,24 @@ pub fn of_portfolio(lang: Lang, d: &Portfolio, today: Day) -> Page {
     let count = |l: &str| soon.iter().filter(|r| r["level"] == l).count();
     let (risk, watch) = (count("risk"), count("watch"));
 
-    let (tone, verdict) = match (soon.len(), risk, watch) {
-        (0, ..) => (Tone::Muted, say.t("No release is due", "Yakında sürüm yok")),
-        (_, 0, 0) => (Tone::Good, say.t("On track", "Yolunda")),
-        (_, 0, _) => (Tone::Warn, say.t("Needs a closer look", "İzlenmeli")),
+    // without a release soon, how the projects stand is the answer
+    let level = |l: &str| all.iter().filter(|p| p["health"]["level"] == l).count();
+    let (items_risk, items_watch) = (level("risk"), level("watch"));
+    let worst = match soon.len() {
+        0 => (items_risk, items_watch),
+        _ => (risk, watch),
+    };
+    let (tone, verdict) = match worst {
+        (0, 0) if soon.is_empty() && level("good") == 0 => {
+            (Tone::Muted, say.t("No release is due", "Yakında sürüm yok"))
+        }
+        (0, 0) => (Tone::Good, say.t("On track", "Yolunda")),
+        (0, _) => (Tone::Warn, say.t("Needs a closer look", "İzlenmeli")),
         _ => (Tone::Bad, say.t("At risk", "Riskte")),
     };
-    let of = soon.len();
-    let mut because = match (of, risk, watch) {
-        (0, ..) if tr => format!("Önümüzdeki {SOON} gün içinde sürüm yok."),
-        (0, ..) => format!("No release is due in the next {SOON} days."),
-        (_, 0, 0) if tr => format!("Önümüzdeki {SOON} günün {of} sürümü yolunda."),
-        (1, 0, 0) => format!("The release of the next {SOON} days is on track."),
-        (_, 0, 0) => format!("All {of} releases of the next {SOON} days are on track."),
-        (_, 0, n) if tr => {
-            format!("Önümüzdeki {SOON} günün {of} sürümünden {n} tanesi izlenmeli.")
-        }
-        (_, 0, n) => format!("{n} of {of} releases of the next {SOON} days need a closer look."),
-        (_, n, _) if tr => format!("Önümüzdeki {SOON} günün {of} sürümünden {n} tanesi riskte."),
-        (_, n, _) => format!(
-            "{n} of {of} releases of the next {SOON} days {} at risk.",
-            if n == 1 { "is" } else { "are" }
-        ),
+    let mut because = match soon.len() {
+        0 => say.no_release(&all, worst),
+        of => say.releases(of, risk, watch),
     };
     if let Some(r) = soon.first().filter(|_| risk + watch > 0) {
         let why: Vec<String> = release_why(&say, r).into_iter().take(3).collect();

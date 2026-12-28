@@ -175,7 +175,7 @@ fn the_portfolio_on_one_page() {
     );
     assert_eq!((p.verdict.as_str(), p.tone), ("At risk", Tone::Bad));
     // one long overdue was probably released without Jira being told
-    assert_eq!(p.why, "1 of 1 releases of the next 30 days is at risk. Web Shop 2.4: 1 test failed, 2 stories have no test, 1 test has not run.");
+    assert_eq!(p.why, "The release of the next 30 days is at risk. Web Shop 2.4: 1 test failed, 2 stories have no test, 1 test has not run.");
     let of = |l: &str| {
         p.figures
             .iter()
@@ -205,6 +205,18 @@ fn the_portfolio_on_one_page() {
     assert_eq!(
         (t[1][3].text.as_str(), t[2][3].tone),
         ("unchanged", Tone::Bad)
+    );
+    // without a release soon the projects are the answer
+    let none = json!({});
+    let d = Portfolio {
+        releases: &none,
+        ..d
+    };
+    let p = of_portfolio(Lang::En, &d, today());
+    assert_eq!((p.verdict.as_str(), p.tone), ("At risk", Tone::Bad));
+    assert_eq!(
+        p.why,
+        "No release is due in the next 30 days. 1 of 2 products and projects is at risk."
     );
     // everything, in Turkish; nothing known yet is no error
     let none = json!({});
