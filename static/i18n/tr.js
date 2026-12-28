@@ -2556,6 +2556,7 @@ window.I18N_TR = {
     "No test is in Jira yet.": "Jira'da henüz test yok.", "requirements passed": "gereksinim başarılı", "No tests yet.": "Henüz test yok.", "Open it in the test drafts": "Test taslaklarında aç", "The whole standard": "Standardın tamamı", "Because of its marking, no text of it is sent to the AI.": "İşareti nedeniyle metni yapay zekâya gönderilmez.",
     "The entire text may be sent to the AI.": "Tüm metin yapay zekâya gönderilebilir.", "No text of it is sent to the AI.": "Metni yapay zekâya gönderilmez.", "Its tests still fit": "Testleri hâlâ uygun", "The clause was changed, but its tests still check it": "Madde değişti, ancak testleri onu hâlâ doğruluyor", "AI tasks": "Yapay zekâ işleri",
     "AI task failed": "Yapay zekâ işi başarısız", "AI task finished": "Yapay zekâ işi bitti", "AI tasks in the background": "Arka plandaki yapay zekâ işleri", "No AI task is running.": "Çalışan yapay zekâ işi yok.",
+    "The tests check clauses of the standard and are linked to an issue only if one is set for it. They get the assignee, labels and test set chosen above.": "Testler standardın maddelerini kontrol eder ve yalnızca bunun için bir kayıt seçilmişse o kayda bağlanır. Yukarıda seçilen atanan kişiyi, etiketleri ve test setini alırlar.",
     // 1.7: settings
     "Review of the drafts": "Taslakların incelenmesi",
     "App": "Uygulama",

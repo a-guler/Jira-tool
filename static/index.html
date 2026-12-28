@@ -12799,7 +12799,7 @@ function renderPubPanel() {
       el("button", { class: "primary", onclick: async () => {
         const v = pubVersion.choice;
         const how = v === "story" ? " and gets the story's Fix Version" : v === "story-next" ? " and gets the story's Fix Version, or the next version where that is released" : v ? ` and gets the Fix Version ${v}` : "";
-        if (await ask([`Each test is linked to its story${how}, with the assignee, labels and test set chosen above.`],
+        if (await ask([draftFilter.std ? "The tests check clauses of the standard and are linked to an issue only if one is set for it. They get the assignee, labels and test set chosen above." : `Each test is linked to its story${how}, with the assignee, labels and test set chosen above.`],
           { title: `Create ${plural(rows.length, "test")} in Jira?`, ok: "Create in Jira", needs: { kinds: ["test", ...(rows.some(d => d.test.preconditions) ? ["precondition"] : [])] } })) publishApproved(true);
       } }, `Create ${plural(rows.length, "test")} in Jira…`))));
 }
