@@ -1783,6 +1783,7 @@ window.I18N_TR = {
     "Replace…": "Değiştir…",
     "No issue matches the filter.": "Filtreye uyan kayıt yok.",
     "All links follow the rules.": "Tüm bağlantılar kurallara uyuyor.",
+    "also linked to": "şuna da bağlı:",
     "NCRs and bugs linked to this execution": "Bu test koşumuna bağlı NCR'ler ve hatalar",
     "How tests are linked to stories: \"Tests\" for Xray, otherwise e.g. \"Relates\". A rule for tests under Issue links takes precedence.": "Testlerin hikâyelere nasıl bağlandığı: Xray için \"Tests\", aksi hâlde örneğin \"Relates\". Kayıt bağlantıları altındaki test kuralı önceliklidir.",
     // standards (0.71)

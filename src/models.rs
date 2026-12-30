@@ -83,6 +83,12 @@ pub struct Issue {
 }
 
 impl Issue {
+    /// All links, also those the link rules put aside: an NCR or bug is there, however it was
+    /// linked and whichever way round.
+    pub fn all_links(&self) -> impl Iterator<Item = &Link> {
+        self.links.iter().chain(&self.other_links)
+    }
+
     /// What a test does: its description, and its steps where the description does not have them.
     pub fn test_text(&self) -> String {
         let mut t = self.description.trim().to_string();

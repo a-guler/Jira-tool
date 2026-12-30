@@ -2,6 +2,14 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.12.2
+- Fixed: a test run now lists every NCR and bug that is linked to it. Those that are also linked to one of its tests were left out; the test is named beside them.
+- Fixed: NCRs and bugs are found whichever way they are linked ("created" or "is created by"), also where a link rule says that other links do not count. This applies to test runs, their tests and the state of a story.
+
+### Türkçe
+- Düzeltildi: test koşumu artık kendisine bağlı tüm NCR ve hataları listeler. Testlerinden birine de bağlı olanlar listede yer almıyordu; şimdi ilgili test yanlarında yazar.
+- Düzeltildi: NCR ve hatalar, hangi yönde bağlanmış olurlarsa olsunlar bulunur ("oluşturdu" veya "tarafından oluşturuldu"), bir bağlantı kuralı diğer bağlantıların sayılmadığını söylese bile. Bu, test koşumları, testleri ve hikâyenin durumu için geçerlidir.
+
 ## 1.12.1
 - Assignee of a new NCR or bug: you choose it in the form before it is created. You, the assignees of the test run, story and test, and your team are listed; "Another person…" searches Jira. "Nobody" leaves it unassigned, also where Jira assigns new issues by itself.
 

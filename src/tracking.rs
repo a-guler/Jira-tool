@@ -503,7 +503,7 @@ impl Analyzer {
             // defects and NCRs linked to the tests
             let mut defect_keys: Vec<String> = vec![];
             for t in std::iter::once(&exec).chain(tests.values()) {
-                for l in t.links.iter().filter(|l| is_defect(&l.issue_type)) {
+                for l in t.all_links().filter(|l| is_defect(&l.issue_type)) {
                     if !defect_keys.contains(&l.key) {
                         defect_keys.push(l.key.clone());
                     }
@@ -537,8 +537,7 @@ impl Analyzer {
         let defects_of = |i: &Issue| -> Vec<Value> {
             let mut seen = std::collections::BTreeSet::new();
             let mut rows: Vec<Value> = i
-                .links
-                .iter()
+                .all_links()
                 .filter(|l| is_defect(&l.issue_type) && defect_keys.contains(&l.key))
                 .filter(|l| seen.insert(&l.key))
                 .map(|l| {
@@ -581,14 +580,16 @@ impl Analyzer {
                 row
             })
             .collect();
-        // linked to the execution, and to none of its tests
-        let on_tests: std::collections::BTreeSet<&str> = rows
-            .iter()
-            .flat_map(|r| r["defects"].as_array().into_iter().flatten())
-            .filter_map(|d| d["key"].as_str())
-            .collect();
+        // linked to the execution itself, each with the tests of the run it is linked to as well
         let mut own_defects = defects_of(&exec);
-        own_defects.retain(|d| d["key"].as_str().is_some_and(|k| !on_tests.contains(k)));
+        for d in &mut own_defects {
+            let has = |r: &&Value| {
+                let of = r["defects"].as_array().into_iter().flatten();
+                of.into_iter().any(|x| x["key"] == d["key"])
+            };
+            let tests: Vec<Value> = rows.iter().filter(has).map(|r| r["test"].clone()).collect();
+            d["tests"] = json!(tests);
+        }
         // its date, as in the lists: Jira's due date, a planned end date, the lead's own, the release's
         let versions = self.jira.versions(project).await.unwrap_or_default();
         let release = crate::lead::release_of(&exec, &versions, false);

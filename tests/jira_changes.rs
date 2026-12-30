@@ -576,6 +576,50 @@ async fn a_report_without_the_ai() {
     assert_eq!(d["with_embeddings"], false);
 }
 
+/// Every NCR linked to an execution is listed, whichever way it is linked, also where a link rule
+/// lets only one way count, and also when it is linked to one of its tests.
+#[tokio::test]
+async fn an_execution_lists_all_its_ncrs() {
+    use jira_test_assistant::linkrules::LinkRule;
+    let jira = Arc::new(DemoJira::default());
+    let a = demo(jira.clone(), |_| {});
+    let mut keys = vec![];
+    for (n, back) in [("First", false), ("Second", true)] {
+        let b = json!({"test": "SHOP-103", "issue_type": "NCR", "summary": n});
+        let made = a
+            .create_bug("SHOP", &serde_json::from_value(b).unwrap())
+            .await;
+        let key = made.unwrap()["key"].as_str().unwrap().to_string();
+        match back {
+            true => jira.link("SHOP-401", &key, "Problem").await.unwrap(),
+            false => jira.link(&key, "SHOP-401", "Problem").await.unwrap(),
+        }
+        keys.push(key);
+    }
+    let rule: LinkRule = serde_json::from_value(json!({"from": ["NCR"], "to": ["Test Execution"],
+        "link": "Problem", "direction": "outward", "phrase": "is created by", "case": "found",
+        "strict": true}))
+    .unwrap();
+    let s = Settings {
+        link_rules: vec![rule],
+        ..a.s.clone()
+    };
+    let mut a = a;
+    a.jira = jira_test_assistant::jira_cache::Cached::with_rules(jira, &s);
+    a.s = s;
+    let today = jira_test_assistant::dates::today();
+    let x = a.execution_detail("SHOP", "SHOP-401", today).await.unwrap();
+    let Ok(x) = x else { panic!("not read") };
+    for k in &keys {
+        let own = x["defects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["key"] == k.as_str());
+        assert_eq!(own.unwrap()["tests"], json!(["SHOP-103"]), "{x}");
+    }
+}
+
 /// The assignee is the one that was chosen; "nobody" also takes away the one Jira set by itself.
 #[tokio::test]
 async fn a_report_goes_to_the_person_chosen() {

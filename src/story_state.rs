@@ -298,7 +298,8 @@ impl Kinds {
     }
     /// The keys of the NCRs and bugs linked with an issue.
     pub fn problems_of(&self, i: &Issue) -> BTreeSet<String> {
-        linked(i, |t| self.is_problem(t))
+        let of = i.all_links().filter(|l| self.is_problem(&l.issue_type));
+        of.map(|l| l.key.clone()).collect()
     }
     /// Those of them that were read.
     pub fn read(&self, i: &Issue, issues: &BTreeMap<String, Issue>) -> Vec<Problem> {

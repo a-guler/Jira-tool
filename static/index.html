@@ -6543,7 +6543,7 @@ function execView(x, execs) {
         el("div", { class: "empty" }, "No tests with this result."))
       : el("div", { class: "empty" }, "This execution has no tests yet."),
     el("div", { style: "height:10px" }),
-    folds(x.defects?.length ? foldRow("exec:defects", "NCRs and bugs linked to this execution", x.defects.length, null, el("ul", { class: "lnk-defs" }, x.defects.map(b => el("li", {}, jk(b.key), " ", el("span", { translate: "no" }, b.summary), " ", el("span", { class: "muted" }, b.done ? "resolved" : b.status || b.type)))), true) : null,
+    folds(x.defects?.length ? foldRow("exec:defects", "NCRs and bugs linked to this execution", x.defects.length, null, el("ul", { class: "lnk-defs" }, x.defects.map(b => el("li", {}, jk(b.key), " ", el("span", { translate: "no" }, b.summary), " ", el("span", { class: "muted" }, b.done ? "resolved" : b.status || b.type), b.tests?.length ? el("span", { class: "muted" }, " · ", el("span", {}, "also linked to"), " ", b.tests.map((k, i) => [i ? ", " : "", jk(k)])) : null))), true) : null,
       x.description ? foldRow("exec:desc", "Description", null, null, el("div", { class: "rp-desc", translate: "no" }, x.description)) : null,
       others.length ? foldRow("exec:others", "Other test runs", others.length, null, trkSel("", [["", "Switch to another execution…"], ...others.map(i => [i.key, `${i.key} · ${short(i.summary)}${i.done ? " (done)" : ""}`])], v => v && openExecution(v), "Switch execution")) : null),
     x.results ? execBurn(x) : null];
