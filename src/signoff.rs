@@ -301,7 +301,7 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
             false,
             if k.critical == 0 {
                 lang.pick(
-                    "No open critical bugs or NCRs",
+                    "No critical NCR or bug is open",
                     "Açık kritik hata veya NCR yok",
                 )
                 .into()
@@ -312,9 +312,9 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
                     "{} open {}",
                     k.critical,
                     if k.critical == 1 {
-                        "critical bug or NCR"
+                        "critical NCR or bug"
                     } else {
-                        "critical bugs or NCRs"
+                        "critical NCRs or bugs"
                     }
                 )
             },
@@ -375,7 +375,7 @@ pub fn criteria_in(lang: Lang, k: &Counts) -> Vec<Value> {
     out
 }
 
-/// The suggested decision: no go with open critical bugs or NCRs, without results (or when an execution's
+/// The suggested decision: no go with open critical NCRs or bugs, without results (or when an execution's
 /// results could not be read) or below the floor;
 /// go when every (not advisory) criterion is met; else go with known risks.
 pub fn decide(criteria: &[Value], passed: usize, ran: usize, executions: usize) -> &'static str {
@@ -819,7 +819,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
     let bugs = list(&r["bugs"]);
     out.push_str(&format!(
         "- {}: {} ({} {})\n\n",
-        t("Open bugs and NCRs", "Açık hatalar ve NCR'ler"),
+        t("Open NCRs and bugs", "Açık hatalar ve NCR'ler"),
         bugs.len(),
         bugs.iter().filter(|x| x["critical"] == true).count(),
         t("critical", "kritik")
@@ -894,7 +894,7 @@ pub fn render(r: &Value, signed: Option<&Value>, f: Fmt, lang: Lang) -> String {
             2,
             &format!(
                 "{} ({})",
-                t("Open bugs and NCRs", "Açık hatalar ve NCR'ler"),
+                t("Open NCRs and bugs", "Açık hatalar ve NCR'ler"),
                 bugs.len()
             ),
         ));
@@ -1566,7 +1566,7 @@ impl Analyzer {
         }
         if report.is_none() {
             notes.push(
-                "The project is not analysed: whether a story has tests comes from links only."
+                "The project is not analyzed: whether a story has tests comes from links only."
                     .to_string(),
             );
         }
@@ -1745,7 +1745,7 @@ mod tests {
         // open critical bugs, no executions or a low pass rate: no go
         let crit = criteria(3, 0, 0, 1, 10, 0, 10, 10, 1, 0, 0);
         assert_eq!(decide(&crit, 10, 10, 1), "no_go");
-        assert_eq!(crit[3]["text"], "1 open critical bug or NCR");
+        assert_eq!(crit[3]["text"], "1 open critical NCR or bug");
         assert_eq!(
             decide(&criteria(3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, 0, 0),
             "no_go"

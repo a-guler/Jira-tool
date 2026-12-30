@@ -1978,12 +1978,9 @@ async fn lead_report(
 fn needs_work(app: &App, key: &str) -> anyhow::Result<Value> {
     let a = app.get();
     let fields = app.store.suggestions(key, Some("open"))?.len();
-    let ncrs = a.last_verification(key)?.map_or(0, |r| {
-        ["recurred", "weak_action", "no_test"]
-            .iter()
-            .map(|k| r["counts"][*k].as_u64().unwrap_or(0))
-            .sum::<u64>()
-    });
+    let ncrs = a
+        .last_verification(key)?
+        .map_or(0, |r| crate::verify::to_check(&r["counts"]).0);
     let report = app.store.latest_report(key)?;
     let stale = report
         .as_ref()
@@ -3686,12 +3683,9 @@ async fn start_verify(State(app): State<AppState>, Path(key): Path<String>) -> A
     run_background(t.clone(), what, async move {
         let r = a.verify_ncrs(&key, &job).await?;
         let c = &r["counts"];
-        let attention = ["recurred", "weak_action", "no_test"]
-            .iter()
-            .map(|k| c[*k].as_u64().unwrap_or(0))
-            .sum::<u64>();
+        let (attention, no_test) = crate::verify::to_check(c);
         Ok(format!(
-            "Checked {} resolved NCRs: {attention} need attention, {} new verification test draft{}.{}",
+            "Checked {} resolved NCRs: {attention} need attention, {no_test} have no verification test, {} new verification test draft{}.{}",
             r["resolved"],
             r["new_drafts"],
             if r["new_drafts"] == 1 { "" } else { "s" },
@@ -4108,7 +4102,7 @@ fn knowledge_error(e: anyhow::Error) -> ApiError {
         "is there twice",
         "not a project knowledge file",
         "no proposal",
-        "analyse the project first",
+        "analyze the project first",
         "reject at least",
     ];
     if user.iter().any(|u| m.contains(u)) {
@@ -6469,7 +6463,7 @@ async fn create_bug(
     if b.test.trim().is_empty() || b.draft.summary.trim().is_empty() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "the bug needs a summary and the test it was found by".into(),
+            "the report needs a summary and the test it was found with".into(),
         ));
     }
     if b.draft.summary.chars().count() > 250 {

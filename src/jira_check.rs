@@ -342,9 +342,10 @@ impl Analyzer {
             }
             for f in t["fields"].as_array().into_iter().flatten() {
                 rows.push(json!({
-                    "state": if f["input"].is_null() { "warn" } else { "ok" },
-                    "type": ty, "field": f["name"],
-                    "text": if f["input"].is_null() { "Not entered yet: it is asked for before the first one is created." }
+                    // nothing is wrong: the app asks when it is needed
+                    "state": if f["input"].is_null() { "info" } else { "ok" },
+                    "type": ty, "field": f["name"].as_str().filter(|n| !n.trim().is_empty()).or(f["id"].as_str()),
+                    "text": if f["input"].is_null() { "Required by Jira. The app asks for a value before it creates the first one." }
                         else { "The value entered last is used." },
                 }));
             }

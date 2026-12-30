@@ -42,6 +42,9 @@ pub(crate) struct Way {
     /// The gateway (LiteLLM) passes the thinking level on only when the request says so
     #[serde(default)]
     pub pass_level: bool,
+    /// The gateway takes the thinking level as "reasoning": {"effort": …}
+    #[serde(default)]
+    pub other_level: bool,
 }
 
 /// The part of a request with the thinking level.
@@ -64,6 +67,7 @@ impl Way {
             without: BTreeSet::new(),
             not_levels: BTreeSet::new(),
             pass_level: false,
+            other_level: false,
         }
     }
 

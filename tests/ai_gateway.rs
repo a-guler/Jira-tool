@@ -805,6 +805,34 @@ async fn a_model_without_thinking_levels_is_asked_without() {
     assert!(ai.adapted("m").join(" ").contains("reasoning_effort"));
 }
 
+/// Some gateways know the level as "reasoning". One that minds that too is asked without a level,
+/// also when it does not say what it minds.
+#[tokio::test]
+async fn the_thinking_level_is_sent_in_its_other_form() {
+    for knows_it in [true, false] {
+        let (url, seen) = server(move |(_, _, b), _| {
+            if b.get("reasoning_effort").is_some() {
+                return refuse(
+                    400,
+                    "Unrecognized request argument supplied: reasoning_effort",
+                );
+            }
+            match b.get("reasoning") {
+                Some(_) if !knows_it => refuse(400, "Bad request"),
+                _ => chat(BRIEF),
+            }
+        })
+        .await;
+        let ai = gateway(&settings(&url, thinks_high));
+        brief(&ai).await.unwrap();
+        brief(&ai).await.unwrap();
+        let seen = seen.lock().unwrap();
+        let last = &seen.last().unwrap().2;
+        assert_eq!(seen.len(), if knows_it { 3 } else { 4 });
+        assert_eq!(last["reasoning"]["effort"] == "high", knows_it, "{last}");
+    }
+}
+
 /// With the thinking level High for everything.
 fn thinks_high(s: &mut Settings) {
     s.ai_thinking = [("analysis".to_string(), "high".to_string())].into();

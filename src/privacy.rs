@@ -852,7 +852,7 @@ pub fn feature(answer: &str) -> String {
         "ProjectBrief" => "Project brief",
         "GapAnalysis" => "Story analysis",
         "FieldReview" => "Field review",
-        "BugDraft" => "Bug or NCR draft",
+        "BugDraft" => "NCR or bug draft",
         "EpicAnswer" | "EpicGaps" => "Epics",
         "RevisedTest" | "RevisedStory" | "RevisedReport" => "Feedback on a draft",
         "EditedTest" | "EditedTests" => "Change of a test",

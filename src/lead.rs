@@ -1637,7 +1637,7 @@ pub fn status_xlsx(
             ("Open bugs", 10.0),
             ("Drafts to review", 14.0),
             ("Tests to update", 14.0),
-            ("Last analysed", 20.0),
+            ("Last analyzed", 20.0),
             ("Notes", 60.0),
         ],
         &rows,

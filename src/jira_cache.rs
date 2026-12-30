@@ -15,7 +15,7 @@
 //! has now (the Jira changes log records the value before it for Undo). "Read Jira again" in the
 //! app forgets everything ([`JiraApi::forget`]).
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,6 +41,8 @@ use crate::sync::Locked;
 pub const META_TTL: Duration = Duration::from_secs(10 * 60);
 /// How long lists of issues and test results are kept.
 pub const READ_TTL: Duration = Duration::from_secs(90);
+/// How long the results of a closed test execution are kept.
+const CLOSED_TTL: Duration = Duration::from_secs(1800);
 /// Entries kept at most; past it the expired ones go, then every list.
 const MAX_ENTRIES: usize = 400;
 
@@ -56,6 +58,8 @@ pub struct Cached {
     reading_now: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Counts the changes in Jira: an answer from before the last one is not kept.
     changes: AtomicU64,
+    /// Issues that were closed when they were last read.
+    closed: Mutex<HashSet<String>>,
 }
 
 impl Cached {
@@ -74,6 +78,14 @@ impl Cached {
         })
     }
 
+    /// The results of a closed execution hardly change: they are not read again with every page.
+    fn ttl_of_runs(&self, execution: &str) -> Duration {
+        match self.closed.locked().contains(execution) {
+            true => CLOSED_TTL,
+            false => READ_TTL,
+        }
+    }
+
     async fn read(&self, jql: &str, limit: usize) -> Result<Vec<Issue>> {
         let mut found = self.inner.search(jql, limit).await?;
         for i in &mut found {
@@ -84,6 +96,14 @@ impl Cached {
                 self.reading.issue(i, &self.ncr_types);
             }
         }
+        let mut closed = self.closed.locked();
+        for i in &found {
+            match i.done {
+                true => closed.insert(i.key.clone()),
+                false => closed.remove(&i.key),
+            };
+        }
+        drop(closed);
         Ok(found)
     }
 
@@ -96,6 +116,7 @@ impl Cached {
             entries: Mutex::new(HashMap::new()),
             reading_now: Mutex::new(HashMap::new()),
             changes: AtomicU64::new(0),
+            closed: Mutex::new(HashSet::new()),
         }
     }
 
@@ -293,7 +314,7 @@ impl JiraApi for Cached {
     async fn execution_runs(&self, execution_key: &str) -> Result<Option<Vec<TestRun>>> {
         self.get(
             format!("runs:{execution_key}"),
-            READ_TTL,
+            self.ttl_of_runs(execution_key),
             self.inner.execution_runs(execution_key),
         )
         .await
@@ -310,7 +331,7 @@ impl JiraApi for Cached {
     async fn run_dates(&self, execution_key: &str) -> Result<Option<Vec<(String, String)>>> {
         self.get(
             format!("dates:{execution_key}"),
-            READ_TTL,
+            self.ttl_of_runs(execution_key),
             self.inner.run_dates(execution_key),
         )
         .await

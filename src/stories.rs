@@ -769,7 +769,7 @@ impl Analyzer {
                 tracker.batch_done(1 - none, none);
                 (kind, v, failed, why)
             })
-            .buffer_unordered(3)
+            .buffer_unordered(self.s.ai_concurrency.max(3))
             .collect()
             .await;
         if tracker.cancelled() {

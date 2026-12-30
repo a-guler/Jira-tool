@@ -40,6 +40,8 @@ const VERIFY_VERSION: &str = "verify-2";
 /// significant words, or 3 and the same component, with 2 shared title words (stricter than
 /// "related", which only adds context). A later issue linked to the NCR always counts.
 const RECURRENCE_SCORE: u32 = 4;
+/// Characters of an NCR's description that are sent: the cause and the action often come last.
+const NCR_TEXT: usize = 12_000;
 /// NCRs per AI request.
 const BATCH: usize = 6;
 
@@ -84,6 +86,13 @@ pub fn status(row: &Value, marked: bool) -> &'static str {
     } else {
         "unconfirmed"
     }
+}
+
+/// NCRs whose closure is in doubt, and those that only have no verification test: many teams never
+/// link one, and all their NCRs would need attention.
+pub fn to_check(counts: &Value) -> (u64, u64) {
+    let n = |k: &str| counts[k].as_u64().unwrap_or(0);
+    (n("recurred") + n("weak_action"), n("no_test"))
 }
 
 /// Add the manual marks and each NCR's status to a saved verification result.
@@ -250,7 +259,7 @@ impl Analyzer {
                 if n.resolved.is_empty() { "?" } else { &n.resolved[..n.resolved.len().min(10)] },
                 if n.severity.is_empty() { "(none)" } else { &n.severity },
                 if n.components.is_empty() { "(none)".into() } else { n.components.join(", ") },
-                fit::text(&n.key, &n.description, fit::ISSUE),
+                fit::text(&n.key, &n.description, NCR_TEXT),
             );
             for (l, v) in &n.details {
                 b.push_str(&format!("\n{l}: {}", fit::text(&n.key, v, fit::FIELD)));

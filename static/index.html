@@ -309,7 +309,7 @@
   .bug-of { margin:2px 0 14px; font-size:13px; } .bug-body { display:flex; flex-direction:column; gap:12px; }
   .bug-f { display:flex; flex-direction:column; gap:4px; font-size:13px; min-width:0; } .bug-f > span { font-weight:600; } .bug-need { font-weight:400; color:var(--muted); } .bug-f input:not([type=checkbox]), .bug-f select, .bug-f textarea { width:100%; box-sizing:border-box; }
   .bug-steps { border:1px solid var(--line); border-radius:8px; padding:6px 10px 8px; margin:0; display:flex; flex-direction:column; gap:1px; max-height:260px; overflow:auto; } .bug-steps legend { font-weight:600; font-size:13px; padding:0 4px; }
-  .bug-step { display:flex; gap:8px; align-items:baseline; font-size:13px; padding:3px 6px; border-radius:6px; cursor:pointer; } .bug-step:hover { background:var(--subtle); } .bug-step.on { background:var(--bad-soft); color:var(--bad-ink); } .bug-step.on .muted { color:inherit; opacity:.8; }
+  .bug-step { display:flex; gap:8px; align-items:baseline; font-size:13px; padding:3px 6px; border-radius:6px; cursor:pointer; } .bug-step:hover { background:var(--subtle); } .bugdlg.ok-run .bug-step.on { background:var(--accent-soft); } .bug-step.on { background:var(--bad-soft); color:var(--bad-ink); } .bug-step.on .muted { color:inherit; opacity:.8; }
   .bug-grid { display:grid; grid-template-columns:1fr 215px; gap:12px; } .bug-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .bug-grid3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
   @media (max-width:700px) { .bug-grid, .bug-grid2, .bug-grid3 { grid-template-columns:1fr; } }
   .bug-meta .pub-labels { min-height:30px; } .bug-meta input.pub-add { width:110px; } select.bug-addv { width:auto; min-height:26px; padding:2px 26px 2px 8px; font-size:12px; border-radius:12px; }
@@ -474,7 +474,7 @@
   .chooser .pick-list { margin-top:8px; } .dash-legend { font-size:12px; color:var(--muted); margin:10px 0; } .dash-legend > summary { cursor:pointer; } .dash-legend p { margin:6px 0 0; }
   table.pf-stand .pf-total > * { border-bottom:1px solid var(--line); } table.pf-stand .pf-who { max-width:235px; } table.pf-stand td, table.pf-stand th, table.pf-rels td, table.pf-rels th { padding-left:8px; padding-right:8px; }
  table.pf-stand .pt-why, table.pf-rels .pt-why { margin-top:2px; max-width:210px; display:flex; gap:5px; } .pt-why > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pt-why > b { font-weight:500; } .rel-name { display:flex; align-items:baseline; gap:2px; } .pf-rels .rel-runs { min-width:120px; } .pf-rels .pf-fig2 { min-width:90px; }
-  /* products and projects: where a need stands. Colours checked for colour vision deficiency; always with a sign or words */
+  /* products and projects: where a need stands. Colors checked for color vision deficiency; always with a sign or words */
   .f-cov { --f:var(--f-cov); } .f-lat { --f:var(--f-lat); } .f-par { --f:var(--f-par); } .f-mis { --f:var(--f-mis); } .f-chk { --f:var(--f-chk); } .f-unf { --f:var(--f-lat); } .f-own { --f:var(--cross); } .f-one { --f:var(--f-par); } .f-tst { --f:var(--ok); } .f-opn { --f:var(--track); }
   .fit { display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; } .fit i { font-style:normal; font-weight:700; font-size:11px; width:17px; height:17px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:color-mix(in srgb, var(--f) 18%, var(--card)); box-shadow:inset 0 0 0 1.5px var(--f); color:var(--ink); }
   .fit.f-par i, .fit-key .f-par.sg { background:linear-gradient(90deg, var(--f) 50%, color-mix(in srgb, var(--f) 12%, var(--card)) 50%); color:transparent; } .fit.f-opn i { box-shadow:inset 0 0 0 1.5px var(--cross); background:none; }
@@ -1452,7 +1452,7 @@ function needWidget(f) {
     }
     case "area": { const t = el("textarea", { rows: 3 }); t.value = v ?? ""; fill(box, t); return { box, get: () => t.value.trim() }; }
     case "users": return line("text", { placeholder: "User names, comma separated" });
-    case "list": return line("text", { placeholder: "Comma separated" });
+    case "list": return line("text", { placeholder: "Comma-separated" });
     case "number": return line("text", { inputmode: "decimal" });
     case "date": return line("date");
     case "datetime": return line("datetime-local");
@@ -1664,16 +1664,16 @@ const HELP = {
     "An issue remains listed until you mark it as done and reappears when it is changed again. This affects only the list, not Jira."],
   report: ["The test coverage of each story according to the last analysis, sorted by urgency. The buttons above the table show one group of stories.",
     "No story yet lists behavior that tests, NCRs, bugs and epics describe but no story does. No epic helps to assign stories to an epic."],
-  fields: ["Identifies incorrect or missing components, priorities and severities on stories, bugs and NCRs, mislabelled tests, and tests linked to the wrong story.", "Every change requires your review before it is written to Jira."],
+  fields: ["Identifies incorrect or missing components, priorities and severities on stories, bugs and NCRs, mislabeled tests, and tests linked to the wrong story.", "Every change requires your review before it is written to Jira."],
   links: ["Issues whose links are missing or differ from the link rules in Settings → Issue links.", "Issue keys mentioned in the text of an issue are offered as the linked issue. Every change requires your approval and can be undone under Jira changes."],
   docs: ["Specifications and standards in one list, with the step each one is at. A document is in work until every requirement or clause that applies has passed; All shows the finished ones as well.",
     "The search also looks in the requirements and clauses. The library at the end has all standards that were imported on this computer, for all projects."],
   specs: ["Takes a specification through the complete test process: coverage of its requirements by stories, draft stories for uncovered requirements, draft tests for every acceptance criterion, end-to-end tests, and grouping into epics and test sets. You review each step; nothing is created in Jira without your approval.",
-    "Requirements are recognised as sentences with shall, must or should (-malıdır, -melidir), as items with a number or ID such as REQ-012, or as rows of a requirements table. Only the requirements are stored, not the file."],
+    "Requirements are recognized as sentences with shall, must or should (-malıdır, -melidir), as items with a number or ID such as REQ-012, or as rows of a requirements table. Only the requirements are stored, not the file."],
   standards: ["Imports a standard that the product must comply with (for example MIL-STD or STANAG), with its rules, code tables, field formats, limits, procedures and figures. You select the chapters that apply; tests are designed for them with the clause and page they verify, and the conformance matrix shows the result of every clause.",
     "Tables, limits and procedures are turned into tests by fixed rules on this computer. AI is used only for written rules, and only for text that you allow to be sent. All tests are drafts until you approve them."],
-  stories: ["Identifies behaviour that no story describes: tests, NCRs and bugs without a linked story, epics whose description goes beyond their stories, and quality aspects (error handling, security, limits) that no story of a component covers.",
-    "Behaviour already described by a story is excluded. Stories are drafted only for the gaps you select, based on their evidence; nothing is created in Jira until you select Create in Jira."],
+  stories: ["Identifies behavior that no story describes: tests, NCRs and bugs without a linked story, epics whose description goes beyond their stories, and quality aspects (error handling, security, limits) that no story of a component covers.",
+    "Behavior already described by a story is excluded. Stories are drafted only for the gaps you select, based on their evidence; nothing is created in Jira until you select Create in Jira."],
   epics: ["Stories without an epic, including missing stories identified in this app. Each one is assigned to an existing epic, or a new epic is proposed for a group of them.", "Nothing changes in Jira until you accept a suggestion; deselect items that do not belong."],
   drafts: ["Everything the AI has drafted: tests of the analysis and of standards, stories and tests of specifications, and missing stories. Edit the drafts, request changes, approve or reject them, then add the approved ones to Jira. Rejections with a reason improve future drafts.",
     "The stories and tests of a specification can also be reviewed on its page. Both places show the same drafts. A missing story is created in Jira directly from its draft; you are asked first."],
@@ -1688,7 +1688,7 @@ const HELP = {
     "Failed tests lists every test whose last result is a failure, with its NCR or bug. Finished shows the runs finished in the period that is chosen under Filter."],
   signoff: ["Requirements are verified counts the requirements of the specifications that have a story in this release, and those of them whose tests have all passed. Requirements without any story are named and not counted. Standards are met counts the clauses that apply; a standard counts for every release until you leave it out of one under Requirements and standards. Both are advice; a failed test of them is not.",
     "Whether the release can go out. Stories are assigned by Fix Version; test executions, test plans and bugs by Fix Version or Affects Version. A check marked with ! does not prevent the release.",
-    "Suggested decision: No go if a critical bug or NCR is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks.",
+    "Suggested decision: No go if a critical NCR or bug is open, no test was run, results could not be read, or fewer than 80% of the executed tests passed; Go if all mandatory criteria are met; otherwise Go with known risks.",
     "Recommended tests under Test runs lists existing tests for the release: tests of its stories (must), tests of other stories in the same components, ranked by priority and NCR history (should and could), and regression tests for NCRs in those components. No data is sent to the AI."],
   compare: ["▲ and ▼ show the difference from the release to the left; percentages in points. Tests count with their latest result, stories with their current status in Jira."],
   ncrs: ["Open NCRs, and resolved ones until their fix is verified.", "The check looks at every resolved NCR: is there a verification test, is the root cause clear, is the corrective action specific, does a later NCR or bug report the same problem, and is a fix linked. A verification test is drafted for NCRs without one."],
@@ -2441,7 +2441,7 @@ function renderPickerList(list, query) {
     el("span", { class: "t" }, p.last_analysed ? ago(p.last_analysed) : ""));
   const out = [];
   if (pinned.length) out.push(el("div", { class: "grp" }, "★ My projects"), ...pinned.map(row));
-  if (recent.length) out.push(el("div", { class: "grp" }, "Recently analysed"), ...recent.map(row));
+  if (recent.length) out.push(el("div", { class: "grp" }, "Recently analyzed"), ...recent.map(row));
   if (rest.length) out.push(el("div", { class: "grp" }, q ? `Matches (${rest.length})` : `All projects (${rest.length})`), ...rest.slice(0, LIMIT).map(row));
   if (rest.length > LIMIT) out.push(el("div", { class: "grp" }, `${rest.length - LIMIT} more: type to narrow the list`));
   if (!out.length) out.push(el("div", { class: "empty" }, `No project matches "${query}".`));
@@ -2627,7 +2627,7 @@ function drawHome() {
 }
 // ------------------------------------------------------------ a project: where it stands, what is next, and all its pages
 const NEXT = { signoff: "Check the release", tracking: "See the test runs", ncrs: "See the NCRs", report: "See the tests", drafts: "Review the drafts", knowledge: "Answer the questions", fields: "Check the fields", sets: "See the test sets" };
-// The share of the stories with a test. Bugs are analysed like stories but are not counted as such, here and in the Portfolio.
+// The share of the stories with a test. Bugs are analyzed like stories but are not counted as such, here and in the Portfolio.
 const storyPct = t => t.stories == null ? Math.round(t.coverage_pct) : t.stories ? Math.round(100 * t.stories_covered / t.stories) : 0;
 const bugsIn = t => t?.stories < t?.requirements;
 const prjState = { key: "", data: null, timer: null, parts: {}, board: "", open: {} };
@@ -2738,7 +2738,7 @@ function drawProject() {
   if (none && bare) items.unshift({ cls: "bad", text: lost, label: "See the stories", go: go("report", "no_tests") });
   const again = async () => { if (await ask(["All stories are sent to the AI again, also those that have not changed.", "This is useful after changing the model or the test style. Your drafts are kept."], { title: "Analyze all stories again?", ok: "Analyze" })) analyze(true); };
   const start = el("div", { class: "card prj-start" }, el("h3", {}, "This project has not been analyzed yet"), el("p", {}, "The AI compares the stories of the project with its tests, shows what is not tested, and drafts the missing tests. Nothing is changed in Jira."),
-    el("button", { type: "button", class: "primary", ...(p.running ? { disabled: "" } : {}), onclick: () => analyze(false) }, p.running ? "Analysing…" : "Analyze project"));
+    el("button", { type: "button", class: "primary", ...(p.running ? { disabled: "" } : {}), onclick: () => analyze(false) }, p.running ? "Analyzing…" : "Analyze project"));
   const at = document.activeElement?.closest("#prj-board") ? "#prj-board select" : null;
   fill(box, t ? null : start,
     prjViews(boards.length > 1 ? el("span", { id: "prj-board" }, trkSel(prjState.board, [["", "All boards"], ...boards.map(b => [b, b])], v => { prjState.board = v; drawProject(); }, "Board")) : null),
@@ -2790,15 +2790,15 @@ function homeProjects(o) {
         l.length ? null : el("span", { class: "muted" }, homeState.waits ? "Reading Jira…" : "Nothing now")));
   };
   return el("div", { class: "card nw-g", id: "home-projects" }, el("div", { class: "nw-gh" }, el("b", {}, "My projects"), el("span", { class: "grow" }), el("span", { class: "muted" }, "What needs attention")), o.projects.map(row),
-    el("p", { class: "muted hw-n" }, h ? [el("span", { title: "Only new or changed stories are sent to the AI. The app must be open (it may be minimised) and the computer must not be in sleep mode." },
-        win ? `Analysed automatically ${every}, between ${o.auto_analyze_from} and ${o.auto_analyze_to}.` : `Analysed automatically ${every}.`), " ", settingsLink("Change")]
+    el("p", { class: "muted hw-n" }, h ? [el("span", { title: "Only new or changed stories are sent to the AI. The app must be open (it may be minimized) and the computer must not be in sleep mode." },
+        win ? `Analyzed automatically ${every}, between ${o.auto_analyze_from} and ${o.auto_analyze_to}.` : `Analyzed automatically ${every}.`), " ", settingsLink("Change")]
       : settingsLink("Turn on automatic analysis")));
 }
 
 // ------------------------------------------------------------ test lead view
 // All pinned projects at once: health, releases coming up, test plans and runs, a status report.
 const LEAD = { planShown: {}, portfolio: null, releases: null, plans: null, planFilter: { project: "", kind: "", who: null, open: true, order: "new" }, report: null };
-const LVL = { risk: "At risk", watch: "Watch", good: "On track", unknown: "Not analysed" };
+const LVL = { risk: "At risk", watch: "Watch", good: "On track", unknown: "Not analyzed" };
 // The status of every product and project, by item.
 async function loadStanding() { const p = LEAD.portfolio = await api("/api/lead/portfolio"); LEAD.by = new Map(p.projects.map(x => [x.id, x])); }
 const leadName = key => LEAD.by?.get(key)?.name || key;
@@ -2902,7 +2902,7 @@ function sevOrder(values) {
   const w = v => { const l = String(v).toLowerCase(); const i = SEV_WORDS.findIndex(x => l.includes(x)); return i < 0 ? 1e6 : i; };
   return vals.sort((a, b) => w(a) - w(b) || String(a).localeCompare(b));
 }
-// Colour of a level among `order` (most severe first): an even step from full red to pale.
+// Color of a level among `order` (most severe first): an even step from full red to pale.
 function sevColor(s, order) {
   if (isUnset(s)) return "var(--neutral-soft)";
   const i = Math.max(0, order.indexOf(s)), n = order.length;
@@ -3656,7 +3656,7 @@ async function loadNeeds() {
     if (onPage("lead-needs")) renderNeeds();
   });
 }
-// While a project is analysed, the page is drawn again with the progress.
+// While a project is analyzed, the page is drawn again with the progress.
 function followRuns(again) {
   clearTimeout(LEAD.follow);
   const page = PAGE;
@@ -3674,7 +3674,7 @@ const whyLine = l => l.length ? el("div", { class: "pt-why", title: l.map(tr1).j
 function statusCell(id) {
   const x = LEAD.by?.get(id), why = x?.health.reasons || [];
   if (!x) return el("span", { class: "muted" }, "…");
-  return el("span", { title: why.map(tr1).join("\n") || null }, lvl(x.health.level), x.running ? el("span", { class: "muted" }, ` Analysing… ${x.running.done}/${x.running.total}`) : null);
+  return el("span", { title: why.map(tr1).join("\n") || null }, lvl(x.health.level), x.running ? el("span", { class: "muted" }, ` Analyzing… ${x.running.done}/${x.running.total}`) : null);
 }
 // How many of these are at risk and so on: a part per level that occurs.
 const levelWords = ids => { const n = l => ids.filter(id => levelOf(id) === l).length, parts = [["risk", "at risk", "s-bad"], ["watch", "to watch", "s-mid"], ["good", "on track", "s-ok"], ["unknown", "not read", "muted"]].filter(([l]) => n(l)); return parts.map(([l, w, c], k) => [k ? el("span", { class: "muted" }, " · ") : "", el("span", { class: c }, `${n(l)} ${w}`)]); };
@@ -3688,7 +3688,7 @@ function ruleText() {
     el("p", {}, `At risk: fewer than ${t.coverage_risk}% of the stories have a test, at least ${t.failed_risk}% of the tests failed, or a resolved NCR recurred.`, t.critical_risk ? [" ", el("span", {}, `Also with ${t.critical_risk} or more open NCRs or bugs of the highest severity.`)] : null),
     el("p", {}, `Watch: fewer than ${t.coverage_watch}% of the stories have a test, at least ${t.failed_watch}% of the tests failed, at least ${t.ncrs_watch} NCRs are open, coverage decreased, or the data is older than ${t.stale_days} days.`),
     el("p", {}, el("button", { type: "button", class: "small", onclick: editLimits }, "Change the limits…")),
-    el("p", {}, "These figures are read from Jira. Recurring NCRs and decreasing coverage are only known for projects that were analysed with AI."),
+    el("p", {}, "These figures are read from Jira. Recurring NCRs and decreasing coverage are only known for projects that were analyzed with AI."),
     auto ? el("p", {}, `Projects are re-analysed automatically every ${auto} h.`) : null,
     el("p", {}, LEAD.portfolio.refresh === "off" ? "The Portfolio is not updated automatically." : LEAD.portfolio.refresh === "compare" ? "The Portfolio is read from Jira and compared every night." : "The Portfolio is read from Jira every night.", " ", el("a", { href: "#", onclick: e => { e.preventDefault(); openSettings(); } }, "Change"))];
 }
@@ -4765,6 +4765,8 @@ function impactSummary(v) {
   return el("div", { class: "card pt-card" }, sumTable(["Product", ["Affected capabilities"], "Capability groups", ["Problems"], "Affected projects"], el("tbody", {}, v.products.map(row))));
 }
 function renderImpact() {
+  // it is being read again: a click on the page from before
+  if (!PF.impact) return loadImpact();
   const v = PF.impact, box = $("#lead-impact"), go = of => { PF.of = of; PF.impact = null; loadImpact(); };
   const input = el("input", { type: "search", class: "search", placeholder: tr1("Story, test, NCR or bug, e.g. ABC-123"), "aria-label": tr1("Issue key"), translate: "no", value: PF.of, onkeydown: e => { if (e.key === "Enter") go(e.target.value.trim()); } });
   const why = r => [r.issues.map(t => el("div", { class: "pf-why" }, el("span", { class: "run " + (t.kind === "ncr" ? "fail" : "other") }, t.kind === "ncr" ? "NCR" : "Bug"), " ", jk(t.key), " ", el("span", { translate: "no" }, t.summary), t.severity ? el("span", { class: "muted pf-sub", translate: "no" }, ` ${t.severity}`) : null, t.how === "text" ? el("span", { class: "muted pf-sub", title: "Based on text similarity; there is no link in Jira." }, " assigned by text") : null)),
@@ -4946,7 +4948,7 @@ function renderReleases() {
       ["Next", [el("button", { type: "button", class: "small", title: "Which existing tests to run for this release", onclick: () => openReleasePage(x.version, x.project, "tests") }, "Tests for the release"), " ",
         el("button", { type: "button", class: "small", title: "Its stories, tests and test runs", onclick: () => openProject(x.project) }, "Open the project")]]]),
     x.reasons.length ? el("ul", { class: "rel-whys" }, x.reasons.map(t => el("li", {}, t))) : el("p", { class: "s-ok" }, "✓ Every story has a test, no open NCRs or bugs, no failed tests"),
-    x.analysed || !x.stories ? null : el("p", { class: "muted pf-sub" }, "Whether a story has a test is taken from the links in Jira: the project has not been analysed with AI."),
+    x.analysed || !x.stories ? null : el("p", { class: "muted pf-sub" }, "Whether a story has a test is taken from the links in Jira: the project has not been analyzed with AI."),
     el("div", { class: "rel-lists" },
       list("Stories without a test", x.without_tests, i => issue(i, i.status ? el("span", { class: "muted" }, i.status) : null)),
       list("Weakly covered", x.weak, i => issue(i, i.coverage_score != null ? el("span", { class: "muted" }, `score ${i.coverage_score}`) : null)),
@@ -5115,7 +5117,7 @@ function renderPlans() {
       return el("details", { class: "card pgroup" + (label === "Overdue" ? " late" : ""), ...(open ? { open: "" } : {}) },
         el("summary", {}, el("span", {}, label), el("span", { class: "seg-n" }, list.length)),
         rows, foot);
-    }), found.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The issue types are defined in Settings → Tests and executions (default: \"Test Plan\" and \"Test Execution\"; types with similar names are also recognised)."));
+    }), found.length ? null : el("div", { class: "empty" }, r.items.length ? "No items match the filters." : "No test plans or executions found. The issue types are defined in Settings → Tests and executions (default: \"Test Plan\" and \"Test Execution\"; types with similar names are also recognized)."));
   };
   draw();
   const projectSelect = () => { const s = trkSel(f.project, [["", tr1("All projects")], ...projects.map(p => [p, leadName(p)]).sort((a, b) => a[1].localeCompare(b[1]))], v => { f.project = v; LEAD.planShown = {}; renderPlans(); }, "Project"); s.setAttribute("translate", "no"); return s; };
@@ -5278,7 +5280,7 @@ async function trendCard(key) {
   svg.append(hit);
   wrap.append(svg, tip);
   const table = el("details", {}, el("summary", { class: "muted", style: "font-size:12px;cursor:pointer" }, "Show as table"),
-    el("table", {}, el("tr", {}, el("th", {}, "Analysed"), ...SERIES.map(s => el("th", {}, s.name)), el("th", {}, "Stories"), el("th", {}, "No test")),
+    el("table", {}, el("tr", {}, el("th", {}, "Analyzed"), ...SERIES.map(s => el("th", {}, s.name)), el("th", {}, "Stories"), el("th", {}, "No test")),
       [...pts].reverse().slice(0, 200).map(p => el("tr", {}, el("td", {}, new Date(p.t).toLocaleString(LOC())), ...SERIES.map(s => el("td", {}, p.h.totals[s.k] ?? "–")),
         el("td", {}, p.h.totals.requirements), el("td", {}, p.h.categories?.no_tests?.count ?? "–")))));
   return foldRow("trend", "Coverage over time", null, plural(pts.length, "analysis", "analyses"), el("div", { class: "trend" },
@@ -5401,7 +5403,7 @@ async function loadFields() {
   fill($("#fields"), dataBar(),
     el("div", { class: "toolbar" },
       pick("field", st.field, [["", "All fields"], ...Object.entries(FIELDS).map(([k, l]) => [k, `${l} (${counts[k]})`])]),
-      pick("kind", st.kind, [["", "All issue types"], ["story", "Stories & bugs"], ["ncr", "NCRs"], ["test", "Tests"]]),
+      pick("kind", st.kind, [["", "All issue types"], ["story", "Stories and bugs"], ["ncr", "NCRs"], ["test", "Tests"]]),
       pick("status", st.status, [["open", "To review"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["", "All"]]),
       el("span", { class: "muted" }, `${rows.length} shown`),
       openRows.length ? el("select", { title: "Selects the suggestions shown with the highest confidence, to apply them together",
@@ -5448,7 +5450,7 @@ async function watchVerify() {
   if (!box) return;
   if (p.state === "idle" || verifyState.closed === key + p.started_at) { fill(box); return; }
   const running = p.state === "running";
-  fill(box, jobRow(p, { done: "✓ NCR check finished", cancelled: "NCR check cancelled", failed: "✗ NCR check failed" }, [p.total ? `${p.done} of ${p.total} resolved NCRs` : "", p.reused ? `${p.reused} unchanged since the last check` : "", p.failed ? `${p.failed} could not be checked` : ""], `/api/projects/${key}/verify/cancel`, () => { verifyState.closed = key + p.started_at; fill(box); }));
+  fill(box, jobRow(p, { done: "✓ NCR check finished", cancelled: "NCR verification cancelled", failed: "✗ NCR check failed" }, [p.total ? `${p.done} of ${p.total} resolved NCRs` : "", p.reused ? `${p.reused} unchanged since the last check` : "", p.failed ? `${p.failed} could not be checked` : ""], `/api/projects/${key}/verify/cancel`, () => { verifyState.closed = key + p.started_at; fill(box); }));
   if ($("#verify-btn")) $("#verify-btn").disabled = running;
   if (running) verifyState.timer = setTimeout(watchVerify, 1500);
   else if (p.state === "done" && !verifyState.shown[key + p.started_at]) {
@@ -6021,8 +6023,8 @@ const CMP_ROWS = [
   ["Tests", n => n.tests, n => plural(n.executions, "execution"), 0],
   ["Tests run", n => n.tests_run_pct, n => `${n.tests_run} of ${n.tests}`, 1],
   ["Pass rate", n => n.pass_rate, n => n.failed ? `${n.failed} failed` : "", 1, "Passed tests out of those that were run; each test counts with its latest result"],
-  ["Bugs and NCRs"],
-  ["Found", n => n.found.total, null, 0, "Bugs and NCRs with this release as Fix Version or Affects Version"],
+  ["NCRs and bugs"],
+  ["Found", n => n.found.total, null, 0, "NCRs and bugs with this release as Fix Version or Affects Version"],
   ["NCRs", n => n.found.ncrs, null, -1],
   ["Critical", n => n.found.critical, null, -1],
   ["Found after the release", n => n.released ? n.found.after_release : null, null, -1, "Created after its release date"],
@@ -6441,7 +6443,7 @@ function execList(d, execs) {
       el("span", { class: "grow" }), el("button", { type: "button", class: "primary", onclick: () => openPlan(show === "failed" && failing.length ? { src: "failed" } : {}) }, "Plan a test run…")),
     show === "failed" ? failedList(failing, x) : groups.length ? groups.map((g, i) => card(g, !i)) :
       el("div", { class: "empty" }, show === "done" ? "No test run was finished in this period." : execs.length ? "No open test runs." :
-        d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The issue types are defined in Settings → Tests and executions (default: \"Test Execution\"; types with similar names are also recognised)."),
+        d.version ? `No test executions in release ${d.version}.` : "No open test executions, and none updated in this period. The issue types are defined in Settings → Tests and executions (default: \"Test Execution\"; types with similar names are also recognized)."),
     folds(plans.length ? foldRow("trk:plans", "Test plans", plans.length, null, el("table", { class: "lines" }, el("tbody", {}, plans.map(p => el("tr", {}, el("td", { class: "main" }, el("div", { class: "one-l" }, lineName(p.key, p.summary))), el("td", {}, el("span", { class: "status" }, p.status))))))) : null),
     execs.length && !x.with_runs ? el("p", { class: "muted", style: "font-size:12px" }, "Results are read from Xray (Data Center / Server, or Cloud with an Xray API key in Settings → Jira). Without them only the executions and their linked tests are listed.") : null];
 }
@@ -6473,7 +6475,10 @@ function execRow(i) {
 
 // ---- one run: what is still to do comes first
 const EXEC_VIEWS = [["open", "To do", t => notRun(t)], ["fail", "Failed", t => t.result === "fail"], ["pass", "Passed", t => t.result === "pass"], ["all", "All", () => true]];
-const EXEC_MORE = [["other", "Blocked / other", t => t.result === "other"], ["changed", "Changed since the previous run", t => !!t.change]];
+const EXEC_MORE = [["other", "Blocked / other", t => t.result === "other"], ["noted", "Passed, with an open NCR or bug", t => !!openNote(t)], ["changed", "Changed since the previous run", t => !!t.change]];
+// A test that passed although an NCR or bug of it is open: it is passed, and that is said beside it.
+const noteOf = l => { const n = l.filter(d => d.ncr).length, b = l.length - n; return !l.length ? "" : n && b ? "NCR and bug open" : n > 1 ? "NCRs open" : n ? "NCR open" : b > 1 ? "bugs open" : "bug open"; };
+const openNote = t => t.result === "pass" ? noteOf((t.defects || []).filter(d => !d.done)) : "";
 function runSmall(x) {
   trkState.running = true;
   Object.assign(runState, { exec: x.key, over: null, test: null, data: null, rec: null, error: "", filter: "all", report: null, sending: "", saved: "" });
@@ -6488,15 +6493,16 @@ function execView(x, execs) {
   const view = id => { trkState.execFilter = id; renderTracking(); };
   const csv = () => {
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [["Test", "Summary", "Result", "Previous run", "Last execution", "Components", "Priority", "Defects / NCRs"].map(q).join(",")]
+    const lines = [["Test", "Summary", "Result", "Previous run", "Last execution", "Components", "Priority", "NCRs and bugs"].map(q).join(",")]
       .concat(rows.map(t => [t.test, t.summary, t.status, t.previous?.status || "", t.previous?.execution || "", t.components.join("; "), t.priority, t.defects.map(d => d.key).join("; ")].map(q).join(",")));
     saveBlob(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" }), `${x.key}-results.csv`);
   };
   const copyKeys = () => { const t = rows.map(t => t.test).join(", "); navigator.clipboard?.writeText(t).then(() => msg(`${plural(rows.length, "test key")} copied.`), () => copyBox(t)); };
   const short = s => s.length > 60 ? s.slice(0, 58) + "…" : s, bad = t => t.result === "fail" || t.result === "other";
   const act = t => !x.results ? null : t.check && notRun(t) ? el("button", { type: "button", class: "small", title: "Its story changed after the test was written", onclick: () => checkTests(t.check, [t.test]) }, "Check")
-    : bad(t) ? el("button", { type: "button", class: "small bug-btn", onclick: () => bugDialog(x, t), title: "Draft a bug report for this failure with AI, check it, then create it in Jira linked to the test" }, "Report NCR…")
-    : notRun(t) ? el("button", { type: "button", class: "small", onclick: () => startRun(x, t.test) }, t.result === "executing" ? "Continue ›" : "Run ›") : null;
+    : bad(t) ? el("button", { type: "button", class: "small bug-btn", onclick: () => bugDialog(x, t), title: "Draft an NCR or bug for this failure with AI, check it, then create it in Jira linked to the test" }, "Report NCR…")
+    : notRun(t) ? el("button", { type: "button", class: "small", onclick: () => startRun(x, t.test) }, t.result === "executing" ? "Continue ›" : "Run ›")
+    : t.result === "pass" ? el("button", { type: "button", class: "linkish", onclick: () => bugDialog(x, t, { passed: true }), title: "Report an issue noticed in this test. The test stays passed." }, "Report NCR…") : null;
   const seg = ([id, l]) => el("button", { type: "button", class: f === id ? "on" : "", "aria-pressed": String(f === id), onclick: () => view(id) }, l, el("span", { class: "seg-n" }, count(id)));
   const extra = EXEC_MORE.filter(([id]) => count(id)), go = !x.results || !x.tests.length ? null
     : left && next ? el("button", { type: "button", class: "primary", onclick: () => startRun(x), title: "Run the tests step by step, record the results and add screenshots. Results are written to Xray when you send them." }, "Run the next test ›")
@@ -6524,15 +6530,15 @@ function execView(x, execs) {
       x.results && failed.length ? el("button", { type: "button", ...(left ? {} : { class: "primary" }), onclick: () => openPlan({ src: "pick", tests: failed, name: `${tr1("Re-test")}: ${x.summary}`.slice(0, 250), version: x.fix_versions?.[0] || "", sprint: of?.kind === "sprint" && of.state !== "closed" ? { id: of.id, name: of.name, state: of.state, end: of.end } : null, about: `Re-test of ${x.key}` }), title: "A new test run with only the failed and blocked tests" }, `Re-test ${failed.length} failed…`) : null,
       menuBtn("More ▾", [x.results && x.tests.length ? { label: "Import automated results…", hint: "From a JUnit XML file. You review them before anything is recorded.", onclick: async () => { await startRun(x); chooseResults(x); } } : null, { label: "Download CSV", hint: "The tests shown", onclick: csv }, { label: "Copy keys", hint: "The keys of the tests shown", onclick: copyKeys }])),
     x.tests.length ? (rows.length ? el("table", { class: "pf lines", id: "exec-tests" },
-        el("thead", {}, el("tr", {}, ["Test", "Stories", x.results ? "Result" : null, "Defects / NCRs", ""].filter(h => h != null).map(h => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ["Test", "Stories", x.results ? "Result" : null, "NCRs and bugs", ""].filter(h => h != null).map(h => el("th", {}, h)))),
         rows.map(t => lineRow(`run:${x.key}:${t.test}`, [
           [lineName(t.test, t.summary || tr1("(summary not read)")), t.check ? el("span", { class: "chg s-mid", title: `The story ${t.check} changed after the test was written` }, notRun(t) ? "⚠ Check the test first" : "⚠ Story changed") : null],
           t.stories?.length ? t.stories.slice(0, 2).map((k, i) => [i ? ", " : "", jk(k)]).concat(t.stories.length > 2 ? ` +${t.stories.length - 2}` : []) : el("span", { class: "muted" }, "–"),
-          x.results ? [runPill(t.status, t.result), t.change === "new_failure" ? el("span", { class: "chg bad" }, " ▼ new failure") : t.change === "fixed" ? el("span", { class: "chg ok" }, " ▲ fixed") : null] : null,
+          x.results ? [runPill(t.status, t.result), t.change === "new_failure" ? el("span", { class: "chg bad" }, " ▼ new failure") : t.change === "fixed" ? el("span", { class: "chg ok" }, " ▲ fixed") : null, openNote(t) ? [" ", el("span", { class: "chg s-mid", title: "The test passed. The issue reported with it is still open." }, openNote(t))] : null] : null,
           t.defects.length ? t.defects.slice(0, 2).map((d, i) => [i ? ", " : "", el("span", { title: `${d.type}: ${d.summary}` }, jk(d.key))]).concat(t.defects.length > 2 ? ` +${t.defects.length - 2}` : []) : el("span", { class: "muted" }, "–"),
           el("td", { class: "acts-c" }, act(t))].filter(c => c != null),
           () => facts([["No.", x.tests.indexOf(t) + 1], ["Previous run", t.previous ? [runPill(t.previous.status, t.previous.result), " ", el("a", { href: "#", title: `Open ${t.previous.execution}`, onclick: e => { e.preventDefault(); openExecution(t.previous.execution); } }, t.previous.execution)] : null],
-            ["Components", own(t.components.join(", "))], ["Priority", own(t.priority)], ["Defects / NCRs", t.defects.length ? t.defects.map(d => el("div", {}, jk(d.key), " ", own(d.summary), " ", el("span", { class: "muted" }, d.done ? "resolved" : d.status || d.type))) : null]]),
+            ["Components", own(t.components.join(", "))], ["Priority", own(t.priority)], ["NCRs and bugs", t.defects.length ? t.defects.map(d => el("div", {}, jk(d.key), " ", own(d.summary), " ", el("span", { class: "muted" }, d.done ? "resolved" : d.status || d.type))) : null]]),
           { cls: "res-" + t.result, text: [t.test, t.summary, t.status, (t.stories || []).join(" "), t.components.join(" "), t.defects.map(d => d.key + " " + d.summary).join(" ")].join(" ") }))) :
         el("div", { class: "empty" }, "No tests with this result."))
       : el("div", { class: "empty" }, "This execution has no tests yet."),
@@ -6870,8 +6876,9 @@ function drawRunMain() {
     el("div", { class: "bug-f" }, el("span", {}, "Screenshots and logs"),
       filesBox(d.files, { add: l => addRunFiles(l), remove: dropRunFile, hint: "Paste a screenshot with Ctrl+V, or drop files here. They are added to the test run when you send the result." })),
     el("div", { class: "bug-actions run-acts" },
-      draft ? el("button", { id: "run-bug", onclick: reportFromRun, title: "The bug or NCR you left for later" }, "Open the report draft…")
-        : kind === "fail" || kind === "other" ? el("button", { id: "run-bug", onclick: reportFromRun, title: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files" }, "Report a bug or NCR…") : null,
+      draft ? el("button", { id: "run-bug", onclick: reportFromRun, title: "The NCR or bug you left for later" }, "Open the report draft…")
+        : kind === "fail" || kind === "other" ? el("button", { id: "run-bug", onclick: reportFromRun, title: "Draft an NCR or bug for this failure with AI, from the failed step, your note and the files" }, "Report NCR…")
+        : kind === "pass" && failedStep < 0 ? el("button", { id: "run-bug", onclick: reportFromRun, title: "Report an issue noticed in this test. The test stays passed." }, "Report an NCR, test passed…") : null,
       (rec.defects || []).length ? el("span", {}, el("span", { class: "muted" }, "Reported:"), " ", rec.defects.map((k, i) => [i ? ", " : "", jk(k)])) : null,
       d.recorded ? el("button", { class: "linkish", onclick: unsent ? discard : again }, unsent ? "Discard result" : "Run again") : !notRun({ result: d.kind }) ? el("button", { class: "linkish", onclick: again }, "Run again") : null,
       el("span", { class: "grow" }), el("span", { id: "run-saved", class: "muted" }, r.saved || (d.sent_at ? "Sent to Xray." : unsent ? "Kept in the app, not sent to Xray yet." : "")),
@@ -6882,11 +6889,12 @@ const runDraft = test => (runState.over?.reports || []).find(o => o.test === tes
 async function reportFromRun() {
   const x = trkState.execData, r = runState, d = r.data, rec = r.rec, test = r.test, bad = s => !!s && ["fail", "other"].includes(statusKind(r.over.statuses.step, s.status));
   if (!d) return;
-  const i = SMALL && bad(rec.steps[SM.step]) ? SM.step : rec.steps.findIndex(bad);
+  const failed = rec.steps.findIndex(bad), passed = failed < 0 && statusKind(r.over.statuses.run, rec.status) !== "fail" && statusKind(r.over.statuses.run, rec.status) !== "other";
+  const i = SMALL && (bad(rec.steps[SM.step]) || passed && rec.steps[SM.step]) ? SM.step : failed;
   let kept = null;
   try { if (runDraft(test)) kept = await api(`${runBase()}/${test}/report`); } catch (e) { return msg("Error: " + e.message); }
   const keep = v => { r.over.reports = (r.over.reports || []).filter(o => o.test !== test).concat(v ? [{ test, summary: v.d.draft.summary, type: v.d.issue_type }] : []); drawRunMain(); drawRunList(); };
-  bugDialog(x, { test, summary: d.summary }, { run: true, ncr: SMALL, kept, steps: d.steps, files: d.files, step: i + 1, actual: (i >= 0 ? rec.steps[i].note : "") || rec.comment, keep,
+  bugDialog(x, { test, summary: d.summary }, { run: true, ncr: SMALL, passed, kept, steps: d.steps, files: d.files, step: i + 1, actual: (i >= 0 ? rec.steps[i].note : "") || rec.comment, keep,
     done: key => { rec.defects = [...(rec.defects || []), key]; trkState.stale = true; keepRun(true); keep(null); } });
 }
 async function openRunDraft(test) {
@@ -7078,7 +7086,7 @@ function drawSmall() {
   const files = mine.length ? el("div", { class: "sw-files" }, mine.map(f => el("div", {}, isPicture(f) ? el("button", { type: "button", class: "file-pic", title: "Show the picture", "aria-label": `Show ${f.name}`, onclick: () => showPicture(f) }, el("img", { src: fileUrl(f), alt: "" })) : el("span", { class: "file", translate: "no" }, f.name),
     f.sent_at ? null : el("button", { type: "button", class: "rm", title: "Remove", "aria-label": "Remove " + f.name, onclick: () => dropRunFile(f) }, "×")))) : null;
   const shot = window.desktopApp?.shot ? link("Screenshot", e => { SM.shot = true; e.target.disabled = true; askSmall("shot"); }, "Cut out a part of the screen. Ctrl+V adds a picture as well.") : [input, link("Add picture…", () => input.click(), "Ctrl+V adds a picture as well.")];
-  const report = runDraft(r.test) || (s ? bad : ["fail", "other"].includes(rk)) ? el("button", { type: "button", id: "sm-report", onclick: reportFromRun }, runDraft(r.test) ? "Open NCR draft" : "Report NCR…") : null;
+  const report = runDraft(r.test) || (s ? bad : ["fail", "other"].includes(rk)) || failed < 0 && (s ? kind : rk) === "pass" ? el("button", { type: "button", id: "sm-report", onclick: reportFromRun }, runDraft(r.test) ? "Open NCR draft" : "Report NCR…") : null;
   const again = async () => {
     if (!(await ask("Your results and notes for this test are removed. Files are kept.", { title: "Start again?", ok: "Start again", danger: true }))) return;
     r.rec = structuredClone(d.start); r.rec.defects = rec.defects; r.rec.steps.forEach(o => { o.status = ""; }); r.rec.status = ""; d.outdated = false;
@@ -7258,8 +7266,8 @@ function afterSend(x, sent) {
   if (SMALL) { SM.sent += sent; SM.view = "end"; return msg(`${plural(sent, "result")} sent to Xray.`); }
   const said = `${plural(sent, "result")} sent to Xray.`, bare = runState.over.recorded.filter(o => o.sent_at && o.kind === "fail" && !(o.defects || []).length && !(x.tests.find(t => t.test === o.test)?.defects || []).length);
   const left = x.tests.filter(t => notRun(t)).length, rel = x.fix_versions?.[0];
-  if (bare.length) return nextStep(said, [{ label: bare.length === 1 ? `Report ${bare[0].test}…` : "Report the first one…", hint: "Draft a bug or NCR for this failure with AI, from the failed step, your note and the files",
-    onclick: async () => { await pickRunTest(bare[0].test); $("#run-bug")?.click(); } }], `${plural(bare.length, "failed test")} without a bug or NCR: ${bare.map(o => o.test).join(", ")}.`);
+  if (bare.length) return nextStep(said, [{ label: bare.length === 1 ? `Report ${bare[0].test}…` : "Report the first one…", hint: "Draft an NCR or bug for this failure with AI, from the failed step, your note and the files",
+    onclick: async () => { await pickRunTest(bare[0].test); $("#run-bug")?.click(); } }], `${plural(bare.length, "failed test")} without an NCR or bug: ${bare.map(o => o.test).join(", ")}.`);
   if (left) return nextStep(said, [], `${plural(left, "test")} left to run.`);
   nextStep(said, [rel ? { label: "Check the release", onclick: () => openReleasePage(rel) } : null, { label: "Back to the execution", onclick: leaveRun }], "All tests of this execution have a result.");
 }
@@ -7684,7 +7692,7 @@ function drawRepTest(box, t) {
   const last = t.runs[0];
   fill(box,
     el("div", { class: "rp-h" }, jk(key), title, t.status ? el("span", { class: "status", translate: "no" }, t.status) : null, drop, save),
-    row.old ? el("p", { class: "rp-p muted" }, el("span", {}, "Labelled as obsolete: it is not listed with the other tests and covers no story."), " ", el("button", { type: "button", class: "linkish", onclick: () => repObsolete([key], false) }, "Use again…")) : null, note,
+    row.old ? el("p", { class: "rp-p muted" }, el("span", {}, "Labeled as obsolete: it is not listed with the other tests and covers no story."), " ", el("button", { type: "button", class: "linkish", onclick: () => repObsolete([key], false) }, "Use again…")) : null, note,
     el("div", { class: "rp-2" }, el("div", {},
       t.steps_fixed ? [el("p", { class: "muted rp-p" }, t.steps_fixed), t.steps.length ? stepsTable(t.steps) : null] : ed.box, ai?.box,
       t.steps_in === "description" ? el("p", { class: "muted rp-foot" }, "The steps of this test are part of its description. Only that part of the description is changed.") : null,
@@ -8102,6 +8110,7 @@ function storyChain(x) {
   out.push(x.run === "failed" ? chip("Failed", "r") : chip("Run", x.run === "none" ? "" : x.run === "part" ? "a p" : "a", x.run === "part" ? "Not all tests have a result" : CHAIN_WORDS[x.run]));
   if (x.run !== "failed") out.push(chip("Passed", x.end === "passed" ? "g" : "", x.end === "passed" ? null : CHAIN_WORDS.none));
   else if (x.end === "fixed") out.push(chip("Fixed", "a"));
+  if (x.noted?.length) out.push(chip(noteOf(x.noted), "a"));
   return el("span", { class: "cs-l" }, out);
 }
 // What is needed, in a few words.
@@ -8231,7 +8240,7 @@ function renderSprint() {
         ["Time used", sp.state === "active" && elapsed != null ? el("div", { class: "spr-time" }, meter(elapsed, `${elapsed}%`)) : null], ["Done", `${k.done} of ${k.stories}`]]),
         d.other ? el("p", { class: "muted spr-hint" }, `${plural(d.other, "other issue")} in the sprint (tasks and similar) are not shown.`) : null]) : null),
     !d.analysed || (!d.results && !d.results_note) ? el("p", { class: "muted spr-hint" },
-      !d.analysed ? el("span", {}, "Analyse the project to see how well each story's tests cover it.") : null, " ",
+      !d.analysed ? el("span", {}, "Analyze the project to see how well each story's tests cover it.") : null, " ",
       !d.results && !d.results_note ? el("span", {}, "Test results come from the project's test executions (Xray).") : null) : null);
 }
 
@@ -8312,8 +8321,10 @@ async function bugDialog(x, t, pre = {}) {
   // pre.run: opened while the test is run, so the draft can be left for later; pre.kept: such a draft
   const key = project(), st = { step: pre.step || 0, actual: pre.actual || "", environment: "", files: [...(pre.files || [])] };
   if (pre.kept) Object.assign(st, { step: pre.kept.step, actual: pre.kept.actual, environment: pre.kept.environment });
+  // the test passed: an issue noticed beside its expected results
+  const passed = pre.kept ? !!pre.kept.d?.passed : !!pre.passed;
   const body = el("div", { class: "bug-body" }), keptAt = `/api/projects/${key}/executions/${x.key}/run/${t.test}/report`;
-  const dlg = el("dialog", { class: "bugdlg" + (SMALL ? " sw-dlg" : ""), "aria-label": `Report a bug found by ${t.test}` });
+  const dlg = el("dialog", { class: "bugdlg" + (SMALL ? " sw-dlg" : "") + (passed ? " ok-run" : ""), "aria-label": `Report a bug found by ${t.test}` });
   let draftNow = null;  // the draft as it is on the page, once there is one
   const keep = async () => { if (draftNow) { const v = draftNow(); await api(keptAt, { method: "PUT", body: JSON.stringify(v) }); pre.keep(v); } };
   const later = async () => {
@@ -8328,7 +8339,7 @@ async function bugDialog(x, t, pre = {}) {
     if (SMALL) { e.preventDefault(); return close(); }
     if (!dirty()) return;
     e.preventDefault();
-    ask(pre.kept ? "The draft stays as it was kept before." : "Your description and the draft are lost.", { title: "Discard this bug report?", ok: "Discard", danger: true }).then(y => y && dlg.close());
+    ask(pre.kept ? "The draft stays as it was kept before." : "Your description and the draft are lost.", { title: "Discard this report?", ok: "Discard", danger: true }).then(y => y && dlg.close());
   });
   dlg.addEventListener("close", () => { SM.keep = null; if (!pre.run) freeFiles(st.files); dlg.remove(); });
   // screenshots and logs, in both steps of the dialog
@@ -8351,8 +8362,9 @@ async function bugDialog(x, t, pre = {}) {
   if (SMALL) dlg.append(el("div", { class: "sw-top" }, el("button", { type: "button", class: "linkish", onclick: close }, "‹ Back to the test")),
     el("div", { class: "sw-title" }, el("span", {}, "New report"), " · ", jk(t.test), st.step ? [", ", el("span", {}, `step ${st.step}`)] : null), body);
   else dlg.append(
-    el("div", { class: "bug-top" }, el("h2", {}, "Report a bug or NCR"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
-    el("p", { class: "muted bug-of" }, el("span", {}, "Failed test:"), " ", jk(t.test), " ", el("span", { translate: "no" }, t.summary || ""), " · ", el("span", {}, "Execution:"), " ", jk(x.key)),
+    el("div", { class: "bug-top" }, el("h2", {}, "Report an NCR or bug"), el("button", { class: "linkish", "aria-label": "Close", title: "Close", onclick: close }, "✕")),
+    el("p", { class: "muted bug-of" }, el("span", {}, passed ? "Passed test:" : "Failed test:"), " ", jk(t.test), " ", el("span", { translate: "no" }, t.summary || ""), " · ", el("span", {}, "Execution:"), " ", jk(x.key)),
+    passed ? el("p", { class: "muted bug-of" }, "The result of the test stays Passed. The report says that the issue was noticed while the test was run.") : null,
     body);
   document.body.append(dlg);
   dlg.showModal();
@@ -8377,7 +8389,7 @@ async function bugDialog(x, t, pre = {}) {
       go.disabled = own.disabled = true; bad.hidden = true; if (!manual) go.textContent = "Drafting…";
       try {
         review(await api(`/api/projects/${key}/bugs/draft`, { method: "POST", ai: manual ? "" : "The AI is drafting the report…",
-          body: JSON.stringify({ test: t.test, execution: x.key, step: st.step, actual: st.actual, environment: st.environment, manual }) }));
+          body: JSON.stringify({ test: t.test, execution: x.key, step: st.step, actual: st.actual, environment: st.environment, passed, manual }) }));
       } catch (e) {
         fill(bad, el("span", {}, e.message), manual ? null : [" ", el("span", {}, "You can write the report yourself.")]); bad.hidden = !!e.stopped;
         go.disabled = own.disabled = false; go.textContent = "Draft the report with AI";
@@ -8385,12 +8397,12 @@ async function bugDialog(x, t, pre = {}) {
     }
     const pickStep = n => e => { st.step = n; body.querySelectorAll(".bug-step").forEach(l => l.classList.toggle("on", l.contains(e.target))); };
     fill(body,
-      SMALL && (st.step || !steps.length) ? null : steps.length ? el("fieldset", { class: "bug-steps" }, el("legend", {}, "Which step failed?"),
+      SMALL && (st.step || !steps.length) ? null : steps.length ? el("fieldset", { class: "bug-steps" }, el("legend", {}, passed ? "At which step was it noticed?" : "Which step failed?"),
         [[0, null], ...steps.map((s, i) => [i + 1, s])].map(([n, s]) => el("label", { class: "bug-step" + (st.step === n ? " on" : "") },
           el("input", { type: "radio", name: "bugstep", ...(st.step === n ? { checked: "" } : {}), onchange: pickStep(n) }),
           s ? el("span", {}, el("b", {}, `${n}. `), el("span", { translate: "no" }, s.action), s.expected ? el("span", { class: "muted", translate: "no" }, " → " + s.expected) : null)
-            : el("span", {}, "Unknown / several steps")))) :
-        el("p", { class: "muted", style: "margin:0" }, "The test's steps could not be read: describe where it failed."),
+            : el("span", {}, passed ? "No particular step" : "Unknown / several steps")))) :
+        el("p", { class: "muted", style: "margin:0" }, passed ? "The test's steps could not be read: describe where you noticed it." : "The test's steps could not be read: describe where it failed."),
       el("label", { class: "bug-f" }, el("span", {}, "What happened?"), what),
       el("label", { class: "bug-f" }, el("span", {}, "Environment (optional)"), env),
       filesAt, bad,
@@ -8401,7 +8413,7 @@ async function bugDialog(x, t, pre = {}) {
 
   // 2. check and create
   function review(d) {
-    if (pre.ncr && !pre.kept && d.ncr_types?.length) d.issue_type = d.ncr_types[0];
+    if ((pre.ncr || passed) && !pre.kept && d.ncr_types?.length) d.issue_type = d.ncr_types[0];
     const dr = d.draft, comps = new Set(dr.components);
     const labels = [...(d.labels || [])], affects = [...(d.affects_versions || [])];
     const opts = (list, cur, none) => [...(none ? [["", none]] : []), ...list.map(v => [v, v])]
@@ -8485,12 +8497,12 @@ async function bugDialog(x, t, pre = {}) {
         summary: f.summary.value.trim(), steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean),
         expected: f.expected.value.trim(), actual: f.actual.value.trim(), environment: f.environment.value.trim(),
         severity: (f.severity?.value || "").trim(), priority: f.priority?.value || "", components: [...comps], reason: dr.reason,
-        labels: [...labels], affects_versions: [...affects] };
-      if (!b.summary) { f.summary.focus(); return msg("The bug needs a summary."); }
+        labels: [...labels], affects_versions: [...affects], passed };
+      if (!b.summary) { f.summary.focus(); return msg("Enter a summary first."); }
       if (sevNeeded && !b.severity) { f.severity.focus(); return msg("Choose a severity: your Jira requires one for this issue type."); }
       const ok = await ask([`"${b.summary}"`,
         ...links().map(l => `Link: ${l.text} ${l.key}`),
-        `Added to the run of ${t.test} in ${x.key} where Xray allows it.`,
+        `Added to the run of ${t.test} in ${x.key} where Xray allows it.`, passed ? "The result of the test stays Passed." : "",
         ...(f.severity ? [b.severity ? `Severity: ${b.severity}.` : "No severity."] : []),
         b.labels.length ? `Labels: ${b.labels.join(", ")}.` : "No labels.",
         b.affects_versions.length ? `Affects Version/s: ${b.affects_versions.join(", ")}.` : "No Affects Version/s.",
@@ -8745,7 +8757,7 @@ function ncrView(d) {
 }
 
 // ------------------------------------------------------------ missing stories
-// Behaviour that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
+// Behavior that is tested (tests linked to no story), reported (NCRs, bugs linked to no story) or
 // promised by an epic, but written down in no story. The AI drafts a story from the evidence only;
 // nothing goes to Jira before "Create in Jira".
 const stState = { data: null, project: null, timer: null, shown: {}, closed: null, view: "todo", busy: {}, split: {}, merge: {}, evOpen: {}, q: "", rows: new Set() };
@@ -9132,7 +9144,7 @@ function renderStories() {
   if (stState.mode === "epics") return renderEpics();
   const d = stState.data, box = $("#stories");
   if (!d) { setCount("stories", 0);
-    return fill(box, storyViews(), el("div", { id: "stories-job" }), el("div", { class: "empty" }, el("p", {}, "Identifies behaviour described by tests, NCRs, bugs and epics but by no story. Stories are then drafted for the items you select."),
+    return fill(box, storyViews(), el("div", { id: "stories-job" }), el("div", { class: "empty" }, el("p", {}, "Identifies behavior described by tests, NCRs, bugs and epics but by no story. Stories are then drafted for the items you select."),
       el("button", { class: "primary find-btn", onclick: startStories }, "Find missing stories"))); }
   const gaps = d.gaps || [], c = d.counts || {};
   const by = s => gaps.filter(g => g.status === s);
@@ -9653,7 +9665,7 @@ function specLeft(doc) {
   const body = el("tbody", {}), foot = pagedList(body, list, l => el("tr", {}, el("td", { style: "white-space:nowrap" }, LEFT_WHY[l.why] || l.why),
     el("td", { class: "sp-text" }, l.section ? el("div", { class: "sp-sec", translate: "no" }, l.section) : null, el("div", { translate: "no" }, l.text)),
     el("td", { class: "sp-acts" }, el("button", { class: "small", onclick: () => reqDo(doc, "POST", { to: [{ text: l.text, section: l.section }] }, "Requirement added.") }, "Add as a requirement"))), { page: 100, shown: spState.drawn.left ||= {} });
-  return [el("p", { class: "muted", style: "margin:0 0 8px" }, "These parts of the document were not recognised as requirements. Add them where needed."),
+  return [el("p", { class: "muted", style: "margin:0 0 8px" }, "These parts of the document were not recognized as requirements. Add them where needed."),
     list.length ? el("div", { class: "card", style: "padding:0; overflow:auto" }, el("table", { class: "sp-table" }, el("thead", {}, el("tr", {}, ["Reason", "Text", ""].map(h => el("th", {}, h)))), body), foot) : el("div", { class: "empty" }, "No items."),
     doc.left_total > (doc.left || []).length ? el("p", { class: "muted" }, `The first ${doc.left.length} of ${doc.left_total} are shown.`) : null];
 }
@@ -10033,7 +10045,7 @@ function renderSpecs() {
   const reqStep = () => [
     el("div", { class: "toolbar" },
       el("div", { class: "modes", role: "group", "aria-label": "Show" }, news ? seg("changes", "New version", news) : null, views.map(([v, l, f]) => seg(v, l, reqs.filter(f).length)), moreOn ? seg(...moreOn) : null),
-      more.length ? menuBtn("More ▾", more.map(([v, l, n]) => ({ label: `${tr1(l)} (${n})`, hint: v === "left" ? "Parts not recognised as requirements, with the reason" : null, onclick: () => go(v) }))) : null,
+      more.length ? menuBtn("More ▾", more.map(([v, l, n]) => ({ label: `${tr1(l)} (${n})`, hint: v === "left" ? "Parts not recognized as requirements, with the reason" : null, onclick: () => go(v) }))) : null,
       special ? null : el("input", { type: "search", placeholder: "Search requirements", "aria-label": "Search requirements", value: spState.q, style: "width:185px",
         oninput: e => { spState.q = e.target.value; clearTimeout(renderSpecs.t); renderSpecs.t = setTimeout(() => { renderSpecs(); const i = $("#specs input[type=search]"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 250); } }),
       el("span", { class: "bar-r" }, special ? null : el("button", { title: "Add a requirement by hand", onclick: () => editReq(doc, null) }, "＋ Add"),
@@ -10635,7 +10647,7 @@ function stdSending(d) {
   const send = b => stdDo(() => post(stdPath("/sending"), b)), marks = d.markings || [];
   return [el("div", { class: "card" }, el("div", { class: "gap-head" }, el("h3", {}, "Text that may be sent to the AI server"), el("span", { class: "bar-r" }, el("button", { onclick: () => stdView(stdState.from || "contents") }, "Close"))),
       el("div", { class: "std-ways" }, STD_SEND.map(([v, l]) => el("label", { class: "check" }, el("input", { type: "radio", name: "std-send", ...(d.sending === v ? { checked: "" } : {}), ...(d.locked ? { disabled: "" } : {}), onchange: () => send({ sending: v }) }), el("span", {}, l)))),
-      el("p", { class: "muted" }, "Applies to test design, the change request chat, the project analysis and defect reports. Names and data to mask (Settings → Privacy) are also masked in this text. Tests from tables, limits and procedures are always designed on this computer."),
+      el("p", { class: "muted" }, "Applies to test design, the change request chat, the project analysis and NCR and bug reports. Names and data to mask (Settings → Privacy) are also masked in this text. Tests from tables, limits and procedures are always designed on this computer."),
       marks.length ? el("div", { class: "card std-warn" }, el("b", {}, "Markings found in the document:"), marks.map(m => el("div", {}, el("b", { translate: "no" }, m.text), " ", el("span", { class: "muted" }, plural(m.pages?.length ?? m.pages ?? 1, "page")))),
         d.marked ? d.allowed ? el("p", {}, el("span", {}, `Sending was permitted by ${d.allowed.by} on ${fmtDay(d.allowed.at.slice(0, 10))}.`), " ", el("button", { class: "linkish", onclick: () => send({ allow: false }) }, "Withdraw"))
           : el("p", {}, el("span", {}, "Because of this marking, no text of this document is sent."), " ", el("button", { onclick: async () => {
@@ -10990,7 +11002,7 @@ async function renderDataCard(headers) {
   const sel = el("select", { "aria-label": "Project to reset", onchange: () => loadCounts() },
     el("option", { value: "" }, "Choose a project…"),
     PROJECTS.map(p => el("option", { value: p.key, ...(p.key === project() ? { selected: "" } : {}) }, `${p.key} — ${p.name}`)));
-  const btnAgain = el("button", { class: "primary", onclick: () => reset(true) }, "Reset and analyse again");
+  const btnAgain = el("button", { class: "primary", onclick: () => reset(true) }, "Reset and analyze again");
   const btnOnly = el("button", { onclick: () => reset(false) }, "Reset only");
   const setBusy = b => [btnAgain, btnOnly].forEach(x => b || !sel.value ? x.setAttribute("disabled", "") : x.removeAttribute("disabled"));
   async function loadEmb() {
@@ -11029,7 +11041,7 @@ async function renderDataCard(headers) {
       const n = Object.values(r.removed || {}).reduce((a, b) => a + b, 0);
       lastReport = null;
       if (analyze) {
-        msg(`${key} reset (${plural(n, "item")} removed). Analysing again…`);
+        msg(`${key} reset (${plural(n, "item")} removed). Analyzing again…`);
         if (project() !== key) setProject(key);
         showTab("report");
         watchJob(key);
@@ -11339,7 +11351,7 @@ function suDetected(discover) {
       el("label", { class: "k" }, "Tests are linked with"), el("div", {}, el("select", { onchange: e => { p.test_link_type = e.target.value; } }, opts(d.link_types || [], p.test_link_type)), el("div", { class: "help" }, "Xray uses \"Tests\"; otherwise usually \"Relates\".")),
       el("label", { class: "k" }, "NCRs (non-conformance reports)"), el("div", {}, multi("ncr_types", types.filter(t => (p.ncr_types || []).includes(t) || !/test|epic|sub|story|requirement|feature|hikaye|gereksinim/i.test(t)))),
       el("label", { class: "k" }, "Learn from NCRs"), el("div", {}, el("label", { class: "check su-inline" }, el("input", { type: "checkbox", ...(p.use_ncrs ? { checked: "" } : {}), onchange: e => { p.use_ncrs = e.target.checked; } }), el("span", {}, "Use them in the analysis")),
-        el("div", { class: "help" }, "Open and closed NCRs are analysed for recurring problems, and regression tests are suggested for them.")),
+        el("div", { class: "help" }, "Open and closed NCRs are analyzed for recurring problems, and regression tests are suggested for them.")),
       el("label", { class: "k" }, "Acceptance criteria field"), el("div", {}, fieldSel("acceptance_criteria_field", true), el("div", { class: "help" }, "Only if your stories hold them in a separate field.")),
       el("label", { class: "k" }, "Severity field"), el("div", {}, fieldSel("severity_field", false)),
       xray.length ? [el("label", { class: "k" }, "Test sets, plans, executions"), el("div", { translate: "no" }, xray.join(", "))] : null));
@@ -11399,7 +11411,7 @@ function suAi() {
       el("div", { class: "su-row" }, el("button", { type: "button", class: SU.models ? "" : "primary", onclick: loadModels }, SU.models ? "↻ Load models again" : "Load models")),
       SU.models ? el("div", { class: "form" },
         el("label", { class: "k" }, "Main model"), el("div", {}, modelInput("ai_model"), el("div", { class: "help" }, "Writes the test drafts and stories. Select the most capable model available to you.")),
-        el("label", { class: "k" }, "Light model (optional)"), el("div", {}, modelInput("ai_light_model", "— same as the main model —"), el("div", { class: "help" }, "A smaller, more economical model for simple tasks such as summarising the project.")),
+        el("label", { class: "k" }, "Light model (optional)"), el("div", {}, modelInput("ai_light_model", "— same as the main model —"), el("div", { class: "help" }, "A smaller, more economical model for simple tasks such as summarizing the project.")),
         el("label", { class: "k" }, "Embedding model (optional)"), el("div", {}, modelInput("emb_model", "— none —", true), el("div", { class: "help" }, "Finds tests that are not linked to their story and skips duplicates. Recommended if the server has one."))) : null,
       SU.models ? el("div", { class: "su-row" }, el("button", { type: "button", class: SU.ok.ai ? "" : "primary", onclick: test }, SU.ok.ai ? "Test again" : "Test the model")) : null,
       res] : null,
@@ -11463,7 +11475,7 @@ function suFinish() {
 // ------------------------------------------------------------ link rules
 // Which issue types are linked how, and in which case: a diagram and a list in Settings, and the
 // issues of a project that do not follow them on the page Links.
-const LINK_CASES = { covers: ["Test coverage", "A test checks this issue. Used when tests are created."], found: ["Found by a test", "The issue was reported from a failed test. Used when bugs and NCRs are created."],
+const LINK_CASES = { covers: ["Test coverage", "A test checks this issue. Used when tests are created."], found: ["Found by a test", "The issue was reported from a test. Used when NCRs and bugs are created."],
   verifies: ["Test of a fix", "A test checks that the fix works."], fixes: ["Fix", "The issue that corrects an NCR or bug. Used in NCR verification."], other: ["Other", "Any other relation, described in your own words."] };
 const typeNames = v => v.map((t, i) => [i ? " / " : "", el("span", { translate: "no" }, t)]);
 const ruleWords = r => [el("b", {}, typeNames(r.from)), " ", el("span", { class: "lr-phrase", translate: "no" }, r.phrase || r.link), " ", el("b", {}, typeNames(r.to))];
@@ -11699,7 +11711,7 @@ const SETTINGS_FORM = [
     { k: "notify_jobs", type: "bool", label: "Completion of long-running tasks", help: "When a task that took longer than 20 seconds has finished, failed or stopped." },
     { k: "ncr_watch_minutes", type: "select", num: "minutes", opts: [[0, "Off"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"]], label: "Check for new critical NCRs", help: "In your pinned projects (★). Which severities are critical is set under NCRs and severity." } ] },
   { page: "automatic analysis", title: "Automatic analysis", note: "Runs while the app is open. You can start an analysis yourself at any time.", fields: [
-    { k: "auto_analyze_hours", type: "select", num: "hours", opts: [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]], label: "Analyse pinned projects again", help: "Only new or changed stories are sent to the AI, which keeps the cost low.", more: "Pinned projects (★) whose last analysis is older than this are analysed one at a time." },
+    { k: "auto_analyze_hours", type: "select", num: "hours", opts: [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Every day"], [168, "Every week"]], label: "Analyze pinned projects again", help: "Only new or changed stories are sent to the AI, which keeps the cost low.", more: "Pinned projects (★) whose last analysis is older than this are analyzed one at a time." },
     { k: "portfolio_refresh", type: "select", opts: [["off", "Off"], ["read", "Read from Jira"], ["compare", "Read from Jira and compare with AI"]], label: "Update the Portfolio every night", help: "Comparing sends only new and changed requirements to the AI.", more: "Only relations that were compared before are compared again. If the app was closed at night, it is done after the next start." },
     { k: "auto_analyze_from", k2: "auto_analyze_to", type: "hours", label: "Only between", help: "Empty = at any time; the Portfolio then between 22:00 and 06:00.", more: "An analysis that is running at the end of this time is paused. Completed stories are kept and it continues the next night." } ] },
 
@@ -11736,7 +11748,7 @@ const SETTINGS_FORM = [
     { k: "ai_thinking", type: "work", label: "Per task", help: "Low is faster and more economical, High more thorough.", more: "The thinking level sets how long a reasoning model thinks before it answers. Standard = the default of the model; with the Anthropic format: High. A server that does not know this setting ignores it." } ] },
   { page: "ai models", title: "Additional models", note: "Optional, on the same server.", fields: [
     { k: "ai_backup_model", label: "Backup model", ph: "e.g. qwen3:8b", none: "None", models: "chat", help: "Answers while the usual model is not available, has used up its quota, or is busy for more than a minute." },
-    { k: "ai_light_model", label: "Light model", ph: "e.g. qwen3:4b", none: "None", models: "chat", help: "A smaller, faster model that summarises the project, and analyses short stories if set below." },
+    { k: "ai_light_model", label: "Light model", ph: "e.g. qwen3:4b", none: "None", models: "chat", help: "A smaller, faster model that summarizes the project, and analyzes short stories if set below." },
     { k: "ai_light_story_tokens", when: { ai_light_model: true }, type: "number", unit: "tokens", zero: "Off", label: "Light model for stories under", help: "Stories that are shorter than this together with their tests. About 4 characters per token: 800 ≈ a short story with a couple of tests." },
     { k: "ai_pictures", type: "select", label: "Model can read images", note: picturesNote, opts: [["auto", "Detect automatically"], ["yes", "Yes"], ["no", "No"]], help: "Used for drawings in documents.", more: "Detection sends a small test image once per model. Without images all other features work the same; drawings are then shown next to the test step." },
     { k: "ai_picture_model", when: { ai_pictures: ["auto", "yes"] }, label: "Image model", ph: "e.g. qwen3-vl:8b", none: "The main model", models: "chat", help: "For requests with images." } ] },
@@ -11784,7 +11796,7 @@ const SETTINGS_FORM = [
     { k: "use_ncrs", type: "bool", label: "Learn from NCRs", help: "The analysis takes the project's NCRs into account and suggests regression tests for them." },
     { k: "ncr_fields", type: "list", pick: "names", label: "NCR detail fields", ph: "Root cause, Corrective action, Containment action", help: "Additional NCR fields used in the analysis. Fields that do not exist are skipped." },
     { k: "ncr_verification_fields", type: "list", pick: "names", label: "NCR verification fields", ph: "Verified by, Verification date", help: "A resolved NCR with any of these fields empty is flagged in NCR verification." } ] },
-  { page: "ncrs and severity", title: "Severity", note: "Of bugs and NCRs.", fields: [
+  { page: "ncrs and severity", title: "Severity", note: "Of NCRs and bugs.", fields: [
     { k: "severity_field", pick: "names", none: "— none: severity is not checked —", label: "Severity field", ph: "Severity or customfield_10070" },
     { k: "severity_values", type: "list", pick: "severities", label: "Severity values", ph: "Critical, Major, Minor, Trivial", help: "Most severe first. Empty = the values of your Jira, with 1 as the most severe." },
     { k: "critical_severities", type: "list", label: "Critical severities", ph: "1", help: "Used for notifications, separated by commas, e.g. 1, 2. Empty = the most severe one: 1, Critical or Blocker." } ] },
@@ -12184,7 +12196,7 @@ async function loadReport() {
 // at later analyses), the glossary, rules, out of scope, test environment, and the AI's
 // questions after an analysis.
 const knState = { data: null, docs: [], edit: null, busy: null, answers: {}, imp: null, openQ: null, showAnswers: false };
-const KN_FIELDS = [["summary", "Summary"], ["modules", "Modules"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
+const KN_FIELDS = [["summary", "Summary"], ["modules", "Capability groups"], ["user_roles", "User roles"], ["key_risks", "Key risks"], ["known_problems", "Known problems"]];
 const KN_LISTS = [
   ["story_rules", "Story conventions", "Your team's rules for the scope and wording of user stories, used to find and draft missing stories, e.g. “Shapes that are drawn the same way go into one story with a list of the shapes; measuring is a separate story”."],
   ["test_rules", "Test case conventions", "Your team's rules for test cases, e.g. “Check messages as a step of the functional test, not as a separate test”. Accepted rules from rejected drafts are added here."],
@@ -12404,7 +12416,7 @@ function knQuestionsCard() {
         asking ? "Asking…" : "Ask again")),
     qs.length ? [el("p", { class: "muted kn-qintro" }, docs.length ? [el("b", {}, "Analysis"), " · "] : null, el("span", {}, "Assumptions the AI made in the last analysis. Select an answer or write your own: the next analysis uses it.")),
         el("div", { class: "kn-qs" }, qs.map(q => knQuestion(q, q.id === open)))]
-      : docs.length ? null : el("div", { class: "muted" }, d.questions_at ? "No open questions." : d.has_brief ? "No questions yet: click Ask again." : "Analyse the project first: questions are generated at the end of the analysis."),
+      : docs.length ? null : el("div", { class: "muted" }, d.questions_at ? "No open questions." : d.has_brief ? "No questions yet: click Ask again." : "Analyze the project first: questions are generated at the end of the analysis."),
     docs.map(knDocQuestions),
     answers.length ? el("details", { class: "kn-answered", ...(knState.showAnswers ? { open: "" } : {}), ontoggle: e => { knState.showAnswers = e.target.open; } },
       el("summary", {}, el("span", { class: "chev", "aria-hidden": "true" }, "▸"), el("span", {}, "Your answers"), el("span", { class: "seg-n" }, answers.length), el("span", { class: "muted" }, "used in every analysis")),
@@ -12450,7 +12462,7 @@ function knLessons() {
       l.why ? el("div", { class: "muted", style: "font-size:13px", translate: "no" }, l.why) : null,
       l.examples?.length ? el("ul", { class: "kn-list muted", style: "font-size:13px", translate: "no" }, l.examples.map(e => el("li", {}, e))) : null,
       el("div", { class: "fbar" },
-        el("button", { class: "primary", onclick: () => knCall(`/lessons/${l.id}/accept`, {}, "Added to the test case conventions. All stories are analysed again in the next analysis.") }, "Add to the rules"),
+        el("button", { class: "primary", onclick: () => knCall(`/lessons/${l.id}/accept`, {}, "Added to the test case conventions. All stories are analyzed again in the next analysis.") }, "Add to the rules"),
         el("button", { class: "linkish", onclick: () => knCall(`/lessons/${l.id}/dismiss`, {}, "Not proposed again.") }, "Reject")))),
     r.latest?.length ? el("details", { style: "margin-top:8px" }, el("summary", { class: "muted" }, "Latest rejections"),
       el("ul", { class: "kn-list" }, r.latest.map(x => el("li", {}, el("span", { translate: "no" }, x.title), " ",
@@ -12471,8 +12483,8 @@ function knGlossary() {
   const g = knState.data.glossary || [];
   const term = el("input", { type: "text", placeholder: "Term or abbreviation", style: "width:200px" });
   const meaning = el("input", { type: "text", placeholder: "What it means", style: "flex:1; min-width:240px", onkeydown: e => { if (e.key === "Enter") add(); } });
-  const add = () => { if (term.value.trim() && meaning.value.trim()) knSave({ glossary: [...g, { term: term.value, meaning: meaning.value }] }, "Added. Stories that use it are analysed again."); else msg("Enter the term and its meaning."); };
-  return foldRow("kn:glossary", "Glossary", g.length || null, "Project terms and abbreviations. Each story is analysed with the terms it uses, and the comparison with products uses them as well.", [
+  const add = () => { if (term.value.trim() && meaning.value.trim()) knSave({ glossary: [...g, { term: term.value, meaning: meaning.value }] }, "Added. Stories that use it are analyzed again."); else msg("Enter the term and its meaning."); };
+  return foldRow("kn:glossary", "Glossary", g.length || null, "Project terms and abbreviations. Each story is analyzed with the terms it uses, and the comparison with products uses them as well.", [
     g.length ? el("table", { class: "kn-gl" }, el("tbody", {}, g.map((x, i) => el("tr", {},
       el("td", { translate: "no" }, el("b", {}, x.term)), el("td", { translate: "no" }, x.meaning),
       el("td", {}, el("button", { class: "linkish", title: "Remove", "aria-label": "Remove", onclick: () => knSave({ glossary: g.filter((_, j) => j !== i) }) }, "✕")))))) : null,
@@ -12496,7 +12508,7 @@ function renderKnowledge() {
     knState.imp ? el("div", { class: "card kn-share" }, knImportPreview()) : null,
     knQuestionsCard(),
     el("h3", { class: "sec-h" }, "What the AI knows about the project"),
-    folds(foldRow("kn:brief", "Project brief", null, d.has_brief ? "Generated in each analysis. Your edits are kept." : "Analyse the project first to generate the brief.", d.has_brief ? KN_FIELDS.map(knField) : null),
+    folds(foldRow("kn:brief", "Project brief", null, d.has_brief ? "Generated in each analysis. Your edits are kept." : "Analyze the project first to generate the brief.", d.has_brief ? KN_FIELDS.map(knField) : null),
       knGlossary(), KN_LISTS.map(knListCard), knLessons()));
 }
 
@@ -12767,7 +12779,7 @@ function renderJob(p) {
     : { done: "✓ Analysis finished", cancelled: "Analysis cancelled", failed: "✗ Analysis failed", limit_reached: "Token budget reached" }[p.state];
   const counts = p.total ? [`${p.done} of ${p.total} stories (${pct}%)`,
     p.reused ? `${p.reused} re-used from the last run` : null,
-    p.failed ? `${p.failed} could not be analysed` : null,
+    p.failed ? `${p.failed} could not be analyzed` : null,
     p.light_stories ? `${p.light_stories} on the light model` : null].filter(Boolean).join(" · ") : "";
   const time = [`${dur(p.elapsed_s)} elapsed`, running && p.eta_s != null ? `about ${dur(p.eta_s)} left` : null].filter(Boolean).join(" · ");
   const tk = p.tokens || {}, used = (tk.input_tokens || 0) + (tk.output_tokens || 0);
@@ -12810,10 +12822,10 @@ function renderJob(p) {
 const CATS = {
   no_tests:     { label: "No test",          d: "No test is linked with the story" },
   unlinked:     { label: "Tests not linked", d: "Similar tests exist but are not linked" },
-  weak:         { label: "Weakly covered",   d: "Tests do not cover important behaviour" },
+  weak:         { label: "Weakly covered",   d: "Tests do not cover important behavior" },
   improvable:   { label: "Partly covered",   d: "Covered, but gaps remain" },
   good:         { label: "Well covered",     d: "Tests cover all or nearly all of the story" },
-  not_analysed: { label: "Not analysed",     d: "AI request failed; see the reason" },
+  not_analysed: { label: "Not analyzed",     d: "AI request failed; see the reason" },
 };
 let lastReport = null, catFilter = null;
 // Stories opened in the table.
@@ -12827,7 +12839,7 @@ function criteriaOf(q) {
   if (!list.length) return null;
   const n = list.filter(c => c.verdict === "covered").length;
   return el("details", { class: "crit" },
-    el("summary", {}, q.criteria_from_text ? `${n} of ${list.length} stated behaviours covered` : `${n} of ${list.length} acceptance criteria covered`),
+    el("summary", {}, q.criteria_from_text ? `${n} of ${list.length} stated behaviors covered` : `${n} of ${list.length} acceptance criteria covered`),
     el("ul", {}, list.map(c => { const [mark, cls, label] = CRIT[c.verdict] || ["?", "muted", "Not checked"];
       return el("li", {}, el("span", { class: cls, title: label, "aria-label": label, role: "img" }, mark), el("div", {}, el("span", { translate: "no" }, c.text), (c.tests || []).length ? el("span", { class: "muted" }, " ", c.tests.map((t, i) => [i ? ", " : "", jk(t)])) : null)); })));
 }
@@ -13586,7 +13598,7 @@ function stepEditor(list, before, on, track) {
         el("td", { class: "muted" }, i + 1),
         el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "action", placeholder: "Action to perform", oninput: e => { st.action = e.target.value; grow(e); } }, st.action), orig && !origin(st) && sig(st).trim() ? el("div", { class: "st-old" }, "New step") : old(st, "action")),
         el("td", { class: "col-data" }, el("textarea", { rows: 1, "data-i": i, "data-f": "data", placeholder: "Input values (optional)", oninput: e => { st.data = e.target.value; grow(e); } }, st.data), old(st, "data")),
-        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "expected", placeholder: "Expected behaviour", oninput: e => { st.expected = e.target.value; grow(e); } }, st.expected), old(st, "expected")),
+        el("td", {}, el("textarea", { rows: 1, "data-i": i, "data-f": "expected", placeholder: "Expected behavior", oninput: e => { st.expected = e.target.value; grow(e); } }, st.expected), old(st, "expected")),
         el("td", { class: "step-tools" },
           el("button", { type: "button", class: "small", title: "Move up", disabled: i ? null : "", onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; draw([i - 1, "action"]); } }, "↑"),
           el("button", { type: "button", class: "small", title: "Move down", disabled: i < steps.length - 1 ? null : "", onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; draw([i + 1, "action"]); } }, "↓"),

@@ -523,7 +523,7 @@ impl Category {
             Category::Weak => "Weakly covered",
             Category::Improvable => "Partly covered",
             Category::Good => "Well covered",
-            Category::NotAnalysed => "Not analysed",
+            Category::NotAnalysed => "Not analyzed",
         }
     }
 

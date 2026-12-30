@@ -1157,6 +1157,8 @@ pub struct JiraClient {
     /// The test step API found in auto mode (None: none)
     steps_api: Kept<Option<&'static str>>,
     /// Where the steps of many tests are read.
+    /// Names of fields that Jira does not have, as said in the log
+    missing: std::sync::Mutex<std::collections::HashSet<String>>,
     steps_read: Mutex<Option<steps::From>>,
     /// Xray Cloud's API, on Jira Cloud with an Xray API key.
     xray: Option<crate::xray_cloud::XrayCloud>,
@@ -1192,6 +1194,7 @@ impl JiraClient {
             priority_list: Default::default(),
             moved: Default::default(),
             steps_api: Default::default(),
+            missing: Default::default(),
             steps_read: Default::default(),
             gate: Gate::default(),
         })
@@ -1243,7 +1246,10 @@ impl JiraClient {
             false => typed,
         };
         if found.is_empty() {
-            tracing::debug!("field \"{want}\" not found in Jira");
+            // asked for with every search: said once
+            if self.missing.locked().insert(want.to_lowercase()) {
+                tracing::debug!("field \"{want}\" not found in Jira");
+            }
         }
         Ok(found)
     }

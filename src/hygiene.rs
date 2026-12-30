@@ -623,7 +623,7 @@ impl Analyzer {
             }
             let runs = i.history.len();
             let in_suite = if regression_label(&i.t.labels) {
-                Some("Labelled for regression or smoke runs")
+                Some("Labeled for regression or smoke runs")
             } else if in_set.contains(i.t.key.as_str()) {
                 Some("In a test set")
             } else {

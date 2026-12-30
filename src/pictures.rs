@@ -99,7 +99,7 @@ pub async fn try_out(ai: &dyn Ai) -> Result<Result<(), String>> {
     } else if !said.seen {
         Err("it did not get the picture".into())
     } else {
-        Err("it named the wrong colours".into())
+        Err("it named the wrong colors".into())
     })
 }
 

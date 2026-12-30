@@ -67,12 +67,12 @@ impl Stage {
             Stage::Fetch => "Reading stories and tests from Jira",
             Stage::Brief => "Learning the project",
             Stage::Embed => "Matching tests with the embedding model",
-            Stage::Analyse => "Analysing stories",
+            Stage::Analyse => "Analyzing stories",
             Stage::Drafts => "Checking drafts for duplicates and saving them",
             Stage::Review => "Checking components, priority, severity, labels and test links",
             Stage::Verify => "Checking resolved non-conformance reports",
             Stage::Group => "Grouping tests into sets",
-            Stage::Stories => "Identifying behaviour without a story",
+            Stage::Stories => "Identifying behavior without a story",
             Stage::Specs => "Checking the requirements against the stories",
             Stage::Questions => "Writing down what to ask the team",
             Stage::PlanGroup => "Grouping the requirements into stories",
@@ -550,7 +550,7 @@ mod tests {
             vec![Stage::Fetch, Stage::Analyse]
         );
         assert!(steps.iter().all(|s| s.done && s.secs >= 0.0));
-        assert_eq!(steps[1].label, "Analysing stories");
+        assert_eq!(steps[1].label, "Analyzing stories");
     }
 
     #[tokio::test]

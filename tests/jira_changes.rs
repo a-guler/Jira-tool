@@ -575,3 +575,29 @@ async fn a_report_without_the_ai() {
     assert_eq!((&d["manual"], &d["filled"]), (&json!(true), &json!([])));
     assert_eq!(d["with_embeddings"], false);
 }
+
+/// An issue noticed in a test that passed: minor, and nothing says that the test failed.
+#[tokio::test]
+async fn an_ncr_on_a_test_that_passed() {
+    let a = demo(Arc::new(DemoJira::default()), |_| {});
+    let r = BugRequest {
+        test: "SHOP-103".into(),
+        actual: "The logout works, but the page flickers.".into(),
+        passed: true,
+        manual: true,
+        ..Default::default()
+    };
+    let d = a.draft_bug("SHOP", &r).await.unwrap();
+    assert_eq!(d["passed"], true);
+    let all = d["severities"].as_array().unwrap();
+    assert!(!all.is_empty() && d["draft"]["severity"] != all[0], "{d}");
+    assert!(!d["draft"]["severity"].as_str().unwrap().is_empty());
+    // what the test expected was met
+    assert_eq!(d["draft"]["expected"], "");
+    // also where the AI judges it like a failure
+    let r = BugRequest { manual: false, ..r };
+    let d = a.draft_bug("SHOP", &r).await.unwrap();
+    let all = d["severities"].as_array().unwrap();
+    assert_ne!(d["draft"]["severity"], all[0], "{d}");
+    assert_eq!(d["draft"]["priority"], "");
+}

@@ -395,6 +395,16 @@ impl Gateway {
                 if no_level {
                     o.remove(LEVEL);
                 }
+                // a long answer broke off: with less thinking it is there sooner
+                if open > 0 && o.contains_key(LEVEL) && !way.not_levels.contains("low") {
+                    o.insert(LEVEL.into(), json!("low"));
+                }
+                // the level in the form that other gateways know
+                if way.other_level && !no_level {
+                    if let Some(l) = self.thinking().and_then(|l| way.level(l)) {
+                        o.insert("reasoning".into(), json!({"effort": l}));
+                    }
+                }
             }
             if !session.is_empty() {
                 extra.push((&session, &key));
@@ -828,6 +838,24 @@ impl Gateway {
                     return Ok(Says::Known(w, "another thinking level"));
                 }
             }
+        }
+        // the level is not known by this name: some gateways take it as "reasoning"
+        if level.is_some()
+            && names(&t, place)
+            && !way.responses
+            && !self.anthropic()
+            && !way.other_level
+            && !way.without.contains("reasoning")
+        {
+            w.without.insert(LEVEL.into());
+            w.other_level = true;
+            return Ok(Says::Known(w, "the thinking level as \"reasoning\""));
+        }
+        // also where the server does not say what it minds: this was the app's own guess
+        if way.other_level {
+            w.other_level = false;
+            w.without.insert("reasoning".into());
+            return Ok(Says::Known(w, "without a thinking level"));
         }
         // any other part it names, the longest name first ("stream_options" before "stream")
         let mut parts: Vec<&String> = body
@@ -1439,6 +1467,9 @@ impl Ai for Gateway {
         let mut out: Vec<String> = vec![];
         if w.responses {
             out.push("it is asked at the \"responses\" address".into());
+        }
+        if w.other_level {
+            out.push("the thinking level is sent as \"reasoning\"".into());
         }
         if w.v1 {
             out.push("\"/v1\" is added to the address".into());

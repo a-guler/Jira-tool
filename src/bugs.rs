@@ -34,6 +34,12 @@ with a workaround the least.\n\
 - components: only from COMPONENTS, the ones the bug is in.\n\
 - reason: one sentence on why this severity.\n";
 
+/// Added to the instructions for a finding of a test that passed.
+const PASSED_RULES: &str = "\nTHE TEST PASSED: its expected results were met. The tester reports an \
+issue noticed beside them. Do not write that the test or a step failed. Take one of the LEAST severe \
+severities unless what the tester saw clearly has a greater impact. steps: up to where the issue \
+is seen. expected: what should be the case there, not the expected result that was met.\n";
+
 #[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct BugDraft {
     pub summary: String,
@@ -55,6 +61,17 @@ pub struct BugDraft {
     pub reason: String,
 }
 
+/// The severity for an issue of a test that passed: "Minor" where there is one, else the least
+/// severe. `all`: the most severe first.
+fn minor(all: &[String]) -> String {
+    let named = |s: &&String| {
+        let s = s.to_lowercase();
+        s.contains("minor") || s.contains("düşük")
+    };
+    let found = all.iter().find(named).or(all.last());
+    found.cloned().unwrap_or_default()
+}
+
 /// Seconds, to a tenth.
 fn secs(d: std::time::Duration) -> f64 {
     (d.as_secs_f64() * 10.0).round() / 10.0
@@ -73,6 +90,9 @@ pub struct BugRequest {
     pub actual: String,
     #[serde(default)]
     pub environment: String,
+    /// The test passed all the same: what was seen beside its expected results is reported.
+    #[serde(default)]
+    pub passed: bool,
     /// Without the AI: the report is filled in from the test and what the tester wrote.
     #[serde(default)]
     pub manual: bool,
@@ -96,6 +116,9 @@ pub struct NewBug {
     /// Affects Version/s, by name.
     #[serde(default)]
     pub affects_versions: Vec<String>,
+    /// The test passed: the description says so
+    #[serde(default)]
+    pub passed: bool,
 }
 
 /// A link a new bug or NCR gets.
@@ -154,7 +177,7 @@ pub fn bug_label_suggestions(
         v
     }
     for (l, n) in by(&same_comp).into_iter().filter(|(_, n)| *n >= 2) {
-        push(l, format!("used on {n} bugs or NCRs of the same component"));
+        push(l, format!("used on {n} NCRs or bugs of the same component"));
     }
     if let Some(s) = story {
         for l in s.labels.iter().filter(|l| freq.contains_key(l.as_str())) {
@@ -162,7 +185,7 @@ pub fn bug_label_suggestions(
         }
     }
     for (l, n) in by(&freq).into_iter().filter(|(_, n)| *n >= 3) {
-        push(l, format!("used on {n} bugs or NCRs"));
+        push(l, format!("used on {n} NCRs or bugs"));
     }
     let known = by(&freq)
         .into_iter()
@@ -249,7 +272,8 @@ pub fn steps_from_description(d: &str) -> Vec<TestStep> {
 }
 
 /// The description of the bug in Jira's wiki markup.
-pub fn bug_description(d: &BugDraft, test: &str, execution: &str) -> String {
+/// `passed`: the test passed, and the issue was noticed beside its expected results.
+pub fn bug_description(d: &BugDraft, test: &str, execution: &str, passed: bool) -> String {
     let mut l: Vec<String> = vec!["h3. Steps to reproduce".into()];
     l.extend(
         d.steps
@@ -270,10 +294,13 @@ pub fn bug_description(d: &BugDraft, test: &str, execution: &str) -> String {
         }
     }
     l.push(String::new());
-    l.push(if execution.is_empty() {
-        format!("Found by test {test}.")
-    } else {
-        format!("Found by test {test} in {execution}.")
+    let place = match execution {
+        "" => test.to_string(),
+        e => format!("{test} in {e}"),
+    };
+    l.push(match passed {
+        true => format!("Noticed while running test {place}. The test passed."),
+        false => format!("Found by test {place}."),
     });
     l.push("_Drafted with AI by Jira Test Assistant and reviewed before creation._".into());
     l.join("\n")
@@ -689,10 +716,10 @@ impl Analyzer {
         if !steps.is_empty() {
             user.push_str("STEPS\n");
             for (n, s) in steps.iter().enumerate() {
-                let mark = if r.step == n + 1 {
-                    "  <- FAILED HERE"
-                } else {
-                    ""
+                let mark = match (r.step == n + 1, r.passed) {
+                    (true, true) => "  <- SEEN HERE",
+                    (true, false) => "  <- FAILED HERE",
+                    _ => "",
                 };
                 user.push_str(&format!(
                     "{}. {}{} => expected: {}{mark}\n",
@@ -706,6 +733,9 @@ impl Analyzer {
                     s.expected
                 ));
             }
+        }
+        if r.passed {
+            user.push_str("RESULT OF THE TEST: passed\n");
         }
         user.push_str(&format!("WHAT HAPPENED: {}\n", r.actual.trim()));
         let env = if r.environment.trim().is_empty() {
@@ -748,7 +778,8 @@ impl Analyzer {
             user.push_str(&format!("\n{clauses}\n"));
         }
         let system = format!(
-            "{BUG_SYSTEM}{}{}",
+            "{BUG_SYSTEM}{}{}{}",
+            if r.passed { PASSED_RULES } else { "" },
             kn.system_text(),
             language_rule(&self.s.output_language)
         );
@@ -791,13 +822,29 @@ impl Analyzer {
         };
         let ((d, ai_s), cands) = tokio::join!(ai, candidates);
         let BugAnswer(mut d) = d?;
-        let filled = fill_in(&mut d, &steps, r.step, &r.actual, &r.environment);
+        let mut filled = fill_in(&mut d, &steps, r.step, &r.actual, &r.environment);
+        if r.passed && filled.contains(&"expected") {
+            // what the test expected was met: it is not what is wrong
+            d.expected.clear();
+            filled.retain(|f| *f != "expected");
+        }
         if !filled.is_empty() && !r.manual {
             tracing::warn!("the AI's report had no {}: filled in", filled.join(", "));
         }
         // only values Jira knows
         d.severity = known_value(&d.severity, &severities);
+        if r.passed {
+            // a model may judge it like a failure: it starts as minor, and the tester can raise it
+            let least = minor(&severities);
+            if d.severity != least {
+                d.reason.clear();
+            }
+            d.severity = least;
+        }
         d.priority = known_value(&d.priority, &priorities);
+        if r.passed {
+            d.priority.clear();
+        }
         if !components.is_empty() {
             let known = d.components.iter().map(|c| known_value(c, &components));
             d.components = known.filter(|c| !c.is_empty()).collect();
@@ -859,6 +906,7 @@ impl Analyzer {
             // what the AI left out and was filled in from the test
             "filled": if r.manual { vec![] } else { filled },
             "manual": r.manual,
+            "passed": r.passed,
             "issue_type": kinds.bugs[0],
             "issue_types": kinds.bugs,
             "ncr_types": kinds.ncrs,
@@ -947,7 +995,7 @@ impl Analyzer {
         } else {
             b.issue_type.trim().to_string()
         };
-        let description = bug_description(d, &b.test, &b.execution);
+        let description = bug_description(d, &b.test, &b.execution, b.passed);
         // the test, the story and (by a link rule) the execution
         let (story, execution) = (b.story.trim(), b.execution.trim());
         let keys = [&b.test, story, execution].map(String::from).into();
@@ -1065,6 +1113,14 @@ mod tests {
     }
 
     #[test]
+    fn an_issue_of_a_passed_test_is_minor() {
+        let of = |v: &[&str]| minor(&v.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&["Critical", "Minor", "Trivial"]), "Minor");
+        assert_eq!(of(&["1", "2", "3"]), "3");
+        assert_eq!(of(&[]), "");
+    }
+
+    #[test]
     fn a_scale_of_numbers_starts_at_1() {
         let of = |v: &[&str]| scale_in_use(v.iter().map(|x| x.to_string()).collect());
         assert_eq!(of(&["3", "4"]), ["1", "2", "3", "4"]);
@@ -1115,7 +1171,10 @@ mod tests {
             actual: "Total 10".into(),
             ..Default::default()
         };
-        let t = bug_description(&d, "SHOP-103", "SHOP-401");
+        let t = bug_description(&d, "SHOP-103", "SHOP-401", true);
+        assert!(t.contains("Noticed while running test SHOP-103 in SHOP-401. The test passed."));
+        assert!(!t.contains("Found by"));
+        let t = bug_description(&d, "SHOP-103", "SHOP-401", false);
         assert!(t.starts_with("h3. Steps to reproduce\n# Open the cart\n# Change the quantity\n"));
         assert!(t.contains("h3. Actual result\nTotal 10"));
         assert!(!t.contains("Environment"));
@@ -1154,8 +1213,8 @@ mod tests {
         // q3 is not used on bugs; found-by-test is set anyway
         assert_eq!(known, ["ui", "cart", "auth"]);
         let (s, _) = bug_label_suggestions(&[], &recent, &["Cart".into()], None);
-        assert_eq!(s[0]["why"], "used on 2 bugs or NCRs of the same component");
-        assert_eq!(s[1]["why"], "used on 3 bugs or NCRs");
+        assert_eq!(s[0]["why"], "used on 2 NCRs or bugs of the same component");
+        assert_eq!(s[1]["why"], "used on 3 NCRs or bugs");
     }
 
     #[test]

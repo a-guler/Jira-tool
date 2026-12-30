@@ -96,7 +96,7 @@ async fn the_test_suite_from_a_testers_side() {
     assert!(login["reasons"]
         .as_array()
         .unwrap()
-        .contains(&json!("Labelled for regression or smoke runs")));
+        .contains(&json!("Labeled for regression or smoke runs")));
     // the failed test is not called reliable
     let logout = cands.iter().find(|c| c["key"] == "SHOP-103").unwrap();
     assert!(!logout["reasons"]

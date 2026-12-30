@@ -2,6 +2,24 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.12.0
+- NCR on a passed test: report an issue you noticed although the test passed, from the list of a test run, while running a test, and in the small window. A minor severity is suggested, the description says that the test passed, and its result stays Passed.
+- Passed with an NCR: such a test shows "NCR open" beside Passed, and so does its story. Test runs have a filter for them. They do not count as failed.
+- NCR verification: "need attention" counts NCRs whose problem came back or whose corrective action is weak. NCRs that only have no verification test are counted separately. Longer descriptions are sent as a whole.
+- AI server: if it refuses the thinking level, the app also tries another common form of it. If a long answer breaks off, the repeated request asks for less thinking. The search for missing stories uses all parallel requests you allow.
+- Jira and Xray: results of closed test executions are kept for 30 minutes, so releases and test runs need fewer requests. "Read Jira again" still reads everything.
+- Fixed: an error on Problems of the products when it was clicked while reading. Diagnostics no longer repeats lines of the AI server check or the note about a missing field. Required fields without a value are a note, not a warning.
+- Wording: one spelling (analyze, behavior, color) and one name for the same thing on all pages, for example "NCRs and bugs" and "Report NCR…".
+
+### Türkçe
+- Başarılı testte NCR: test başarılı olsa da fark ettiğiniz bir sorunu test koşumunun listesinden, testi koşarken ve küçük pencereden bildirin. Düşük bir önem derecesi önerilir, açıklamada testin başarılı olduğu yazar ve sonucu Başarılı kalır.
+- NCR ile başarılı: böyle bir testte Başarılı sonucunun yanında "NCR açık" yazar, hikâyesinde de. Test koşumlarında bunlar için bir filtre var. Başarısız sayılmazlar.
+- NCR doğrulama: "ilgi bekliyor" sayısı, sorunu tekrarlayan veya düzeltici faaliyeti zayıf olan NCR'leri sayar. Yalnızca doğrulama testi olmayanlar ayrı sayılır. Daha uzun açıklamalar bütün olarak gönderilir.
+- Yapay zekâ sunucusu: düşünme düzeyini reddederse uygulama yaygın başka bir biçimi de dener. Uzun bir yanıt yarıda kesilirse yinelenen istek daha az düşünme ister. Eksik hikâye araması, izin verdiğiniz tüm paralel istekleri kullanır.
+- Jira ve Xray: kapalı test koşumlarının sonuçları 30 dakika saklanır, böylece sürümler ve test koşumları daha az istek gerektirir. "Jira'yı yeniden oku" yine her şeyi okur.
+- Düzeltildi: ürünlerin Sorunlar görünümüne okuma sürerken tıklanınca çıkan hata. Tanılama, yapay zekâ sunucusu kontrolünün satırlarını ve eksik alan notunu artık yinelemez. Değeri olmayan zorunlu alanlar uyarı değil, nottur.
+- Metinler: İngilizcede tek yazım ve tüm sayfalarda aynı şey için tek ad, örneğin "NCR ve hatalar" ve "NCR bildir…".
+
 ## 1.11.0
 - Five Portfolio pages in place of ten: Overview, Releases, Projects, Products and Team. Nothing is gone: old links, notifications and saved places open the right page and view.
 - Projects are grouped by family or by customer, or listed one by one. "Families" and "Customers" are not pages of the menu any more: select the name of a family or a customer in the list for its own page, with everything it had.

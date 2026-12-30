@@ -545,6 +545,7 @@ impl Analyzer {
                     let d = defects.get(&l.key);
                     json!({
                         "key": l.key, "type": l.issue_type,
+                        "ncr": !crate::bugs::is_bug_name(&l.issue_type),
                         "summary": d.map(|d| d.summary.as_str()).unwrap_or_default(),
                         "status": d.map(|d| d.status.as_str()).unwrap_or_default(),
                         "done": d.is_some_and(|d| d.done),

@@ -68,7 +68,7 @@ The first time the app opens without Jira and an AI connected, a setup assistant
 4. **AI model**: your company gateway (OpenAI-compatible), OpenAI, Anthropic, or Ollama / LM Studio on
    this computer. *Load models* lists what the server has: choose the main model, an optional light
    model and an embedding model, then *Test the model*.
-5. **Finish**: the language of the tests, whether to re-analyse your projects every night or week,
+5. **Finish**: the language of the tests, whether to re-analyze your projects every night or week,
    masking personal data, dry run, and a summary. *Save and analyze* starts the first
    analysis.
 
@@ -199,7 +199,7 @@ menu level, and a page has the same name everywhere.
 - **From a story to its release**: open a story in *Stories* or on the page of a sprint or release to see its tests with their last results, the NCRs and
   bugs linked with it or found by its tests, and the release it belongs to, side by side. **Plan a test run…** opens the plan with its tests.
 - After an action that has a natural next step, a line above the page offers it: new tests → **Plan a test run…**
-  (a new or an open one), a new test run → **Run now**, results sent → **Report…** for failed tests without a bug or NCR.
+  (a new or an open one), a new test run → **Run now**, results sent → **Report…** for failed tests without an NCR or bug.
 - A story counts as tested as soon as a test is created for it or linked with it in the app; the next analysis then checks
   what the test covers.
 - A page shows one headline, one list and the next step. A list has one line per entry: click it for the details. Filters that
@@ -254,7 +254,7 @@ with the focus on *Cancel*.
 ### Feedback: tell the AI what to change
 
 Every draft has a feedback chat: test case drafts (button **Feedback**), the stories and tests of a
-specification, missing stories, and the bug or NCR report before you create it. Write what you would
+specification, missing stories, and the NCR or bug report before you create it. Write what you would
 tell a colleague (“add more steps”, “too many steps”, “the Export button is in the toolbar”), or
 click a suggestion such as **More steps** or **Add test data**.
 
@@ -397,7 +397,7 @@ report says so.
   its related NCRs. The Markdown report includes the same.
 
 To get a regression test draft for *every* NCR on its own, also add the NCR type to **Story issue
-types**: each NCR is then analysed like a bug (it is not used as related knowledge at the same time).
+types**: each NCR is then analyzed like a bug (it is not used as related knowledge at the same time).
 
 ## NCR verification: were resolved NCRs closed properly?
 
@@ -600,7 +600,7 @@ the release's test plans, each with its last result (see *Which result counts*).
 execution lists' version filter count executions the same way.
 
 - **Exit criteria**, each met (✓) or not (✗): every story has tests; every test has run; the pass
-  rate reaches 95%; no open critical bug or NCR (severity in the top two of your scale, or priority
+  rate reaches 95%; no open critical NCR or bug (severity in the top two of your scale, or priority
   Highest / Blocker / Critical); no open NCR in the release (its stories, failed tests and test executions). Two more are advisory (!):
   all stories done, and no test waiting for a check after its story changed.
 - **Requirements are verified** (when the project has a specification): of the requirements that count for the release, those whose
@@ -612,7 +612,7 @@ execution lists' version filter count executions the same way.
   this app keeps the choice.
 - Both are advisory (!). Only when a test of a requirement or clause *failed* is the check not met (✗), like other failed tests. The
   last result of each test counts, wherever it was run, as on the page of the document. Without a specification or standard in use these lines are left out.
-- **Suggested decision**: *No go* while a critical bug or NCR is open, nothing ran or under 80% of the run
+- **Suggested decision**: *No go* while a critical NCR or bug is open, nothing ran or under 80% of the run
   tests pass; *Go* when every criterion that is not advisory is met; otherwise *Go with known risks*.
 - Stories done, stories with tests, tests run, pass rate, open critical bugs and NCRs.
 - **Burndown**: test runs still to do per day, from the first execution of the release to its
@@ -745,7 +745,10 @@ Two pages for the person running the tests: **Test runs** and
   are on a failed step belongs to that step).
 - **Everything is kept on this computer until you send it**, also when you close the app. The execution
   says how many results are not sent yet.
-- **Report a bug or NCR…** starts from the failed step: the step, your note and the files are filled in. **Later**
+- **An NCR on a test that passed.** *Report an NCR, test passed…* (in the list of a test run: *Report NCR…*) reports an
+  issue noticed beside the expected results. The least severe values are suggested, the description says that the test passed,
+  and the result in Xray stays *Passed*. The test, and its story once all its tests passed, show **NCR open** beside the result.
+- **Report NCR…** starts from the failed step: the step, your note and the files are filled in. **Later**
   keeps the draft; the page lists the drafts left for later, and the small window shows the same ones.
 - **Send N results to Xray…** lists what will be written and asks first. The result, step results, notes
   and files go to the test's run in Xray. A test is **not** sent, and you are told so, when its steps were
@@ -1044,7 +1047,7 @@ and page (*Checks: MIL-STD-2525C, 5.3.4.10, page 29*), the pictures of the stand
 **Compare with another standard…** lists changed, added and removed clauses and rows of two editions, and *Take over scope and tests*
 applies the scope and the tests of unchanged clauses to the newer one. The newer edition then takes the place of the older one, and only what changed goes through the steps again.
 
-Clauses that apply to the project and may be sent are also given to the AI when it analyzes a story, drafts tests, or writes a bug or NCR
+Clauses that apply to the project and may be sent are also given to the AI when it analyzes a story, drafts tests, or writes an NCR or bug
 about the same subject.
 
 The document is stored in a folder next to the database and is not part of a backup; import the same file again after restoring.
@@ -1087,7 +1090,7 @@ story. Below them, the page shows what the AI knows about a project and lets you
   correct (title, type, priority, preconditions or steps) is kept next to the AI's version and counts
   the same way.
 
-What is re-analysed: test case conventions, rules, out of scope, the environment and answers about the whole project change
+What is re-analyzed: test case conventions, rules, out of scope, the environment and answers about the whole project change
 the analysis of every story; glossary terms and answers about a story only of the stories they
 concern. Knowledge is kept on this computer, also when you reset a project. To give it to your team,
 see below.
@@ -1205,8 +1208,8 @@ Home reads from Jira what was added or changed in your pinned projects (*My proj
 project you used last), and puts it in three groups:
 
 - **Action required**: a comment that mentions you, a test execution assigned to you, a new critical NCR or one
-  whose severity became critical, a bug or NCR that was reopened;
-- **Next**: a story that is new or whose text changed (analyse it, check its tests, review its drafts), a
+  whose severity became critical, an NCR or bug that was reopened;
+- **Next**: a story that is new or whose text changed (analyze it, check its tests, review its drafts), a
   fixed bug to test again, a closed NCR whose fix to check, a finished execution, a new NCR;
 - **For information**: the other changes, e.g. a story moved to another release.
 
@@ -1223,14 +1226,14 @@ On the right: the open issues **assigned to you**, what is **waiting in the app*
 Projects live for years, so the app remembers the ones you work on:
 
 - **Project picker with search.** Type part of a key or name, then use the arrow keys and Enter.
-  Click ☆ to pin a project. Pinned projects come first, then the ones analysed recently. The app
+  Click ☆ to pin a project. Pinned projects come first, then the ones analyzed recently. The app
   reopens on the last project you used.
 - **My projects on Home.** One row per pinned project: the share of stories with a test and its change since
-  the run before, when it was last analysed (or how far the current run has got) and **Analyze**.
+  the run before, when it was last analyzed (or how far the current run has got) and **Analyze**.
   **Waiting in the app** lists what waits for you in them: resolved NCRs that need attention, open NCRs, tests
   that may need updating, drafts to review, approved drafts to add to Jira, questions from the AI, field and
   test set suggestions. Each one opens the page where you handle it.
-- **Automatic analysis.** In Settings → *Automatic analysis*, set how often to re-analyse
+- **Automatic analysis.** In Settings → *Automatic analysis*, set how often to re-analyze
   pinned projects (`AUTO_ANALYZE_HOURS`, e.g. 24 = daily, 0 = off). It runs while the app is open,
   one project at a time. Unchanged stories re-use their earlier result, so only new or changed
   stories cost AI tokens, and new test drafts for them are waiting when you open the app.
@@ -1593,7 +1596,7 @@ only for pages opened with https or on this computer). **Show a test notificatio
 - **Reset a project** starts one project over. The app forgets its coverage report, saved AI answers, unpublished drafts,
   field suggestions, story snapshots and saved check results (field check, NCR verification, test-set grouping), so the
   next analysis reads everything from Jira fresh. You can keep the coverage history (trend chart), NCRs marked verified
-  and tests checked after story changes. **Reset and analyse again** starts a full analysis right away; **Reset only**
+  and tests checked after story changes. **Reset and analyze again** starts a full analysis right away; **Reset only**
   leaves it for later. Nothing in Jira changes, and drafts already published stay recorded. A reset is refused while an
   analysis or check of that project runs.
 
@@ -1730,7 +1733,7 @@ Tips for local models:
 - **Long lists are drawn a page at a time**: the coverage report and field suggestions show 200 rows, the test case
   drafts 25 stories, with **Show more** and **Show all**; the search box searches everything, drawn or not, and a
   change (approving a draft, ticking a suggestion) keeps what was shown.
-- **Only changed stories are analysed again.** Each story's AI result is saved with a fingerprint of everything the AI
+- **Only changed stories are analyzed again.** Each story's AI result is saved with a fingerprint of everything the AI
   was given (story text, acceptance criteria, linked and similar tests, model, instructions). The next run re-uses results
   for stories whose fingerprint is unchanged, so a second run of a large project takes a fraction of the time.
   Results are saved after every batch: a cancelled or crashed run continues where it stopped.

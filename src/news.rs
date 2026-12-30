@@ -297,7 +297,7 @@ fn actions(n: &IssueNews, kind: Kind, analysed: bool, s: &Seen, k: &Known, mine:
         let touched = s.created || s.text || s.moved || s.reopened;
         if !i.done && (s.created || s.text) && (newer || !known) {
             let why = if !known {
-                "New: not analysed yet".to_string()
+                "New: not analyzed yet".to_string()
             } else if tests > 0 {
                 let t = count(tests, "test", "tests");
                 format!("Its text changed: {t} may need an update")
@@ -802,7 +802,7 @@ mod tests {
         let mut k = Known::default();
         assert_eq!(
             acts(&see(&n, &k, false).unwrap()),
-            ["analyse: New: not analysed yet"]
+            ["analyse: New: not analyzed yet"]
         );
         k.stories.insert("P-1".into(), (2, 1));
         k.analysed_at = Some(at("2026-12-19T00:00:00Z"));

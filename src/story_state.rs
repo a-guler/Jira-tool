@@ -94,6 +94,8 @@ pub struct State {
     /// "now": something to do, "wait": waiting for a fix, "": nothing
     pub view: &'static str,
     pub need: Need,
+    /// Open NCRs and bugs of a story whose tests all passed: they do not take the results back
+    pub noted: Vec<Problem>,
     /// More tests were drafted for it, and are to be reviewed
     pub drafts: usize,
 }
@@ -237,7 +239,13 @@ pub fn state(f: &Facts) -> State {
     } else {
         Need::default()
     };
+    // a report of a test is linked with its story as well
+    let noted = match has && passed == f.tests.len() {
+        true => f.problems.iter().filter(|p| p.open).cloned().collect(),
+        false => vec![],
+    };
     State {
+        noted,
         text: match () {
             _ if !f.check.is_empty() => "changed",
             _ if !f.criteria || f.questions > 0 => "missing",
@@ -589,6 +597,21 @@ mod tests {
     }
     fn chain(s: &State) -> [&'static str; 4] {
         [s.text, s.tests, s.run, s.end]
+    }
+
+    #[test]
+    fn an_open_ncr_does_not_take_back_a_passed_test() {
+        let mut f = facts(vec![test("T-1", "pass")]);
+        f.problems = vec![
+            problem("N-1", true, ""),
+            problem("N-2", false, "2026-01-02"),
+        ];
+        let s = state(&f);
+        assert_eq!((s.end, s.need.act), ("passed", ""));
+        assert_eq!(s.noted.len(), 1);
+        // a story with a failed test says what it waits for
+        f.tests.push(test("T-2", "fail"));
+        assert!(state(&f).noted.is_empty());
     }
 
     #[test]

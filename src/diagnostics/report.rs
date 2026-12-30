@@ -275,7 +275,9 @@ impl Report<'_> {
             let of = |f: &str| part[f].as_str().unwrap_or_default().to_string();
             let mut told = vec![of("message")];
             for l in part["lines"].as_array().into_iter().flatten() {
-                told.extend(l.as_str().map(String::from));
+                // the message may consist of these lines
+                let new = l.as_str().filter(|l| !told[0].contains(l));
+                told.extend(new.map(String::from));
             }
             told.retain(|t| !t.is_empty());
             let told = self.safe(&told.join("\n")).replace('\n', "\n  ");

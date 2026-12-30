@@ -113,7 +113,7 @@ impl std::fmt::Display for NothingAnalysed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "the AI could not analyse any of the {} stories, so the last report is kept. {}",
+            "the AI could not analyze any of the {} stories, so the last report is kept. {}",
             self.stories, self.why
         )
     }
@@ -293,7 +293,7 @@ pub fn limit_warnings(reqs: usize, tests: usize) -> Vec<String> {
     let mut w = Vec::new();
     if reqs >= MAX_REQUIREMENTS {
         w.push(format!(
-            "Only the first {MAX_REQUIREMENTS} stories were read: add an Extra JQL filter in Settings → Stories and coverage (e.g. a component or fix version) to analyse part of the project."
+            "Only the first {MAX_REQUIREMENTS} stories were read: add an Extra JQL filter in Settings → Stories and coverage (e.g. a component or fix version) to analyze part of the project."
         ));
     }
     if tests >= MAX_TESTS {
@@ -817,7 +817,7 @@ impl Analyzer {
                 let ended = answers.error.is_none() && stop();
                 let why = match &answers.error {
                     Some(e) => format!("(analysis failed: {e:#})"),
-                    None => "(not analysed: model skipped this requirement)".into(),
+                    None => "(not analyzed: model skipped this requirement)".into(),
                 };
                 let mut got = Vec::new();
                 for (i, t) in batch.iter().enumerate() {
@@ -1006,7 +1006,7 @@ impl Analyzer {
                 Err(e) if e.is::<Declined>() || e.is::<TooBig>() || e.is::<BadAnswer>() => {
                     tracing::warn!("{project}: no project brief: {e:#}");
                     warnings.push(format!(
-                        "The AI wrote no summary of the project, so the stories were analysed without it: {e:#}"
+                        "The AI wrote no summary of the project, so the stories were analyzed without it: {e:#}"
                     ));
                     ProjectBrief::default()
                 }
@@ -1103,7 +1103,7 @@ impl Analyzer {
         }
         if none > 0 {
             warnings.push(format!(
-                "The AI failed on {none} stor{} without an earlier result (\"Not analysed\"). Analyze the project again to add {}.",
+                "The AI failed on {none} stor{} without an earlier result (\"Not analyzed\"). Analyze the project again to add {}.",
                 if none == 1 { "y" } else { "ies" },
                 if none == 1 { "it" } else { "them" },
             ));
