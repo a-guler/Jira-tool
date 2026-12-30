@@ -8468,6 +8468,7 @@ async function bugDialog(x, t, pre = {}) {
           const v = e.target.value;
           if (v === "@find") return fill(at, userFinder(u => { who = { id: u.id, name: u.name }; drawWho(true); }, () => drawWho(true)));
           who = !v ? null : v === "@jira" ? "jira" : v === "@none" ? { id: "", name: "" } : (p => ({ id: p.id, name: p.name }))(people.find(p => p.id === v));
+          if (who) whoAt.querySelector("small")?.remove();
         } },
         [["", "(choose one)"], ["@none", "Nobody"]].map(([v, l]) => el("option", { value: v, ...isSel(v === cur) }, l)),
         people.map(p => el("option", { value: p.id, translate: "no", ...isSel(p.id === cur) }, p.name + (p.why ? ` · ${tr1(p.why)}` : ""))),
@@ -8521,7 +8522,7 @@ async function bugDialog(x, t, pre = {}) {
         labels: [...labels], affects_versions: [...affects], passed, assignee: who === "jira" ? null : who };
       if (!b.summary) { f.summary.focus(); return msg("Enter a summary first."); }
       if (sevNeeded && !b.severity) { f.severity.focus(); return msg("Choose a severity: your Jira requires one for this issue type."); }
-      if (!who) { whoAt.querySelector("select, input")?.focus(); return msg("Choose an assignee first."); }
+      if (!who) { whoAt.querySelector("small")?.remove(); whoAt.append(el("small", { class: "s-bad", role: "alert" }, "Choose an assignee first.")); return whoAt.querySelector("select, input")?.focus(); }
       const ok = await ask([`"${b.summary}"`, whoText(),
         ...links().map(l => `Link: ${l.text} ${l.key}`),
         `Added to the run of ${t.test} in ${x.key} where Xray allows it.`, passed ? "The result of the test stays Passed." : "",
