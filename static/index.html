@@ -8457,6 +8457,27 @@ async function bugDialog(x, t, pre = {}) {
     }
     drawSeverity();
 
+    // who gets it is chosen each time: Jira would give it to its own default
+    let who = d.assignee || null;
+    const whoAt = el("div", { class: "bug-f", id: "bug-who" }), people = [...(d.people || [])];
+    const whoText = () => who === "jira" ? "Assignee: Jira's default." : who.id ? `Assignee: ${who.name}.` : "Assignee: nobody.";
+    function drawWho(focus) {
+      const cur = !who ? "" : who === "jira" ? "@jira" : who.id || "@none";
+      if (who?.id && !people.some(p => p.id === who.id)) people.push(who);
+      const sel = el("select", { "aria-label": "Assignee", "aria-required": "true", onchange: e => {
+          const v = e.target.value;
+          if (v === "@find") return fill(at, userFinder(u => { who = { id: u.id, name: u.name }; drawWho(true); }, () => drawWho(true)));
+          who = !v ? null : v === "@jira" ? "jira" : v === "@none" ? { id: "", name: "" } : (p => ({ id: p.id, name: p.name }))(people.find(p => p.id === v));
+        } },
+        [["", "(choose one)"], ["@none", "Nobody"]].map(([v, l]) => el("option", { value: v, ...isSel(v === cur) }, l)),
+        people.map(p => el("option", { value: p.id, translate: "no", ...isSel(p.id === cur) }, p.name + (p.why ? ` · ${tr1(p.why)}` : ""))),
+        el("option", { value: "@find" }, "Another person…"), el("option", { value: "@jira", ...isSel(cur === "@jira") }, "Jira's default"));
+      const at = el("div", { class: "pp" }, sel);
+      fill(whoAt, el("span", {}, "Assignee"), at);
+      if (focus) sel.focus();
+    }
+    drawWho();
+
     // labels and Affects Version/s: chips to remove, suggestions to add, and a field for any other
     const chip = (text, title, onRemove) => el("span", { class: "chip", title }, el("span", { translate: "no" }, text),
       el("button", { type: "button", title: "Remove", "aria-label": "Remove " + text, onclick: onRemove }, "×"));
@@ -8497,10 +8518,11 @@ async function bugDialog(x, t, pre = {}) {
         summary: f.summary.value.trim(), steps: f.steps.value.split("\n").map(s => s.trim()).filter(Boolean),
         expected: f.expected.value.trim(), actual: f.actual.value.trim(), environment: f.environment.value.trim(),
         severity: (f.severity?.value || "").trim(), priority: f.priority?.value || "", components: [...comps], reason: dr.reason,
-        labels: [...labels], affects_versions: [...affects], passed };
+        labels: [...labels], affects_versions: [...affects], passed, assignee: who === "jira" ? null : who };
       if (!b.summary) { f.summary.focus(); return msg("Enter a summary first."); }
       if (sevNeeded && !b.severity) { f.severity.focus(); return msg("Choose a severity: your Jira requires one for this issue type."); }
-      const ok = await ask([`"${b.summary}"`,
+      if (!who) { whoAt.querySelector("select, input")?.focus(); return msg("Choose an assignee first."); }
+      const ok = await ask([`"${b.summary}"`, whoText(),
         ...links().map(l => `Link: ${l.text} ${l.key}`),
         `Added to the run of ${t.test} in ${x.key} where Xray allows it.`, passed ? "The result of the test stays Passed." : "",
         ...(f.severity ? [b.severity ? `Severity: ${b.severity}.` : "No severity."] : []),
@@ -8522,7 +8544,7 @@ async function bugDialog(x, t, pre = {}) {
         if (pre.done) pre.done(r.key); else openExecution(x.key, true);
       } catch (e) { msg("Error: " + e.message); idle(); }
     }
-    if (pre.run) draftNow = () => ({ step: st.step, actual: st.actual, environment: st.environment, d: { ...d, timing: null, issue_type: f.type.value, labels: [...labels], affects_versions: [...affects],
+    if (pre.run) draftNow = () => ({ step: st.step, actual: st.actual, environment: st.environment, d: { ...d, timing: null, issue_type: f.type.value, labels: [...labels], affects_versions: [...affects], assignee: who, people,
       draft: { ...dr, ...now(), summary: f.summary.value.trim(), severity: f.severity ? f.severity.value : dr.severity, components: [...comps] } } });
     const drop = async () => {
       if (!(await ask("The draft of this report is deleted. The result of the test and its files stay.", { title: "Delete the draft?", ok: "Delete", danger: true }))) return;
@@ -8568,7 +8590,7 @@ async function bugDialog(x, t, pre = {}) {
     if (SMALL) return fill(body,
       left.length ? el("div", { class: "bug-similar bug-filled" }, "The AI's report was incomplete. Check all fields.") : null,
       alike ? el("details", { class: "bug-similar" }, el("summary", {}, `Possibly already reported: ${plural(d.similar.length, "similar bug or NCR", "similar bugs or NCRs")}`), alike) : null,
-      field("Title", f.summary), el("div", { class: "bug-grid2" }, field("Type", f.type), sevAt), field("What happened", f.actual), filesAt,
+      field("Title", f.summary), el("div", { class: "bug-grid2" }, field("Type", f.type), sevAt), whoAt, field("What happened", f.actual), filesAt,
       el("details", { class: "sw-all", ...(left.length ? { open: "" } : {}) }, el("summary", {}, "Show all fields"),
         field("Steps to reproduce (one per line)", f.steps), field("Expected result", f.expected), field("Environment", f.environment), f.priority ? field("Priority", f.priority) : null, comp, meta, linksLine, talkBox, gone),
       el("div", { class: "bug-actions" }, wait, el("span", { class: "grow" }), create));
@@ -8581,7 +8603,7 @@ async function bugDialog(x, t, pre = {}) {
       el("div", { class: "bug-grid" }, field("Summary", f.summary), field("Type", f.type)),
       field("Steps to reproduce (one per line)", f.steps),
       el("div", { class: "bug-grid2" }, field("Expected result", f.expected), field("Actual result", f.actual)),
-      el("div", { class: "bug-grid3" }, sevAt, f.priority ? field("Priority", f.priority) : null, field("Environment", f.environment)),
+      el("div", { class: "bug-grid3" }, sevAt, f.priority ? field("Priority", f.priority) : null, field("Environment", f.environment)), whoAt,
       comp, talkBox, meta, filesAt, linksLine,
       el("div", { class: "bug-actions" }, create, wait, el("button", { onclick: tell }, "← Back"), el("button", { onclick: close }, "Cancel"), gone,
         el("span", { class: "muted" }, d.manual ? "Filled in from the test and your description, without the AI: complete it before creating it." : "Drafted by the AI from your description and the test: review it before creating it.")),

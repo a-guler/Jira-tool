@@ -576,6 +576,26 @@ async fn a_report_without_the_ai() {
     assert_eq!(d["with_embeddings"], false);
 }
 
+/// The assignee is the one that was chosen; "nobody" also takes away the one Jira set by itself.
+#[tokio::test]
+async fn a_report_goes_to_the_person_chosen() {
+    let jira = Arc::new(DemoJira::default());
+    let a = demo(jira.clone(), |_| {});
+    let who = |s: &str, id: &str, name: &str| {
+        serde_json::from_value::<jira_test_assistant::bugs::NewBug>(json!({
+            "test": "SHOP-103", "issue_type": "NCR", "summary": s,
+            "assignee": {"id": id, "name": name}}))
+        .unwrap()
+    };
+    for (s, id, name) in [("First", "mehmet.kaya", "Mehmet Kaya"), ("Second", "", "")] {
+        let made = a.create_bug("SHOP", &who(s, id, name)).await.unwrap();
+        assert_eq!(made["warnings"], json!([]));
+        let q = format!("key in ({})", made["key"].as_str().unwrap());
+        let found = jira.search(&q, 1).await.unwrap();
+        assert_eq!(found[0].assignee_id, id);
+    }
+}
+
 /// An issue noticed in a test that passed: minor, and nothing says that the test failed.
 #[tokio::test]
 async fn an_ncr_on_a_test_that_passed() {

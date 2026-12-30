@@ -13,7 +13,7 @@ use crate::bug_answer::{fill_in, known_value, title_of, BugAnswer};
 use crate::fit;
 use crate::jira::{FieldChange, NewIssue, SeverityField};
 use crate::linkrules::{rule_for, types_of, wording};
-use crate::models::{Issue, TestStep};
+use crate::models::{Issue, JiraUser, TestStep};
 use crate::types::match_types;
 
 pub const BUG_SYSTEM: &str = "You write a bug report for Jira from a manual test that failed. \
@@ -119,6 +119,9 @@ pub struct NewBug {
     /// The test passed: the description says so
     #[serde(default)]
     pub passed: bool,
+    /// Who it is assigned to. None: Jira decides; an empty id: nobody
+    #[serde(default)]
+    pub assignee: Option<JiraUser>,
 }
 
 /// A link a new bug or NCR gets.
@@ -901,6 +904,7 @@ impl Analyzer {
         }
 
         Ok(json!({
+            "people": self.people_for(&[exec.as_ref(), story.as_ref(), Some(&test)]).await,
             "draft": d,
             "links_by_type": links,
             // what the AI left out and was filled in from the test
@@ -939,6 +943,31 @@ impl Analyzer {
                 "total_s": secs(started.elapsed()),
             },
         }))
+    }
+
+    /// Who a new report is likely for: the user, the assignees of these issues (test execution,
+    /// story, test) and the team. Each with why it is listed.
+    async fn people_for(&self, of: &[Option<&Issue>; 3]) -> Vec<Value> {
+        let mut all: Vec<Value> = vec![];
+        let mut add = |id: &str, name: &str, why: &str| {
+            if !id.is_empty() && !all.iter().any(|p| p["id"] == id) {
+                all.push(json!({"id": id, "name": name, "why": why}));
+            }
+        };
+        if let Ok(Some(me)) = self.jira.myself().await {
+            add(&me.id, &me.name, "you");
+        }
+        for (i, why) in of.iter().zip(["test execution", "story", "test"]) {
+            if let Some(i) = i {
+                add(&i.assignee_id, &i.assignee, why);
+            }
+        }
+        let team = self.store.get_setting("team").ok().flatten();
+        for m in team.iter().filter_map(Value::as_array).flatten() {
+            let s = |k: &str| m[k].as_str().unwrap_or_default();
+            add(s("id"), s("name"), "your team");
+        }
+        all
     }
 
     /// What a new issue of type `issue_type` from a failed test is linked with, by the link rules:
@@ -1025,6 +1054,7 @@ impl Analyzer {
                 "dry_run": true, "summary": summary, "type": issue_type, "links": keys,
                 "severity": d.severity, "description": description, "labels": labels,
                 "affects_versions": affects,
+                "assignee": b.assignee.as_ref().map(|u| &u.name),
             }));
         }
         let priority = (!d.priority.trim().is_empty()).then_some(d.priority.trim());
@@ -1051,6 +1081,7 @@ impl Analyzer {
             description: description.clone(),
             labels: labels.clone(),
             priority: priority.map(String::from),
+            assignee: b.assignee.clone().filter(|u| !u.id.is_empty()),
             fields,
             ..Default::default()
         };
@@ -1064,6 +1095,16 @@ impl Analyzer {
             };
             if let Err(e) = made {
                 warnings.push(format!("not linked to {}: {e:#}", l.key));
+            }
+        }
+        // Jira may have given it to somebody by itself: "nobody" is written as well
+        if let Some(u) = b.assignee.as_ref().filter(|_| !made.assigned) {
+            if let Err(e) = self.jira.assign(&key, &u.id, &u.name).await {
+                let why = crate::trouble::text(&e);
+                warnings.push(match u.id.is_empty() {
+                    true => format!("the assignee was not removed: {why}"),
+                    false => format!("not assigned to {}: {why}", u.name),
+                });
             }
         }
         let mut in_run = false;

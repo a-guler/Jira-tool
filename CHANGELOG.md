@@ -2,6 +2,12 @@
 
 The app shows this list under "What's new". Each version has its changes in English, then in Turkish.
 
+## 1.12.1
+- Assignee of a new NCR or bug: you choose it in the form before it is created. You, the assignees of the test run, story and test, and your team are listed; "Another person…" searches Jira. "Nobody" leaves it unassigned, also where Jira assigns new issues by itself.
+
+### Türkçe
+- Yeni NCR veya hatada atanan kişi: kayıt oluşturulmadan önce formda siz seçersiniz. Siz, test koşumunun, hikâyenin ve testin atananları ve ekibiniz listelenir; "Başka bir kişi…" Jira'da arar. "Kimse", Jira yeni kayıtları kendiliğinden atasa bile kaydı atanmamış bırakır.
+
 ## 1.12.0
 - NCR on a passed test: report an issue you noticed although the test passed, from the list of a test run, while running a test, and in the small window. A minor severity is suggested, the description says that the test passed, and its result stays Passed.
 - Passed with an NCR: such a test shows "NCR open" beside Passed, and so does its story. Test runs have a filter for them. They do not count as failed.

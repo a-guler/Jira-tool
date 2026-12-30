@@ -745,6 +745,7 @@ Two pages for the person running the tests: **Test runs** and
   are on a failed step belongs to that step).
 - **Everything is kept on this computer until you send it**, also when you close the app. The execution
   says how many results are not sent yet.
+- **Assignee.** You choose it for every NCR or bug before it is created: a person, *Nobody*, or *Jira's default*.
 - **An NCR on a test that passed.** *Report an NCR, test passed…* (in the list of a test run: *Report NCR…*) reports an
   issue noticed beside the expected results. The least severe values are suggested, the description says that the test passed,
   and the result in Xray stays *Passed*. The test, and its story once all its tests passed, show **NCR open** beside the result.
