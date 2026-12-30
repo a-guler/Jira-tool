@@ -31,6 +31,7 @@ async fn draft_of(answer: &str) -> Result<Value> {
         embedder: None,
     };
     let r = BugRequest {
+        passed: false,
         test: "SHOP-103".into(),
         execution: "SHOP-401".into(),
         step: 2,

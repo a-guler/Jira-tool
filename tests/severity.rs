@@ -266,6 +266,7 @@ async fn world(
 
 async fn draft(a: &Analyzer) -> Value {
     let r = BugRequest {
+        passed: false,
         test: "P-1".into(),
         execution: String::new(),
         step: 0,
